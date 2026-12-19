@@ -24,6 +24,9 @@ from urllib.parse import quote
 
 import yaml
 
+import gh
+import git
+
 Api = Callable[..., str]
 Diff = Callable[[str, str], list[str]]
 
@@ -75,19 +78,6 @@ def green_head(api: Api, repo: str, name: str) -> str:
     return api(url, "--jq", NEWEST).strip()
 
 
-def changed(base: str, head: str) -> list[str]:
-    """Returns the files changed between base and head. A rename lists both names."""
-    subprocess.run(
-        ["git", "fetch", "--no-tags", "--depth=1", "origin", base], check=True
-    )
-    return subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, head],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.splitlines()
-
-
 def narrow(
     paths: dict[str, str], filters: dict[str, Any], files: list[str]
 ) -> dict[str, str]:
@@ -129,22 +119,13 @@ def outputs(
     return out, False
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     pr, base_ref, head_repo = argv[1:4]
     # A fork runs fewer jobs, so its green run settles nothing.
     name = record(pr, base_ref) if pr and head_repo == repo else ""
     filters = yaml.safe_load(Path(FILTERS).read_text())
-    out, reuse = outputs(_gh_api, repo, name, json.load(sys.stdin), filters, changed)
+    out, reuse = outputs(gh.api, repo, name, json.load(sys.stdin), filters, git.changed)
     for k, v in out.items():
         print(f"{k}={v}")
     print(f"green={name}")

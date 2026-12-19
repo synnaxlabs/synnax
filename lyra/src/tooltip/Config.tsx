@@ -24,13 +24,15 @@ export interface ContextValue {
   isWarm: () => boolean;
   /** Returns true while a tooltip is open. */
   isOpen: () => boolean;
+  /** Returns true while the open tooltip gives way to other tooltips. */
+  isYielding: () => boolean;
   /** Records a tooltip close, starting the warm window. */
   markClosed: () => void;
   /**
    * Registers the currently open tooltip's close function, closing any other open
    * tooltip. Returns a destructor that deregisters the tooltip.
    */
-  acquire: (close: () => void) => destructor.Destructor;
+  acquire: (close: () => void, yielding?: boolean) => destructor.Destructor;
 }
 
 export interface ConfigProps extends PropsWithChildren {
@@ -46,6 +48,7 @@ const [Context, useConfig] = context.create<ContextValue>({
     delay: DEFAULT_DELAY,
     isWarm: () => false,
     isOpen: () => false,
+    isYielding: () => false,
     markClosed: () => {},
     acquire: () => () => {},
   },
@@ -67,6 +70,7 @@ export const Config = ({
 }: ConfigProps): ReactElement => {
   const lastClosed = useRef<TimeStamp | null>(null);
   const open = useRef<(() => void) | null>(null);
+  const yieldingRef = useRef(false);
   const skipDelayRef = useSyncedRef(skipDelay);
 
   const isWarm = (): boolean => {
@@ -75,17 +79,29 @@ export const Config = ({
     return since.valueOf() < new TimeSpan(skipDelayRef.current).valueOf();
   };
   const isOpen = (): boolean => open.current != null;
+  const isYielding = (): boolean => isOpen() && yieldingRef.current;
   const markClosed = (): void => {
     lastClosed.current = TimeStamp.now();
   };
-  const acquire = (close: () => void): destructor.Destructor => {
+  const acquire = (
+    close: () => void,
+    yielding: boolean = false,
+  ): destructor.Destructor => {
     if (open.current !== close) open.current?.();
     open.current = close;
+    yieldingRef.current = yielding;
     return () => {
       if (open.current === close) open.current = null;
     };
   };
 
-  const value: ContextValue = { delay, isWarm, isOpen, markClosed, acquire };
+  const value: ContextValue = {
+    delay,
+    isWarm,
+    isOpen,
+    isYielding,
+    markClosed,
+    acquire,
+  };
   return <Context value={value}>{children}</Context>;
 };

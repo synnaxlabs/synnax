@@ -3,7 +3,6 @@ title: "Stream data"
 description:
   "Get samples as the Core receives them with a streamer in the Python and TypeScript
   clients: read frames, change channels, slow the stream, and close the streamer."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -24,7 +23,11 @@ in `persist` mode do not reach streamers, as
 
 ## Open a streamer and read frames
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -65,7 +68,11 @@ Each frame holds the samples of one write, as a
 [frame](/reference/client/series-and-frames#frames). A frame can hold samples for only
 some of the channels, so check before you use a channel:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -94,7 +101,11 @@ for await (const frame of streamer) {
 
 ### Read one frame
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -138,7 +149,15 @@ async with await client.open_async_streamer(["time", "temperature"]) as streamer
         print(frame["temperature"].to_numpy())
 ```
 
-The async streamer has no per-call timeout on `read`, and it cannot change its channels.
+The async streamer has the same options as the normal one. Await each call:
+
+```python
+frame = await streamer.read(timeout=5)
+if frame is None:
+    print("No data in 5 seconds")
+await streamer.update_channels(["time", "temperature", "pressure"])
+```
+
 Both Python streamers detect a lost connection through the
 [`keep_alive`](/reference/client/connect#python-keep-alive) and
 [`keep_alive_timeout`](/reference/client/connect#python-keep-alive-timeout) of the
@@ -146,6 +165,11 @@ client. With the defaults, a read fails 15 seconds after the Core sent its last
 keep-alive. The TypeScript streamer is always async, and detects a lost connection with
 the [`streamKeepAlive`](/reference/client/connect#typescript-stream-keep-alive) of its
 client.
+
+To read stored samples in `asyncio` code, use
+[`open_async_iterator`](/reference/client/read-data#iterate-with-asyncio-in-python). To
+write samples, use
+[`open_async_writer`](/reference/client/write-data#write-with-asyncio-in-python).
 
 Other client calls, such as `client.channels.retrieve`, block until the Core answers. In
 `asyncio` code, run them in a thread so that they do not stop the event loop:
@@ -161,7 +185,11 @@ channels = await asyncio.to_thread(client.channels.retrieve, ["temperature"])
 To stream other channels, give the streamer a new list. The list replaces the old
 channels:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -197,7 +225,11 @@ slow the stream, or read the stored data later. When the Core drops frames for a
 streamer, the client logs a warning and calls `on_missed` if you set it. The dropped
 frames never arrive. Two options reduce the data:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -237,7 +269,11 @@ streamer gets all samples in fewer frames.
 
 ## Close the streamer
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -264,7 +300,11 @@ declared with `await using` closes when its block ends.
 
 ## Streamer options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console streams live data to plots, not to code.",
+  }}
+>
 
   <Fragment slot="python">
 

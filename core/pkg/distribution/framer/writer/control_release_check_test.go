@@ -195,6 +195,7 @@ var _ = Describe("Control updates and release", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{keys[0]},
+				nil,
 				(2 * telem.SecondTS).Range(3*telem.SecondTS),
 			)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{keys[1]})).To(Succeed())

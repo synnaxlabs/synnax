@@ -266,8 +266,7 @@ classify_file() {
 
     local header_end_idx=$((header_start_idx + header_lines - 1))
 
-    # If the file has fewer lines than the canonical header, the existing
-    # script returned MISSING when sed produced empty output. Match that.
+    # A file that ends before the header starts has no header.
     if [ $header_start_idx -ge ${#LINES[@]} ]; then
         printf 'MISSING\t%s\n' "$file"
         return
@@ -430,7 +429,6 @@ declare -a FILES_WRONG_YEAR
 declare -a FILES_MALFORMED_HEADER
 declare -a FILES_DUPLICATE_HEADER
 
-# Pick a worker count from the OS.
 NUM_WORKERS=$(getconf _NPROCESSORS_ONLN 2> /dev/null \
     || sysctl -n hw.ncpu 2> /dev/null \
     || nproc 2> /dev/null \

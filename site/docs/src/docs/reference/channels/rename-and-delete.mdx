@@ -1,7 +1,6 @@
 ---
 title: "Rename and delete channels"
 description: "Rename channels, or delete them and their data."
-clients: ["console", "python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -23,7 +22,9 @@ remove it and all of its data.
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Rename**.
+Right-click the channel in the channels toolbar and select **Rename**. Type the new name
+and press **Enter**. When the rename changes other records, such as the text of an Arc
+automation, a dialog lists them. Click **Rename** to apply the change.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -86,6 +87,45 @@ keeps its old name.
   channel.
 </Note.Note>
 
+### Edit a channel with dispatch
+
+To make more than one change to a channel, send actions to `dispatch`. The Core applies
+the actions in order, in one transaction. If the Core refuses one action, it applies
+none of them. A `set` action can change only the group and the description of a channel.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.rename(sy.channel.RenamePayload(name="ox_tank_pressure")),
+        sy.channel.set(
+            sy.channel.SetPayload(path=["description"], value="Ox tank pressure")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(tankPressure.key, [
+  channel.rename({ name: "ox_tank_pressure" }),
+  channel.set({ path: ["description"], value: "Ox tank pressure" }),
+]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
 <Divider.Divider x />
 
 ## Delete channels
@@ -98,14 +138,24 @@ keeps its old name.
 
   <Fragment slot="console">
 
-Select one or more channels in the channels toolbar. Right-click the selection, select
-**Delete**, and confirm.
+Select one or more channels in the channels toolbar. Right-click the selection and
+select **Delete**. A dialog lists the records that the delete touches, such as the
+channels that it deletes too and the text that still names the channel. Click **Delete**
+to apply the change.
+
+A record that blocks the delete shows under **Blocks the delete**. Check **Delete too**
+to delete a blocking record in the same step. For a task, select **Remove from task** to
+keep the task without the entries that use the channel, or **Delete task** to delete the
+task too. **Remove from task** stops a running task, and the task stays stopped.
+**Delete task** stops a running task before it deletes the task.
 
 <Video id="client/channels/delete" label="Delete a channel in the channels toolbar" />
 
   </Fragment>
 
   <Fragment slot="python">
+
+Use one of these four calls.
 
 ```python
 # By key
@@ -126,6 +176,8 @@ matches no channel raises no error.
   </Fragment>
 
   <Fragment slot="typescript">
+
+Use one of these four calls.
 
 ```typescript
 // By key
@@ -153,15 +205,19 @@ matches no channel throws no error.
   it. To delete both, delete the data channels first, or delete all of them in one call.
   See [the error](/reference/channels/reference#index-in-use).
 - **Hardware tasks** -> Synnax does not delete a channel that a hardware task reads or
-  writes. Remove the channel from the task, or delete the task, first. See
+  writes. Remove the channel from the task, or delete the task, first. The Console can
+  do this in the delete dialog. See
   [the error](/reference/channels/reference#task-uses-channel).
 - **Open channels** -> Synnax does not delete a channel while a writer or a reader has
   it open. Stop the tasks and scripts that use the channel first.
 - **Arc and calculated channels** -> Synnax does not check Arc automations or calculated
   channels before a delete. After the delete, they fail or show an error, so update them
   first.
-- **Calculated channels** -> when you delete a calculated channel, Synnax also deletes
-  its `<name>_time` index, unless another channel uses that index.
+- **Calculated channels** -> deleting the output deletes its calculation. If the output
+  has a virtual index, Synnax deletes that index only if no other channel uses it. The
+  index can still have its original name after a rename. To keep the channel and delete
+  only the calculation, see
+  [delete a calculation](/reference/channels/calculated#delete-a-calculation).
 
 To delete the data in a time range and keep the channel, see
 [delete data](/reference/client/delete-data).

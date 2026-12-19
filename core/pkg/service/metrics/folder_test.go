@@ -141,18 +141,11 @@ func openFolder(ctx context.Context) metrics.ServiceConfig {
 	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-	channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statuses,
-		Group:   groups,
-		Framer:  node.Framer,
-	}))
+	channels := channeltestutil.OpenService(ctx, node, statuses, groups)
 	calcs := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channels,
+		Framer:  node.Framer,
 	}))
 	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,

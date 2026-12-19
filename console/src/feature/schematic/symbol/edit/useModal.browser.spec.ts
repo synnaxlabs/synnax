@@ -11,6 +11,7 @@ import { DataType, enumeration, type group, schematic } from "@synnaxlabs/client
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
@@ -433,6 +434,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       });
     });
 
+    it("saves a gray of the theme as the stroke of the whole drawing", async () => {
+      const createKey = uuid.create();
+      const { picker } = await openCreateModal({ createKey });
+      await loadSVG(picker);
+      expect(
+        await within(getInspector()).findByText("Whole drawing · Every shape"),
+      ).toBeDefined();
+      fireEvent.click(
+        (await openPaint("Stroke")).getByRole("menuitem", { name: "Theme gray" }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rest" }));
+      fireEvent.change(findNameInput(), {
+        target: { value: uniqueName("theme_gray_symbol") },
+      });
+      fireEvent.click(findButton("Create"));
+      await waitFor(async () => {
+        const created = await client.schematics.symbols.retrieve(createKey);
+        expect(created.data.looks).toEqual([
+          { key: expect.any(String), stroke: { type: "theme", role: "rest" } },
+        ]);
+      });
+    });
+
     // createWithPart opens the editor on a new drawing with one new part, Part 1. The
     // name of the symbol sits in the inspector of the whole drawing, so it goes first.
     const createWithPart = async () => {
@@ -609,6 +633,20 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
       fireEvent.wheel(container, { deltaY: -1 });
       expect(await screen.findByText(percent(fit * 0.9 * 1.1))).toBeDefined();
+    });
+
+    it("does not zoom the preview with a horizontal scroll", async () => {
+      await fitViewport();
+      const { picker, handle } = await openCreateModal();
+      await loadSVG(picker);
+      const fit = await fitZoom(handle.baseElement);
+      const wrapper = getPreviewTransformWrapper(handle.baseElement);
+      const container = wrapper.parentElement;
+      if (container == null) throw new Error("preview container not found");
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 0 });
+      fireEvent.wheel(container, { deltaX: 40, deltaY: 1 });
+      fireEvent.wheel(container, { deltaY: 1 });
+      expect(await screen.findByText(percent(fit * 0.9))).toBeDefined();
     });
 
     it("selects a handle from the preview overlay and re-orients it", async () => {
@@ -1388,6 +1426,24 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
+    it("draws a valve in its color at All states, and shut at Closed", async () => {
+      // The Core's built-in valve enumeration, whose Closed entry has no color.
+      const valve = "0fdb5bf9-8929-4839-84f4-5bc0cda63344";
+      await openPainted({
+        parts: [{ ...BODY, selectors: ["#body"] }],
+        states: [createState(valve)],
+        looks: [
+          { key: "stroke", part: "body", stroke: { type: "entry", state: "active" } },
+        ],
+      });
+      // The preview takes the app theme, which is light here.
+      const { primary, gray } = Theming.themeZ.parse(Theming.SYNNAX_LIGHT).colors;
+      expect(pressed(await getStripValue("All states"))).toBe(true);
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(primary.z)));
+      await pickValue("Closed");
+      await waitFor(() => expect(drawnStroke()).toBe(color.hex(gray.l8)));
+    });
+
     it("saves a contrast paint on the state", async () => {
       const enumeration = await createEnumeration();
       const symbol = await openPainted({
@@ -1859,6 +1915,58 @@ describe("Schematic.Symbol.Edit.useModal", () => {
           { type: "fire", key: "w", command: "on" },
         ]);
       });
+    });
+
+    // fileDragOver starts a file drag over the drop zone of the editor and returns it.
+    const fileDragOver = async (): Promise<HTMLElement> => {
+      const zone = await waitFor(() => {
+        const z = document.querySelector<HTMLElement>(".console-schematic-file-drop");
+        assertDefined(z, "the editor has no drop zone");
+        return z;
+      });
+      startFileDrag();
+      fireEvent.dragEnter(zone, { dataTransfer: new DataTransfer() });
+      return zone;
+    };
+
+    // The opaque canvas and card paint at level 0 of the zone, under the overlay.
+    const overlayLevel = (zone: Element): number =>
+      Number(getComputedStyle(zone, "::before").zIndex);
+
+    it("draws the file drop highlight over the empty card", async () => {
+      const grp = await createParentGroup();
+      await renderModalOpener(Schematic.Symbol.Edit.useModal, [{ group: grp.key }], {
+        client,
+        additionalRegistry: theming.REGISTRY,
+        bindings: BINDINGS,
+        createWrapper: withFileDrag,
+      });
+      await screen.findByText(SYMBOL_FILE_DROP_PROMPT);
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
+    });
+
+    it("draws the file drop highlight over the drawing", async () => {
+      const grp = await createParentGroup();
+      const symbol = await client.schematics.symbols.create({
+        ...createSymbolPayload(uniqueName("highlight")),
+        group: grp.key,
+      });
+      await renderModalOpener(
+        Schematic.Symbol.Edit.useModal,
+        [{ symbolKey: symbol.key, group: grp.key }],
+        {
+          client,
+          additionalRegistry: theming.REGISTRY,
+          bindings: BINDINGS,
+          createWrapper: withFileDrag,
+        },
+      );
+      await screen.findByText("Parts");
+      const zone = await fileDragOver();
+      expect(dropHighlight(zone)).toBe("strong");
+      expect(overlayLevel(zone)).toBeGreaterThan(0);
     });
 
     const GO: schematic.symbol.Command = {

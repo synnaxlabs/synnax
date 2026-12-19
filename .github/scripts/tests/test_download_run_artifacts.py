@@ -7,9 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
+
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "download_run_artifacts.sh"
 
@@ -54,29 +55,23 @@ cat "$CLOCK"
 def download(
     tmp_path: Path, errors: list[str], download_seconds: int = 0
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": GH, "sleep": SLEEP, "date": DATE})
     clock = tmp_path / "clock"
     clock.write_text("1000\n")
-    for name, body in (("gh", GH), ("sleep", SLEEP), ("date", DATE)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
     errors_file = tmp_path / "errors"
     errors_file.write_text("".join(f"{error}\n" for error in errors))
     log = tmp_path / "log"
     directory = tmp_path / "binaries"
     result = subprocess.run(
         [str(SCRIPT), "123", "synnax-core*linux", str(directory)],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "ERRORS": str(errors_file),
-            "DIR": str(directory),
-            "CLOCK": str(clock),
-            "DOWNLOAD_SECONDS": str(download_seconds),
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            ERRORS=str(errors_file),
+            DIR=str(directory),
+            CLOCK=str(clock),
+            DOWNLOAD_SECONDS=str(download_seconds),
+        ),
         capture_output=True,
         text=True,
     )

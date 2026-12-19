@@ -274,8 +274,11 @@ class Client:
         :param removed: The keys of the labels to remove.
         :raises NotFoundError: If no status has the given key.
         """
+        # An after key that no entry has puts the entry last, in the order of added.
         actions: list[actions_gen.Action] = [
-            actions_gen.insert(actions_gen.InsertPayload(path=["labels"], value=str(k)))
+            actions_gen.insert(
+                actions_gen.InsertPayload(path=["labels"], value=str(k), after=str(k))
+            )
             for k in added or []
         ]
         actions += [

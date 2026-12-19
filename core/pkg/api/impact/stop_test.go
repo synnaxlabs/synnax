@@ -11,7 +11,6 @@ package impact_test
 
 import (
 	"context"
-	"encoding/json/v2"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,19 +25,12 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -70,42 +62,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		})).To(Succeed())
 		return ch.Key()
 	}
-	// createRunningTask creates a task that reads ch and reports running, on a new
-	// rack, because the rack monitor marks the tasks of a silent rack as not running.
-	createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
-		GinkgoHelper()
-		r := rack.Rack{Name: "Driver"}
-		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
-				return err
-			}
-			return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
-		})).To(Succeed())
-		t := task.Task{
-			Name: "modbus_read",
-			Type: "modbus_read",
-			Rack: r.Key,
-			Config: msgpack.EncodedJSON{
-				"device": dev.Key,
-				"channels": []any{map[string]any{
-					"type":    "coil",
-					"key":     "coil-1",
-					"channel": ch,
-				}},
-			},
-			Status: &task.Status{
-				Variant: status.VariantSuccess,
-				Message: "Task is running",
-				Time:    telem.Now(),
-				Details: task.StatusDetails{Running: true},
-			},
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Task.NewWriter(tx).Create(ctx, &t)
-		})).To(Succeed())
-		return t
-	}
 	// reportStopped writes the status a task writes when it stops.
 	reportStopped := func(ctx SpecContext, t task.Task) {
 		GinkgoHelper()
@@ -118,41 +74,6 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Status.NewWriter(tx).Set(ctx, &stat)
 		})).To(Succeed())
-	}
-	// streamCommands sends each command written to the task command channel on the
-	// returned channel. It returns once the stream is live.
-	streamCommands := func(ctx SpecContext) <-chan task.Command {
-		GinkgoHelper()
-		streamer := MustSucceed(layer.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys:        channel.Keys{layer.Task.CommandChannelKey()},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		Eventually(responses.Outlet()).Should(Receive())
-		commands := make(chan task.Command, 16)
-		done := make(chan struct{})
-		go func() {
-			defer GinkgoRecover()
-			defer close(done)
-			for res := range responses.Outlet() {
-				for series := range res.Frame.Series() {
-					for sample := range series.Samples() {
-						var cmd task.Command
-						Expect(json.Unmarshal(sample, &cmd)).To(Succeed())
-						commands <- cmd
-					}
-				}
-			}
-		}()
-		DeferCleanup(func() {
-			requests.Close()
-			Eventually(done).Should(BeClosed())
-			Expect(shutdown.Close()).To(Succeed())
-		})
-		return commands
 	}
 	taskExists := func(ctx SpecContext, k task.Key) bool {
 		GinkgoHelper()
@@ -216,10 +137,10 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	It("Should stop a running task that a delete pick removes before its record goes",
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
-			t := createRunningTask(ctx, ch)
+			t := createRunningTask(ctx, db, layer, ch)
 			u := CreateUser(ctx, db, layer)
 			grantDelete(ctx, u, ch, t)
-			driver := expectStop(ctx, streamCommands(ctx), t, func() {
+			driver := expectStop(ctx, streamCommands(ctx, layer), t, func() {
 				reportStopped(ctx, t)
 			})
 			MustSucceed(
@@ -240,11 +161,11 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		ctx SpecContext,
 	) {
 		ch := createChannel(ctx)
-		t := createRunningTask(ctx, ch)
+		t := createRunningTask(ctx, db, layer, ch)
 		u := CreateUser(ctx, db, layer)
 		grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch))
 		grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
-		commands := streamCommands(ctx)
+		commands := streamCommands(ctx, layer)
 		Expect(svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
 			Picks: map[string]impact.Effect{
@@ -263,13 +184,13 @@ var _ = Describe("Running task deletes", Ordered, func() {
 	It("Should stop nothing when the write refuses a record that the delete removes",
 		func(ctx SpecContext) {
 			ch := createChannel(ctx)
-			t := createRunningTask(ctx, ch)
+			t := createRunningTask(ctx, db, layer, ch)
 			u := CreateUser(ctx, db, layer)
 			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch), t.ResourceID())
 			grant(ctx, u, access.ActionDelete, t.ResourceID())
 			grant(ctx, u, access.ActionDelete, resource.ID{Type: resource.TypeStatus})
 			grant(ctx, u, access.ActionUpdate, t.Rack.ResourceID())
-			commands := streamCommands(ctx)
+			commands := streamCommands(ctx, layer)
 			Expect(svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: deleteOf(ch),
 				Picks: map[string]impact.Effect{
@@ -293,13 +214,13 @@ var _ = Describe("Running task deletes", Ordered, func() {
 
 	It("Should delete nothing when the stop fails", func(ctx SpecContext) {
 		ch := createChannel(ctx)
-		t := createRunningTask(ctx, ch)
+		t := createRunningTask(ctx, db, layer, ch)
 		u := CreateUser(ctx, db, layer)
 		grantDelete(ctx, u, ch, t)
 		canceled, cancel := context.WithCancel(ctx)
 		defer cancel()
 		reqCtx := AuthedCtx(canceled, u)
-		driver := expectStop(ctx, streamCommands(ctx), t, cancel)
+		driver := expectStop(ctx, streamCommands(ctx, layer), t, cancel)
 		Expect(svc.ApplyHandler(binder)(reqCtx, apiimpact.ApplyRequest{
 			Change: deleteOf(ch),
 			Picks: map[string]impact.Effect{
@@ -337,11 +258,11 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			"Should stop a running task that a drop pick takes a channel from, and keep it",
 			func(ctx SpecContext) {
 				ch := createChannel(ctx)
-				t := createRunningTask(ctx, ch)
+				t := createRunningTask(ctx, db, layer, ch)
 				before := retrieveTask(ctx, t.Key)
 				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
-				driver := expectStop(ctx, streamCommands(ctx), t, func() {
+				driver := expectStop(ctx, streamCommands(ctx, layer), t, func() {
 					reportStopped(ctx, t)
 				})
 				MustSucceed(
@@ -361,13 +282,13 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		It("Should change nothing when the stop of a task that a pick drops from fails",
 			func(ctx SpecContext) {
 				ch := createChannel(ctx)
-				t := createRunningTask(ctx, ch)
+				t := createRunningTask(ctx, db, layer, ch)
 				before := retrieveTask(ctx, t.Key)
 				u := CreateUser(ctx, db, layer)
 				grantDrop(ctx, u, ch, t)
 				canceled, cancel := context.WithCancel(ctx)
 				defer cancel()
-				driver := expectStop(ctx, streamCommands(ctx), t, cancel)
+				driver := expectStop(ctx, streamCommands(ctx, layer), t, cancel)
 				Expect(svc.ApplyHandler(binder)(
 					AuthedCtx(canceled, u),
 					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
@@ -381,7 +302,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		It("Should stop nothing when the write refuses the task that a drop rewrites",
 			func(ctx SpecContext) {
 				ch := createChannel(ctx)
-				t := createRunningTask(ctx, ch)
+				t := createRunningTask(ctx, db, layer, ch)
 				before := retrieveTask(ctx, t.Key)
 				u := CreateUser(ctx, db, layer)
 				grant(
@@ -392,7 +313,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 					t.ResourceID(),
 				)
 				grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
-				commands := streamCommands(ctx)
+				commands := streamCommands(ctx, layer)
 				Expect(svc.ApplyHandler(binder)(
 					AuthedCtx(ctx, u),
 					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},

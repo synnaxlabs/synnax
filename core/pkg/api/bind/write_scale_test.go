@@ -30,7 +30,7 @@ var _ = Describe("Write and records with many links", func() {
 		ctx SpecContext,
 	) {
 		const n = 5_000
-		views := openTagged[tagged](ctx, string(resource.TypeFramer))
+		views := openTagged[*tagged](ctx, string(resource.TypeFramer))
 		createLabels := func() []string {
 			GinkgoHelper()
 			labels := make([]label.Label, n)
@@ -55,7 +55,7 @@ var _ = Describe("Write and records with many links", func() {
 		doubled := func(key string) apply {
 			holder := tagged{Key: key, Reads: held}
 			Expect(views.NewCreate().Entry(&holder).Exec(ctx, db)).To(Succeed())
-			return change[tagged](key, func(t *tagged) {
+			return change[*tagged](key, func(t *tagged) {
 				t.Reads = append(t.Reads, added...)
 			})
 		}

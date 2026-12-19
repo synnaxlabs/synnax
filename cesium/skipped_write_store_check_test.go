@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -59,7 +58,7 @@ var _ = Describe("Check: a later commit after a write that skipped a channel", f
 						MustSucceed2(w.Write(ctx, at(13), nil))
 						MustSucceed2(w.Commit(ctx, nil))
 					}
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 					Expect(skipped).To(BeTrue())
 					Expect(first).To(BeFalse())
 					Expect(second).To(BeFalse())
@@ -114,6 +113,9 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 				w                *cesium.Writer
 				idx, held, other cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, w = nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS())
 				idx = GenerateChannelKey()
@@ -124,18 +126,12 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 					cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
 					cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
 				)).To(Succeed())
-				w = MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx, held, other},
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
 				}))
 			})
-			skip := func(keys ...cesium.ChannelKey) func(cesium.ChannelKey) bool {
-				if len(keys) == 0 {
-					return nil
-				}
-				return set.New(keys...).Contains
-			}
 			// write writes values to both data channels, at one stamp a second from
 			// the second first, and skips the channels in skipped.
 			write := func(
@@ -156,7 +152,7 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 						telem.NewSeriesV(values...),
 						telem.NewSeriesV(values...),
 					},
-				), skip(skipped...)))
+				), skipping(skipped...)))
 				return out
 			}
 			stored := func(
@@ -180,7 +176,7 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 				ctx SpecContext,
 			) {
 				write(ctx, 10, nil, 1, 2)
-				_, first := MustSucceed2(w.Commit(ctx, skip(other)))
+				_, first := MustSucceed2(w.Commit(ctx, skipping(other)))
 				written := write(ctx, 12, []cesium.ChannelKey{other}, 3, 4)
 				MustSucceed2(w.Commit(ctx, nil))
 				MustSucceed2(w.Commit(ctx, nil))

@@ -54,11 +54,26 @@ struct Chunk {
     /// since the last read: bytes that the UART or the OS dropped because the Driver
     /// read too slowly. Windows counts each kind of overrun once.
     std::size_t overruns = 0;
+    /// @brief dropped is the number of whole messages that a message transport dropped
+    /// since the last read: messages larger than it reads, and the oldest messages of
+    /// a backlog larger than it holds.
+    std::size_t dropped = 0;
 };
 
-/// @brief Transport is a connection to a device, such as a serial port, a TCP client,
-/// or a UDP socket. A read from a byte stream gives the bytes that arrived, and a read
-/// from a datagram socket gives one datagram. It is not safe for concurrent use.
+/// @brief FrameKind is how a transport that marks each message as text or binary, such
+/// as a WebSocket connection, sends one write. A byte stream or a datagram socket
+/// ignores it.
+enum class FrameKind {
+    /// @brief TEXT is a message of UTF-8 text, such as JSON.
+    TEXT,
+    /// @brief BINARY is a message of raw bytes.
+    BINARY,
+};
+
+/// @brief Transport is a connection to a device, such as a serial port, a TCP client, a
+/// UDP socket, or a WebSocket connection. A read from a byte stream gives the bytes
+/// that arrived, and a read from a datagram socket or a WebSocket connection gives one
+/// datagram or message. It is not safe for concurrent use.
 class Transport {
 public:
     virtual ~Transport() = default;
@@ -69,10 +84,15 @@ public:
     virtual std::pair<Chunk, x::errors::Error> read(x::telem::TimeSpan timeout) = 0;
 
     /// @brief blocks until it writes all of data or timeout elapses.
+    /// @param kind whether a transport that marks its messages sends data as text or
+    /// binary.
     /// @returns UNREACHABLE_ERROR when the connection fails or timeout elapses, because
     /// a partial write breaks the stream.
-    virtual x::errors::Error
-    write(std::span<const std::uint8_t> data, x::telem::TimeSpan timeout) = 0;
+    virtual x::errors::Error write(
+        std::span<const std::uint8_t> data,
+        FrameKind kind,
+        x::telem::TimeSpan timeout
+    ) = 0;
 };
 
 /// @brief Completion is the outcome of one asynchronous operation.

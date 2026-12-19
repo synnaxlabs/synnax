@@ -32,7 +32,7 @@
 // connected to other Segments.
 //
 // The confluence package provides a number of built-in Segments that can be used by
-// themselves or embedded into custom Segment(sink) that provide functionality specific
+// themselves or embedded into custom Segments that provide functionality specific
 // to your use case.
 //
 // A Segment is a composition of three interfaces:
@@ -42,11 +42,11 @@
 //     used to stop operations and clear process resources.
 //
 //  2. Source - A Source is the part of the Segment that can send values to output
-//     streams (Inlet(sink)). Inlets(sink) are bound to the Source (and therefore
+//     streams (Inlets). Inlets are bound to the Source (and therefore
 //     Segment) by calling the Source.OutTo(inlets ...Inlet[ValueType]) method.
 //
 //  3. Sink - A Sink is the part of the Segment that can receive values. Input streams
-//     (Outlet(sink)). Outlet(sink) are bound to the Sink (and therefore Segment) by
+//     (Outlets). Outlets are bound to the Sink (and therefore Segment) by
 //     calling the Sink.InFrom(outlets ...Outlet[ValueType]) method.
 //
 // All of this flexibility comes at the cost of needing to follow a few important rules
@@ -65,10 +65,10 @@
 //
 // Related packages:
 //
-//  1. freightfluence - implements transport for writing Segment(sink) that
+//  1. freightfluence - implements transport for writing Segments that
 //     interact with a network freighter.
 //
-//  2. plumber - components for connecting Segment(sink) together and routing
+//  2. plumber - components for connecting Segments together and routing
 //     streams between them.
 package confluence
 
@@ -91,17 +91,17 @@ type Segment[I, O Value] interface {
 	Source[O]
 }
 
-// Flow is an entity that starts goroutines that process a stream of values.
-// All processing goroutines should be started when Flow is called, and should stop
-// when the provided context is cancelled. Any options defined or provided should
-// not affect the algorithmic structure of the Flow, and should instead modify
-// runtime context or behavior.
+// Flow is an entity that starts goroutines that process a stream of values. All
+// processing goroutines should be started when Flow is called, and should stop when the
+// provided context is cancelled. Any options defined or provided should not affect the
+// algorithmic structure of the Flow, and should instead modify runtime context or
+// behavior.
 type Flow interface {
 	// Flow starts the Flow process under the provided signal.Context.
 	Flow(ctx signal.Context, opts ...Option)
 }
 
-// Sink is an interface that accepts values from a set of Outlet(sink). The user of a
+// Sink is an interface that accepts values from a set of Outlets. The user of a
 // Sink should be unaware of what occurs internally, and should only pass values through
 // the Outlet interfaces.
 type Sink[O Value] interface {
@@ -109,19 +109,19 @@ type Sink[O Value] interface {
 	Flow
 }
 
-// Source is an interface that sends values to a set of Inlet(sink). The user of a
-// Source should be unaware of what occurs internally, and should only pass values
-// through the Inlet interfaces.
+// Source is an interface that sends values to a set of Inlets. The user of a Source
+// should be unaware of what occurs internally, and should only pass values through the
+// Inlet interfaces.
 type Source[I Value] interface {
 	OutTo(inlets ...Inlet[I])
 	Flow
 }
 
-// TransformFunc is a function that transforms a value from one type to
-// another. It takes in the input value i and converts it to an output value O. If
-// the returned error is not nil, the transform goroutine will exit with the error.
-// If shouldSend is false, the output value will not be sent, and the transform will
-// move on to processing the next value.
+// TransformFunc is a function that transforms a value from one type to another. It
+// takes in the input value i and converts it to an output value O. If the returned
+// error is not nil, the transform goroutine will exit with the error. If shouldSend is
+// false, the output value will not be sent, and the transform will move on to
+// processing the next value.
 type TransformFunc[I, O Value] func(ctx context.Context, i I) (o O, shouldSend bool, err error)
 
 // Inlet is the end of a Stream that accepts values and can be addressed.
@@ -151,12 +151,6 @@ type Outlet[V Value] interface {
 	// SetOutletAddress sets the OutletAddress of the Outlet.
 	SetOutletAddress(addr address.Address)
 }
-
-// NopFlow implements Flow and does nothing.
-type NopFlow struct{}
-
-// Flow implements Flow.
-func (NopFlow) Flow(signal.Context, ...Option) {}
 
 // Drain drains the provided Outlet.
 func Drain[V Value](out Outlet[V]) {

@@ -12,9 +12,7 @@ package channel
 
 import (
 	"context"
-	"encoding/binary"
 	"slices"
-	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -31,11 +29,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -49,8 +45,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// RBAC checks that the subject can read the inputs of each calculated channel that
-	// a create writes.
+	// RBAC checks whether the subject can retrieve the calculation of each channel that
+	// a create returns, and which channels a delete by path finds.
 	//
 	// [REQUIRED]
 	RBAC *rbac.Service
@@ -58,12 +54,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
-	// Status stores and retrieves statuses.
-	//
-	// [REQUIRED]
-	Status *status.Service
-	// Calculation stores the calculation of each channel that the API gives an
-	// expression.
+	// Calculation finds the calculation that writes each channel.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
@@ -91,7 +82,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Channel = override.Nil(c.Channel, other.Channel)
-	c.Status = override.Nil(c.Status, other.Status)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.Impact = override.Nil(c.Impact, other.Impact)
@@ -101,11 +91,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.channel")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("channel", c.Channel)
-	v.NotNil("status", c.Status)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("holders", c.Holders)
 	v.NotNil("impact", c.Impact)
@@ -118,7 +107,6 @@ type Service struct {
 	db           *gorp.DB
 	access       *rbac.Service
 	internal     *channel.Service
-	status       *status.Service
 	calculations *calculation.Service
 	holders      *taskconfig.Holders
 	impact       *impact.Service
@@ -134,7 +122,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		db:           cfg.DB,
 		access:       cfg.RBAC,
 		internal:     cfg.Channel,
-		status:       cfg.Status,
 		calculations: cfg.Calculation,
 		holders:      cfg.Holders,
 		impact:       cfg.Impact,
@@ -196,8 +183,6 @@ type CreateRequest struct {
 // successfully been created in the cluster.
 type CreateResponse struct {
 	Channels []Channel `json:"channels"`
-	// inputs are the calculation inputs whose data the create checked.
-	inputs channel.Keys
 }
 
 var _ bind.Returns = CreateResponse{}
@@ -220,138 +205,47 @@ func (s *Service) Replay() bind.Replay[CreateResponse, channel.Key] {
 				func(ch Channel, _ int) channel.Key { return ch.Key },
 			)
 		},
-		Seal: func(res CreateResponse) []byte { return encodeKeys(res.inputs) },
 		Retrieve: func(
 			ctx context.Context,
 			tx gorp.Tx,
 			rec gorp.IdempotencyRecord[channel.Key],
 		) (CreateResponse, error) {
-			inputs, err := decodeKeys(rec.Data)
-			if err != nil {
-				return CreateResponse{}, err
-			}
 			var channels []channel.Channel
-			if err = s.internal.NewRetrieve().
+			if err := s.internal.NewRetrieve().
 				Where(channel.MatchKeys(rec.Keys...)).
 				Entries(&channels).
 				Exec(ctx, tx); err != nil {
 				return CreateResponse{}, err
 			}
-			if err = EnforceData(
-				ctx,
-				tx,
-				s.access,
-				auth.GetSubject(ctx),
-				inputs,
-			); err != nil {
-				return CreateResponse{}, err
-			}
-			return s.respond(ctx, tx, channels, inputs)
+			return s.respond(ctx, tx, channels)
 		},
 	}
 }
 
-// errBadKeys is returned when the sealed inputs of a channel create do not decode.
-var errBadKeys = errors.New("[channel] - sealed calculation inputs do not decode")
-
-// encodeKeys returns keys as four little-endian bytes each, or nil for no keys.
-func encodeKeys(keys channel.Keys) []byte {
-	if len(keys) == 0 {
-		return nil
-	}
-	b := make([]byte, 0, 4*len(keys))
-	for _, k := range keys {
-		b = binary.LittleEndian.AppendUint32(b, uint32(k))
-	}
-	return b
-}
-
-// decodeKeys returns the keys that encodeKeys wrote to b.
-func decodeKeys(b []byte) (channel.Keys, error) {
-	if len(b)%4 != 0 {
-		return nil, errBadKeys
-	}
-	if len(b) == 0 {
-		return nil, nil
-	}
-	keys := make(channel.Keys, len(b)/4)
-	for i := range keys {
-		keys[i] = channel.Key(binary.LittleEndian.Uint32(b[4*i:]))
-	}
-	return keys, nil
-}
-
 // Create creates the channels of the request in tx. A create at the path of a deleted
 // channel moves the links of displays to the new channel, so it needs update on each
-// display. An error names a channel that allowed refuses only when the request names
-// that channel.
+// display.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	translated := translateChannelsBackward(req.Channels)
-	var (
-		outputs   channel.Keys
-		unsaved   []calculation.Unsaved
-		unsavedAt []int
-	)
-	for i, ch := range req.Channels {
-		if ch.Expression != "" {
-			ops, err := calculation.FromChannelOperations(ch.Operations)
-			if err != nil {
-				return CreateResponse{}, validate.PathedError(
-					err,
-					strconv.Itoa(i),
-					"operations",
-				)
-			}
-			unsaved = append(unsaved, calculation.Unsaved{
-				Output:     translated[i],
-				Expression: ch.Expression,
-				Operations: ops,
-			})
-			unsavedAt = append(unsavedAt, i)
-		} else if ch.Key.LocalKey() != 0 {
-			outputs = append(outputs, translated[i].Key())
-		}
+	stored := translateChannelsBackward(req.Channels)
+	var opts []channel.CreateOption
+	if req.RetrieveIfNameExists {
+		opts = append(opts, channel.RetrieveIfNameExists())
 	}
-	inputs, err := s.calculations.Inputs(ctx, tx, outputs, unsaved)
-	if err != nil {
+	if err := s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
 	}
-	if err = EnforceData(
-		ctx,
-		tx,
-		s.access,
-		auth.GetSubject(ctx),
-		inputs,
-	); err != nil {
-		return CreateResponse{}, err
-	}
-	stored, err := s.createChannels(
-		ctx,
-		tx,
-		allowed,
-		translated,
-		unsaved,
-		unsavedAt,
-		req.RetrieveIfNameExists,
-	)
-	if err != nil {
-		return CreateResponse{}, err
-	}
-	return s.respond(ctx, tx, stored, inputs)
+	return s.respond(ctx, tx, stored)
 }
 
-// respond returns the response to a create of stored, with inputs as the calculation
-// inputs whose data the create checked.
+// respond returns the response to a create of stored.
 func (s *Service) respond(
 	ctx context.Context,
 	tx gorp.Tx,
 	stored []channel.Channel,
-	inputs channel.Keys,
 ) (CreateResponse, error) {
 	calcs, err := s.calculations.Outputs(ctx, tx, channel.VirtualKeys(stored)...)
 	if err != nil {
@@ -372,29 +266,7 @@ func (s *Service) respond(
 	if err != nil {
 		return CreateResponse{}, err
 	}
-	if len(inputs) == 0 {
-		inputs = nil
-	}
-	return CreateResponse{
-		Channels: s.translateForward(stored, calcs, shown),
-		inputs:   inputs,
-	}, nil
-}
-
-// statusOwners returns the owner of the status of each of channels: the calculation
-// that writes it, or the channel itself.
-func statusOwners(
-	channels []channel.Channel,
-	calcs map[channel.Key]calculation.Calculation,
-) []resource.ID {
-	owners := make([]resource.ID, len(channels))
-	for i, ch := range channels {
-		owners[i] = channel.ResourceID(ch.Key())
-		if c, ok := calcs[ch.Key()]; ok {
-			owners[i] = calculation.ResourceID(c.Key)
-		}
-	}
-	return owners
+	return CreateResponse{Channels: s.translateForward(stored, calcs, shown)}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -439,17 +311,6 @@ func (s *Service) Retrieve(
 	res := RetrieveResponse{
 		Channels: s.translateForward(resChannels, calcs, shown),
 		Seq:      snap.Seq(),
-	}
-	if req.IncludeStatus {
-		// A hidden calculation shows no status: its status names what it reads.
-		owners := statusOwners(resChannels, shown)
-		statuses, err := s.status.Join[struct{}](ctx, snap, owners)
-		if err != nil {
-			return RetrieveResponse{}, err
-		}
-		for i, st := range statuses {
-			res.Channels[i].Status = st
-		}
 	}
 	if req.IncludePath {
 		if err = fillPaths(ctx, snap, resChannels, res.Channels); err != nil {
@@ -548,14 +409,6 @@ func (s *Service) retrieve(
 		req.Where = &where
 	}
 	lookups := exactLookups(req.Where)
-	if req.Where != nil && hasVirtual(*req.Where) {
-		outputs, err := s.outputs(ctx, snap)
-		if err != nil {
-			return nil, err
-		}
-		where := withOldVirtual(*req.Where, outputs)
-		req.Where = &where
-	}
 	var res []channel.Channel
 	if req.Strict {
 		if err := checkStrict(req); err != nil {
@@ -581,66 +434,6 @@ func (s *Service) retrieve(
 		return nil, err
 	}
 	return res, nil
-}
-
-// outputs returns the output of every calculation, whether or not the subject of snap
-// can retrieve the calculation. A channel that the subject cannot retrieve stays out of
-// a retrieve through the channel access filter.
-func (s *Service) outputs(
-	ctx context.Context,
-	snap bind.Snapshot,
-) ([]channel.Key, error) {
-	var calcs []calculation.Calculation
-	if err := s.calculations.NewRetrieve().Entries(&calcs).Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return lo.Map(calcs, func(c calculation.Calculation, _ int) channel.Key {
-		return c.Output
-	}), nil
-}
-
-// hasVirtual reports whether w or a child of w filters on virtual.
-func hasVirtual(w channel.Where) bool {
-	return w.Virtual != nil ||
-		slices.ContainsFunc(w.And, hasVirtual) ||
-		slices.ContainsFunc(w.Or, hasVirtual) ||
-		(w.Not != nil && hasVirtual(*w.Not))
-}
-
-// withOldVirtual returns w with the meaning of virtual that the old channel API keeps:
-// a calculation's output is not virtual. outputs are the outputs of every calculation.
-func withOldVirtual(w channel.Where, outputs []channel.Key) channel.Where {
-	// An empty Or matches nothing, so a nil child list stays nil.
-	if w.And != nil {
-		w.And = lo.Map(w.And, func(c channel.Where, _ int) channel.Where {
-			return withOldVirtual(c, outputs)
-		})
-	}
-	if w.Or != nil {
-		w.Or = lo.Map(w.Or, func(c channel.Where, _ int) channel.Where {
-			return withOldVirtual(c, outputs)
-		})
-	}
-	if w.Not != nil {
-		not := withOldVirtual(*w.Not, outputs)
-		w.Not = &not
-	}
-	if w.Virtual == nil || len(outputs) == 0 {
-		return w
-	}
-	output := channel.Where{Key: &filter.Set[channel.Key]{In: outputs}}
-	virtual := channel.Where{And: []channel.Where{
-		{Virtual: new(true)},
-		{Not: &output},
-	}}
-	line := virtual
-	if !*w.Virtual {
-		line = channel.Where{Not: &virtual}
-	}
-	w.Virtual = nil
-	// Joining the and of w keeps the path of every other line in a validation error.
-	w.And = append(w.And, line)
-	return w
 }
 
 // enforceLookups returns access denied when the subject of snap cannot retrieve a
@@ -838,7 +631,8 @@ func looksUp(w channel.Where) bool {
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
 		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
+		w.Virtual == nil && w.Calculated == nil && len(w.Groups) == 0 &&
+		len(w.Within) == 0 && w.Grouped == nil && w.Used == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact
@@ -863,9 +657,8 @@ func exactLookups(where *channel.Where) []channel.Where {
 	return lo.Filter(lines, func(l channel.Where, _ int) bool { return looksUp(l) })
 }
 
-// translateForward returns the old API form of channels. Each channel that a
-// calculation in calcs writes is calculated, and has the key, expression, and
-// operations of that calculation when shown holds it.
+// translateForward returns the API form of channels. Each channel that a calculation in
+// calcs writes is calculated, and has the key of that calculation when shown holds it.
 func (s *Service) translateForward(
 	channels []channel.Channel,
 	calcs map[channel.Key]calculation.Calculation,
@@ -874,20 +667,15 @@ func (s *Service) translateForward(
 	translated := translateChannelsForward(channels, s.internal.IsBuiltin)
 	for i := range translated {
 		_, translated[i].Calculated = calcs[translated[i].Key]
-		c, ok := shown[translated[i].Key]
-		if !ok {
-			continue
+		if c, ok := shown[translated[i].Key]; ok {
+			translated[i].Calculation = new(c.Key)
 		}
-		translated[i].Calculation = new(c.Key)
-		translated[i].Expression = c.Expression
-		translated[i].Operations = calculation.ToChannelOperations(c.Operations)
 	}
 	return translated
 }
 
 // shown returns the calculations of calcs that readable allows, given the record and
-// every channel it links. The old API shows the output of any other calculation as a
-// plain virtual channel.
+// every channel it links.
 func (s *Service) shown(
 	calcs map[channel.Key]calculation.Calculation,
 	readable func(ids []resource.ID) (bool, error),
@@ -1117,48 +905,19 @@ func EnforceData(
 	})
 }
 
-// DispatchRequest carries an action sequence to apply to a single channel. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single channel.
 type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 
-// DispatchResponse carries the actions that the Core added to a dispatch, such as a set
-// of the data type that an expression edit infers.
+// DispatchResponse carries the actions that the Core added to a dispatch.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// editedInputs returns the inputs of the calculation that writes the channel with key,
-// which an edit compiled in tx, so its stored reads are current.
-func (s *Service) editedInputs(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-) (channel.Keys, error) {
-	calcs, err := s.calculations.Outputs(ctx, tx, key)
-	if err != nil {
-		return nil, err
-	}
-	c := calcs[key]
-	return s.calculations.Inputs(ctx, tx, nil, []calculation.Unsaved{{
-		Output:     channel.Channel{Leaseholder: key.Lease(), LocalKey: key.LocalKey()},
-		Expression: c.Expression,
-		Operations: c.Operations,
-		Compiled:   true,
-		Reads:      c.Reads,
-	}})
-}
-
 // PrepareDispatch prepares the text part of a dispatch, outside the write lock, for
-// DispatchPrepared. It returns nil when req edits only the calculation. It returns an
-// error that wraps access.ErrDenied, and reads no channel, when the subject cannot
-// update the channel of req, whether or not it exists.
+// DispatchPrepared. It returns an error that wraps access.ErrDenied, and reads no
+// channel, when the subject cannot update the channel of req, whether or not it exists.
 func (s *Service) PrepareDispatch(
 	ctx context.Context,
 	req DispatchRequest,
 ) (*tree.TextPass, error) {
-	chanActs, _ := splitActions(req.Actions)
-	if len(chanActs) == 0 {
-		return nil, nil
-	}
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.access.NewEnforcer(snap).Enforce(ctx, access.Request{
 			Subject: auth.GetSubject(ctx),
@@ -1168,21 +927,20 @@ func (s *Service) PrepareDispatch(
 	}); err != nil {
 		return nil, err
 	}
-	return s.tree.PrepareDispatch(ctx, req.Key, chanActs...)
+	return s.tree.PrepareDispatch(ctx, req.Key, req.Actions...)
 }
 
 // Dispatch applies the action sequence to the target channel atomically. When it
 // changes a channel's path, it edits the Arc and calculation text that names the old
 // path, and heals the tombstone at each new path with the defaults. Subscribers to the
-// channel action channel receive the sequence after the transaction commits. An error
-// names a channel that allowed refuses only when the request names that channel.
+// channel action channel receive the sequence after the transaction commits. Only the
+// calculation API edits the expression and the operations of a calculation.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return s.DispatchPrepared(ctx, tx, allowed, req, nil)
+	return s.DispatchPrepared(ctx, tx, req, nil)
 }
 
 // DispatchPrepared applies the action sequence as Dispatch does, with the text part
@@ -1190,36 +948,18 @@ func (s *Service) Dispatch(
 func (s *Service) DispatchPrepared(
 	ctx context.Context,
 	tx gorp.Tx,
-	allowed bind.Retrievable,
 	req DispatchRequest,
 	pass *tree.TextPass,
 ) (DispatchResponse, error) {
-	computed, err := s.applyChannel(
+	computed, err := s.tree.Dispatch(
 		ctx,
 		tx,
-		allowed,
-		pass,
 		req.DispatchKey,
 		req.Key,
-		req.Actions,
+		pass,
+		req.Actions...,
 	)
 	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if !slices.ContainsFunc(req.Actions, editsCalculation) {
-		return DispatchResponse{Actions: computed}, nil
-	}
-	inputs, err := s.editedInputs(ctx, tx, req.Key)
-	if err != nil {
-		return DispatchResponse{}, err
-	}
-	if err = EnforceData(
-		ctx,
-		tx,
-		s.access,
-		auth.GetSubject(ctx),
-		inputs,
-	); err != nil {
 		return DispatchResponse{}, err
 	}
 	return DispatchResponse{Actions: computed}, nil

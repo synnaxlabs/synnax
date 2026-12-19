@@ -16,17 +16,5 @@ export const GROUP: Group = {
   scope: "schematic_symbol",
   name: "Process",
   Icon: Icon.Process,
-  symbols: [
-    "agitator",
-    "cross_beam_agitator",
-    "flat_blade_agitator",
-    "heat_exchanger_general",
-    "heat_exchanger_m",
-    "heat_exchanger_straight_tube",
-    "helical_agitator",
-    "paddle_agitator",
-    "propeller_agitator",
-    "rotary_mixer",
-    "static_mixer",
-  ],
+  symbols: ["static_mixer"],
 };

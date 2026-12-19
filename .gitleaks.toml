@@ -19,6 +19,8 @@ paths = [
     '''^driver/http/(mock|testutil)/test_key\.pem$''',
     '''^freighter/cpp/grpc/(mock|testutil)/test_(leaf_)?key\.pem$''',
     '''^core/pkg/service/driver/testdata/critical_extension_key\.pem$''',
+    '''^console/src-tauri/testdata/test_key\.pem$''',
+    '''^core/pkg/service/certificate/testdata/rsa1024_key\.pem$''',
 ]
 
 [[allowlists]]

@@ -16,10 +16,6 @@ import { Session } from "@/session";
 
 const exceptionZ = z.object({ details: Status.exceptionDetailsZ });
 
-/** The fields the notifications fold identical statuses on. */
-const identity = ({ variant, name, message, description }: Status.Status): string =>
-  JSON.stringify([variant, name, message, description]);
-
 /**
  * Returns a function that reports each error status the Console shows. Every error
  * marks the moment in the recording with `error_shown`, and one that carries an
@@ -39,7 +35,7 @@ const createStatusReporter = (
       session = current;
       reported.clear();
     }
-    const key = identity(status);
+    const key = Status.identity(status);
     if (reported.has(key)) return;
     reported.add(key);
     sink.capture("error_shown", {});

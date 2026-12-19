@@ -7,12 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, project, type Synnax } from "@synnaxlabs/client";
+import {
+  access,
+  calculation,
+  channel,
+  DataType,
+  framer,
+  group,
+  project,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
 import {
   builtinsFetches,
+  createChannelGroup,
   createTestClient,
+  createTestClientWithPolicy,
   holdResponses,
   isBuiltinsFetch,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -52,33 +65,6 @@ const scrollToEnd = async (client: Synnax) => {
     await waitFor(() => expect(result.current.variant).toBe("success"));
   }
   return { length: result.current.data.length, complete: result.current.complete };
-};
-
-/** The message of the status that the Core writes to a calculation that fails. */
-const FAILED = "Failed to compile calculation";
-
-/**
- * Deletes the input of a calculated channel, so the Core writes an error status to its
- * calculation, and waits until a client with nothing cached reads the status.
- */
-const breakCalculation = async (
-  client: Synnax,
-  calc: channel.Channel,
-  source: channel.Channel,
-): Promise<void> => {
-  await client.channels.delete(source.key);
-  await expect
-    .poll(
-      async () =>
-        (
-          await createTestClient().channels.retrieve({
-            where: { key: { in: [calc.key] } },
-            includeStatus: true,
-          })
-        )[0].status?.message,
-      { interval: 200 },
-    )
-    .toBe(FAILED);
 };
 
 describe("useList with the built-in keys", () => {
@@ -254,7 +240,7 @@ describe("queries", () => {
       });
     });
 
-    it("should retrieve and edit existing channel", async () => {
+    it("should retrieve an existing channel and leave its name on save", async () => {
       const name = id.create();
       const existingChannel = await client.channels.create({
         name,
@@ -272,16 +258,16 @@ describe("queries", () => {
       expect(result.current.form.value().dataType).toEqual(DataType.FLOAT64.toString());
       expect(result.current.form.value().virtual).toBe(true);
 
-      const updatedName = id.create();
-
       act(() => {
-        result.current.form.set(path.name, updatedName);
-        result.current.save({ signal: controller.signal });
+        result.current.form.set(path.name, id.create());
       });
-
-      await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(updatedName);
+      await act(async () => {
+        await result.current.saveAsync({ signal: controller.signal });
       });
+      expect(result.current.variant).toEqual("success");
+      // The caller renames the channel apart, through a plan of what it changes.
+      const stored = await client.channels.retrieve(existingChannel.key);
+      expect(stored.name).toEqual(name);
     });
 
     it("should update form when channel is updated externally", async () => {
@@ -449,173 +435,29 @@ describe("queries", () => {
       });
     });
 
-    const createCalculated = async () => {
-      const source = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
-      const calc = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${source.name} * 2`,
-      });
-      return { calc, source };
-    };
-
-    it("should retrieve a calculated channel with its error status", async () => {
-      const { calc, source } = await createCalculated();
-      await breakCalculation(client, calc, source);
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
+    it("should not fetch for plain channels", async () => {
+      const plain = await Promise.all(
+        [0, 1, 2].map(
+          async () =>
+            await client.channels.create({
+              name: id.create(),
+              dataType: DataType.FLOAT32,
+              virtual: true,
+            }),
+        ),
       );
-      await waitFor(() => {
-        expect(result.current).not.toBeNull();
-        expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-    });
-
-    it("should retrieve a calculated channel without a status", async () => {
-      const { calc } = await createCalculated();
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
+      const local = createTestClient();
+      await local.channels.retrieve(plain.map(({ key }) => key));
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      const send = spyOnSend(local);
+      const { result } = renderHook(
+        () => plain.map(({ key }) => Channel.use({ key })),
+        { wrapper: localWrapper },
       );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeUndefined();
-    });
-
-    it("should react to status changes on a calculated channel", async () => {
-      const { calc, source } = await createCalculated();
-      const { result } = await renderHookSuspended(
-        () => Channel.use({ key: calc.key }),
-        {
-          wrapper,
-        },
-      );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeUndefined();
-
-      // The Core writes an error status to the calculation once its input is gone.
-      await act(async () => {
-        await client.channels.delete(source.key);
-      });
-      await waitFor(() => {
-        expect(result.current?.status?.variant).toEqual("error");
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-    });
-
-    describe("calculated channel cached without a status", () => {
-      const createCalculatedWithStatus = async () => {
-        const { calc, source } = await createCalculated();
-        await breakCalculation(client, calc, source);
-        return calc;
-      };
-
-      it("should fetch the status after a status-free fetch", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const { result } = await renderHookSuspended(
-          () => Channel.use({ key: calc.key }),
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-
-      it("should fetch the status after a channel arrives on the stream", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.connect();
-        await waitForStreamLive(local.connection);
-        const name = id.create();
-        await client.channels.rename(calc.key, name);
-        await waitFor(() =>
-          expect(local.channels.store.get(calc.key)?.name).toBe(name),
-        );
-        const { result } = await renderHookSuspended(
-          () => Channel.use({ key: calc.key }),
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        expect(result.current?.status?.message).toEqual(FAILED);
-      });
-
-      it("should fetch the status for a subscriber with no fetch", async () => {
-        const calc = await createCalculatedWithStatus();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const seen: (channel.Status | undefined)[] = [];
-        const { result } = renderHook(
-          () => {
-            const res = Channel.useResult({ key: calc.key });
-            if (res.data != null) seen.push(res.data.status);
-            return res;
-          },
-          { wrapper: await createAsyncSynnaxWrapper({ client: local }) },
-        );
-        await waitFor(() =>
-          expect(result.current.data?.status?.message).toEqual(FAILED),
-        );
-        expect(seen.every((status) => status != null)).toBe(true);
-      });
-
-      it("should fetch once when the channel has no status row", async () => {
-        const { calc } = await createCalculated();
-        const local = createTestClient();
-        await local.channels.retrieve([calc.key]);
-        const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        const send = spyOnSend(local);
-        const mount = async () =>
-          await renderHookSuspended(() => Channel.use({ key: calc.key }), {
-            wrapper: localWrapper,
-          });
-        const first = await mount();
-        expect(first.result.current?.status).toBeUndefined();
-        first.unmount();
-        const second = await mount();
-        expect(second.result.current?.key).toEqual(calc.key);
-        expect(
-          send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-        ).toEqual([]);
-        expect(
-          send.mock.calls.filter(([target]) => target === "/status/retrieve"),
-        ).toHaveLength(1);
-      });
-
-      it("should not fetch for plain channels", async () => {
-        const plain = await Promise.all(
-          [0, 1, 2].map(
-            async () =>
-              await client.channels.create({
-                name: id.create(),
-                dataType: DataType.FLOAT32,
-                virtual: true,
-              }),
-          ),
-        );
-        const local = createTestClient();
-        await local.channels.retrieve(plain.map(({ key }) => key));
-        const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-        const send = spyOnSend(local);
-        const { result } = renderHook(
-          () => plain.map(({ key }) => Channel.use({ key })),
-          { wrapper: localWrapper },
-        );
-        expect(result.current.map((ch) => ch?.key)).toEqual(
-          plain.map(({ key }) => key),
-        );
-        const unaryTargets = send.mock.calls.map(([target]) => target);
-        expect(unaryTargets).not.toContain("/channel/retrieve");
-        expect(unaryTargets).not.toContain("/status/retrieve");
-      });
+      expect(result.current.map((ch) => ch?.key)).toEqual(plain.map(({ key }) => key));
+      const unaryTargets = send.mock.calls.map(([target]) => target);
+      expect(unaryTargets).not.toContain("/channel/retrieve");
+      expect(unaryTargets).not.toContain("/status/retrieve");
     });
   });
 
@@ -689,6 +531,32 @@ describe("queries", () => {
       });
       await waitFor(() => expect(result.current.name.data).toEqual(name));
       expect(result.current.kind.data).toBe(before);
+    });
+  });
+
+  describe("useResultCalculation", () => {
+    it("should read the key of the calculation that writes a channel", async () => {
+      const source = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name} * 2`,
+      });
+      const { result } = renderHook(
+        () => ({
+          output: Channel.useResultCalculation({ key: calc.output }),
+          source: Channel.useResultCalculation({ key: source.key }),
+        }),
+        { wrapper },
+      );
+      await waitFor(() => {
+        expect(result.current.output.data).toEqual(calc.key);
+        expect(result.current.source.variant).toEqual("success");
+      });
+      expect(result.current.source.data).toBeUndefined();
     });
   });
 
@@ -804,147 +672,512 @@ describe("queries", () => {
   });
 
   describe("useCalculatedForm", () => {
-    it("should create a new calculated channel", async () => {
-      const sourceChannel = await client.channels.create({
+    const cpath = Channel.calculatedFormPath;
+
+    const createSource = async () =>
+      await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
         virtual: true,
       });
 
+    const storedOf = async (key: calculation.Key) =>
+      await createTestClient().calculations.retrieve({ key });
+
+    it("should create a calculation and its output channel", async () => {
+      const source = await createSource();
       const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
         wrapper,
       });
-
-      const calculatedName = id.create();
-
+      const name = id.create();
+      const expression = `return ${source.name} * 2`;
       act(() => {
-        result.current.form.set(path.name, calculatedName);
-        result.current.form.set(path.dataType, DataType.FLOAT32.toString());
-        result.current.form.set(path.virtual, true);
-        result.current.form.set(path.expression, `return ${sourceChannel.name} * 2`);
+        result.current.form.set(cpath.name, name);
+        result.current.form.set(cpath.expression, expression);
         result.current.save({ signal: controller.signal });
       });
-
-      await waitFor(() => {
-        expect(result.current.form.value().name).toEqual(calculatedName);
-        expect(result.current.form.value().expression).toEqual(
-          `return ${sourceChannel.name} * 2`,
-        );
-        expect(result.current.form.value().key).toBeDefined();
-        expect(result.current.form.value().key).toBeGreaterThan(0);
-      });
+      await waitFor(() => expect(result.current.form.value().key).toBeGreaterThan(0));
+      const { key, calculation: calcKey } = result.current.form.value();
+      if (calcKey == null) throw new Error("the form holds no calculation key");
+      const stored = await storedOf(calcKey);
+      expect(stored.output).toEqual(key);
+      expect(stored.expression).toEqual(expression);
+      const output = await client.channels.retrieve(key);
+      expect(output.name).toEqual(name);
+      expect(output.calculated).toBe(true);
     });
 
-    it("should retrieve and edit existing calculated channel", async () => {
-      const sourceChannel = await client.channels.create({
+    it("should create a calculated channel with its description", async () => {
+      const source = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name} * 2`);
+        result.current.form.set(cpath.description, "  Twice the source \n");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { key } = result.current.form.value();
+      expect(key).toBeGreaterThan(0);
+      const stored = await createTestClient().channels.retrieve(key);
+      expect(stored.description).toEqual("Twice the source");
+    });
+
+    it("should create the output channel in the group of the form", async () => {
+      const source = await createSource();
+      const folder = await createChannelGroup(client);
+      const { result } = renderHook(
+        () =>
+          Channel.useCalculatedForm({
+            query: null,
+            initialValues: {
+              ...Channel.ZERO_CALCULATED_FORM_VALUES,
+              group: folder.key,
+            },
+          }),
+        { wrapper },
+      );
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+      });
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      const output = await client.channels.retrieve(result.current.form.value().key);
+      expect(output.group).toEqual(folder.key);
+    });
+
+    it("should load and save the expression of a calculation", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
+        expression: `return ${source.name} + 1`,
       });
-
-      const existingName = id.create();
-      const existingCalculated = await client.channels.create({
-        name: existingName,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${sourceChannel.name} + 1`,
-      });
-
+      const output = await client.channels.retrieve(calc.output);
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existingCalculated.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-
-      expect(result.current.form.value().name).toEqual(existingName);
-      expect(result.current.form.value().expression).toEqual(
-        `return ${sourceChannel.name} + 1`,
+      expect(result.current.form.value()).toMatchObject({
+        name: output.name,
+        calculation: calc.key,
+        expression: `return ${source.name} + 1`,
+        operations: [{ type: "none", duration: TimeSpan.ZERO }],
+      });
+      act(() => result.current.form.set(cpath.expression, `return ${source.name} * 3`));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect((await storedOf(calc.key)).expression).toEqual(
+        `return ${source.name} * 3`,
       );
-      expect(result.current.form.value().operations).toEqual([
-        { type: "none", resetChannel: 0, duration: TimeSpan.ZERO },
-      ]);
-
-      act(() => {
-        result.current.form.set(path.expression, `return ${sourceChannel.name} * 3`);
-        result.current.save({ signal: controller.signal });
-      });
-
-      await waitFor(async () => {
-        expect(result.current.form.value().expression).toEqual(
-          `return ${sourceChannel.name} * 3`,
-        );
-        const stored = await client.channels.retrieve(existingCalculated.key);
-        expect(stored.expression).toEqual(`return ${sourceChannel.name} * 3`);
-      });
     });
 
-    it("should save a rename and new operations of a calculated channel", async () => {
-      const sourceChannel = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-      });
+    it("should save new operations of a calculated channel and leave its name", async () => {
+      const source = await createSource();
       const resetChannel = await client.channels.create({
         name: id.create(),
         dataType: DataType.BOOLEAN,
         virtual: true,
       });
-      const existing = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        expression: `return ${sourceChannel.name}`,
+      const original = id.create();
+      const calc = await client.calculations.create({
+        name: original,
+        expression: `return ${source.name}`,
       });
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       const name = id.create();
-      const operations: channel.Operation[] = [
-        { type: "avg", resetChannel: resetChannel.key, duration: TimeSpan.seconds(5) },
-      ];
       act(() => {
-        result.current.form.set(path.name, name);
-        result.current.form.set(path.operations, operations);
+        result.current.form.set(cpath.name, name);
+        result.current.form.set(cpath.operations, [
+          {
+            type: "avg",
+            reset: resetChannel.key,
+            duration: TimeSpan.seconds(5),
+          },
+        ]);
       });
       await act(async () => {
         await result.current.saveAsync();
       });
       expect(result.current.variant).toEqual("success");
-      await waitFor(async () => {
-        const stored = await client.channels.retrieve(existing.key);
-        expect(stored.name).toEqual(name);
-        expect(stored.expression).toEqual(`return ${sourceChannel.name}`);
-        expect(stored.operations).toEqual(operations);
-      });
+      // The caller renames the channel apart, through a plan of what it changes.
+      expect((await client.channels.retrieve(calc.output)).name).toEqual(original);
+      const stored = await storedOf(calc.key);
+      expect(stored.expression).toEqual(`return ${source.name}`);
+      expect(stored.operations).toEqual([
+        { type: "avg", reset: resetChannel.key, duration: TimeSpan.seconds(5) },
+      ]);
     });
 
-    it("should save an edited description of a calculated channel", async () => {
-      const source = await client.channels.create({
+    it("should save a cleared reset channel as a window with no reset", async () => {
+      const source = await createSource();
+      const reset = await client.channels.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
+        dataType: DataType.BOOLEAN,
         virtual: true,
       });
-      const existing = await client.channels.create({
+      const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
         expression: `return ${source.name}`,
+        operations: [{ ...window, reset: reset.key }],
       });
       const { result } = await renderHookSuspended(
-        () => Channel.useCalculatedForm({ query: { key: existing.key } }),
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
-      act(() => result.current.form.set(path.description, "  Twice the source \n"));
+      expect(result.current.form.value().operations).toEqual([
+        { ...window, reset: reset.key },
+      ]);
+      act(() => result.current.form.set(cpath.operations[0].reset, undefined));
       await act(async () => {
         await result.current.saveAsync();
       });
       expect(result.current.variant).toEqual("success");
-      expect((await client.channels.retrieve(existing.key)).description).toEqual(
+      expect((await storedOf(calc.key)).operations).toStrictEqual([window]);
+    });
+
+    it("should save an edit to an operation that the form loaded", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ type: "avg", duration: TimeSpan.seconds(5) }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.operations[0].type, "max"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "max", duration: TimeSpan.seconds(5) },
+      ]);
+    });
+
+    it("should show no duration as zero and save zero as no duration", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ type: "avg" }, { type: "max", duration: TimeSpan.seconds(5) }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const duration = () =>
+        TimeSpan.z.parse(result.current.form.value().operations[0].duration);
+      expect(duration().isZero).toBe(true);
+      act(() => result.current.form.set(cpath.operations[1].duration, TimeSpan.ZERO));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "avg" },
+        { type: "max" },
+      ]);
+    });
+
+    it("should keep the operations after the first when it saves an edit", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [
+          { type: "avg", duration: TimeSpan.seconds(5) },
+          { type: "max", duration: TimeSpan.seconds(10) },
+        ],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.operations[0].type, "min"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "min", duration: TimeSpan.seconds(5) },
+        { type: "max", duration: TimeSpan.seconds(10) },
+      ]);
+    });
+
+    it("should keep the operations after one that a save took out", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [
+          { type: "avg", duration: TimeSpan.seconds(5) },
+          { type: "max", duration: TimeSpan.seconds(10) },
+        ],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const types = () => result.current.form.value().operations.map((op) => op.type);
+      act(() => result.current.form.set(cpath.operations[0].type, "none"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const max = { type: "max", duration: TimeSpan.seconds(10) };
+      expect((await storedOf(calc.key)).operations).toEqual([max]);
+      expect(types()).toEqual(["none", "max"]);
+
+      act(() => result.current.form.set(cpath.description, "The peak"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([max]);
+
+      act(() => result.current.form.set(cpath.operations[0].type, "derivative"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).operations).toEqual([
+        { type: "derivative" },
+        max,
+      ]);
+      expect(types()).toEqual(["derivative", "max"]);
+    });
+
+    it("should show a remote change to the operations after a save took one out", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+        operations: [{ type: "derivative" }, { type: "max" }],
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const types = () => result.current.form.value().operations.map((op) => op.type);
+      act(() => result.current.form.set(cpath.operations[0].type, "none"));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      await createTestClient().calculations.dispatch(
+        calc.key,
+        calculation.set({
+          path: ["operations"],
+          value: [{ type: "min" }],
+        }),
+      );
+      await waitFor(() => expect(types()).toEqual(["min"]));
+    });
+
+    it("should save over an expression that another client set during the edit", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const edited = `return ${source.name} * 3`;
+      act(() => result.current.form.set(cpath.expression, edited));
+      await createTestClient().calculations.setExpression(
+        calc.key,
+        `return ${source.name} * 5`,
+      );
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect((await storedOf(calc.key)).expression).toEqual(edited);
+    });
+
+    it("should show a remote change to an untouched expression", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const remote = `return ${source.name} * 9`;
+      await createTestClient().calculations.setExpression(calc.key, remote);
+      await waitFor(() =>
+        expect(result.current.form.value().expression).toEqual(remote),
+      );
+    });
+
+    it("should save no calculation edit when the Core refuses the expression", async () => {
+      const source = await createSource();
+      const reset = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.BOOLEAN,
+        virtual: true,
+      });
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const window = { type: "avg", duration: TimeSpan.seconds(5) } as const;
+      act(() => {
+        result.current.form.set(cpath.expression, `return ${id.create()} * 3`);
+        result.current.form.set(cpath.operations, [{ ...window, reset: reset.key }]);
+      });
+      const before = await storedOf(calc.key);
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      const refused = await storedOf(calc.key);
+      expect(refused.expression).toEqual(`return ${source.name}`);
+      expect(refused.operations).toEqual(before.operations);
+      const edited = `return ${source.name} * 7`;
+      act(() => result.current.form.set(cpath.expression, edited));
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await storedOf(calc.key);
+      expect(stored.expression).toEqual(edited);
+      expect(stored.operations).toEqual([{ ...window, reset: reset.key }]);
+    });
+
+    it("should create a calculated channel with its description for a user who cannot update channels", async () => {
+      const creator = await createTestClientWithPolicy(client, [
+        {
+          name: id.create(),
+          objects: [channel.TYPE_RESOURCE_ID, calculation.TYPE_RESOURCE_ID],
+          actions: ["create", "retrieve"],
+        },
+        {
+          name: id.create(),
+          objects: [
+            framer.TYPE_RESOURCE_ID,
+            group.TYPE_RESOURCE_ID,
+            user.TYPE_RESOURCE_ID,
+            access.role.TYPE_RESOURCE_ID,
+            access.policy.TYPE_RESOURCE_ID,
+          ],
+          actions: ["retrieve"],
+        },
+      ]);
+      const creatorWrapper = await createAsyncSynnaxWrapper({ client: creator });
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper: creatorWrapper,
+      });
+      const name = id.create();
+      act(() => {
+        result.current.form.set(cpath.name, name);
+        result.current.form.set(cpath.expression, "return 2");
+        result.current.form.set(cpath.description, "Two");
+      });
+      let saved = false;
+      await act(async () => {
+        saved = await result.current.saveAsync();
+      });
+      const [output] = await client.channels.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(output.description).toEqual("Two");
+      expect(saved).toBe(true);
+      expect(result.current.variant).toEqual("success");
+    });
+
+    it("should create a calculated channel and its description in one request", async () => {
+      const local = createTestClient();
+      const send = spyOnSend(local);
+      const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper: localWrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 2");
+        result.current.form.set(cpath.description, "Two");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(requestsTo(send, "/calculation/create")).toHaveLength(1);
+      expect(requestsTo(send, "/channel/dispatch")).toHaveLength(0);
+    });
+
+    it("should report a refused create as a failed create", async () => {
+      const reader = await createTestClientWithPolicy(client, {
+        name: id.create(),
+        objects: [
+          channel.TYPE_RESOURCE_ID,
+          calculation.TYPE_RESOURCE_ID,
+          framer.TYPE_RESOURCE_ID,
+          group.TYPE_RESOURCE_ID,
+          user.TYPE_RESOURCE_ID,
+          access.role.TYPE_RESOURCE_ID,
+          access.policy.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      });
+      const readerWrapper = await createAsyncSynnaxWrapper({ client: reader });
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper: readerWrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 2");
+        result.current.form.set(cpath.description, "Two");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      expect(result.current.status.message).toEqual(
+        "Failed to create calculated channel",
+      );
+    });
+
+    it("should save an edited description of a calculated channel", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(cpath.description, "  Twice the source \n"));
+      await act(async () => {
+        await result.current.saveAsync();
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.channels.retrieve(calc.output)).description).toEqual(
         "Twice the source",
       );
+    });
+
+    it("should save a description and an expression edited together", async () => {
+      const source = await createSource();
+      const calc = await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name}`,
+      });
+      const { result } = await renderHookSuspended(
+        () => Channel.useCalculatedForm({ query: { key: calc.output } }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      const edited = `return ${source.name} * 3`;
+      act(() => {
+        result.current.form.set(cpath.description, "Three times the source");
+        result.current.form.set(cpath.expression, edited);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const stored = await createTestClient().channels.retrieve(calc.output);
+      expect(stored.description).toEqual("Three times the source");
+      expect((await storedOf(calc.key)).expression).toEqual(edited);
     });
 
     it("should refuse a description past the cap at its field", async () => {
@@ -952,12 +1185,12 @@ describe("queries", () => {
         wrapper,
       });
       act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.expression, "return 1");
-        result.current.form.set(path.description, "a".repeat(1025));
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "return 1");
+        result.current.form.set(cpath.description, "a".repeat(1025));
       });
       expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.description).status.message).toEqual(
+      expect(result.current.form.get(cpath.description).status.message).toEqual(
         "Description must be at most 1024 characters long",
       );
     });
@@ -968,12 +1201,12 @@ describe("queries", () => {
       });
 
       act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.expression, "");
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "");
       });
 
       expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.expression).status.message).toContain(
+      expect(result.current.form.get(cpath.expression).status.message).toContain(
         "Expression must contain a return statement",
       );
     });
@@ -984,12 +1217,12 @@ describe("queries", () => {
       });
 
       act(() => {
-        result.current.form.set(path.name, id.create());
-        result.current.form.set(path.expression, "sourceChannel * 2");
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, "sourceChannel * 2");
       });
 
       expect(result.current.form.validate()).toBe(false);
-      expect(result.current.form.get(path.expression).status.message).toContain(
+      expect(result.current.form.get(cpath.expression).status.message).toContain(
         "Expression must contain a return statement",
       );
     });
@@ -999,10 +1232,7 @@ describe("queries", () => {
         wrapper,
       });
 
-      expect(result.current.form.value().name).toEqual("");
-      expect(result.current.form.value().expression).toEqual("");
-      expect(result.current.form.value().dataType).toEqual(DataType.FLOAT32.toString());
-      expect(result.current.form.value().virtual).toBe(false);
+      expect(result.current.form.value()).toEqual(Channel.ZERO_CALCULATED_FORM_VALUES);
     });
 
     it("should update form when calculated channel is updated externally", async () => {
@@ -1012,12 +1242,11 @@ describe("queries", () => {
         virtual: true,
       });
 
-      const testCalculated = await client.channels.create({
+      const calc = await client.calculations.create({
         name: id.create(),
-        dataType: DataType.FLOAT32,
-        virtual: true,
         expression: `return ${sourceChannel.name}`,
       });
+      const testCalculated = await client.channels.retrieve(calc.output);
 
       const { result } = await renderHookSuspended(
         () => {

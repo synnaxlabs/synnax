@@ -10,6 +10,7 @@
 package server_test
 
 import (
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -130,20 +131,60 @@ var _ = Describe("Actions", func() {
 		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
-	DescribeTable("Should reject a list edit of the bindings",
-		func(act server.Action) {
-			Expect(server.Reduce(base, act)).Error().
-				To(MatchError(validate.ErrValidation))
-		},
-		Entry("an insert into the reads", server.NewInsertAction(server.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"index": 1, "channel": 3},
-		})),
-		Entry("a move in the writes", server.NewMoveAction(server.MovePayload{
-			Path: []string{"writes"},
-			Key:  "0",
-		})),
-	)
+	Describe("Bindings", func() {
+		insert := func(list string, binding any) server.Action {
+			return server.NewInsertAction(server.InsertPayload{
+				Path:  []string{list},
+				Value: binding,
+				After: new(""),
+			})
+		}
+		remove := func(list, key string) server.Action {
+			return server.NewRemoveAction(server.RemovePayload{
+				Path: []string{list},
+				Key:  key,
+			})
+		}
+		BeforeEach(func() {
+			base.Reads = []server.Read{read(5, 1, 2), read(7, 1, 3)}
+			base.Writes = []server.Write{write(1, 4), write(2, 5)}
+		})
+
+		It("Should insert a read last and keep the others", func() {
+			added := read(9, 1, 6)
+			res := MustSucceed(server.Reduce(base, insert("reads", added)))
+			Expect(res.Reads).To(Equal(append(slices.Clone(base.Reads), added)))
+			Expect(res.Writes).To(Equal(base.Writes))
+		})
+
+		It("Should insert a write last and keep the others", func() {
+			added := write(3, 6)
+			res := MustSucceed(server.Reduce(base, insert("writes", added)))
+			Expect(res.Writes).To(Equal(append(slices.Clone(base.Writes), added)))
+			Expect(res.Reads).To(Equal(base.Reads))
+		})
+
+		It("Should remove one read by its key", func() {
+			res := MustSucceed(server.Reduce(base, remove("reads", "2")))
+			Expect(res.Reads).To(Equal(base.Reads[1:]))
+			Expect(res.Writes).To(Equal(base.Writes))
+		})
+
+		It("Should remove one write by its key", func() {
+			res := MustSucceed(server.Reduce(base, remove("writes", "4")))
+			Expect(res.Writes).To(Equal(base.Writes[1:]))
+			Expect(res.Reads).To(Equal(base.Reads))
+		})
+
+		DescribeTable("Should reject an insert with no key",
+			func(list string, binding any) {
+				Expect(server.Reduce(base, insert(list, binding))).Error().
+					To(MatchError(validate.ErrValidation))
+			},
+			Entry("a read", "reads", map[string]any{"index": 1, "channel": 6}),
+			Entry("a write", "writes", map[string]any{"channel": 6}),
+		)
+	})
 
 	It("Should reject a path past the rack", func() {
 		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().

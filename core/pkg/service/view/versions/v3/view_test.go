@@ -14,21 +14,28 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"
+	"github.com/synnaxlabs/x/encoding/orc"
+	filter "github.com/synnaxlabs/x/filter/versions/v0"
 )
 
 var _ = Describe("View", func() {
 	var (
-		key    uuid.UUID
-		ranges v3.View
-		status v3.View
+		key      uuid.UUID
+		ranges   v3.View
+		status   v3.View
+		channels v3.View
 	)
 	BeforeEach(func() {
 		key = uuid.New()
 		ranges = v3.View{Variant: v3.RangeView{Base: v3.Base{Key: key, Name: "Ranges"}}}
 		status = v3.View{
 			Variant: v3.StatusView{Base: v3.Base{Key: key, Name: "Statuses"}},
+		}
+		channels = v3.View{
+			Variant: v3.ChannelView{Base: v3.Base{Key: key, Name: "Channels"}},
 		}
 	})
 
@@ -37,6 +44,7 @@ var _ = Describe("View", func() {
 			next := uuid.New()
 			Expect(ranges.WithKey(next).GorpKey()).To(Equal(next))
 			Expect(status.WithKey(next).GorpKey()).To(Equal(next))
+			Expect(channels.WithKey(next).GorpKey()).To(Equal(next))
 			Expect(ranges.GorpKey()).To(Equal(key))
 		})
 	})
@@ -49,4 +57,23 @@ var _ = Describe("View", func() {
 			}))
 		})
 	})
+
+	DescribeTable("Should preserve the used filter", func(used *filter.Bool) {
+		original := v3.View{Variant: v3.ChannelView{
+			Base:   v3.Base{Key: key, Name: "Channels"},
+			Where:  &channel.Where{Used: used, Calculated: new(false)},
+			Layout: v3.ChannelLayoutList,
+		}}
+		w := orc.NewWriter(0)
+		Expect(original.EncodeOrc(w)).To(Succeed())
+		var decoded v3.View
+		r := orc.NewReader(nil)
+		r.ResetBytes(w.Bytes())
+		Expect(decoded.DecodeOrc(r)).To(Succeed())
+		Expect(decoded).To(Equal(original))
+	},
+		Entry("absent", (*filter.Bool)(nil)),
+		Entry("unused", &filter.Bool{Eq: new(false)}),
+		Entry("used", &filter.Bool{Eq: new(true)}),
+	)
 })

@@ -38,6 +38,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import gh
+
 WORKFLOW = "ci.yaml"
 GATE = "OK"
 # The exit status of gh_api.sh when a GitHub fault outlasts its retries.
@@ -186,19 +188,10 @@ def sweep(
     return reran, failed
 
 
-def _gh_api(*args: str) -> str:
-    return subprocess.run(
-        [str(Path(__file__).parent / "gh_api.sh"), *args],
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
-    ).stdout
-
-
 def main(argv: list[str]) -> None:
     pulls = json.loads(Path(argv[1]).read_text())
     repo = os.environ["GITHUB_REPOSITORY"]
-    _, failed = sweep(_gh_api, repo, pulls, datetime.now(UTC))
+    _, failed = sweep(gh.api, repo, pulls, datetime.now(UTC))
     if failed:
         sys.exit(1)
 

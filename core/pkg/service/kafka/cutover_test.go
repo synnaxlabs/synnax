@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -37,7 +38,10 @@ import (
 var _ = Describe("DeviceMigration", func() {
 	var rackKey rack.Key
 	BeforeEach(func(ctx SpecContext) {
-		r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+		r := rack.Rack{
+			Name:         "Kafka",
+			Integrations: []rack.Integration{kcluster.Integration},
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -56,7 +60,7 @@ var _ = Describe("DeviceMigration", func() {
 			Properties: props,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		return dev
 	}
@@ -111,6 +115,14 @@ var _ = Describe("DeviceMigration", func() {
 		}))
 		Expect(c.Transport.Variant).To(Equal(kcluster.PlaintextTransport{}))
 		Expect(c.Auth.Variant).To(Equal(kcluster.NoneAuth{}))
+	})
+
+	It("Should move a bracketed IPv6 broker with no port", func(ctx SpecContext) {
+		c := move(ctx, map[string]any{"brokers": []any{"[::1]", "[2001:db8::10]"}})
+		Expect(c.Brokers).To(Equal([]net.Address{
+			{Host: "::1"},
+			{Host: "2001:db8::10"},
+		}))
 	})
 
 	It("Should trust the system roots over TLS", func(ctx SpecContext) {
@@ -178,7 +190,7 @@ var _ = Describe("DeviceMigration", func() {
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		dev := create(ctx, "kafka", map[string]any{"brokers": []any{"a:9092"}})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -186,7 +198,7 @@ var _ = Describe("DeviceMigration", func() {
 			Message: "Connected",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return statusSvc.NewWriter(tx).Set(ctx, &prev)
+			return statusSvc.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		run(ctx)
 		var got kcluster.Status
@@ -208,7 +220,7 @@ var _ = Describe("DeviceMigration", func() {
 			run(ctx)
 			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 			Expect(deviceSvc.NewRetrieve().
-				Where(device.MatchKeys(dev.Key)).
+				Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs))
@@ -267,7 +279,7 @@ var _ = Describe("DeviceMigration", func() {
 				return err
 			}
 			dev.Group = &g.Key
-			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		run(ctx)
 		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
@@ -280,7 +292,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeTrue())
 	})
 
@@ -289,7 +301,7 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		MustSucceed(retrieve(ctx, dev))
 		Expect(deviceSvc.NewRetrieve().
-			Where(device.MatchKeys(dev.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](dev.Key)).
 			Exists(ctx, db)).To(BeFalse())
 	})
 
@@ -297,18 +309,16 @@ var _ = Describe("DeviceMigration", func() {
 		read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
 			GinkgoHelper()
 			var cfg kafka.ReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg
 		}
 		write := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
 			GinkgoHelper()
 			var cfg kafka.WriteConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, kafka.WriteConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, kafka.WriteConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *kafka.WriteConfig](key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			return cfg
 		}
@@ -317,9 +327,9 @@ var _ = Describe("DeviceMigration", func() {
 			key := device.TypedKey(dev.Key)
 			r := kafka.ReadConfig{Key: uuid.New(), Device: &key}
 			w := kafka.WriteConfig{Key: uuid.New(), Device: &key}
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, r)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(ctx, &r)).
 				To(Succeed())
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(ctx, w)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.WriteConfig](db).Set(ctx, &w)).
 				To(Succeed())
 			return r.Key, w.Key
 		}
@@ -360,7 +370,7 @@ var _ = Describe("DeviceMigration", func() {
 				Device: new(device.TypedKey(dev.Key)),
 				Topics: topics,
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *kafka.ReadConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 		}
 		props := map[string]any{"brokers": []any{"a:9092"}}

@@ -678,6 +678,9 @@ func (p Paint) EncodeOrc(w *orc.Writer) error {
 		if err := v.Value.EncodeOrc(w); err != nil {
 			return err
 		}
+	case ThemePaint:
+		w.String("theme")
+		w.String(string(v.Role))
 	default:
 		return errors.Newf("Paint: nil or unknown variant %T", p.Variant)
 	}
@@ -710,6 +713,16 @@ func (p *Paint) DecodeOrc(r *orc.Reader) error {
 		var v ColorPaint
 		if err = v.Value.DecodeOrc(r); err != nil {
 			return err
+		}
+		p.Variant = v
+	case "theme":
+		var v ThemePaint
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Role = GrayRole(rawV)
 		}
 		p.Variant = v
 	default:

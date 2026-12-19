@@ -115,7 +115,7 @@ func (c Channel) ValidateSeries(series telem.Series) error {
 // Validate checks that all channel fields are valid, and returns an error if they are
 // not.
 func (c Channel) Validate() error {
-	v := validate.New("meta")
+	v := validate.New()
 	v.Positive("key", c.Key)
 	v.NotEmptyString("data_type", c.DataType)
 	if c.Virtual {

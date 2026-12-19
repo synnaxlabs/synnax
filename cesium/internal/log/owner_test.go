@@ -49,6 +49,7 @@ type durables struct {
 	seqs    []uint64
 	records [][]log.Record
 	refused []error
+	failed  []error
 	covered []uint64
 }
 
@@ -74,6 +75,18 @@ func (d *durables) refusals() []error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]error(nil), d.refused...)
+}
+
+func (d *durables) onFailed(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.failed = append(d.failed, err)
+}
+
+func (d *durables) failures() []error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]error(nil), d.failed...)
 }
 
 func (d *durables) on(seq uint64, records []log.Record) {
@@ -299,6 +312,10 @@ var _ = Describe("Log", func() {
 				hook  *durables
 				// prepare answers each Prepare of the log under test.
 				prepare func(next uint64)
+				// after is the After of the log under test.
+				after chan struct{}
+				// stop ends the context of the Run of the log under test.
+				stop context.CancelFunc
 			)
 
 			start := func(size int64, sequence uint64) {
@@ -315,6 +332,7 @@ var _ = Describe("Log", func() {
 					OnDurable:     hook.on,
 					OnRefused:     hook.onRefused,
 					OnCovered:     hook.onCovered,
+					OnFailed:      hook.onFailed,
 					Prepare:       func(next uint64) { prepare(next) },
 					OnSwitched:    func(uint64) {},
 					DB:            db,
@@ -322,6 +340,7 @@ var _ = Describe("Log", func() {
 					Sequence:      sequence,
 					DeleteReserve: reserve,
 					PrevCRC:       0xBEEF,
+					After:         after,
 				}))
 			}
 
@@ -330,17 +349,19 @@ var _ = Describe("Log", func() {
 				start(size, 5)
 				ran = make(chan error, 1)
 				ctx, cancel := context.WithCancel(context.Background())
+				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(cancel)
 			}
 
 			closeLog := func() {
 				GinkgoHelper()
-				Expect(l.Close()).To(Succeed())
+				stop()
 				Eventually(ran).Should(Receive(BeNil()))
 			}
 
 			BeforeEach(func() {
+				after = nil
 				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
 				prepare = func(next uint64) { l.Prepared(next, errors.New("no space")) }
 			})
@@ -433,6 +454,7 @@ var _ = Describe("Log", func() {
 					Expect(fs.Ops()).To(HaveLen(before))
 					ran = make(chan error, 1)
 					ctx, cancel := context.WithCancel(context.Background())
+					stop = cancel
 					go func() { ran <- l.Run(ctx) }()
 					DeferCleanup(cancel)
 					DeferCleanup(closeLog)
@@ -516,10 +538,37 @@ var _ = Describe("Log", func() {
 					Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
 						To(MatchError(ContainSubstring("disk fault")))
 					Expect(hook.get()).To(BeEmpty())
-					Expect(l.Close()).To(MatchError(ContainSubstring("disk fault")))
-					Eventually(ran).Should(Receive(BeNil()))
+					stop()
+					Eventually(
+						ran,
+					).Should(Receive(MatchError(ContainSubstring("disk fault"))))
 				},
 			)
+
+			It("Should hand a failed sync of an idle mark to OnFailed once, with no "+
+				"entry to refuse", func() {
+				start(logSize, 5)
+				ctx, cancel := context.WithCancel(context.Background())
+				DeferCleanup(cancel)
+				ran = make(chan error, 1)
+				go func() { ran <- l.Run(ctx) }()
+				fault := errors.New("disk fault")
+				release := fs.Hold()
+				acked := l.Append(of(&log.Drop{Key: 1}))
+				Eventually(fs.Held()).Should(Receive())
+				// The held sync of the frame already passed its fault check, so only
+				// the mark after it fails.
+				fs.FailSync(logName, fault)
+				fs.Unhold()
+				release <- struct{}{}
+				Expect(acked.Wait()).To(Equal(uint64(5)))
+				failed := SatisfyAll(MatchError(fault), MatchError(log.ErrSyncFailed))
+				Eventually(hook.failures).Should(ConsistOf(failed))
+				Expect(hook.refusals()).To(BeEmpty())
+				cancel()
+				Eventually(ran).Should(Receive(MatchError(fault)))
+				Expect(hook.failures()).To(ConsistOf(failed))
+			})
 
 			It("Should run each step of the owner on its executor", func() {
 				open(logSize)
@@ -728,9 +777,9 @@ var _ = Describe("Log", func() {
 				open(logSize)
 				closeLog()
 				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 				Expect(hook.refusals()).
-					To(HaveExactElements(MatchError("log is closed")))
+					To(HaveExactElements(MatchError(log.ErrClosed)))
 			})
 
 			It("Should refuse the first Commit that does not fit and each later one, "+
@@ -794,8 +843,8 @@ var _ = Describe("Log", func() {
 					Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
 						To(SatisfyAll(MatchError(fault), MatchError(log.ErrSyncFailed)))
 					Consistently(ran).ShouldNot(Receive())
-					Expect(l.Close()).To(MatchError(fault))
-					Eventually(ran).Should(Receive(BeNil()))
+					stop()
+					Eventually(ran).Should(Receive(MatchError(fault)))
 				},
 				Entry("sync", func(err error) { fs.FailSync(logName, err) }),
 			)
@@ -822,8 +871,66 @@ var _ = Describe("Log", func() {
 				},
 			)
 
-			It("Should write queued entries and a clean mark at Close, then refuse "+
-				"entries", func() {
+			DescribeTable(
+				"Should refuse each entry of a step after the failed write of a "+
+					"frame ahead of it",
+				func(size, first, second int64) {
+					Expect(log.Prepare(fs, generation, size)).To(Succeed())
+					Expect(log.Prepare(fs, generation+1, size)).To(Succeed())
+					fault := errors.New("disk full")
+					var (
+						l       *log.Log
+						durable []uint64
+					)
+					l = MustSucceed(log.Start(log.Config{
+						FS:       fs,
+						Executor: goExec,
+						OnDurable: func(seq uint64, _ []log.Record) {
+							durable = append(durable, seq)
+						},
+						// The disk frees space once the log refuses the first
+						// frame.
+						OnRefused: func([]log.Record, error) { fs.FailWrite(nil) },
+						Prepare: func(next uint64) {
+							if next == generation+1 {
+								l.Prepared(next, nil)
+							}
+						},
+						OnSwitched:    func(uint64) {},
+						DB:            db,
+						Generation:    generation,
+						Sequence:      5,
+						DeleteReserve: reserve,
+					}))
+					a := l.Append(bigEntry(int(first)))
+					b := l.Append(commitEntry(int(second)))
+					fs.FailWrite(fault)
+					ctx, cancel := context.WithCancel(context.Background())
+					DeferCleanup(cancel)
+					ran := make(chan error, 1)
+					go func() { ran <- l.Run(ctx) }()
+					Expect(a.Wait()).Error().To(MatchError(fault))
+					Expect(b.Wait()).Error().To(MatchError(fault))
+					cancel()
+					Eventually(ran).Should(Receive(BeNil()))
+					Expect(durable).To(BeEmpty())
+				},
+				Entry(
+					"a frame past MaxFrame",
+					int64(64<<20),
+					int64(9<<20),
+					int64(9<<20),
+				),
+				Entry(
+					"a switch to the next log",
+					int64(logSize),
+					int64(100<<10),
+					int64(300<<10),
+				),
+			)
+
+			It("Should write queued entries and a clean mark once the context of Run "+
+				"ends, then refuse entries", func() {
 				open(logSize)
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(5)))
 				closeLog()
@@ -832,11 +939,11 @@ var _ = Describe("Log", func() {
 				Expect(last.Clean).To(BeTrue())
 				Expect(last.Sequence).To(Equal(uint64(6)))
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-					To(MatchError("log is closed"))
+					To(MatchError(log.ErrClosed))
 			})
 
 			DescribeTable(
-				"Should write the mark of Close clean unless the log refused "+
+				"Should write the last mark clean unless the log refused "+
 					"an entry that holds a Seal",
 				func(
 					refused func(n int) *log.Entry,
@@ -858,17 +965,22 @@ var _ = Describe("Log", func() {
 				}, false),
 			)
 
-			It("Should fail queued and later entries when the context of Run ends, "+
-				"and return that error at Close", func() {
-				start(logSize, 1)
-				ctx, cancel := context.WithCancel(context.Background())
-				ran = make(chan error, 1)
-				go func() { ran <- l.Run(ctx) }()
-				cancel()
-				Eventually(ran).Should(Receive(MatchError(context.Canceled)))
+			It("Should write the entries that come after the context of Run ends "+
+				"until After closes, then a clean mark", func() {
+				after = make(chan struct{})
+				open(logSize)
+				stop()
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(5)))
+				Consistently(ran).ShouldNot(Receive())
+				close(after)
+				Eventually(ran).Should(Receive(BeNil()))
+				frames := walk(fileBytes(fs))
+				last := frames[len(frames)-1]
+				Expect(last.Clean).To(BeTrue())
+				Expect(last.Sequence).To(Equal(uint64(6)))
+				Expect(hook.failures()).To(BeEmpty())
 				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().
-					To(MatchError(context.Canceled))
-				Expect(l.Close()).To(MatchError(context.Canceled))
+					To(MatchError(log.ErrClosed))
 			})
 
 			It("Should give each of many concurrent entries one sequence, in linked "+

@@ -12,17 +12,17 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { text } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-interface TextFactoryProps {
+interface FactoryProps {
   level: text.Level;
   includeAnchor?: boolean;
 }
 
 export interface TextProps extends Omit<Text.TextProps, "level"> {}
 
-export const textFactory = ({
+export const factory = ({
   level,
   includeAnchor = false,
-}: TextFactoryProps): FC<TextProps> => {
+}: FactoryProps): FC<TextProps> => {
   const Component = ({ children, id, ...p }: TextProps) => (
     <Text.Text id={id} level={level} {...p}>
       {children}

@@ -84,6 +84,7 @@ const derive = (
     alignment,
     alignmentMultiple: s.alignmentMultiple,
     clock: s.clock,
+    trusted: true,
   });
 
 /** A series in block alignment, with its stretch: the domain of its Core alignment. */
@@ -609,7 +610,6 @@ export class Raw implements Block {
         capacity: s.capacity,
         dataType: DataType.TIMESTAMP,
         timeRange: s.timeRange,
-        glBufferUsage: "dynamic",
         alignment: s.alignment,
         clock: clock.channel,
       });

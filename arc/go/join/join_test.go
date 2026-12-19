@@ -34,6 +34,15 @@ func stamps(alignment telem.Alignment, seconds ...float64) telem.Series {
 
 func values(vs ...float64) telem.Series { return telem.NewSeriesV(vs...) }
 
+// every returns the seconds from from to to, step apart.
+func every(from, to, step float64) []float64 {
+	var out []float64
+	for s := from; s <= to; s += step {
+		out = append(out, s)
+	}
+	return out
+}
+
 // floats returns the samples of a float64 series.
 func floats(s telem.Series) []float64 {
 	out := make([]float64, s.Len())
@@ -210,12 +219,17 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(0, values(1, 2), stamps(0, 1))).
 				To(MatchError(ContainSubstring("input 0 has 2 samples and 1 stamps")))
 		})
-		It("Should refuse a stamp that does not follow the last one pushed", func() {
-			j := newJoin(1, 0, 0)
-			Expect(j.Push(0, values(1), stamps(0, 2))).To(Succeed())
-			Expect(j.Push(0, values(2), stamps(1, 2))).
-				To(MatchError(ContainSubstring("does not follow")))
-		})
+		DescribeTable(
+			"Should refuse a stamp that does not follow the last one pushed",
+			func(first, second []float64) {
+				j := newJoin(1, 0, 0)
+				Expect(j.Push(0, values(first...), stamps(0, first...))).To(Succeed())
+				Expect(j.Push(0, values(second...), stamps(1, second...))).
+					To(MatchError(ContainSubstring("does not follow")))
+			},
+			Entry("in a later push", []float64{2}, []float64{2}),
+			Entry("in the same push", []float64{1}, []float64{2, 2}),
+		)
 		It("Should skip live samples whose stamps do not follow the last one pushed",
 			func() {
 				var now telem.TimeStamp
@@ -236,6 +250,28 @@ var _ = Describe("Join", func() {
 					{4, 1, []float64{9, 40}},
 				}))
 				Expect(runs).To(Equal([]int{0, 0}))
+			})
+		It("Should skip a live sample that does not follow, and keep the samples on "+
+			"each side of it in the push",
+			func() {
+				var now telem.TimeStamp
+				j := MustSucceed(join.New(join.Config{
+					Inputs: floatInputs(2),
+					Live:   true,
+					Now:    at(&now),
+				}))
+				Expect(j.Push(1, values(10, 30, 20), stamps(0, 1, 3, 2))).To(Succeed())
+				Expect(j.Push(0, values(1, 2, 3, 4), stamps(0, 1, 2, 3, 4))).
+					To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStamp(4*telem.Second), &out)
+				got, _ := samples(out)
+				Expect(got).To(Equal([]sample{
+					{1, 0, []float64{1, 10}},
+					{2, 1, []float64{2, 10}},
+					{3, 2, []float64{3, 30}},
+					{4, 3, []float64{4, 30}},
+				}))
 			})
 	})
 
@@ -309,14 +345,14 @@ var _ = Describe("Join", func() {
 			Expect(out.Dropped).To(Equal(1))
 		})
 
-		It(
+		DescribeTable(
 			"Should join only the stamps up to until, and the rest on a later call",
-			func() {
+			func(until telem.TimeStamp) {
 				j := newJoin(2, 0, 0)
 				Expect(j.Push(0, values(1, 2, 3), stamps(0, 1, 2, 3))).To(Succeed())
 				Expect(j.Push(1, values(10), stamps(0, 1))).To(Succeed())
 				var out join.Output
-				j.Next(telem.TimeStamp(2*telem.Second), &out)
+				j.Next(until, &out)
 				got, _ := samples(out)
 				Expect(got).To(HaveLen(2))
 				Expect(j.Push(1, values(30), stamps(1, 3))).To(Succeed())
@@ -325,6 +361,91 @@ var _ = Describe("Join", func() {
 				got, _ = samples(out)
 				Expect(got).To(Equal([]sample{{3, 2, []float64{3, 30}}}))
 			},
+			Entry("at a stamp", telem.TimeStamp(2*telem.Second)),
+			Entry("1 ns before the next stamp", telem.TimeStamp(3*telem.Second-1)),
+		)
+
+		DescribeTable(
+			"Should join a stretch in bulk as it joins each of its stamps alone",
+			func(primary []float64, others [][]float64) {
+				// A text input on the primary's clock keeps Next on its one-stamp path.
+				// Its column leaves the output.
+				read := func(alone bool) join.Output {
+					GinkgoHelper()
+					inputs := floatInputs(len(others) + 1)
+					if alone {
+						inputs = append(inputs, join.Input{DataType: telem.StringT})
+					}
+					j := MustSucceed(join.New(join.Config{Inputs: inputs}))
+					Expect(j.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					for i, o := range others {
+						Expect(j.Push(i+1, values(o...), stamps(0, o...))).To(Succeed())
+					}
+					if alone {
+						text := slices.Repeat([]string{"a"}, len(primary))
+						Expect(j.Push(
+							len(inputs)-1,
+							texts(telem.StringT, text...),
+							stamps(0, primary...),
+						)).To(Succeed())
+					}
+					var out join.Output
+					j.Next(telem.TimeStampMax, &out)
+					for r := range out.Runs {
+						out.Runs[r].Values = out.Runs[r].Values[:len(others)+1]
+					}
+					return out
+				}
+				bulk, alone := read(false), read(true)
+				bulkSamples, bulkRuns := samples(bulk)
+				aloneSamples, aloneRuns := samples(alone)
+				Expect(bulkSamples).To(Equal(aloneSamples))
+				Expect(bulkRuns).To(Equal(aloneRuns))
+				Expect(bulk.Dropped).To(Equal(alone.Dropped))
+				Expect(bulk.Stale).To(Equal(alone.Stale))
+			},
+			Entry(
+				"an input on the primary's clock that misses one stamp",
+				every(1, 10, 1),
+				[][]float64{append(every(1, 4, 1), every(6, 10, 1)...)},
+			),
+			Entry(
+				"a held sample that expires inside the stretch",
+				every(1, 20, 1),
+				[][]float64{every(1, 20, 1), every(0, 5, 1)},
+			),
+			Entry(
+				"a stretch that ends at an input's sample between two stamps",
+				every(1, 10, 1),
+				[][]float64{every(1, 10, 1), every(0.5, 8.5, 2)},
+			),
+			Entry(
+				"a held sample that gives way to the next at a stamp in the stretch",
+				every(1, 12, 1),
+				[][]float64{every(0, 9, 3)},
+			),
+			Entry(
+				"an input with no sample before the first stamps",
+				every(1, 10, 1),
+				[][]float64{every(4, 10, 1)},
+			),
+			Entry(
+				"an input on the primary's clock that stops after its rate changes",
+				append(every(0, 30, 2), 31, 32, 33, 40, 41),
+				[][]float64{append(every(0, 30, 2), 31, 32, 33)},
+			),
+			Entry(
+				"an input on the primary's clock that misses a stamp late in a long "+
+					"stretch",
+				every(1, 200, 1),
+				[][]float64{append(every(1, 149, 1), every(151, 200, 1)...)},
+			),
+			Entry(
+				"an input that shares one stamp in ten, after one on the primary's clock",
+				every(1, 200, 1),
+				[][]float64{every(1, 200, 1), every(0, 200, 10)},
+			),
 		)
 
 		Describe("Hold limit", func() {
@@ -360,6 +481,31 @@ var _ = Describe("Join", func() {
 					}))
 					Expect(runs).To(Equal([]int{0, 0, 1}))
 					Expect(out.Dropped).To(Equal(1))
+				},
+			)
+
+			It(
+				"Should hold an input on the primary's clock by its last 16 intervals",
+				func() {
+					j := newJoin(2, 0, 0)
+					// 16 intervals that alternate 3 s and 1 s have a median of 2 s, so
+					// the limit is 6 s. Without the oldest one, the rate is not steady.
+					ss := make([]float64, 17)
+					for i := range 16 {
+						ss[i+1] = ss[i] + float64(3-2*(i%2))
+					}
+					Expect(j.Push(1, values(ss...), stamps(0, ss...))).To(Succeed())
+					ps := append(slices.Clone(ss), 36, 38, 39)
+					Expect(j.Push(0, values(ps...), stamps(0, ps...))).To(Succeed())
+					var out join.Output
+					j.Next(telem.TimeStampMax, &out)
+					got, _ := samples(out)
+					Expect(got).To(HaveLen(19))
+					Expect(got[18]).To(Equal(sample{38, 18, []float64{38, 32}}))
+					Expect(out.Dropped).To(Equal(1))
+					Expect(
+						out.Stale,
+					).To(Equal([]join.Stale{{Input: 1, Limit: 6 * telem.Second}}))
 				},
 			)
 
@@ -513,8 +659,9 @@ var _ = Describe("Join", func() {
 		)
 	})
 
-	It("Should drop a live primary stamp before the samples that the cap passed",
-		func() {
+	DescribeTable(
+		"Should drop a live primary stamp before the samples that the cap passed",
+		func(next float64, want sample) {
 			var now telem.TimeStamp
 			j := MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),
@@ -529,12 +676,23 @@ var _ = Describe("Join", func() {
 			Expect(j.Push(1, values(vs...), stamps(0, ss...))).To(Succeed())
 			var out join.Output
 			j.Next(0, &out)
-			Expect(j.Push(0, values(1, 2), stamps(0, 1.001, 1.5))).To(Succeed())
+			Expect(j.Push(0, values(1, 2), stamps(0, 1.001, next))).To(Succeed())
 			j.Next(telem.TimeStampMax, &out)
 			got, _ := samples(out)
-			Expect(got).To(Equal([]sample{{1.5, 1, []float64{2, 500}}}))
+			Expect(got).To(Equal([]sample{want}))
 			Expect(out.Dropped).To(Equal(1))
-		})
+		},
+		Entry(
+			"and join a stamp past the input's next sample",
+			1.5,
+			sample{1.5, 1, []float64{2, 500}},
+		),
+		Entry(
+			"and join a stamp before the input's next sample",
+			1.0095,
+			sample{1.0095, 1, []float64{2, 9}},
+		),
+	)
 
 	Describe("A history read whose primary ends first", func() {
 		// A 1 Hz primary to 10 s and a 1 kHz input to 100 s, read in chunks of 4,096.
@@ -782,15 +940,55 @@ var _ = Describe("Join", func() {
 			},
 		)
 
-		Describe("Load", func() {
-			It("Should refuse a load in a history join", func() {
+		It(
+			"Should judge the last sample of an input on the primary's clock by arrival",
+			func() {
+				j := newLive(0)
 				Expect(
-					newJoin(2, 0, 0).Load(1, storedValues, storedStamps),
-				).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("only a live join loads samples")),
-				))
-			})
+					j.Push(1, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5)),
+				).To(Succeed())
+				now = seconds(10)
+				Expect(
+					j.Push(0, values(1, 2, 3, 4, 5), stamps(0, 1, 2, 3, 4, 5)),
+				).To(Succeed())
+				var out join.Output
+				j.Next(telem.TimeStampMax, &out)
+				got, _ := samples(out)
+				// The input's frame arrived 10 s before the primary's, past its 3 s
+				// window, so its last sample is not valid. Each earlier sample has one
+				// after it.
+				Expect(got).To(HaveLen(4))
+				Expect(out.Dropped).To(Equal(1))
+				Expect(
+					out.Stale,
+				).To(Equal([]join.Stale{{Input: 1, Limit: 3 * telem.Second}}))
+			},
+		)
+
+		Describe("Load", func() {
+			It(
+				"Should hold the samples that a history join loads as pushed ones",
+				func() {
+					primary := []float64{18, 18.5, 19, 19.5, 20}
+					pushed := newJoin(2, 0, seconds(18))
+					Expect(pushed.Push(1, storedValues, storedStamps)).To(Succeed())
+					Expect(pushed.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					var want join.Output
+					pushed.Next(telem.TimeStampMax, &want)
+					loaded := newJoin(2, 0, seconds(18))
+					Expect(loaded.Load(1, storedValues, storedStamps)).To(Succeed())
+					Expect(loaded.Push(0, values(primary...), stamps(0, primary...))).
+						To(Succeed())
+					var got join.Output
+					loaded.Next(telem.TimeStampMax, &got)
+					wantSamples, _ := samples(want)
+					gotSamples, _ := samples(got)
+					Expect(gotSamples).To(HaveLen(3))
+					Expect(gotSamples).To(Equal(wantSamples))
+					Expect(got.Dropped).To(Equal(want.Dropped))
+				},
+			)
 			It("Should refuse a load of an arrival-timed input", func() {
 				inputs := floatInputs(2)
 				inputs[1].ArrivalTimed = true
@@ -805,15 +1003,21 @@ var _ = Describe("Join", func() {
 					"input 1 is arrival-timed, so it loads no samples",
 				)))
 			})
-			It("Should refuse a load after the input's first live frame", func() {
-				j := newLive(0)
-				Expect(j.Push(1, values(1), stamps(0, 100))).To(Succeed())
-				Expect(
-					j.Load(1, storedValues, storedStamps),
-				).To(MatchError(ContainSubstring(
-					"input 1 loads after its first live frame",
-				)))
-			})
+			DescribeTable(
+				"Should refuse a load after the input's first push, "+
+					"even of later stamps",
+				func(open func() *join.Join) {
+					j := open()
+					Expect(j.Push(1, values(1), stamps(0, 1))).To(Succeed())
+					Expect(
+						j.Load(1, values(2), stamps(1, 2)),
+					).To(MatchError(ContainSubstring(
+						"input 1 loads after its first push",
+					)))
+				},
+				Entry("live", func() *join.Join { return newLive(0) }),
+				Entry("history", func() *join.Join { return newJoin(2, 0, 0) }),
+			)
 			It("Should refuse a loaded stamp that does not follow the last", func() {
 				j := newLive(0)
 				Expect(j.Load(1, values(1), stamps(0, 2))).To(Succeed())

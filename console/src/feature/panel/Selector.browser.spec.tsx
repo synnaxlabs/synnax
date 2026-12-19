@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
 import { color, uuid } from "@synnaxlabs/x";
@@ -414,6 +415,33 @@ describe("Panel.Selector", () => {
         expect(panel.findTab(srcDoc.root, tab.key)).toBeUndefined();
         expect(mintedDoc.icon).toEqual("valve");
       });
+    });
+
+    it("should light the pills that can take the tab and not its own", async () => {
+      const { source, others } = await createHarness(1);
+      const [destination] = others;
+      const pill = (name: string): Element =>
+        screen.getByText(name).closest(".lyra-tabs__tab") as Element;
+      await startDrag();
+      expect(dropHighlight(pill(destination.name))).toBe("light");
+      expect(dropHighlight(getIconButton(document.body, "add"))).toBe("light");
+      expect(dropHighlight(pill(source.name))).toBe("none");
+      fireEvent.dragEnter(pill(destination.name));
+      await waitFor(() => expect(dropHighlight(pill(destination.name))).toBe("strong"));
+    });
+
+    it("should switch back to the source panel when the tab rests on its pill", async () => {
+      const { store, source, others } = await createHarness(1);
+      const [destination] = others;
+      await startDrag();
+      fireDragOver(screen.getByText(destination.name));
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(destination.key),
+      );
+      fireDragOver(screen.getByText(source.name));
+      await waitFor(() =>
+        expect(Session.Panel.selectSelected(store.getState())).toEqual(source.key),
+      );
     });
 
     it("should switch to a panel a dragged tab rests on", async () => {

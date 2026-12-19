@@ -223,9 +223,8 @@ func TopParent(ctx context.Context, snap gorp.Snapshot, key Key) (*resource.ID, 
 // exist.
 func retrieveGroup(ctx context.Context, snap gorp.Snapshot, key Key) (Group, error) {
 	var g Group
-	err := gorp.NewRetrieve[Key, Group]().
-		Where(gorp.MatchKeys[Key, Group](key)).
-		Entry(&g).
+	err := gorp.BindValue(gorp.NewRetrieve[Key, *Group]().
+		Where(gorp.MatchKeys[Key, *Group](key)), &g).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
 		return Group{}, errors.Wrapf(

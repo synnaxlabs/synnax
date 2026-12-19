@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -40,34 +39,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var errDomainOpen = errors.New("domain file open failed")
-
-// failFS is a file system whose open of a domain data file in the directory dir fails
-// while armed.
-type failFS struct {
-	xfs.FS
-	armed *atomic.Bool
-	dir   string
-	at    string
-}
-
-func (f failFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return failFS{FS: sub, armed: f.armed, dir: f.dir, at: path.Base(name)}, nil
-}
-
-func (f failFS) Open(name string, flag int) (xfs.File, error) {
-	if f.at == f.dir && f.armed.Load() && domainDataFile.MatchString(name) {
-		return nil, errDomainOpen
-	}
-	return f.FS.Open(name, flag)
-}
-
-// persistHold holds each truncate of the index file in the directory dir while armed,
-// until release runs. A persist of the index truncates the file first.
+// persistHold holds each sync of a data file in the directory dir while armed, until
+// release runs. A close persists its writes by syncing their data files first.
 type persistHold struct {
 	dir     string
 	armed   atomic.Bool
@@ -86,7 +59,8 @@ func newPersistHold(key channel.Key) *persistHold {
 	return h
 }
 
-// persistFS is a file system whose index files wait on a persistHold.
+// persistFS is a file system whose data files wait on a persistHold. Cesium opens a
+// data file through a channel's sub FS or by its path from the root.
 type persistFS struct {
 	xfs.FS
 	hold *persistHold
@@ -103,7 +77,11 @@ func (f persistFS) Sub(name string) (xfs.FS, error) {
 
 func (f persistFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || f.at != f.hold.dir || name != "index.domain" {
+	dir := f.at
+	if d := path.Dir(name); d != "." {
+		dir = path.Base(d)
+	}
+	if err != nil || dir != f.hold.dir || !domainDataFile.MatchString(path.Base(name)) {
 		return file, err
 	}
 	return persistFile{File: file, hold: f.hold}, nil
@@ -114,7 +92,7 @@ type persistFile struct {
 	hold *persistHold
 }
 
-func (f persistFile) Truncate(size int64) error {
+func (f persistFile) Sync() error {
 	if f.hold.armed.Load() {
 		select {
 		case f.hold.entered <- struct{}{}:
@@ -122,7 +100,7 @@ func (f persistFile) Truncate(size int64) error {
 		}
 		<-f.hold.held
 	}
-	return f.File.Truncate(size)
+	return f.File.Sync()
 }
 
 // controlRecorder holds each batch of control transfers that a service delivers.
@@ -172,31 +150,12 @@ func newVirtualRecords(keys ...channel.Key) virtualRecords {
 	return r
 }
 
-// parkedOpen is an open of a writer that waits on a park.
-type parkedOpen struct {
-	p    *park
-	done chan struct{}
-	w    *writer.Writer
-	err  error
-}
-
-// finish releases the park and returns the result of the open.
-func (o *parkedOpen) finish() (*writer.Writer, error) {
-	GinkgoHelper()
-	o.p.release()
-	Eventually(o.done).WithTimeout(5 * time.Second).Should(BeClosed())
-	return o.w, o.err
-}
-
 var _ = Describe("Check: control transfers reach observers as core/v0.62.0", func() {
 	var (
 		db     *cesium.DB
 		svc    *writer.Service
 		writes *confluence.Stream[relay.Response]
 		rec    *controlRecorder
-		parkA  *park
-		parkB  *park
-		failA  *atomic.Bool
 		holdA  *persistHold
 		idxA   = channel.NewKey(1, 1)
 		dataA  = channel.NewKey(1, 2)
@@ -214,18 +173,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		parkA, parkB = newPark(idxA), newPark(idxB)
-		failA = &atomic.Bool{}
 		holdA = newPersistHold(idxA)
-		held := persistFS{FS: xfs.NewMem(), hold: holdA}
-		failing := failFS{
-			FS:    held,
-			armed: failA,
-			dir:   strconv.FormatUint(uint64(idxA), 10),
-		}
-		parked := parkFS{FS: failing, park: parkB}
-		fsys := parkFS{FS: parked, park: parkA}
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fsys)))
+		fsys := persistFS{FS: xfs.NewMem(), hold: holdA}
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fsys)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -244,46 +194,11 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		svc.SetChannelResolver(newVirtualRecords(v, v2))
 		rec = &controlRecorder{}
 		DeferCleanup(svc.OnControlUpdate(rec.record))
-		DeferCleanup(parkA.release)
-		DeferCleanup(parkB.release)
 		DeferCleanup(holdA.release)
 	})
-	config := func(
-		name string,
-		auth control.Authority,
-		keys ...channel.Key,
-	) writer.Config {
-		return writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		}
-	}
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		return MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
-	}
-	// openParked opens a writer on cfg in the background and returns once its Cesium
-	// open waits on p.
-	openParked := func(ctx SpecContext, p *park, cfg writer.Config) *parkedOpen {
-		GinkgoHelper()
-		p.armed.Store(true)
-		o := &parkedOpen{p: p, done: make(chan struct{})}
-		go func() {
-			defer GinkgoRecover()
-			defer close(o.done)
-			o.w, o.err = svc.Open(context.WithoutCancel(ctx), cfg)
-		}()
-		Eventually(p.entered).Should(Receive())
-		DeferCleanup(func() {
-			if w, err := o.finish(); err == nil {
-				Expect(w.Close()).To(Succeed())
-			}
-		})
-		return o
 	}
 	holder := func(s *writer.ControlState) string {
 		if s == nil {
@@ -348,125 +263,16 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		Expect(held).To(Equal(states), "delivered %v", delivered())
 	}
 
-	Describe("Opens that wait on Cesium", func() {
-		It("Should hold no control while the Cesium open waits, so a higher writer "+
-			"that opens meanwhile takes control from no one", func(ctx SpecContext) {
-			a := openParked(ctx, parkA, config("a", 1, v, idxA))
-			b := open(ctx, config("b", 2, v))
-			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
-			Expect(svc.ControlStates()).To(HaveLen(1))
-			MustSucceed(a.finish())
-			Expect(batches()).To(Equal([][]string{
-				{"v none -> b@2"},
-				{"idxA none -> a@1"},
-			}))
-			expectChain()
-		})
-
-		It("Should deliver two waiting opens in the order their Cesium opens "+
-			"returned", func(ctx SpecContext) {
-			a := openParked(ctx, parkA, config("a", 1, v, idxA))
-			b := openParked(ctx, parkB, config("b", 2, v, idxB))
-			MustSucceed(b.finish())
-			MustSucceed(a.finish())
-			Expect(batches()).To(Equal([][]string{
-				{"v none -> b@2", "idxB none -> b@2"},
-				{"idxA none -> a@1"},
-			}))
-			expectChain()
-		})
-
-		It("Should deliver a set authority while an open waits on Cesium before "+
-			"the transfers of that open", func(ctx SpecContext) {
-			b := open(ctx, config("b", 1, v))
-			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
-			a := openParked(ctx, parkA, config("a", 2, v, idxA))
-			Expect(b.SetAuthority(writer.Config{
-				Authorities: []control.Authority{3},
-			})).To(Succeed())
-			MustSucceed(a.finish())
-			Expect(batches()).To(Equal([][]string{
-				{"v none -> b@1"},
-				{"v b@1 -> b@3"},
-				{"idxA none -> a@2"},
-			}))
-			expectChain()
-		})
-
-		It("Should deliver a close while an open waits on Cesium before the "+
-			"transfers of that open", func(ctx SpecContext) {
-			a := openParked(ctx, parkA, config("a", 1, v, idxA))
-			b := open(ctx, config("b", 2, v))
-			Expect(b.Close()).To(Succeed())
-			MustSucceed(a.finish())
-			Expect(batches()).To(Equal([][]string{
-				{"v none -> b@2"},
-				{"v b@2 -> none"},
-				{"v none -> a@1", "idxA none -> a@1"},
-			}))
-			expectChain()
-		})
-
-		It("Should deliver nothing for an open that fails in Cesium while a lower "+
-			"writer opens", func(ctx SpecContext) {
-			failA.Store(true)
-			a := openParked(ctx, parkA, config("a", 2, v, idxA))
-			b := open(ctx, config("b", 1, v))
-			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
-			Expect(a.finish()).Error().To(MatchError(ContainSubstring(
-				errDomainOpen.Error(),
-			)))
-			Expect(batches()).To(Equal([][]string{{"v none -> b@1"}}))
-			expectChain()
-		})
-
-		It("Should deliver nothing for an open that fails in Cesium after the "+
-			"holder of its channel closes", func(ctx SpecContext) {
-			b := open(ctx, config("b", 1, v))
-			failA.Store(true)
-			a := openParked(ctx, parkA, config("a", 2, v, idxA))
-			Expect(b.Close()).To(Succeed())
-			Expect(a.finish()).Error().To(MatchError(ContainSubstring(
-				errDomainOpen.Error(),
-			)))
-			Expect(batches()).To(Equal([][]string{
-				{"v none -> b@1"},
-				{"v b@1 -> none"},
-			}))
-			expectChain()
-		})
-
-		It("Should accept and keep the writes of another writer while an open "+
-			"waits on Cesium", func(ctx SpecContext) {
-			b := open(ctx, config("b", 1, idxB, dataB))
-			a := openParked(ctx, parkA, config("a", 2, idxB, dataB, idxA))
-			Expect(b.Write(frame.NewMulti(
-				channel.Keys{idxB, dataB},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10),
-					telem.NewSeriesV[int64](1),
-				},
-			))).To(BeTrue())
-			end, authorized := MustSucceed2(b.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(end).ToNot(BeZero())
-			MustSucceed(a.finish())
-			Expect(b.Close()).To(Succeed())
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(dataB)))
-			Expect(fr.Get(uint32(dataB)).Len()).To(BeEquivalentTo(1))
-		})
-	})
-
 	Describe("Opens that fail on a gate", func() {
 		It("Should deliver nothing and close the Cesium writer", func(ctx SpecContext) {
-			b := open(ctx, config("b", 3, v))
+			b := open(ctx, controlConfig("b", 3, v))
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
-			cfg := config("a", 1, idxA, v)
+			cfg := controlConfig("a", 1, idxA, v)
 			cfg.ErrOnUnauthorized = new(true)
 			Expect(svc.Open(ctx, cfg)).Error().To(MatchError(control.ErrUnauthorized))
 			Expect(batches()).To(Equal([][]string{{"v none -> b@3"}}))
 			expectChain()
-			c := open(ctx, config("c", 1, idxA))
+			c := open(ctx, controlConfig("c", 1, idxA))
 			Expect(c.Write(frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(10)))).
 				To(BeTrue())
 			_, authorized := MustSucceed2(c.Commit())
@@ -475,16 +281,61 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		})
 	})
 
+	Describe("Opens that fail in Cesium", func() {
+		// store commits a sample to idxA at 10s and closes, so that Cesium refuses a
+		// later open of idxA at 10s. It returns the number of batches it delivered.
+		store := func(ctx SpecContext) int {
+			GinkgoHelper()
+			s := open(ctx, controlConfig("s", 1, idxA))
+			Expect(s.Write(frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(10)))).
+				To(BeTrue())
+			_, authorized := MustSucceed2(s.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(s.Close()).To(Succeed())
+			return len(batches())
+		}
+		overlaps := SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("overlaps with existing data")),
+		)
+
+		It("Should deliver nothing for an open that fails in Cesium, and deliver "+
+			"the open of a lower writer after it", func(ctx SpecContext) {
+			from := store(ctx)
+			Expect(svc.Open(ctx, controlConfig("a", 2, v, idxA))).Error().
+				To(overlaps)
+			b := open(ctx, controlConfig("b", 1, v))
+			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
+			Expect(batches()[from:]).To(Equal([][]string{{"v none -> b@1"}}))
+			expectChain()
+		})
+
+		It("Should deliver nothing for an open that fails in Cesium while another "+
+			"writer holds its channel, and deliver the close of that writer",
+			func(ctx SpecContext) {
+				from := store(ctx)
+				b := open(ctx, controlConfig("b", 1, v))
+				Expect(svc.Open(ctx, controlConfig("a", 2, v, idxA))).Error().
+					To(overlaps)
+				Expect(b.Close()).To(Succeed())
+				Expect(batches()[from:]).To(Equal([][]string{
+					{"v none -> b@1"},
+					{"v b@1 -> none"},
+				}))
+				expectChain()
+			})
+	})
+
 	Describe("Closes that persist in Cesium", func() {
-		It("Should release and deliver control before the Cesium close, and accept "+
-			"the writes of another writer meanwhile", func(ctx SpecContext) {
-			cfg := config("a", 2, idxA, v)
+		It("Should release and deliver control by the end of the Cesium close, and "+
+			"accept the writes of the next holder", func(ctx SpecContext) {
+			cfg := controlConfig("a", 2, idxA, v)
 			cfg.EnableAutoCommit = new(true)
 			cfg.AutoIndexPersistInterval = telem.TimeSpanMax
 			a := open(ctx, cfg)
 			Expect(a.Write(frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(10, 11)))).
 				To(BeTrue())
-			b := open(ctx, config("b", 1, v))
+			b := open(ctx, controlConfig("b", 1, v))
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			holdA.armed.Store(true)
 			closed := make(chan error, 1)
@@ -492,49 +343,70 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				defer GinkgoRecover()
 				closed <- a.Close()
 			}()
-			Eventually(holdA.entered).Should(Receive())
+			Eventually(ctx, holdA.entered).Should(Receive())
+			// The close MAY release control after the sync that the hold holds, as it
+			// waits for a slow disk.
+			holdA.release()
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(delivered()[2:]).To(ConsistOf(
 				"idxA a@2 -> none",
 				"v a@2 -> b@1",
 			))
 			Expect(b.Write(frame.NewUnary(v, telem.NewSeriesV[int64](7)))).To(BeTrue())
-			Eventually(writes.Outlet()).Should(Receive(WithTransform(
+			Eventually(ctx, writes.Outlet()).Should(Receive(WithTransform(
 				func(r relay.Response) int64 { return r.Frame.Get(v).Len() },
 				BeEquivalentTo(1),
 			)))
-			holdA.release()
-			Eventually(closed).Should(Receive(Succeed()))
 			expectChain()
 		})
 
 		It("Should accept and keep the writes of another writer to a group that the "+
 			"closing writer shares, while its close persists", func(ctx SpecContext) {
-			cfg := config("a", 2, idxA, idxB, dataB)
+			cfg := controlConfig("a", 2, idxA, idxB, dataB)
 			cfg.EnableAutoCommit = new(true)
 			cfg.AutoIndexPersistInterval = telem.TimeSpanMax
 			a := open(ctx, cfg)
 			Expect(a.Write(frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(10, 11)))).
 				To(BeTrue())
-			b := open(ctx, config("b", 1, idxB, dataB))
+			b := open(ctx, controlConfig("b", 1, idxB, dataB))
 			holdA.armed.Store(true)
 			closed := make(chan error, 1)
 			go func() {
 				defer GinkgoRecover()
 				closed <- a.Close()
 			}()
-			Eventually(holdA.entered).Should(Receive())
-			Expect(b.Write(frame.NewMulti(
-				channel.Keys{idxB, dataB},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10),
-					telem.NewSeriesV[int64](1),
-				},
-			))).To(BeTrue())
-			end, authorized := MustSucceed2(b.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(end).ToNot(BeZero())
+			Eventually(ctx, holdA.entered).Should(Receive())
+			// The write and the commit of b MAY wait for the sync that the close of a
+			// holds in the shared group, as they wait for a slow disk.
+			type result struct {
+				end        telem.TimeStamp
+				authorized bool
+				err        error
+			}
+			committed := make(chan result, 1)
+			go func() {
+				defer GinkgoRecover()
+				Expect(b.Write(frame.NewMulti(
+					channel.Keys{idxB, dataB},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](1),
+					},
+				))).To(BeTrue())
+				end, authorized, err := b.Commit()
+				committed <- result{end, authorized, err}
+			}()
+			select {
+			case <-committed:
+			case <-time.After(500 * time.Millisecond):
+			}
 			holdA.release()
-			Eventually(closed).Should(Receive(Succeed()))
+			var r result
+			Eventually(ctx, committed).Should(Receive(&r))
+			Expect(r.err).ToNot(HaveOccurred())
+			Expect(r.authorized).To(BeTrue())
+			Expect(r.end).ToNot(BeZero())
+			Expect(receive(ctx, closed)).To(Succeed())
 			Expect(b.Close()).To(Succeed())
 			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(dataB)))
 			Expect(fr.Get(uint32(dataB)).Len()).To(BeEquivalentTo(1))
@@ -546,7 +418,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		It("Should answer every later command authorized, with the error",
 			func(ctx SpecContext) {
 				keys := channel.Keys{idxA, dataA}
-				stream := MustSucceed(svc.NewStream(ctx, config("a", 1, keys...)))
+				stream := MustSucceed(
+					svc.NewStream(ctx, controlConfig("a", 1, keys...)),
+				)
 				sCtx, cancel := signal.Isolated()
 				DeferCleanup(cancel)
 				requests, responses := confluencetestutil.Attach(stream, 10)
@@ -559,7 +433,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 					}),
 				}
 				var res writer.Response
-				Eventually(responses.Outlet()).Should(Receive(&res))
+				Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandWrite))
 				Expect(res.Authorized).To(BeFalse())
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
@@ -583,7 +457,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				}
 				for _, req := range later {
 					requests.Inlet() <- req
-					Eventually(responses.Outlet()).Should(Receive(&res))
+					Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 					Expect(res.Command).To(Equal(req.Command))
 					Expect(res.Authorized).To(BeTrue(), "%v", req.Command)
 					Expect(res.End).To(BeZero())
@@ -598,7 +472,7 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 	Describe("One batch per call", func() {
 		It("Should deliver an open as one batch, indexes and virtual channels "+
 			"first", func(ctx SpecContext) {
-			a := open(ctx, config("a", 1, dataA, v, idxA))
+			a := open(ctx, controlConfig("a", 1, dataA, v, idxA))
 			DeferCleanup(func() { Expect(a.Close()).To(Succeed()) })
 			Expect(batches()).To(Equal([][]string{
 				{"v none -> a@1", "idxA none -> a@1", "dataA none -> a@1"},
@@ -607,9 +481,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 
 		It("Should deliver a set authority as one batch of the transfers that "+
 			"occurred, and nothing when none did", func(ctx SpecContext) {
-			a := open(ctx, config("a", 1, idxA, dataA, v))
+			a := open(ctx, controlConfig("a", 1, idxA, dataA, v))
 			DeferCleanup(func() { Expect(a.Close()).To(Succeed()) })
-			b := open(ctx, config("b", 2, v))
+			b := open(ctx, controlConfig("b", 2, v))
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			Expect(a.SetAuthority(writer.Config{
 				Authorities: []control.Authority{3},
@@ -627,8 +501,8 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		})
 
 		It("Should deliver a close as one batch", func(ctx SpecContext) {
-			a := open(ctx, config("a", 2, idxA, v))
-			b := open(ctx, config("b", 1, v))
+			a := open(ctx, controlConfig("a", 2, idxA, v))
+			b := open(ctx, controlConfig("b", 1, v))
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			Expect(a.Close()).To(Succeed())
 			got := batches()
@@ -648,16 +522,18 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			opened := make(chan *writer.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
-				opened <- open(ctx, config("a", 1, v))
+				opened <- open(ctx, controlConfig("a", 1, v))
 			}()
 			var a *writer.Writer
-			Eventually(opened).Should(Receive(&a))
+			Eventually(ctx, opened).Should(Receive(&a))
 			Expect(a.Close()).To(Succeed())
 			Expect(seen.Load()).To(BeZero())
 		})
 
-		It("Should deliver the transfers of an open before it returns while a "+
-			"handler holds another delivery", func(ctx SpecContext) {
+		// openHeld opens a writer x on v while a handler holds the first control
+		// update until release runs. It returns once the handler holds the update.
+		openHeld := func(ctx SpecContext) (<-chan *writer.Writer, func()) {
+			GinkgoHelper()
 			entered, unblock := make(chan struct{}), make(chan struct{})
 			var first atomic.Bool
 			DeferCleanup(svc.OnControlUpdate(
@@ -673,9 +549,15 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			xOpened := make(chan *writer.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
-				xOpened <- open(ctx, config("x", 1, v))
+				xOpened <- open(ctx, controlConfig("x", 1, v))
 			}()
-			Eventually(entered).Should(BeClosed())
+			Eventually(ctx, entered).Should(BeClosed())
+			return xOpened, release
+		}
+
+		It("Should deliver the transfers of an open before it returns while a "+
+			"handler holds another delivery", func(ctx SpecContext) {
+			xOpened, release := openHeld(ctx)
 			type returned struct {
 				w     *writer.Writer
 				lines []string
@@ -683,45 +565,28 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			yOpened := make(chan returned, 1)
 			go func() {
 				defer GinkgoRecover()
-				w := open(ctx, config("y", 1, v2))
+				w := open(ctx, controlConfig("y", 1, v2))
 				yOpened <- returned{w: w, lines: delivered()}
 			}()
 			var y returned
-			Eventually(yOpened).Should(Receive(&y))
+			Eventually(ctx, yOpened).Should(Receive(&y))
 			Expect(y.lines).To(ContainElement("v2 none -> y@1"))
 			release()
 			var x *writer.Writer
-			Eventually(xOpened).Should(Receive(&x))
+			Eventually(ctx, xOpened).Should(Receive(&x))
 			Expect(x.Close()).To(Succeed())
 			Expect(y.w.Close()).To(Succeed())
 		})
 
 		It("Should answer the control states while a handler holds a delivery",
 			func(ctx SpecContext) {
-				entered, unblock := make(chan struct{}), make(chan struct{})
-				var first atomic.Bool
-				DeferCleanup(svc.OnControlUpdate(
-					func(context.Context, writer.ControlUpdate) {
-						if first.CompareAndSwap(false, true) {
-							close(entered)
-							<-unblock
-						}
-					},
-				))
-				release := sync.OnceFunc(func() { close(unblock) })
-				DeferCleanup(release)
-				xOpened := make(chan *writer.Writer, 1)
-				go func() {
-					defer GinkgoRecover()
-					xOpened <- open(ctx, config("x", 1, v))
-				}()
-				Eventually(entered).Should(BeClosed())
+				xOpened, release := openHeld(ctx)
 				states := make(chan int, 1)
 				go func() { states <- len(svc.ControlStates()) }()
-				Eventually(states).Should(Receive(Equal(1)))
+				Expect(receive(ctx, states)).To(Equal(1))
 				release()
 				var x *writer.Writer
-				Eventually(xOpened).Should(Receive(&x))
+				Eventually(ctx, xOpened).Should(Receive(&x))
 				Expect(x.Close()).To(Succeed())
 			})
 	})

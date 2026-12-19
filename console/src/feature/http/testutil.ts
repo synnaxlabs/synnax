@@ -12,6 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 
 export interface CreateHTTPServerOptions {
   rack?: rack.Key;
+  address?: http.server.New["address"];
   reads?: http.server.Read[];
   writes?: http.server.Write[];
 }
@@ -19,12 +20,12 @@ export interface CreateHTTPServerOptions {
 /** Creates an HTTP server on a new rack, or on rack, on the live Core. */
 export const createHTTPServer = async (
   client: Synnax,
-  { rack, reads, writes }: CreateHTTPServerOptions = {},
+  { rack, address, reads, writes }: CreateHTTPServerOptions = {},
 ): Promise<http.server.Server> =>
   await client.http.servers.create({
     rack: rack ?? (await client.racks.create({ name: uniqueName("http_rack") })).key,
     name: uniqueName("http_server"),
-    address: { host: "api.example.com" },
+    address: address ?? { host: "api.example.com" },
     reads,
     writes,
   });

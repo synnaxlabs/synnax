@@ -1,0 +1,183 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Records Studio docs videos on Linux, for the videos that only a Linux Driver can show,
+# such as the CAN videos on a vcan0 interface. The videos go up as an artifact, and to
+# the docs CDN when the Spaces secrets are set.
+
+name: Studio - Capture
+
+on:
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: Comma-separated ids of videos.ts entries to record
+        type: string
+        default: hardware/can/connect-bus,hardware/can/read-task,hardware/can/write-task
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-capture-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VIDEOS:
+    ${{ inputs.videos ||
+    'hardware/can/connect-bus,hardware/can/read-task,hardware/can/write-task' }}
+
+jobs:
+  build:
+    name: Build
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build.synnax.yaml
+    with:
+      ubuntu: true
+      driver: true
+      core: true
+      use_simple_artifact_names: true
+      lto_disabled: true
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  capture:
+    name: Capture
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      SPACES_READY: ${{ secrets.DO_SPACES_KEY != '' && secrets.DO_SPACES_SECRET != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Each theme of a capture holds gigabytes of frames until its render ends.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Bring up the virtual CAN interface
+        run: |
+          if ! sudo modprobe vcan; then
+            .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
+            sudo modprobe vcan
+          fi
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 up
+
+      - name: Download the Core
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: synnax-core-linux
+          path: ${{ runner.temp }}/core
+
+      - name: Set up the Core
+        run: |
+          core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*' | head -n 1)
+          chmod +x "$core"
+          echo "SYNNAX_CORE_BIN=$core" >> "$GITHUB_ENV"
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      - name: Build the packages of the Console and Studio
+        run: >-
+          pnpm turbo build --filter "@synnaxlabs/console^..." --filter
+          "@synnaxlabs/studio^..."
+
+      - name: Make apt wait for the dpkg lock
+        run: .github/scripts/apt_lock_timeout.sh
+
+      - name: Install Chromium
+        timeout-minutes: 20
+        run:
+          pnpm --filter @synnaxlabs/studio exec playwright install --with-deps chromium
+
+      - name: Start the Console
+        run: |
+          nohup pnpm dev:console-vite > "$RUNNER_TEMP/console.log" 2>&1 &
+          for _ in $(seq 1 180); do
+            if curl -sf http://localhost:5173 > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/console.log"
+          exit 1
+
+      # Vite compiles the Console on the first page load, which takes longer than a
+      # capture waits for the page.
+      - name: Warm up the Console
+        working-directory: studio
+        run: |
+          node --input-type=module -e '
+            import { chromium } from "playwright";
+            const browser = await chromium.launch();
+            const page = await browser.newPage();
+            await page.goto("http://localhost:5173", { timeout: 600000 });
+            await page.waitForLoadState("networkidle", { timeout: 600000 });
+            await browser.close();
+          '
+
+      - name: Capture
+        working-directory: studio
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: pnpm run batch "$VIDEOS" --exact --force
+
+      # Uploads each video that recorded, so one failed capture does not hold back the
+      # others.
+      - name: Upload to the docs CDN
+        if: always() && env.SPACES_READY == 'true'
+        working-directory: studio
+        env:
+          DO_SPACES_KEY: ${{ secrets.DO_SPACES_KEY }}
+          DO_SPACES_SECRET: ${{ secrets.DO_SPACES_SECRET }}
+        run: |
+          produced=()
+          IFS=, read -ra ids <<< "$VIDEOS"
+          for id in "${ids[@]}"; do
+            if [ -f "out/$id/produce.json" ]; then produced+=("$id"); fi
+          done
+          if [ ${#produced[@]} -eq 0 ]; then exit 0; fi
+          list=$(IFS=,; echo "${produced[*]}")
+          pnpm run upload "$list" --exact
+
+      - name: Upload the videos
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-videos
+          path: |
+            studio/out/videos/
+            site/docs/src/components/media/videos.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-logs
+          path: |
+            studio/out/**/*.log
+            studio/out/**/*.json
+            studio/out/**/waitfor-timeout.png
+            ${{ runner.temp }}/console.log
+          retention-days: 14
+          if-no-files-found: ignore

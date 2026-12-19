@@ -95,6 +95,28 @@ var _ = Describe("C++ PB Plugin", func() {
 			},
 		)
 
+		It("Should skip an unknown value of an enum that drops unknown values", func() {
+			source := `
+				@cpp output "client/cpp/thing"
+				@pb
+
+				Tag enum {
+					alpha = "alpha"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					@go output "core/pkg/service/thing"
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, pbPlugin)
+			ExpectContent(resp, "thing/proto.gen.h").
+				ToContain("is_tag(item)) ").
+				ToNotContain("tag_from_pb(")
+		})
+
 		It(
 			"Should give a generic use the protobuf namespace of the struct that uses it",
 			func() {
@@ -2556,6 +2578,7 @@ var _ = Describe("C++ PB Plugin unions", func() {
 				"inline std::pair<::service::hw::pb::Valve, x::errors::Error> "+
 					"ValveNode::to_proto() const {",
 				"::service::hw::pb::Valve pb;",
+				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
 			)
 		},
 	)

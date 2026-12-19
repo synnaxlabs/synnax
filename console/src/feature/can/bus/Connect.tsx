@@ -30,11 +30,13 @@ import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 
+const INTERFACE_PATH = deep.variant(formPath.adapter, "backend", "socketcan").interface;
+
 const beforeValidate = ({
   get,
   set,
 }: Flux.BeforeValidateParams<RetrieveQuery, typeof formSchema>) => {
-  set(formPath.interface, get(formPath.interface).value.trim());
+  set(INTERFACE_PATH, get(INTERFACE_PATH).value.trim());
 };
 
 const BACKEND_NAMES: Record<can.bus.Backend, string> = { socketcan: "SocketCAN" };
@@ -121,13 +123,13 @@ const Connect = ({
             <Form.Section title="Interface">
               <Flex.Box x>
                 <Form.TextField
-                  path={formPath.interface}
+                  path={INTERFACE_PATH}
                   label="Interface"
                   padHelpText={false}
                   required
                   inputProps={INTERFACE_INPUT_PROPS}
                 />
-                <BackendField path={formPath.backend} />
+                <BackendField path={formPath.adapter.backend} />
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
             </Form.Section>

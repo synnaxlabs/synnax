@@ -25,9 +25,9 @@ import { type Environment, transportZ } from "@/sift/environment/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  address: z.object({ host: z.string(), port: z.number().optional() }),
+  address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: transportZ,
-  apiKey: secret.keyZ,
+  apiKey: zod.nullToUndefined(secret.keyZ),
   group: zod.nullToUndefined(z.string()),
 });
 

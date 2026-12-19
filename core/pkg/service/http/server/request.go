@@ -101,7 +101,7 @@ func prepare(s *Server) error {
 		pointer string
 		index   channel.Key
 	}
-	v := validate.New("Server")
+	v := validate.New()
 	reads := make(set.Set[readKey], len(s.Reads))
 	for i, r := range s.Reads {
 		query := make(url.Values, len(r.Request.Query))

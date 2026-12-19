@@ -79,7 +79,7 @@ const Item = (props: List.ItemRenderProps<string>) => {
         {...props}
       >
         <span className="search-result__icon">
-          <Icon.Colored>{icon == null ? <Icon.Reference /> : ICONS[icon]}</Icon.Colored>
+          {icon == null ? <Icon.Reference /> : ICONS[icon]}
         </span>
         <span
           className="search-result__title"

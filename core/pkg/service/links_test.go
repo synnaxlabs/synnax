@@ -183,11 +183,11 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		}
 		tbl.Rows = []table.Row{row}
 		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.WrapWriter[schematic.Key, schematic.Schematic](tx).
-				Set(ctx, sch); err != nil {
+			if err := gorp.WrapWriter[schematic.Key, *schematic.Schematic](tx).
+				Set(ctx, &sch); err != nil {
 				return err
 			}
-			return gorp.WrapWriter[table.Key, table.Table](tx).Set(ctx, tbl)
+			return gorp.WrapWriter[table.Key, *table.Table](tx).Set(ctx, &tbl)
 		})).To(Succeed())
 		return sch, tbl
 	}
@@ -277,7 +277,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		}}}
 		key := a.Base().Key
 		Expect(old.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+			return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &a)
 		})).To(Succeed())
 		c := clearLinks(ctx, old)
 		var stored arc.Arc

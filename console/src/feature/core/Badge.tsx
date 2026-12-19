@@ -15,10 +15,11 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Synnax, User as PUser } from "@synnaxlabs/pluto";
-import { location, primitive, TimeSpan } from "@synnaxlabs/x";
+import { location, primitive, TimeSpan, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -45,9 +46,9 @@ const Summary = ({ status }: SummaryProps): ReactElement => {
         {name}
       </Text.Text>
       {primitive.isNonZero(description) && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
   );
@@ -68,7 +69,8 @@ const Content = (): ReactElement => {
     ? "ahead of"
     : "behind";
   const copyAddress = (): void => {
-    if (core != null) copy(`${core.host}:${core.port}`, "Core address", core.name);
+    if (core != null)
+      copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
   // a pinned dev Console logs in to its pinned Core, which would undo an edit
   const editable =
@@ -132,11 +134,13 @@ const Content = (): ReactElement => {
         )}
         {degraded && <Connection.RetrySchedule details={details} />}
         {details.nodeVersion != null && (
-          <Text.Text level="small" color={9}>
-            {`Core ${Version.format(details.nodeVersion)}`}
-          </Text.Text>
+          <>
+            <Text.Text level="small" color={9}>
+              {`Core ${Version.format(details.nodeVersion)}`}
+            </Text.Text>
+            <License.Summary />
+          </>
         )}
-        {details.nodeVersion != null && <License.Summary />}
         {details.clockSkewExceeded && (
           <Text.Text level="small" status="warning">
             {`Clock is ${details.clockSkew.abs().toString()} ${skewDirection} the Core`}

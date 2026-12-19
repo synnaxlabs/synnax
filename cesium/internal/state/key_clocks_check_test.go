@@ -111,8 +111,9 @@ func ckClocksOpen(ctx context.Context) *state.State {
 		Limits:   state.Limits{Segments: 1000, Alignments: 1000},
 		Channels: []*state.Channel{state.NewChannel(ckClocksKey, segs...)},
 	}))
+	runCtx, stop := context.WithCancel(ctx)
 	ran := make(chan error, 1)
-	go func() { ran <- s.Run(ctx) }()
+	go func() { ran <- s.Run(runCtx) }()
 	delivered := make(chan struct{})
 	go func() {
 		defer close(delivered)
@@ -129,7 +130,7 @@ func ckClocksOpen(ctx context.Context) *state.State {
 	}()
 	DeferCleanup(func() {
 		Expect(l.failed).ToNot(Receive())
-		Expect(s.Close()).To(Succeed())
+		stop()
 		Eventually(ran).Should(Receive(Not(HaveOccurred())))
 		close(l.entries)
 		Eventually(delivered).Should(BeClosed())

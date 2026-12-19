@@ -18,6 +18,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	control "github.com/synnaxlabs/x/control/versions/v0"
+	filter "github.com/synnaxlabs/x/filter/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -73,12 +74,53 @@ type Channel struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Channel) Validate() error {
-	v := validate.New("Channel")
+	v := validate.New()
 	v.Ternaryf("concurrency", !c.Concurrency.IsValid(), "invalid concurrency: %v", c.Concurrency)
 	v.NotEmptyString("name", c.Name)
 	v.NotEmptyString("data_type", c.DataType)
 	v.MaxLength("description", c.Description, 1024)
 	return v.Error()
+}
+
+// Where is a filter that selects channels.
+type Where struct {
+	// And matches when every child matches.
+	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	// Or matches when any child matches.
+	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	// Not matches when the child does not match.
+	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	// Key selects by key.
+	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Name selects by name.
+	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Leaseholder selects by leaseholder.
+	Leaseholder *filter.Set[node.Key] `json:"leaseholder,omitzero" msgpack:"leaseholder,omitempty"`
+	// DataType selects by data_type.
+	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	// IsIndex matches the index channels, or every other channel when false.
+	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
+	// Builtin matches the built-in channels, or every other channel when false.
+	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
+	// Virtual matches virtual channels, or every other channel when false.
+	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
+	// Path matches the channels at full paths: the names of the folders from the top,
+	// then the channel's name, joined by '.'.
+	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
+	// Groups matches the channels in any of the given groups.
+	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	// Within matches the channels in any of the given groups or in any group under
+	// them.
+	Within []group.Key `json:"within,omitzero" msgpack:"within,omitempty"`
+	// Grouped matches the channels in a group, or in no group when false.
+	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Calculated matches the channels that calculations write, or every other channel
+	// when false. It counts every calculation, also one that the subject cannot
+	// retrieve.
+	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
+	// Used matches channels that a record reads or writes through a stored link, or
+	// channels with no such link when false. Records the caller cannot retrieve count.
+	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 }
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
@@ -95,7 +137,7 @@ type Tombstone struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Tombstone) Validate() error {
-	v := validate.New("Tombstone")
+	v := validate.New()
 	v.NotEmptyString("name", t.Name)
 	return v.Error()
 }

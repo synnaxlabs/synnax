@@ -8,13 +8,22 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-import codeql_new_alerts
-from codeql_new_alerts import POLL, TIMEOUT, Alert, check, main, new_alerts
+import gh
+from codeql_new_alerts import (
+    POLL,
+    TIMEOUT,
+    Alert,
+    analyzed_base,
+    check,
+    main,
+    new_alerts,
+)
 
 REPO = "acme/widgets"
 MAIN = "refs/heads/main"
@@ -24,6 +33,13 @@ FORK = "b" * 40
 SCANNED = "c" * 40
 FIX = "d" * 40
 OLD = "e" * 40
+# The parents of SHA: the base when GitHub built SHA, and the head of the pull request.
+BASE_SIDE = "f" * 40
+HEAD = "9" * 40
+# In a stack, the merge base of main and BASE_SIDE, older than FORK, and a commit of
+# main that contains it and not FORK.
+BASE_SIDE_FORK = "7" * 40
+BETWEEN = "6" * 40
 GO = "/language:go"
 PYTHON = "/language:python"
 CATEGORIES = {GO, PYTHON}
@@ -96,7 +112,10 @@ def alert(number: int, state: str = "open", commit: str = SHA) -> Alert:
 class FakeAPI:
     """Answers the `gh api` calls of a check and records them. Each list of analyses
     of the checked ref or of main answers one poll, and the last answers every poll
-    after it. compare maps "<base>...<head>" to the status of that comparison."""
+    after it. compare maps "<base>...<head>" to the status of that comparison, and
+    forks maps a head to its merge base with main, FORK by default. Like GitHub after
+    it replaced SHA on the merge ref, it answers a comparison with SHA with a 404 and
+    reads SHA only through the Git database API."""
 
     def __init__(
         self,
@@ -104,11 +123,13 @@ class FakeAPI:
         analyses: list[list[Raw]] | None = None,
         compare: dict[str, str] | None = None,
         main: list[list[Raw]] | None = None,
+        forks: dict[str, str] | None = None,
     ) -> None:
         self.alerts = {PULL: pull, MAIN: MAIN_ALERTS}
         self.analyses = analyses or [ANALYSES]
         self.main = main or [MAIN_ANALYSES]
         self.compare = {f"{FORK}...{SCANNED}": "ahead", **(compare or {})}
+        self.forks = forks or {}
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
@@ -117,8 +138,12 @@ class FakeAPI:
         if "/code-scanning/analyses?" in path:
             polls = self.main if f"ref={MAIN}&" in path else self.analyses
             return json.dumps(polls.pop(0) if len(polls) > 1 else polls[0])
+        if path == f"repos/{REPO}/git/commits/{SHA}":
+            return f"{BASE_SIDE}\n{HEAD}\n"
+        if "/compare/" in path and path.endswith(SHA):
+            raise subprocess.CalledProcessError(1, ["gh_api.sh", *args])
         if ".merge_base_commit.sha" in args:
-            return FORK + "\n"
+            return self.forks.get(path.split("...")[1], FORK) + "\n"
         if "/compare/" in path:
             return self.compare[path.split("/compare/")[1]] + "\n"
         ref = path.split("ref=")[1].split("&")[0]
@@ -212,14 +237,23 @@ class TestCheck:
     def test_should_fail_on_an_alert_fixed_in_a_commit_the_ref_contains(
         self,
     ) -> None:
-        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{SHA}": "ahead"})
+        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{BASE_SIDE}": "ahead"})
         assert run(api)[0] == 1
-        assert (f"repos/{REPO}/compare/{FIX}...{SHA}", "--jq", ".status") in api.calls
+        assert (
+            f"repos/{REPO}/compare/{FIX}...{BASE_SIDE}",
+            "--jq",
+            ".status",
+        ) in api.calls
+
+    def test_should_fail_on_an_alert_fixed_in_a_commit_of_the_head(self) -> None:
+        compare = {f"{FIX}...{BASE_SIDE}": "diverged", f"{FIX}...{HEAD}": "ahead"}
+        assert run(FakeAPI([[raw(2)]], compare=compare))[0] == 1
 
     def test_should_warn_on_an_alert_fixed_after_the_ref_was_built(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        api = FakeAPI([[raw(2)]], compare={f"{FIX}...{SHA}": "diverged"})
+        compare = {f"{FIX}...{BASE_SIDE}": "diverged", f"{FIX}...{HEAD}": "diverged"}
+        api = FakeAPI([[raw(2)]], compare=compare)
         status, text = run(api)
         assert status == 0
         assert capsys.readouterr().out == (
@@ -272,10 +306,39 @@ class TestCheck:
         clock = Clock()
         assert run(api, clock)[0] == 1
         assert clock.sleeps == [POLL]
-        assert api.calls[0] == (
-            f"repos/{REPO}/compare/{MAIN}...{SHA}",
+        assert api.calls[1] == (
+            f"repos/{REPO}/compare/{MAIN}...{BASE_SIDE}",
             "--jq",
             ".merge_base_commit.sha",
+        )
+
+    def test_should_wait_for_the_base_to_analyze_the_merge_base_of_a_stack(
+        self,
+    ) -> None:
+        lagging = [analysis(GO, BETWEEN), analysis(PYTHON, SCANNED)]
+        api = FakeAPI(
+            [[raw(5)]],
+            compare={
+                f"{BASE_SIDE_FORK}...{FORK}": "ahead",
+                f"{BASE_SIDE_FORK}...{BETWEEN}": "ahead",
+                f"{FORK}...{BETWEEN}": "behind",
+            },
+            main=[lagging, MAIN_ANALYSES],
+            forks={BASE_SIDE: BASE_SIDE_FORK},
+        )
+        clock = Clock()
+        assert run(api, clock)[0] == 1
+        assert clock.sleeps == [POLL]
+
+    def test_should_read_the_parents_of_a_merge_commit_github_replaced(
+        self,
+    ) -> None:
+        api = FakeAPI([[raw(1)]])
+        assert run(api)[0] == 0
+        assert api.calls[0] == (
+            f"repos/{REPO}/git/commits/{SHA}",
+            "--jq",
+            ".parents[].sha",
         )
 
     def test_should_not_wait_for_the_base_without_a_new_alert(self) -> None:
@@ -319,7 +382,7 @@ class TestMain:
     ) -> None:
         summary = tmp_path / "summary.md"
         summary.write_text("before\n")
-        monkeypatch.setattr(codeql_new_alerts, "_gh_api", FakeAPI([[raw(5)]]))
+        monkeypatch.setattr(gh, "api", FakeAPI([[raw(5)]]))
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
         with pytest.raises(SystemExit) as exit:
@@ -327,11 +390,43 @@ class TestMain:
         assert exit.value.code == 1
         assert summary.read_text().startswith("before\n## New CodeQL alerts\n")
 
+    @pytest.mark.parametrize(
+        ("base", "analyzed"),
+        [
+            (MAIN, MAIN),
+            ("refs/heads/release/0.62", "refs/heads/release/0.62"),
+            ("refs/heads/sy-1-parent", MAIN),
+        ],
+    )
+    def test_should_replace_a_base_that_gets_no_analysis(
+        self, base: str, analyzed: str
+    ) -> None:
+        assert analyzed_base(base) == analyzed
+
+    @pytest.mark.parametrize("work", [True, False])
+    def test_should_compare_the_child_of_a_pull_request_with_main(
+        self, monkeypatch: pytest.MonkeyPatch, work: bool
+    ) -> None:
+        """Should compare with main, so the alerts of main do not count as new."""
+        api = FakeAPI([[raw(1), raw(5)]])
+        monkeypatch.setattr(gh, "api", api)
+        monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        args = [PULL, "refs/heads/sy-1-parent", SHA]
+        if work:
+            main(["codeql_new_alerts.py", "--work", *args])
+        else:
+            with pytest.raises(SystemExit):
+                main(["codeql_new_alerts.py", *args, *sorted(CATEGORIES)])
+        read = [c[0] for c in api.calls]
+        assert any(f"/alerts?ref={MAIN}&" in path for path in read)
+        assert not any("sy-1-parent" in path for path in read)
+
     def test_should_print_the_shepherd_work_without_waiting(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         api = FakeAPI([[raw(1), raw(5)]])
-        monkeypatch.setattr(codeql_new_alerts, "_gh_api", api)
+        monkeypatch.setattr(gh, "api", api)
         monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
         main(["codeql_new_alerts.py", "--work", PULL, MAIN, SHA])
         assert capsys.readouterr().out == (

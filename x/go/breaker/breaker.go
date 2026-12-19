@@ -66,7 +66,7 @@ func (c Config) Override(o Config) Config {
 
 // Validate returns an error if c contains invalid values.
 func (c Config) Validate() error {
-	v := validate.New("breaker")
+	v := validate.New()
 	v.GreaterThanEq("base_interval", c.BaseInterval, 0)
 	v.GreaterThanEq("max_retries", c.MaxRetries, InfiniteRetries)
 	v.GreaterThanEq("scale", c.Scale, 1)

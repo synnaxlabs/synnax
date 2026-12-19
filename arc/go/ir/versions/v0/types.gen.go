@@ -66,7 +66,7 @@ type Edge struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Edge) Validate() error {
-	v := validate.New("Edge")
+	v := validate.New()
 	v.Ternaryf("kind", !e.Kind.IsValid(), "invalid kind: %v", e.Kind)
 	return v.Error()
 }
@@ -101,7 +101,7 @@ type Function struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f Function) Validate() error {
-	v := validate.New("Function")
+	v := validate.New()
 	for i := range f.Config {
 		v.Exec(func() error { return validate.PathedError(f.Config[i].Validate(), "config", strconv.Itoa(i)) })
 	}

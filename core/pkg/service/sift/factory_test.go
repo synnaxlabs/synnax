@@ -53,7 +53,7 @@ var _ = Describe("Factory", func() {
 	var f driver.Factory
 
 	BeforeEach(func() {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 	})
 
 	Describe("OpenFactory", func() {
@@ -158,7 +158,7 @@ var _ = Describe("Factory", func() {
 		})
 
 		It(
-			"Should reject a scan rate whose period rounds to zero",
+			"Should reject a scan rate above 1 GHz",
 			func(ctx SpecContext) {
 				t := task.Task{
 					Key:    uuid.New(),
@@ -168,7 +168,9 @@ var _ = Describe("Factory", func() {
 				}
 				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+					MatchError(
+						ContainSubstring("rate: must be less than or equal to 1e+09"),
+					),
 				))
 			},
 		)
@@ -177,7 +179,7 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				cfg := factoryConfig()
 				cfg.DB = gorp.Wrap(failingKV{DB: db.DB})
-				f := MustOpen(sift.OpenFactory(cfg))
+				f := openFactory(cfg)
 				for range 2 {
 					t := newTask(
 						ctx,
@@ -200,21 +202,23 @@ var _ = Describe("Factory", func() {
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
 			))
 			By("Reconfiguring the scan task that runs")
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 			StartRun(dt.Run)
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 		})
 
 		DescribeTable("Should start a scan task only at boot",
 			func(ctx SpecContext, cmdKey string, running bool) {
 				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
-				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) },
+				)
 				StartRun(dt.Run)
 				stat, err := taskStatus(ctx, t)
 				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
@@ -233,14 +237,14 @@ var _ = Describe("Factory", func() {
 				StartRun(old.Run)
 				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
 				StartRun(built.Run)
-				Expect(old.Stop()).To(Succeed())
+				Expect(old.Stop(ctx)).To(Succeed())
 				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
 					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
-				Expect(built.Stop()).To(Succeed())
+				Expect(built.Stop(ctx)).To(Succeed())
 				By("Releasing the rack when the last instance stops")
 				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
 				StartRun(dt.Run)
-				Expect(dt.Stop()).To(Succeed())
+				Expect(dt.Stop(ctx)).To(Succeed())
 			})
 	})
 
@@ -258,7 +262,7 @@ var _ = Describe("Factory", func() {
 			}))
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 			StartRun(dt.Run)
 		})
 
@@ -279,6 +283,20 @@ var _ = Describe("Factory", func() {
 					}).Should(SatisfyAll(
 						HaveField("Variant", status.VariantSuccess),
 						HaveField("Message", "Connected to Sift"),
+					))
+				})
+
+			It("Should keep the error status of an environment with no API key",
+				func(ctx SpecContext) {
+					dev := createEnvironment(
+						ctx,
+						sift.Properties{URI: server.Address()},
+					)
+					Consistently(func() environment.Status {
+						return environmentStatus(ctx, dev)
+					}).Should(SatisfyAll(
+						HaveField("Variant", status.VariantError),
+						HaveField("Message", "API key not set"),
 					))
 				})
 
@@ -331,6 +349,23 @@ var _ = Describe("Factory", func() {
 					ContainElement(names[len(names)-1]),
 				)))
 			})
+
+			It("Should refuse to list the assets of an environment with no API key",
+				func(ctx SpecContext) {
+					dev := createEnvironment(
+						ctx,
+						sift.Properties{URI: server.Address()},
+					)
+					stat := exec(
+						ctx,
+						"list_assets",
+						map[string]any{"environment": dev.Key},
+					)
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(ContainSubstring(
+						"Sift environment " + dev.Name + " has no API key",
+					))
+				})
 
 			It("Should list the assets the environment can see", func(ctx SpecContext) {
 				dev := createEnvironment(ctx, sift.Properties{
@@ -390,7 +425,7 @@ var _ = Describe("Factory", func() {
 			It("Should fail for an environment on another rack", func(ctx SpecContext) {
 				r := rack.Rack{
 					Name:         "Other",
-					Integrations: []string{environment.Integration},
+					Integrations: []rack.Integration{environment.Integration},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -400,7 +435,7 @@ var _ = Describe("Factory", func() {
 				e.Rack = r.Key
 				e.Name = "Other"
 				e.Address.Host = "127.0.0.1"
-				e.APIKey = createAPIKey(ctx, fakeKey)
+				e.APIKey = new(createAPIKey(ctx, fakeKey))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return siftSvc.Environments.NewWriter(tx).Create(ctx, &e)
 				})).To(Succeed())

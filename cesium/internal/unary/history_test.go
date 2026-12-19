@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -44,12 +45,12 @@ var _ = Describe("OnHistoryChange", func() {
 			GinkgoHelper()
 			start := stamps[0] * telem.SecondTS
 			series := telem.NewSeriesSecondsTSV(stamps...)
-			Expect(unary.Write(ctx, db, start, series)).To(Succeed())
+			Expect(testutil.WriteUnary(ctx, db, start, series)).To(Succeed())
 		}
 		write(20, 21)
 		write(10, 11)
 		deleted := (20 * telem.SecondTS).Range(21 * telem.SecondTS)
-		del, release := MustSucceed2(db.OpenDelete(deleted))
+		del, release := MustSucceed2(db.OpenDelete(ctx, deleted))
 		Expect(del(ctx)).To(Equal([]telem.TimeRange{deleted}))
 		release()
 		Expect(changes).To(Equal([]telem.TimeRange{

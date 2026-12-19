@@ -109,43 +109,45 @@ const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): stri
   return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
 };
 
+const DAY_OPTIONS: Intl.DateTimeFormatOptions = {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+};
+
+const DAY_FORMATS: Record<TimeZone, Intl.DateTimeFormat> = {
+  local: new Intl.DateTimeFormat("en-US", DAY_OPTIONS),
+  UTC: new Intl.DateTimeFormat("en-US", { ...DAY_OPTIONS, timeZone: "UTC" }),
+};
+
 const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
-  new Date(new TimeStamp(timestamp).milliseconds).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: timeZone === "UTC" ? "UTC" : undefined,
-  });
+  DAY_FORMATS[timeZone].format(new TimeStamp(timestamp).milliseconds);
 
 const sameDay = (a: LogEntry, b: LogEntry, timeZone: TimeZone): boolean =>
   new TimeStamp(a.timestamp).isSameDay(new TimeStamp(b.timestamp), timeZone);
 
-// East Asian characters take two columns of a monospace font. An emoji takes two
-// already, as a surrogate pair.
-const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦]/;
+// East Asian characters and surrogate pairs, such as an emoji, take two columns of a
+// monospace font.
+const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹯＀-｠￠-￦\ud800-\udbff]/;
 
-// Returns where each row of a value with wide characters starts.
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+// Returns where each row of a value with wide characters starts. A row never splits a
+// surrogate pair.
 const startsOf = (value: string, columns: number): number[] => {
   const starts = [0];
   let used = 0;
   for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
+    if (isLowSurrogate(value.charCodeAt(i))) continue;
     const width = WIDE.test(value[i]) ? 2 : 1;
-    if (used > 0 && used + width > columns && (code < 0xdc00 || code > 0xdfff)) {
+    if (used > 0 && used + width > columns) {
       starts.push(i);
       used = 0;
     }
     used += width;
   }
   return starts;
-};
-
-// Moves a wrap point off the second half of a surrogate pair, so a row never splits an
-// emoji.
-const wrapPoint = (value: string, at: number): number => {
-  const code = value.charCodeAt(at);
-  return code >= 0xdc00 && code <= 0xdfff ? at + 1 : at;
 };
 
 const INTEGER = /^-?\d+$/;
@@ -285,7 +287,7 @@ const rowOf = (layout: EntryLayout, row: number): Row => {
   const text =
     starts != null
       ? value.slice(starts[row - lead], starts[row - lead + 1])
-      : value.slice(wrapPoint(value, start), wrapPoint(value, start + columns));
+      : value.slice(start, start + columns);
   return {
     entry,
     prefix: row === 0 ? prefix : indent,

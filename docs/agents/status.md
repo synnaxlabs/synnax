@@ -12,12 +12,13 @@ The text of every status. Where the Console shows one, and when it toasts, is in
   - `message`: what happened, in one short line: "Failed to start task", "Started task".
     A status that reports a state names the state: "Driver not running".
   - `description`: why, and what to do now, in full sentences. Raw error text goes here.
+    Put a command, flag, path, or variable in backticks; the Console shows it as code.
 
   If the message alone does not tell the outcome, or it says "because", split it. A
   status that repeats reuses its key, and a local status keeps changing numbers out of
   its description, because toasts group by variant, name, message, and description. You
   MAY summarize long content (lists, paths, compiler output) in the message and give it
-  in full in the description, from `err.data`, never with the `[type]` prefix.
+  in full in the description, from `err.data()`, never with the `[type]` prefix.
 
 - Why: a line that holds the cause and the fix cannot be read at a glance.
 - Deviate when: the user writes the status text.

@@ -16,17 +16,20 @@ import threading
 import uuid
 import warnings
 from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import override
 
 import pytest
 from urllib3 import Retry
 from urllib3.exceptions import ProtocolError
+from urllib3.response import BaseHTTPResponse
 
 import freighter
 from freighter import URL
 from freighter.context import Context
 from freighter.http import HTTPClient
-from freighter.transport import Next
+from freighter.transport import Middleware, Next
 from x.codec import JSONCodec
 
 from .interface import Error, Message, create_http_client
@@ -51,12 +54,17 @@ class TestConstruction:
 
 
 @pytest.fixture
-def unreachable_client(host: str) -> HTTPClient:
-    """A client whose endpoint is a closed local port."""
+def closed_url(host: str) -> URL:
+    """The URL of a closed local port."""
     with socket.socket() as sock:
         sock.bind((host, 0))
-        port = sock.getsockname()[1]
-    return create_http_client(URL(host=host, port=port))
+        return URL(host=host, port=sock.getsockname()[1])
+
+
+@pytest.fixture
+def unreachable_client(closed_url: URL) -> HTTPClient:
+    """A client whose endpoint is a closed local port."""
+    return create_http_client(closed_url)
 
 
 class TestUnreachable:
@@ -72,6 +80,51 @@ class TestUnreachable:
         path.write_bytes(JSONCodec().encode(Message(id=1, message="hello")))
         with pytest.raises(freighter.Unreachable):
             unreachable_client.upload("/echo", path, Message)
+
+
+class TestNoRetry:
+    def test_sends_once(self, closed_url: URL) -> None:
+        """Should send a refused request once, and leave the retries of the parent."""
+        retries = 0
+
+        class CountingRetry(Retry):
+            @override
+            def sleep(self, response: BaseHTTPResponse | None = None) -> None:
+                nonlocal retries
+                retries += 1
+
+        parent = create_http_client(closed_url, retries=CountingRetry(total=2))
+        with pytest.raises(freighter.Unreachable):
+            parent.no_retry().send("/echo", Message(id=1, message="hello"), Message)
+        assert retries == 0
+        with pytest.raises(freighter.Unreachable):
+            parent.send("/echo", Message(id=1, message="hello"), Message)
+        assert retries == 2
+
+    def test_middleware(self, unreachable_client: HTTPClient) -> None:
+        """Should start with the middleware of the parent, then keep the middleware of
+        each client apart."""
+        calls: list[str] = []
+
+        def record(name: str) -> Middleware:
+            def mw(ctx: Context, next_: Next) -> Context:
+                calls.append(name)
+                return next_(ctx)
+
+            return mw
+
+        def send(client: HTTPClient) -> list[str]:
+            calls.clear()
+            with pytest.raises(freighter.Unreachable):
+                client.send("/echo", Message(id=1, message="hello"), Message)
+            return calls.copy()
+
+        unreachable_client.use(record("before"))
+        once = unreachable_client.no_retry()
+        once.use(record("copy"))
+        unreachable_client.use(record("parent"))
+        assert send(once) == ["before", "copy"]
+        assert send(unreachable_client) == ["before", "parent"]
 
 
 def _reset(conn: socket.socket) -> None:
@@ -120,9 +173,9 @@ class TestReadFailure:
             client.send("/echo", Message(id=1, message="hello"), Message)
 
 
-@pytest.fixture
-def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
-    """A server that answers each request with an interrupted error. The list counts
+@contextmanager
+def _answering(host: str, res: bytes) -> Generator[tuple[URL, list[int]]]:
+    """Serves res for each request once it reads the whole request. The list counts
     the requests it receives."""
     listener = socket.create_server((host, 0))
     # A close does not wake a blocked accept on every OS, so the server polls a stop
@@ -130,12 +183,6 @@ def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
     listener.settimeout(0.1)
     stopped = threading.Event()
     received: list[int] = []
-    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
-    res = (
-        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
-        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
-        + body
-    )
 
     def serve() -> None:
         while not stopped.is_set():
@@ -143,17 +190,157 @@ def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
                 conn, _ = listener.accept()
             except TimeoutError:
                 continue
-            with conn:
-                conn.recv(1 << 16)
+            # Windows resets a connection that closes with unread data, so the server
+            # reads the whole request before it answers.
+            with conn, conn.makefile("rb") as req:
+                length = 0
+                while (line := req.readline()) not in (b"\r\n", b""):
+                    name, _, value = line.partition(b":")
+                    if name.strip().lower() == b"content-length":
+                        length = int(value)
+                req.read(length)
                 received.append(1)
                 conn.sendall(res)
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    yield URL(host=host, port=listener.getsockname()[1]), received
-    stopped.set()
-    thread.join(5)
-    listener.close()
+    try:
+        yield URL(host=host, port=listener.getsockname()[1]), received
+    finally:
+        stopped.set()
+        thread.join(5)
+        listener.close()
+
+
+def _bad_request(body: bytes) -> bytes:
+    return (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    with _answering(host, _bad_request(body)) as served:
+        yield served
+
+
+@pytest.fixture
+def status_server(host: str, request: pytest.FixtureRequest) -> Generator[URL]:
+    """A server that answers each request with the HTTP status of the param and no
+    body."""
+    status: int = request.param
+    res = f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    with _answering(host, res.encode()) as (url, _):
+        yield url
+
+
+@pytest.mark.parametrize("status_server", [400, 500], indirect=True)
+class TestStatus:
+    def test_send(self, status_server: URL, request: pytest.FixtureRequest) -> None:
+        """Should raise HTTPStatusError with the status of an answer that holds no
+        error."""
+        client = create_http_client(status_server)
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert exc.value.status == request.node.callspec.params["status_server"]
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>Bad Request</html>", b"{", b'{"type":"nil","data":""}']
+)
+def test_bad_request_without_service_error(host: str, body: bytes) -> None:
+    """Should keep HTTP 400 when the response carries no service error."""
+    with _answering(host, _bad_request(body)) as (url, received):
+        client = create_http_client(url)
+        with pytest.raises(freighter.HTTPStatusError) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert exc.value.status == 400
+        assert len(received) == 1
+
+
+@pytest.mark.parametrize("status_server", [413], indirect=True)
+class TestContentTooLarge:
+    def test_send(self, status_server: URL) -> None:
+        """Should raise RequestTooLarge with no sizes for an HTTP 413."""
+        client = create_http_client(status_server)
+        with pytest.raises(freighter.RequestTooLarge) as exc:
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        target = status_server.replace(protocol="http").child("/echo").stringify()
+        assert str(exc.value) == (
+            f"[freighter] {target} refused the request as too large: HTTP 413"
+        )
+        assert exc.value.size is None
+        assert exc.value.limit is None
+
+
+class TestContentTooLargeWithError:
+    def test_send(self, host: str) -> None:
+        """Should raise RequestTooLarge for an HTTP 413 that holds an error, as the
+        TypeScript client does."""
+        body = b'{"type": "freighter.eof", "data": "too big"}'
+        res = (
+            b"HTTP/1.1 413 X\r\nContent-Type: application/json\r\n"
+            b"Content-Length: " + str(len(body)).encode() + b"\r\n"
+            b"Connection: close\r\n\r\n" + body
+        )
+        with _answering(host, res) as (url, _):
+            client = create_http_client(url)
+            with pytest.raises(freighter.RequestTooLarge) as exc:
+                client.send("/echo", Message(id=1, message="hello"), Message)
+        assert exc.value.size is None
+
+
+def _padded(size: int) -> Message:
+    """Returns the message whose JSON body has size bytes."""
+    empty = len(JSONCodec().encode(Message(id=1, message="")))
+    return Message(id=1, message="a" * (size - empty))
+
+
+class TestRequestSize:
+    @pytest.mark.http
+    def test_send_the_limit(self, client: HTTPClient, tmp_path: Path) -> None:
+        """Should send a body of exactly REQUEST_SIZE_LIMIT bytes."""
+        msg = _padded(freighter.REQUEST_SIZE_LIMIT)
+        body = JSONCodec().encode(msg)
+        assert len(body) == freighter.REQUEST_SIZE_LIMIT
+        assert client.send("/echo", msg, Message) == Message(id=2, message=msg.message)
+        path = tmp_path / "file.json"
+        path.write_bytes(body)
+        res = client.upload("/echo", path, Message)
+        assert res == Message(id=2, message=msg.message)
+
+    def test_refuse_one_byte_more(self, host: str, tmp_path: Path) -> None:
+        """Should refuse a body one byte larger than REQUEST_SIZE_LIMIT before it
+        sends it."""
+        size = freighter.REQUEST_SIZE_LIMIT + 1
+        msg = _padded(size)
+        path = tmp_path / "file.json"
+        path.write_bytes(JSONCodec().encode(msg))
+        assert path.stat().st_size == size
+        res = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        with _answering(host, res) as (url, received):
+            client = create_http_client(url)
+            target = url.replace(protocol="http").child("/echo").stringify()
+            sends: list[Callable[[], Message]] = [
+                lambda: client.send("/echo", msg, Message),
+                lambda: client.upload("/echo", path, Message),
+            ]
+            for send in sends:
+                with pytest.raises(freighter.RequestTooLarge) as exc:
+                    send()
+                assert str(exc.value).startswith(f"[freighter] the request to {target}")
+                assert str(exc.value).endswith(
+                    f" has {size} bytes, and the client sends at most "
+                    f"{freighter.REQUEST_SIZE_LIMIT}"
+                )
+                assert exc.value.size == size
+                assert exc.value.limit == freighter.REQUEST_SIZE_LIMIT
+            assert received == []
 
 
 class TestInterrupted:
@@ -258,6 +445,18 @@ class TestUpload:
             "file_name": "Metrics Log.json",
             "project": "project:abc",
         }
+
+    def test_json_params_reach_server(self, client: HTTPClient, tmp_path: Path) -> None:
+        """Params whose values are JSON objects travel with their keys as the caller
+        wrote them."""
+        path = tmp_path / "in.json"
+        path.write_bytes(JSONCodec().encode(Message(id=1, message="params")))
+        params: dict[str, object] = {
+            "parent": {"type": "project", "key": "abc"},
+            "picks": {"channel:12": "drop", "channel:4294967295": "keep"},
+        }
+        res = client.upload("/paramEcho", path, Message, params=params)
+        assert json.loads(res.message or "") == {"file_name": "in.json", **params}
 
     def test_caller_file_name_param_wins(
         self, client: HTTPClient, tmp_path: Path

@@ -48,6 +48,10 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		keys             []cesium.ChannelKey
 		written          []sample
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, opens, db, stop = nil, nil, nil, nil })
+	})
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	errs := func() []error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -56,8 +60,8 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	// openOnly opens db on fs and does not run it.
 	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {
@@ -72,23 +76,23 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		openOnly(ctx, opts...)
 		stop = StartRun(db.Run)
 	}
-	closeDB := func() {
+	closeDB := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		closeDB()
+		closeDB(ctx)
 		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		opens, written, handled = &segmentOpens{}, nil, nil
 		fs = segmentOpenFS{FS: xfs.NewMem(), opens: opens}
 		open(ctx)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx, fixed, text = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
@@ -148,7 +152,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		GinkgoHelper()
 		w := openWriter(ctx, start)
 		write(ctx, w, size, start, start+telem.SecondTS, start+2*telem.SecondTS)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	segments := func(key cesium.ChannelKey) []string {
 		GinkgoHelper()
@@ -323,7 +327,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			telem.NewSeriesV[int64](10),
 			telem.NewSeriesV("a"),
 		}), nil)).Error().To(MatchError(opens.err))
-		Expect(w.Close()).To(MatchError(opens.err))
+		Expect(w.Close(ctx)).To(MatchError(opens.err))
 		opens.failCreate.Store(false)
 		reopen(ctx)
 		session(ctx, 20*telem.SecondTS, 100)
@@ -346,7 +350,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				write(ctx, w, 100, at)
 				counts = append(counts, len(segments(fixed)))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
 			expectWritten(ctx, 0)
 		})
@@ -363,7 +367,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 				counts = append(counts, len(segments(fixed)))
 			}
 		}
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(counts).To(Equal([]int{1, 1, 2}))
 		expectWritten(ctx, 4094)
 	})
@@ -387,7 +391,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			telem.NewSeriesV[int64](1),
 			telem.NewSeriesV("x"),
 		}), nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		names := segments(fixed)
 		Expect(names).To(HaveLen(1))
 		session(ctx, 20*telem.SecondTS, 100)
@@ -408,7 +412,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 		release := sync.OnceFunc(func() { close(gate.release) })
 		DeferCleanup(release)
-		closeDB()
+		closeDB(ctx)
 		fs = gate
 		openOnly(ctx)
 		gate.armed.Store(true)
@@ -426,7 +430,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		go func() {
 			defer GinkgoRecover()
 			write(ctx, w, 32, start, start+telem.SecondTS, start+2*telem.SecondTS)
-			closed <- w.Close()
+			closed <- w.Close(ctx)
 		}()
 		Consistently(closed).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
 		release()
@@ -443,6 +447,37 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Expect(size()).To(Equal(before))
 		expectWritten(ctx, 0)
 		Expect(errs()).To(BeEmpty())
+	})
+
+	It("Should break the writer when the context ends while its first write waits for "+
+		"the orphan pass", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 32)
+		gate := rootListGateFS{
+			FS:      fs,
+			armed:   &atomic.Bool{},
+			held:    make(chan struct{}),
+			once:    &sync.Once{},
+			release: make(chan struct{}),
+		}
+		release := sync.OnceFunc(func() { close(gate.release) })
+		DeferCleanup(release)
+		closeDB(ctx)
+		fs = gate
+		openOnly(ctx)
+		gate.armed.Store(true)
+		stop = StartRun(db.Run)
+		Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
+		start := 20 * telem.SecondTS
+		w := openWriter(ctx, start)
+		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		Expect(w.Write(short, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesV(start),
+			telem.NewSeriesV[int64](1),
+			telem.NewSeriesV("a"),
+		}), nil)).Error().To(MatchError(context.DeadlineExceeded))
+		release()
+		Expect(w.Close(ctx)).To(MatchError(context.DeadlineExceeded))
 	})
 })
 

@@ -55,6 +55,7 @@ class ServiceDriver(RemoteDriver):
             for line in (
                 f"SYNNAX_DRIVER_HOST={conn.server_address}",
                 f"SYNNAX_DRIVER_PORT={conn.port}",
+                f"SYNNAX_DRIVER_INSECURE={str(not conn.secure).lower()}",
                 f"SYNNAX_DRIVER_USERNAME={conn.username}",
                 f"SYNNAX_DRIVER_PASSWORD={conn.password}",
             )

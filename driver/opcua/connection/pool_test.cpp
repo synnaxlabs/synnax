@@ -187,6 +187,7 @@ TEST_F(ConnectionPoolTest, DifferentCredentials) {
     Config cfg_with_user = conn_cfg;
     cfg_with_user.security_mode = "Sign";
     cfg_with_user.security_policy = "Basic256";
+    cfg_with_user.certificate_validation_disabled = true;
 
     auto [conn2, err2] = pool.acquire(cfg_with_user, "[test] ");
     if (err2) {

@@ -18,12 +18,20 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import ArcTile from "@/components/blog/ArcTile.astro";
 import DesktopTile from "@/components/blog/DesktopTile.astro";
+import HmiTile from "@/components/blog/HmiTile.astro";
 import LabJackTile from "@/components/blog/LabJackTile.astro";
 import OneBillionRowsTile from "@/components/blog/OneBillionRowsTile.astro";
 import RigettiTile from "@/components/blog/RigettiTile.astro";
 import { elements } from "@/testutil/hast";
 
-const TILES = { ArcTile, DesktopTile, LabJackTile, OneBillionRowsTile, RigettiTile };
+const TILES = {
+  ArcTile,
+  DesktopTile,
+  HmiTile,
+  LabJackTile,
+  OneBillionRowsTile,
+  RigettiTile,
+};
 
 const BLOG = path.resolve(import.meta.dirname, "../../docs");
 

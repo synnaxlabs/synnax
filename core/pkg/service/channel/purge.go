@@ -22,7 +22,8 @@ import (
 )
 
 // KeptData returns each key that has data in ts and no channel record, pending drop, or
-// live delete, with the bytes of its data, in key order. No Core may run on db or ts.
+// live delete, with the bytes of its data, in key order. It leaves out each clock that
+// has no channel by design. No Core may run on db or ts.
 func KeptData(
 	ctx context.Context,
 	db *gorp.DB,
@@ -38,9 +39,10 @@ func KeptData(
 // Purge removes from ts the files of each key of keys with no channel record, pending
 // drop, or live delete, empty directories included. It returns each key of keys that
 // has no files, or whose delete is in progress, and leaves it as it is. It refuses a
-// key with a channel record, a key whose data a pending drop holds, and a key that
-// another channel of ts names as its index, and then removes nothing. No Core may run
-// on db or ts.
+// key with a channel record, a key whose data a pending drop holds, a clock that holds
+// the stamps of other channels, and a key that another channel of ts names as its
+// index, and then removes nothing. It also removes each clock with no channel record
+// that the keys it removes leave with no user. No Core may run on db or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,
@@ -58,15 +60,15 @@ func Purge(
 	if err = checkIndexes(ctx, ts, stored, removed); err != nil {
 		return nil, err
 	}
-	if err = ts.Delete(removed.Uint32()); err != nil {
+	if err = deleteKeys(ctx, db, ts, removed); err != nil {
 		return nil, err
 	}
 	return empty, nil
 }
 
 // splitKeys returns the keys of keys that unaccounted lists, and the keys of keys that
-// have no files or whose delete is in progress. It refuses a key with a channel record
-// and a key whose data a pending drop holds.
+// have no files or whose delete is in progress. It refuses a key with a channel record,
+// a clock with no channel, and a key whose data a pending drop holds.
 func splitKeys(
 	ctx context.Context,
 	db *gorp.DB,
@@ -84,13 +86,23 @@ func splitKeys(
 	held := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
 		return Key(k.Key), !k.Deleted
 	})...)
+	clocks := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
+		return Key(k.Key), k.Clock
+	})...)
 	for _, k := range keys {
 		if removable.Contains(k) {
 			removed = append(removed, k)
 			continue
 		}
-		recorded, err := gorp.NewRetrieve[Key, Channel]().
-			Where(gorp.MatchKeys[Key, Channel](k)).
+		if clocks.Contains(k) {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"%d is a clock that holds the stamps of other channels, not a channel",
+				k,
+			)
+		}
+		recorded, err := gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.MatchKeys[Key, *Channel](k)).
 			SkipMissingKeys().
 			Exists(ctx, db)
 		if err != nil {
@@ -131,8 +143,10 @@ func checkIndexes(
 			continue
 		}
 		ch, err := ts.RetrieveChannel(ctx, k.Key)
-		// A directory that an older Core wrote for a virtual channel holds no channel.
-		if errors.Is(err, cesium.ErrChannelNotFound) {
+		// A directory that an older Core wrote for a virtual channel holds no channel,
+		// and storage reads no channel from a directory that it skipped.
+		if errors.Is(err, cesium.ErrChannelNotFound) ||
+			errors.Is(err, cesium.ErrMetaInvalid) {
 			continue
 		}
 		if err != nil {
@@ -170,7 +184,7 @@ func keptData(
 }
 
 // unaccounted returns each key of stored with no channel record in db, no pending drop,
-// and no live delete.
+// and no live delete, except the clocks, which have no channel by design.
 func unaccounted(
 	ctx context.Context,
 	db *gorp.DB,
@@ -178,16 +192,14 @@ func unaccounted(
 ) ([]cesium.StoredKey, error) {
 	keys := lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
 	var records []Channel
-	if err := gorp.NewRetrieve[Key, Channel]().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&records).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.MatchKeys[Key, *Channel](keys...)).
+		SkipMissingKeys(), &records).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
 	var pending []PendingDrop
-	if err := gorp.NewRetrieve[uuid.UUID, PendingDrop]().
-		Entries(&pending).
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *PendingDrop](), &pending).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
@@ -196,6 +208,6 @@ func unaccounted(
 		accounted.Add(d.Keys...)
 	}
 	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
-		return !k.Deleted && !accounted.Contains(Key(k.Key))
+		return !k.Deleted && !k.Clock && !accounted.Contains(Key(k.Key))
 	}), nil
 }

@@ -430,6 +430,36 @@ TEST(WritePdoFromValue, TwelveBitKeepsTheNextEntry) {
     EXPECT_EQ(buffer[1], 0xFA);
 }
 
+/// @brief it should write a 64-bit value into an entry wider than 64 bits, zero the
+/// rest of the entry, and keep the bits of the next entry.
+TEST(WritePdoFromValue, WiderThan64BitsKeepsTheNextEntry) {
+    uint8_t buffer[11];
+    std::memset(buffer, 0xFF, sizeof(buffer));
+    write_pdo_from_value(
+        buffer,
+        4,
+        72,
+        x::telem::UINT64_T,
+        uint64_t{0x0123456789ABCDEF}
+    );
+    EXPECT_EQ(buffer[0], 0xFF);
+    EXPECT_EQ(buffer[1], 0xDE);
+    EXPECT_EQ(buffer[8], 0x00);
+    EXPECT_EQ(buffer[9], 0xF0);
+    EXPECT_EQ(buffer[10], 0xFF);
+}
+
+/// @brief it should zero the bits of an aligned entry past the 64 bits of its value.
+TEST(WritePdoFromValue, WiderThan64BitsAligned) {
+    uint8_t buffer[10];
+    std::memset(buffer, 0xFF, sizeof(buffer));
+    write_pdo_from_value(buffer, 0, 72, x::telem::UINT64_T, uint64_t{1});
+    EXPECT_EQ(buffer[0], 0x01);
+    for (size_t i = 1; i < 9; ++i)
+        EXPECT_EQ(buffer[i], 0x00) << i;
+    EXPECT_EQ(buffer[9], 0xFF);
+}
+
 /// @brief it should write the low 12 bits of a negative value.
 TEST(WritePdoFromValue, TwelveBitNegative) {
     uint8_t buffer[] = {0x00, 0x00};
@@ -498,6 +528,16 @@ TEST(WholeRatio, RejectsRatesThatDoNotDivide) {
     EXPECT_EQ(whole_ratio(x::telem::Rate(1000), x::telem::Rate(3)), std::nullopt);
     EXPECT_EQ(whole_ratio(x::telem::Rate(1), x::telem::Rate(10)), std::nullopt);
     EXPECT_EQ(whole_ratio(x::telem::Rate(1000), x::telem::Rate(1000)), 1u);
+}
+
+/// @brief it should reject a ratio that a size_t cannot hold exactly.
+TEST(WholeRatio, RejectsRatiosTooLargeToHold) {
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e300), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(whole_ratio(x::telem::Rate(1e17), x::telem::Rate(1)), std::nullopt);
+    EXPECT_EQ(
+        whole_ratio(x::telem::Rate(1e15), x::telem::Rate(1)),
+        1'000'000'000'000'000u
+    );
 }
 
 TEST(ReadWriteRoundTrip, SingleBit) {

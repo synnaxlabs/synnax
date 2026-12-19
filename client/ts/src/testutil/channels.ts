@@ -34,6 +34,19 @@ export const newIndexedPair = async (
   return [index, data];
 };
 
+/**
+ * @returns the output channel of a new calculation that runs expression. The output
+ * takes name when given.
+ */
+export const newCalculatedChannel = async (
+  client: Synnax,
+  expression: string,
+  name: string = id.create(),
+): Promise<channel.Channel> => {
+  const { output } = await client.calculations.create({ name, expression });
+  return await client.channels.retrieve(output);
+};
+
 /** @returns a new virtual channel, in folder when given, or at the top. */
 export const newVirtualChannel = async (
   client: Synnax,
@@ -76,6 +89,22 @@ export const isBuiltinsFetch = (target: string, req: unknown): boolean =>
   (req as channel.RetrieveRequest).where?.builtin?.eq === true;
 
 /**
+ * @returns whether a request is a channel retrieve by key that names one of keys. A
+ * client fetches in one request each channel that it reads within a few milliseconds,
+ * so the request can name other keys too.
+ */
+export const isRetrieveOf = (
+  target: string,
+  req: unknown,
+  keys: channel.Key[],
+): boolean =>
+  target === "/channel/retrieve" &&
+  (channel.retrieveRequestZ
+    .parse(req)
+    .where?.key?.in?.some((key) => keys.includes(key)) ??
+    false);
+
+/**
  * @returns the response of each fetch of the built-in channel keys that send saw, in
  * the order the client sent them.
  */
@@ -100,3 +129,18 @@ export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[]
     const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
     return named == null || named.some((key) => keys.includes(key));
   });
+
+/** Counts the writes to the key, echoes that leave its record as it was included. */
+export const countWrites = (
+  store: channel.Client["store"],
+  key: channel.Key,
+): { count: () => number; release: () => void } => {
+  let count = 0;
+  const release = store.hold({
+    held: () => [key],
+    written: (keys) => {
+      if (keys.includes(key)) count++;
+    },
+  });
+  return { count: () => count, release };
+};

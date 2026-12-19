@@ -67,6 +67,13 @@ describe("Image", () => {
     expect(attr(img, "loading")).toBe("lazy");
   });
 
+  it("should load eagerly at high priority when it has priority", async () => {
+    stubImageSize(1600, 1000);
+    const [img] = all(await render({ id: "shot", alt: "Shot", priority: true }), "img");
+    expect(attr(img, "loading")).toBe("eager");
+    expect(attr(img, "fetchPriority")).toBe("high");
+  });
+
   it("should reserve the space of the image", async () => {
     stubImageSize(1600, 1000);
     const [img] = all(await render({ id: "shot", alt: "Shot" }), "img");

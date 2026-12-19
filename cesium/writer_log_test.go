@@ -44,12 +44,16 @@ var _ = Describe("Writer on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -59,7 +63,7 @@ var _ = Describe("Writer on the pointer log", func() {
 	reopen := func(ctx context.Context) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 	}
 	BeforeEach(func(ctx SpecContext) {
@@ -111,7 +115,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			next.Get(idx).Series[0].Alignment,
 		).To(Equal(stamps.Alignment.AddSamples(3)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	It("Should open an unstored writer beside a live writer of the same channels, at "+
@@ -129,10 +133,10 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(written.Get(idx).Series[0].Alignment.DomainIndex()).
 			To(BeNumerically(">", telem.LeadingDomain))
 		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(stream.Close()).To(Succeed())
+		Expect(stream.Close(ctx)).To(Succeed())
 		MustSucceed2(w.Write(ctx, frame(12), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
 		Expect(stored.Series[0]).To(
 			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
@@ -150,7 +154,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(stream.Write(ctx, frame(12, 11), nil))
 		MustSucceed2(stream.Write(ctx, frame(10), nil))
 		Expect(MustSucceed2(stream.Commit(ctx, nil))).To(Equal(10*telem.SecondTS + 1))
-		Expect(stream.Close()).To(Succeed())
+		Expect(stream.Close(ctx)).To(Succeed())
 	})
 
 	It("Should let a persist-only writer fill the time between the stretches of a "+
@@ -169,8 +173,8 @@ var _ = Describe("Writer on the pointer log", func() {
 		}))
 		MustSucceed2(fill.Write(ctx, frame(12, 13), nil))
 		MustSucceed2(fill.Commit(ctx, nil))
-		Expect(fill.Close()).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(fill.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx)
 		got := make([]telem.TimeStamp, 0, 6)
 		for _, s := range stored.Series {
@@ -188,7 +192,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Sync(ctx)).To(Succeed())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		reopen(ctx)
 		Expect(MustSucceed(db.RetrieveChannel(ctx, data)).Index).To(Equal(idx))
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -199,7 +203,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		w = openWriter(ctx, 12*telem.SecondTS)
 		MustSucceed2(w.Write(ctx, frame(12), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	Describe("Reads", func() {
@@ -222,7 +226,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, idx).Series[0]).To(
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
 			)
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read the stamps that a commit adds between two seeks of one "+
 			"iterator", func(ctx SpecContext) {
@@ -233,41 +237,41 @@ var _ = Describe("Writer on the pointer log", func() {
 				Bounds:   telem.TimeRangeMax,
 				Channels: []cesium.ChannelKey{data},
 			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(
 				MatchSeriesDataV[int64](10, 11, 12),
 			)
 			MustSucceed2(w.Write(ctx, frame(13, 14), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.SeekGE(ctx, 13*telem.SecondTS)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 			Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](13, 14))
 			Expect(iter.Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
-		It("Should read the ranges of a seek made before a commit to the same open "+
-			"segment", func(ctx SpecContext) {
-			w := openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-			Expect(iter.SeekFirst()).To(BeTrue())
-			MustSucceed2(w.Write(ctx, frame(13, 14), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
-			Expect(iter.Value().Get(data).Series[0]).To(
-				MatchSeriesDataV[int64](10, 11, 12),
-			)
-			Expect(iter.Close()).To(Succeed())
-			Expect(w.Close()).To(Succeed())
-		})
+		It("Should read a commit to the same open segment that comes after its seek",
+			func(ctx SpecContext) {
+				w := openWriter(ctx, 10*telem.SecondTS)
+				MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{data},
+				}))
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				MustSucceed2(w.Write(ctx, frame(13, 14), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+				Expect(iter.Value().Get(data).Series[0]).To(
+					MatchSeriesDataV[int64](10, 11, 12, 13, 14),
+				)
+				Expect(iter.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+			})
 		It("Should read an index with samples together with a data key that holds none",
 			func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -280,7 +284,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, data))
 				Expect(fr.Get(idx).Series).To(HaveLen(1))
 				Expect(fr.Get(data).Series).To(BeEmpty())
@@ -295,7 +299,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				telem.NewSeries([]int64{1, 2}),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, idx).Series[0]).To(
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)),
 			)
@@ -314,12 +318,12 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 20*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(changes).To(BeEmpty())
 			w = openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			tr := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
 				cesium.HistoryChange{Key: idx, TimeRange: tr},
@@ -331,7 +335,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 20*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			var changes []cesium.HistoryChange
 			disconnect := db.OnHistoryChange(
 				func(_ context.Context, c cesium.HistoryChange) {
@@ -344,7 +348,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			first := (10 * telem.SecondTS).Range(11*telem.SecondTS + 1)
 			second := (11*telem.SecondTS + 1).Range(13*telem.SecondTS + 1)
 			Expect(changes).To(ConsistOf(
@@ -355,12 +359,40 @@ var _ = Describe("Writer on the pointer log", func() {
 			))
 		})
 
+		It("Should report each record of one commit from its own start", func(
+			ctx SpecContext,
+		) {
+			w := openWriter(ctx, 20*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(20, 21), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			w = openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			MustSucceed2(w.Commit(ctx, func(k cesium.ChannelKey) bool {
+				return k == data
+			}))
+			var changes []cesium.HistoryChange
+			DeferCleanup(db.OnHistoryChange(
+				func(_ context.Context, c cesium.HistoryChange) {
+					changes = append(changes, c)
+				},
+			))
+			MustSucceed2(w.Write(ctx, frame(12), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			end := 12*telem.SecondTS + 1
+			Expect(changes).To(ConsistOf(
+				historyChange(data, 10*telem.SecondTS, end),
+				historyChange(idx, 11*telem.SecondTS+1, end),
+			))
+		})
+
 		It("Should report the first commit of a new stretch from its first stamp",
 			func(ctx SpecContext) {
 				w := openWriter(ctx, 20*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				var changes []cesium.HistoryChange
 				DeferCleanup(db.OnHistoryChange(
 					func(_ context.Context, c cesium.HistoryChange) {
@@ -374,7 +406,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				changes = nil
 				MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				tr := (12 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 				Expect(changes).To(ConsistOf(
 					cesium.HistoryChange{Key: idx, TimeRange: tr},
@@ -391,7 +423,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(read(ctx, data).Len()).To(BeZero())
 				MustSucceed2(w.Write(ctx, frame(12), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				for _, key := range keys {
 					series := read(ctx, key).Series
 					Expect(series).To(HaveLen(1))
@@ -423,7 +455,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, data).Len()).To(BeZero())
 			Expect(read(ctx, second).Series[0]).To(MatchSeriesDataV[int64](3, 4))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 		})
@@ -439,7 +471,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(end).To(Equal(10*telem.SecondTS + 1))
 			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should make no sample of a commit visible when a later record of it "+
 			"reaches the claim of another writer", func(ctx SpecContext) {
@@ -471,8 +503,8 @@ var _ = Describe("Writer on the pointer log", func() {
 				MatchSeriesData(telem.NewSeriesSecondsTSV(10)),
 			)
 			Expect(w.Write(ctx, frame(13), nil)).Error().To(conflict)
-			Expect(w.Close()).To(conflict)
-			Expect(other.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(conflict)
+			Expect(other.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Len()).To(BeZero())
 			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
@@ -491,9 +523,9 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
 			image := xfs.NewMem()
 			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			fs = image
 			open(ctx)
 			Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
@@ -510,7 +542,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(skipped).To(BeTrue())
 			MustSucceed2(w.Write(ctx, frame(13), nil))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(2))
@@ -525,7 +557,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			Expect(read(ctx, data).Series).To(BeEmpty())
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		})
 		It("Should read the commits of a synced writer after a reopen", func(
 			ctx SpecContext,
@@ -535,7 +567,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			MustSucceed2(w.Write(ctx, frame(12), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(1))
@@ -553,7 +585,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 			MustSucceed2(w.Write(ctx, frame(12), nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			reopen(ctx)
 			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
 		})
@@ -564,7 +596,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				w := openWriter(ctx, start*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(start, start+1), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			values := read(ctx, data)
 			Expect(values.Series).To(HaveLen(2))
@@ -592,7 +624,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(read(ctx, text).Series[0]).To(
 				MatchSeriesDataV("hello", "world"),
 			)
@@ -605,7 +637,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			w := openWriter(ctx, 10*telem.SecondTS)
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		segments := func(key cesium.ChannelKey) []string {
 			GinkgoHelper()
@@ -684,7 +716,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Consistently(segments).WithArguments(data).Should(HaveLen(1))
 			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			Eventually(
 				fs.Exists,
 			).WithArguments(dirOf(data)).
@@ -705,7 +737,7 @@ var _ = Describe("Writer on the pointer log", func() {
 					"must be after 1970-01-01T00:00:11Z",
 			)),
 		))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a series of another data type", func(ctx SpecContext) {
@@ -716,7 +748,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		}), nil)).Error().To(MatchError(ContainSubstring(
 			"invalid data type, expected int64, got float32",
 		)))
-		Expect(w.Close()).To(MatchError(validate.ErrValidation))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should skip every key of a frame when the clock is skipped", func(
@@ -730,7 +762,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		))
 		Expect(skipped).To(BeTrue())
 		Expect(written.Count()).To(BeZero())
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 
 	DescribeTable(
@@ -750,7 +782,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			stop()
 			if closeDB {
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 			for _, b := range []*atomic.Bool{
 				&faults.dirs,
@@ -762,12 +794,12 @@ var _ = Describe("Writer on the pointer log", func() {
 				b.Store(true)
 			}
 			done := make(chan error, 1)
-			go func() { done <- w.Close() }()
+			go func() { done <- w.Close(ctx) }()
 			Eventually(done).Should(Receive(MatchError(cesium.ErrDBClosed.Error())))
 			for _, k := range keys {
 				Expect(files.openUnder(strconv.Itoa(int(k)))).To(BeEmpty())
 			}
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("before the DB closes", false, false),
 		Entry("after the DB closes", true, false),
@@ -828,7 +860,7 @@ var _ = Describe("Writer on the pointer log", func() {
 		), nil))
 		Expect(written.Get(otherData).Series[0]).To(MatchSeriesDataV[int64](3))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, otherData)).Count()).
 			To(BeZero())
 	})
@@ -886,13 +918,245 @@ var _ = Describe("Segment seals on the pointer log", func() {
 		Expect(segments(data)).To(Equal(1))
 		MustSucceed2(w.Write(ctx, frame(18, 19), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(segments(idx)).To(Equal(2))
 		Expect(segments(data)).To(Equal(2))
 		series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Series
 		Expect(series).To(HaveLen(2))
 		Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12, 13, 14, 15, 16, 17))
 		Expect(series[1]).To(MatchSeriesDataV[int64](18, 19))
+	})
+})
+
+var _ = Describe("A stretch over two files of its clock on the pointer log", func() {
+	var (
+		fs        xfs.FS
+		db        *cesium.DB
+		stop      func()
+		idx, data cesium.ChannelKey
+	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
+	// open opens fs with files that are full at 24 bytes, so three stamps fill a file
+	// of the clock, and the few samples of a spec fill none of the data.
+	open := func(ctx context.Context) {
+		GinkgoHelper()
+		db = MustOpenContext(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs), heldIdentity(fs),
+			cesium.WithPointerLog(),
+			cesium.WithFileSizeCap(24*telem.Byte),
+		))
+		stop = StartRun(db.Run)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		fs = xfs.NewMem()
+		open(ctx)
+		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		createWithIndex(ctx, db, idx, data, telem.Uint8T)
+	})
+	openWriter := func(
+		ctx context.Context,
+		bounded bool,
+		start telem.TimeStamp,
+		keys ...cesium.ChannelKey,
+	) (*cesium.Writer, error) {
+		return db.OpenWriter(ctx, cesium.WriterConfig{
+			Clock:    idx,
+			Channels: keys,
+			Start:    start * telem.SecondTS,
+			Bounded:  bounded,
+		})
+	}
+	// write writes the samples of w at seconds. Each sample of data is equal to its
+	// stamp.
+	write := func(
+		ctx context.Context,
+		w *cesium.Writer,
+		withData bool,
+		seconds ...telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		values := make([]uint8, len(seconds))
+		for i, s := range seconds {
+			values[i] = uint8(s)
+		}
+		fr := telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(seconds...))
+		if withData {
+			fr = fr.Append(data, telem.NewSeries(values))
+		}
+		MustSucceed2(w.Write(ctx, fr, nil))
+	}
+	commit := func(ctx context.Context, w *cesium.Writer) error {
+		_, _, err := w.Commit(ctx, nil)
+		return err
+	}
+	store := func(
+		ctx context.Context,
+		w *cesium.Writer,
+		withData bool,
+		seconds ...telem.TimeStamp,
+	) error {
+		GinkgoHelper()
+		write(ctx, w, withData, seconds...)
+		return commit(ctx, w)
+	}
+	// stored returns the samples of data after a reopen.
+	stored := func(ctx context.Context) []uint8 {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx)
+		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()
+	}
+
+	DescribeTable("Should refuse a commit that goes on past the time of another "+
+		"writer of the clock, and read the samples before it",
+		func(ctx SpecContext, written, committed bool, refusal string) {
+			w := MustSucceed(openWriter(ctx, true, 30, idx, data))
+			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
+			if written {
+				write(ctx, w, true, 80, 81)
+			}
+			other := MustSucceed(openWriter(ctx, true, 70, idx))
+			if committed {
+				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
+			}
+			if !written {
+				write(ctx, w, true, 80, 81)
+			}
+			Expect(commit(ctx, w)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(refusal)),
+			))
+			Expect(w.Close(ctx)).To(MatchError(ContainSubstring(refusal)))
+			if !committed {
+				Expect(store(ctx, other, false, 70, 71)).To(Succeed())
+				Expect(other.Close(ctx)).To(Succeed())
+			}
+			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32}))
+		},
+		Entry("that stored samples before the write", false, true,
+			"overlaps its stored data"),
+		Entry("that opened before the write", false, false,
+			"reaches the claim of another writer"),
+		Entry("that stored samples after the write", true, true,
+			"overlaps its stored data"),
+		Entry("that opened after the write", true, false,
+			"reaches the claim of another writer"),
+	)
+
+	DescribeTable("Should refuse a writer that starts between two samples of a closed "+
+		"writer, and read all samples of that writer",
+		func(ctx SpecContext, bounded bool) {
+			w := MustSucceed(openWriter(ctx, bounded, 30, idx, data))
+			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
+			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(openWriter(ctx, true, 50, idx)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("inside its stored data")),
+			))
+			Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 80, 81}))
+		},
+		Entry("that only persisted", true),
+		Entry("that was live", false),
+	)
+
+	DescribeTable("Should store the samples of another writer",
+		func(
+			ctx SpecContext,
+			between func(context.Context, *cesium.Writer),
+			after func(context.Context),
+			expected []uint8,
+		) {
+			w := MustSucceed(openWriter(ctx, false, 30, idx, data))
+			Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
+			between(ctx, w)
+			Expect(store(ctx, w, true, 80, 81)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			after(ctx)
+			other := MustSucceed(openWriter(ctx, true, 50, idx, data))
+			Expect(store(ctx, other, true, 50, 51)).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
+			Expect(stored(ctx)).To(Equal(expected))
+		},
+		Entry("between two stretches",
+			func(ctx context.Context, w *cesium.Writer) {
+				GinkgoHelper()
+				Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+			},
+			func(context.Context) {},
+			[]uint8{30, 31, 32, 50, 51, 80, 81},
+		),
+		Entry("in the time of samples that a delete took at the end of the first file",
+			func(context.Context, *cesium.Writer) {},
+			func(ctx context.Context) {
+				GinkgoHelper()
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{idx, data},
+					nil,
+					telem.NewRangeSeconds(32, 60),
+				)).To(Succeed())
+			},
+			[]uint8{30, 31, 50, 51, 80, 81},
+		),
+		Entry("in the time before samples that a delete took at the start of the "+
+			"second file",
+			func(context.Context, *cesium.Writer) {},
+			func(ctx context.Context) {
+				GinkgoHelper()
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{idx, data},
+					nil,
+					telem.NewRangeSeconds(80, 82),
+				)).To(Succeed())
+			},
+			[]uint8{30, 31, 32, 50, 51},
+		),
+	)
+
+	It("Should store a sample that a short break between two sessions missed", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
+		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
+		Expect(store(ctx, next, true, 34)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
+		Expect(store(ctx, other, true, 33)).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
+		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
+	})
+
+	It("Should take a commit of the next session after a delete took the end of the "+
+		"stretch and another writer stored in its place", func(ctx SpecContext) {
+		w := MustSucceed(openWriter(ctx, false, 30, idx, data))
+		Expect(store(ctx, w, true, 30, 31, 32)).To(Succeed())
+		Expect(store(ctx, w, true, 33)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		next := MustSucceed(openWriter(ctx, false, 34, idx, data))
+		write(ctx, next, true, 34)
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{idx, data},
+			nil,
+			(33 * telem.SecondTS).SpanRange(telem.Nanosecond),
+		)).To(Succeed())
+		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
+		Expect(store(ctx, other, true, 33)).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
+		Expect(commit(ctx, next)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		Expect(stored(ctx)).To(Equal([]uint8{30, 31, 32, 33, 34}))
 	})
 })
 
@@ -934,7 +1198,7 @@ var _ = Describe("Writer handles on the pointer log", func() {
 		mustWrite(ctx, w, telem.MultiFrame(keys, series))
 		Expect(syncs.Load()).To(BeZero())
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(syncs.Load()).To(BeNumerically(">=", len(keys)))
 	})
 })
@@ -987,7 +1251,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.Exists).
 			WithArguments(strconv.Itoa(int(clock))).
@@ -1012,7 +1276,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fs.arm()
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
@@ -1048,17 +1312,17 @@ var _ = Describe("Delete on the pointer log", func() {
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		fs.arm()
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
 		cancel()
 		fs.freeRemoves()
 		Eventually(ran).Should(Receive(Succeed()))
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(fs.counts()).To(HaveEach(1))
 		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeFalse())
-		db = DeferClose(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
+		db = DeferCloseContext(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", clock)))
 	})
 })
@@ -1073,6 +1337,9 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		clock   cesium.ChannelKey
 		dir     string
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { gate, mem, db, stop, release = nil, nil, nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		gate = &logGate{release: make(chan struct{})}
 		release = sync.OnceFunc(func() { close(gate.release) })
@@ -1080,11 +1347,11 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		// The context of a setup node ends with the node, so Run takes the spec's.
 		stop = GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
@@ -1105,7 +1372,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		// The open writer claims clock, so Run logs no Drop before the gate arms.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		gate.after(0)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").
@@ -1136,14 +1403,14 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 				cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
 			)
 			stop = GoRun(ctx, db.Run)
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: clock, IsIndex: true, DataType: telem.TimestampT,
@@ -1158,8 +1425,8 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		// The open writer claims clock, so Run keeps its files.
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Expect(stop()).To(Succeed())
-		Expect(w.Close()).To(MatchError(cesium.ErrDBClosed))
-		Expect(db.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(MatchError(cesium.ErrDBClosed))
+		Expect(db.Close(ctx)).To(Succeed())
 		Expect(mem.Exists(dir + "/channel")).To(BeTrue())
 
 		gate := &logGate{pass: make(chan struct{}), release: make(chan struct{})}
@@ -1168,7 +1435,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
@@ -1196,12 +1463,12 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		Eventually(stopped).Should(Receive(Succeed()))
 		Expect(mem.Exists(dir)).To(BeTrue())
 
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1251,12 +1518,13 @@ var _ = Describe("Close on the pointer log", func() {
 				telem.NewSeriesV[int64](1, 2),
 			}))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		fs.arm()
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{data},
+			nil,
 			telem.TimeStamp(0).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())
@@ -1264,7 +1532,7 @@ var _ = Describe("Close on the pointer log", func() {
 		closed := make(chan error, 1)
 		go func() {
 			runErr := <-ran
-			closed <- xerrors.Join(runErr, db.Close())
+			closed <- xerrors.Join(runErr, db.Close(ctx))
 		}()
 		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
 		fs.freeRemoves()
@@ -1362,7 +1630,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			db     = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(hold),
+				cesium.WithFS(hold), heldIdentity(hold),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
@@ -1370,7 +1638,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			runCtx, cancel = context.WithCancel(ctx)
 			stop           = GoRun(runCtx, db.Run)
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(cancel)
 		DeferCleanup(fail)
@@ -1384,7 +1652,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 		}))
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		Eventually(hold.entered).Should(Receive())
 		cancel()
@@ -1398,12 +1666,12 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			)),
 		)))
 
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1448,7 +1716,7 @@ var _ = Describe("Delete on the pointer log, with a failed removal", func() {
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
 			))
 			stop := GoRun(ctx, db.Run)
-			DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 			DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key: key, IsIndex: true, DataType: telem.TimestampT,
@@ -1488,13 +1756,16 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}}),
+			cesium.WithFS(
+				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
+			),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		stop := GoRun(ctx, db.Run)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: key, IsIndex: true, DataType: telem.TimestampT,
@@ -1641,6 +1912,10 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			idxKey cesium.ChannelKey
 			opened chan error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, clock, opened = nil, nil, nil })
+		})
+		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 
 		BeforeEach(func(ctx SpecContext) {
 			clock = newHeldClock()
@@ -1666,7 +1941,7 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 					Clock:    idxKey,
 				})
 				if err == nil {
-					err = w.Close()
+					err = w.Close(ctx)
 				}
 				opened <- err
 			}()
@@ -1730,7 +2005,7 @@ var _ = Describe("WithExecutor", func() {
 		ctx SpecContext,
 	) {
 		var ran atomic.Int64
-		db := MustOpen(cesium.Open(
+		db := MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),
@@ -1764,6 +2039,6 @@ var _ = Describe("WithExecutor", func() {
 		Expect(committed).To(BeNumerically(">", created))
 		Expect(w.Sync(ctx)).To(Succeed())
 		Expect(ran.Load()).To(BeNumerically(">", committed))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	})
 })

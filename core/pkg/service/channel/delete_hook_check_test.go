@@ -43,21 +43,22 @@ var _ = Describe("Delete hook", func() {
 	) {
 		base := DeferClose(storagetestutil.OpenLayer(ctx))
 		fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-		ts := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
+		ts := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
 		StartRun(ts.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage: &storage.Layer{KV: base.KV, TS: ts, Gorp: base.Gorp},
 		})
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
+		StartRun(svc.Run)
 		// A Core always has readers of Observe, which order the delivery of commits.
 		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
 		ch := index()
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		// A storage delete fails only when its intent fails to append.
-		fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+		// A storage delete fails only when its intent fails to append to the log.
+		fsys.SetOptions(xfstestutil.WithFailWriteAt())
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {

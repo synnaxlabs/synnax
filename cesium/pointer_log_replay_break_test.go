@@ -145,7 +145,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(9, 9)),
@@ -196,18 +196,18 @@ var _ = Describe("Pointer log replay breaker", func() {
 					Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 				}
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(db.Delete([]cesium.ChannelKey{other})).To(Succeed())
 		// Run removes the files of other after Delete returns. The stop waits for the
 		// removal, so each run logs it at the same point.
 		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", other)))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = open()
 		stop = StartRun(db.Run)
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		serial.stop()
 		files := map[string][]byte{}
 		brkFiles(fs, "", files)

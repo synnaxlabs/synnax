@@ -12,20 +12,17 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("OPC UA cut", func() {
@@ -35,37 +32,21 @@ var _ = Describe("OPC UA cut", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		certPEM, _ = certtestutil.NewPair()
-		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-		node = testutil.NewNode(ctx)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[device.Device](),
-			lo.Map(
-				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-				func(m gorp.Migration, _ int) string { return m.Key() },
-			)...,
-		)
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:      "pump-plc",
-				Rack:     rackKey,
-				Location: "opc.tcp://localhost:4840",
-				Make:     "opc",
-				Model:    "OPC UA",
-				Name:     "Pump PLC",
-				Properties: msgpack.EncodedJSON{"connection": map[string]any{
-					"endpoint":           "opc.tcp://localhost:4840",
-					"username":           "operator",
-					"password":           "hunter2",
-					"security_mode":      "Sign",
-					"security_policy":    "Basic256Sha256",
-					"server_certificate": certPEM,
-				}},
-			},
-		)).To(Succeed())
+		node, _ = newLegacyDeviceNode(ctx, device.Device{
+			Key:      "pump-plc",
+			Location: "opc.tcp://localhost:4840",
+			Make:     "opc",
+			Model:    "OPC UA",
+			Name:     "Pump PLC",
+			Properties: msgpack.EncodedJSON{"connection": map[string]any{
+				"endpoint":           "opc.tcp://localhost:4840",
+				"username":           "operator",
+				"password":           "hunter2",
+				"security_mode":      "Sign",
+				"security_policy":    "Basic256Sha256",
+				"server_certificate": certPEM,
+			}},
+		})
 	})
 
 	It("Should move a legacy OPC UA device with its password and certificate", func(
@@ -99,14 +80,18 @@ var _ = Describe("OPC UA cut", func() {
 		Expect(ok).To(BeTrue())
 		Expect(stored.Pem).To(Equal(certPEM))
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("pump-plc")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point a policy on a legacy OPC UA device at the moved server", func(
 		ctx SpecContext,
 	) {
-		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
+		key := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "pump-plc"}.ResourceID(),
+		)
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
 			server.ResourceID(device.TypedKey("pump-plc")),

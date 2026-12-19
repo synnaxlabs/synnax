@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/confluence/testutil"
 )
 
 func setTwoSinks(p *Pipeline) (*confluence.UnarySink[int], *confluence.UnarySink[int]) {
@@ -31,7 +32,7 @@ var _ = Describe("Router", func() {
 
 	Describe("UnaryRouter", func() {
 		It("Should establish a channel between two addresses", func() {
-			source := &confluence.Emitter[int]{}
+			source := &testutil.Emitter[int]{}
 			sink := &confluence.UnarySink[int]{}
 			p.SetSource[int]("source", source)
 			p.SetSink[int]("sink", sink)
@@ -54,7 +55,7 @@ var _ = Describe("Router", func() {
 				To(MatchError(ContainSubstring("at address source not found")))
 		})
 		It("Should return an error if sink is not found", func() {
-			source := &confluence.Emitter[int]{}
+			source := &testutil.Emitter[int]{}
 			p.SetSource[int]("source", source)
 			router := &UnaryRouter[int]{
 				SourceTarget: "source",
@@ -69,12 +70,12 @@ var _ = Describe("Router", func() {
 	Describe("MultiRouter", func() {
 		Describe("StitchUnary", func() {
 			var (
-				sourceOne, sourceTwo *confluence.Emitter[int]
+				sourceOne, sourceTwo *testutil.Emitter[int]
 				sinkOne, sinkTwo     *confluence.UnarySink[int]
 			)
 			BeforeEach(func() {
-				sourceOne = &confluence.Emitter[int]{}
-				sourceTwo = &confluence.Emitter[int]{}
+				sourceOne = &testutil.Emitter[int]{}
+				sourceTwo = &testutil.Emitter[int]{}
 				p.SetSource[int]("sourceOne", sourceOne)
 				p.SetSource[int]("sourceTwo", sourceTwo)
 				sinkOne, sinkTwo = setTwoSinks(p)
@@ -95,14 +96,13 @@ var _ = Describe("Router", func() {
 			It("Should close channel after both sources release the inlet", func() {
 				sourceOne.Out.Close()
 				sourceTwo.Out.Close()
-				_, ok := <-sinkOne.In.Outlet()
-				Expect(ok).To(BeFalse())
+				Expect(sinkOne.In.Outlet()).To(BeClosed())
 			})
 		})
 
 		Describe("StitchWeave", func() {
 			It("Should wire a separate channel for each address pair", func() {
-				source := &confluence.Switch[int]{}
+				source := &testutil.Switch[int]{}
 				p.SetSource[int]("source", source)
 				sinkOne, sinkTwo := setTwoSinks(p)
 				router := &MultiRouter[int]{
@@ -121,8 +121,8 @@ var _ = Describe("Router", func() {
 
 		Describe("StitchConvergent", func() {
 			It("Should wire a separate channel for each sink", func() {
-				sourceOne := &confluence.Switch[int]{}
-				sourceTwo := &confluence.Switch[int]{}
+				sourceOne := &testutil.Switch[int]{}
+				sourceTwo := &testutil.Switch[int]{}
 				p.SetSource[int]("sourceOne", sourceOne)
 				p.SetSource[int]("sourceTwo", sourceTwo)
 				sinkOne, sinkTwo := setTwoSinks(p)

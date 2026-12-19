@@ -8,11 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import AfterValidator, BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ValidationError
 
 from x import telem, validate
 
@@ -37,6 +37,28 @@ class Table(BaseModel):
 
 class UUIDHolder(BaseModel):
     owner: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
+
+
+Tag = Literal["a", "b"]
+
+
+class Tagged(BaseModel):
+    tags: Annotated[list[Tag], BeforeValidator(validate.drop_unknown(Tag))] = []
+
+
+class TestDropUnknown:
+    def test_keeps_members(self) -> None:
+        """Should keep each member of the enum."""
+        assert Tagged(tags=["a", "b"]).tags == ["a", "b"]
+
+    def test_drops_unknown(self) -> None:
+        """Should drop a string that no member has."""
+        assert Tagged.model_validate({"tags": ["a", "c", "b"]}).tags == ["a", "b"]
+
+    def test_refuses_non_string(self) -> None:
+        """Should still refuse an item that is not a string."""
+        with pytest.raises(ValidationError):
+            Tagged.model_validate({"tags": ["a", 1]})
 
 
 class TestMaxBytes:

@@ -104,41 +104,14 @@ const retrieve: Device.SelectSource["retrieve"] = async (client, key) => {
 
 const SOURCE: Device.SelectSource = { List: SelectList, retrieve };
 
-const Any = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
-
-const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = { retrieve, Any };
-
 const EMPTY_CONTENT = "No UDP devices connected";
 
-const useConnect = (): Device.SelectConnect => {
-  const openConnect = useConnectModal();
-  return {
-    title: NETWORK.title,
-    open: () => openConnect(),
-    resource: udp.socket.TYPE_RESOURCE_ID,
-  };
-};
-
-/** What a UDP task form offers while it has no socket. */
-export const useNoneSelected = (): Device.NoneSelectedParams => ({
+/** Selects the UDP socket of a task form, and offers one to a form with none. */
+export const { Select, useNoneSelected } = Device.createSelect({
+  source: SOURCE,
+  integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  resource: udp.socket.TYPE_RESOURCE_ID,
+  useConnectModal,
+  useMultiple,
 });
-
-/** Selects the UDP socket of a task form. */
-export const Select = (): ReactElement => {
-  const openConnect = useConnectModal();
-  const connect = useConnect();
-  return (
-    <Device.Select
-      onConfigure={(deviceKey) => void openConnect({ deviceKey })}
-      emptyContent={EMPTY_CONTENT}
-      label={NETWORK.title}
-      icon={NETWORK.icon}
-      connect={connect}
-      source={SOURCE}
-    />
-  );
-};

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { arc } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -336,7 +337,7 @@ describe("Editor", () => {
       renderEditor({ initialValue: "y", isBlock: true });
       expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
       const uri = monaco.Uri.parse.mock.calls[0][0];
-      expect(uri).toMatch(/^arc:\/\/block\//);
+      expect(uri).toMatch(/^arc:\/\/block\/[^?#]+#/);
       expect(monaco.editor.createModel).toHaveBeenCalledWith(
         "y",
         "arc",
@@ -360,19 +361,80 @@ describe("Editor", () => {
       );
     });
 
-    it.each([
+    const resource = arc.resourceID("6d2e4c1a-0b9f-4f6e-9a51-3f1d2c7b8e90");
+    const random = "[^/#?]+";
+    interface URISpec {
+      name: string;
+      props: Partial<Parameters<typeof Code.Editor>[0]>;
+      pattern: RegExp;
+    }
+    const specs: URISpec[] = [
       {
         name: "an automation",
-        isModule: false,
-        uri: /^arc:\/\/automation\/[^?]+\?stored$/,
+        props: { resource },
+        pattern: new RegExp(`^arc://automation/arc:${resource.key}/${random}$`),
       },
-      { name: "a module", isModule: true, uri: /^arc:\/\/module\/[^?]+\?stored$/ },
-    ])(
-      "should mark the uri of the stored text of $name for the language server",
-      ({ isModule, uri }) => {
-        renderEditor({ initialValue: "w", isModule, stored: true });
+      {
+        name: "a module",
+        props: { resource, isModule: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}$`),
+      },
+      {
+        name: "a block",
+        props: { resource, isBlock: true },
+        pattern: new RegExp(`^arc://block/arc:${resource.key}/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation",
+        props: { resource, stored: true },
+        pattern: new RegExp(
+          `^arc://automation/arc:${resource.key}/${random}\\?stored$`,
+        ),
+      },
+      {
+        name: "the stored text of a module",
+        props: { resource, isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/arc:${resource.key}/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a block",
+        props: { resource, isBlock: true, stored: true },
+        pattern: new RegExp(
+          `^arc://block/arc:${resource.key}/${random}\\?stored#${random}$`,
+        ),
+      },
+      {
+        name: "a module with no resource",
+        props: { isModule: true },
+        pattern: new RegExp(`^arc://module/${random}$`),
+      },
+      {
+        name: "a block with no resource",
+        props: { isBlock: true },
+        pattern: new RegExp(`^arc://block/${random}#${random}$`),
+      },
+      {
+        name: "the stored text of an automation with no resource",
+        props: { stored: true },
+        pattern: new RegExp(`^arc://automation/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a module with no resource",
+        props: { isModule: true, stored: true },
+        pattern: new RegExp(`^arc://module/${random}\\?stored$`),
+      },
+      {
+        name: "the stored text of a block with no resource",
+        props: { isBlock: true, stored: true },
+        pattern: new RegExp(`^arc://block/${random}\\?stored#${random}$`),
+      },
+    ];
+    it.each(specs)(
+      "should create the model of $name at its uri",
+      ({ props, pattern }) => {
+        renderEditor({ initialValue: "w", ...props });
         expect(monaco.Uri.parse).toHaveBeenCalledTimes(1);
-        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(uri);
+        expect(monaco.Uri.parse.mock.calls[0][0]).toMatch(pattern);
         expect(monaco.editor.createModel).toHaveBeenCalledWith(
           "w",
           "arc",
@@ -662,6 +724,45 @@ describe("Editor", () => {
       await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(false));
       expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
       expect(editor.trigger).not.toHaveBeenCalled();
+    });
+
+    it("should not provide rename and should report when a provider fails", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const err = new Error("boom");
+      setRenameProviders([{ resolveRenameLocation: () => Promise.reject(err) }]);
+      renderWithShortcuts();
+      await waitFor(() =>
+        expect(consoleError).toHaveBeenCalledWith(
+          "failed to check rename availability",
+          err,
+        ),
+      );
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(false);
+      consoleError.mockRestore();
+    });
+
+    it("should not report a provider failure after the cursor moves on", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      let rejectFirst: (err: Error) => void = () => {};
+      const resolveRenameLocation = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              rejectFirst = reject;
+            }),
+        )
+        .mockReturnValue({ range: {}, text: "a" });
+      setRenameProviders([{ resolveRenameLocation }]);
+      renderWithShortcuts();
+      await waitFor(() => expect(resolveRenameLocation).toHaveBeenCalledTimes(1));
+      act(() => monaco.editorInstance.emitCursor({}));
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      rejectFirst(new Error("abandoned"));
+      await act(async () => await Promise.resolve());
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(context?.available(Code.RENAME_COMMAND)).toBe(true);
+      consoleError.mockRestore();
     });
   });
 

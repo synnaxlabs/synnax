@@ -34,6 +34,7 @@ cpp: &cpp
   - .clang-format-ignore
   - .clang-tidy
   - .github/actions/setup-uv/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/workflows/test.cpp.yaml
@@ -47,7 +48,10 @@ cpp: &cpp
 go: &go
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
-  - .github/scripts/go_shard_suites.sh
+  - .github/scripts/go_build_suites.py
+  - .github/scripts/go_shard_suites.py
+  - .github/scripts/go_suite_times.py
+  - .github/go-suite-times/**
   - .github/workflows/test.go.yaml
   - .golangci.yaml
   - scripts/check_go_generate.sh
@@ -62,6 +66,7 @@ py: &py
 ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
@@ -70,6 +75,8 @@ ts: &ts
   - package.json
   - pnpm-lock.yaml
   - pnpm-workspace.yaml
+  - scripts/check_declarations_ts.sh
+  - scripts/pack_ts.sh
   - turbo.json
 
 eslint_config:
@@ -239,6 +246,7 @@ console: &console
 
 desktop_shell:
   - *console
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
 
@@ -324,7 +332,6 @@ dead_code_go:
   - *freighter_integration
   - *oracle
   - .github/actions/setup-uv/**
-  - .github/dead-code-go.json
   - scripts/check_dead_code_go.py
 
 dead_code_py:
@@ -353,8 +360,16 @@ py_packages:
   - .github/scripts/build_py.sh
   - .github/scripts/pin_internal_deps.sh
   - .github/workflows/test.py.packages.yaml
+  - scripts/check_frozen_py.sh
   - scripts/check_wheels_py.sh
   - "*/py/hatch_build.py"
+
+spec0_py:
+  - .github/scripts/check_spec0_py.py
+  - alamos/py/pyproject.toml
+  - client/py/pyproject.toml
+  - freighter/py/pyproject.toml
+  - x/py/pyproject.toml
 
 lint_integration:
   - *client_py
@@ -525,6 +540,10 @@ ci_scripts:
   - scripts/agent/**
   - scripts/common/**
 
+release_notes:
+  - scripts/release_notes.py
+  - site/docs/src/releases/**
+
 scripts:
   - *py
   - .github/workflows/ci.yaml
@@ -560,7 +579,9 @@ tls:
   - core/cmd/cert/**
   - core/cmd/listener/**
   - core/cmd/start/**
+  - core/fips140.version
   - core/go.mod
+  - core/go.sh
   - core/go.sum
   - core/pkg/security/**
   - core/pkg/server/**
@@ -598,6 +619,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
@@ -612,22 +634,49 @@ cpp_bench:
   - .github/workflows/bench.cpp.yaml
 
 go_bench:
+  - .github/bench-go-nightly.json
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
+  - arc/go/go.mod
+  - arc/go/go.sum
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
+  - cesium/go.sum
   - core/**/retrieve.gen.go
-  - core/pkg/api/channel/*_bench_test.go
-  - core/pkg/service/access/rbac/*_bench_test.go
-  - core/pkg/service/channel/*_bench_test.go
-  - core/pkg/service/framer/iterator/*_bench_test.go
-  - core/pkg/service/framer/writer/*_bench_test.go
-  - core/pkg/service/resource/*_bench_test.go
+  - core/go.mod
+  - core/go.sum
+  - core/pkg/api/channel/**/!(*_test).go
+  - core/pkg/api/channel/*bench_test.go
+  - core/pkg/distribution/channel/**/!(*_test).go
+  - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
+  - core/pkg/service/access/rbac/**/!(*_test).go
+  - core/pkg/service/access/rbac/*bench_test.go
+  - core/pkg/service/auth/**/!(*_test).go
+  - core/pkg/service/auth/*bench_test.go
+  - core/pkg/service/calculation/**/!(*_test).go
+  - core/pkg/service/channel/**/!(*_test).go
+  - core/pkg/service/channel/*bench_test.go
+  - core/pkg/service/framer/calculation/**/!(*_test).go
+  - core/pkg/service/framer/iterator/**/!(*_test).go
+  - core/pkg/service/framer/iterator/*bench_test.go
+  - core/pkg/service/framer/writer/**/!(*_test).go
+  - core/pkg/service/framer/writer/*bench_test.go
+  - core/pkg/service/resource/**/!(*_test).go
+  - core/pkg/service/resource/*bench_test.go
   - gorp/*.go
   - gorp/**/!(*_test).go
   - gorp/go.mod
   - gorp/go.sum
-  - x/go/encoding/orc/**/!(*_test).go
-  - x/go/types/**/!(*_test).go
+  - x/go/**/!(*_test).go
+  - x/go/go.mod
+  - x/go/go.sum
 
 core_image:
   - *arc_cpp

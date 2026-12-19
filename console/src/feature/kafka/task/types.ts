@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { kafka, type task } from "@synnaxlabs/client";
+import { kafka, rack, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
 import { Task } from "@/platform/task";
 
-export const PREFIX = "kafka";
+export const PREFIX = rack.integrationZ.enum.kafka;
 
 // The topic pattern of a read that the Core stores on a cluster.
 const READ_TOPIC =

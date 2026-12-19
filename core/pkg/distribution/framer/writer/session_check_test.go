@@ -43,30 +43,14 @@ var _ = Describe("Session sync and errors", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
-				Key:      uint32(idxA),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataA),
-				Index:    uint32(idxA),
-				DataType: telem.Int64T,
-			},
-			cesium.Channel{
-				Key:      uint32(idxB),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      uint32(dataB),
-				Index:    uint32(idxB),
-				DataType: telem.Int64T,
-			},
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
 		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
@@ -79,8 +63,13 @@ var _ = Describe("Session sync and errors", func() {
 	// sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
-		defer func() { Expect(probe.Close()).To(Succeed()) }()
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(fs),
+			cesium.WithIdentity(db.Identity().DB),
+		))
+		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
@@ -163,11 +152,11 @@ var _ = Describe("Session sync and errors", func() {
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
 			var res writer.Response
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandWrite))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			// The commit answers next, so no later write sent the error again.
-			Eventually(responses.Outlet()).Should(Receive(&res))
+			Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 			Expect(res.Command).To(Equal(writer.CommandCommit))
 			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			requests.Close()

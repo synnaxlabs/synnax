@@ -30,7 +30,11 @@ import { HandleInspector } from "@/feature/schematic/symbol/edit/HandleInspector
 import { Inspector } from "@/feature/schematic/symbol/edit/Inspector";
 import { Layers, type Tab } from "@/feature/schematic/symbol/edit/Layers";
 import { type Click, Preview } from "@/feature/schematic/symbol/edit/Preview";
-import { resolveScope, type Scope } from "@/feature/schematic/symbol/edit/scope";
+import {
+  resolveScope,
+  type Scope,
+  scopeAt,
+} from "@/feature/schematic/symbol/edit/scope";
 import {
   MenuItems,
   type Selection,
@@ -53,11 +57,12 @@ export interface ModalParams {
   symbolKey?: Schematic.Symbol.FormQuery["key"];
   /** The group a new symbol joins. */
   group?: group.Key;
-  scale?: number;
-  /// createKey, when set on a create-mode open, forces the new symbol to be
-  /// persisted under this key. Used by the missing-symbol re-link flow so
-  /// that creating a replacement symbol heals every node that already
-  /// references the dangling key, without a manual re-link.
+  /**
+   * createKey, when set on a create-mode open, forces the new symbol to be
+   * persisted under this key. Used by the missing-symbol re-link flow so
+   * that creating a replacement symbol heals every node that already
+   * references the dangling key, without a manual re-link.
+   */
   createKey?: string;
 }
 
@@ -201,11 +206,6 @@ const Editor = ({
   const parts = Form.useFieldValue(path.data.parts, { ctx: form });
   const handles = Form.useFieldValue(path.data.handles, { ctx: form });
   const scope = resolveScope(states, scopeState);
-  const scopeDefault =
-    states.find(
-      (s): s is schematic.symbol.EnumerationState =>
-        s.type === "enumeration" && s.key === scope.state,
-    )?.default ?? 0;
   const itemsOf: Record<Exclude<Selection["type"], "drawing">, { key: string }[]> = {
     state: states,
     command: commands,
@@ -261,14 +261,13 @@ const Editor = ({
     const [part] = Spec.levelIssues(spec).keys();
     if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
-    if (stored.data != null && uses.length > 0) {
-      const next = form.get(path.data).value;
-      if (
-        Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), next) &&
-        (await confirmSave({ stored: stored.data, spec: next, uses })) !== true
-      )
-        return;
-    }
+    if (
+      stored.data != null &&
+      uses.length > 0 &&
+      Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), spec) &&
+      (await confirmSave({ stored: stored.data, spec, uses })) !== true
+    )
+      return;
     save();
   };
   const useCount = stored.data?.uses?.length;
@@ -319,10 +318,7 @@ const Editor = ({
             >
               {({ onChange }) => (
                 <Preview
-                  value={Spec.stateValues({
-                    state: scope.state,
-                    value: scope.value ?? scopeDefault,
-                  })}
+                  value={Spec.stateValues(scopeAt(scope))}
                   unscoped={scope.value == null}
                   selectedHandle={shown.type === "handle" ? shown.key : undefined}
                   selected={selectedShapes}

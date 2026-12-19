@@ -44,17 +44,8 @@ var _ = Describe("Clock step sync", func() {
 			Storage:         st,
 			Instrumentation: alamos.Instrumentation{},
 		})
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:     "step_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:       "step_data",
-			DataType:   telem.Int64T,
-			LocalIndex: idx.LocalKey,
-		}}))[0]
-		keys := channel.Keys{idx.Key(), data.Key()}
+		idx, data := createClock(ctx, host, "step")
+		keys := channel.Keys{idx, data}
 		open := func(
 			key string,
 			authority control.Authority,
@@ -90,19 +81,20 @@ var _ = Describe("Clock step sync", func() {
 				"cesium",
 				cesium.WithFS(image),
 				cesium.WithPointerLog(),
+				cesium.WithIdentity(st.TS.Identity().DB),
 			))
 			stop := StartRun(db.Run)
 			fr := MustSucceed(db.Read(
 				ctx,
 				telem.TimeRangeMax,
-				cesium.ChannelKey(idx.Key()),
-				cesium.ChannelKey(data.Key()),
+				cesium.ChannelKey(idx),
+				cesium.ChannelKey(data),
 			))
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			return []int64{
-				fr.Get(cesium.ChannelKey(idx.Key())).Len(),
-				fr.Get(cesium.ChannelKey(data.Key())).Len(),
+				fr.Get(cesium.ChannelKey(idx)).Len(),
+				fr.Get(cesium.ChannelKey(data)).Len(),
 			}
 		}
 		// The first holder commits each write and syncs at most once an hour, so its

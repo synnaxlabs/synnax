@@ -19,15 +19,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
-	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -37,10 +36,6 @@ const channelName = "sy_history_change"
 
 // Config configures the history change publisher.
 type Config struct {
-	// Instrumentation is for logging, tracing, and metrics.
-	//
-	// [OPTIONAL] - Defaults to noop instrumentation.
-	alamos.Instrumentation
 	// Framer reports the history changes to publish.
 	//
 	// [REQUIRED]
@@ -62,13 +57,13 @@ type Config struct {
 
 var (
 	_ config.Config[Config] = Config{}
-	// DefaultConfig is the default configuration for Publish.
+	// DefaultConfig is the default configuration for NewPublisher.
 	DefaultConfig = Config{FlushInterval: 100 * telem.Millisecond, Clock: xtime.Real}
 )
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("framer.history")
+	v := validate.New()
 	v.NotNil("framer", c.Framer)
 	v.NotNil("signals", c.Signals)
 	v.Positive("flush_interval", c.FlushInterval)
@@ -78,7 +73,6 @@ func (c Config) Validate() error {
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
-	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.FlushInterval = override.Numeric(c.FlushInterval, other.FlushInterval)
@@ -86,10 +80,29 @@ func (c Config) Override(other Config) Config {
 	return c
 }
 
-// Publish writes the history changes of channels stored on this Core to the
+// Publisher writes the history changes of channels stored on this Core to the
 // sy_history_change channel. Each sample is a JSON list of framer.HistoryChange with at
-// most one change per channel. The returned io.Closer stops publishing.
-func Publish(ctx context.Context, cfgs ...Config) (io.Closer, error) {
+// most one change per channel.
+type Publisher struct {
+	coalescer  *coalescer
+	publisher  io.Closer
+	disconnect observe.Disconnect
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
+}
+
+// NewPublisher declares the sy_history_change channel and subscribes to the history
+// changes of the Framer. Run publishes them. A change before Run starts waits, and
+// Run publishes it after the flush interval. The Publisher must be closed after use.
+func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	cfg, err := config.New(DefaultConfig, cfgs...)
 	if err != nil {
 		return nil, err
@@ -111,14 +124,63 @@ func Publish(ctx context.Context, cfgs ...Config) (io.Closer, error) {
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	sCtx.Go(c.run, signal.WithKey("flush"))
-	disconnect := cfg.Framer.OnHistoryChange(c.add)
-	return xio.MultiCloser{
-		publisher,
-		signal.NewHardShutdown(sCtx, cancel),
-		xio.NoFailCloserFunc(disconnect),
+	return &Publisher{
+		coalescer:  c,
+		publisher:  publisher,
+		disconnect: cfg.Framer.OnHistoryChange(c.add),
 	}, nil
+}
+
+// Run publishes the history changes until ctx ends or Close is called. Changes that
+// wait for the flush interval when Run returns are dropped. A second Run, or a Run
+// after Close, returns an error.
+func (p *Publisher) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := p.begin(stop); err != nil {
+		return err
+	}
+	defer p.end()
+	p.coalescer.run(ctx)
+	return nil
+}
+
+// begin marks the Publisher running, and stores stop for Close to call. When it
+// returns no error, the caller must call end.
+func (p *Publisher) begin(stop context.CancelCauseFunc) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := p.guard.Begin(); err != nil {
+		return err
+	}
+	p.mu.stop = stop
+	p.mu.running.Add(1)
+	return nil
+}
+
+func (p *Publisher) end() {
+	p.guard.End()
+	p.mu.running.Done()
+}
+
+// Close stops a running Run and waits for it, then stops publishing. A second Close
+// does nothing. Close is safe to call concurrently with Run.
+func (p *Publisher) Close() error {
+	p.mu.Lock()
+	p.mu.closed = true
+	if p.mu.stop != nil {
+		p.mu.stop(errors.New("history publisher closed"))
+	}
+	p.mu.Unlock()
+	p.mu.running.Wait()
+	if first, err := p.guard.Close(); !first || err != nil {
+		return err
+	}
+	p.disconnect()
+	return p.publisher.Close()
 }
 
 // coalescer merges history changes per channel. add records the change and wakes run,
@@ -150,11 +212,12 @@ func (c *coalescer) add(_ context.Context, change framer.HistoryChange) {
 	}
 }
 
-func (c *coalescer) run(ctx context.Context) error {
+// run publishes the changes after each flush interval until ctx ends.
+func (c *coalescer) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return
 		case <-c.wake:
 		}
 		due := make(chan struct{})
@@ -162,7 +225,7 @@ func (c *coalescer) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			return
 		case <-due:
 		}
 		if changes := c.drain(); len(changes) > 0 {

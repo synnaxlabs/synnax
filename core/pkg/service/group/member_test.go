@@ -88,11 +88,11 @@ var _ = Describe("Member", func() {
 			NameRules: nameRules,
 			DB:        db,
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, rack]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *rack]{
 			DB:   db,
 			Name: "rack",
-			References: []gorp.Reference[string, rack]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, rack, group.Key]{
+			References: []gorp.Reference[string, *rack]{
+				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *rack, group.Key]{
 					Name:     "group",
 					Table:    "group",
 					OnDelete: gorp.Detach,
@@ -107,14 +107,14 @@ var _ = Describe("Member", func() {
 				}),
 			},
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, project]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *project]{
 			DB:   db,
 			Name: "project",
 		}))
-		Expect(gorp.NewCreate[string, rack]().
-			Entries(&[]rack{{Key: "r1"}, {Key: "r2"}}).
+		Expect(gorp.NewCreate[string, *rack]().
+			Entries(&[]*rack{{Key: "r1"}, {Key: "r2"}}).
 			Exec(ctx, db)).To(Succeed())
-		Expect(gorp.NewCreate[string, project]().
+		Expect(gorp.NewCreate[string, *project]().
 			Entry(&project{Key: "p1"}).
 			Exec(ctx, db)).To(Succeed())
 	})
@@ -134,7 +134,7 @@ var _ = Describe("Member", func() {
 
 	place := func(ctx context.Context, key string, g group.Group) {
 		GinkgoHelper()
-		Expect(gorp.NewCreate[string, rack]().
+		Expect(gorp.NewCreate[string, *rack]().
 			Entry(&rack{Key: key, Group: &g.Key}).
 			Exec(ctx, db)).To(Succeed())
 	}
@@ -197,8 +197,15 @@ var _ = Describe("Member", func() {
 			top := create(ctx, resource.TypeDevice, new(rackID("r1")))
 			nested := create(ctx, resource.TypeDevice, new(top.ResourceID()))
 			Expect(group.CheckMember(
-				ctx, db, &nested.Key, resource.TypeDevice, new(rackID("r1")),
+				ctx, db, &nested.Key, resource.TypeOPCUAServer, new(rackID("r1")),
 			)).To(Succeed())
+		})
+
+		It("Should reject a legacy device", func(ctx SpecContext) {
+			g := create(ctx, resource.TypeDevice, new(rackID("r1")))
+			Expect(group.CheckMember(
+				ctx, db, &g.Key, resource.TypeDevice, new(rackID("r1")),
+			)).To(MatchError("group: a device cannot sit in a group: validation error"))
 		})
 
 		It(
@@ -206,7 +213,7 @@ var _ = Describe("Member", func() {
 			func(ctx SpecContext) {
 				g := create(ctx, resource.TypeDevice, new(rackID("r1")))
 				Expect(group.CheckMember(
-					ctx, db, &g.Key, resource.TypeDevice, new(rackID("r2")),
+					ctx, db, &g.Key, resource.TypeOPCUAServer, new(rackID("r2")),
 				)).To(MatchError(
 					"group: group " + g.Name + " does not sit under rack r2: " +
 						"validation error",

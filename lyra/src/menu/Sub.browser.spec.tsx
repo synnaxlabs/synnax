@@ -15,33 +15,12 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Menu } from "@/menu";
+import { Labels } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, placed, renderThemed, resolve } from "@/styletest";
 
 const OPTIONS = ["alpha", "beta"];
-
-const Labels = (): ReactElement => (
-  <Menu.Sub itemKey="labels" textValue="Labels">
-    <Menu.SubTrigger>Labels</Menu.SubTrigger>
-    <Select.Frame<string, undefined>
-      multiple
-      data={OPTIONS}
-      value={[]}
-      onChange={() => {}}
-    >
-      <Select.Dialog surface="menu" aria-label="Labels">
-        <Select.Body<string> resourceName="label" onSearch={() => {}}>
-          {({ key, ...p }) => (
-            <Select.Item key={key} {...p}>
-              {key}
-            </Select.Item>
-          )}
-        </Select.Body>
-      </Select.Dialog>
-    </Select.Frame>
-  </Menu.Sub>
-);
 
 const Stage = (): ReactElement => (
   <Menu.Sub itemKey="stage" textValue="Stage">
@@ -111,7 +90,7 @@ const Dropdown = ({ right = false }: { right?: boolean }): ReactElement => (
       <Dialog.Trigger>Filter</Dialog.Trigger>
       <Menu.Dialog aria-label="Filter">
         <Menu.Menu>
-          <Labels />
+          <Labels data={OPTIONS} />
           <Stage />
           <Move />
           <Menu.Item itemKey="rename">Rename</Menu.Item>
@@ -128,7 +107,8 @@ const dialog = (name: string): HTMLElement =>
   page.getByRole("dialog", { name }).element() as HTMLElement;
 
 const shown = async (name: string): Promise<HTMLElement> => {
-  await expect.poll(() => computed(dialog(name), "opacity")).toBe("1");
+  await expect.element(page.getByRole("dialog", { name })).toBeInTheDocument();
+  await placed(dialog(name));
   return dialog(name);
 };
 

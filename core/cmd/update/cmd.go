@@ -11,15 +11,19 @@
 package update
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
@@ -34,6 +38,7 @@ import (
 const (
 	flagFile    = "file"
 	flagTimeout = "timeout"
+	flagYes     = "yes"
 )
 
 // NewCmd returns the command that updates the Core, with the subcommands that list the
@@ -44,7 +49,7 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		Use:   "update [version]",
 		Short: "Update the Core, or undo an update",
 		Long: "Replaces the installed Core with Core <version>, which the command " +
-			"downloads from the Synnax releases and checks against its minisign " +
+			"downloads from the Synnax releases and checks against its Ed25519 " +
 			"and ML-DSA signatures, " +
 			"or with the Core binary that --file names. For a Core service, the " +
 			"command stops the service, replaces the binary, starts the service, " +
@@ -112,10 +117,14 @@ func newUndoCmd() *cobra.Command {
 			"and prints the Core version to run on the data. Stop the Core first. " +
 			"When an earlier undo stopped before it finished, an undo with no name " +
 			"finishes that undo instead, so it can put back an older backup and " +
-			"print an older Core version. Telemetry stays, but the telemetry of " +
-			"channels created after the backup moves to an orphaned directory in " +
-			"the backups directory. When the binary that synnax update replaced is " +
-			"the Core version to run, the command puts it back.",
+			"print an older Core version. Telemetry stays. On the old storage " +
+			"layout, the telemetry of channels created after the backup moves to an " +
+			"orphaned directory in the cesium directory. On the pointer log, it " +
+			"stays in place with no channel, and synnax purge lists it. When the binary that synnax update replaced is " +
+			"the Core version to run, the command puts it back. An undo to before " +
+			"the update that converted the telemetry files loses the telemetry " +
+			"written after that update, so it asks first, and --yes skips the " +
+			"question. With no terminal, it stops unless --yes is given.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),
@@ -123,15 +132,37 @@ func newUndoCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
-			ins := instrumentation.Configure()
-			backups, dir, err := openBackups(ins)
+			ins, err := instrumentation.Configure()
 			if err != nil {
 				return err
 			}
-			return undo(cmd.Context(), cmd.OutOrStdout(), backups, dir, args)
+			dir, err := service.DataDir()
+			if err != nil {
+				return err
+			}
+			// Only the flag skips the question, never an environment variable or a
+			// configuration file.
+			yes, err := cmd.Flags().GetBool(flagYes)
+			if err != nil {
+				return err
+			}
+			return undo(
+				cmd.Context(),
+				cmd.InOrStdin(),
+				cmd.OutOrStdout(),
+				ins,
+				dir,
+				yes,
+				args,
+			)
 		},
 	}
 	addFlags(undoCmd)
+	undoCmd.Flags().Bool(
+		flagYes,
+		false,
+		"Undo with no question when the undo loses telemetry",
+	)
 	return undoCmd
 }
 
@@ -148,19 +179,24 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
-			backups, _, err := openBackups(ins)
+			ins, err := instrumentation.Configure()
 			if err != nil {
 				return err
 			}
-			failed, err := backups.Retry()
+			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return printLines(cmd.OutOrStdout(), fmt.Sprintf(
-				"Core %s updates the data again at its next start.",
-				failed,
-			))
+			return withBackups(ins, dir, func(b *storage.Backups) error {
+				failed, err := b.Retry()
+				if err != nil {
+					return err
+				}
+				return printLines(cmd.OutOrStdout(), fmt.Sprintf(
+					"Core %s updates the data again at its next start.",
+					failed,
+				))
+			})
 		},
 	}
 	addFlags(retryCmd)
@@ -178,12 +214,17 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins := instrumentation.Configure()
-			backups, _, err := openBackups(ins)
+			ins, err := instrumentation.Configure()
 			if err != nil {
 				return err
 			}
-			return history(cmd.OutOrStdout(), backups)
+			dir, err := service.DataDir()
+			if err != nil {
+				return err
+			}
+			return withBackups(ins, dir, func(b *storage.Backups) error {
+				return history(cmd.OutOrStdout(), b)
+			})
 		},
 	}
 	addFlags(historyCmd)
@@ -196,9 +237,11 @@ func bindFlags(cmd *cobra.Command, _ []string) error {
 
 func undo(
 	ctx context.Context,
+	in io.Reader,
 	w io.Writer,
-	backups *storage.Backups,
+	ins alamos.Instrumentation,
 	dir string,
+	yes bool,
 	args []string,
 ) error {
 	inst, installed, err := installation()
@@ -207,19 +250,39 @@ func undo(
 	}
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
 	owned := !installed || filepath.Clean(inst.Data) == dir
-	var res storage.Restored
-	if len(args) == 1 {
-		if res, err = backups.Restore(args[0]); err != nil {
-			return errors.Wrapf(err, "failed to restore backup %s", args[0])
+	var (
+		res storage.Restored
+		// restored tells that the data is back at res.Backup, and undone holds
+		// ErrUndone when an earlier undo put it there.
+		restored bool
+		undone   error
+	)
+	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
+		if err = confirmUndo(in, w, b, yes, args); err != nil {
+			return err
 		}
-	} else if res, err = backups.Undo(); errors.Is(err, storage.ErrUndone) && owned {
-		// The data is back, but the binary of the update may still be in place.
-		return putBackUndone(ctx, w, backups, inst.Binary, err)
-	} else if err != nil {
+		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
+			undone, err = err, nil
+		}
+		restored = err == nil
+		return err
+	}); err != nil {
+		if restored {
+			return errors.Wrapf(
+				err,
+				"restored backup %s, but did not put back its Core. %s Cause",
+				res.Backup.Name,
+				coreToRun(res.Backup),
+			)
+		}
 		return err
 	}
-	if err = service.MatchOwner(dir); err != nil {
-		return errors.Wrap(err, "failed to give the restored files to the data owner")
+	if undone != nil && !owned {
+		return undone
+	}
+	if undone != nil {
+		// The data is back, but the binary of the update may still be in place.
+		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
 	if res.OrphanedDir != "" {
@@ -231,11 +294,7 @@ func undo(
 	if err = printLines(w, lines...); err != nil {
 		return err
 	}
-	run := fmt.Sprintf("Run Core %s on the data.", res.Backup.Version)
-	if res.Backup.Version == storage.UnknownVersion {
-		run = "The backup does not record its Core version. Run the Core version " +
-			"that ran on the data before the update."
-	}
+	run := coreToRun(res.Backup)
 	if !owned {
 		return printLines(w, run)
 	}
@@ -256,20 +315,97 @@ func undo(
 	return printLines(w, run)
 }
 
+// confirmUndo asks to go on when the restore of the backup that args names, or of the
+// backup that an undo with no name restores, loses telemetry. It asks nothing when an
+// earlier undo already restored the newest backup, and leaves that case to the restore.
+func confirmUndo(
+	in io.Reader,
+	w io.Writer,
+	backups *storage.Backups,
+	yes bool,
+	args []string,
+) error {
+	var name string
+	if len(args) == 1 {
+		name = args[0]
+	} else {
+		var err error
+		if name, err = backups.NextUndo(); errors.Is(err, storage.ErrUndone) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	lost, err := backups.LosesTelemetry(name)
+	if err != nil || !lost {
+		return err
+	}
+	return confirmLoss(in, w, yes)
+}
+
+// confirmLoss warns that the undo loses the telemetry written after the update that
+// converted the telemetry files, and asks to go on. It returns an error that names
+// --yes when the answer is not yes, when there is no answer, or when in is a file that
+// is not a terminal. With yes, it only warns.
+func confirmLoss(in io.Reader, w io.Writer, yes bool) error {
+	if err := printLines(
+		w,
+		"This undo goes back to before the update that converted the telemetry files.",
+		"The telemetry written after that update is lost: the Core of the backup "+
+			"does not read it, and the undo moves its files aside with the suffix "+
+			".undone.",
+	); err != nil || yes {
+		return err
+	}
+	stopped := errors.New(
+		"stopped the undo. To undo anyway, run the command again with --yes",
+	)
+	if f, ok := in.(*os.File); ok {
+		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return stopped
+		}
+	}
+	if _, err := fmt.Fprint(w, "Undo anyway? [y/N] "); err != nil {
+		return err
+	}
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return stopped
+	}
+	return nil
+}
+
+// restore restores the backup that args names, or undoes the last update when it names
+// none.
+func restore(backups *storage.Backups, args []string) (storage.Restored, error) {
+	if len(args) == 0 {
+		return backups.Undo()
+	}
+	res, err := backups.Restore(args[0])
+	return res, errors.Wrapf(err, "failed to restore backup %s", args[0])
+}
+
+// coreToRun tells which Core opens the data after a restore of b.
+func coreToRun(b storage.Backup) string {
+	if b.Version == storage.UnknownVersion {
+		return "The backup does not record its Core version. Run the Core version " +
+			"that ran on the data before the update."
+	}
+	return fmt.Sprintf("Run Core %s on the data.", b.Version)
+}
+
 // putBackUndone puts back the binary that an undone update replaced, as putBackFor does
-// for the newest backup. Without such a binary, it returns undone.
+// for a backup of Core v. Without such a binary, it returns undone.
 func putBackUndone(
 	ctx context.Context,
 	w io.Writer,
-	backups *storage.Backups,
-	binary string,
+	binary, v string,
 	undone error,
 ) error {
-	all, err := backups.List()
-	if err != nil {
-		return errors.Combine(undone, err)
-	}
-	back, err := putBackFor(ctx, binary, all[len(all)-1].Version)
+	back, err := putBackFor(ctx, binary, v)
 	if err != nil || back == "" {
 		return errors.Combine(undone, err)
 	}

@@ -10,10 +10,10 @@
 const SETTLE_MS = 5000;
 const READER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown"];
 
-/** Returns the element the URL hash names, or null for none. */
-export const hashTarget = (): HTMLElement | null => {
+/** Returns the element a hash names, the URL hash by default, or null for none. */
+export const hashTarget = (hash: string = window.location.hash): HTMLElement | null => {
   try {
-    return document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+    return document.getElementById(decodeURIComponent(hash.slice(1)));
   } catch {
     return null;
   }

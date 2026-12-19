@@ -9,7 +9,6 @@
 
 import { theme as baseTheme } from "@synnaxlabs/lyra/theme";
 import {
-  border,
   bounds,
   box,
   color,
@@ -65,9 +64,14 @@ export const scaleStateZ = staleness.stateZ.extend({
   // box alongside the bar for the scale.
   externalScale: z.boolean().default(false),
   borderRadius: z.number().default(2),
-  // Per-corner pixel radii used to clip the fill to a rounded container (a tank).
-  // When unset the fill uses the uniform borderRadius above.
-  cornerRadii: border.radiusZ.optional(),
+  // The outline of the container that holds the fill (a tank), as SVG path data from
+  // the top left of the bar. The fill and its surface stay inside it. When unset the
+  // fill uses the uniform borderRadius above.
+  outline: z.string().optional(),
+  // An outline can extend beyond the scale. The reading still uses the original bar.
+  extent: z.object({ origin: xy.xyZ, box: box.box }).optional(),
+  // Draws a line along the top of the fill, as the surface of a liquid in a vessel.
+  showSurface: z.boolean().default(false),
   level: text.levelZ.default("small"),
 });
 
@@ -105,6 +109,8 @@ interface Layout extends render.BoxedLayout {
   bar: box.Box;
   /** Where the value sits between the bounds, from 0 to 1. */
   ratio: number;
+  /** Whether to draw a surface across the fill at the value. */
+  surface: boolean;
   /** Null when the scale draws no ticks. */
   ticks: Mark[] | null;
   /** Null when the scale draws no caret. */
@@ -142,6 +148,45 @@ export const axisColorFallback = (theme: baseTheme.Theme): color.Color =>
 export const textColorFallback = (theme: baseTheme.Theme): color.Color =>
   theme.colors.gray.l10;
 
+// Width of the line along the top of the fill.
+const SURFACE_WIDTH = 1.5;
+// How far the surface line's lightness sits from the fill's, in OKLCH.
+const SURFACE_LIGHTNESS = 0.2;
+// The largest OKLab distance that clipping into sRGB may add before the chroma is
+// lowered instead: the just noticeable difference of CSS Color 4 gamut mapping.
+const JND = 0.02;
+
+/** @returns how far clipping into sRGB moves the color, in OKLab. */
+const clipDistance = ([l, c, h, a]: color.OKLCH): number => {
+  const rad = (h * Math.PI) / 180;
+  const [cl, ca, cb] = color.oklab(color.fromOKLCH([l, c, h, a]));
+  return Math.hypot(cl - l, ca - c * Math.cos(rad), cb - c * Math.sin(rad));
+};
+
+/**
+ * @returns the color for an OKLCH tuple, with its chroma lowered until sRGB holds it,
+ * so its lightness and hue stay. Clipping alone shifts both on a saturated color.
+ */
+const fitOKLCH = ([l, c, h, a]: color.OKLCH): color.Color => {
+  let [lo, hi] = [0, c];
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    if (clipDistance([l, mid, h, a]) < JND) lo = mid;
+    else hi = mid;
+  }
+  return color.fromOKLCH([l, lo, h, a]);
+};
+
+/**
+ * @returns the color of the line along the top of a fill of the given color, with the
+ * fill's opacity, so a fill that is still transparent draws no line.
+ */
+const surfaceColor = (fill: color.Color): color.Color => {
+  const [l, c, h, a] = color.oklch(fill);
+  const lighter = l + SURFACE_LIGHTNESS <= 1;
+  return fitOKLCH([lighter ? l + SURFACE_LIGHTNESS : l - SURFACE_LIGHTNESS, c, h, a]);
+};
+
 // Width of every line the scale strokes: the track, the ticks, and the readout box.
 const LINE_WIDTH = 1;
 const TICK_LENGTH = 5;
@@ -164,6 +209,7 @@ interface InternalState {
   stopListening?: () => void;
   requestRender: render.Requestor;
   fillColor: color.Color;
+  surfaceColor: color.Color;
   axisColor: color.Color;
   textColor: color.Color;
   tickFactory: axis.TickFactory;
@@ -198,6 +244,7 @@ export class Scale
     const { axisColor, textColor } = this.state;
     i.fillColor =
       this.state.color ?? levelColorFallback(i.theme, aetherColor.useSeries(ctx));
+    i.surfaceColor = surfaceColor(i.fillColor);
     i.axisColor = axisColor ?? axisColorFallback(i.theme);
     i.textColor = textColor ?? textColorFallback(i.theme);
     i.tickFont = baseTheme.fontString(i.theme, {
@@ -342,7 +389,12 @@ export class Scale
         ? 0
         : (bounds.clamp(bounds.construct(this.state.bounds), value) - lower) / range;
     // A deleted channel has no value to point at.
-    const caret = this.state.showCaret && status !== telem.DELETED_STATUS;
+    const deleted = status === telem.DELETED_STATUS;
+    const caret = this.state.showCaret && !deleted;
+    // With no value, a deleted channel, or bounds of no span, the fill has no level,
+    // and a surface at the bottom would read as an empty tank.
+    const surface =
+      this.state.showSurface && range !== 0 && !Number.isNaN(value) && !deleted;
     const bar = this.barRegion;
     const ticks = this.state.showScale ? this.ticksOf(bar) : null;
     const readout = caret ? this.readoutOf(bar, ratio, this.valueText(value)) : null;
@@ -351,6 +403,7 @@ export class Scale
       transform: viewportScale,
       bar,
       ratio,
+      surface,
       ticks,
       readout,
     };
@@ -365,6 +418,7 @@ export class Scale
   ): box.Box {
     const { text } = this.internal.render;
     const parts: Array<box.Box | xy.XY> = [bar];
+    if (this.state.extent != null) parts.push(this.state.extent.box);
     if (ticks != null)
       ticks.forEach(({ line: [start, end], label }) => {
         parts.push(start, end);
@@ -387,7 +441,7 @@ export class Scale
   }
 
   draw(
-    { transform, bar, ratio, ticks, readout }: Layout,
+    { transform, bar, ratio, surface, ticks, readout }: Layout,
     { pass }: render.DrawContext<never>,
   ): void {
     const { internal: i } = this;
@@ -395,6 +449,7 @@ export class Scale
       if (!this.state.showFill) return;
       i.render.lower2d.setTransform(transform);
       this.renderFill(i.render.lower2d, bar, ratio);
+      if (surface) this.renderSurface(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
@@ -413,39 +468,60 @@ export class Scale
   private renderFill(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
     const { borderRadius } = this.state;
     const { fillColor } = this.internal;
-    const zero = this.zeroEdge(bar);
+    const area = this.state.extent?.box ?? bar;
+    const zero = this.zeroEdge(ratio > 0 ? area : bar);
     const value = this.valuePosition(bar, ratio);
     const start = Math.min(zero, value);
     const length = Math.abs(value - zero);
     const region =
       this.state.direction === "y"
-        ? box.construct(xy.construct(box.left(bar), start), {
-            width: box.width(bar),
+        ? box.construct(xy.construct(box.left(area), start), {
+            width: box.width(area),
             height: length,
           })
         : box.construct(xy.construct(start, box.top(bar)), {
             width: length,
             height: box.height(bar),
           });
-    const { cornerRadii } = this.state;
-    if (cornerRadii != null) {
-      // Scissor to the filled rectangle so the liquid surface is flat, then fill the
-      // full rounded bar so the tank's rounded corners are preserved at the fill edges.
-      const restore = canvas.scissor(region);
-      canvas.beginPath();
-      canvas.roundRect(
-        box.left(bar),
-        box.top(bar),
-        box.width(bar),
-        box.height(bar),
-        draw2d.domRadii(cornerRadii),
+    const { outline } = this.state;
+    if (outline != null) {
+      // The filled rectangle keeps the liquid surface flat, and the outline keeps the
+      // shape of the tank at its edges.
+      const restore = canvas.clipPath(
+        outline,
+        this.state.extent?.origin ?? box.topLeft(bar),
       );
-      canvas.fillStyle = color.hex(fillColor);
-      canvas.fill();
+      canvas.box({ region, fill: fillColor });
       restore();
       return;
     }
     canvas.box({ region, fill: fillColor, radius: borderRadius });
+  }
+
+  /**
+   * Draws the surface of the fill: a line across the bar at the value, inside the
+   * bar's corners, lighter than the fill, or darker where the fill is already light.
+   */
+  private renderSurface(canvas: draw2d.Canvas, bar: box.Box, ratio: number): void {
+    const { outline, borderRadius } = this.state;
+    const value = this.valuePosition(bar, ratio);
+    const restore =
+      outline != null
+        ? canvas.clipPath(outline, this.state.extent?.origin ?? box.topLeft(bar))
+        : canvas.scissor(bar, xy.ZERO, borderRadius);
+    canvas.beginPath();
+    if (this.state.direction === "y") {
+      const area = this.state.extent?.box ?? bar;
+      canvas.moveTo(box.left(area), value);
+      canvas.lineTo(box.right(area), value);
+    } else {
+      canvas.moveTo(value, box.top(bar));
+      canvas.lineTo(value, box.bottom(bar));
+    }
+    canvas.strokeStyle = color.hex(this.internal.surfaceColor);
+    canvas.lineWidth = SURFACE_WIDTH;
+    canvas.stroke();
+    restore();
   }
 
   /**

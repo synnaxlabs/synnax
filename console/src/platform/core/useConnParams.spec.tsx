@@ -17,7 +17,11 @@ import { act, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
+const mocks = vi.hoisted(
+  (): { engine: "web" | "tauri"; coreSelectable?: boolean; tlsProxy?: string } => ({
+    engine: "web",
+  }),
+);
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -32,6 +36,7 @@ import {
   disableActEnvironment,
   pinLocationOrigin,
   renderHookWithConsole,
+  TLS_PROXY,
 } from "@/testutil";
 
 const CORE = createCore("Alpha", { host: "example.com", port: 9095, password: "" });
@@ -44,6 +49,8 @@ const renderParams = async (core = CORE) =>
 describe("Core.useConnParams", () => {
   beforeEach(() => {
     mocks.engine = "web";
+    mocks.coreSelectable = undefined;
+    mocks.tlsProxy = undefined;
   });
 
   it("should give no parameters while no Core is selected", async () => {
@@ -115,6 +122,23 @@ describe("Core.useConnParams", () => {
     pinLocationOrigin("http://localhost:5173");
     const { result } = await renderParams();
     expect(result.current).toBeUndefined();
+  });
+
+  it("should resume from a redeemed token on another origin", async () => {
+    pinLocationOrigin("http://localhost:5173");
+    const { result } = await renderParams({ ...CORE, token: "sys_invited" });
+    expect(result.current?.token).toBe("sys_invited");
+  });
+
+  describe("on the dev server", () => {
+    // the tab's token resolves outside any act
+    disableActEnvironment();
+
+    it("should resume from a redeemed token", async () => {
+      mocks.coreSelectable = true;
+      const { result } = await renderParams({ ...CORE, token: "sys_invited" });
+      await waitFor(() => expect(result.current?.token).toBe("sys_invited"));
+    });
   });
 
   it("should log in with a password the user entered", async () => {
@@ -217,6 +241,38 @@ describe("Core.useConnParams", () => {
     });
     expect(Session.Core.selectState(store.getState(), CORE.key)?.password).toBe("new");
     expect(result.current).toBe(before);
+  });
+
+  it("should reach a CNSA 2.0 Core through the TLS proxy", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    const { result } = await renderParams({ ...CORE, password: "pw", cnsa2: true });
+    expect(result.current).toMatchObject({ host: "example.com", tlsProxy: TLS_PROXY });
+  });
+
+  it("should log in to a CNSA 2.0 Core with a code through the TLS proxy", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    const oidc = {
+      provider: "idp",
+      code: "code",
+      verifier: "verifier",
+      redirectUri: "https://example.com:9095/",
+    };
+    const { result } = await renderParams({ ...CORE, oidc, cnsa2: true });
+    expect(result.current).toMatchObject({ oidc, tlsProxy: TLS_PROXY });
+  });
+
+  it("should give new parameters when the user turns CNSA 2.0 off", async () => {
+    mocks.tlsProxy = TLS_PROXY;
+    const { result, store } = await renderParams({
+      ...CORE,
+      password: "pw",
+      cnsa2: true,
+    });
+    act(() => {
+      store.dispatch(Session.Core.set({ ...CORE, password: "pw", cnsa2: false }));
+    });
+    expect(result.current).toMatchObject({ host: "example.com" });
+    expect(result.current?.tlsProxy).toBeUndefined();
   });
 
   it("should give new parameters for a new login", async () => {

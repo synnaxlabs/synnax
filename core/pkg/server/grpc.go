@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"time"
 
-	"github.com/soheilhy/cmux"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/grpc"
@@ -60,8 +59,15 @@ var _ Branch = (*GRPCBranch)(nil)
 // Routing implements Branch.
 func (g *GRPCBranch) Routing() BranchRouting {
 	return BranchRouting{
-		Policy:   RoutingPolicyServeAlwaysPreferSecure,
-		Matchers: []cmux.Matcher{cmux.Any()},
+		Policy: RoutingPolicyServeAlwaysPreferSecure,
+		// A TLS client on an insecure Core reaches gRPC, which sends its SETTINGS at
+		// once. The client reads them as a TLS record of the wrong version and reports
+		// a Core without TLS. With the answer of net/http, some OpenSSL builds report a
+		// record layer failure instead.
+		SettingsMatchers: []SettingsMatcher{
+			matchHTTP2ContentType("application/grpc"),
+			matchTLSHandshake,
+		},
 	}
 }
 
@@ -96,9 +102,14 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 
 // Serve implements Branch.
 func (g *GRPCBranch) Serve(ctx BranchContext) error {
+	lis := ctx.Lis
+	if *ctx.Security.Insecure {
+		// The secure credentials need the connection of the multiplexer itself.
+		lis = handshakeDrainListener{Listener: lis}
+	}
 	// Stop can land before this routine reaches Serve. gRPC then refuses to start and
 	// closes the listener itself, which is a clean stop rather than a failure.
-	return errors.Skip(g.server.Serve(ctx.Lis), grpc.ErrServerStopped)
+	return errors.Skip(g.server.Serve(lis), grpc.ErrServerStopped)
 }
 
 // Stop implements Branch.

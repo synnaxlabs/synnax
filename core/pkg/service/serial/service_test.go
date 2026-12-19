@@ -24,7 +24,7 @@ var _ = bustestutil.DescribeService(
 	func(
 		ctx context.Context,
 		s bustestutil.Services,
-	) *bus.Service[serial.ReadConfig, serial.WriteConfig] {
+	) *bus.Service[serial.ReadConfig, serial.WriteConfig, *serial.ReadConfig, *serial.WriteConfig] {
 		return MustOpen(serial.OpenService(ctx, serial.ServiceConfig{
 			DB:      s.DB,
 			Channel: s.Channel,

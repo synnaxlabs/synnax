@@ -31,7 +31,7 @@ import (
 // from its last boot, and devices on that rack. It returns the Core rack too.
 func newCoreRackNode(
 	ctx context.Context,
-	integration string,
+	integration rack.Integration,
 	devices ...device.Device,
 ) (testutil.Node, rack.Rack) {
 	GinkgoHelper()
@@ -43,24 +43,72 @@ func newCoreRackNode(
 		Entry(&coreRack).
 		Exec(ctx, probe.DB)).To(Succeed())
 	node := testutil.NewNode(ctx)
-	markApplied(ctx, node.DB, types.Name[rack.Rack](), lo.Map(
+	markChainApplied(
+		ctx,
+		node.DB,
+		types.Name[rack.Rack](),
 		rackversions.NewMigrations(rackversions.MigrationsConfig{}),
-		func(m gorp.Migration, _ int) string { return m.Key() },
-	)...)
-	Expect(gorp.WrapWriter[rack.Key, rack.Rack](node.DB).Set(ctx, rack.Rack{
+	)
+	Expect(gorp.WrapWriter[rack.Key, *rack.Rack](node.DB).Set(ctx, &rack.Rack{
 		Key:          coreRack.Key,
 		Name:         coreRack.Name,
 		Embedded:     true,
-		Integrations: []string{integration},
+		Integrations: []rack.Integration{integration},
 	})).To(Succeed())
-	markApplied(ctx, node.DB, types.Name[device.Device](), lo.Map(
-		deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-		func(m gorp.Migration, _ int) string { return m.Key() },
-	)...)
-	for _, d := range devices {
-		d.Rack = coreRack.Key
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(ctx, d)).
-			To(Succeed())
+	if len(devices) > 0 {
+		storeLegacyDevices(ctx, node.DB, coreRack.Key, devices...)
 	}
 	return node, coreRack
+}
+
+// newLegacyDeviceNode returns a node whose store holds devices on the embedded rack of
+// a fresh node, and the key of that rack.
+func newLegacyDeviceNode(
+	ctx context.Context,
+	devices ...device.Device,
+) (testutil.Node, rack.Key) {
+	GinkgoHelper()
+	probe := testutil.NewNode(ctx)
+	rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
+	node := testutil.NewNode(ctx)
+	storeLegacyDevices(ctx, node.DB, rackKey, devices...)
+	return node, rackKey
+}
+
+// storeLegacyDevices marks the whole device chain as applied and stores devices on
+// rackKey.
+func storeLegacyDevices(
+	ctx context.Context,
+	db *gorp.DB,
+	rackKey rack.Key,
+	devices ...device.Device,
+) {
+	GinkgoHelper()
+	markChainApplied(
+		ctx,
+		db,
+		types.Name[device.Device](),
+		deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
+	)
+	for _, d := range devices {
+		d.Rack = rackKey
+		Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &d)).
+			To(Succeed())
+	}
+}
+
+// markChainApplied marks every migration of chain as applied in namespace.
+func markChainApplied(
+	ctx context.Context,
+	db *gorp.DB,
+	namespace string,
+	chain []gorp.Migration,
+) {
+	GinkgoHelper()
+	markApplied(
+		ctx,
+		db,
+		namespace,
+		lo.Map(chain, func(m gorp.Migration, _ int) string { return m.Key() })...,
+	)
 }

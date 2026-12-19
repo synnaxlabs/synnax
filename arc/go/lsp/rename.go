@@ -215,9 +215,6 @@ func (s *Server) renameTextEdits(
 	targetSym *symbol.Symbol,
 	newName string,
 ) []protocol.TextEdit {
-	if doc.IR.Symbols == nil || targetSym == nil {
-		return nil
-	}
 	lexed := doc.tokens.of(doc.Content)
 	edits := s.tokenRenameEdits(ctx, doc, lexed.tokens, targetSym, newName)
 	for _, inner := range lexed.placeholders {
@@ -251,6 +248,7 @@ func (s *Server) tokenRenameEdits(
 	name := targetSym.Name
 	imports := text.ImportNames(tokens)
 	channels := pathChannelIdents(ctx, tokens, imports, doc.IR)
+	members := pathMemberIdents(ctx, tokens, imports, doc.IR.Symbols)
 	var edits []protocol.TextEdit
 	for i, t := range tokens {
 		// A segment of a dotted name that names a channel is part of that name.
@@ -262,12 +260,15 @@ func (s *Server) tokenRenameEdits(
 			continue
 		}
 		start := diagnostics.TokenStart(t)
-		scope := doc.findScopeAtPosition(start)
-		sym, err := scope.ResolveName(
-			ctx,
-			parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
-			symbol.WithoutUsageTracking,
-		)
+		sym, member := members[i]
+		var err error
+		if !member {
+			sym, err = doc.findScopeAtPosition(start).ResolveName(
+				ctx,
+				parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+		}
 		if !isRenameable(sym, err) {
 			continue
 		}

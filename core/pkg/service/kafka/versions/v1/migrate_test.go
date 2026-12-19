@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -488,7 +489,11 @@ var _ = Describe("ReadMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v0.ReadConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v0.ReadConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v0.ReadConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -499,9 +504,8 @@ var _ = Describe("ReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v1.ReadConfig {
 		GinkgoHelper()
 		var cfg v1.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v1.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v1.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v1.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v1.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}

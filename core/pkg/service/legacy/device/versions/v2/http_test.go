@@ -39,16 +39,16 @@ func migrateProperties(
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	d := v2.Device{Key: "server", Make: deviceMake, Properties: stored}
-	Expect(gorp.NewCreate[v2.Key, v2.Device]().Entry(&d).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[v2.Key, *v2.Device]().Entry(&d).Exec(ctx, db)).To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
 		Namespace:  "Device",
 		Migrations: []gorp.Migration{m},
 	})).To(Succeed())
 	var got v2.Device
-	Expect(gorp.NewRetrieve[v2.Key, v2.Device]().
-		Where(gorp.MatchKeys[v2.Key, v2.Device](d.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v2.Key, *v2.Device]().
+		Where(gorp.MatchKeys[v2.Key, *v2.Device](d.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got.Properties
 }
 

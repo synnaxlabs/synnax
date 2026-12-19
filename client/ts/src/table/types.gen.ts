@@ -28,31 +28,40 @@ import { project } from "@/project";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
-export const flexAlignmentZ = z.enum(FLEX_ALIGNMENTS);
+const flexAlignmentZSchema = z.enum(FLEX_ALIGNMENTS);
+type FlexAlignmentZSchema = typeof flexAlignmentZSchema;
+export interface FlexAlignmentZ extends FlexAlignmentZSchema {}
+export const flexAlignmentZ: FlexAlignmentZ = flexAlignmentZSchema;
 export type FlexAlignment = z.infer<typeof flexAlignmentZ>;
-
-/** Column is a single column in a table, with a key and width. */
-export const columnZ = z.object({
+const columnZSchema = z.object({
   /** key is the unique identifier for this column within the table. */
   key: z.string().min(1, "Key is required").default(id.create),
   /** size is the width of the column in pixels. */
   size: z.number().min(1).default(72),
 });
+type ColumnZSchema = typeof columnZSchema;
+export interface ColumnZ extends ColumnZSchema {}
+/** Column is a single column in a table, with a key and width. */
+export const columnZ: ColumnZ = columnZSchema;
 export interface Column extends z.infer<typeof columnZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of tables. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** TextCellConfig is the configuration for static text cells. */
-export const textCellConfigZ = z.object({
+const textCellConfigZSchema = z.object({
   variant: z.literal("text"),
   /** value is the text content of the cell. */
   value: z.string().default(""),
@@ -73,20 +82,23 @@ export const textCellConfigZ = z.object({
    */
   textColor: zod.nullToUndefined(color.refZ),
 });
+type TextCellConfigZSchema = typeof textCellConfigZSchema;
+export interface TextCellConfigZ extends TextCellConfigZSchema {}
+/** TextCellConfig is the configuration for static text cells. */
+export const textCellConfigZ: TextCellConfigZ = textCellConfigZSchema;
 export interface TextCellConfig extends z.infer<typeof textCellConfigZ> {}
 
-/** ValueCellConfig is the configuration for live telemetry value cells. */
-export const valueCellConfigZ = z.object({
+const valueCellConfigZSchema = z.object({
   variant: z.literal("value"),
   /** channel is the channel whose value the cell displays. */
   channel: channel.keyZ.default(0),
-  /** rollingAverage is the sample window for rolling-average smoothing. */
-  rollingAverage: z.int32().min(1).default(1),
   /**
-   * precision is the number of decimal places shown. When absent the formatter picks
-   * the precision; zero shows whole numbers.
+   * rollingAverage is the number of samples in the rolling average. 1 shows each sample
+   * as it arrives.
    */
-  precision: z.int32().optional(),
+  rollingAverage: zod.uint16.min(1).default(1),
+  /** precision is the number of decimal places shown, from 0 to 17. Absent shows 2. */
+  precision: zod.nullToUndefined(zod.uint8.max(17)),
   /** notation is the numeric notation used to format the value. */
   notation: notation.notationZ.default("standard"),
   /** redline is the threshold band mapping applied to the background. */
@@ -115,20 +127,30 @@ export const valueCellConfigZ = z.object({
    */
   stalenessColor: zod.nullToUndefined(color.refZ),
 });
+type ValueCellConfigZSchema = typeof valueCellConfigZSchema;
+export interface ValueCellConfigZ extends ValueCellConfigZSchema {}
+/** ValueCellConfig is the configuration for live telemetry value cells. */
+export const valueCellConfigZ: ValueCellConfigZ = valueCellConfigZSchema;
 export interface ValueCellConfig extends z.infer<typeof valueCellConfigZ> {}
 
 export const CELL_CONFIG_TYPES = ["text", "value"] as const;
-export const cellConfigTypeZ = z.enum(CELL_CONFIG_TYPES);
+const cellConfigTypeZSchema = z.enum(CELL_CONFIG_TYPES);
+type CellConfigTypeZSchema = typeof cellConfigTypeZSchema;
+export interface CellConfigTypeZ extends CellConfigTypeZSchema {}
+export const cellConfigTypeZ: CellConfigTypeZ = cellConfigTypeZSchema;
 export type CellConfigType = z.infer<typeof cellConfigTypeZ>;
 
+const cellConfigZSchema = z.discriminatedUnion("variant", [
+  textCellConfigZ,
+  valueCellConfigZ,
+]);
+type CellConfigZSchema = typeof cellConfigZSchema;
+export interface CellConfigZ extends CellConfigZSchema {}
 /**
  * CellConfig is the configuration of one cell. The variant selects which Pluto cell
  * component renders the cell.
  */
-export const cellConfigZ = z.discriminatedUnion("variant", [
-  textCellConfigZ,
-  valueCellConfigZ,
-]);
+export const cellConfigZ: CellConfigZ = cellConfigZSchema;
 export type CellConfig = TextCellConfig | ValueCellConfig;
 
 export const CELL_CONFIG_SCHEMAS: {
@@ -161,29 +183,31 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of tables: the sort value and the key of a table.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the table at the position. */
   key: keyZ,
   /** name is the name of the table at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of tables: the sort value and the key of a table.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** Cell is one cell of a row, with its key and config. */
-export const cellZ = z.object({
+const cellZSchema = z.object({
   /** key is the unique identifier for this cell within the table. */
   key: z.string(),
   /** config is the content the cell draws and its settings. */
   config: cellConfigZ,
 });
+type CellZSchema = typeof cellZSchema;
+export interface CellZ extends CellZSchema {}
+/** Cell is one cell of a row, with its key and config. */
+export const cellZ: CellZ = cellZSchema;
 export interface Cell extends z.infer<typeof cellZ> {}
-
-/** RetrieveRequest is a request to retrieve tables. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the tables that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the tables. An absent order returns them in no set order. */
@@ -191,10 +215,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the tables strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve tables. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Row is a single row in a table, with a key, height, and cells. */
-export const rowZ = z.object({
+const rowZSchema = z.object({
   /** key is the unique identifier for this row within the table. */
   key: z.string().min(1, "Key is required").default(id.create),
   /** size is the height of the row in pixels. */
@@ -202,14 +228,12 @@ export const rowZ = z.object({
   /** cells are the cells of the row, from left to right. */
   cells: cellZ.array().default(() => []),
 });
+type RowZSchema = typeof rowZSchema;
+export interface RowZ extends RowZSchema {}
+/** Row is a single row in a table, with a key, height, and cells. */
+export const rowZ: RowZ = rowZSchema;
 export interface Row extends z.infer<typeof rowZ> {}
-
-/**
- * Table is a tabular data display component for viewing structured telemetry data.
- * Tables support multiple columns, channel data sources, and customizable formatting
- * options.
- */
-export const tableZ = z.object({
+const tableZSchema = z.object({
   /** key is the unique identifier for this table. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the table. */
@@ -219,18 +243,28 @@ export const tableZ = z.object({
   /** columns are the table columns in display order, left to right. */
   columns: columnZ.array().default(() => []),
   /** group is the group the table sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
   /** project is the project that holds the table. */
-  project: project.keyZ.optional(),
+  project: zod.nullToUndefined(project.keyZ),
 });
+type TableZSchema = typeof tableZSchema;
+export interface TableZ extends TableZSchema {}
+/**
+ * Table is a tabular data display component for viewing structured telemetry data.
+ * Tables support multiple columns, channel data sources, and customizable formatting
+ * options.
+ */
+export const tableZ: TableZ = tableZSchema;
 export interface Table extends z.infer<typeof tableZ> {}
 export interface New extends z.input<typeof tableZ> {}
-
-/** RetrieveResponse holds the tables a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** tables are the tables the request selects. */
   tables: tableZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the tables a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("table");

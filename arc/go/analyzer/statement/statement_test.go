@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer"
+	"github.com/synnaxlabs/arc/analyzer/body"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
@@ -28,6 +29,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
@@ -96,7 +98,7 @@ var _ = Describe("Statement", func() {
 					stmt := MustSucceed(parser.ParseStatement(code))
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 					statement.Analyze(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					sym := MustSucceed(ctx.Scope.Resolve(ctx, "x"))
 					Expect(sym.DefaultValue).To(Equal(expected))
 				},
@@ -207,7 +209,7 @@ var _ = Describe("Statement", func() {
 				"should analyze a stateful variable with inferred type",
 				func(bCtx SpecContext) {
 					ctx := analyzeInStage(bCtx, `counter $= 0`)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 					sym := MustSucceed(ctx.Scope.Resolve(ctx, "counter"))
 					Expect(sym.Kind).To(Equal(symbol.KindStatefulVariable))
@@ -223,7 +225,7 @@ var _ = Describe("Statement", func() {
 				"should analyze stateful variable with explicit type",
 				func(bCtx SpecContext) {
 					ctx := analyzeInStage(bCtx, `total f32 $= 0.0`)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 					sym := MustSucceed(ctx.Scope.Resolve(ctx, "total"))
 					Expect(sym.Type).To(Equal(types.F32()))
@@ -324,12 +326,12 @@ var _ = Describe("Statement", func() {
 				"classify the declared variable",
 				func(bCtx SpecContext, code, name string, classify func(*symbol.Symbol)) {
 					ctx := declareIn(bCtx, NewRoot(nil, sensorChan...), code)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					classify(MustSucceed(ctx.Scope.Resolve(ctx, name)))
 				},
 				Entry("folded literal", "gain := 42.0", "gain", func(s *symbol.Symbol) {
 					Expect(s.IsLiteral()).To(BeTrue())
-					Expect(s.DefaultValue).ToNot(BeNil())
+					Expect(s.DefaultValue).To(Equal(42.0))
 				}),
 				Entry(
 					"computed literal",
@@ -345,7 +347,7 @@ var _ = Describe("Statement", func() {
 					"alias",
 					func(s *symbol.Symbol) {
 						Expect(s.IsChannelReadWrite()).To(BeTrue())
-						Expect(s.SourceID).ToNot(BeNil())
+						Expect(s.SourceID).To(HaveValue(Equal(0)))
 					},
 				),
 				Entry(
@@ -405,19 +407,19 @@ var _ = Describe("Statement", func() {
 				},
 				Entry(
 					"bare channel in a sequence",
-					"sequence main {\n    bad %s sensor\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad %s sensor\n    stage s {\n    }\n}\n",
 				),
 				Entry(
 					"channel-read expression in a sequence",
-					"sequence main {\n    bad %s sensor + 1\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad %s sensor + 1\n    stage s {\n    }\n}\n",
 				),
 				Entry(
 					"bare channel in a stage",
-					"sequence main {\n    stage s {\n        bad %s sensor\n    }\n}\n",
+					"sequence main() {\n    stage s {\n        bad %s sensor\n    }\n}\n",
 				),
 				Entry(
 					"declaration with a type",
-					"sequence main {\n    bad f64 %s sensor\n    stage s {\n    }\n}\n",
+					"sequence main() {\n    bad f64 %s sensor\n    stage s {\n    }\n}\n",
 				),
 			)
 
@@ -440,7 +442,7 @@ var _ = Describe("Statement", func() {
 				root := NewRoot(nil, sensorChan...)
 				declareIn(bCtx, root, "gain := 42.0")
 				ctx := declareIn(bCtx, root, "mirror := gain")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(
 					MustSucceed(ctx.Scope.Resolve(ctx, "mirror")).IsLiteral(),
 				).To(BeTrue())
@@ -450,7 +452,7 @@ var _ = Describe("Statement", func() {
 				root := NewRoot(nil, sensorChan...)
 				declareIn(bCtx, root, "s := sensor * 2.0")
 				ctx := declareIn(bCtx, root, "z := s + 1.0")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				z := MustSucceed(ctx.Scope.Resolve(ctx, "z"))
 				Expect(z.IsComputed()).To(BeTrue())
 				statement.PromoteChannelReadLocals(ctx)
@@ -493,7 +495,7 @@ var _ = Describe("Statement", func() {
 					}),
 				})
 				ctx := declareIn(bCtx, root, "x := one()")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(
 					MustSucceed(ctx.Scope.Resolve(ctx, "x")).IsComputed(),
 				).To(BeTrue())
@@ -519,7 +521,7 @@ var _ = Describe("Statement", func() {
 					root := NewRoot(nil)
 					declareIn(bCtx, root, "base i64 := 5")
 					ctx := declareIn(bCtx, root, "total i64 $= base")
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 			)
 
@@ -528,7 +530,7 @@ var _ = Describe("Statement", func() {
 				func(bCtx SpecContext) {
 					root := NewRoot(nil)
 					ctx := declareIn(bCtx, root, "total i64 $= 2 + 3")
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 			)
 
@@ -537,7 +539,7 @@ var _ = Describe("Statement", func() {
 				func(bCtx SpecContext) {
 					root := NewRoot(nil)
 					ctx := declareIn(bCtx, root, "total i64 $= -5")
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 			)
 
@@ -547,7 +549,7 @@ var _ = Describe("Statement", func() {
 					root := NewRoot(nil, sensorChan...)
 					declareIn(bCtx, root, "derived := sensor + 1")
 					ctx := declareIn(bCtx, root, "mirror f64 := derived")
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(
 						MustSucceed(ctx.Scope.Resolve(ctx, "mirror")).IsReactive(),
 					).To(BeTrue())
@@ -581,7 +583,7 @@ var _ = Describe("Statement", func() {
 			"Should give every numeric literal the element type",
 			func(specCtx SpecContext, code string, expected types.Type, count int) {
 				ctx := analyze(specCtx, code)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				literals := 0
 				for node, t := range ctx.TypeMap {
 					lit, ok := node.(parser.ILiteralContext)
@@ -657,7 +659,7 @@ var _ = Describe("Statement", func() {
 		DescribeTable("Should default an untyped empty series to f64",
 			func(specCtx SpecContext, code string) {
 				ctx := analyze(specCtx, code)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				block := s.FilterChildrenByKind(symbol.KindBlock)[0]
 				y := MustSucceed(block.Resolve(ctx, "y"))
@@ -671,7 +673,7 @@ var _ = Describe("Statement", func() {
 		DescribeTable("Should bind an untyped empty series on reassignment",
 			func(specCtx SpecContext, code string) {
 				ctx := analyze(specCtx, code)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				block := s.FilterChildrenByKind(symbol.KindBlock)[0]
 				y := MustSucceed(block.Resolve(ctx, "y"))
@@ -685,7 +687,7 @@ var _ = Describe("Statement", func() {
 		DescribeTable("Should accept an empty series of any element type",
 			func(specCtx SpecContext, element string) {
 				ctx := analyze(specCtx, "y series "+element+" := []\ny = []")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("bool", "bool"),
 			Entry("str", "str"),
@@ -698,7 +700,7 @@ var _ = Describe("Statement", func() {
 		DescribeTable("Should use an untyped empty series as numeric",
 			func(specCtx SpecContext, code string) {
 				ctx := analyze(specCtx, code)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 			Entry("compound assignment", "y := []\ny += v"),
 			Entry("indexed compound assignment", "y := []\ny[0] += v"),
@@ -709,7 +711,7 @@ var _ = Describe("Statement", func() {
 			func(specCtx SpecContext, code, message string) {
 				ctx := analyze(specCtx, code)
 				if message == "" {
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
@@ -730,7 +732,7 @@ var _ = Describe("Statement", func() {
 			func(specCtx SpecContext, code, message string) {
 				ctx := analyze(specCtx, code)
 				if message == "" {
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
@@ -807,7 +809,7 @@ var _ = Describe("Statement", func() {
 			func(specCtx SpecContext, code, message string) {
 				ctx := analyze(specCtx, code)
 				if message == "" {
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
@@ -830,7 +832,7 @@ var _ = Describe("Statement", func() {
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
 				if message == "" {
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
@@ -882,7 +884,7 @@ var _ = Describe("Statement", func() {
 			func(specCtx SpecContext, code, message string) {
 				ctx := analyze(specCtx, code)
 				if message == "" {
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
@@ -978,7 +980,7 @@ var _ = Describe("Statement", func() {
 			"Should keep a series read in a literal at its own type",
 			func(specCtx SpecContext) {
 				ctx := analyze(specCtx, "y := [1, 3]\nw := [y[0]]")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				block := s.FilterChildrenByKind(symbol.KindBlock)[0]
 				y := MustSucceed(block.Resolve(ctx, "y"))
@@ -1071,7 +1073,7 @@ var _ = Describe("Statement", func() {
 				ctx := context.NewRoot(bCtx, assign.Assignment(), root)
 				ctx.Scope = stage
 				statement.AnalyzeAssignment(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -1092,7 +1094,7 @@ var _ = Describe("Statement", func() {
 			ctx := context.NewRoot(bCtx, stmt.VariableDeclaration(), root)
 			ctx.Scope = scope
 			statement.AnalyzeVariableDeclaration(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		}
 		assignIn := func(
 			bCtx SpecContext, root, scope *symbol.Symbol, code string,
@@ -1118,7 +1120,7 @@ var _ = Describe("Statement", func() {
 				stage := newStage(bCtx, root)
 				declareIn(bCtx, root, stage, "x := sensor + 1")
 				ctx := assignIn(bCtx, root, stage, "x = sensor * 2")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(MustSucceed(ctx.Scope.Resolve(ctx, "x")).Reassigned).To(BeTrue())
 			},
 		)
@@ -1182,7 +1184,7 @@ var _ = Describe("Statement", func() {
 				declareIn(bCtx, root, stage, "base := sensor + 1")
 				declareIn(bCtx, root, stage, "x := sensor + 2")
 				ctx := assignIn(bCtx, root, stage, "x = base + 1")
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(MustSucceed(ctx.Scope.Resolve(ctx, "x")).Reassigned).To(BeTrue())
 			},
 		)
@@ -1228,7 +1230,7 @@ var _ = Describe("Statement", func() {
 				stmt := MustSucceed(parser.ParseStatement(code))
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(*ctx.Diagnostics).To(BeEmpty())
 			},
 			Entry("simple if", `if true { x := 42 }`),
@@ -1259,10 +1261,8 @@ var _ = Describe("Statement", func() {
 				stmt := MustSucceed(parser.ParseStatement(code))
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				warnings := testutil.Warnings(ctx.Diagnostics)
-				Expect(warnings).To(HaveLen(len(fixes)))
-				for i, w := range warnings {
+				Expect(*ctx.Diagnostics).To(HaveLen(len(fixes)))
+				for i, w := range *ctx.Diagnostics {
 					Expect(w.Message).To(Equal(
 						"non-boolean condition: deprecated, use an explicit " +
 							"comparison like x != 0",
@@ -1338,9 +1338,9 @@ var _ = Describe("Statement", func() {
 			}`))
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			statement.AnalyzeBlock(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-			warnings := testutil.Warnings(ctx.Diagnostics)
+			warnings := *ctx.Diagnostics
 			Expect(warnings).To(HaveLen(1))
+			Expect(warnings[0].Code).To(Equal(codes.TruthyCondition.Code))
 			Expect(warnings[0].Notes).To(HaveLen(1))
 			Expect(warnings[0].Notes[0].Message).
 				To(Equal("hint: change `x` to `x != 0`"))
@@ -1353,7 +1353,7 @@ var _ = Describe("Statement", func() {
 			}`))
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			statement.AnalyzeBlock(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 	})
@@ -1403,7 +1403,7 @@ var _ = Describe("Statement", func() {
 				}))
 				Expect(scope).ToNot(BeNil())
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(*ctx.Diagnostics).To(BeEmpty())
 			},
 		)
@@ -1514,7 +1514,7 @@ var _ = Describe("Statement", func() {
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil, channels...))
 					setupChannelFunctionContext(ctx)
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("an index", "data[1]"),
 				Entry("an index of a slice", "data[1:3][0]"),
@@ -1538,7 +1538,7 @@ var _ = Describe("Statement", func() {
 					stmt := MustSucceed(parser.ParseStatement(code))
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil, channels...))
 					statement.Analyze(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 					varScope := MustSucceed(ctx.Scope.Resolve(ctx, "current"))
 					Expect(varScope.Type).To(Equal(expectedType))
@@ -1554,7 +1554,7 @@ var _ = Describe("Statement", func() {
 					stmt := MustSucceed(parser.ParseStatement("current := sensor"))
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil, channels...))
 					statement.Analyze(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					varScope := MustSucceed(ctx.Scope.Resolve(ctx, "current"))
 					Expect(varScope.IsChannelReadWrite()).To(BeTrue())
 					Expect(varScope.SourceID).ToNot(BeNil())
@@ -1574,7 +1574,7 @@ var _ = Describe("Statement", func() {
 					)
 					setupChannelFunctionContext(ctx)
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("chan f64 channel read/write assigned to f64 scalar", `{
 					local_ref := sensor
@@ -1658,7 +1658,7 @@ var _ = Describe("Statement", func() {
 					)
 					setupChannelFunctionContext(ctx)
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("channel read/write then exact-integer float literal", `{
 					ref := sensor
@@ -1756,7 +1756,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("i64 plus equals", `{
@@ -1797,7 +1797,7 @@ var _ = Describe("Statement", func() {
 				}`))
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				statement.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(*ctx.Diagnostics).To(BeEmpty())
 			})
 		})
@@ -1946,7 +1946,7 @@ var _ = Describe("Statement", func() {
 					))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("an index into a scalar", "x += data[1]"),
 				Entry("an index of a slice into a scalar", "x += data[1:3][0]"),
@@ -1958,7 +1958,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("i32 plus equals", `{
@@ -2034,7 +2034,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					Expect(*ctx.Diagnostics).To(BeEmpty())
 				},
 				Entry("series += scalar f64", `{
@@ -2124,7 +2124,7 @@ var _ = Describe("Statement", func() {
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			setupFunctionContext(ctx)
 			statement.AnalyzeBlock(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
@@ -2136,7 +2136,7 @@ var _ = Describe("Statement", func() {
 			}`))
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			statement.AnalyzeBlock(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
@@ -2165,7 +2165,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("integer literals", `{ x := [1, 2, 3] }`),
 				Entry("float literals", `{ x := [1.0, 2.0, 3.0] }`),
@@ -2184,7 +2184,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("additive expressions", `{ x := [1 + 2, 3 + 4] }`),
 				Entry("multiplicative expressions", `{ x := [2 * 3, 4 * 5] }`),
@@ -2201,7 +2201,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("inferred type variables", `{
 					a := 1
@@ -2248,7 +2248,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("literal first then variable", `{
 					a := 1
@@ -2324,7 +2324,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("two same-type function calls", `{ x := [getI32(), getI32()] }`),
 				Entry(
@@ -2366,7 +2366,7 @@ var _ = Describe("Statement", func() {
 					block := MustSucceed(parser.ParseBlock(code))
 					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
 					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("function call then compatible variable", `{
 					v i32 := 10
@@ -2760,7 +2760,7 @@ var _ = Describe("Statement", func() {
 			ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 			setupFunctionContext(ctx)
 			statement.AnalyzeBlock(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
 
@@ -2852,7 +2852,7 @@ var _ = Describe("Statement", func() {
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				setupFunctionContext(ctx)
 				statement.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -2865,7 +2865,7 @@ var _ = Describe("Statement", func() {
 				)
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				loopScope := ctx.Scope.Children()[0]
 				sym := MustSucceed(loopScope.Resolve(ctx, "i"))
 				Expect(sym.Kind).To(Equal(symbol.KindLoopVariable))
@@ -2879,7 +2879,7 @@ var _ = Describe("Statement", func() {
 				)
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should analyze range with 3 arguments", func(bCtx SpecContext) {
@@ -2888,7 +2888,7 @@ var _ = Describe("Statement", func() {
 				)
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				loopScope := ctx.Scope.Children()[0]
 				stepSym := MustSucceed(loopScope.Resolve(ctx, "__for_step"))
 				Expect(stepSym.Kind).To(Equal(symbol.KindVariable))
@@ -2902,7 +2902,7 @@ var _ = Describe("Statement", func() {
 					)
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 					statement.Analyze(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					loopScope := ctx.Scope.Children()[0]
 					sym := MustSucceed(loopScope.Resolve(ctx, "i"))
 					Expect(sym.Type).To(Equal(types.I32()))
@@ -2918,6 +2918,19 @@ var _ = Describe("Statement", func() {
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("range()"))
 				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.FuncArgMissing.Code))
+			})
+
+			It("should reject range with named arguments", func(bCtx SpecContext) {
+				stmt := MustSucceed(
+					parser.ParseStatement(`for i := range(stop=3) { x := i }`),
+				)
+				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
+				statement.Analyze(ctx)
+				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(
+					"function 'range' cannot take named arguments in an expression",
+				))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.NotCallable.Code))
 			})
 
 			It("should reject range with 4 arguments", func(bCtx SpecContext) {
@@ -2960,7 +2973,7 @@ var _ = Describe("Statement", func() {
 				)
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			DescribeTable("loop variable type",
@@ -2968,7 +2981,7 @@ var _ = Describe("Statement", func() {
 					stmt := MustSucceed(parser.ParseStatement(code))
 					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 					statement.Analyze(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 					loopScope := ctx.Scope.Children()[0]
 					sym := MustSucceed(loopScope.Resolve(ctx, "i"))
 					Expect(sym.Type).To(Equal(expected))
@@ -3028,7 +3041,7 @@ var _ = Describe("Statement", func() {
 				}`))
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				statement.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should analyze two-ident series iteration", func(bCtx SpecContext) {
@@ -3038,7 +3051,7 @@ var _ = Describe("Statement", func() {
 				}`))
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				statement.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should reject iteration over non-series", func(bCtx SpecContext) {
@@ -3074,14 +3087,14 @@ var _ = Describe("Statement", func() {
 				}`))
 				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
 				statement.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should analyze infinite for loop", func(bCtx SpecContext) {
 				stmt := MustSucceed(parser.ParseStatement(`for { x := 1 }`))
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 		})
 
@@ -3090,7 +3103,7 @@ var _ = Describe("Statement", func() {
 				stmt := MustSucceed(parser.ParseStatement(`for { break }`))
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should accept continue inside for loop", func(bCtx SpecContext) {
@@ -3099,7 +3112,7 @@ var _ = Describe("Statement", func() {
 				)
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 
 			It("should reject break outside for loop", func(bCtx SpecContext) {
@@ -3185,7 +3198,7 @@ var _ = Describe("Statement", func() {
 						NewRoot(nil),
 					)
 					analyzer.AnalyzeProgram(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+					Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				},
 				Entry("a literal", "5"),
 				Entry("a variable", "n"),
@@ -3212,7 +3225,7 @@ var _ = Describe("Statement", func() {
 				}`))
 				ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
 				statement.Analyze(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			})
 		})
 
@@ -3319,12 +3332,12 @@ var _ = Describe("Module constants in declarations", func() {
 				Type: types.Chan(types.F64()),
 				ID:   1,
 			}))
-			ast := MustSucceed(parser.Parse("import math\nsequence main {\n" +
+			ast := MustSucceed(parser.Parse("import math\nsequence main() {\n" +
 				"limit f32 $= " + value + "\nstage a {\nx > 1.0 => next\n}\n" +
-				"stage b {\n}\n}\nx => main\nunused := math.inf * x"))
+				"stage b {\n}\n}\nx != 0 => main()\nunused := math.inf * x"))
 			ctx := context.NewRoot(bCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a literal", "1.5"),
 		Entry("a constant", "math.inf"),
@@ -3350,7 +3363,7 @@ var _ = Describe("Module constants in declarations", func() {
 				ID:   1,
 			}))
 			ast := MustSucceed(parser.Parse(`import math
-sequence main {
+sequence main() {
 	limit f64 ` + op + ` math.inf
 	stage a {
 		x > limit => b
@@ -3358,10 +3371,10 @@ sequence main {
 	stage b {
 	}
 }
-x => main`))
+x != 0 => main()`))
 			ctx := context.NewRoot(bCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			seq := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
 			limit := MustSucceed(seq.Resolve(ctx, "limit"))
 			Expect(limit.Type).To(Equal(types.F64()))
@@ -3385,13 +3398,13 @@ var _ = Describe("Flow variables from module constants", func() {
 			ast := MustSucceed(parser.Parse("import math\n" + source))
 			ctx := context.NewRoot(bCtx, ast, root)
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a constant", "limit := math.inf"),
 		Entry("an expression on a constant", "limit := math.inf * 2.0"),
 		Entry(
 			"a sequence variable",
-			"sequence main {\n limit := math.nan\n stage a {\n }\n}\nx => main",
+			"sequence main() {\n limit := math.nan\n stage a {\n }\n}\nx != 0 => main()",
 		),
 		Entry("a channel read", "limit := x * math.inf"),
 		Entry(
@@ -3401,20 +3414,185 @@ var _ = Describe("Flow variables from module constants", func() {
 	)
 })
 
+var _ = Describe("CollectBodyCopies", func() {
+	// collect returns the root scope with the variables of source collected.
+	collect := func(bCtx SpecContext, source string) *symbol.Symbol {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse("stage hold() {\n}\n" + source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil))
+		body.CollectDeclarations(ctx)
+		statement.CollectBodyCopies(ctx)
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		return ctx.Scope
+	}
+
+	It("Should declare a variable that names a copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "a := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(a.NamesBodyCopy()).To(BeTrue())
+		Expect(a.Target).To(BeIdenticalTo(MustSucceed(scope.Resolve(bCtx, "hold"))))
+		Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare a variable that names the copy of a variable below it", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "b := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		b := MustSucceed(scope.Resolve(bCtx, "b"))
+		Expect(b.NamesBodyCopy()).To(BeTrue())
+		Expect(b.Target).To(BeIdenticalTo(a.Target))
+		Expect(b.CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare each variable in a chain of three", func(bCtx SpecContext) {
+		scope := collect(bCtx, "c := b\nb := a\na := hold")
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+		Expect(MustSucceed(scope.Resolve(bCtx, "c")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It("Should declare no variable that names no copy of a body", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(bCtx, "x := 5\ny := x")
+		Expect(scope.Resolve(bCtx, "x")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: x")),
+		)
+		Expect(scope.Resolve(bCtx, "y")).Error().To(
+			MatchError(ContainSubstring("undefined symbol: y")),
+		)
+	})
+
+	It("Should declare a variable that names a member of the copy of a variable", func(
+		bCtx SpecContext,
+	) {
+		scope := collect(
+			bCtx,
+			"sequence run() {\n stage open {\n }\n}\na := run()\nb := a.open",
+		)
+		a := MustSucceed(scope.Resolve(bCtx, "a"))
+		Expect(MustSucceed(scope.Resolve(bCtx, "b")).CopyOrigin()).To(BeIdenticalTo(a))
+	})
+
+	It(
+		"Should declare no variable that names no member of the copy of a variable",
+		func(
+			bCtx SpecContext,
+		) {
+			scope := collect(bCtx, "a := hold\nb := a.watch")
+			Expect(scope.Resolve(bCtx, "b")).Error().To(
+				MatchError(ContainSubstring("undefined symbol: b")),
+			)
+		},
+	)
+})
+
+var _ = Describe("A variable that names a member of a copy of a body", func() {
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		channel := func(name string, t types.Type, id int) symbol.Symbol {
+			return symbol.Symbol{
+				Name: name,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(t),
+				ID:   id,
+			}
+		}
+		ast := MustSucceed(parser.Parse(
+			"sequence run() {\n stage open {\n }\n stage close {\n }\n}\n" + source,
+		))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(
+			nil,
+			channel("start", types.Bool(), 1),
+			channel("out", types.U8(), 2),
+			channel("a.trig", types.U8(), 3),
+			channel("a.close", types.U8(), 4),
+		))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable(
+		"Should report the declaration one time",
+		func(bCtx SpecContext, source, name string, line int) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.AssignmentTarget.Code))
+			Expect(d.Message).To(Equal(
+				"invalid assignment: 'b' cannot name the member '" + name + "'",
+			))
+			Expect(d.Notes).To(HaveLen(1))
+			Expect(d.Notes[0].Message).To(Equal(
+				"a variable names a whole stage or sequence. Use " + name +
+					" in the line",
+			))
+			Expect(d.Range.Start.Line).To(BeEquivalentTo(line))
+		},
+		Entry("at the top level", "a := run()\nb := a.open", "a.open", 7),
+		Entry(
+			"above the variable that it names",
+			"b := a.open\na := run()",
+			"a.open",
+			6,
+		),
+		Entry("with a flow that names the variable",
+			"a := run()\nb := a.open\nstart => b", "a.open", 7),
+		Entry(
+			"in a stage",
+			"a := run()\nstage holder() {\n b := a.open\n}",
+			"a.open",
+			8,
+		),
+		Entry("through a second variable",
+			"a := run()\nc := a\nb := c.open", "c.open", 8),
+	)
+
+	DescribeTable(
+		"Should accept a channel path that starts with the name of the variable",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+		},
+		Entry("at the top level", "a := run()\nt := a.trig\nt -> out"),
+		Entry("in a stage", "a := run()\nstage holder() {\n t := a.trig\n t -> out\n}"),
+	)
+
+	DescribeTable("Should keep the error of a name that is no member of the body",
+		func(bCtx SpecContext, source string, kind diagnostics.Kind, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(kind.Code))
+			Expect(d.Message).To(ContainSubstring(message))
+		},
+		Entry("a name that does not exist", "a := run()\nb := a.nope",
+			codes.ChannelUndefined, "a.nope does not exist"),
+		Entry("a stage that is also a channel", "a := run()\nb := a.close",
+			codes.PathClash, "a.close (variable a)"),
+	)
+})
+
 var _ = Describe("Computed initializers", func() {
 	It("Should give each computed initializer node its declared type", func(
 		bCtx SpecContext,
 	) {
 		root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
-			Name: "go", Kind: symbol.KindChannel, Type: types.Chan(types.U8()), ID: 1,
+			Name: "go", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 1,
 		}))
 		ast := MustSucceed(parser.Parse(
-			"sequence main {\n v u8 $= 2 + 3\n w f32 := 1.5 * 2.0\n stage a {\n }\n}\n" +
-				"go => main",
+			"sequence main() {\n v u8 $= 2 + 3\n w f32 := 1.5 * 2.0\n stage a {\n }\n}\n" +
+				"go => main()",
 		))
 		ctx := context.NewRoot(bCtx, ast, root)
 		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		var outputs []types.Type
 		for _, c := range root.Children() {
 			if c.Kind != symbol.KindFunction ||
@@ -3482,5 +3660,69 @@ var _ = Describe("Unit checks", func() {
 			}), float64(250)),
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
+	)
+})
+
+var _ = Describe("A variable that declares its stage or sequence", func() {
+	analyze := func(
+		bCtx SpecContext,
+		source string,
+	) context.Context[parser.IProgramContext] {
+		GinkgoHelper()
+		ast := MustSucceed(parser.Parse(source))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, symbol.Symbol{
+			Name: "start",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Bool()),
+			ID:   1,
+		}))
+		analyzer.AnalyzeProgram(ctx)
+		return ctx
+	}
+
+	DescribeTable("Should declare a top-level variable for the one copy",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			a := MustSucceed(ctx.Scope.Resolve(bCtx, "a"))
+			Expect(a.NamesBodyCopy()).To(BeTrue())
+			Expect(a.CopyOrigin()).To(BeIdenticalTo(a))
+		},
+		Entry("a stage", "a := stage {\n}\nstart => a"),
+		Entry("a sequence", "a := sequence {\n stage open {\n }\n}\nstart => a"),
+	)
+
+	DescribeTable("Should declare a variable in a stage or sequence",
+		func(bCtx SpecContext, source string) {
+			ctx := analyze(bCtx, source)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		},
+		Entry("a stage in a stage",
+			"stage holder() {\n w := stage {\n }\n start => w\n}"),
+		Entry("a sequence in a sequence",
+			"sequence holder() {\n w := sequence {\n stage open {\n }\n }\n"+
+				" stage run {\n start => w\n }\n}"),
+	)
+
+	DescribeTable("Should report one error for a wrong declaration",
+		func(bCtx SpecContext, source string, code any, message string) {
+			ctx := analyze(bCtx, source)
+			Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+			d := (*ctx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(code))
+			Expect(d.Message).To(ContainSubstring(message))
+		},
+		Entry("a call of the variable",
+			"a := stage {\n}\nb := a()",
+			codes.NotCallable.Code,
+			"'a' names a variable of a stage and takes no arguments"),
+		Entry("a stage with a name",
+			"a := stage named {\n}",
+			codes.NamedFlowBody.Code,
+			"a stage or sequence cannot have a name here"),
+		Entry("a stage in a function",
+			"func f() f64 {\n a := stage {\n }\n return 1.0\n}",
+			codes.BodyDeclaration.Code,
+			"a function cannot declare a stage or sequence"),
 	)
 })

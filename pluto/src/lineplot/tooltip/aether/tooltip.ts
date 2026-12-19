@@ -22,9 +22,9 @@ import {
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
+import { card } from "@/vis/card/aether";
 import { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
 

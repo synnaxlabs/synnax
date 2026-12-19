@@ -74,7 +74,7 @@ func (c Config) Override(other Config) Config {
 }
 
 func (c Config) Validate() error {
-	v := validate.New("calculation.graph")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("db", c.DB)
@@ -479,10 +479,7 @@ func (g *Graph) moveGroup(
 			"channel updated in same group",
 			zap.String("channel", ch.Key().String()),
 			zap.Int("group_id", newGroupID),
-			zap.Stringer(
-				"dependency_tree",
-				dependencyTree{g: g, ctx: ctx, key: ch.Key()},
-			),
+			g.dependencyTree(ctx, ch.Key()),
 		)
 		return newGroupID, nil
 	}
@@ -490,7 +487,7 @@ func (g *Graph) moveGroup(
 		zap.String("channel", ch.Key().String()),
 		zap.Int("old_group_id", oldGroupID),
 		zap.Int("new_group_id", newGroupID),
-		zap.Stringer("dependency_tree", dependencyTree{g: g, ctx: ctx, key: ch.Key()}),
+		g.dependencyTree(ctx, ch.Key()),
 	)
 	if oldGroup := g.groups[oldGroupID]; oldGroup != nil {
 		oldGroup.members.Remove(ch.Key())
@@ -664,7 +661,7 @@ func (g *Graph) addInternal(
 	// Log the addition with full dependency tree
 	g.L.Debug("channel added to graph",
 		zap.String("channel", ch.Key().String()),
-		zap.Stringer("dependency_tree", dependencyTree{g: g, ctx: ctx, key: ch.Key()}),
+		g.dependencyTree(ctx, ch.Key()),
 		zap.Uint32("explicit_count", uint32(info.explicitCount)),
 		zap.Uint32("dependency_count", uint32(info.depCount)),
 		zap.Int("group_id", groupID),
@@ -738,10 +735,15 @@ func (g *Graph) compile(
 	ch channel.Channel,
 	c calculation.Calculation,
 ) (compiler.Module, error) {
+	unclocked, err := g.cfg.Calculation.Unclocked(ctx, g.cfg.DB, c.Reads)
+	if err != nil {
+		return compiler.Module{}, err
+	}
 	return g.cfg.Compile(ctx, g.cfg.DB, compiler.Config{
 		ChannelService: g.cfg.Channel,
 		Channel:        ch,
 		Calculation:    c,
+		Unclocked:      unclocked,
 	})
 }
 
@@ -1218,15 +1220,14 @@ func (g *Graph) fetchDependencyDiagnostics(
 	return deps, calcs
 }
 
-// dependencyTree formats the dependency tree of key only when a log entry writes it,
-// since the format reads the channels of the tree.
-type dependencyTree struct {
-	g   *Graph
-	ctx context.Context
-	key channel.Key
+// dependencyTree returns a log field with the dependency tree of key. It formats the
+// tree only when debug logs are on, since the format reads the channels of the tree.
+func (g *Graph) dependencyTree(ctx context.Context, key channel.Key) zap.Field {
+	if g.L == nil || !g.L.Zap().Core().Enabled(zap.DebugLevel) {
+		return zap.Skip()
+	}
+	return zap.String("dependency_tree", g.formatDependencyTree(ctx, key))
 }
-
-func (t dependencyTree) String() string { return t.g.formatDependencyTree(t.ctx, t.key) }
 
 // formatDependencyTree builds a string representation of the full dependency tree for a
 // channel. Returns a string like: "ch1 → [calculated: ch2, ch3] → [base: ch4, ch5,

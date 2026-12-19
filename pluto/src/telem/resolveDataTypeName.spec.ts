@@ -30,4 +30,8 @@ describe("Telem.resolveDataTypeName", () => {
     expect(Telem.resolveDataTypeName(new DataType("uuid"))).toBe("UUID");
     expect(Telem.resolveDataTypeName(new DataType("json"))).toBe("JSON");
   });
+
+  it("should accept a data type as a string", () => {
+    expect(Telem.resolveDataTypeName("uuid")).toBe("UUID");
+  });
 });

@@ -32,23 +32,39 @@ type Ranges interface {
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
+	currentRange
+	// Error returns the error that stopped a move, until SetBounds clears it.
+	Error() error
+	// Close closes the cursor.
+	Close() error
+}
+
+// currentRange describes the range that a cursor is at.
+type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
+	// First returns the stamp of the first sample of the current range, or the start of
+	// the range when the layout does not store that stamp. With a clock, it is the
+	// stamp of the sample of that clock at Alignment.
+	First() telem.TimeStamp
 	// Alignment returns the alignment of the first sample of the current range.
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
 	// Clock returns the key of the clock that the segment of the current range names,
-	// or 0 when the layout names no clock per range.
+	// or 0 when the layout names no clock per range. With a clock, the Alignment of the
+	// range is that of the sample of the clock that times its first sample.
 	Clock() uint32
+	// Samples returns the count of samples of the current range, or 0 when the layout
+	// stores no count. The range holds no sample past this count, whatever its bytes
+	// hold.
+	Samples() int64
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
-	// Close closes the cursor.
-	Close() error
 }
 
 // Location is the place of the first byte of a committed range: a stream offset in a
@@ -65,6 +81,10 @@ type Location struct {
 type RangeReader interface {
 	// ReadAt reads len(p) bytes at off of the range.
 	ReadAt(p []byte, off int64) (int, error)
+	// Search returns where stamp falls in a range of rising index stamps: the first
+	// position that holds stamp as both lower and upper, or the positions before and
+	// after it.
+	Search(stamp telem.TimeStamp) (lower, upper int64, err error)
 	// Size returns the bytes of the range.
 	Size() telem.Size
 	// Close closes the reader.
@@ -202,6 +222,15 @@ func (c *Cursor) ReadRange() telem.TimeRange {
 	return c.ranges.TimeRange()
 }
 
+// First returns the stamp of the first sample of the current range, or the start of the
+// range when its layout does not store that stamp.
+func (c *Cursor) First() telem.TimeStamp {
+	if c.ranges == nil {
+		return c.it.First()
+	}
+	return c.ranges.First()
+}
+
 // Alignment returns the alignment of the first sample of the current range.
 func (c *Cursor) Alignment() telem.Alignment {
 	if c.ranges == nil {
@@ -227,6 +256,15 @@ func (c *Cursor) Clock() uint32 {
 	return c.ranges.Clock()
 }
 
+// Samples returns the count of samples of the current range, or 0 when its layout
+// stores no count.
+func (c *Cursor) Samples() int64 {
+	if c.ranges == nil {
+		return c.it.Samples()
+	}
+	return c.ranges.Samples()
+}
+
 // Location returns the location of the current range, and false when its layout gives
 // its ranges none.
 func (c *Cursor) Location() (Location, bool) {
@@ -245,6 +283,14 @@ func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	return c.ranges.OpenReader(ctx)
 }
 
+// Error returns the error that stopped a move, until SetBounds clears it.
+func (c *Cursor) Error() error {
+	if c.ranges == nil {
+		return c.it.Error()
+	}
+	return c.ranges.Error()
+}
+
 // Close closes the cursor.
 func (c *Cursor) Close() error {
 	if c.ranges == nil {
@@ -252,6 +298,12 @@ func (c *Cursor) Close() error {
 	}
 	return c.ranges.Close()
 }
+
+// Error implements Ranges. A move on the old layout does no I/O.
+func (*Iterator) Error() error { return nil }
+
+// First implements Ranges. The layout stores no stamp of the first sample.
+func (i *Iterator) First() telem.TimeStamp { return i.TimeRange().Start }
 
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.
@@ -265,3 +317,6 @@ func (*Iterator) Location() (Location, bool) { return Location{}, false }
 
 // Clock implements Ranges. The layout names no clock per range.
 func (*Iterator) Clock() uint32 { return 0 }
+
+// Samples implements Ranges. The layout stores no count of samples.
+func (*Iterator) Samples() int64 { return 0 }

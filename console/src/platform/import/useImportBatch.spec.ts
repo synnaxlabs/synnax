@@ -151,4 +151,32 @@ describe("Import.useImportBatch", () => {
       expect(await resourceKeys(panelKey)).toEqual([slow.key, fast.key]),
     );
   });
+
+  it("imports one item at a time when sequential", async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const [first, second] = [await createLogID(), await createLogID()];
+    const started: string[] = [];
+    const { result, store } = await renderImportBatch();
+    let batch!: Promise<void>;
+    act(() => {
+      batch = result.current.importBatch({
+        items: [{ name: "first.json" }, { name: "second.json" }],
+        importItem: async ({ name }) => {
+          started.push(name);
+          if (name !== "first.json") return second;
+          await held;
+          return first;
+        },
+        sequential: true,
+      });
+    });
+    await waitFor(() => expect(started).toEqual(["first.json"]));
+    release();
+    await act(async () => await batch);
+    expect(started).toEqual(["first.json", "second.json"]);
+    const panelKey = await awaitPanel(store);
+    await waitFor(async () =>
+      expect(await resourceKeys(panelKey)).toEqual([first.key, second.key]),
+    );
+  });
 });

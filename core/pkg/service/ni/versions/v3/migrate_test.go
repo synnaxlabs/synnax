@@ -40,10 +40,11 @@ var _ = Describe("ScanMigration", func() {
 			StartRun(db.Run)
 			MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[uuid.UUID, v2.ScanConfig]{DB: db},
+				gorp.TableConfig[uuid.UUID, *v2.ScanConfig]{DB: db},
 			))
 			Expect(
-				gorp.NewCreate[uuid.UUID, v2.ScanConfig]().Entry(&stored).Exec(ctx, db),
+				gorp.NewCreate[uuid.UUID, *v2.ScanConfig]().Entry(&stored).
+					Exec(ctx, db),
 			).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -51,9 +52,9 @@ var _ = Describe("ScanMigration", func() {
 				Migrations: []gorp.Migration{v3.ScanMigration},
 			})).To(Succeed())
 			var got v3.ScanConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v3.ScanConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v3.ScanConfig](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ScanConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v3.ScanConfig](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.ScanConfig).To(Equal(stored.ScanConfig))
 		},
 	)
@@ -314,9 +315,9 @@ var _ = Describe("DigitalReadMigration", func() {
 			StartRun(db.Run)
 			MustSucceed(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[uuid.UUID, v2.DigitalReadConfig]{DB: db},
+				gorp.TableConfig[uuid.UUID, *v2.DigitalReadConfig]{DB: db},
 			))
-			Expect(gorp.NewCreate[uuid.UUID, v2.DigitalReadConfig]().
+			Expect(gorp.NewCreate[uuid.UUID, *v2.DigitalReadConfig]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -329,9 +330,9 @@ var _ = Describe("DigitalReadMigration", func() {
 				Migrations:      []gorp.Migration{v3.DigitalReadMigration},
 			})).To(Succeed())
 			var got v3.DigitalReadConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, v3.DigitalReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, v3.DigitalReadConfig](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.DigitalReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *v3.DigitalReadConfig](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got.Channels).To(Equal([]v3.DIChannel{
 				{Key: "ok", Port: 0, Line: 3},
 				{Key: "bad", Port: 1, Line: 31, Disabled: true},
@@ -365,9 +366,9 @@ var _ = Describe("CounterReadMigration", func() {
 		StartRun(db.Run)
 		MustSucceed(gorp.OpenTable(
 			ctx,
-			gorp.TableConfig[uuid.UUID, v2.CounterReadConfig]{DB: db},
+			gorp.TableConfig[uuid.UUID, *v2.CounterReadConfig]{DB: db},
 		))
-		Expect(gorp.NewCreate[uuid.UUID, v2.CounterReadConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *v2.CounterReadConfig]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -380,9 +381,9 @@ var _ = Describe("CounterReadMigration", func() {
 			Migrations:      []gorp.Migration{v3.CounterReadMigration},
 		})).To(Succeed())
 		var got v3.CounterReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.CounterReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.CounterReadConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.CounterReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.CounterReadConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		ch, ok := got.Channels[0].Variant.(v3.CIPositionAngularChannel)
 		Expect(ok).To(BeTrue())
 		Expect(ch.PulsesPerRev).To(Equal(uint32(1)))
@@ -397,11 +398,11 @@ var _ = Describe("CounterReadMigration", func() {
 	})
 
 	It("Should log a narrowed divisor and initial count", func(ctx SpecContext) {
-		_, fields := runStored[v2.CounterReadConfig, v3.CounterReadConfig](
+		_, fields := runStored[*v2.CounterReadConfig, *v3.CounterReadConfig](
 			ctx,
 			"ni_counter_read_config",
 			v3.CounterReadMigration,
-			v2.CounterReadConfig{Key: uuid.New(), Channels: []v2.CIChannel{
+			&v2.CounterReadConfig{Key: uuid.New(), Channels: []v2.CIChannel{
 				{Variant: v2.CIFrequencyChannel{
 					BaseCIChannel: v2.BaseCIChannel{Key: "freq"},
 					CustomScale:   noScale,
@@ -430,9 +431,9 @@ var _ = Describe("AnalogReadMigration", func() {
 		StartRun(db.Run)
 		MustSucceed(gorp.OpenTable(
 			ctx,
-			gorp.TableConfig[uuid.UUID, v2.AnalogReadConfig]{DB: db},
+			gorp.TableConfig[uuid.UUID, *v2.AnalogReadConfig]{DB: db},
 		))
-		Expect(gorp.NewCreate[uuid.UUID, v2.AnalogReadConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *v2.AnalogReadConfig]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -454,11 +455,11 @@ var _ = Describe("AnalogReadMigration", func() {
 
 	It("Should log a clamped port and skip a built-in temperature channel",
 		func(ctx SpecContext) {
-			_, fields := runStored[v2.AnalogReadConfig, v3.AnalogReadConfig](
+			_, fields := runStored[*v2.AnalogReadConfig, *v3.AnalogReadConfig](
 				ctx,
 				"ni_analog_read_config",
 				v3.AnalogReadMigration,
-				v2.AnalogReadConfig{Key: uuid.New(), Channels: []v2.AIChannel{
+				&v2.AnalogReadConfig{Key: uuid.New(), Channels: []v2.AIChannel{
 					{Variant: v2.AITempBuiltinChannel{Key: "temp"}},
 					{Variant: v2.AIVoltageChannel{
 						BaseAIChannel: v2.BaseAIChannel{Key: "volt", Port: -1},
@@ -474,11 +475,11 @@ var _ = Describe("AnalogReadMigration", func() {
 	DescribeTable(
 		"Should log a clamped port of each analog input variant",
 		func(ctx SpecContext, variant v2.AIChannelVariant) {
-			_, fields := runStored[v2.AnalogReadConfig, v3.AnalogReadConfig](
+			_, fields := runStored[*v2.AnalogReadConfig, *v3.AnalogReadConfig](
 				ctx,
 				"ni_analog_read_config",
 				v3.AnalogReadMigration,
-				v2.AnalogReadConfig{
+				&v2.AnalogReadConfig{
 					Key:      uuid.New(),
 					Channels: []v2.AIChannel{{Variant: variant}},
 				},
@@ -628,7 +629,7 @@ func runStored[I, O gorp.Entry[uuid.UUID]](
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, I]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(&old).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[uuid.UUID, I]().Entry(old).Exec(ctx, db)).To(Succeed())
 	core, logs := observer.New(zapcore.WarnLevel)
 	logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core),
@@ -704,11 +705,11 @@ var _ = Describe("MigrateDigitalWriteConfig", func() {
 
 var _ = Describe("AnalogWriteMigration", func() {
 	It("Should clamp a stored output port and log each change", func(ctx SpecContext) {
-		got, fields := runStored[v2.AnalogWriteConfig, v3.AnalogWriteConfig](
+		got, fields := runStored[*v2.AnalogWriteConfig, *v3.AnalogWriteConfig](
 			ctx,
 			"ni_analog_write_config",
 			v3.AnalogWriteMigration,
-			v2.AnalogWriteConfig{
+			&v2.AnalogWriteConfig{
 				Key: uuid.New(),
 				Channels: []v2.AOChannel{{Variant: v2.AOVoltageChannel{
 					BaseAOChannel: v2.BaseAOChannel{Key: "ao", Port: -4},
@@ -744,11 +745,11 @@ var _ = Describe("AnalogWriteMigration", func() {
 				}
 			}
 			bounds := v2.MinMaxVal{MinVal: -5, MaxVal: 5}
-			got, fields := runStored[v2.AnalogWriteConfig, v3.AnalogWriteConfig](
+			got, fields := runStored[*v2.AnalogWriteConfig, *v3.AnalogWriteConfig](
 				ctx,
 				"ni_analog_write_config",
 				v3.AnalogWriteMigration,
-				v2.AnalogWriteConfig{Key: uuid.New(), Channels: []v2.AOChannel{
+				&v2.AnalogWriteConfig{Key: uuid.New(), Channels: []v2.AOChannel{
 					{Variant: v2.AOFuncGenChannel{
 						BaseAOChannel: oldBase("gen", 0),
 						WaveType:      v2.WaveTypeSquare,
@@ -796,11 +797,11 @@ var _ = Describe("AnalogWriteMigration", func() {
 
 var _ = Describe("DigitalWriteMigration", func() {
 	It("Should clamp a stored line and log each change", func(ctx SpecContext) {
-		got, fields := runStored[v2.DigitalWriteConfig, v3.DigitalWriteConfig](
+		got, fields := runStored[*v2.DigitalWriteConfig, *v3.DigitalWriteConfig](
 			ctx,
 			"ni_digital_write_config",
 			v3.DigitalWriteMigration,
-			v2.DigitalWriteConfig{
+			&v2.DigitalWriteConfig{
 				Key:      uuid.New(),
 				Channels: []v2.DOChannel{{Key: "do", Port: 1, Line: -1}},
 			},

@@ -7,7 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 import synnax as sy
@@ -15,13 +17,21 @@ import synnax as sy
 from aws import AWS
 from common import Channels
 from conftest import Client, Clock, Server, github
-from controller import FAILED_POLLS, Controller, Health, Toggle, wait_for_cmds
+from controller import (
+    FAILED_POLLS,
+    Controller,
+    Health,
+    Toggle,
+    scaled_states,
+    wait_for_cmds,
+)
 from cost import Cost
 from gate import Gate
 from heartbeat import Heartbeat
 from jobs import Jobs
 from log import Log
 from registry import RunnerRegistry
+from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
 from test_jobs import Held, Responses, runs
@@ -146,6 +156,9 @@ class TestStartSeats:
             gate=g,
             log=log,
             webhook=webhook,
+            reruns=Reruns(
+                github=gh, log=log, path=Path(tempfile.mkdtemp()) / "reruns.json"
+            ),
         )
 
     def test_should_start_another_seat_for_a_job_stuck_beside_a_busy_one(
@@ -171,3 +184,23 @@ class TestStartSeats:
         }
         c.start_seats(found)
         assert aws.started == []
+
+
+class TestScaledStates:
+    """Tests for the instance states that the reruns judge."""
+
+    def test_should_give_the_state_of_each_scaled_runner(self) -> None:
+        found = {"i-0aaa": {"state": "stopping"}, "i-0bbb": {"state": "running"}}
+        labels = {
+            "ubuntu-build-bot-i-0aaa": {"ubuntu-build-bot"},
+            "ubuntu-build-bot-i-0bbb": {"ubuntu-build-bot"},
+        }
+        assert scaled_states(set(labels), labels=labels, found=found) == {
+            "ubuntu-build-bot-i-0aaa": "stopping",
+            "ubuntu-build-bot-i-0bbb": "running",
+        }
+
+    def test_should_leave_out_a_runner_outside_a_scaled_pool(self) -> None:
+        found = {"i-0aaa": {"state": "stopping"}}
+        labels = {"agent-claude-i-0aaa": {"agent-claude"}}
+        assert scaled_states(set(labels), labels=labels, found=found) == {}

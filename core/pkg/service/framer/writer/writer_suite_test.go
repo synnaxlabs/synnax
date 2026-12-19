@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -68,19 +67,8 @@ func openServices(
 	n := testutil.NewNode(ctx, overrides...)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: n.DB}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: n.DB}))
-	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        n.DB,
-		NameRules: channeltestutil.NameRules(),
-	}))
-	channels := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: n.Channel,
-		TS:      n.Storage.TS,
-		Framer:  n.Framer,
-		DB:      n.DB,
-		HostKey: n.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	groupSvc := channeltestutil.OpenGroups(ctx, n.DB)
+	channels := channeltestutil.OpenService(ctx, n, statusSvc, groupSvc)
 	writers := MustSucceed(writer.NewService(writer.ServiceConfig{
 		DB:                n.DB,
 		Framer:            n.Framer,

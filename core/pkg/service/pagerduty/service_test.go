@@ -128,7 +128,7 @@ var _ = Describe("Service", func() {
 			StartRun(db.Run)
 			old := v1.TaskConfig{Key: uuid.New(), RoutingKey: plainKey}
 			old.Alerts = []v1.Alert{{Key: "a", Status: "s"}}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.TaskConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.TaskConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			svc := MustOpen(pd.OpenService(ctx, pd.ServiceConfig{
@@ -161,7 +161,7 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			var cfg v2.TaskConfig
 			cfg.Key, cfg.RoutingKey = uuid.New(), new(s.Base().Key)
-			Expect(gorp.WrapWriter[uuid.UUID, v2.TaskConfig](db).Set(ctx, cfg)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v2.TaskConfig](db).Set(ctx, &cfg)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:        db,

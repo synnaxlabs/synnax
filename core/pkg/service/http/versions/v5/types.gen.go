@@ -83,7 +83,7 @@ func (r *ReadEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadEndpoint) Validate() error {
-	v := validate.New("ReadEndpoint")
+	v := validate.New()
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
 	v.Ternary("path", !validatePattern0.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range r.Headers {
@@ -111,7 +111,7 @@ type InlineEndpoint struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineEndpoint) Validate() error {
-	v := validate.New("InlineEndpoint")
+	v := validate.New()
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
 	}
@@ -127,7 +127,7 @@ type InlineRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineRead) Validate() error {
-	v := validate.New("InlineRead")
+	v := validate.New()
 	for i := range in.Endpoints {
 		v.Exec(func() error { return validate.PathedError(in.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}
@@ -180,7 +180,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.GreaterThan("rate", r.Rate, 0)
 	v.LessThanEq("rate", r.Rate, 10000)
 	v.Finite("rate", r.Rate)
@@ -230,6 +230,10 @@ type WriteEndpoint struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Method is the HTTP method used to send the request.
 	Method http.Method `json:"method" msgpack:"method"`
+	// Idempotent is true when a command sent twice has the same effect as one, so the
+	// task may send it again after the device may have run it. A PUT or DELETE endpoint
+	// is idempotent whatever this value is.
+	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
 	// Path is the URL path appended to the device's base URL.
 	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
@@ -271,7 +275,7 @@ func (w *WriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteEndpoint) Validate() error {
-	v := validate.New("WriteEndpoint")
+	v := validate.New()
 	v.Ternaryf("method", !w.Method.IsValid(), "invalid method: %v", w.Method)
 	v.Ternary("path", !validatePattern0.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
 	for i := range w.Headers {
@@ -325,7 +329,7 @@ func (in *InlineWriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWriteEndpoint) Validate() error {
-	v := validate.New("InlineWriteEndpoint")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(in.Channel.Validate(), "channel") })
 	for i := range in.Fields {
 		v.Exec(func() error { return validate.PathedError(in.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -342,7 +346,7 @@ type InlineWrite struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (in InlineWrite) Validate() error {
-	v := validate.New("InlineWrite")
+	v := validate.New()
 	for i := range in.Endpoints {
 		v.Exec(func() error { return validate.PathedError(in.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}
@@ -365,7 +369,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	if w.Inline != nil {
 		v.Exec(func() error { return validate.PathedError(w.Inline.Validate(), "inline") })
 	}

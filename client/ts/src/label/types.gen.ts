@@ -16,21 +16,21 @@ import { color } from "@/color";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of labels. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Label is a tagging and categorization entity with a name and associated color. Labels
- * can be attached to resources like ranges for organization and filtering.
- */
-export const labelZ = z.object({
+const labelZSchema = z.object({
   /** key is the unique identifier for this label. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the label. */
@@ -41,6 +41,13 @@ export const labelZ = z.object({
    */
   color: color.refZ,
 });
+type LabelZSchema = typeof labelZSchema;
+export interface LabelZ extends LabelZSchema {}
+/**
+ * Label is a tagging and categorization entity with a name and associated color. Labels
+ * can be attached to resources like ranges for organization and filtering.
+ */
+export const labelZ: LabelZ = labelZSchema;
 export interface Label extends z.infer<typeof labelZ> {}
 
 /** Where is a filter that selects labels. */
@@ -60,28 +67,30 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of labels: the sort value and the key of a label.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the label at the position. */
   key: keyZ,
   /** name is the name of the label at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of labels: the sort value and the key of a label.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof labelZ> {}
-
-/** RetrieveResponse holds the labels a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** labels are the labels the request selects. */
   labels: labelZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the labels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve labels. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the labels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the labels. An absent order returns them in no set order. */
@@ -89,6 +98,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the labels strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve labels. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("label");

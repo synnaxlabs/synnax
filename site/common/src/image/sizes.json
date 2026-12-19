@@ -1,4 +1,112 @@
 {
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1904_andrews_fig104_red_green_lamp.jpg": {
+    "width": 1030,
+    "height": 2150
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1904_andrews_two_lamps_sentence.jpg": {
+    "width": 2590,
+    "height": 470
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1904_electron_red_lamp_closing_sentence.jpg": {
+    "width": 1400,
+    "height": 588
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1904_electron_water_wheels_placing.jpg": {
+    "width": 1370,
+    "height": 1140
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1940_tva_chickamauga_dam_main_control_room_gray_panels.jpg": {
+    "width": 2400,
+    "height": 1923
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1943_y12_calutron_operators.jpg": {
+    "width": 1725,
+    "height": 1368
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1945_hanford_105f_panellit_gauge_wall.jpg": {
+    "width": 2400,
+    "height": 1936
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1948_naca_lewis_central_control_room.jpg": {
+    "width": 2048,
+    "height": 1536
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1953_refinery_conventional_panel_same_process.jpg": {
+    "width": 1200,
+    "height": 900
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1953_refinery_graphic_panel_detailed.jpg": {
+    "width": 1240,
+    "height": 900
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1959_texaco_port_arthur_closing_loop_switch.jpg": {
+    "width": 680,
+    "height": 600
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1959_texaco_port_arthur_rw300_typewriter.jpg": {
+    "width": 470,
+    "height": 620
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1965_nasa_mission_control_gemini5_overall.jpg": {
+    "width": 2400,
+    "height": 1030
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1969_bpa_ross_control_center_crt_level1_power_flow_design.png": {
+    "width": 1642,
+    "height": 1285
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1975_honeywell_dallimonti_patent_overview_and_group_displays.png": {
+    "width": 1160,
+    "height": 1704
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1975_honeywell_dallimonti_patent_three_crt_console.png": {
+    "width": 1060,
+    "height": 1050
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1975_yokogawa_centum_console_two_crt_and_panel_instruments.jpg": {
+    "width": 669,
+    "height": 540
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1976_epri_np309_beer_tap_rod_controls.jpg": {
+    "width": 1270,
+    "height": 810
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1976_epri_np309_tape_mimic_lines.jpg": {
+    "width": 540,
+    "height": 750
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1979_tmi2_control_room_carter_thornburgh_denton.jpg": {
+    "width": 855,
+    "height": 688
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1979_tmi_nureg_cr1270_porv_indicator_panel.png": {
+    "width": 1520,
+    "height": 1860
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1994_wonderware_intouch_animated_process_screen_byte.png": {
+    "width": 780,
+    "height": 655
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/1997_wonderware_intouch6_nt4_spray_dryer_baghouse_screen.png": {
+    "width": 640,
+    "height": 480
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/2000_reichard_symbol_factory_tanks_category.png": {
+    "width": 532,
+    "height": 214
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/2005_texas_city_tower_level_actual_vs_board_illustration.png": {
+    "width": 973,
+    "height": 859
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/2017_usnavy_ibns_throttles_gang_ntsb_mar1901.jpg": {
+    "width": 497,
+    "height": 769
+  },
+  "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/og.jpg": {
+    "width": 1200,
+    "height": 630
+  },
   "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/introducing-arc/alpha_flight_1.jpg": {
     "width": 2560,
     "height": 1119

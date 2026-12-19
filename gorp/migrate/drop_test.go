@@ -116,7 +116,7 @@ var _ = Describe("Drop", func() {
 
 	It("Should keep the entries of other tables", func(ctx SpecContext) {
 		Expect(gorp.NewCreate[int32, *entryV1]().
-			Entry(new(&entryV1{ID: 1, Data: "kept"})).
+			Entry(&entryV1{ID: 1, Data: "kept"}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,

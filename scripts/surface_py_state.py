@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from uuid import uuid4
 
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
@@ -69,7 +70,9 @@ def report() -> str:
         home = Path(directory)
         current, legacy = config_dirs(home, {}, "linux")
         file = File(config_dir=current, legacy_dir=legacy)
-        Clusters(file, keyring).set(Cluster(options=options))
+        Clusters(file, keyring).set(
+            Cluster(options=options, created_api_key_id=uuid4())
+        )
         lines = [
             line
             for path in sorted(p for p in home.rglob("*") if p.is_file())

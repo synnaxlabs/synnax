@@ -32,7 +32,7 @@ var _ config.Config[ReporterConfig] = ReporterConfig{}
 
 // Validate implements config.Config.
 func (r ReporterConfig) Validate() error {
-	v := validate.New("alamos.reporter_config")
+	v := validate.New()
 	v.NotNil("filter", r.Filter)
 	return v.Error()
 }
@@ -45,9 +45,7 @@ func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 
 // Reporter attaches reports (key-value metadata) to Instrumentation, such as the config
 // of a service.
-type Reporter struct {
-	reports map[string]ReportProvider
-}
+type Reporter struct{}
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
@@ -82,5 +80,5 @@ func (r *Reporter) sub() *Reporter {
 	if r == nil {
 		return nil
 	}
-	return &Reporter{reports: r.reports}
+	return &Reporter{}
 }

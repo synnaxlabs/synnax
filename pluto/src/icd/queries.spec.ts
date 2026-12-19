@@ -10,6 +10,7 @@
 import { icd, mqtt, NotFoundError, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -279,7 +280,7 @@ describe("ICD queries", () => {
       const send = spyOnSend(client);
       act(() => result.current.form.set(ICD.formPath.messages[state.key].name, "Mode"));
       await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(send.mock.calls.map(([target]) => target)).toContain("/icd/dispatch");
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)).not.toHaveLength(0);
       const stored = await createTestClient().icds.retrieve({ key: ic.key });
       expect(stored.messages[0]).toEqual({ ...state, name: "Mode" });
     });

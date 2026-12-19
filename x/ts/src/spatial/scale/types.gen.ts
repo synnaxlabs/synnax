@@ -15,30 +15,37 @@ import * as spatial from "@/spatial/types.gen";
 import { zod } from "@/zod";
 
 export const TYPES = ["linear", "map", "table", "polynomial"] as const;
-export const typeZ = z.enum(TYPES);
+const typeZSchema = z.enum(TYPES);
+type TypeZSchema = typeof typeZSchema;
+export interface TypeZ extends TypeZSchema {}
+export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;
-
-/** Breakpoint is one point of a table scale. */
-export const breakpointZ = z.object({
+const breakpointZSchema = z.object({
   /** preScaled is the raw value at the breakpoint. */
   preScaled: z.number(),
   /** scaled is the engineering-unit value at the breakpoint. */
   scaled: z.number(),
 });
+type BreakpointZSchema = typeof breakpointZSchema;
+export interface BreakpointZ extends BreakpointZSchema {}
+/** Breakpoint is one point of a table scale. */
+export const breakpointZ: BreakpointZ = breakpointZSchema;
 export interface Breakpoint extends z.infer<typeof breakpointZ> {}
 
-/** LinearScale maps raw values to engineering units with a slope and offset. */
-export const linearScaleZ = z.object({
+const linearScaleZSchema = z.object({
   type: z.literal("linear"),
   /** slope is the multiplier applied to the raw value. */
   slope: z.number().default(1),
   /** offset is the offset added after scaling. */
   offset: z.number().default(0),
 });
+type LinearScaleZSchema = typeof linearScaleZSchema;
+export interface LinearScaleZ extends LinearScaleZSchema {}
+/** LinearScale maps raw values to engineering units with a slope and offset. */
+export const linearScaleZ: LinearScaleZ = linearScaleZSchema;
 export interface LinearScale extends z.infer<typeof linearScaleZ> {}
 
-/** MapScale maps a raw range linearly onto a scaled range. */
-export const mapScaleZ = z.object({
+const mapScaleZSchema = z.object({
   type: z.literal("map"),
   /** preScaled is the raw input range. It must not be empty. */
   preScaled: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
@@ -48,14 +55,13 @@ export const mapScaleZ = z.object({
    */
   scaled: spatial.endpointsZ.prefault({ lower: 0, upper: 1 }),
 });
+type MapScaleZSchema = typeof mapScaleZSchema;
+export interface MapScaleZ extends MapScaleZSchema {}
+/** MapScale maps a raw range linearly onto a scaled range. */
+export const mapScaleZ: MapScaleZ = mapScaleZSchema;
 export interface MapScale extends z.infer<typeof mapScaleZ> {}
 
-/**
- * TableScale maps raw values to engineering units by linear interpolation between the
- * breakpoints, and clips raw values outside the table to its first or last scaled
- * value.
- */
-export const tableScaleZ = z.object({
+const tableScaleZSchema = z.object({
   type: z.literal("table"),
   /** breakpoints are the breakpoints, in increasing order of raw value. */
   breakpoints: breakpointZ
@@ -63,10 +69,17 @@ export const tableScaleZ = z.object({
     .min(2, "Breakpoints must hold at least 2 items")
     .check(zod.increasing((item: Breakpoint) => item.preScaled, "preScaled")),
 });
+type TableScaleZSchema = typeof tableScaleZSchema;
+export interface TableScaleZ extends TableScaleZSchema {}
+/**
+ * TableScale maps raw values to engineering units by linear interpolation between the
+ * breakpoints, and clips raw values outside the table to its first or last scaled
+ * value.
+ */
+export const tableScaleZ: TableScaleZ = tableScaleZSchema;
 export interface TableScale extends z.infer<typeof tableScaleZ> {}
 
-/** PolynomialScale maps raw values to engineering units with a polynomial. */
-export const polynomialScaleZ = z.object({
+const polynomialScaleZSchema = z.object({
   type: z.literal("polynomial"),
   /**
    * coeffs are the coefficients from the constant term up, so that index i holds the
@@ -74,15 +87,22 @@ export const polynomialScaleZ = z.object({
    */
   coeffs: z.number().array().min(1, "Coeffs is required"),
 });
+type PolynomialScaleZSchema = typeof polynomialScaleZSchema;
+export interface PolynomialScaleZ extends PolynomialScaleZSchema {}
+/** PolynomialScale maps raw values to engineering units with a polynomial. */
+export const polynomialScaleZ: PolynomialScaleZ = polynomialScaleZSchema;
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 
-/** Scale transforms raw hardware values to engineering units. */
-export const scaleZ = z.discriminatedUnion("type", [
+const scaleZSchema = z.discriminatedUnion("type", [
   linearScaleZ,
   mapScaleZ,
   tableScaleZ,
   polynomialScaleZ,
 ]);
+type ScaleZSchema = typeof scaleZSchema;
+export interface ScaleZ extends ScaleZSchema {}
+/** Scale transforms raw hardware values to engineering units. */
+export const scaleZ: ScaleZ = scaleZSchema;
 export type Scale = LinearScale | MapScale | TableScale | PolynomialScale;
 
 export const SCALE_SCHEMAS: {

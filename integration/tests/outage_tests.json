@@ -1,0 +1,17 @@
+{
+  "$schema": "test_schema.json",
+  "sequences": [
+    {
+      "sequence_name": "Driver_Outage",
+      "sequence_order": "sequential",
+      "tests": [
+        { "case": "driver/outage_data" },
+        { "case": "driver/outage_control" },
+        { "case": "driver/outage_spool_full" },
+        { "case": "driver/outage_new_minor" },
+        { "case": "driver/outage_restart" },
+        { "case": "driver/outage_effects" }
+      ]
+    }
+  ]
+}

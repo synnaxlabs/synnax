@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcarc "github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -25,7 +24,7 @@ import (
 
 var (
 	transport api.Transport
-	conn      *fgrpc.ClientConn
+	conn      *grpc.ClientConn
 )
 
 func TestArc(t *testing.T) {
@@ -36,13 +35,7 @@ func TestArc(t *testing.T) {
 
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		grpcarc.New(&transport, api.NewErrorCodec()).BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	conn = Connect(grpcarc.New(&transport, api.NewErrorCodec()).BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <string>
@@ -40,9 +41,12 @@ struct Route {
     /// configured body. status_code should be 301, 302, 307, etc.
     std::string redirect_to;
     /// @brief when greater than zero, the route returns the configured status_code for
-    /// this many requests, then switches to 200 for subsequent requests. Zero (default)
+    /// this many requests, then switches to recovered_status_code for subsequent
+    /// requests. Zero (default)
     /// means the route always uses status_code.
     int remaining_failures = 0;
+    /// @brief the status code the route returns once remaining_failures runs out.
+    int recovered_status_code = 200;
 };
 
 /// @brief a received request logged by the mock server.
@@ -57,6 +61,9 @@ struct ReceivedRequest {
     std::multimap<std::string, std::string> headers;
     /// @brief decoded query params.
     std::multimap<std::string, std::string> query_params;
+    /// @brief port of the client end of the connection. Requests on the same port came
+    /// on the same connection.
+    int remote_port = 0;
 };
 
 /// @brief configuration for the mock HTTP server.
@@ -99,6 +106,41 @@ public:
 
     /// @brief clears all recorded requests.
     void clear_requests();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
+/// @brief how a HangupServer ends a connection after it reads a request.
+enum class Hangup {
+    /// @brief closes the connection, so the client gets an empty reply.
+    CLOSE,
+    /// @brief resets the connection.
+    RESET,
+};
+
+/// @brief a TCP server that reads each request and then ends the connection with no
+/// response, like a device that reboots.
+class HangupServer {
+public:
+    explicit HangupServer(Hangup hangup);
+    ~HangupServer();
+
+    HangupServer(const HangupServer &) = delete;
+    HangupServer &operator=(const HangupServer &) = delete;
+
+    /// @brief starts the server in a background thread.
+    x::errors::Error start();
+
+    /// @brief stops the server and joins the background thread.
+    void stop();
+
+    /// @brief returns the base URL of the running server.
+    [[nodiscard]] std::string base_url() const;
+
+    /// @brief returns the number of requests that the server read in full.
+    [[nodiscard]] std::size_t requests() const;
 
 private:
     struct Impl;

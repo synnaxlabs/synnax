@@ -147,7 +147,7 @@ func (p *Panel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Panel) Validate() error {
-	v := validate.New("Panel")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Root.Validate(), "root") })
 	return v.Error()
 }

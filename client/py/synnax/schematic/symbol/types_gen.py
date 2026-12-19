@@ -26,6 +26,25 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 OrderField = Literal["name"]
 
+GRAY_ROLE_GROUND: Literal["ground"] = "ground"
+
+GRAY_ROLE_BOX: Literal["box"] = "box"
+
+GRAY_ROLE_WALL: Literal["wall"] = "wall"
+
+GRAY_ROLE_QUIET: Literal["quiet"] = "quiet"
+
+GRAY_ROLE_LINE: Literal["line"] = "line"
+
+GRAY_ROLE_REST: Literal["rest"] = "rest"
+
+GRAY_ROLE_TEXT: Literal["text"] = "text"
+
+GRAY_ROLE_KEY: Literal["key"] = "key"
+
+
+GrayRole = Literal["ground", "box", "wall", "quiet", "line", "rest", "text", "key"]
+
 Key: TypeAlias = UUID
 
 
@@ -207,9 +226,16 @@ class ColorPaint(BaseModel):
     value: color.Ref
 
 
+class ThemePaint(BaseModel):
+    """Is a gray of the theme, so the paint follows the theme."""
+
+    type: Literal["theme"] = "theme"
+    role: GrayRole
+
+
 # Is the color of a fill or stroke.
 Paint = Annotated[
-    EntryPaint | ContrastPaint | NodePaint | ColorPaint,
+    EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint,
     Field(discriminator="type"),
 ]
 
@@ -241,6 +267,8 @@ class LevelMotion(BaseModel):
 class RotateMotion(BaseModel):
     """Turns a part to an angle."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     type: Literal["rotate"] = "rotate"
     state: str
     from_: float = Field(alias="from")
@@ -249,6 +277,8 @@ class RotateMotion(BaseModel):
 
 class MoveMotion(BaseModel):
     """Moves a part between two offsets."""
+
+    model_config = ConfigDict(populate_by_name=True)
 
     type: Literal["move"] = "move"
     state: str
@@ -455,6 +485,20 @@ class RetrieveRequest(BaseModel):
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_uses: bool = False
+
+
+class Builtin(BaseModel):
+    """Is a symbol that the Core ships. Pluto holds its drawing.
+
+    Attributes:
+        name: Is the shipped name of the built-in, which never changes.
+        states: Are what the built-in shows.
+        commands: Are the requests that the built-in sends.
+    """
+
+    name: str
+    states: list[State] = Field(default_factory=list)
+    commands: list[Command] = Field(default_factory=list)
 
 
 class Spec(BaseModel):

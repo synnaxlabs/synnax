@@ -23,11 +23,11 @@ import (
 // table, which sends each channel as its payload, with builtin true for a built-in.
 func TableConfig(
 	svc *channel.Service,
-) signals.TableConfig[channel.Key, channel.Channel] {
-	return signals.TableConfig[channel.Key, channel.Channel]{
+) signals.TableConfig[channel.Key, *channel.Channel] {
+	return signals.TableConfig[channel.Key, *channel.Channel]{
 		Changes:  svc.Changes,
 		Resource: channel.ResourceID,
-		MarshalSet: func(c channel.Channel) ([]byte, error) {
+		MarshalSet: func(c *channel.Channel) ([]byte, error) {
 			p := c.ToPayload()
 			p["builtin"] = svc.IsBuiltin(c.Key())
 			v, err := json.Marshal(p)

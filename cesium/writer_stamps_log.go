@@ -13,7 +13,9 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sort"
 
+	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -27,31 +29,52 @@ func holds(p state.Pointer, a telem.Alignment) bool {
 		a.SampleIndex()-p.Alignment.SampleIndex() < p.Samples
 }
 
-// refOf returns the pointer of r with its segment.
-func refOf(r state.Range) state.Ref {
-	return state.Ref{Segment: *r.Segment, Pointer: r.Pointer}
-}
-
 // placer places the samples of a writer that does not write its clock on the stored
 // stamps of the clock, one per sample, from the stamp that equals start on. Samples
-// that reach the end of a run of stamps go on in the next run in time.
+// that reach the end of a run of stamps go on in the next run in time. Those of a
+// stored writer do so only once the clock can stamp nothing between the runs, and until
+// then go on where the writer of the clock stamps next.
 type placer struct {
 	e     *engine
 	clock ChannelKey
 	start telem.TimeStamp
+	// source is the key whose stored pointers the samples follow, or zero when they
+	// follow the stamps of clock. The samples of a source then take the clock of each
+	// pointer of the source, which sets clock, and opened is the clock at start.
+	// deleted returns the error of a source that the DB deleted, or nil.
+	source  ChannelKey
+	opened  ChannelKey
+	deleted func() error
+	// st reads the Cursor of the writer of the clock for a stored writer.
+	st *state.Writer
 	// cur is the pointer that holds the stamp of the next sample, next the alignment of
 	// that stamp, and placed the number of samples placed. started is false until the
-	// first sample has a stamp.
+	// first sample has a place. from is the first stamp of cur, or start when the first
+	// sample took an alignment of the writer of the clock that it did not commit.
 	cur     state.Ref
 	next    telem.Alignment
+	from    telem.TimeStamp
 	placed  int64
 	started bool
+	// ahead is true while the samples go past the visible stamps of the clock, on the
+	// alignments that follow next in its stretch.
+	ahead bool
+	// anchor is the alignment of the first sample when it took an alignment of the
+	// writer of the clock that it did not commit, until a write or a commit finds start
+	// there. misplaced is true once one found another stamp there, so no sample of the
+	// writer stores.
+	anchor    telem.Alignment
+	misplaced bool
+	// unplaced counts the samples of a stored writer that it wrote before its first
+	// sample had an alignment. They stream on a number that is never stored. asked
+	// counts those of them that a commit asked to store.
+	unplaced, asked uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
-	// stopped is true once a sample had no stored stamp. No later sample gets a stamp.
-	// For a stored writer, err is the error of that sample. The samples with no stamp
-	// stream with alignment number unstored, from the numbers of data that is not
-	// stored, and unstamped counts those in that number.
+	// stopped is true once a sample can have no place on the stamps of the clock, and
+	// no later sample gets one. For a stored writer, err is the error of that sample.
+	// The samples with no place stream with alignment number unstored, from the numbers
+	// of data that is not stored, and unstamped counts those in that number.
 	stopped             bool
 	err                 error
 	unstored, unstamped uint32
@@ -64,17 +87,75 @@ type piece struct {
 	alignment telem.Alignment
 	samples   uint32
 	from      telem.TimeStamp
+	clock     ChannelKey
 }
 
-// place places n samples, and returns the pieces of those that have stored stamps, in
-// order. When the pieces hold fewer than n samples, the rest have no stored stamp.
+// place places n samples, and returns the pieces of those that have a place, in order.
+// When the pieces hold fewer than n samples, the rest have none. Until its first sample
+// has a place, a stored writer tries to locate start again at each call. Once it does,
+// the samples that it could not place keep their positions, and stay with no place.
 func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	p.pieces = p.pieces[:0]
+	p.checkSource()
+	if !p.started && !p.stopped {
+		if err := p.begin(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if !p.started && !p.stopped {
+		p.unplaced += n
+		return p.pieces, nil
+	}
+	if err := p.rejoin(); err != nil {
+		return nil, err
+	}
+	if err := p.fill(n); err != nil {
+		return nil, err
+	}
+	return p.pieces, nil
+}
+
+// begin locates start, and then moves next past the samples of earlier calls, which get
+// no piece.
+func (p *placer) begin(ctx context.Context) error {
+	if err := p.locate(ctx); err != nil || !p.started {
+		return err
+	}
+	err := p.fill(p.unplaced)
+	p.pieces = p.pieces[:0]
+	return err
+}
+
+// rejoin moves cur to the last visible pointer of the stretch of samples that are
+// ahead. Once the stamp of the last sample is visible, the samples are no longer ahead,
+// and the next one can go on in the next stretch of the clock.
+func (p *placer) rejoin() error {
+	if !p.ahead {
+		return nil
+	}
+	for from := p.from; ; {
+		r, ok, err := p.e.nextPointer(p.walked(), from)
+		if err != nil || !ok || !p.onClock(r) ||
+			r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+			return err
+		}
+		p.cur, p.from = r, r.Pointer.First
+		if holds(r.Pointer, p.next-1) {
+			anchored, err := p.anchored()
+			p.ahead = !anchored
+			return err
+		}
+		from = r.Pointer.Last + 1
+	}
+}
+
+// fill places n samples from next on.
+func (p *placer) fill(n uint32) error {
 	for n > 0 && !p.stopped {
 		left := p.left()
 		if left == 0 {
-			if err := p.advance(ctx); err != nil {
-				return nil, err
+			if err := p.advance(); err != nil {
+				return err
 			}
 			continue
 		}
@@ -84,7 +165,7 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 		p.placed += int64(k)
 		n -= k
 	}
-	return p.pieces, nil
+	return nil
 }
 
 // extend adds k samples from next to the last piece when they touch it, as after the
@@ -92,7 +173,7 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 func (p *placer) extend(k uint32) {
 	if n := len(p.pieces); n > 0 {
 		last := &p.pieces[n-1]
-		if last.alignment.AddSamples(last.samples) == p.next {
+		if last.clock == p.clock && last.alignment.AddSamples(last.samples) == p.next {
 			last.samples += k
 			return
 		}
@@ -100,45 +181,85 @@ func (p *placer) extend(k uint32) {
 	p.pieces = append(p.pieces, piece{
 		alignment: p.next,
 		samples:   k,
-		from:      p.cur.Pointer.First,
+		from:      p.from,
+		clock:     p.clock,
 	})
 }
 
-// left returns the number of stamps of cur from next on.
+// left returns the number of stamps of cur from next on, or the room left in the
+// stretch of next once the samples are ahead.
 func (p *placer) left() uint32 {
-	if !p.started {
+	switch {
+	case !p.started:
 		return 0
+	case p.ahead:
+		return math.MaxUint32 - p.next.SampleIndex()
 	}
 	cur := p.cur.Pointer
 	return cur.Alignment.SampleIndex() + cur.Samples - p.next.SampleIndex()
 }
 
-// advance moves cur to the pointer that holds the next stamp: the pointer of start at
-// the first sample, cur again when its writer extended it, and otherwise the next
-// pointer in time. It sets err when the clock holds no such stamp.
-func (p *placer) advance(ctx context.Context) error {
-	ch := p.e.state.Channel(p.clock)
-	if !p.started {
-		return p.locate(ctx, ch)
+// advance moves cur to the pointer that holds the next stamp: cur again when its writer
+// extended it, and otherwise the next pointer in time. A stored writer goes ahead in
+// the stretch of cur when there is no such pointer. It also does when that pointer is
+// in another stretch, and the clock can still stamp the stretch of cur or a time before
+// the pointer. advance stops the samples when they cannot go on.
+func (p *placer) advance() error {
+	if p.ahead {
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+		return nil
 	}
-	if ch != nil {
-		for i := ch.SearchGE(p.cur.Pointer.Last); ; i++ {
-			r, ok := ch.At(i)
-			if !ok {
-				break
-			}
-			if holds(r.Pointer, p.next) {
-				p.cur = refOf(r)
-				return nil
-			}
-			if r.Pointer.First > p.cur.Pointer.Last {
-				p.cur, p.next = refOf(r), r.Pointer.Alignment
-				return nil
-			}
+	r, ok, err := p.following()
+	if err != nil {
+		return err
+	}
+	// The source of the samples cannot go back to a clock that it left.
+	if ok && p.stored && p.onClock(r) &&
+		r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+		ended, err := p.st.EndedOn(p.clock, p.next.DomainIndex(), telem.TimeRange{
+			Start: p.cur.Pointer.Last + 1,
+			End:   r.Pointer.First,
+		})
+		if err != nil {
+			return err
+		}
+		if !ended {
+			p.ahead = true
+			return nil
+		}
+		// The clock can stamp next and end the stretch between the read of r and the
+		// answer of Ended. Without this second read, the sample at next would go to a
+		// later stamp, with no error.
+		r, ok, err = p.following()
+		if err != nil {
+			return err
 		}
 	}
-	p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+	switch {
+	case ok:
+		p.cur, p.from = r, r.Pointer.First
+		if !p.onClock(r) || !holds(r.Pointer, p.next) {
+			p.clock, p.next = r.Segment.Clock, r.Pointer.Alignment
+		}
+	case p.stored:
+		p.ahead = true
+	default:
+		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
+	}
 	return nil
+}
+
+// following returns the visible pointer of the clock that holds next, and otherwise the
+// first one after cur in time.
+func (p *placer) following() (state.Ref, bool, error) {
+	for from := p.cur.Pointer.Last; ; {
+		r, ok, err := p.e.nextPointer(p.walked(), from)
+		if err != nil || !ok || (p.onClock(r) && holds(r.Pointer, p.next)) ||
+			r.Pointer.First > p.cur.Pointer.Last {
+			return r, ok, err
+		}
+		from = r.Pointer.Last + 1
+	}
 }
 
 // stop places no later sample on a stamp. It records err for a stored writer, whose
@@ -150,33 +271,218 @@ func (p *placer) stop(err error) {
 	}
 }
 
-// locate places the first sample on the stored stamp of ch that equals start.
-func (p *placer) locate(ctx context.Context, ch *state.Channel) error {
-	if ch != nil {
-		for i := ch.SearchGE(p.start); ; i++ {
-			r, ok := ch.At(i)
-			if !ok || r.Pointer.First > p.start {
-				break
-			}
-			ref := refOf(r)
-			k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
-			if err != nil {
-				return err
-			}
-			if stamp == p.start {
-				p.cur, p.started = ref, true
-				p.next = r.Pointer.Alignment.AddSamples(uint32(k))
-				return nil
-			}
+// clockAt returns the pointer whose stretch holds at, including the time before its
+// first stamp when it continues the preceding pointer.
+func (e *engine) clockAt(key ChannelKey, at telem.TimeStamp) (state.Ref, bool, error) {
+	ch := e.state.Channel(key)
+	if ch == nil || ch.Last() < at {
+		return state.Ref{}, false, nil
+	}
+	if ch.Oldest == 0 || ch.PartedLast < at {
+		r, ok := ch.At(ch.SearchGE(at))
+		if !ok {
+			return state.Ref{}, false, nil
+		}
+		if ch.Oldest == 0 || r.Pointer.First <= at ||
+			r.Pointer.Alignment.SampleIndex() == 0 {
+			return state.Ref{
+				Segment: *r.Segment,
+				Pointer: r.Pointer,
+			}, r.Start <= at, nil
 		}
 	}
-	p.stop(index.NewDiscontinuousStampError(p.start))
+	count := e.register()
+	defer e.unregister(count)
+	ch, next, found, err := e.loadNext(key, at)
+	if err != nil {
+		return state.Ref{}, false, err
+	}
+	if !found || next.Pointer.First <= at {
+		return next, found, nil
+	}
+	if next.Pointer.Alignment.SampleIndex() == 0 {
+		return state.Ref{}, false, nil
+	}
+	prev, _ := ch.At(ch.SearchGE(at) - 1)
+	p := state.Preload{Neighbors: true, Before: prev.Pointer, After: next.Pointer}
+	if ch.Oldest != 0 &&
+		(prev.Pointer.Samples == 0 || prev.Pointer.Last < ch.PartedLast) {
+		if _, err := e.ckpt.Cache().Reaching(&p, ch, at, at, false); err != nil {
+			return state.Ref{}, false, err
+		}
+	}
+	return next, p.Before.Samples != 0 && next.Pointer.Follows(p.Before), nil
+}
+
+// locate places the first sample on the stored stamp of the clock that equals start. It
+// stops the samples when a visible stretch spans start with no such stamp. When the
+// clock has not stamped start yet, a stored writer places the first sample on the stamp
+// that equals start among those that the writer of the clock whose claim reaches start
+// wrote and did not commit, or else on the next alignment of that writer, as the old
+// layout does. With no such writer, it leaves the sample with no place.
+func (p *placer) locate(ctx context.Context) error {
+	var readErr error
+	for range maxLocates {
+		var before state.Cursor
+		live := false
+		if p.stored {
+			var err error
+			if before, live, err = p.st.Cursor(p.start); err != nil {
+				return err
+			}
+		}
+		placed, spans, err := p.visible(ctx)
+		if err != nil || placed {
+			return err
+		}
+		if spans || !p.stored {
+			p.stop(p.noSample())
+			return nil
+		}
+		if !live {
+			return nil
+		}
+		at, found, err := p.e.uncommittedStamp(p.clock, before, p.start)
+		readErr = err
+		after, live, err := p.st.Cursor(p.start)
+		if err != nil {
+			return err
+		}
+		if !live || !after.Same(before) || readErr != nil {
+			continue
+		}
+		if !found {
+			at = after.Next
+		}
+		p.ahead, p.anchor = true, at
+		p.started, p.next, p.from = true, at, p.start
+		return nil
+	}
+	if readErr != nil {
+		p.e.errorHandler(channel.Wrap(p.clock, errors.Wrap(
+			readErr,
+			"failed to read the stamps that the writer of the clock did not commit",
+		)))
+	}
+	cursor, live, err := p.st.Cursor(p.start)
+	if err != nil || !live {
+		return err
+	}
+	p.ahead, p.anchor = true, cursor.Next
+	p.started, p.next, p.from = true, cursor.Next, p.start
 	return nil
 }
 
-// unstoredAt returns the alignment of the next k samples with no stored stamp, in a
-// number of data that is not stored. It takes a new number when k samples would pass
-// the 2^32 - 1 samples of one, as stretch does.
+// walked returns the key whose pointers place the samples: the source, or else the
+// clock.
+func (p *placer) walked() ChannelKey {
+	if p.source != 0 {
+		return p.source
+	}
+	return p.clock
+}
+
+// onClock reports whether the segment of r is on the clock of the next sample.
+func (p *placer) onClock(r state.Ref) bool {
+	return r.Segment.Clock == p.clock
+}
+
+// noSample returns the error of a start that is not a stamp of the clock, or not a
+// sample of the source.
+func (p *placer) noSample() error {
+	if p.source != 0 {
+		return channel.Wrap(p.source, ErrNoSampleAtStart)
+	}
+	return index.NewDiscontinuousStampError(p.start)
+}
+
+// orphaned returns true when the samples are ahead of the stamps of the source, and no
+// open writer of the source claims start, so none can write the sample there.
+func (p *placer) orphaned() (bool, error) {
+	if p.source == 0 || !p.ahead || p.misplaced {
+		return false, nil
+	}
+	clock, err := p.e.state.HolderClock(p.source, p.start, p.start)
+	return clock == 0, err
+}
+
+// elsewhere returns true when the source holds its sample at start on another clock
+// than the one that the held samples wait on.
+func (p *placer) elsewhere() (bool, error) {
+	r, _, found, _, err := p.e.sourceSample(p.source, p.start)
+	return found && r.Segment.Clock != p.clock, err
+}
+
+// checkSource stops the samples of a source that the DB deleted.
+func (p *placer) checkSource() {
+	if p.deleted != nil && !p.stopped {
+		if err := p.deleted(); err != nil {
+			p.stop(err)
+		}
+	}
+}
+
+// maxLocates bounds the tries of locate that a commit or a new segment of the writer
+// of the clock makes stale, or that fail to read its uncommitted stamps while it copies
+// them to a new segment, before the first sample takes the next alignment of that
+// writer. locate reports a read failure of its last try to the error handler. The first
+// commit of the samples checks the stamp there, so a stale try never
+// stores a sample under another stamp.
+const maxLocates = 5
+
+// visible places the first sample on the visible stamp of the clock that equals start,
+// and returns true. spans is true when a visible stretch spans start with no such
+// stamp.
+func (p *placer) visible(ctx context.Context) (placed, spans bool, err error) {
+	if p.source != 0 {
+		r, k, found, spans, err := p.e.sourceSample(p.source, p.start)
+		if err != nil || !found {
+			return false, spans, err
+		}
+		p.clock = r.Segment.Clock
+		p.cur, p.started, p.from = r, true, r.Pointer.First
+		p.next = r.Pointer.Alignment.AddSamples(uint32(k))
+		return true, false, nil
+	}
+	ref, spans, err := p.e.clockAt(p.clock, p.start)
+	if err != nil || !spans || ref.Pointer.First > p.start {
+		return false, spans, err
+	}
+	k, stamp, err := p.e.searchStamps(ctx, p.clock, ref, p.start)
+	if err != nil || stamp != p.start {
+		return false, err == nil, err
+	}
+	p.cur, p.started, p.from = ref, true, ref.Pointer.First
+	p.next = ref.Pointer.Alignment.AddSamples(uint32(k))
+	return true, false, nil
+}
+
+// ended returns true when the samples are ahead on a stretch that no writer of the
+// clock can stamp again. Every stamp of that stretch is then visible.
+func (p *placer) ended() (bool, error) {
+	if !p.ahead || p.misplaced {
+		return false, nil
+	}
+	return p.st.Ended(p.next.DomainIndex(), telem.TimeRangeZero)
+}
+
+// anchored reports whether the clock stamps start at the anchor of the first sample,
+// once a visible stamp is there. A sample with no anchor is anchored unless misplaced.
+func (p *placer) anchored() (bool, error) {
+	if p.anchor == 0 {
+		return !p.misplaced, nil
+	}
+	k, stamp, _, err := p.e.stampedPrefix(p.clock, p.anchor, 1, p.start)
+	if err != nil || k == 0 {
+		return false, err
+	}
+	p.misplaced, p.anchor = stamp != p.start, 0
+	return !p.misplaced, nil
+}
+
+// unstoredAt returns the alignment of the next k samples that have no place on the
+// stamps of the clock, in a number of data that is not stored. It takes a new number
+// when k samples would pass the 2^32 - 1 samples of one, as stretch does.
 func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
 	if p.unstored == 0 || uint64(p.unstamped)+uint64(k) > math.MaxUint32 {
 		a, err := p.e.unstored.Next()
@@ -188,6 +494,96 @@ func (p *placer) unstoredAt(k uint32) (telem.Alignment, error) {
 	a := telem.NewAlignment(p.unstored, p.unstamped)
 	p.unstamped += k
 	return a, nil
+}
+
+// uncommittedStamp returns the alignment of the stamp of clock that equals at among the
+// stamps from cursor.Uncommitted to cursor.Next, which the writer of the clock wrote in
+// its open segment and did not commit, and true. It returns false when none equals at,
+// or when the cursor does not place those stamps in one segment and stretch. The stamps
+// have no checksum yet, so it reads them as stored, with no check.
+func (e *engine) uncommittedStamp(
+	clock ChannelKey,
+	cursor state.Cursor,
+	at telem.TimeStamp,
+) (telem.Alignment, bool, error) {
+	from, next := cursor.Uncommitted, cursor.Next
+	if cursor.Segment.ID == 0 || from == 0 ||
+		from.DomainIndex() != next.DomainIndex() || from >= next {
+		return 0, false, nil
+	}
+	n := int(next.SampleIndex() - from.SampleIndex())
+	com := e.committed(clock, cursor.Segment)
+	h := e.budget.Open(e.fs, segmentName(clock, cursor.Segment.ID))
+	var err error
+	stamp := func(i int) telem.TimeStamp {
+		s, sErr := com.Stamp(nil, h, com.Length, i)
+		err = errors.Join(err, sErr)
+		return telem.TimeStamp(s)
+	}
+	k := sort.Search(n, func(i int) bool { return err != nil || stamp(i) >= at })
+	found := err == nil && k < n && stamp(k) == at
+	if err = errors.Join(err, h.Close()); err != nil {
+		return 0, false, err
+	}
+	return from.AddSamples(uint32(k)), found, nil
+}
+
+// sourceSample returns the visible pointer of source that holds the sample stamped
+// at, the index of that sample in the pointer, and true. spans is true when a visible
+// pointer of source spans at with no such sample.
+func (e *engine) sourceSample(
+	source ChannelKey,
+	at telem.TimeStamp,
+) (r state.Ref, k int, found, spans bool, err error) {
+	r, spans, err = e.clockAt(source, at)
+	if err != nil || !spans {
+		return state.Ref{}, 0, false, false, err
+	}
+	for ok := true; ok && r.Pointer.First <= at; {
+		var stamp telem.TimeStamp
+		if k, stamp, err = e.searchDataStamps(
+			r.Segment.Clock,
+			r.Pointer,
+			at,
+		); err != nil {
+			return state.Ref{}, 0, false, false, err
+		}
+		if stamp == at {
+			return r, k, true, false, nil
+		}
+		if r, ok, err = e.nextPointer(source, r.Pointer.Last+1); err != nil {
+			return state.Ref{}, 0, false, false, err
+		}
+	}
+	return state.Ref{}, 0, false, true, nil
+}
+
+// searchDataStamps returns the index in p, a pointer of data on clock, of the first
+// sample whose stamp is at or after at, and that stamp. The stamp is zero when no
+// sample of p has one at or after at.
+func (e *engine) searchDataStamps(
+	clock ChannelKey,
+	p state.Pointer,
+	at telem.TimeStamp,
+) (int, telem.TimeStamp, error) {
+	var err error
+	stamp := func(i int) telem.TimeStamp {
+		_, s, _, sErr := e.stampedPrefix(
+			clock,
+			p.Alignment.AddSamples(uint32(i)),
+			1,
+			p.First,
+		)
+		err = errors.Join(err, sErr)
+		return s
+	}
+	n := int(p.Samples)
+	k := sort.Search(n, func(i int) bool { return err != nil || stamp(i) >= at })
+	if err != nil || k == n {
+		return k, 0, err
+	}
+	s := stamp(k)
+	return k, s, err
 }
 
 // searchStamps returns the index in ref's pointer of the first stamp of clock at or
@@ -205,73 +601,82 @@ func (e *engine) searchStamps(
 	return k, stamp, errors.Join(err, sr.close(), ctx.Err())
 }
 
-// stampEnds returns the stamps of clock of the first and last of the n samples from
-// alignment a, whose stamps lie at or after from. It returns an error that wraps
-// index.ErrDiscontinuous when the visible pointers of clock lack one of them.
-func (e *engine) stampEnds(
+// stampedPrefix returns the count k of the first of the n samples from alignment a
+// whose stamps of clock the visible pointers hold, with the stamps of the first and the
+// kth. Their stamps lie at or after from.
+func (e *engine) stampedPrefix(
 	clock ChannelKey,
 	a telem.Alignment,
 	n uint32,
 	from telem.TimeStamp,
-) (first, last telem.TimeStamp, err error) {
+) (k uint32, first, last telem.TimeStamp, err error) {
 	edge := &state.Edge{
 		Pointer: state.Pointer{Alignment: a, Samples: n},
 	}
 	// need is the alignment of the first sample that no pointer in edge holds yet. The
 	// pointers must touch, from a to the last sample.
 	need, end := a, a.AddSamples(n)
-	if ch := e.state.Channel(clock); ch != nil {
-		for i := ch.SearchGE(from); need < end; i++ {
-			r, ok := ch.At(i)
-			if !ok {
-				break
-			}
-			p := r.Pointer
-			if p.Alignment.DomainIndex() != a.DomainIndex() ||
-				p.Alignment.AddSamples(p.Samples) <= need {
-				continue
-			}
-			if !holds(p, need) {
-				break
-			}
-			edge.Stamps = append(edge.Stamps, refOf(r))
-			need = p.Alignment.AddSamples(p.Samples)
+	for need < end {
+		ref, ok, err := e.nextPointer(clock, from)
+		if err != nil {
+			return 0, 0, 0, err
 		}
+		if !ok {
+			break
+		}
+		p := ref.Pointer
+		from = p.Last + 1
+		if p.Alignment.DomainIndex() != a.DomainIndex() ||
+			p.Alignment.AddSamples(p.Samples) <= need {
+			continue
+		}
+		if !holds(p, need) {
+			break
+		}
+		edge.Stamps = append(edge.Stamps, ref)
+		need = p.Alignment.AddSamples(p.Samples)
 	}
-	covered := need >= end
-	if !covered {
-		return 0, 0, index.NewDiscontinuousOffsetError(int64(n), 0)
+	k = min(need.SampleIndex(), end.SampleIndex()) - a.SampleIndex()
+	if k == 0 {
+		return 0, 0, 0, nil
 	}
+	edge.Pointer.Samples = k
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
 	sr := e.openStamps(rd, clock, edge)
 	first, err = sr.at(0)
 	if err == nil {
-		last, err = sr.at(int(n) - 1)
+		last, err = sr.at(int(k) - 1)
 	}
-	return first, last, errors.Join(err, sr.close())
+	if err = errors.Join(err, sr.close()); err != nil {
+		return 0, 0, 0, err
+	}
+	return k, first, last, nil
 }
 
 // writeData writes the n samples of each series of fr, from a writer that does not
 // write its clock, on the stored stamps of the clock, except the keys for which skip
 // returns true. Each piece of a series that lies on one run of stamps streams as its
-// own series with the alignment of its first stamp. The samples with no stored stamp
-// stream with one alignment number of data that is not stored, and are never stored.
+// own series with the alignment of its first stamp. The samples with no place stream
+// with one alignment number of data that is not stored, and are never stored.
 func (w *logWriter) writeData(
 	ctx context.Context,
 	fr Frame,
 	n uint32,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	pieces, err := w.stamps.place(ctx, n)
+	pieces, err := w.placed(ctx, n)
 	if err != nil {
 		return fr, false, err
 	}
 	keys, whole := fr.RawKeys(), w.cut(fr, skip)
 	count := len(keys)
-	split := func(j, i, to int, a telem.Alignment) {
+	split := func(j, i, to int, a telem.Alignment, clock ChannelKey) {
 		s := whole[i]
 		s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
+		if w.stamps.source != 0 {
+			s.Clock = clock
+		}
 		if j == 0 {
 			fr.SetRawSeriesAt(i, s)
 		} else {
@@ -281,6 +686,11 @@ func (w *logWriter) writeData(
 	}
 	left := n
 	for j, p := range pieces {
+		if p.clock != w.clock {
+			if err = w.moveClock(ctx, p.clock, p.from); err != nil {
+				return fr, false, err
+			}
+		}
 		left -= p.samples
 		for i := range count {
 			if w.cuts[i] < 0 {
@@ -295,7 +705,7 @@ func (w *logWriter) writeData(
 					return fr, false, err
 				}
 			}
-			split(j, i, to, p.alignment)
+			split(j, i, to, p.alignment, p.clock)
 		}
 		w.samples += p.samples
 	}
@@ -306,7 +716,7 @@ func (w *logWriter) writeData(
 		}
 		for i := range count {
 			if w.cuts[i] >= 0 {
-				split(len(pieces), i, len(whole[i].Data), a)
+				split(len(pieces), i, len(whole[i].Data), a, 0)
 			}
 		}
 	}
@@ -337,47 +747,117 @@ func (w *logWriter) cut(fr Frame, skip func(ChannelKey) bool) []telem.Series {
 
 // stampBatch reads the first and last stamps of each range of the keys of batch, for a
 // writer that does not write its clock, and sets end to the last of them. Ranges of
-// several keys with the same samples read their stamps once. An unstored writer skips a
-// range whose stamps the clock no longer holds, as it stores nothing that needs them.
-func (w *logWriter) stampBatch() error {
+// several keys with the same samples read their stamps once. For a stored writer, it
+// sets the stamped prefix of each key: the ranges that the clock stamps whole, and the
+// count of the stamped samples of the next range. It holds every sample until the clock
+// stamps start at the anchor of the first sample, and for good when the clock stamps
+// another time there, when no open writer of the source of the samples can stamp it,
+// or when the source holds its sample at start on another clock. An unstored writer
+// skips a range that the clock does not stamp whole, as it stores nothing that needs
+// its stamps. stampBatch returns true when no later commit can store the samples that
+// it finds no stamp for.
+func (w *logWriter) stampBatch() (final bool, err error) {
 	if w.stamps == nil {
-		return nil
+		return false, nil
+	}
+	ended, hold := false, false
+	if !w.unstored {
+		// The end comes before every read of a stamp: a stretch gets no stamp after it,
+		// so a sample with no stamp in those reads never gets one.
+		if ended, err = w.stamps.ended(); err != nil {
+			return false, err
+		}
+		// orphaned reads before anchored, so a source that stamps start and then closes
+		// between the two reads counts as anchored.
+		orphaned, err := w.stamps.orphaned()
+		if err != nil {
+			return false, err
+		}
+		anchored, err := w.stamps.anchored()
+		if err != nil {
+			return false, err
+		}
+		hold = !anchored
+		ended = ended || (orphaned && hold)
+		if w.stamps.source != 0 {
+			elsewhere := false
+			if hold {
+				if elsewhere, err = w.stamps.elsewhere(); err != nil {
+					return false, err
+				}
+			}
+			if elsewhere || w.stamps.misplaced || (ended && hold) {
+				w.stamps.stop(w.stamps.noSample())
+			}
+			w.stamps.checkSource()
+			if w.stamps.err != nil {
+				return false, w.stamps.err
+			}
+		}
 	}
 	read := w.read[:0]
 	for _, lk := range w.batch {
+		if !w.unstored {
+			lk.whole, lk.split = 0, 0
+		}
+		if hold {
+			continue
+		}
 		for i := range lk.ranges {
 			r := &lk.ranges[i]
-			j := slices.IndexFunc(read, func(o keyRange) bool {
-				return o.alignment == r.alignment && o.samples == r.samples
-			})
-			if j < 0 {
-				first, last, err := w.e.stampEnds(
-					w.clock,
-					r.alignment,
-					r.samples,
-					r.from,
-				)
-				if err != nil && w.unstored && errors.Is(err, index.ErrDiscontinuous) {
-					continue
-				}
-				if err != nil {
-					w.read = read
-					return err
-				}
-				read = append(read, keyRange{
-					alignment: r.alignment,
-					samples:   r.samples,
-					first:     first,
-					last:      last,
-				})
-				j = len(read) - 1
-				w.end = max(w.end, last)
+			var o keyRange
+			if read, o, err = w.readStamps(read, r); err != nil {
+				w.read = read
+				return false, err
 			}
-			r.first, r.last = read[j].first, read[j].last
+			if w.unstored {
+				if o.stamped == r.samples {
+					r.first, r.last = o.first, o.last
+					w.end = max(w.end, o.last)
+				}
+				continue
+			}
+			if o.stamped == 0 {
+				break
+			}
+			r.first, r.last = o.first, o.last
+			w.end = max(w.end, o.last)
+			if o.stamped < r.samples {
+				lk.split = o.stamped
+				break
+			}
+			lk.whole = i + 1
 		}
 	}
 	w.read = read
-	return nil
+	return ended || w.stamps.misplaced, nil
+}
+
+// readStamps returns the stamps of r from read, which holds the ranges whose stamps
+// stampBatch read so far. When read holds no range with the samples of r, it reads the
+// stamps from the clock and returns read with the new range.
+func (w *logWriter) readStamps(
+	read []keyRange,
+	r *keyRange,
+) ([]keyRange, keyRange, error) {
+	j := slices.IndexFunc(read, func(o keyRange) bool {
+		return o.alignment == r.alignment && o.samples == r.samples
+	})
+	if j >= 0 {
+		return read, read[j], nil
+	}
+	k, first, last, err := w.e.stampedPrefix(w.clock, r.alignment, r.samples, r.from)
+	if err != nil {
+		return read, keyRange{}, err
+	}
+	o := keyRange{
+		alignment: r.alignment,
+		samples:   r.samples,
+		stamped:   k,
+		first:     first,
+		last:      last,
+	}
+	return append(read, o), o, nil
 }
 
 // sampleBytes returns the number of bytes of the n samples of s that start at byte

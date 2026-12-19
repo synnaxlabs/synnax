@@ -1,7 +1,6 @@
 ---
 title: "Find ranges"
 description: "Find, open, and retrieve ranges in the Console or in code."
-clients: ["console", "python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -106,8 +105,9 @@ item. The **Child range** line shows only to a user who can create ranges, and t
 change at once.
 
 Buttons in the header plot the range, copy Python or TypeScript code that retrieves the
-range, download the data as CSV (see [export data](/reference/ranges/export)), copy a
-link to the range, and favorite it. Synnax Desktop does not show the copy link button.
+range, download the data as CSV or TDMS (see [export data](/reference/ranges/export)),
+copy a link to the range, and favorite it. Synnax Desktop does not show the copy link
+button.
 
 <Divider.Divider x />
 
@@ -119,7 +119,11 @@ Retrieve a range by its name or key. The client raises `NotFoundError` when no r
 matches, and `MultipleFoundError` when more than one range has the name. To get one
 range for any other filter, pass `one=True` in Python or `one: true` in TypeScript.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Range explorer" and "Ranges toolbar" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -155,7 +159,11 @@ range. A list with any entry that is not a valid key reads as a list of names. R
 match all the filters. A name pattern takes the same
 [operators](/reference/channels/find#by-pattern) as a channel name.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Range explorer" and "Ranges toolbar" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -245,7 +253,11 @@ if (page.length === 100) {
 
 If a range has child ranges, you can retrieve them directly from the parent range.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The range overview lists the child ranges. See "Range overview".',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -268,7 +280,11 @@ const childRanges = await myRange.retrieveChildren();
 
 Navigate up the hierarchy by retrieving a child range's parent.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The range overview shows the parent ranges. See "Range overview".',
+  }}
+>
 
   <Fragment slot="python">
 

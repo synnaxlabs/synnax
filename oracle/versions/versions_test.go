@@ -194,6 +194,83 @@ var _ = Describe("Removed", func() {
 	})
 })
 
+var _ = Describe("Renamed", func() {
+	It("Should map the old live path of a renamed chain to its new one", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata\n",
+		})
+		Expect(MustSucceed(versions.Renamed(root))).To(Equal(map[string]string{
+			"schemas/synnax/kv": "schemas/synnax/metadata",
+		}))
+	})
+
+	It("Should skip a renamed chain directory in Discover", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(MustSucceed(versions.Discover(root))).
+			To(SatisfyAll(HaveLen(1), HaveKey("schemas/synnax/metadata")))
+	})
+
+	It("Should return no chains when nothing is renamed", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/channel/v0.oracle": "Key = uuid\n",
+		})
+		Expect(MustSucceed(versions.Renamed(root))).To(BeEmpty())
+	})
+
+	It("Should reject a renamed marker next to version files", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/v0.oracle":       "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			filepath.Join(root, "schemas/synnax/versions/kv") +
+				" must contain only its renamed marker",
+		))
+	})
+
+	It("Should reject a renamed chain whose old live file exists", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/kv.oracle":                   "Key = uuid\n",
+			"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+			"schemas/synnax/versions/kv/renamed":         "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			"schemas/synnax/kv is marked renamed, but schemas/synnax/kv.oracle exists",
+		))
+	})
+
+	It("Should reject a rename to a path with no version chain", func() {
+		root := writeRepo(map[string]string{
+			"schemas/synnax/versions/kv/renamed": "schemas/synnax/metadata",
+		})
+		Expect(versions.Renamed(root)).Error().To(MatchError(
+			"schemas/synnax/kv is renamed to schemas/synnax/metadata, which has no " +
+				"version chain",
+		))
+	})
+
+	DescribeTable("Should reject a marker that holds no live import path",
+		func(content string) {
+			root := writeRepo(map[string]string{
+				"schemas/synnax/versions/metadata/v0.oracle": "Key = uuid\n",
+				"schemas/synnax/versions/kv/renamed":         content,
+			})
+			Expect(versions.Renamed(root)).Error().
+				To(MatchError(ContainSubstring("must hold the new live import path")))
+		},
+		Entry("an empty marker", ""),
+		Entry("a path outside schemas", "synnax/metadata"),
+		Entry("a path with no resource", "schemas/synnax"),
+		Entry("a version file path", "schemas/synnax/versions/metadata/v0"),
+		Entry("the chain's own path", "schemas/synnax/kv"),
+	)
+})
+
 var _ = Describe("Resolver", func() {
 	Describe("File", func() {
 		It("Should partition declarations into defined and aliased", func() {
@@ -751,6 +828,56 @@ Name = string
 			r := definerFixture()
 			_, _, ok := r.Definer("schemas/x/telem", 0, "TimeStamp")
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("GoOutput", func() {
+		goOutput := func(tombstone string) string {
+			GinkgoHelper()
+			r := resolverFor(map[string]string{
+				"schemas/x/versions/telem/v0.oracle": "TimeStamp = int64\n",
+				"schemas/x/versions/telem/v1.oracle": tombstone,
+			})
+			return MustSucceed(r.File("schemas/x/telem", 1)).GoOutput
+		}
+
+		It("Should read the @go output of a tombstone", func() {
+			Expect(goOutput("// gone\n\n@go output \"x/go/telem\"\n")).
+				To(Equal("x/go/telem"))
+		})
+
+		It("Should be empty for a tombstone with no @go output", func() {
+			Expect(goOutput("// gone\n")).To(BeEmpty())
+		})
+
+		It("Should be empty for a @go output with no path", func() {
+			Expect(goOutput("// gone\n\n@go output\n")).To(BeEmpty())
+		})
+
+		It("Should ignore the output of other plugins", func() {
+			Expect(goOutput("// gone\n\n@ts output \"x/ts/src/telem\"\n")).
+				To(BeEmpty())
+			Expect(goOutput(
+				"// gone\n\n@ts output \"x/ts/src/telem\"\n@go output \"x/go/telem\"\n",
+			)).To(Equal("x/go/telem"))
+		})
+
+		It("Should fail a version file that imports a deleted live schema", func() {
+			r := resolverFor(map[string]string{
+				"schemas/x/versions/telem/v0.oracle": "TimeStamp = int64\n",
+				"schemas/x/versions/telem/v1.oracle": "// gone\n\n@go output \"x/go/telem\"\n",
+				"schemas/x/versions/node/v0.oracle": `
+import "schemas/x/telem"
+
+Node struct {
+	key uint32 @key
+	time telem.TimeStamp
+}
+`,
+			})
+			Expect(r.File("schemas/x/node", 0)).Error().To(MatchError(
+				ContainSubstring("failed to import schemas/x/telem"),
+			))
 		})
 	})
 

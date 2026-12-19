@@ -78,7 +78,7 @@ func (c SweeperConfig) Override(other SweeperConfig) SweeperConfig {
 
 // Validate implements config.Config.
 func (c SweeperConfig) Validate() error {
-	v := validate.New("idempotency")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.Positive("ttl", c.TTL)
 	v.NotNil("now", c.Now)

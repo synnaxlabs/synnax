@@ -102,10 +102,11 @@ var _ = Describe("Graph breaker", func() {
 				_, err := creator.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return brk_api_fix_other + 1",
-					}),
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return brk_api_fix_other + 1",
+						},
+					),
 				)
 				return err
 			})).To(Succeed())

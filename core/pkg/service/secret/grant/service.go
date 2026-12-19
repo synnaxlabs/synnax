@@ -66,7 +66,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("grant")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.Positive("ttl", c.TTL)
 	v.NotNil("clock", c.Clock)
@@ -76,7 +76,7 @@ func (c ServiceConfig) Validate() error {
 // Service stores grants.
 type Service struct {
 	cfg   ServiceConfig
-	table *gorp.Table[Key, Grant]
+	table *gorp.Table[Key, *Grant]
 }
 
 // OpenService opens a [Service] with the given configurations. If the error is nil, the
@@ -90,7 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{cfg: cfg}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Grant]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Grant]{
 		DB:              cfg.DB,
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
@@ -120,7 +120,7 @@ func (s *Service) Redeem(
 	subject resource.ID,
 	taskKey task.Key,
 ) (Grant, error) {
-	v := validate.New("redeem")
+	v := validate.New()
 	v.NonZero("task", taskKey)
 	if err := v.Error(); err != nil {
 		return Grant{}, err
@@ -130,9 +130,8 @@ func (s *Service) Redeem(
 		expired bool
 	)
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		if err := s.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Grant](key)).
-			Entry(&g).
+		if err := gorp.BindValue(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Grant](key)), &g).
 			Exec(ctx, tx); err != nil {
 			if errors.Is(err, query.ErrNotFound) {
 				return errEnded(key)
@@ -144,7 +143,7 @@ func (s *Service) Redeem(
 			return errors.Wrapf(access.ErrDenied, "grant is not for %s", subject)
 		}
 		return s.table.NewDelete().
-			Where(gorp.MatchKeys[Key, Grant](key)).
+			Where(gorp.MatchKeys[Key, *Grant](key)).
 			Exec(ctx, tx)
 	}); err != nil {
 		return Grant{}, err

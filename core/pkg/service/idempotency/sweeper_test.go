@@ -34,7 +34,7 @@ func (e entry) GorpKey() uint32 { return e.Key }
 var _ = Describe("Sweeper", func() {
 	var (
 		db    *gorp.DB
-		table *gorp.Table[uint32, entry]
+		table *gorp.Table[uint32, *entry]
 		clock atomic.Int64
 		ticks chan time.Time
 		ttl   = time.Hour
@@ -43,7 +43,7 @@ var _ = Describe("Sweeper", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		table = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, entry]{DB: db}))
+		table = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, *entry]{DB: db}))
 		clock.Store(int64(10 * telem.Hour))
 		ticks = make(chan time.Time)
 	})
@@ -64,7 +64,6 @@ var _ = Describe("Sweeper", func() {
 		}))
 	}
 
-	// run runs s until the spec ends.
 	run := func(ctx context.Context, s *idempotency.Sweeper) {
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)

@@ -8,13 +8,17 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <exception>
 #include <memory>
 #include <ranges>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/log/log.h"
 
@@ -24,6 +28,12 @@ namespace driver::task {
 namespace {
 /// @brief the most times that one deploy configures a task whose config hash moves.
 constexpr int MAX_CONFIGURES = 3;
+
+/// @returns true when err is the end of a Core call that the stop of the Driver cut.
+/// The operation then answers that the Driver stopped.
+bool cut_by_stop(const x::errors::Error &err, Operation &operation) {
+    return err.matches(x::errors::CANCELLED) && !operation.token().running();
+}
 
 /// @returns the status that tells a command that a stop cancelled the start of task.
 synnax::task::Status cancelled_start_status(
@@ -41,6 +51,45 @@ synnax::task::Status cancelled_start_status(
     status.details.config_hash = config_hash;
     return status;
 }
+}
+
+Manager::Manager(
+    synnax::rack::Rack rack,
+    const std::shared_ptr<synnax::Synnax> &client,
+    std::unique_ptr<Factory> factory,
+    std::pair<std::shared_ptr<::driver::outbox::Outbox>, x::errors::Error> outbox,
+    const ManagerConfig &cfg,
+    const bypass::OutageConfig &outage,
+    std::shared_ptr<spool::Spool> spool,
+    spool::Header segment_header,
+    std::shared_ptr<bypass::Clocks> clocks
+):
+    rack(std::move(rack)),
+    control_states(std::make_shared<control::States>()),
+    statuses(std::make_shared<StatusCache>(client->statuses)),
+    device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
+    ctx(std::make_shared<SynnaxContext>(
+        client,
+        this->statuses,
+        this->device_statuses,
+        std::move(outbox),
+        std::make_shared<bypass::Bus>(std::move(clocks)),
+        this->control_states,
+        this->rack.key,
+        outage,
+        cfg.core_warning_delay,
+        std::move(spool),
+        std::move(segment_header)
+    )),
+    factory(std::move(factory)),
+    op_timeout(cfg.op_timeout),
+    poll_interval(cfg.poll_interval),
+    shutdown_timeout(cfg.shutdown_timeout),
+    worker_count(cfg.worker_count) {
+    // The bus forwards nothing until the first read of the control state. The
+    // mirror then stays in force through outages and runs.
+    this->control_states->close();
+    this->ctx->set_rack_name(this->rack.name);
 }
 
 x::errors::Error Manager::open_streamer() {
@@ -200,9 +249,14 @@ x::errors::Error Manager::configure_initial_tasks() {
     return x::errors::NIL;
 }
 
-void Manager::stop() {
+void Manager::stop(const std::shared_ptr<freighter::Canceler> &calls) {
     this->exit_early = true;
     std::lock_guard<std::mutex> lock{this->mu};
+    // Cancelled before their calls, so a start that loses its call reports the stop
+    // and not the error of the call.
+    this->cancel_starts();
+    // Cancelled before the close_send, which waits for the Core to take data.
+    if (calls != nullptr) calls->cancel();
     // Very important that we do NOT set the streamer to a nullptr here, as the run()
     // method still needs access before shutting down.
     if (this->streamer != nullptr) this->streamer->close_send();
@@ -215,6 +269,8 @@ x::errors::Error Manager::run(const std::function<void()> &on_started) {
         ++this->runs;
         if (!this->breaker.running()) this->start_workers();
         err = this->serve(on_started);
+        if (synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT)
+            this->control_states->disconnect();
     }
     // Only stop ends the Driver. Any other end of serve is a lost Core connection, and
     // the tasks run on until the next run reconciles them.
@@ -531,15 +587,20 @@ void Manager::process_start(const synnax::task::Command &cmd) {
     this->cv.notify_one();
 }
 
+void Manager::cancel_starts() {
+    for (const auto &[_, entry]: this->entries)
+        if (entry->op != nullptr) entry->op->cancel("The Driver stopped");
+}
+
 void Manager::stop_all_tasks() {
     {
         std::lock_guard<std::mutex> lock(this->mu);
         this->op_queue.clear();
-        for (auto &[key, entry]: this->entries) {
-            if (!entry) continue;
-            if (entry->op != nullptr) entry->op->cancel("The Driver stopped");
+        this->cancel_starts();
+        for (const auto &[key, _]: this->entries)
             this->op_queue.push_back(Op{Op::Type::SHUTDOWN, key, {}, {}});
-        }
+        while (this->workers.size() < this->entries.size())
+            this->add_worker();
     }
     this->cv.notify_all();
     const auto deadline = x::telem::Timestamp::now() + this->shutdown_timeout;
@@ -574,17 +635,20 @@ void Manager::process_task_delete(const x::telem::Series &series) {
 
 void Manager::start_workers() {
     this->breaker.start();
-    for (size_t i = 0; i < this->worker_count; i++) {
-        auto done = std::make_shared<std::atomic<bool>>(false);
-        this->workers.push_back(
-            {std::thread([this, done] {
-                 this->worker_loop();
-                 *done = true;
-             }),
-             done}
-        );
-    }
+    for (size_t i = 0; i < this->worker_count; i++)
+        this->add_worker();
     this->monitor_thread = std::thread([this] { this->monitor_loop(); });
+}
+
+void Manager::add_worker() {
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    this->workers.push_back(
+        {std::thread([this, done] {
+             this->worker_loop();
+             *done = true;
+         }),
+         done}
+    );
 }
 
 void Manager::stop_workers() {
@@ -658,6 +722,9 @@ void Manager::worker_loop() {
                 this->op_timeout
             );
         }
+        // An op that stop did not see in progress loses its Core calls too.
+        if (this->exit_early && op.type != Op::Type::SHUTDOWN)
+            entry->op->cancel("The Driver stopped");
         entry->booting = op.type == Op::Type::DEPLOY && !op.task.key.is_nil();
         const auto operation = entry->op;
         lock.unlock();
@@ -751,7 +818,8 @@ void Manager::execute_op(
                         std::lock_guard entry_lock{entry->mu};
                         ours = entry->row.rack == this->rack.key;
                     }
-                    if (ours && !err.matches(x::errors::NOT_FOUND)) {
+                    if (ours && !err.matches(x::errors::NOT_FOUND) &&
+                        !cut_by_stop(err, operation)) {
                         synnax::task::Status status;
                         status.owner = synnax::task::resource_id(op.task_key);
                         status.name = operation.task_info().first;
@@ -1055,12 +1123,39 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
     };
     for (int attempt = 1;; attempt++) {
         LOG(INFO) << "configuring task " << tsk;
-        auto [built, handled] = this->factory->configure_task(
-            this->ctx,
-            tsk,
-            cmd_key,
-            operation.token()
-        );
+        std::unique_ptr<Task> built;
+        bool handled = false;
+        try {
+            std::tie(built, handled) = this->factory->configure_task(
+                this->ctx,
+                tsk,
+                cmd_key,
+                operation.token()
+            );
+        } catch (const std::exception &e) {
+            LOG(ERROR) << "failed to configure task " << tsk << ": " << e.what();
+            const std::string
+                description = "The Driver could not configure the task: " +
+                              std::string(e.what()) + ". Check the task configuration.";
+            // A throw recurs on each boot deploy, so it needs a status even with no
+            // command to answer.
+            if (op.cmd.key.empty()) {
+                synnax::task::Status status;
+                status.owner = synnax::task::resource_id(tsk.key);
+                status.name = tsk.name;
+                status.variant = synnax::status::VARIANT_ERROR;
+                status.message = "Failed to configure task";
+                status.description = description;
+                status.details.running = false;
+                this->ctx->set_status(status);
+            } else
+                fail(
+                    synnax::status::VARIANT_ERROR,
+                    "Failed to configure task",
+                    description
+                );
+            return {nullptr, true};
+        }
         if (built == nullptr) return {nullptr, handled};
         // Read on every rack, since the rack client finds no task moved off its rack.
         auto [stored, err] = this->ctx->client->tasks.retrieve(tsk.key);
@@ -1068,7 +1163,8 @@ std::pair<std::unique_ptr<Task>, bool> Manager::configure(
             return {std::move(built), true};
         built->stop(true);
         // A REMOVE op follows the delete of the task.
-        if (err.matches(x::errors::NOT_FOUND)) return {nullptr, true};
+        if (err.matches(x::errors::NOT_FOUND) || cut_by_stop(err, operation))
+            return {nullptr, true};
         if (err) {
             LOG(WARNING) << "failed to check the config hash of task " << tsk << ": "
                          << err;

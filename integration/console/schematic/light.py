@@ -13,7 +13,7 @@ from console.schematic.symbol import Symbol
 class Light(Symbol):
     """Schematic light symbol (read-only boolean display)"""
 
-    _symbol_group: str | None = "General"
+    _symbol_group: str | None = "Control"
 
     def __init__(self, *, label: str, channel_name: str):
         """Initialize a light symbol with configuration.

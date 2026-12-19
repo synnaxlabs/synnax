@@ -11,6 +11,7 @@ import type { channel } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -126,7 +127,11 @@ export interface ChannelListItemProps extends List.ItemProps<string> {
 export interface ChannelListProps<C extends Channel>
   extends
     Omit<ContextMenuProps<C>, "keys" | "target">,
-    Pick<Flex.BoxProps, "onDragOver" | "onDrop" | "grow" | "style"> {
+    Pick<
+      Flex.BoxProps,
+      "onDragOver" | "onDrop" | "onDragEnter" | "onDragLeave" | "grow" | "style"
+    >,
+    Pick<Haul.UseDropTargetReturn, "data-droppable" | "data-drag-over"> {
   /**
    * Null for a list whose entries an outer BindChannels binds, or whose channels no
    * device maps.
@@ -137,7 +142,6 @@ export interface ChannelListProps<C extends Channel>
   header: ReactNode;
   /** Pinned below the list; a create action in the list's own idiom. */
   footer?: ReactNode;
-  isDragging?: boolean;
   listItem: Component.RenderProp<ChannelListItemProps>;
   selected: string[];
   /**
@@ -160,9 +164,12 @@ export const ChannelList = <C extends Channel>({
   emptyContent,
   header,
   footer,
-  isDragging,
   onDragOver,
   onDrop,
+  onDragEnter,
+  onDragLeave,
+  "data-droppable": droppable,
+  "data-drag-over": dragOver,
   selected,
   grow,
   style,
@@ -184,7 +191,16 @@ export const ChannelList = <C extends Channel>({
       headingsRef.current.scrollLeft = e.currentTarget.scrollLeft;
   };
   const content = (
-    <Flex.Box className={CSS.B("channel-list")} empty grow={grow} style={style}>
+    <Flex.Box
+      className={CSS.B("channel-list")}
+      empty
+      grow={grow}
+      style={style}
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      data-droppable={droppable}
+      data-drag-over={dragOver}
+    >
       {resolve != null && (
         <BindChannels<C>
           path={path}

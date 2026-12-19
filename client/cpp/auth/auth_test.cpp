@@ -11,14 +11,22 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <string>
+#include <thread>
 
 #include "gtest/gtest.h"
+#include <grpcpp/security/server_credentials.h>
+#include <grpcpp/server.h>
+#include <grpcpp/server_builder.h>
 
 #include "client/cpp/auth/auth.h"
+#include "freighter/cpp/freighter.h"
+#include "freighter/cpp/grpc/grpc.h"
 #include "freighter/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/auth/auth.grpc.pb.h"
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
 
 namespace synnax::auth {
@@ -122,6 +130,17 @@ TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
     ASSERT_EQ(create->deadlines[0], deadline);
 }
 
+/// @brief it should log in by the deadline of a request that also has a canceler.
+TEST(TestAuth, LoginUsesTheDeadlineOfACancellableRequest) {
+    auto mock_create_client = login_client();
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    const auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(10);
+    ASSERT_NIL(mw->authenticate(deadline, std::make_shared<freighter::Canceler>()));
+    ASSERT_EQ(create->deadlines.size(), 1);
+    ASSERT_EQ(create->deadlines[0], deadline);
+}
+
 /// @brief it should not send the login of a request whose canceler cancelled.
 TEST(TestAuth, LoginCancelledWithRequest) {
     auto mock_create_client = login_client();
@@ -161,6 +180,68 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
     ASSERT_OCCURRED_AS(second.get(), x::errors::CANCELLED);
     held->released.set_value();
     ASSERT_NIL(first.get());
+}
+
+/// @brief it should end the wait of a login on the login of another thread at its
+/// deadline.
+TEST(TestAuth, LoginTimesOutWhileOtherLoginRuns) {
+    auto create = std::make_unique<HeldCreateClient>();
+    auto *held = create.get();
+    auto entered = held->entered.get_future();
+    const auto mw = middleware_with(std::move(create));
+    auto first = std::async(std::launch::async, [&] { return mw->authenticate(); });
+    entered.wait();
+    const auto deadline = std::chrono::system_clock::now() +
+                          std::chrono::milliseconds(50);
+    const auto err = mw->authenticate(deadline);
+    held->released.set_value();
+    ASSERT_OCCURRED_AS(err, freighter::TIMEOUT);
+    ASSERT_NIL(first.get());
+}
+
+namespace {
+/// @brief a Core that answers no login. Each login waits until it is cancelled.
+class UnresponsiveLogin final : public grpc::auth::AuthSessionCreateService::Service {
+public:
+    ::grpc::Status Exec(
+        ::grpc::ServerContext *context,
+        const grpc::auth::SessionCreateRequest *,
+        grpc::auth::SessionCreateResponse *
+    ) override {
+        while (!context->IsCancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return {::grpc::StatusCode::CANCELLED, "cancelled"};
+    }
+};
+}
+
+/// @brief it should return at its deadline a login to a Core that does not answer.
+TEST(TestAuth, LoginToUnresponsiveCoreTimesOut) {
+    UnresponsiveLogin service;
+    int port = 0;
+    ::grpc::ServerBuilder builder;
+    builder.AddListeningPort("127.0.0.1:0", ::grpc::InsecureServerCredentials(), &port);
+    builder.RegisterService(&service);
+    const auto server = builder.BuildAndStart();
+    const auto mw = middleware_with(
+        std::make_unique<freighter::grpc::UnaryClient<
+            grpc::auth::SessionCreateRequest,
+            grpc::auth::SessionCreateResponse,
+            grpc::auth::AuthSessionCreateService>>(
+            std::make_shared<freighter::grpc::Pool>(),
+            "127.0.0.1:" + std::to_string(port)
+        )
+    );
+    const auto deadline = std::chrono::system_clock::now() +
+                          std::chrono::milliseconds(100);
+    auto login = std::async(std::launch::async, [&] {
+        return mw->authenticate(deadline);
+    });
+    // Far shorter than the pool's own timeout, so a login without the deadline fails.
+    const auto status = login.wait_for(std::chrono::seconds(5));
+    server->Shutdown(std::chrono::system_clock::now());
+    ASSERT_EQ(status, std::future_status::ready);
+    ASSERT_OCCURRED_AS(login.get(), freighter::TIMEOUT);
 }
 
 /// @brief it should open one session for requests that start while a login runs.
@@ -240,6 +321,32 @@ TEST(TestAuth, LoginRetry) {
     auto v = 1;
     const auto r = ASSERT_NIL_P(mock_client.send("", v));
     ASSERT_EQ(r, 1);
+}
+
+/// @brief fails every request with an invalid-token error.
+class RejectAll final : public freighter::PassthroughMiddleware {
+public:
+    std::pair<freighter::Context, x::errors::Error>
+    operator()(freighter::Context context, freighter::Next &) override {
+        return {context, x::errors::Error(ERR_INVALID_TOKEN, "")};
+    }
+};
+
+/// @brief it should return the token error after a bounded number of logins when the
+/// Core rejects every fresh session.
+TEST(TestAuth, LoginRetryGivesUp) {
+    auto mock_create_client = std::make_unique<MockCreateClient>(
+        std::vector(10, session_response("abc")),
+        std::vector(10, x::errors::NIL)
+    );
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    mock_client.use(std::make_shared<RejectAll>());
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), ERR_INVALID_TOKEN);
+    ASSERT_EQ(create->requests.size(), 4);
 }
 
 /// @brief it should return a session-ended error instead of retrying, and log in again
@@ -417,5 +524,89 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     ASSERT_TRUE(mw->current_session().key.is_nil());
     ASSERT_NIL(mw->authenticate());
     ASSERT_EQ(create->requests.size(), 2);
+}
+}
+
+namespace synnax::auth {
+namespace {
+using MockRotateClient = freighter::testutil::
+    UnaryClient<grpc::auth::APIKeyRotateRequest, grpc::auth::APIKeyCreateResponse>;
+
+std::shared_ptr<Middleware>
+rotating_middleware(std::unique_ptr<MockRotateClient> rotate) {
+    return std::make_shared<Middleware>(
+        login_client(),
+        nullptr,
+        api_key_proof("syk_old"),
+        std::move(rotate)
+    );
+}
+}
+
+/// @brief it should log in, send the API key it logs in with, keep its session, and
+/// use the new key from then on.
+TEST(TestAuth, RotateAPIKey) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.set_token("syk_new");
+    res.mutable_key()->set_key(CREDENTIAL);
+    auto rotate = std::make_unique<MockRotateClient>(
+        std::vector{res, res},
+        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
+    );
+    const auto *sent = rotate.get();
+    const auto mw = rotating_middleware(std::move(rotate));
+    const auto rotated = ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(rotated.token, "syk_new");
+    ASSERT_EQ(rotated.key.key.to_string(), CREDENTIAL);
+    ASSERT_EQ(sent->requests[0].token(), "syk_old");
+    ASSERT_EQ(sent->params[0].at(HEADER_KEY), HEADER_VALUE_PREFIX + "abc");
+    const auto session = mw->current_session().key;
+    ASSERT_FALSE(session.is_nil());
+    ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(sent->requests[1].token(), "syk_new");
+    ASSERT_EQ(mw->current_session().key, session);
+}
+
+/// @brief it should run save with the new key before it uses the key, and keep the old
+/// key when save fails.
+TEST(TestAuth, RotateAPIKeySave) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.set_token("syk_new");
+    res.mutable_key()->set_key(CREDENTIAL);
+    auto rotate = std::make_unique<MockRotateClient>(
+        std::vector{res, res, res},
+        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL, x::errors::NIL}
+    );
+    const auto *sent = rotate.get();
+    const auto mw = rotating_middleware(std::move(rotate));
+    std::vector<std::string> saved;
+    const auto rotated = ASSERT_OCCURRED_AS_P(
+        mw->rotate_api_key([&](const std::string &token) {
+            saved.push_back(token);
+            return x::errors::Error(x::errors::VALIDATION, "disk full");
+        }),
+        x::errors::VALIDATION
+    );
+    ASSERT_EQ(rotated.token, "syk_new");
+    ASSERT_NIL_P(mw->rotate_api_key([&](const std::string &token) {
+        saved.push_back(token);
+        return x::errors::NIL;
+    }));
+    ASSERT_EQ(sent->requests[1].token(), "syk_old");
+    ASSERT_EQ(saved, (std::vector<std::string>{"syk_new", "syk_new"}));
+    ASSERT_NIL_P(mw->rotate_api_key());
+    ASSERT_EQ(sent->requests[2].token(), "syk_new");
+}
+
+/// @brief it should forget its session when the Core no longer holds it.
+TEST(TestAuth, RotateAPIKeyEndedSession) {
+    const auto mw = rotating_middleware(
+        std::make_unique<MockRotateClient>(
+            grpc::auth::APIKeyCreateResponse(),
+            ERR_INVALID_TOKEN
+        )
+    );
+    ASSERT_OCCURRED_AS_P(mw->rotate_api_key(), ERR_INVALID_TOKEN);
+    ASSERT_TRUE(mw->current_session().key.is_nil());
 }
 }

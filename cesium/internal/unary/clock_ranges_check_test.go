@@ -90,9 +90,14 @@ func (r *ckRanges) Valid() bool { return r.valid }
 
 func (r *ckRanges) TimeRange() telem.TimeRange { return r.in[r.pos].tr }
 
+func (r *ckRanges) First() telem.TimeStamp { return r.in[r.pos].tr.Start }
+
 func (r *ckRanges) Alignment() telem.Alignment { return r.in[r.pos].align }
 
 func (r *ckRanges) Size() telem.Size { return telem.Size(len(r.in[r.pos].data)) }
+
+// Samples returns 0, as the fake stores no count of samples.
+func (r *ckRanges) Samples() int64 { return 0 }
 
 func (r *ckRanges) Clock() uint32 {
 	if !r.valid {
@@ -107,6 +112,8 @@ func (r *ckRanges) OpenReader(context.Context) (domain.RangeReader, error) {
 	return ckReader(r.in[r.pos].data), nil
 }
 
+func (*ckRanges) Error() error { return nil }
+
 func (*ckRanges) Close() error { return nil }
 
 type ckReader []byte
@@ -120,6 +127,10 @@ func (b ckReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
+	return domain.SearchStamps(b, b.Size(), stamp)
 }
 
 func (b ckReader) Size() telem.Size { return telem.Size(len(b)) }

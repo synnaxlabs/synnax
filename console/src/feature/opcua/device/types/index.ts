@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
+
 import { v0 } from "@/feature/opcua/device/types/versions";
 
 export const MAKE = v0.MAKE;
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "opc";
+export const INTEGRATION_KEY = rack.integrationZ.enum.opc;
 
 export const BASIC128_RSA15_SECURITY_POLICY = v0.BASIC128_RSA15_SECURITY_POLICY;
 export const BASIC256_SECURITY_POLICY = v0.BASIC256_SECURITY_POLICY;

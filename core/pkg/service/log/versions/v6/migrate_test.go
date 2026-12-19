@@ -44,7 +44,7 @@ var _ = Describe("Migrate", func() {
 	It("Should lift logs that v0.62 stored to v6", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Log]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Log]{DB: db}))
 		group, project := uuid.New(), uuid.New()
 		old := v5.Log{
 			Key:  uuid.New(),
@@ -65,16 +65,16 @@ var _ = Describe("Migrate", func() {
 			Group:              &group,
 			Project:            &project,
 		}
-		Expect(gorp.NewCreate[v5.Key, v5.Log]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v5.Key, *v5.Log]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, v6.Log]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v6.Key, *v6.Log]{
 			DB:         db,
 			Migrations: []gorp.Migration{v6.Migration},
 		}))
 		var got v6.Log
-		Expect(gorp.NewRetrieve[v6.Key, v6.Log]().
-			Where(gorp.MatchKeys[v6.Key, v6.Log](old.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v6.Key, *v6.Log]().
+			Where(gorp.MatchKeys[v6.Key, *v6.Log](old.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Name).To(Equal("Engine"))
 		Expect(got.TimestampPrecision).To(BeEquivalentTo(3))
 		Expect(got.ChannelNamesHidden).To(BeTrue())

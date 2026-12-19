@@ -10,15 +10,12 @@
 package server_test
 
 import (
-	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -28,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -39,11 +35,6 @@ var (
 	statusType = resource.ID{Type: resource.TypeStatus}
 	// channelType lets a user bind any channel, which a write needs to use it.
 	channelType = resource.ID{Type: resource.TypeChannel}
-	allWrites   = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -84,7 +75,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any Modbus server, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, serverType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -299,119 +290,55 @@ var _ = Describe("Service", func() {
 			Expect(res.Servers).To(BeEmpty())
 		})
 
-		Describe("Order", func() {
-			var (
-				prefix string
-				byName []server.Key
-			)
-			BeforeEach(func(ctx SpecContext) {
-				prefix = uuid.New().String()
-				byName = testutil.CreateNameOrder(prefix, func(name string) server.Key {
+		testutil.DescribeNameOrder(func() testutil.NameOrder[server.Key] {
+			return testutil.NameOrder[server.Key]{
+				Create: func(ctx SpecContext, name string) server.Key {
 					return createServer(
 						ctx,
 						func(s *server.Server) { s.Name = name },
 					).Key
-				})
-				grantRetrieve(ctx)
-			})
-			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
-				GinkgoHelper()
-				var (
-					keys  []server.Key
-					after *apiserver.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apiserver.RetrieveRequest{
-							Where: &server.Where{Name: &filter.String{
-								In: testutil.OrderNames(prefix),
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Servers) == 0 {
-						return keys
-					}
-					last := res.Servers[len(res.Servers)-1]
-					keys = append(keys, last.Key)
-					after = &apiserver.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apiserver.Order{Field: apiserver.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apiserver.Order{
-					Field:      apiserver.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
-
-			DescribeTable("Should reject a request",
-				func(ctx SpecContext, req apiserver.RetrieveRequest, message string) {
-					Expect(
-						retrieve(testutil.AuthedCtx(ctx, u), req),
-					).Error().
-						To(SatisfyAll(
-							BeAssignableToTypeOf(validate.PathError{}),
-							MatchError(message),
-						))
 				},
-				Entry(
-					"that resumes an order without the order's value",
-					apiserver.RetrieveRequest{
-						Order: &apiserver.Order{Field: apiserver.OrderFieldName},
-						After: &apiserver.Cursor{Key: uuid.New()},
-					},
-					"after.name: is required to resume an order by name: validation error",
-				),
-				Entry(
-					"that sorts a search",
-					apiserver.RetrieveRequest{
-						SearchTerm: "PLC",
-						Order:      &apiserver.Order{Field: apiserver.OrderFieldName},
-					},
-					"order: a search sorts by relevance: validation error",
-				),
-				Entry(
-					"that sorts by an unknown field",
-					apiserver.RetrieveRequest{
-						Order: &apiserver.Order{Field: "color"},
-					},
-					`order.field: "color" is not a field to sort by: validation error`,
-				),
-			)
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[server.Key],
+				) ([]testutil.Named[server.Key], error) {
+					req := apiserver.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &server.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apiserver.Order{
+							Field:      apiserver.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apiserver.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[server.Key], len(res.Servers))
+					for i, e := range res.Servers {
+						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newServer()
@@ -419,11 +346,8 @@ var _ = Describe("Service", func() {
 				req := func() apiserver.CreateRequest {
 					return apiserver.CreateRequest{Servers: []server.Server{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
-				Expect(create(keyed(ctx), apiserver.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				key := res.Servers[0].Key
 				Expect(key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieveServer(ctx, key).Name).To(Equal(s.Name))
@@ -490,7 +414,7 @@ var _ = Describe("Service", func() {
 		It("Should reject the request without update access on the rack", func(
 			ctx SpecContext,
 		) {
-			testutil.Grant(ctx, db, svc, u, allWrites, serverType, statusType)
+			testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
 			s := newServer()
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
@@ -558,6 +482,7 @@ var _ = Describe("Service", func() {
 				channelType,
 			)
 			writes := []server.Write{{
+				Key: ch[0].String(),
 				Location: server.WriteLocation{
 					Variant: server.CoilWriteLocation{Address: 1},
 				},

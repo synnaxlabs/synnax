@@ -31,8 +31,26 @@
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/program/types.gen.h"
 #include "arc/cpp/text/types.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/service/arc/pb/arc.pb.h"
+
+namespace api::arc::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::arc::pb {
+class Arc;
+class ArcAutomationPayload;
+class ArcModulePayload;
+class Base;
+class Calculation;
+class Change;
+class Source;
+class SourceGraphPayload;
+class SourceTextPayload;
+class Where;
+}
 
 namespace synnax::arc {
 
@@ -323,9 +341,6 @@ struct AutomationArc : public Base {
     std::optional<::arc::program::Program> program;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
-    /// @brief calculations are the calculated channels that the program reads, nested
-    /// ones included. Dependencies come before the channels that read them.
-    std::vector<Calculation> calculations;
 
     static AutomationArc parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -95,6 +95,215 @@ var _ = Describe("Writer", func() {
 				spatial.Endpoints{Lower: 100, Upper: 0},
 			),
 		)
+
+		DescribeTable("Should keep the shape and heads of a decoded tank",
+			func(
+				ctx SpecContext,
+				config string,
+				shape *schematic.VesselShape,
+				heads *schematic.VesselHeads,
+			) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+config+`}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				tank, ok := res.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+				Expect(ok).To(BeTrue())
+				Expect(tank.Shape).To(Equal(shape))
+				Expect(tank.Heads).To(Equal(heads))
+			},
+			Entry(
+				"a tank that lies down with dished heads",
+				`{"variant":"tank","shape":"horizontal","heads":"dished"}`,
+				new(schematic.VesselShapeHorizontal),
+				new(schematic.VesselHeadsDished),
+			),
+			Entry(
+				"a sphere with no heads",
+				`{"variant":"tank","shape":"sphere"}`,
+				new(schematic.VesselShapeSphere),
+				nil,
+			),
+			Entry(
+				"a cone with no shape",
+				`{"variant":"tank","heads":"cone"}`,
+				nil,
+				new(schematic.VesselHeadsCone),
+			),
+			Entry("a tank with neither", `{"variant":"tank"}`, nil, nil),
+		)
+
+		DescribeTable("Should keep the supports of a decoded tank",
+			func(ctx SpecContext, config string, supports *schematic.VesselSupports) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+config+`}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				tank, ok := res.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+				Expect(ok).To(BeTrue())
+				Expect(tank.Supports).To(Equal(supports))
+			},
+			Entry(
+				"a tank on legs",
+				`{"variant":"tank","supports":"legs"}`,
+				new(schematic.VesselSupportsLegs),
+			),
+			Entry(
+				"a tank on a skirt",
+				`{"variant":"tank","supports":"skirt"}`,
+				new(schematic.VesselSupportsSkirt),
+			),
+			Entry(
+				"a tank that lies down on saddles",
+				`{"variant":"tank","shape":"horizontal","supports":"saddles"}`,
+				new(schematic.VesselSupportsSaddles),
+			),
+			Entry(
+				"a tank on lugs",
+				`{"variant":"tank","supports":"lugs"}`,
+				new(schematic.VesselSupportsLugs),
+			),
+			Entry(
+				"supports that the shape does not take, as stored",
+				`{"variant":"tank","shape":"sphere","supports":"saddles"}`,
+				new(schematic.VesselSupportsSaddles),
+			),
+			Entry("a tank on nothing", `{"variant":"tank"}`, nil),
+		)
+
+		DescribeTable("Should keep the nozzles of a decoded tank",
+			func(ctx SpecContext, config string, nozzles map[string]schematic.Nozzle) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+config+`}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				tank, ok := res.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+				Expect(ok).To(BeTrue())
+				if len(nozzles) == 0 {
+					Expect(tank.Nozzles).To(BeEmpty())
+					return
+				}
+				Expect(tank.Nozzles).To(Equal(nozzles))
+			},
+			Entry(
+				"a nozzle at the middle of the top",
+				`{"variant":"tank","nozzles":{"1":{"edge":"top","at":0.5}}}`,
+				map[string]schematic.Nozzle{
+					"1": {Edge: spatial.OuterLocationTop, At: 0.5},
+				},
+			),
+			Entry(
+				"a blind nozzle with its own ends at the end of a side",
+				`{"variant":"tank","nozzles":`+
+					`{"n":{"edge":"left","at":1,"blind":true,"ends":"welded"}}}`,
+				map[string]schematic.Nozzle{
+					"n": {
+						Edge:  spatial.OuterLocationLeft,
+						At:    1,
+						Blind: true,
+						Ends:  new(schematic.EndsWelded),
+					},
+				},
+			),
+			Entry("a tank with no nozzles", `{"variant":"tank"}`, nil),
+			Entry("a tank with an empty map", `{"variant":"tank","nozzles":{}}`, nil),
+		)
+
+		DescribeTable(
+			"Should reject a tank with a nozzle that no wall holds",
+			func(ctx SpecContext, nozzles, field string) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+
+						`{"variant":"tank","nozzles":`+nozzles+`}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(field)),
+				))
+			},
+			Entry(
+				"before the start of its edge",
+				`{"1":{"edge":"top","at":-0.1}}`,
+				"at",
+			),
+			Entry("past the end of its edge", `{"1":{"edge":"right","at":1.5}}`, "at"),
+			Entry(
+				"on an edge a tank does not have",
+				`{"1":{"edge":"center","at":0}}`,
+				"edge",
+			),
+			Entry(
+				"with ends that no part takes",
+				`{"1":{"edge":"top","at":0.5,"ends":"glued"}}`,
+				"ends",
+			),
+			Entry(
+				"under an empty key",
+				`{"":{"edge":"top","at":0.5}}`,
+				"nodes.0.config.nozzles: a nozzle needs a key",
+			),
+		)
+
+		It(
+			"Should reject a tank on supports that no vessel stands on",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+
+						`{"variant":"tank","supports":"stilts"}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("supports")),
+				))
+			},
+		)
+
+		It(
+			"Should reject a tank with a shape that no vessel takes",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				var s schematic.Schematic
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+
+						`{"variant":"tank","shape":"kettle"}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("shape")),
+				))
+			},
+		)
 		It(
 			"Should return a validation error when the name is empty",
 			func(ctx SpecContext) {
@@ -568,6 +777,103 @@ var _ = Describe("Writer", func() {
 				Entry("before the source", -0.1),
 				Entry("past the target", 1.1),
 			)
+		})
+
+		Describe("A dispatch to a stored tank", func() {
+			var s schematic.Schematic
+			BeforeEach(func(ctx SpecContext) {
+				s = schematic.Schematic{}
+				Expect(json.Unmarshal([]byte(
+					`{"name":"tanks","nodes":[{"key":"t1","config":`+
+						`{"variant":"tank","nozzles":{"4":{"edge":"bottom","at":0.5}}}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+			})
+
+			retrieve := func(ctx SpecContext) map[string]schematic.Nozzle {
+				GinkgoHelper()
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				tank, ok := res.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+				Expect(ok).To(BeTrue())
+				return tank.Nozzles
+			}
+
+			nozzlePath := func(key string) []string {
+				return []string{"nodes", "t1", "config", "nozzles", key}
+			}
+
+			It("Should add a nozzle and keep the others", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path: nozzlePath("n1"),
+						Value: schematic.Nozzle{
+							Edge: spatial.OuterLocationRight,
+							At:   0.3,
+						},
+					}),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(Equal(map[string]schematic.Nozzle{
+					"4":  {Edge: spatial.OuterLocationBottom, At: 0.5},
+					"n1": {Edge: spatial.OuterLocationRight, At: 0.3},
+				}))
+			})
+
+			It("Should remove one nozzle", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewRemoveAction(schematic.RemovePayload{
+						Path: []string{"nodes", "t1", "config", "nozzles"},
+						Key:  "4",
+					}),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(BeEmpty())
+			})
+
+			It("Should replace a nozzle whole", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path: nozzlePath("4"),
+						Value: schematic.Nozzle{
+							Edge:  spatial.OuterLocationBottom,
+							At:    0.5,
+							Blind: true,
+						},
+					}),
+				})).To(Succeed())
+				Expect(retrieve(ctx)["4"].Blind).To(BeTrue())
+			})
+
+			It("Should refuse a path into a nozzle", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path:  append(nozzlePath("4"), "blind"),
+						Value: true,
+					}),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("the value takes only a whole set")),
+				))
+				Expect(retrieve(ctx)["4"].Blind).To(BeFalse())
+			})
+
+			It("Should refuse a nozzle off its edge", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path:  nozzlePath("n1"),
+						Value: schematic.Nozzle{Edge: spatial.OuterLocationTop, At: 2},
+					}),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("at")),
+				))
+				Expect(retrieve(ctx)).To(HaveLen(1))
+			})
 		})
 
 		Describe("A dispatch to a stored group", func() {

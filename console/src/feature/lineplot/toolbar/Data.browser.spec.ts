@@ -9,6 +9,8 @@
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { Ranger } from "@synnaxlabs/pluto";
 import {
   dynamicWindow,
   staticWindow,
@@ -18,6 +20,7 @@ import {
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { client, renderLinePlot } from "@/feature/lineplot/testutil";
@@ -120,17 +123,20 @@ const FORTY_FIVE_MIN = TimeSpan.minutes(45);
 
 describe("lineplot/toolbar/Data", () => {
   describe("time mode", () => {
-    const expectTimeMode = async (key: string, mode?: lineplot.TimeMode) =>
+    const expectTimeMode = async (key: string, mode: lineplot.TimeMode) =>
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).axes.x1.timeMode).toBe(mode),
+        expect((await reader.lineplots.retrieve(key)).axes.x1.kind).toEqual({
+          type: "time",
+          mode,
+        }),
       );
 
-    it("saves relative time on the x axis, then absolute time as no mode", async () => {
+    it("saves relative time on the x axis, then absolute time", async () => {
       const { key } = await renderData([fixed(9, 10)]);
       fireEvent.click(screen.getByText("Relative"));
       await expectTimeMode(key, "relative");
       fireEvent.click(screen.getByText("Absolute"));
-      await expectTimeMode(key, undefined);
+      await expectTimeMode(key, "absolute");
     });
 
     it("offers relative time once a range has a zero", async () => {
@@ -147,7 +153,7 @@ describe("lineplot/toolbar/Data", () => {
       await renderLinePlot(Toolbar, {
         linePlot: {
           ranges: [rolling(FIVE_MIN)],
-          axes: { x1: { key: "x1", type: "time", timeMode: "relative" } },
+          axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
         },
       });
       await screen.findByText("Ranges");
@@ -155,8 +161,16 @@ describe("lineplot/toolbar/Data", () => {
     });
 
     it("does not offer relative time on an x axis that does not show time", async () => {
+      const x = await client.channels.create({
+        name: uniqueName("plot_x"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       await renderLinePlot(Toolbar, {
-        linePlot: { axes: { x1: { key: "x1", type: "linear" } } },
+        linePlot: {
+          channels: { x1: x.key },
+          axes: { x1: { key: "x1", kind: { type: "value" } } },
+        },
       });
       await screen.findByText("Ranges");
       expect(screen.queryByText("Relative")).toBeNull();
@@ -333,6 +347,37 @@ describe("lineplot/toolbar/Data", () => {
         return only;
       });
       fireEvent.click(option);
+      await expectRanges(key, [{ variant: "key", key: created.key }]);
+    });
+
+    it("adds a range dropped on the ranges trigger as a key reference", async () => {
+      const created = await createTestRange(client);
+      const RangeSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source" });
+        return createElement("button", {
+          "aria-label": "Drag range",
+          onDragStart: (event: DragEvent) =>
+            startDrag({
+              event,
+              items: [Ranger.createHaulItem(created.payload)],
+              preview: null,
+            }),
+        });
+      };
+      const WithSource = (): ReactElement =>
+        createElement(
+          Haul.Provider,
+          null,
+          createElement(RangeSource),
+          createElement(Toolbar),
+        );
+      const { key } = await renderLinePlot(WithSource, { linePlot: { ranges: [] } });
+      const drag = { dataTransfer: new DataTransfer() };
+      fireEvent.dragStart(
+        await screen.findByRole("button", { name: "Drag range" }),
+        drag,
+      );
+      fireEvent.drop(screen.getByRole("button", { name: "Ranges" }), drag);
       await expectRanges(key, [{ variant: "key", key: created.key }]);
     });
 
@@ -600,7 +645,7 @@ describe("lineplot/toolbar/Data", () => {
     fireEvent.click(await screen.findByLabelText(`Clear ${index.name}`));
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
     expect(screen.queryByLabelText(`Clear ${index.name}`)).toBeNull();
   });
@@ -633,6 +678,31 @@ describe("lineplot/toolbar/Data", () => {
     expect(screen.queryByText(bytes.name)).toBeNull();
   });
 
+  it("plots against the values of a channel picked for X", async () => {
+    const prefix = uniqueName("x_pick");
+    const index = await client.channels.create({
+      name: `${prefix}_time`,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+    const data = await client.channels.create({
+      name: `${prefix}_data`,
+      dataType: DataType.FLOAT32,
+      index: index.key,
+    });
+    const { key } = await renderData();
+    fireEvent.click(within(getInputItem("X1")).getByRole("button"));
+    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+      target: { value: data.name },
+    });
+    fireEvent.click(await screen.findByText(data.name));
+    await waitFor(async () => {
+      const plot = await reader.lineplots.retrieve(key);
+      expect(plot.channels.x1).toBe(data.key);
+      expect(plot.axes.x1.kind).toEqual({ type: "value" });
+    });
+  });
+
   it("returns the X channel to time with the pinned time option", async () => {
     const index = await client.channels.create({
       name: uniqueName("x_index"),
@@ -650,7 +720,7 @@ describe("lineplot/toolbar/Data", () => {
     );
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
   });
 });

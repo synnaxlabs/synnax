@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -47,7 +46,8 @@ type publishedTag struct {
 	command *readTag
 }
 
-// newPublishedTag validates cfg against channels, which holds its channels.
+// newPublishedTag validates cfg against channels, which holds its channels. node must
+// be valid.
 func newPublishedTag(
 	node sparkplug.NodeID,
 	cfg EdgeTag,
@@ -80,24 +80,33 @@ func newPublishedTag(
 			cfg.Name, ch.Name, ch.DataType, sparkplugType,
 		)
 	}
-	if cfg.CommandChannel == 0 {
+	// The variant set is closed. An unknown variant keeps the zero key, which no
+	// channel has, so the lookup below rejects it.
+	var cmdKey channel.Key
+	switch c := cfg.Command.Variant.(type) {
+	case nil, NoneEdgeCommand:
 		return t, declared, nil
+	case ChannelEdgeCommand:
+		cmdKey = c.Channel
+	case CreateEdgeCommand:
+		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
+			validate.ErrValidation,
+			"tag %s: command channel %s does not exist. Create it, then set its key",
+			cfg.Name, c.Name,
+		)
 	}
-	cmd, ok := channels[cfg.CommandChannel]
+	cmd, ok := channels[cmdKey]
 	if !ok {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
 			validate.ErrValidation,
-			"tag %s: command channel %d does not exist", cfg.Name, cfg.CommandChannel,
+			"tag %s: command channel %d does not exist", cfg.Name, cmdKey,
 		)
 	}
-	command, err := newReadTag(SparkplugReadEntry{
-		Group:    node.Group,
-		EdgeNode: node.EdgeNode,
-		Tag:      cfg.Name,
-		Channel:  cfg.CommandChannel,
-	}, cmd.Index(), cmd.DataType)
-	if err != nil {
-		return publishedTag{}, sparkplug.Tag{}, errors.Wrap(err, "command channel")
+	command := readTag{
+		node: node, name: cfg.Name,
+		channel:  cmdKey,
+		index:    cmd.Index(),
+		dataType: cmd.DataType,
 	}
 	if cmd.IsIndex {
 		return publishedTag{}, sparkplug.Tag{}, errors.Wrapf(
@@ -151,6 +160,8 @@ type edgeNode struct {
 	broker    broker.Key
 	brokers   brokers
 	newClient clientFactory
+	// loops runs each session on the context of Factory.Run.
+	loops *loops
 	// operationTimeout bounds one connect, subscribe, or publish.
 	operationTimeout time.Duration
 	// reconnectInterval is the first wait between two connection attempts.
@@ -208,8 +219,8 @@ type edgeSession struct {
 	disconnect observe.Disconnect
 	// changed fires when the state that Health reports may have changed.
 	changed chan struct{}
-	cancel  context.CancelFunc
-	stopped <-chan struct{}
+	// loop runs the goroutines of the session.
+	loop *loop
 }
 
 var _ driver.Writer = (*edgeSession)(nil)
@@ -245,31 +256,16 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 	n.mu.latest = make(map[string]sparkplug.Metric)
 	n.mu.reported = edgeHealth{connected: true}
 	n.mu.Unlock()
-	var (
-		settled    = make(chan struct{})
-		settleOnce sync.Once
-		settle     = func() { settleOnce.Do(func() { close(settled) }) }
-	)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(e.ins))
-	e.cancel = cancel
-	sCtx.Go(func(ctx context.Context) error {
-		defer settle()
-		e.run(ctx, settle)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	sCtx.Go(func(ctx context.Context) error {
-		e.writeCommands(ctx)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	sCtx.Go(func(ctx context.Context) error {
-		e.followBroker(ctx)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
-	e.stopped = sCtx.Stopped()
+	e.loop = newLoop(e.runAll)
+	n.loops.add(e.loop)
 	select {
-	case <-settled:
+	case <-e.loop.settled:
 	case <-ctx.Done():
 		return nil, errors.Combine(ctx.Err(), e.Close())
+	}
+	if e.loop.abandoned() {
+		e.disconnect()
+		return nil, errFactoryStopped
 	}
 	// A broker that is down makes a warning, but a session that connected and failed to
 	// start fails the start.
@@ -285,9 +281,21 @@ func (n *edgeNode) Open(ctx context.Context, _ *driver.Skips) (driver.Writer, er
 // Close implements driver.Writer.
 func (e *edgeSession) Close() error {
 	e.disconnect()
-	e.cancel()
-	<-e.stopped
+	e.loop.stop()
 	return nil
+}
+
+// runAll runs the goroutines of the session until ctx ends, and calls settle when the
+// first connection attempt ends.
+func (e *edgeSession) runAll(ctx context.Context, settle func()) {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer settle()
+		e.run(ctx, settle)
+	})
+	wg.Go(func() { e.writeCommands(ctx) })
+	wg.Go(func() { e.followBroker(ctx) })
+	wg.Wait()
 }
 
 // brokerConfig reads the broker and returns the client config of the edge node. It
@@ -313,7 +321,7 @@ func (n *edgeNode) brokerConfig(
 // never waits.
 func (e *edgeSession) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
@@ -384,7 +392,7 @@ func (e *edgeSession) run(ctx context.Context, settle func()) {
 }
 
 func (e *edgeSession) connect(ctx context.Context, settle func()) {
-	reconnect(ctx, e.ins, reconnectHooks{
+	_, disconnect := reconnect(ctx, e.ins, reconnectHooks{
 		newClient:         e.newClient,
 		operationTimeout:  e.operationTimeout,
 		reconnectInterval: e.reconnectInterval,
@@ -409,13 +417,14 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 				err = e.publishBirth(ctx, client)
 			}
 			if err != nil {
-				e.clearClient(err)
-				if ctx.Err() == nil {
-					e.ins.L.Warn(
-						"failed to start the edge node session",
-						zap.Error(err),
-					)
+				// A restart is not a failed start: the next connection tries again and
+				// settles the start.
+				if ctx.Err() != nil {
+					e.clearClient(nil)
+					return
 				}
+				e.clearClient(err)
+				e.ins.L.Warn("failed to start the edge node session", zap.Error(err))
 				settle()
 				return
 			}
@@ -425,11 +434,7 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			e.clearClient(nil)
 			if ctx.Err() != nil {
 				// The broker sends the last will only for a connection that drops.
-				deathCtx, cancel := context.WithTimeout(
-					context.Background(), stateTimeout,
-				)
-				e.publishDeath(deathCtx, client)
-				cancel()
+				e.publishDeath(client)
 			}
 		},
 		failed: func() {
@@ -437,6 +442,9 @@ func (e *edgeSession) connect(ctx context.Context, settle func()) {
 			settle()
 		},
 	})
+	if disconnect != nil {
+		disconnect()
+	}
 }
 
 // serve answers rebirth requests until ctx is cancelled or the connection is lost.
@@ -571,16 +579,17 @@ func (n *edgeNode) endSession() {
 	n.mu.seq.EndSession()
 }
 
-func (e *edgeSession) publishDeath(ctx context.Context, client paho.Client) {
+// publishDeath publishes the NDEATH message through client, and waits up to
+// stateTimeout for the broker to take it.
+func (e *edgeSession) publishDeath(client paho.Client) {
 	pub, err := e.death()
 	if err == nil {
-		err = wait(
-			ctx,
+		err = waitTimeout(
 			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
-			e.operationTimeout,
+			stateTimeout,
 		)
 	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
 	}
 }
@@ -703,35 +712,46 @@ func (e *edgeSession) Write(ctx context.Context, fr framer.Frame) error {
 	if len(metrics) == 0 {
 		return unfit
 	}
-	token, err := e.queueData(metrics)
-	err = errors.Join(unfit, err)
+	token, dataUnfit, err := e.queueData(metrics)
+	unfit = errors.Join(unfit, dataUnfit)
+	if err != nil {
+		return errors.Join(unfit, err)
+	}
 	if token == nil {
-		return err
+		return unfit
 	}
 	if wErr := wait(ctx, token, e.operationTimeout); wErr != nil {
 		return errors.Mark(wErr, driver.ErrTemporary)
 	}
-	return err
+	return unfit
 }
 
 // queueData records the metrics that fit their tags as the latest values, and hands an
-// NDATA message that carries them to the client. The error names each metric that does
-// not fit. The token is nil when no message went to the client.
-func (e *edgeSession) queueData(metrics []sparkplug.Metric) (paho.Token, error) {
+// NDATA message that carries them to the client. unfit is the error for the metrics
+// that the message leaves out. The token is nil when no message went to the client.
+// err is errNotConnected when the session has no client.
+func (e *edgeSession) queueData(
+	metrics []sparkplug.Metric,
+) (token paho.Token, unfit, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	pub, carried, err := e.mu.seq.Data(metrics, telem.Now())
+	pub, carried, unfit := e.mu.seq.Data(metrics, telem.Now())
 	for _, m := range carried {
 		e.mu.latest[m.Name] = m
 	}
-	err = errors.Mark(err, driver.ErrTemporary)
 	if e.mu.client == nil {
-		return nil, errNotConnected
+		return nil, nil, errNotConnected
 	}
+	unfit = errors.Mark(unfit, driver.ErrTemporary)
 	if pub.Payload == nil {
-		return nil, err
+		return nil, unfit, nil
 	}
-	return e.mu.client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload), err
+	return e.mu.client.Publish(
+		pub.Topic,
+		pub.QoS,
+		pub.Retained,
+		pub.Payload,
+	), unfit, nil
 }
 
 // indexOf returns the series of index in fr that lines up with series, or nil.

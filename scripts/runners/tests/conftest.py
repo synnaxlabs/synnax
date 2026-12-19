@@ -165,7 +165,8 @@ class Server:
     """Answers GitHub requests from memory, minting token-1, token-2, and so on, each
     valid for an hour from the clock. Fails the next request to a URL in failures with
     its status code. Lists the runners in registered as online, looks them up by name,
-    deletes them, and refuses with a 422 to delete one in busy."""
+    deletes them, and refuses with a 422 to delete one in busy. Answers each run in runs
+    by its ID and records each run whose failed jobs it is asked to rerun."""
 
     def __init__(self, clock: Clock) -> None:
         self.clock = clock
@@ -175,6 +176,8 @@ class Server:
         self.failures: dict[str, int] = {}
         self.registered: dict[str, int] = {}
         self.busy: set[str] = set()
+        self.runs: dict[int, dict] = {}
+        self.reruns: list[int] = []
 
     def __call__(self, req: urllib.request.Request) -> dict:
         self.requests.append(req)
@@ -191,6 +194,13 @@ class Server:
                 "token": f"token-{self.minted}",
                 "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
+        runs = f"{API}/repos/{REPO}/actions/runs/"
+        if url.startswith(runs) and url.endswith("/rerun-failed-jobs"):
+            assert req.get_method() == "POST"
+            self.reruns.append(int(url.removeprefix(runs).split("/")[0]))
+            return {}
+        if url.startswith(runs) and url.removeprefix(runs).isdigit():
+            return self.runs[int(url.removeprefix(runs))]
         runners = f"{API}/repos/{REPO}/actions/runners"
         if url.startswith(f"{runners}?per_page="):
             return {

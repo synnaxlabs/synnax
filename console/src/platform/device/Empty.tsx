@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
@@ -101,7 +100,7 @@ export const NoneSelected = ({ source, ...rest }: NoneSelectedProps): ReactEleme
 );
 
 export interface UnconfiguredProps {
-  device: Pick<device.Device, "key" | "name">;
+  device: { key: string; name: string };
   canConfigure: boolean;
   onConfigure: (key: string) => void;
 }

@@ -56,14 +56,14 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.auth.apikey")
+	v := validate.New()
 	v.NotNil("auth", c.Auth)
 	v.NotNil("api_key", c.APIKey)
 	v.NotNil("seal", c.Seal)
 	return v.Error()
 }
 
-// Service creates, lists, and deletes API keys.
+// Service creates, lists, rotates, and deletes API keys.
 type Service struct {
 	auth   *auth.Service
 	apiKey *apikey.Service
@@ -131,6 +131,47 @@ func (s *Service) Create(
 	return CreateResponse{Token: token, Key: apiKey(k)}, nil
 }
 
+// RotateRequest proves that the caller holds the API key it rotates, so a session token
+// alone cannot mint a secret that outlives the key.
+type RotateRequest struct {
+	// Token is the current or previous token of the API key that the caller's session
+	// logged in with.
+	Token string `json:"token"`
+}
+
+// Rotate gives the API key that the caller's session logged in with a new secret, and
+// returns the key with its new token. The key's sessions stay open. The secret from
+// before the rotation logs in until a newer secret logs in, so a caller that loses the
+// response can rotate again with it. The key then lasts as long as it did before, at
+// most the maximum key lifetime. Rotate returns a validation error when the API key
+// method is off or the token is empty, and [auth.ErrInvalidCredentials] when the key
+// has expired or the token is not the current or previous token of the session's key.
+func (s *Service) Rotate(
+	ctx context.Context,
+	tx gorp.Tx,
+	req RotateRequest,
+) (CreateResponse, error) {
+	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
+		return CreateResponse{}, err
+	}
+	if req.Token == "" {
+		return CreateResponse{}, errors.Wrap(
+			validate.ErrValidation,
+			"the session did not log in with an API key",
+		)
+	}
+	k, token, err := s.apiKey.NewWriter(tx).
+		Rotate(ctx, apiauth.GetSession(ctx).Credential, req.Token)
+	if err != nil {
+		return CreateResponse{}, err
+	}
+	if err = s.auth.NewWriter(tx).
+		SetCredentialVersion(ctx, k.Key, k.Created); err != nil {
+		return CreateResponse{}, err
+	}
+	return CreateResponse{Token: token, Key: apiKey(k)}, nil
+}
+
 var _ bind.Returns = CreateResponse{}
 
 // Returned implements bind.Returns. An API key has no resource type, so it returns
@@ -140,7 +181,7 @@ func (CreateResponse) Returned() []resource.ID { return nil }
 // Replay returns the response of the first create of a keyed API key create again,
 // the same token included. The Core keeps only the hash of a secret, so the create
 // seals the token into its idempotency record, bound to the key, and a replay opens
-// it. Deleting the key removes the sealed token.
+// it. Deleting or rotating the key removes the sealed token.
 func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 	return bind.Replay[CreateResponse, apikey.Key]{
 		Index: s.apiKey.Idempotency(),
@@ -166,7 +207,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, apikey.Key] {
 				return CreateResponse{}, err
 			}
 			if s.apiKey.Expired(k) {
-				v := validate.New("api_key")
+				v := validate.New()
 				v.Ternary("expires", true, "the API key has expired")
 				return CreateResponse{}, v.Error()
 			}

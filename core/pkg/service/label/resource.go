@@ -12,8 +12,8 @@ package label
 import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of labels.
-func (s *Service) Resources() *resource.TableProvider[Key, Label] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Label]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Label] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Label]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

@@ -32,16 +32,15 @@ const TOKEN_LENGTH = 48;
  */
 export const keyOf = (token: string): Key => {
   if (!token.startsWith(TOKEN_PREFIX)) throw new InvalidTokenError("not an API key");
-  let raw: Uint8Array;
   try {
-    raw = binary.decodeBase64(token.slice(TOKEN_PREFIX.length), {
+    const raw = binary.decodeBase64(token.slice(TOKEN_PREFIX.length), {
       alphabet: "base64url",
     });
-  } catch {
-    throw new InvalidTokenError("malformed API key");
+    if (raw.length === TOKEN_LENGTH) return uuid.fromBytes(raw);
+  } catch (e) {
+    throw new InvalidTokenError("malformed API key", { cause: e });
   }
-  if (raw.length !== TOKEN_LENGTH) throw new InvalidTokenError("malformed API key");
-  return uuid.fromBytes(raw);
+  throw new InvalidTokenError("malformed API key");
 };
 
 /** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
@@ -87,10 +86,12 @@ const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
 const retrieveResZ = z.object({ keys: apiKeyZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
+const methodsResZ = z.object({ apiKeyMaxLifetime: TimeSpan.z.optional() });
 
 const CREATE_ENDPOINT = "/auth/api-key/create";
 const RETRIEVE_ENDPOINT = "/auth/api-key/retrieve";
 const DELETE_ENDPOINT = "/auth/api-key/delete";
+const METHODS_ENDPOINT = "/auth/methods";
 
 export class Client {
   private readonly client: UnaryClient;
@@ -114,6 +115,22 @@ export class Client {
       createReqZ,
       createResZ,
     );
+  }
+
+  /**
+   * Retrieves the Core's limit on the lifetime of a new API key.
+   * @returns The limit, or null when the Core sets none.
+   * @throws {Unreachable} if the Core cannot be reached.
+   */
+  async retrieveMaxLifetime(): Promise<TimeSpan | null> {
+    const { apiKeyMaxLifetime } = await this.client.send(
+      METHODS_ENDPOINT,
+      {},
+      z.object({}),
+      methodsResZ,
+    );
+    if (apiKeyMaxLifetime == null || apiKeyMaxLifetime.isZero) return null;
+    return apiKeyMaxLifetime;
   }
 
   /**

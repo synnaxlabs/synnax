@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 const (
@@ -66,32 +67,33 @@ type BackupsConfig struct {
 	//
 	// [OPTIONAL] - Defaults to xfs.Default.
 	FS xfs.FS
-	// LockFS is the file system that locks Dirname, so that a restore and a Core never
-	// run on the data at once.
+	// KVFS is the file system of the key-value store. It also locks Dirname, so that a
+	// restore and a Core never run on the data at once. A restore also reads the
+	// metadata stores through it.
 	//
 	// [OPTIONAL] - Defaults to vfs.Default.
-	LockFS vfs.FS
+	KVFS vfs.FS
 }
 
 var _ config.Config[BackupsConfig] = BackupsConfig{}
 
-var defaultBackupsConfig = BackupsConfig{FS: xfs.Default, LockFS: vfs.Default}
+var defaultBackupsConfig = BackupsConfig{FS: xfs.Default, KVFS: vfs.Default}
 
 // Override implements config.Config.
 func (cfg BackupsConfig) Override(other BackupsConfig) BackupsConfig {
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	cfg.Dirname = override.String(cfg.Dirname, other.Dirname)
 	cfg.FS = override.Nil(cfg.FS, other.FS)
-	cfg.LockFS = override.Nil(cfg.LockFS, other.LockFS)
+	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
 	return cfg
 }
 
 // Validate implements config.Config.
 func (cfg BackupsConfig) Validate() error {
-	v := validate.New("storage.backups")
+	v := validate.New()
 	v.NotEmptyString("dirname", cfg.Dirname)
 	v.NotNil("fs", cfg.FS)
-	v.NotNil("lock_fs", cfg.LockFS)
+	v.NotNil("kv_fs", cfg.KVFS)
 	return v.Error()
 }
 
@@ -168,7 +170,7 @@ func (b *Backups) create(v string) (Backup, error) {
 		Time:    time.Unix(now.Unix(), 0),
 		Version: v,
 	}
-	ts, err := b.fs.Sub(cesiumDir)
+	ts, err := b.openStore(cesiumDir)
 	if err != nil {
 		return Backup{}, err
 	}
@@ -176,12 +178,39 @@ func (b *Backups) create(v string) (Backup, error) {
 	if err != nil {
 		return Backup{}, err
 	}
-	files, err := listFiles(b.fs, kvDir)
+	pointerLog, err := cesium.HoldsHead(ts)
 	if err != nil {
 		return Backup{}, err
 	}
-	for _, file := range metaFiles {
-		files = append(files, path.Join(cesiumDir, file))
+	kv, err := b.openStore(kvDir)
+	if err != nil {
+		return Backup{}, err
+	}
+	kvFiles, others, err := listKV(kv)
+	if err != nil {
+		return Backup{}, err
+	}
+	if len(others) > 0 {
+		b.cfg.L.Warn(
+			"left out of the backup what is not a file of the key-value store",
+			zap.String("backup", backup.Name),
+			zap.Strings("entries", others),
+		)
+	}
+	files := make([]string, 0, len(kvFiles)+len(metaFiles))
+	for _, file := range kvFiles {
+		files = append(files, path.Join(kvDir, file))
+	}
+	// A backup of a database on the pointer log holds no Cesium directory, and its
+	// restore leaves the Cesium files as they are. A backup before a conversion holds
+	// one even when an undo by an older Core left the files of an earlier conversion:
+	// that Core restores no backup without it.
+	dirs := []string{kvDir}
+	if !pointerLog || converts(v) {
+		dirs = append(dirs, cesiumDir)
+		for _, file := range metaFiles {
+			files = append(files, path.Join(cesiumDir, file))
+		}
 	}
 	if _, err = b.fs.Sub(backupsDir); err != nil {
 		return Backup{}, err
@@ -193,12 +222,7 @@ func (b *Backups) create(v string) (Backup, error) {
 	}
 	archive := path.Join(backupsDir, backup.Name+archiveExt)
 	partial := archive + partialSuffix
-	if err = writeArchive(
-		b.fs,
-		partial,
-		[]string{kvDir, cesiumDir},
-		files,
-	); err != nil {
+	if err = writeArchive(b.fs, partial, dirs, files); err != nil {
 		return Backup{}, err
 	}
 	if err = b.fs.Rename(partial, archive); err != nil {

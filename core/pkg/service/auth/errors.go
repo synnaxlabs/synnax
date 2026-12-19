@@ -25,6 +25,9 @@ var (
 	ErrMissingCredentials = errors.Wrap(ErrAuth, "missing credentials")
 	// ErrRepeatedUsername is returned when a username is already taken.
 	ErrRepeatedUsername = errors.Wrap(ErrAuth, "username already exists")
+	// ErrPasswordExists is returned when a user that already has a password is given a
+	// first one.
+	ErrPasswordExists = errors.Wrap(ErrAuth, "password already exists")
 	// ErrInvalidToken is returned when a bearer token fails validation.
 	ErrInvalidToken = errors.Wrap(ErrAuth, "invalid token")
 	// ErrExpiredToken is returned when a bearer token has expired.
@@ -35,6 +38,9 @@ var (
 	// ErrAccessDenied is returned when a subject does not have permission to
 	// perform an action on a resource.
 	ErrAccessDenied = errors.Wrap(ErrAuth, "access denied")
+	// ErrBusy is returned when too many password checks run at once. The caller can
+	// try again later.
+	ErrBusy = errors.Wrap(ErrAuth, "too many password checks at once")
 )
 
 const (
@@ -45,7 +51,9 @@ const (
 	sessionEndedType       = errorType + ".session_ended"
 	expiredTokenType       = errorType + ".expired_token"
 	repeatedUsernameType   = errorType + ".repeated-username"
+	passwordExistsType     = errorType + ".password_exists"
 	accessDeniedType       = errorType + ".access_denied"
+	busyType               = errorType + ".busy"
 )
 
 // wrap decodes data into ref. The sentinel text that data ends with is not repeated.
@@ -96,11 +104,20 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 			Data: err.Error(),
 		}, true
 	}
+	if errors.CheapIs(err, ErrPasswordExists) {
+		return errors.Payload{
+			Type: passwordExistsType,
+			Data: err.Error(),
+		}, true
+	}
 	if errors.CheapIs(err, ErrAccessDenied) {
 		return errors.Payload{
 			Type: accessDeniedType,
 			Data: err.Error(),
 		}, true
+	}
+	if errors.CheapIs(err, ErrBusy) {
+		return errors.Payload{Type: busyType, Data: err.Error()}, true
 	}
 	if errors.CheapIs(err, ErrAuth) {
 		return errors.Payload{Type: errorType, Data: err.Error()}, true
@@ -120,10 +137,14 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 		return wrap(ErrSessionEnded, p.Data), true
 	case repeatedUsernameType:
 		return wrap(ErrRepeatedUsername, p.Data), true
+	case passwordExistsType:
+		return wrap(ErrPasswordExists, p.Data), true
 	case expiredTokenType:
 		return wrap(ErrExpiredToken, p.Data), true
 	case accessDeniedType:
 		return wrap(ErrAccessDenied, p.Data), true
+	case busyType:
+		return wrap(ErrBusy, p.Data), true
 	}
 	if strings.HasPrefix(p.Type, errorType) {
 		return wrap(ErrAuth, p.Data), true

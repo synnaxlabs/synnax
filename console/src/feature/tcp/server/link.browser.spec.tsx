@@ -29,8 +29,8 @@ describe("TCP.Server.useLink", () => {
     const server = await createServer(client, rack.key);
     const { handler, modals } = await renderLinkHook(TCP.Server.useLink);
     await handler({ client, key: server.key });
+    expect(modals.getState()).toHaveLength(1);
     const [entry] = modals.getState();
-    expect(entry).toBeDefined();
     const { wrapper } = await createConsoleWrapper({ client });
     await act(async () => {
       render(

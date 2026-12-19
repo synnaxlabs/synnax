@@ -9,9 +9,14 @@
 
 #pragma once
 
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -19,13 +24,22 @@
 
 #include "client/cpp/channel/channel.h"
 #include "client/cpp/connection/versions.h"
+#include "client/cpp/framer/types.gen.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/framer/framer.pb.h"
+namespace grpc::framer {
+class IteratorRequest;
+class IteratorResponse;
+class StreamerRequest;
+class StreamerResponse;
+class WriterConfig;
+class WriterRequest;
+class WriterResponse;
+}
 
 namespace synnax::framer {
 /// @brief validates that the authorities vector is compatible with the keys vector.
@@ -59,6 +73,14 @@ using StreamerStream = freighter::
 /// @brief type alias for frame writer network transport.
 using StreamerClient = freighter::
     StreamClient<grpc::framer::StreamerRequest, grpc::framer::StreamerResponse>;
+
+/// @brief type alias for iterator network transport stream.
+using IteratorStream = freighter::
+    Stream<grpc::framer::IteratorRequest, grpc::framer::IteratorResponse>;
+
+/// @brief type alias for iterator network transport.
+using IteratorClient = freighter::
+    StreamClient<grpc::framer::IteratorRequest, grpc::framer::IteratorResponse>;
 
 /// @brief type alias for writer network transports stream.
 using WriterStream = freighter::
@@ -209,7 +231,8 @@ public:
     /// codec unchanged. If the channels do not exist, the codec will return an
     /// x::errors::NOT_FOUND error.
     /// @param canceler ends the channel retrieve from another thread, which then
-    /// returns x::errors::CANCELLED. Null means the update cannot be cancelled.
+    /// returns x::errors::CANCELLED. Null leaves the update to
+    /// synnax::Config::canceler.
     x::errors::Error update(
         const std::vector<channel::Key> &keys,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -341,6 +364,109 @@ private:
     friend class Client;
 };
 
+/// @brief a span that makes Iterator::next and Iterator::prev step by the chunk size
+/// of the iterator instead of a fixed span.
+inline const x::telem::TimeSpan AUTO_SPAN(-1);
+
+/// @brief configuration for opening an iterator.
+struct IteratorConfig {
+    /// @brief the channels to iterate over.
+    std::vector<channel::Key> channels;
+    /// @brief the time range to iterate over.
+    x::telem::TimeRange bounds;
+    /// @brief the number of samples per channel that a step with AUTO_SPAN aims to
+    /// read. A step reads more to keep samples with equal timestamps together.
+    std::int64_t chunk_size = 100000;
+};
+
+/// @brief iterates over the stored telemetry of a set of channels in time order.
+/// Iterator cannot be constructed directly, and should instead be opened with
+/// Client::open_iterator().
+///
+/// @note The iterator is not safe for concurrent use.
+class Iterator {
+public:
+    Iterator() = default;
+
+    /// @brief the frame that the last call to next() or prev() read. Each call to a
+    /// method of the iterator replaces it.
+    x::telem::Frame value;
+
+    /// @brief reads the next span of telemetry for each channel into value.
+    /// @param span the positive span to read. AUTO_SPAN reads the next chunk of
+    /// samples.
+    /// @returns false if no data satisfies the request for a channel, or if the
+    /// iterator has accumulated an error, and an error if the stream failed.
+    [[nodiscard]] std::pair<bool, x::errors::Error>
+    next(const x::telem::TimeSpan &span = AUTO_SPAN);
+
+    /// @brief reads the previous span of telemetry for each channel into value.
+    /// @param span the positive span to read. AUTO_SPAN reads the previous chunk of
+    /// samples.
+    /// @returns false if no data satisfies the request for a channel, or if the
+    /// iterator has accumulated an error, and an error if the stream failed.
+    [[nodiscard]] std::pair<bool, x::errors::Error>
+    prev(const x::telem::TimeSpan &span = AUTO_SPAN);
+
+    /// @brief seeks the iterator to the first segment whose start is less than or
+    /// equal to stamp, but does not read it. The iterator is not valid until a call to
+    /// next() or prev().
+    /// @returns false if the iterator does not point to a segment for a channel, or if
+    /// the iterator has accumulated an error, and an error if the stream failed.
+    [[nodiscard]] std::pair<bool, x::errors::Error>
+    seek_le(const x::telem::Timestamp &stamp);
+
+    /// @brief seeks the iterator to the first segment whose start is greater than or
+    /// equal to stamp, but does not read it. The iterator is not valid until a call to
+    /// next() or prev().
+    /// @returns false if the iterator does not point to a segment for a channel, or if
+    /// the iterator has accumulated an error, and an error if the stream failed.
+    [[nodiscard]] std::pair<bool, x::errors::Error>
+    seek_ge(const x::telem::Timestamp &stamp);
+
+    /// @returns true if the iterator points to a valid segment, and false otherwise,
+    /// most often because the iterator is exhausted or has accumulated an error. Also
+    /// returns an error if the stream failed. Like every call, it empties value.
+    [[nodiscard]] std::pair<bool, x::errors::Error> valid();
+
+    /// @brief closes the iterator and releases its resources. An iterator MUST be
+    /// closed after use, or the caller risks leaking resources.
+    /// @returns the error that stopped the iterator, if any.
+    [[nodiscard]] x::errors::Error close() const;
+
+private:
+    /// @brief decodes the frames of the iterator.
+    Codec codec;
+
+    /// @brief the error that stopped the iterator. Once set, every call returns it
+    /// and sends nothing, since the stream may still hold responses to an earlier
+    /// request.
+    x::errors::Error err = x::errors::NIL;
+
+    /// @brief the stream transport for the iterator.
+    std::unique_ptr<IteratorStream> stream;
+
+    /// @brief adds the versions of the Core and this client to a frame that does not
+    /// decode. Null adds nothing.
+    std::shared_ptr<const connection::Versions> versions;
+
+    /// @brief sends req and reads the frames of its data responses into value until
+    /// its ack arrives.
+    /// @returns the ack of the request.
+    std::pair<bool, x::errors::Error> exec(grpc::framer::IteratorRequest &req);
+
+    /// @brief appends the frame of a data response to value.
+    x::errors::Error read_data(const grpc::framer::IteratorResponse &res);
+
+    explicit Iterator(
+        std::unique_ptr<IteratorStream> stream,
+        Codec codec,
+        std::shared_ptr<const connection::Versions> versions
+    );
+
+    friend class Client;
+};
+
 /// @brief sets the persistence and streaming mode for a writer.
 enum WriterMode : uint8_t {
     /// @brief sets the writer so that it both persists and streams data.
@@ -359,10 +485,11 @@ struct WriterConfig {
     /// @brief The channels to write to.
     std::vector<channel::Key> channels;
 
-    /// @brief sets where the writer's control region begins. Defaults to the time the
-    /// writer opens on the Core. A writer fails to open when stored data on any of its
-    /// channels holds start. A writer that writes data channels without their index
-    /// needs a start, and it must be a sample of that index.
+    /// @brief sets where the time range that the writer claims begins. The claim keeps
+    /// late data and deletes of other callers out. With no start, the writer claims no
+    /// time until its first write, in every mode. A writer fails to open when stored
+    /// data on any of its channels holds start. A writer that writes data channels
+    /// without their index needs a start, and it must be a sample of that index.
     x::telem::Timestamp start;
 
     /// @brief The control authority to set for each channel. If this vector is of
@@ -439,10 +566,13 @@ struct CommitResult {
 /// @note The writer uses a streaming protocol heavily optimized for performance.
 /// This comes at the cost of higher complexity.
 ///
-/// @note The writer is not safe for concurrent use.
+/// @note The writer is not safe for concurrent use, except for wait.
 class Writer {
 public:
-    Writer() = default;
+    Writer();
+    ~Writer();
+    Writer(Writer &&) noexcept;
+    Writer &operator=(Writer &&) noexcept;
 
     /// @brief writes the given frame of telemetry to the Synnax cluster.
     /// @param fr the frame to write. This frame must adhere to a set of
@@ -511,8 +641,28 @@ public:
     /// WRITER_CLOSED. A second close returns the close error, or nil.
     [[nodiscard]] x::errors::Error close();
 
+    /// @brief ends the writer's stream at once, so a write or close that blocks on the
+    /// Core returns an error. Safe to call from any thread, concurrently with any other
+    /// call. Call close() after it.
+    void cancel() const;
+
+    /// @brief blocks until the stream ends or the Core sends an error. It only reads,
+    /// so close still finishes the stream and returns why it ended. It may run on a
+    /// second thread while one other thread calls the other methods. A commit or a
+    /// set_authority with ack then gets its response through it.
+    void wait();
+
 private:
     [[nodiscard]] x::errors::Error close(const x::errors::Error &err);
+
+    /// @brief guards the reads of the stream and end_err.
+    std::unique_ptr<std::mutex> recv_mu = std::make_unique<std::mutex>();
+
+    /// @brief hands the response of an acked command from wait() to exec.
+    struct Ack;
+    std::unique_ptr<Ack> pending;
+    /// @brief the error that ended the stream, once read.
+    x::errors::Error end_err = x::errors::NIL;
 
     /// @brief the error accumulated if the writer has closed with an error.
     x::errors::Error close_err = x::errors::NIL;
@@ -552,11 +702,13 @@ public:
     Client(
         std::unique_ptr<StreamerClient> streamer_client,
         std::unique_ptr<WriterClient> writer_client,
+        std::unique_ptr<IteratorClient> iterator_client,
         channel::Client channel_client,
         std::shared_ptr<const connection::Versions> versions = nullptr
     ):
         streamer_client(std::move(streamer_client)),
         writer_client(std::move(writer_client)),
+        iterator_client(std::move(iterator_client)),
         channel_client(std::move(channel_client)),
         versions(std::move(versions)) {}
 
@@ -567,8 +719,8 @@ public:
     /// writer will be in an invalid state and does not need to be closed. If ok()
     /// is true, The writer must be closed after use to avoid leaking resources.
     /// @param canceler ends the open, and the writer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the writer cannot be
-    /// cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the writer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Writer, x::errors::Error> open_writer(
         const WriterConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
@@ -582,10 +734,25 @@ public:
     /// ok() is true, the streamer must be closed after use to avoid leaking
     /// resources.
     /// @param canceler ends the open, and the streamer after it, from another thread.
-    /// A cancelled open returns x::errors::CANCELLED. Null means the streamer cannot
-    /// be cancelled.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the streamer to
+    /// synnax::Config::canceler.
     [[nodiscard]] std::pair<Streamer, x::errors::Error> open_streamer(
         const StreamerConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler = nullptr
+    ) const;
+
+    /// @brief opens a new iterator over the stored telemetry of the channels in
+    /// cfg.channels within cfg.bounds. For information on configuration parameters,
+    /// see IteratorConfig.
+    /// @returns a pair containing the opened iterator and an error when ok() is
+    /// false if the iterator could not be opened. In the case where ok() is false, the
+    /// iterator does not need to be closed. If ok() is true, the iterator must be
+    /// closed after use to avoid leaking resources.
+    /// @param canceler ends the open, and the iterator after it, from another thread.
+    /// A cancelled open returns x::errors::CANCELLED. Null leaves the iterator to
+    /// synnax::Config::canceler.
+    [[nodiscard]] std::pair<Iterator, x::errors::Error> open_iterator(
+        const IteratorConfig &cfg,
         const std::shared_ptr<freighter::Canceler> &canceler = nullptr
     ) const;
 
@@ -596,10 +763,14 @@ private:
     /// @brief Freighter transport implementation for opening writers to the Synnax
     /// cluster.
     std::unique_ptr<WriterClient> writer_client;
+    /// @brief Freighter transport implementation for opening iterators to the Synnax
+    /// cluster.
+    std::unique_ptr<IteratorClient> iterator_client;
     /// @brief a utility function used to retrieve information about channels from the
     /// cluster.
     channel::Client channel_client;
-    /// @brief the versions that the streamers add to frames that do not decode.
+    /// @brief the versions that the streamers and iterators add to frames that do not
+    /// decode.
     std::shared_ptr<const connection::Versions> versions;
 };
 

@@ -45,7 +45,7 @@ type offsetTable struct {
 	deletes     uint64
 	offsets     []uint32
 	sampleCount int64
-	// size is the bytes of the range that a table at a location covers.
+	// size is the bytes of the range that the table covers.
 	size telem.Size
 }
 
@@ -287,7 +287,7 @@ func (r *offsetResolver) byteOffset(
 		return 0, err
 	}
 	if sampleIdx >= t.sampleCount {
-		return iter.Size(), nil
+		return t.size, nil
 	}
 	return t.byteOffsetAt(sampleIdx), nil
 }
@@ -307,6 +307,29 @@ func (r *offsetResolver) domainSampleCount(
 	return t.sampleCount, nil
 }
 
+// count returns the number of samples in rd, the bytes of the domain tr. It returns
+// false when the last of them does not end where rd does, as when the file lost its
+// end.
+func (r *offsetResolver) count(
+	rd domain.RangeReader,
+	tr telem.TimeRange,
+) (int64, bool, error) {
+	if r.cache == nil {
+		n := r.density.SampleCount(rd.Size())
+		return n, r.density.Size(n) == rd.Size(), nil
+	}
+	t, err := buildOffsetTable(r.ins, rd, rd.Size(), tr)
+	if err != nil || t.sampleCount == 0 {
+		return 0, false, err
+	}
+	last, prefix := t.byteOffsetAt(t.sampleCount-1), make([]byte, 4)
+	if _, err = rd.ReadAt(prefix, int64(last)); err != nil {
+		return 0, false, err
+	}
+	end := last + telem.Size(len(prefix)) + telem.Size(telem.ByteOrder.Uint32(prefix))
+	return t.sampleCount, end == rd.Size(), nil
+}
+
 func (r *offsetResolver) invalidate() {
 	r.cuts.Add(1)
 	if r.cache != nil {
@@ -322,6 +345,21 @@ func (r *offsetResolver) tableFor(
 	if loc, ok := iter.Location(); ok {
 		return r.tableAt(ctx, iter, loc)
 	}
+	t, err := r.scannedTable(ctx, iter, at)
+	if err != nil {
+		return offsetTable{}, err
+	}
+	t.size = iter.Size()
+	return t, nil
+}
+
+// scannedTable returns the offsets of the samples of the domain of iter, which has no
+// location, from its bytes or from the cache.
+func (r *offsetResolver) scannedTable(
+	ctx context.Context,
+	iter *domain.Cursor,
+	at deleteCount,
+) (offsetTable, error) {
 	tr := iter.TimeRange()
 	if !at.known {
 		t, err := scanTable(ctx, r.ins, iter, tr)
@@ -389,7 +427,8 @@ func scanTable(
 }
 
 // tableAt returns the offsets of the samples of the range of iter, which starts at loc,
-// from the table of loc, which it first grows to the size of the range.
+// from the table of loc, which it first grows to the size of the range. It gives no
+// more samples than the range stores.
 func (r *offsetResolver) tableAt(
 	ctx context.Context,
 	iter *domain.Cursor,
@@ -405,7 +444,11 @@ func (r *offsetResolver) tableAt(
 		}
 	}
 	n, _ := slices.BinarySearch(t.offsets, uint32(size))
-	return offsetTable{offsets: t.offsets[:n], sampleCount: int64(n)}, nil
+	// A converted range keeps the bytes of samples that its clock has no stamps for.
+	if s := iter.Samples(); s > 0 && s < int64(n) {
+		n, size = int(s), telem.Size(t.offsets[s])
+	}
+	return offsetTable{offsets: t.offsets[:n], sampleCount: int64(n), size: size}, nil
 }
 
 // grow scans the bytes of the range of iter from the end of the table to size, and
@@ -475,13 +518,12 @@ type offsetTracker struct {
 	// when the first domain starts, then updated to commitEnd on rollover so subsequent
 	// publishes target the new domain. Unused for fixed-density.
 	currentStart telem.TimeStamp
-	// domainBytes is the byte count written to the current domain since the last
-	// rollover. Used as the base offset for the next write so per-sample offsets are
-	// relative to the start of the current file. Reset on rollover. Unused for
-	// fixed-density.
+	// domainBytes is the byte count written to the current domain. Used as the base
+	// offset for the next write so per-sample offsets are relative to the start of the
+	// current domain. Unused for fixed-density.
 	domainBytes int64
 	// domainOffsets is the running list of per-sample byte offsets within the current
-	// domain for variable-length trackers; nil for fixed-density. Reset on rollover.
+	// domain for variable-length trackers; nil for fixed-density.
 	domainOffsets []uint32
 	// sessionSamples is the cumulative sample count for variable-length trackers across
 	// every domain in the shared resource's lifetime. Used for alignment math and the
@@ -566,13 +608,21 @@ func (t *offsetTracker) reset() {
 	t.sessionSamples = 0
 }
 
-// rollover is the OnRollover hook the tracker installs on its underlying
-// domain.Writer. It publishes the just-finished domain's accumulated offsets to the
-// cache, resets the per-domain fields, and advances currentStart to the new
-// domain's start. Cumulative session state (sessionSamples) is preserved.
-func (t *offsetTracker) rollover(commitEnd telem.TimeStamp) {
-	t.publish(commitEnd, t.sessionSamples)
+// rollover is the OnRollover hook the tracker installs on its underlying domain.Writer.
+// It publishes the offsets of the samples in the first size bytes of the finished
+// domain, and moves the offsets of the samples past them to the new domain, which
+// starts at commitEnd. Cumulative session state (sessionSamples) is preserved.
+func (t *offsetTracker) rollover(commitEnd telem.TimeStamp, size int64) {
+	if t.density != 0 {
+		return
+	}
+	n, _ := slices.BinarySearch(t.domainOffsets, uint32(size))
+	t.publish(commitEnd, t.sessionSamples-int64(len(t.domainOffsets)-n))
+	carried := t.domainOffsets[n:]
+	for i := range carried {
+		carried[i] -= uint32(size)
+	}
 	t.currentStart = commitEnd
-	t.domainBytes = 0
-	t.domainOffsets = nil
+	t.domainBytes -= size
+	t.domainOffsets = carried
 }

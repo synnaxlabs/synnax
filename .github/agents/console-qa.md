@@ -9,7 +9,8 @@ questions. Change no code and open no pull request.
 `integration/qa/up.sh` has already run. If `curl -s localhost:9222/json/version` gives
 nothing, run it yourself (it needs `SYNNAX_LICENSE_KEY`). It gives you:
 
-- A Core with the web Console at `http://localhost:9090`, login `synnax` / `seldon`.
+- A Core with the web Console at `http://localhost:9090`, login `synnax` /
+  `synnax-test-password`.
 - The sample tank project open: a schematic, a line plot, and two Arc programs. Click
   **Start** on the schematic and the tank pressurizes, so the plot moves.
 - Channels `qa_sine`, `qa_noise`, and `qa_square` on index `qa_time`: one hour of

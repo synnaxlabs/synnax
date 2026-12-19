@@ -14,8 +14,8 @@ import (
 )
 
 // Resources returns the resource.Provider of schematic symbols.
-func (s *Service) Resources() *resource.TableProvider[Key, Symbol] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Symbol]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Symbol] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Symbol]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

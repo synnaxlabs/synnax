@@ -11,6 +11,7 @@ package task
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ type blocked struct {
 func newBlocked(subject string, deps runtime.Dependencies) *blocked {
 	b := &blocked{
 		subject:     subject,
-		keys:        slices.Sorted(slices.Values(deps.Writes.Slice())),
+		keys:        slices.Sorted(maps.Keys(deps.Writes)),
 		names:       make(map[channel.Key]string, len(deps.Writes)),
 		shared:      make(set.Set[channel.Key]),
 		authorities: make(map[channel.Key]xcontrol.Authority, len(deps.Writes)),

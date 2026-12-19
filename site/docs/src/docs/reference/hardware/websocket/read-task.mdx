@@ -1,0 +1,429 @@
+---
+title: "WebSocket read task"
+description:
+  "Read the messages that a server sends on a WebSocket connection, and record their
+  values in channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A WebSocket read task reads the messages that a server sends on a WebSocket connection
+and records their values in channels. For example, it can record the temperatures that a
+service sends as a JSON object each second, after the task subscribes to them. Before
+you start,
+[connect to a WebSocket server](/reference/hardware/websocket/connect-server).
+
+<Divider.Divider x />
+
+## Messages and framing
+
+The task reads the messages of an
+[interface control document (ICD)](/reference/hardware/icds). A message can be
+[JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). The task reads text and
+binary WebSocket messages the same way.
+
+- **No framing** -> each WebSocket message holds one message. Most servers work this
+  way.
+- **With a [framing](/reference/hardware/icds/reference#framing)** -> the task splits
+  each WebSocket message into frames, and reads each frame as a message. It drops a
+  partial frame at the end of a WebSocket message.
+
+A task holds entries. An entry reads the messages of one ICD.
+
+- **Fields** -> you choose the fields that the task reads and the channel that records
+  each one. The task does not read a field with no channel.
+- **Several messages** -> an entry can read more than one message. The task reads each
+  WebSocket message or frame as the message whose prefix, identifier, or match rule it
+  meets.
+- **One framing** -> all ICDs of a task must have the same framing, and all messages of
+  a task must have one format.
+- **Timestamps** -> the task stamps each message with the time that it arrived. A JSON
+  message can instead take its time from a timestamp field.
+- **Bad values** -> a field that fails to decode drops the values of its index channel
+  for that message. The other fields still write, and the task shows the warning "Failed
+  to decode message".
+- **One read task** -> a WebSocket server runs one read task at a time. To read more
+  messages, add entries to that task.
+
+<Divider.Divider x />
+
+## Create a WebSocket read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the server and select **Create read task**. You
+   can also run the "Create WebSocket read task" command.
+2. Click **Add entry**. The entry reads a new message with no fields. The message goes
+   into the ICD that most entries read, or into a new ICD named after the server.
+3. Select the entry. In **Message format**, select the message that the server sends, or
+   select **New JSON message**, **New text message**, or **New binary message**.
+4. Click **Add field** for each value of the message. Select a field to set where it is
+   in the message, such as its **Pointer** in a JSON message.
+5. Under **Channel**, set the **Data type** of the field's channel.
+6. If the server waits for a subscribe message, set a
+   [start request](#send-a-start-request).
+7. Click the dot of a field to turn it on or off. The task does not read a field that is
+   crossed out.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a channel for each field that the task reads. It names the channel
+after the server, the position of the entry, and the field, such as
+`Telemetry_feed_1_temp`. After the task creates the channel, you can rename it in the
+**Channel** field.
+
+To read more than one message in an entry, select the entry and click **Add message**.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the channels and the ICD first.
+
+```python
+import synnax as sy
+from synnax import websocket
+
+server = client.websocket.servers.retrieve(name="Telemetry feed")
+time = client.channels.create(
+    name="feed_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+temp = client.channels.create(
+    name="feed_temp", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+# The server sends objects such as {"topic": "temps", "value": 21.5}.
+temp_field = sy.icd.FloatJSONField(name="temp", pointer="/value")
+reading = sy.icd.Message(name="reading", payload=sy.icd.JSONPayload(fields=[temp_field]))
+ic = client.icds.create(sy.icd.ICD(name="Telemetry feed", messages=[reading]))
+
+task = websocket.ReadTask(
+    name="Telemetry feed",
+    device=server.key,
+    entries=[
+        sy.bus.ReadEntry(
+            icd=ic.key,
+            start_request=b'{"op":"subscribe","topic":"temps"}',
+            messages=[
+                sy.icd.ReadMessage(
+                    message=reading.key,
+                    bindings=[sy.icd.ReadBinding(field=temp_field.key, channel=temp.key)],
+                )
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { icd, websocket } from "@synnaxlabs/client";
+
+const [server] = await client.websocket.servers.retrieve({
+  where: { name: { eq: "Telemetry feed" } },
+});
+const time = await client.channels.create({
+  name: "feed_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const temp = await client.channels.create({
+  name: "feed_temp",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The server sends objects such as {"topic": "temps", "value": 21.5}.
+const tempField = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "temp",
+  pointer: "/value",
+});
+const reading = icd.messageZ.parse({
+  name: "reading",
+  payload: { format: "json", fields: [tempField] },
+});
+const ic = await client.icds.create({
+  name: "Telemetry feed",
+  messages: [reading],
+});
+
+const task = await client.tasks.create({
+  name: "Telemetry feed",
+  rack: server.rack,
+  type: "websocket_read",
+  config: websocket.readConfigZ.parse({
+    device: server.key,
+    entries: [
+      {
+        icd: ic.key,
+        startRequest: new TextEncoder().encode('{"op":"subscribe","topic":"temps"}'),
+        messages: [
+          {
+            message: reading.key,
+            bindings: [{ field: tempField.key, channel: temp.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Send a start request
+
+Many servers send nothing until they receive a subscribe message, and a new connection
+starts with no subscriptions. Give the entry of such a server a start request:
+
+1. Select the entry.
+2. In **Start request**, enter the message. For an entry of text or JSON messages, enter
+   text, such as `{"op":"subscribe","topic":"temps"}`. For an entry of binary messages,
+   enter pairs of hex digits, such as `01 03`.
+
+The task sends the start request of each entry once each time the connection opens, and
+each time the task starts, before it sends any query. Entries send in the order of the
+task. The task sends each start request in one WebSocket message: a text message for an
+entry of text or JSON messages, and a binary message for an entry of binary messages.
+When the ICD has a framing, the task puts the start request in it first. A **COBS**,
+**SLIP**, or **Sync and length** framing adds bytes that are not text, so with one the
+task sends the start request as a binary message.
+
+The task does not wait for a reply. A reply that is not data, such as an acknowledgment,
+is read like any other message, so give each message a match rule that the reply does
+not meet. To stop sending the start request, clear **Start request**.
+
+A write task on the same server can send its message before the start request after the
+connection opens again.
+
+In Python, set `start_request=b'{"op":"subscribe","topic":"temps"}'` on the entry. In
+TypeScript, set `startRequest` to the bytes of the message, as in the example above.
+
+<Divider.Divider x />
+
+## Poll a server
+
+Some servers send a message only after they receive a request. Give the entry of such a
+server a query:
+
+1. Select the entry.
+2. In **Query**, enter the bytes of the request as pairs of hex digits, such as `50` for
+   the text `P`.
+3. In **Rate**, enter how many times a second the task sends the query. The default is 1
+   Hz.
+
+The task sends the query in one WebSocket message, of the same kind as the start
+request, in the framing of the ICD when it has one. After each query, the task waits up
+to 100 ms for the reply before it sends the next query. Entries on one connection take
+turns. To stop the poll, clear **Query**.
+
+The query must fit the framing. With a **Delimited** framing, the query does not hold
+the delimiter, which the task adds. With a **Fixed length** framing, the query has
+exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
+for the header, which the task fills in, and has no checksum, which the task adds.
+
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry. In
+TypeScript, set `poll: { query: new TextEncoder().encode("P"), rate: 2 }`.
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                       |
+| ---------------------- | ------- | ----------------------------------------------------------- |
+| `device`               |         | The key of the server. **WebSocket server** in the Console. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).   |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                |
+
+An entry has these settings:
+
+| Field           | Default | Notes                                                                                             |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                               |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel of each field.                                 |
+| `start_request` | `""`    | The message that the task sends each time the connection opens. Empty when the server needs none. |
+| `poll.query`    |         | The request that the task sends. Empty when the server sends on its own.                          |
+| `poll.rate`     | `1`     | How often the task sends the query, in Hz.                                                        |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                          |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"ICDs <a> and <b> frame the stream differently"}>
+<Problem.Cause>
+
+Two entries read ICDs with different framings.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give both ICDs the same framing, or move the messages into one ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "A WebSocket device runs one read task at a time, and the task '<name>' reads from this device. Add these entries to that task."
+  }
+>
+<Problem.Cause>
+
+Another read task already reads from the server.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add the entries to that task, or delete one of the tasks.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> have different formats",
+    "message <name> is read twice",
+  ]}
+>
+<Problem.Cause>
+
+The entries of the task read messages of more than one format, or two entries read the
+same message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read messages of one format in each task, and read each message once.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the framing of ICD <name> cannot hold the start request of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Cause>
+
+The start request of an entry does not fit the framing of its ICD, such as a request
+that is not the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the start request so that it [fits the framing](#poll-a-server), or remove the
+framing.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"the framing of ICD <name> cannot hold the poll query of the entry that reads message \"<message>\": <reason>"}>
+<Problem.Cause>
+
+The query of an entry does not fit the framing of its ICD, such as a query that is not
+the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the query so that it [fits the framing](#poll-a-server).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped invalid data"}>
+<Problem.Cause>
+
+Bytes arrived that do not fit the framing, such as a frame with a bad checksum, or a
+partial frame at the end of a WebSocket message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that each WebSocket message holds whole frames, and check the framing of the ICD.
+For one message in each WebSocket message, remove the framing.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to decode message"}>
+<Problem.Cause>
+
+A message does not fit its ICD message, such as a JSON field that is not a number.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the description of the warning, then fix the field in the ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to read data"}>
+<Problem.Cause>
+
+The Driver cannot open the connection, or the connection dropped.
+
+</Problem.Cause>
+<Problem.Fix>
+
+The task keeps running and connects again when the server is back. On each new
+connection, it sends the start requests again. The description of the warning says why,
+and when the next try is. See
+[connect to a WebSocket server](/reference/hardware/websocket/connect-server#troubleshooting).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task runs, but it reads nothing."}>
+<Problem.Cause>
+
+The server waits for a subscribe message, the server rejected the start request, or no
+message of the ICD matches what the server sends.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set a [start request](#send-a-start-request) with the subscribe message from the
+documentation of the server. Check that the prefix, identifier, or match rule of each
+message meets the messages that the server sends.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task warns that it dropped messages."}>
+<Problem.Cause>
+
+A message was larger than the **Max message size** of the server, or messages arrived
+faster than the task read them.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Increase the
+[maximum message size](/reference/hardware/websocket/connect-server#maximum-message-size)
+of the server, or ask the server to send less.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see [Troubleshoot hardware](/reference/hardware/troubleshooting).

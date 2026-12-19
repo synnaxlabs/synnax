@@ -116,15 +116,6 @@ const loadingState = (
   return hidden ? "none" : "loading";
 };
 
-const safelyGetDataValue = (
-  series: number,
-  index: number,
-  data: MultiSeries,
-): number => {
-  if (series === -1 || index === -1 || series >= data.series.length) return NaN;
-  return Number(data.series[series].at(index));
-};
-
 export type State = z.input<typeof stateZ>;
 export type ParsedState = z.infer<typeof stateZ>;
 
@@ -303,17 +294,20 @@ export class GLProgram extends render.GLProgram {
     this.drawSegments(vertices.length / BRIDGE_ATTRS.length);
   }
 
-  // Points each attribute of locs at a sample of series, from sample on.
+  // Points each attribute of locs at a sample of series, from sample on. Only the y
+  // attributes of the uint8 program are integers, so a uint8 x converts to float.
   private bindSamples(series: Series, locs: number[], sample: number): void {
     const { gl } = this.renderCtx;
-    const { glDataType } = series;
+    const glDataType = render.glDataType(series);
     const density = glDataType.density.valueOf();
-    gl.bindBuffer(gl.ARRAY_BUFFER, series.glBuffer);
+    const uint8 = glDataType.equals(DataType.UINT8);
+    const type = uint8 ? gl.UNSIGNED_BYTE : gl.FLOAT;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.renderCtx.buffers.get(series));
     locs.forEach((loc, i) => {
       const offset = (sample + i) * density;
-      if (glDataType.equals(DataType.UINT8))
-        gl.vertexAttribIPointer(loc, 1, gl.UNSIGNED_BYTE, density, offset);
-      else gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, density, offset);
+      if (uint8 && locs === Y_ATTRS)
+        gl.vertexAttribIPointer(loc, 1, type, density, offset);
+      else gl.vertexAttribPointer(loc, 1, type, false, density, offset);
     });
   }
 
@@ -342,7 +336,9 @@ const compile = (ctx: render.Context): Programs => ({
 });
 
 export class Context {
-  private static readonly CONTEXT_KEY = "pluto-line-gl-program";
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    "pluto-line-gl-program",
+  );
   readonly renderCtx: render.Context;
   private programs: Programs;
 
@@ -366,7 +362,7 @@ export class Context {
   }
 
   static use(ctx: aether.Context): Context {
-    const glProgram = ctx.get<Context>(Context.CONTEXT_KEY);
+    const glProgram = ctx.get(Context.CONTEXT_KEY);
     if (glProgram == null) throw new UnexpectedError("GLProgram not found");
     return glProgram;
   }
@@ -428,7 +424,7 @@ export class Line
     i.lineCtx = Context.use(ctx);
     i.requestRender = render.useRequestor(ctx);
     i.background = theming.use(ctx).colors.gray.l0;
-    i.reducer ??= new reduce.Reducer();
+    i.reducer ??= new reduce.Reducer(i.lineCtx.renderCtx.glData);
     i.hold ??= new pair.Hold();
     i.stopListeningXTelem?.();
     i.stopListeningYTelem?.();
@@ -549,19 +545,7 @@ export class Line
     const yResult = yTelem.value(valueProps);
     const [xBounds] = xResult.data;
     const [, yData] = yResult.data;
-    const xData = pairedX(hold, xResult, yResult);
-    let [index, series] = [-1, -1];
-    xData.series.find((x, i) => {
-      const v = pair.search(x, target);
-      const valid = v < x.length;
-      if (valid) [index, series] = [v, i];
-      return valid;
-    });
-    // A target past every sample takes the last finite one, and reaches decides.
-    for (let i = xData.series.length - 1; index === -1 && i >= 0; i--) {
-      const last = pair.finiteBefore(xData.series[i], xData.series[i].length);
-      if (last !== -1) [index, series] = [last, i];
-    }
+    const found = pick(pairedX(hold, xResult, yResult).series, yData.series, target);
     const { key } = this;
     const { color, label, tooltipGroup, tooltipLabel } = this.state;
     const result = {
@@ -574,28 +558,9 @@ export class Line
       value: { x: NaN, y: NaN },
       bounds: { lower: 0, upper: 0 },
     };
-
-    if (
-      index === -1 ||
-      series === -1 ||
-      !this.state.visible ||
-      !bounds.contains(span, target)
-    )
+    if (found == null || !this.state.visible || !bounds.contains(span, target))
       return result;
-
-    const xSeries = xData.series[series];
-    const alignment = xSeries.alignment + BigInt(index) * xSeries.alignmentMultiple;
-    let ySeries: Series | undefined;
-    pair.forEach(
-      [xSeries],
-      yData.series,
-      DEFAULT_OVERLAP_THRESHOLD,
-      (_, y, start, end) => {
-        if (alignment >= start && alignment < end) ySeries ??= y;
-      },
-    );
-    if (ySeries == null) return result;
-    const x = safelyGetDataValue(series, index, xData);
+    const { x, ySeries, alignment } = found;
     if (!bounds.contains(span, x) || !reaches(absolute, xBounds, target, x))
       return result;
     result.value.x = x - shift;
@@ -738,8 +703,8 @@ export class Line
     const span = props.span ?? bounds.INFINITE;
     const buffered = ops.filter((op) => op.tail !== true);
     buffered.forEach(({ x, y }) => {
-      x.updateGLBuffer(ctx.renderCtx.buffers);
-      y.updateGLBuffer(ctx.renderCtx.buffers);
+      ctx.renderCtx.buffers.update(x);
+      ctx.renderCtx.buffers.update(y);
     });
     this.internal.instrumentation.L.debug("render", () => ({
       key: this.key,
@@ -757,10 +722,10 @@ export class Line
       // Each op but a tail draws with the program of its y GL data type, one pass per
       // type. A tail draws with the bridges.
       for (let i = 0; i < buffered.length; i++) {
-        const dt = buffered[i].y.glDataType;
+        const dt = render.glDataType(buffered[i].y);
         let drawn = false;
         for (let j = 0; j < i && !drawn; j++)
-          drawn = buffered[j].y.glDataType.equals(dt);
+          drawn = render.glDataType(buffered[j].y).equals(dt);
         if (!drawn)
           this.drawPass(ctx, buffered, dt, dataToDecimalScale, regionTransform);
       }
@@ -791,7 +756,7 @@ export class Line
     prog.bindState(this.state, this.internal.background);
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
-      if (!op.y.glDataType.equals(dt)) continue;
+      if (!render.glDataType(op.y).equals(dt)) continue;
       prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
       prog.draw(op);
     }
@@ -859,6 +824,46 @@ const nearest = (
   return found;
 };
 
+interface Picked {
+  /** The x value of the sample. */
+  x: number;
+  /** The y series that holds the sample's alignment. */
+  ySeries: Series;
+  alignment: bigint;
+}
+
+// Returns the x sample whose y value a line shows at target: of the samples that a
+// series of ys pairs with, the first finite one at or above target, or the last finite
+// one when target is past every one. Series of xs on two clocks can cover one span in
+// any order, so the x value picks the sample, not the order of xs. Returns null when
+// none pairs.
+const pick = (xs: Series[], ys: Series[], target: number): Picked | null => {
+  let above: Picked | null = null;
+  let below: Picked | null = null;
+  const at = (x: Series, y: Series, i: number): Picked => ({
+    x: Number(x.at(i, true)),
+    ySeries: y,
+    alignment: x.alignment + BigInt(i) * x.alignmentMultiple,
+  });
+  pair.forEach(xs, ys, DEFAULT_OVERLAP_THRESHOLD, (x, y, start, end) => {
+    const m = x.alignmentMultiple;
+    const lo = Number((start - x.alignment + m - 1n) / m);
+    const hi = Number((end - x.alignment + m - 1n) / m);
+    const gaps = x.nonFiniteRanges;
+    const i = Math.max(pair.search(x, target, gaps), pair.finiteFrom(x, lo, gaps));
+    if (i < hi) {
+      const p = at(x, y, i);
+      if (above == null || p.x < above.x) above = p;
+      return;
+    }
+    const j = pair.finiteBefore(x, hi, gaps);
+    if (j < lo) return;
+    const p = at(x, y, j);
+    if (below == null || p.x > below.x) below = p;
+  });
+  return above ?? below;
+};
+
 /**
  * How far in pixels the pointer may sit from a value of a line and still point at it.
  * Outside a line's window it keeps a short range easy to point at when zoomed out.
@@ -881,8 +886,8 @@ const reaches = (
 
 const offsetScale = (scale: scale.XY, op: DrawOperation): scale.XY =>
   scale.translate(
-    scale.x.dim(Number(op.x.glOffset)),
-    scale.y.dim(Number(op.y.glOffset)),
+    scale.x.dim(Number(render.glOffset(op.x))),
+    scale.y.dim(Number(render.glOffset(op.y))),
   );
 
 export const REGISTRY: aether.ComponentRegistry = { [Line.TYPE]: Line };

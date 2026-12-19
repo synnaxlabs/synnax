@@ -29,6 +29,15 @@ func refuse(format string, args ...any) error {
 // core is the data of the state and the rules that change it. Only the owner uses it.
 type core struct {
 	versions set.Set[uint16]
+	// version, threshold, block, and pointers are the format version, the freed share,
+	// the block size, and the most pointers of the candidate test.
+	version   uint16
+	threshold float32
+	block     int64
+	pointers  int
+	// candidates holds the segments that pass the candidate test, with what a rewrite
+	// of each does.
+	candidates map[uint64]candidacy
 	// count counts the publishes of the owner for readers of more than one Channel.
 	count    *pubCount
 	channels map[uint32]*keyEntry
@@ -56,19 +65,37 @@ type core struct {
 	// stretches holds the stretch that the clean close of the last writer session of
 	// each clock kept, in memory only. A Drop of the clock clears it.
 	stretches map[uint32]Stretch
+	// generation is the generation of the log that holds the records that the core
+	// applies, or of the head that Open loaded for replayed records. It stamps each
+	// kill.
+	generation uint64
+	// dropKills holds the kills of the keys that a Drop took out of the state.
+	dropKills []Kill
+	// parted is the generation of the head of the last Parted, or 0 before the first.
+	parted uint64
+	// parts holds the parts of the last head that Open or Parted gave.
+	parts atomic.Pointer[[]Part]
 }
 
-func newCore(versions set.Set[uint16]) *core {
+// headParts returns the parts of the last head that Open or Parted gave.
+func (c *core) headParts() []Part { return *c.parts.Load() }
+
+func newCore(cfg Config) *core {
 	return &core{
-		versions:  versions,
-		count:     &pubCount{},
-		channels:  map[uint32]*keyEntry{},
-		segments:  map[uint64]*segEntry{},
-		clocks:    map[uint32]set.Set[*segEntry]{},
-		intents:   set.Set[uint32]{},
-		keys:      set.Set[uint32]{},
-		dropped:   map[uint32]uint64{},
-		stretches: map[uint32]Stretch{},
+		versions:   cfg.Versions,
+		version:    cfg.Version,
+		threshold:  cfg.Threshold,
+		block:      int64(cfg.Block),
+		pointers:   log.ReplacePointers(cfg.EntryLimit),
+		candidates: map[uint64]candidacy{},
+		count:      &pubCount{},
+		channels:   map[uint32]*keyEntry{},
+		segments:   map[uint64]*segEntry{},
+		clocks:     map[uint32]set.Set[*segEntry]{},
+		intents:    set.Set[uint32]{},
+		keys:       set.Set[uint32]{},
+		dropped:    map[uint32]uint64{},
+		stretches:  map[uint32]Stretch{},
 	}
 }
 
@@ -76,10 +103,11 @@ func (c *core) channel(key uint32) *keyEntry {
 	ch, ok := c.channels[key]
 	if !ok {
 		ch = &keyEntry{
-			key:     key,
-			count:   c.count,
-			visSpan: noSpan(),
-			durSpan: noSpan(),
+			key:        key,
+			count:      c.count,
+			visSpan:    noSpan(),
+			durSpan:    noSpan(),
+			partedLast: telem.TimeStampMin,
 		}
 		c.channels[key] = ch
 		c.keysChanged = true
@@ -98,9 +126,11 @@ func (c *core) addSegment(s *segEntry) {
 	timed.Add(s)
 }
 
-// removeSegment takes s out of the segments of c and out of those of its clock.
+// removeSegment takes s out of the segments of c, out of those of its clock, and out of
+// the candidates.
 func (c *core) removeSegment(s *segEntry) {
 	delete(c.segments, s.vis.ID)
+	delete(c.candidates, s.vis.ID)
 	timed := c.clocks[s.vis.Clock]
 	if timed.Remove(s); len(timed) == 0 {
 		delete(c.clocks, s.vis.Clock)
@@ -114,10 +144,20 @@ func (c *core) apply(sequence uint64, records []log.Record) error {
 	if sequence != c.sequence+1 {
 		return refuse("entry %d follows entry %d", sequence, c.sequence)
 	}
-	for _, r := range records {
-		if err := c.record(r); err != nil {
+	for len(records) > 0 {
+		var (
+			n   = 1
+			err error
+		)
+		if ts := tombstonesOf(records); len(ts) > 0 {
+			n, err = len(ts), c.tombstones(ts)
+		} else {
+			err = c.record(records[0])
+		}
+		if err != nil {
 			return errors.Wrapf(err, "entry %d", sequence)
 		}
+		records = records[n:]
 	}
 	c.sequence = sequence
 	return nil
@@ -140,11 +180,50 @@ func (c *core) record(r log.Record) error {
 		return nil
 	case *log.Intent:
 		return c.intent(r)
-	case *log.Tombstone:
-		return c.tombstone(r)
+	case *log.Check:
+		return c.check(r)
+	case *log.Replace:
+		return c.replace(r)
+	case *log.Kept:
+		return c.keep(r)
 	default:
 		return errors.Wrapf(log.ErrUnknown, "the state does not apply a %T record", r)
 	}
+}
+
+// check turns on the checks of a sealed version 0 segment that now has its check file.
+func (c *core) check(r *log.Check) error {
+	if err := c.checkCheck(r); err != nil {
+		return err
+	}
+	s := c.segments[r.Segment]
+	ch := c.channels[s.key]
+	// A part, or a switch in flight that writes one, may hold the record before the
+	// check.
+	ch.kill(Kill{Key: s.key, Segment: s.vis.ID, Generation: c.generation})
+	ch.tag(s, 0)
+	s.vis.Checked = true
+	ch.reseal(s)
+	ch.publish()
+	return nil
+}
+
+// checkCheck returns an error that wraps ErrRefused when r breaks a rule of a Check.
+func (c *core) checkCheck(r *log.Check) error {
+	s := c.segments[r.Segment]
+	switch {
+	case s == nil || !s.dur.created:
+		return refuse("check of segment %d, which no create made", r.Segment)
+	case s.key != r.Key:
+		return refuse("check of segment %d of key %d, which holds key %d", r.Segment,
+			r.Key, s.key)
+	case s.vis.Version != 0:
+		return refuse("check of segment %d, which is not a sealed version 0 segment",
+			r.Segment)
+	case s.vis.Checked:
+		return refuse("check of segment %d, which has its checks", r.Segment)
+	}
+	return nil
 }
 
 func (c *core) reserve(r *log.Reserve) error {
@@ -172,6 +251,9 @@ func (c *core) create(r *log.Create) error {
 	case !c.versions.Contains(r.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
 			r.Segment, r.Version)
+	case r.Version == 0:
+		return refuse("create of segment %d of version 0, which only a conversion "+
+			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
 		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
 		return refuse("create of segment %d differs from the segment it names",
@@ -236,7 +318,7 @@ func (c *core) commit(r *log.Commit) error {
 		if err != nil {
 			return err
 		}
-		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
+		if p, ok := c.channels[s.key].overlaps(first, last, true, nil); ok {
 			return refuse(
 				"commit of key %d from %d to %d overlaps its pointer from %d "+
 					"to %d",
@@ -286,6 +368,7 @@ func (c *core) seal(r *log.Seal) error {
 	if s.vis.Sealed && s.vis.Length == s.dur.length {
 		s.dur.pointers, s.dur.span = s.vis.Pointers, s.visSpan
 	}
+	c.testCandidate(s)
 	c.bury(s)
 	return nil
 }
@@ -300,16 +383,28 @@ func (c *core) bury(s *segEntry) {
 	ch := c.channels[s.key]
 	ch.remove(s)
 	c.removeSegment(s)
-	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
+	c.addDead(Dead{
+		Segment:  s.vis.ID,
+		Key:      s.key,
+		File:     s.vis.File,
+		Checked:  s.vis.Checked,
+		Sequence: c.sequence + 1,
+	})
 	ch.publish()
 }
 
 // addDead gives d to OnDead with the publish count at the end of this request, in which
 // the caller takes the segment out of what readers see.
 func (c *core) addDead(d Dead) {
-	c.count.begin()
-	d.Count = c.count.n.Load() + 1
+	d.Count = c.endCount()
 	c.dead = append(c.dead, d)
+}
+
+// endCount opens the publish count of this request, and returns the count at its end,
+// from which no Load sees what the request takes out of the published state.
+func (c *core) endCount() uint64 {
+	c.count.begin()
+	return c.count.n.Load() + 1
 }
 
 func (c *core) drop(key uint32) error {
@@ -322,11 +417,21 @@ func (c *core) drop(key uint32) error {
 	c.dropped[key] = c.drops.Add(1)
 	delete(c.stretches, key)
 	if ch, ok := c.channels[key]; ok {
+		c.dropKills = append(
+			c.dropKills,
+			Kill{Key: key, All: true, Generation: c.generation},
+		)
 		// The database unlinks the file of each segment once the log covers the Drop
 		// and no read may use it.
 		for _, s := range ch.segs {
 			c.removeSegment(s)
-			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
+			c.addDead(Dead{
+				Segment:  s.vis.ID,
+				Key:      key,
+				File:     s.vis.File,
+				Checked:  s.vis.Checked,
+				Sequence: c.sequence + 1,
+			})
 		}
 		delete(c.channels, key)
 		c.count.begin()
@@ -341,6 +446,7 @@ func (c *core) restart() {
 	for _, s := range c.segments {
 		if s.dur.created {
 			s.dur.sealed = true
+			c.testCandidate(s)
 			c.bury(s)
 		}
 	}

@@ -43,10 +43,22 @@ export const createTestIndexedPair = async (
 /** Creates a calculated channel that holds a constant. */
 export const createTestCalculatedChannel = async (
   client: Synnax,
-): Promise<channel.Channel> =>
-  await client.channels.create({
+): Promise<channel.Channel> => {
+  const { output } = await client.calculations.create({
     name: uniqueName("calc"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
     expression: "return 1",
   });
+  return await client.channels.retrieve(output);
+};
+
+/**
+ * Returns the decoded URI of the document of the expression editor, which Monaco writes
+ * on the DOM node of the editor. Throws when no editor holds a document.
+ */
+export const getExpressionEditorURI = (): string => {
+  const uri = document
+    .querySelector(".pluto-editor [data-uri]")
+    ?.getAttribute("data-uri");
+  if (uri == null) throw new Error("expression editor not found");
+  return decodeURIComponent(uri);
+};

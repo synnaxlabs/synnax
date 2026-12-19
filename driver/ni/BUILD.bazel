@@ -14,6 +14,7 @@ cc_library(
     name = "names",
     hdrs = ["names.h"],
     visibility = ["//visibility:public"],
+    deps = ["//client/cpp/rack"],
 )
 
 cc_library(
@@ -89,7 +90,10 @@ cc_test(
         "read_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/errors",
@@ -131,7 +135,10 @@ cc_test(
 cc_test(
     name = "scan_task_test",
     srcs = ["scan_task_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/ni/chassis",
@@ -160,7 +167,10 @@ cc_test(
 cc_test(
     name = "store_test",
     srcs = ["store_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/testutil",
@@ -175,7 +185,10 @@ cc_test(
 cc_test(
     name = "resources_test",
     srcs = ["resources_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/ni/chassis",

@@ -10,6 +10,7 @@
 import type { FileTransport, UploadBody } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
+import { sizeChecked } from "@/errors";
 import { group } from "@/group";
 import { resource } from "@/resource";
 
@@ -124,16 +125,22 @@ export class Client {
    * source file's name (used to name the resource when the file carries no name), and
    * the parent resource to create the resource under, and the group to put it in.
    * @returns the new resource's resource ID as stamped by the Core.
+   * @throws {TooLargeError} if the client, the Core or a proxy refuses the file
+   * because of its size.
    */
   async import(
     source: UploadBody,
     { encoding, ...params }: ImportOptions,
   ): Promise<resource.ID> {
-    return await this.cfg.file.upload(
-      "/imex/import",
-      source,
-      { encoding, params, paramsSchema: importParamsZ },
-      resource.idZ,
+    return await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(
+          "/imex/import",
+          source,
+          { encoding, params, paramsSchema: importParamsZ },
+          resource.idZ,
+        ),
+      "file",
     );
   }
 

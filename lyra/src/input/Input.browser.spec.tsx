@@ -326,7 +326,7 @@ describe("Input", () => {
       await renderThemed(
         <Shortcut.Provider>
           <Input.DateTime
-            value={TimeStamp.now().nanoseconds}
+            value={String(TimeStamp.now().valueOf())}
             onChange={() => {}}
             aria-label="Start"
           />

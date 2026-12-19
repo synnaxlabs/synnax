@@ -68,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.task")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
@@ -176,9 +176,7 @@ func (s *Service) Create(
 	return CreateResponse{Tasks: req.Tasks}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single task. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single task.
 type DispatchRequest = actions.DispatchRequest[task.Key, task.Action]
 
 // DispatchResponse carries the actions the Core added to a dispatch: a set of the

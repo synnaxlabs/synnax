@@ -11,8 +11,6 @@ package device_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,10 +32,8 @@ var _ = Describe("Signals", Ordered, func() {
 		env.Run()
 	})
 
-	It("Should publish device sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_labjack_device_set")
-		deletes := env.OpenStreamer(ctx, "sy_labjack_device_delete")
-		d := device.Device{
+	newDevice := func() device.Device {
+		return device.Device{
 			Rack:       env.Rack.EmbeddedKey,
 			Name:       "T7-0001",
 			Serial:     470010001,
@@ -45,48 +41,22 @@ var _ = Describe("Signals", Ordered, func() {
 			Model:      device.ModelT7,
 			Ports:      device.Ports{Variant: device.T7Ports{}},
 		}
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
+	}
 
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		d := device.Device{
-			Rack:       env.Rack.EmbeddedKey,
-			Name:       "T7-0002",
-			Serial:     470010002,
-			Connection: device.ConnectionUSB,
-			Model:      device.ModelT7,
-			Ports:      device.Ports{Variant: device.T7Ports{}},
-		}
-		acts := env.OpenStreamer(ctx, "sy_labjack_device_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					device.NewSetAction(device.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"device",
+		func() svctestutil.Entries[device.Device, device.Action, device.Writer] {
+			return svctestutil.Entries[device.Device, device.Action, device.Writer]{
+				Signals:   env,
+				Channel:   "sy_labjack_device",
+				NewWriter: svc.NewWriter,
+				New:       newDevice,
+				SetName: func(name string) device.Action {
+					return device.NewSetAction(
+						device.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 })

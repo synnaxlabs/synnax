@@ -10,15 +10,22 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/sync/list.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline::testutil {
 /// @brief the channels of each set_channels() call on a mock Streamer.
@@ -190,9 +197,20 @@ inline std::shared_ptr<StreamerFactory> simple_streamer_factory(
 
 enum class OpType { Write, SetAuthority };
 
+/// @brief the stream of a mock writer, which a test can end as the Core would.
+struct WriterStream {
+    std::mutex mu;
+    std::condition_variable cv;
+    x::errors::Error err;
+    bool closed = false;
+};
+
 // Mock implementation of pipeline::Writer for testing.
 class Writer final : public pipeline::Writer {
 public:
+    /// Ended by close, or by WriterFactory::end_stream.
+    std::shared_ptr<WriterStream> stream = std::make_shared<WriterStream>();
+
     /// Stores all frames written through this writer.
     std::shared_ptr<x::sync::List<x::telem::Frame>> writes;
 
@@ -244,10 +262,31 @@ public:
         return this->set_authority_err;
     }
 
-    x::errors::Error close() override { return this->close_err; }
+    /// Returns the error that ended the stream, if any, like a Core writer.
+    x::errors::Error close() override {
+        x::errors::Error err;
+        {
+            std::lock_guard lock(this->stream->mu);
+            this->stream->closed = true;
+            err = this->stream->err;
+        }
+        this->stream->cv.notify_all();
+        return err ? err : this->close_err;
+    }
+
+    bool wait() override {
+        std::unique_lock lock(this->stream->mu);
+        this->stream->cv.wait(lock, [this] {
+            return this->stream->closed || this->stream->err;
+        });
+        return true;
+    }
 };
 
 class WriterFactory final : public pipeline::WriterFactory {
+    std::mutex mu;
+    std::shared_ptr<WriterStream> last_stream;
+
 public:
     /// Stores all frames written through this factory's writers.
     std::shared_ptr<x::sync::List<x::telem::Frame>> writes;
@@ -281,6 +320,15 @@ public:
     /// value are guaranteed to see the config assignment that precedes it.
     std::atomic<size_t> writer_opens;
 
+    /// @brief the frames of synnax::framer::PersistOnly writers, which a Core stores
+    /// and does not stream. Such a writer takes no entry of the queues above, and
+    /// writer_opens, config and end_stream leave it out.
+    std::shared_ptr<x::sync::List<x::telem::Frame>>
+        persisted = std::make_shared<x::sync::List<x::telem::Frame>>();
+
+    /// @brief the configs of the synnax::framer::PersistOnly writers that opened.
+    x::sync::List<synnax::framer::WriterConfig> persist_only_configs;
+
     explicit WriterFactory(
         std::shared_ptr<x::sync::List<x::telem::Frame>> writes =
             std::make_shared<x::sync::List<x::telem::Frame>>(),
@@ -304,6 +352,12 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         if (this->open_gate.valid()) this->open_gate.wait();
+        // The forwarders of two writers can open at once.
+        std::lock_guard lock(this->mu);
+        if (config.mode == synnax::framer::PersistOnly) {
+            this->persist_only_configs.push_back(config);
+            return {std::make_unique<Writer>(this->persisted), x::errors::NIL};
+        }
         this->config = config;
         this->writer_opens.fetch_add(1, std::memory_order_release);
         auto err = this->open_errors.empty() ? x::errors::NIL
@@ -332,7 +386,23 @@ public:
             this->ops,
             set_auth_err
         );
+        if (!err) this->last_stream = writer->stream;
         return {std::move(writer), err};
+    }
+
+    /// @brief ends the stream of the writer that opened last with err, as the Core does
+    /// when its connection drops.
+    void end_stream(const x::errors::Error &err) {
+        std::shared_ptr<WriterStream> stream;
+        {
+            std::lock_guard lock(this->mu);
+            stream = this->last_stream;
+        }
+        {
+            std::lock_guard lock(stream->mu);
+            stream->err = err;
+        }
+        stream->cv.notify_all();
     }
 };
 

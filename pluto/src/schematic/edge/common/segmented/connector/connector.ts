@@ -12,58 +12,6 @@ import { box, direction, location, xy } from "@synnaxlabs/x";
 
 import type { diagram } from "@/vis/diagram/aether";
 
-export interface CheckIntegrityProps {
-  sourcePos: xy.XY;
-  targetPos: xy.XY;
-  next: Segment[];
-  prev: Segment[];
-}
-
-export const checkIntegrity = ({
-  sourcePos,
-  targetPos,
-  next,
-  prev,
-}: CheckIntegrityProps): boolean => {
-  const theoTarget = travelSegments(sourcePos, ...next);
-  if (xy.distance(theoTarget, targetPos) < 1) return true;
-  console.warn("Connector is out of sync with target");
-  console.log("Theoretical target", theoTarget);
-  console.log("Actual target", targetPos);
-  console.log("Segments", next);
-  console.log("Prev segments", prev);
-  return false;
-};
-
-export interface ChangeOrientationProps {
-  orientation: location.Outer;
-  segments: Segment[];
-}
-
-export const changeSourceOrientation = (props: ChangeOrientationProps): Segment[] =>
-  compressSegments(internalChangeOrientation(props, false));
-
-export const changeTargetOrientation = (props: ChangeOrientationProps): Segment[] =>
-  compressSegments(internalChangeOrientation(props, true));
-
-const internalChangeOrientation = (
-  { orientation, segments }: ChangeOrientationProps,
-  reverse: boolean,
-): Segment[] => {
-  const stumpsPidX = reverse ? segments.length - 1 : 0;
-  let next = [...segments];
-  const stump = next[stumpsPidX];
-  const currOrientation = segmentOrientation(stump);
-  if (currOrientation === orientation) return next;
-  const dir = direction.construct(orientation);
-  const newStumpLength = setOrientationOnLength(orientation, STUMP_LENGTH);
-  next = moveNodeInDirection(dir, xy.set(xy.ZERO, dir, -newStumpLength), next, reverse);
-  const newStump = { direction: dir, length: newStumpLength };
-  if (reverse) next.push(newStump);
-  else next.unshift(newStump);
-  return next;
-};
-
 export interface PrepareNodeProps {
   sourceStumpTip: xy.XY;
   sourceOrientation: location.Outer;
@@ -503,52 +451,6 @@ const findNonTargetIdx = (
     : segments.findIndex(internalCB);
 };
 
-const ROTATION_COUNT: Record<location.Outer, number> = {
-  left: 0,
-  top: 1,
-  right: 2,
-  bottom: 3,
-};
-
-export const resolveOrientation = (
-  nodeOrientation: location.Outer,
-  baseLocation: location.Outer,
-): location.Outer => {
-  let result = baseLocation;
-  for (let i = 0; i < ROTATION_COUNT[nodeOrientation]; i++)
-    result = location.rotate(result, "clockwise");
-  return result;
-};
-
-export interface BuildNewFromStateProps {
-  sourcePos: xy.XY;
-  targetPos: xy.XY;
-  sourceMeasured?: { width: number; height: number };
-  targetMeasured?: { width: number; height: number };
-  sourceOrientation: location.Outer;
-  targetOrientation: location.Outer;
-}
-
-export const buildNewFromState = ({
-  sourcePos,
-  targetPos,
-  sourceMeasured,
-  targetMeasured,
-  sourceOrientation,
-  targetOrientation,
-}: BuildNewFromStateProps): Segment[] => {
-  const sourceBox =
-    sourceMeasured != null ? box.construct(sourcePos, sourceMeasured) : box.ZERO;
-  const targetBox =
-    targetMeasured != null ? box.construct(targetPos, targetMeasured) : box.ZERO;
-  return createConnector({
-    source: { position: sourcePos, orientation: sourceOrientation },
-    target: { position: targetPos, orientation: targetOrientation },
-    sourceBox,
-    targetBox,
-  });
-};
-
 export interface NodePositionChange {
   key: string;
   newPos: xy.XY;
@@ -756,9 +658,11 @@ export interface BuildProps extends BuildNew {
   middleSegments: Segment[];
 }
 
-/// @brief routes an edge's full segment list: a fresh orthogonal connector when there
-/// are no middle segments, otherwise the user's middle segments stitched to the
-/// endpoints.
+/**
+ * @brief routes an edge's full segment list: a fresh orthogonal connector when there
+ * are no middle segments, otherwise the user's middle segments stitched to the
+ * endpoints.
+ */
 export const build = ({ middleSegments, ...endpoints }: BuildProps): Segment[] =>
   middleSegments.length === 0
     ? createConnector(endpoints)
@@ -767,26 +671,3 @@ export const build = ({ middleSegments, ...endpoints }: BuildProps): Segment[] =
         target: endpoints.target,
         middleSegments,
       });
-
-export const extractMiddle = (
-  segments: Segment[],
-  sourceOrientation: location.Outer,
-  targetOrientation: location.Outer,
-): Segment[] => {
-  if (segments.length === 0) return [];
-  const result = [...segments];
-  const srcStump = stump(sourceOrientation);
-  if (result[0].direction === srcStump.direction) {
-    const remaining = result[0].length - srcStump.length;
-    if (Math.abs(remaining) < 0.5) result.shift();
-    else result[0] = { ...result[0], length: remaining };
-  }
-  const tgtStump = stump(targetOrientation);
-  const lastIdx = result.length - 1;
-  if (lastIdx >= 0 && result[lastIdx].direction === tgtStump.direction) {
-    const remaining = result[lastIdx].length + tgtStump.length;
-    if (Math.abs(remaining) < 0.5) result.pop();
-    else result[lastIdx] = { ...result[lastIdx], length: remaining };
-  }
-  return result;
-};

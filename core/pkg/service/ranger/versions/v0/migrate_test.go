@@ -64,8 +64,8 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		g := group.Group{Name: name, Scope: resource.TypeBuiltin}
 		Expect(gSvc.NewWriter(tx).Create(ctx, &g)).To(Succeed())
-		Expect(gorp.WrapWriter[string, ontology.Relationship](tx).Set(
-			ctx, parentOf(parent, g.ResourceID()),
+		Expect(gorp.WrapWriter[string, *ontology.Relationship](tx).Set(
+			ctx, new(parentOf(parent, g.ResourceID())),
 		)).To(Succeed())
 		return g
 	}
@@ -86,7 +86,7 @@ var _ = Describe("Migration", func() {
 			// simulates the state of the DB before the range_groups migration was
 			// added.
 			bareTable := MustSucceed(gorp.OpenTable(
-				ctx, gorp.TableConfig[v0.Key, v0.Range]{DB: db},
+				ctx, gorp.TableConfig[v0.Key, *v0.Range]{DB: db},
 			))
 
 			tx := db.OpenTx()
@@ -118,10 +118,10 @@ var _ = Describe("Migration", func() {
 			Expect(ontology.DefineResources(
 				ctx, tx, r1.ResourceID(), r2.ResourceID(),
 			)).To(Succeed())
-			Expect(gorp.WrapWriter[string, ontology.Relationship](tx).Set(
+			Expect(gorp.WrapWriter[string, *ontology.Relationship](tx).Set(
 				ctx,
-				parentOf(subGroup.ResourceID(), r1.ResourceID()),
-				parentOf(subGroup.ResourceID(), r2.ResourceID()),
+				new(parentOf(subGroup.ResourceID(), r1.ResourceID())),
+				new(parentOf(subGroup.ResourceID(), r2.ResourceID())),
 			)).To(Succeed())
 
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -150,13 +150,12 @@ var _ = Describe("Migration", func() {
 			// There should be a new parent range named "Subgroup" whose time range
 			// is the union of r1 and r2.
 			var parentRange v0.Range
-			Expect(gorp.NewRetrieve[v0.Key, v0.Range]().
+			Expect(gorp.BindValue(gorp.NewRetrieve[v0.Key, *v0.Range]().
 				Where(gorp.Match(
 					func(_ gorp.Context, r *v0.Range) (bool, error) {
 						return r.Name == "Subgroup", nil
 					},
-				)).
-				Entry(&parentRange).Exec(ctx, db)).To(Succeed())
+				)), &parentRange).Exec(ctx, db)).To(Succeed())
 			Expect(parentRange.TimeRange).To(Equal(telem.TimeRange{
 				Start: telem.TimeStamp(10 * telem.Second),
 				End:   telem.TimeStamp(25 * telem.Second),
@@ -179,7 +178,7 @@ var _ = Describe("Migration", func() {
 		"Should swap the ends of a range that starts after it ends",
 		func(ctx SpecContext) {
 			bareTable := MustSucceed(gorp.OpenTable(
-				ctx, gorp.TableConfig[v0.Key, v0.Range]{DB: db},
+				ctx, gorp.TableConfig[v0.Key, *v0.Range]{DB: db},
 			))
 			r := v0.Range{
 				Key:       uuid.New(),
@@ -190,9 +189,9 @@ var _ = Describe("Migration", func() {
 			Expect(bareTable.Close()).To(Succeed())
 			runMigration(ctx)
 			var res v0.Range
-			Expect(gorp.NewRetrieve[v0.Key, v0.Range]().
-				Where(gorp.MatchKeys[v0.Key, v0.Range](r.Key)).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v0.Key, *v0.Range]().
+				Where(gorp.MatchKeys[v0.Key, *v0.Range](r.Key)),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res.TimeRange).To(Equal(telem.TimeRange{Start: 10, End: 20}))
 		},
 	)
@@ -233,14 +232,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Range]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Range]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Range
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Range](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Range](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},
@@ -273,7 +272,10 @@ var _ = Describe("NormalizeKeys", func() {
 			Migrations: []gorp.Migration{v0.NormalizeKeys},
 		})).To(Succeed())
 		var ranges []v0.Range
-		Expect(gorp.NewRetrieve[v0.Key, v0.Range]().Entries(&ranges).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v0.Key, *v0.Range](), &ranges).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(ranges).To(ConsistOf(
 			HaveField("Name", "range_0"),

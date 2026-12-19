@@ -44,17 +44,17 @@ func (d *drawer) DecodeOrc(r *orc.Reader) (err error) {
 
 var _ = Describe("Uses", func() {
 	var (
-		drawers *gorp.Table[string, drawer]
+		drawers *gorp.Table[string, *drawer]
 		sym     symbol.Symbol
 		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
 		sym = createSymbol(ctx, createGroup(ctx, nil))
-		drawers = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, drawer]{
+		drawers = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *drawer]{
 			DB:   db,
 			Name: string(resource.TypeSchematic),
-			References: []gorp.Reference[string, drawer]{gorp.NewKeyReference(
-				gorp.KeyReferenceConfig[string, drawer, symbol.Key]{
+			References: []gorp.Reference[string, *drawer]{gorp.NewKeyReference(
+				gorp.KeyReferenceConfig[string, *drawer, symbol.Key]{
 					Name:     "symbol",
 					Table:    string(resource.TypeSchematicSymbol),
 					OnDelete: gorp.Restrict,
@@ -75,7 +75,7 @@ var _ = Describe("Uses", func() {
 	})
 
 	It("Should return each record that draws the symbol", func(ctx SpecContext) {
-		Expect(drawers.NewCreate().Entries(&[]drawer{
+		Expect(drawers.NewCreate().Entries(&[]*drawer{
 			{Key: "a", Symbol: sym.Key},
 			{Key: "b", Symbol: sym.Key},
 		}).Exec(ctx, tx)).To(Succeed())

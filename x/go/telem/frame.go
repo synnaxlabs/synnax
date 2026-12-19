@@ -19,9 +19,11 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/bit"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
@@ -273,13 +275,26 @@ func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, &frame); err != nil {
 		return err
 	}
+	if len(frame.Keys) != len(frame.Series) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"frame has %d keys but %d series",
+			len(frame.Keys), len(frame.Series),
+		)
+	}
 	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
 	return nil
 }
 
 // Get gets all series in the frame matching the given key.
 func (f Frame[K]) Get(key K) MultiSeries {
-	series := make([]Series, 0, len(f.keys))
+	var n int
+	for i, k := range f.keys {
+		if k == key && !f.ShouldExcludeRaw(i) {
+			n++
+		}
+	}
+	series := make([]Series, 0, n)
 	for i, k := range f.keys {
 		if k == key && !f.ShouldExcludeRaw(i) {
 			series = append(series, f.series[i])
@@ -391,15 +406,30 @@ func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 // series of each key that a kept series names as its clock, unless untimed holds the
 // key of the kept series. It returns a shallow copy of the filtered frame.
 func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
-	var buf [8]uint32
-	clocks := buf[:0]
+	var (
+		buf    [clockSetSize]uint32
+		clocks = buf[:0]
+		many   set.Set[uint32]
+	)
 	for i, k := range f.keys {
 		if f.ShouldExcludeRaw(i) || !keys.Contains(k) || untimed.Contains(k) {
 			continue
 		}
-		if c := f.series[i].Clock; c != 0 && !slices.Contains(clocks, c) {
-			clocks = append(clocks, c)
+		c := f.series[i].Clock
+		if c == 0 {
+			continue
 		}
+		if many != nil {
+			many.Add(c)
+		} else if !slices.Contains(clocks, c) {
+			clocks = append(clocks, c)
+			if len(clocks) > clockSetSize {
+				many = set.New(clocks...)
+			}
+		}
+	}
+	if many != nil {
+		return f.filter(timed[K]{keys: keys, clocks: many}, len(f.keys), timed[K].has)
 	}
 	if len(clocks) == 0 {
 		return f.KeepKeys(keys)
@@ -427,9 +457,29 @@ func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
 	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
-// notContains is defined statically so that it doesn't accidentally escape to the heap,
-// applying more pressure on GC.
+// clockSetSize is the count of clocks past which KeepTimed finds them in a set. A scan
+// of a few clocks costs less than a hash.
+const clockSetSize = 8
+
+// timed holds the keys that KeepTimed keeps and the clocks they name.
+type timed[K types.SizedNumeric] struct {
+	keys   set.Set[K]
+	clocks set.Set[uint32]
+}
+
+func (t timed[K]) has(k K) bool {
+	return t.keys.Contains(k) || t.clocks.Contains(uint32(k))
+}
+
+// notContains and notInSet are defined statically so that they don't accidentally
+// escape to the heap, applying more pressure on GC.
 func notContains[T comparable](s []T, e T) bool { return !lo.Contains(s, e) }
+
+func notInSet[T comparable](s set.Set[T], e T) bool { return !s.Contains(e) }
+
+// excludeScanSize is the most key pairs that ExcludeKeys compares before it finds keys
+// in a set instead. Building the set costs more than a scan of fewer pairs.
+const excludeScanSize = 4096
 
 // ExcludeKeys filters the frame to include any keys that are NOT in the given slice,
 // returning a shallow copy of the filtered frame.
@@ -437,7 +487,10 @@ func (f Frame[K]) ExcludeKeys(keys []K) Frame[K] {
 	if len(keys) == 0 {
 		return f
 	}
-	return f.filter(keys, len(f.keys), notContains)
+	if len(keys)*len(f.keys) <= excludeScanSize {
+		return f.filter(keys, len(f.keys), notContains)
+	}
+	return f.filter(set.New(keys...), len(f.keys), notInSet)
 }
 
 func (f Frame[K]) filter[S any](src S, count int, keep func(S, K) bool) Frame[K] {

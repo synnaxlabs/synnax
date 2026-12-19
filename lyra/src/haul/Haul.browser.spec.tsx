@@ -12,10 +12,11 @@ import { type ReactElement, type ReactNode, useState } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Button } from "@/button";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { renderThemed, treatment } from "@/styletest";
+import { computed, dropHighlight, renderThemed, resolve, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
@@ -238,6 +239,151 @@ describe("Haul", () => {
       fireEvent.dragStart(screen.getByRole("treeitem", { name: "c" }), DRAG);
       expect(dimmed()).toEqual(["c"]);
     });
+  });
+});
+
+describe("Haul.useDropTarget", () => {
+  const CatSource = (): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+    return (
+      <button
+        data-testid="source"
+        onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+      />
+    );
+  };
+
+  const Target = (): ReactElement => {
+    const props = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType("cat"),
+      onDrop: ({ items }) => items,
+    });
+    return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
+  };
+
+  it("should highlight a target lightly during a drag and strongly under it", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target />
+      </Haul.Provider>,
+    );
+    const target = screen.getByTestId("target");
+    expect(dropHighlight(target)).toBe("none");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(dropHighlight(target)).toBe("light");
+    fireEvent.dragEnter(target, DRAG);
+    expect(dropHighlight(target)).toBe("strong");
+    fireEvent.dragLeave(target, DRAG);
+    expect(dropHighlight(target)).toBe("light");
+  });
+});
+
+describe("Haul.useDropTarget on a button", () => {
+  const CatSource = (): ReactElement => {
+    const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+    return (
+      <button
+        data-testid="source"
+        onDragStart={(event) => startDrag({ event, items: ITEMS, preview: null })}
+      />
+    );
+  };
+
+  const Target = (props: Button.ButtonProps): ReactElement => {
+    const dropProps = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType("cat"),
+      onDrop: ({ items }) => items,
+    });
+    return <Button.Button {...props} {...dropProps} />;
+  };
+
+  const border = (el: Element): string => computed(el, "border-top-color");
+  const ring = (el: Element): string => computed(el, "box-shadow");
+
+  it("should paint the drop border once on a bordered button", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="outlined" borderColor={5}>
+          Bordered
+        </Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Bordered");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(border(target)).toBe(resolve("var(--haul-border-color)"));
+    expect(ring(target)).toBe("none");
+    fireEvent.dragEnter(target, DRAG);
+    expect(border(target)).toBe(resolve("var(--haul-over-border-color)"));
+    expect(ring(target)).toBe("none");
+  });
+
+  it("should draw the drop border as a ring on a borderless button", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <CatSource />
+        <Target variant="text">Borderless</Target>
+      </Haul.Provider>,
+    );
+    const target = screen.getByText("Borderless");
+    fireEvent.dragStart(screen.getByTestId("source"), DRAG);
+    expect(ring(target)).toContain(resolve("var(--haul-border-color)"));
+    fireEvent.dragEnter(target, DRAG);
+    expect(ring(target)).toContain(resolve("var(--haul-over-border-color)"));
+  });
+});
+
+describe("Haul.useDropTarget with an OS file", () => {
+  // Starts the file haul in the capture phase of dragenter, as the Console window does.
+  const FileWindow = ({ children }: { children: ReactNode }): ReactElement => {
+    const ctx = Haul.useContext();
+    const dragging = Haul.useDraggingRef();
+    return (
+      <div
+        onDragEnterCapture={(event) => {
+          if (Haul.isFileDrag(event, dragging.current))
+            ctx?.start(Haul.ZERO_ITEM, [Haul.FILE]);
+        }}
+      >
+        {children}
+      </div>
+    );
+  };
+
+  const FileTarget = (): ReactElement => {
+    const props = Haul.useDropTarget({
+      type: "test-target",
+      canDrop: Haul.canDropOfType(Haul.FILE_TYPE),
+      onDrop: ({ items }) => items,
+    });
+    return <div data-testid="target" style={{ width: 100, height: 100 }} {...props} />;
+  };
+
+  // A browser ignores a write to effectAllowed outside dragstart. The spec defines it.
+  const fileDrag = (): { dataTransfer: DataTransfer } => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["{}"], "export.json"));
+    Object.defineProperty(dataTransfer, "effectAllowed", { value: "all" });
+    return { dataTransfer };
+  };
+
+  it("should highlight a target strongly when a file enters the window on it", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <FileWindow>
+          <FileTarget />
+        </FileWindow>
+      </Haul.Provider>,
+    );
+    const target = screen.getByTestId("target");
+    const drag = fileDrag();
+    fireEvent.dragEnter(target, drag);
+    fireEvent.dragOver(target, drag);
+    await waitFor(() => expect(target.hasAttribute("data-drag-over")).toBe(true));
+    expect(dropHighlight(target)).toBe("strong");
   });
 });
 

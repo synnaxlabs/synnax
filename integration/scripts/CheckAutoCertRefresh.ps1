@@ -22,7 +22,7 @@ if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 
 function Start-Core($listen, $log) {
-    $cmdArgs = "/c `"`"$binary`" start -m -d `"$work\data`" --auto-cert --listen $listen --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
+    $cmdArgs = "/c `"`"$binary`" start -m --password synnax-test-password -d `"$work\data`" --auto-cert --listen $listen --certs-dir `"$work\certs`" --log-file-path `"$work\logs\synnax.log`" > `"$log`" 2>&1`""
     Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WindowStyle Hidden -PassThru
 }
 

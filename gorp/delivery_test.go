@@ -11,6 +11,7 @@ package gorp_test
 
 import (
 	"context"
+	"iter"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,54 +20,25 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var errCommit = errors.New("commit failed")
 
-// failingKV fails each commit while failed is true.
-type failingKV struct {
-	kv.DB
-	failed bool
-}
-
-func (d *failingKV) OpenTx() kv.Tx { return failingTx{Tx: d.DB.OpenTx(), db: d} }
-
-type failingTx struct {
-	kv.Tx
-	db *failingKV
-}
-
-func (t failingTx) Commit(ctx context.Context, opts ...any) error {
-	if t.db.failed {
-		return errCommit
-	}
-	return t.Tx.Commit(ctx, opts...)
-}
-
-// holdingKV calls hold, when set, after each commit applies and before the commit
-// returns.
-type holdingKV struct {
-	kv.DB
-	hold func(context.Context)
-}
-
-func (d *holdingKV) OpenTx() kv.Tx { return holdingTx{Tx: d.DB.OpenTx(), db: d} }
-
-type holdingTx struct {
-	kv.Tx
-	db *holdingKV
-}
-
-func (t holdingTx) Commit(ctx context.Context, opts ...any) error {
-	if err := t.Tx.Commit(ctx, opts...); err != nil {
-		return err
-	}
-	if t.db.hold != nil {
-		t.db.hold(ctx)
-	}
-	return nil
+// openFailingKV opens a store that fails each commit while failed is true.
+func openFailingKV(failed *bool) kv.DB {
+	return memkv.NewHooked(pebblekv.Config{OnCommit: func(
+		_ context.Context,
+		_ iter.Seq[[]byte],
+		commit func() error,
+	) error {
+		if *failed {
+			return errCommit
+		}
+		return commit()
+	}})
 }
 
 var _ = Describe("Delivery", func() {
@@ -117,10 +89,24 @@ var _ = Describe("Delivery", func() {
 		) (firstApplied, secondApplied chan struct{}) {
 			GinkgoHelper()
 			firstApplied, secondApplied = make(chan struct{}), make(chan struct{})
-			store := &holdingKV{DB: memkv.New()}
-			open(ctx, store)
-			var applied atomic.Int32
-			store.hold = func(ctx context.Context) {
+			var (
+				hold    func(context.Context)
+				applied atomic.Int32
+			)
+			open(ctx, memkv.NewHooked(pebblekv.Config{OnCommit: func(
+				ctx context.Context,
+				_ iter.Seq[[]byte],
+				commit func() error,
+			) error {
+				if err := commit(); err != nil {
+					return err
+				}
+				if hold != nil {
+					hold(ctx)
+				}
+				return nil
+			}}))
+			hold = func(ctx context.Context) {
 				switch applied.Add(1) {
 				case 1:
 					close(firstApplied)
@@ -188,13 +174,13 @@ var _ = Describe("Delivery", func() {
 	)
 
 	It("Should give no number to a failed commit", func(ctx SpecContext) {
-		store := &failingKV{DB: memkv.New()}
-		open(ctx, store)
+		var failed bool
+		open(ctx, openFailingKV(&failed))
 		commits := collect()
 		Expect(db.WithTx(ctx, create(ctx, 1))).To(Succeed())
-		store.failed = true
+		failed = true
 		Expect(db.WithTx(ctx, create(ctx, 2))).To(MatchError(errCommit))
-		store.failed = false
+		failed = false
 		// A ticket that the failed commit took would block this commit.
 		committed := make(chan error, 1)
 		go func() { committed <- db.WithTx(ctx, create(ctx, 3)) }()

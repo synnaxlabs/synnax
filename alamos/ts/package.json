@@ -23,7 +23,7 @@
     "directory": "alamos/ts"
   },
   "engines": {
-    "node": "^22.20 || >=24.5"
+    "node": "^22.20.0 || ^24.5.0 || >=26"
   },
   "scripts": {
     "prepack": "node ../../scripts/pack_licenses_ts.mjs",
@@ -63,6 +63,7 @@
       "types": "./dist/src/index.d.ts",
       "default": "./dist/alamos.js"
     },
+    "./package.json": "./package.json",
     "./dev": {
       "types": "./dist/src/dev/index.d.ts",
       "default": "./dist/dev.js"

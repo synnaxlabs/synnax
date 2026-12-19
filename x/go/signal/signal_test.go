@@ -268,7 +268,7 @@ var _ = Describe("Signal", func() {
 		It("Should send a value to the channel", func() {
 			v := make(chan int, 1)
 			Expect(signal.SendUnderContext(context.Background(), v, 1)).To(Succeed())
-			Expect(<-v).To(Equal(1))
+			Expect(v).To(Receive(Equal(1)))
 		})
 
 		It(
@@ -409,6 +409,34 @@ var _ = Describe("Signal", func() {
 			cancel()
 			wg.Wait()
 			Eventually(done).Should(BeClosed())
+		})
+
+		It("Should report a restarted routine as running", func() {
+			var (
+				attempts atomic.Int32
+				running  = make(chan struct{})
+			)
+			ctx, cancel := signal.Isolated()
+			ctx.Go(
+				func(ctx context.Context) error {
+					if attempts.Add(1) == 1 {
+						panic("panicking once")
+					}
+					close(running)
+					<-ctx.Done()
+					return ctx.Err()
+				},
+				signal.WithKey("retried"),
+				signal.WithRetryOnPanic(),
+				signal.WithBaseRetryInterval(time.Millisecond),
+			)
+			Eventually(running).Should(BeClosed())
+			Expect(ctx.Routines()).To(ConsistOf(And(
+				HaveField("Key", "retried"),
+				HaveField("State", signal.RoutineStateRunning),
+			)))
+			cancel()
+			Expect(ctx.Wait()).To(MatchError(context.Canceled))
 		})
 	})
 

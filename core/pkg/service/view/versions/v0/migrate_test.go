@@ -25,7 +25,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v0.Key, v0.View]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v0.Key, *v0.View]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -33,9 +33,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v0.NameMigration},
 		})).To(Succeed())
 		var out v0.View
-		Expect(gorp.NewRetrieve[v0.Key, v0.View]().
-			Where(gorp.MatchKeys[v0.Key, v0.View](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v0.Key, *v0.View]().
+			Where(gorp.MatchKeys[v0.Key, *v0.View](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

@@ -45,7 +45,8 @@ func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and
 // an absent color stays absent. A staleness timeout in seconds becomes a span of at
-// least 1 second, and one that is not a positive number becomes 5 seconds.
+// least 1 second, and one that is not a positive number becomes 5 seconds. A rolling
+// average clamps to 1 through 65535, and a precision clamps to 0 through 17.
 func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
 	c, err := autoMigrateCellConfig(ctx, old)
 	if err != nil {
@@ -63,6 +64,8 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 		v.TextColor = fixed(o.TextColor)
 		v.StalenessColor = fixed(o.StalenessColor)
 		v.StalenessTimeout = migrateStalenessTimeout(o.StalenessTimeout)
+		v.RollingAverage = uint16(min(max(o.RollingAverage, 1), math.MaxUint16))
+		v.Precision = migratePrecision(o.Precision)
 		c.Variant = v
 	}
 	return c, nil
@@ -83,6 +86,13 @@ func fixed(c *xcolor.Color) *color.Ref {
 		return nil
 	}
 	return &color.Ref{Variant: color.FixedRef{Value: *c}}
+}
+
+func migratePrecision(p *int32) *uint8 {
+	if p == nil {
+		return nil
+	}
+	return new(uint8(min(max(*p, 0), 17)))
 }
 
 // maxStalenessTimeout is the largest span a JavaScript number holds exactly.

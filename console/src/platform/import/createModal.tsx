@@ -9,6 +9,7 @@
 
 import "@/platform/import/createModal.css";
 
+import { TooLargeError } from "@synnaxlabs/client";
 import type { UploadBody } from "@synnaxlabs/freighter";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -19,6 +20,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { FS } from "@/platform/fs";
+import { Impact } from "@/platform/impact";
 import { isZipFile, zipFiles } from "@/platform/import/zip";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
@@ -52,7 +54,18 @@ export const createModal = ({ header, resourceName, useOnImport }: CreateModalAr
     const errorMessage = `Failed to import ${resourceName}`;
 
     const importZip = async (bundle: UploadBody, filename: string): Promise<void> => {
-      const name = await onImport(bundle, filename);
+      let name: string;
+      try {
+        name = await onImport(bundle, filename);
+      } catch (e) {
+        if (!TooLargeError.matches(e)) return handleError(e, errorMessage);
+        addStatus({
+          variant: "error",
+          message: errorMessage,
+          description: Impact.IMPORT_TOO_LARGE,
+        });
+        return;
+      }
       addStatus({ variant: "success", name, message: `Imported ${resourceName}` });
       close();
     };

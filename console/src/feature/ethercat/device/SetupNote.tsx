@@ -153,7 +153,11 @@ const DeviceStatusNote = ({
   switchable,
 }: DeviceStatusNoteProps): ReactElement => (
   <SwitchNote slave={slave} switchable={switchable} title={deviceStatus.message}>
-    {deviceStatus.description !== "" && <Detail>{deviceStatus.description}</Detail>}
+    {deviceStatus.description !== "" && (
+      <Status.Description level="small" color={9}>
+        {deviceStatus.description}
+      </Status.Description>
+    )}
   </SwitchNote>
 );
 

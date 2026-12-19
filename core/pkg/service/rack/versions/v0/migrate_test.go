@@ -58,16 +58,15 @@ var _ = Describe("Migration", func() {
 	retrieveRack := func(ctx context.Context, key v0.Key) v0.Rack {
 		GinkgoHelper()
 		var r v0.Rack
-		Expect(gorp.NewRetrieve[v0.Key, v0.Rack]().
-			Where(gorp.MatchKeys[v0.Key, v0.Rack](key)).
-			Entry(&r).
+		Expect(gorp.BindValue(gorp.NewRetrieve[v0.Key, *v0.Rack]().
+			Where(gorp.MatchKeys[v0.Key, *v0.Rack](key)), &r).
 			Exec(ctx, db)).To(Succeed())
 		return r
 	}
 
 	countRacks := func(ctx context.Context) int {
 		GinkgoHelper()
-		return MustSucceed(gorp.NewRetrieve[v0.Key, v0.Rack]().Count(ctx, db))
+		return MustSucceed(gorp.NewRetrieve[v0.Key, *v0.Rack]().Count(ctx, db))
 	}
 
 	It("Should create unknown statuses for racks missing them", func(ctx SpecContext) {
@@ -75,7 +74,7 @@ var _ = Describe("Migration", func() {
 			Key:  v0.Key(1<<16 | 50),
 			Name: "rack without status",
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Rack]().
+		Expect(gorp.NewCreate[v0.Key, *v0.Rack]().
 			Entry(&r).
 			Exec(ctx, db)).To(Succeed())
 
@@ -98,7 +97,7 @@ var _ = Describe("Migration", func() {
 			Key:  65538,
 			Name: "sy_node_1_rack",
 		}
-		Expect(gorp.NewCreate[v0.Key, v0.Rack]().
+		Expect(gorp.NewCreate[v0.Key, *v0.Rack]().
 			Entry(&legacyEmbeddedRack).
 			Exec(ctx, db)).To(Succeed())
 
@@ -118,7 +117,7 @@ var _ = Describe("Migration", func() {
 				Name:     "Some Other Embedded Rack",
 				Embedded: true,
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Rack]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Rack]().
 				Entry(&mismatchedRack).
 				Exec(ctx, db)).To(Succeed())
 
@@ -139,7 +138,7 @@ var _ = Describe("Migration", func() {
 				Name:     "Node 1 Embedded Driver",
 				Embedded: true,
 			}
-			Expect(gorp.NewCreate[v0.Key, v0.Rack]().
+			Expect(gorp.NewCreate[v0.Key, *v0.Rack]().
 				Entry(&existingRack).
 				Exec(ctx, db)).To(Succeed())
 
@@ -168,7 +167,7 @@ var _ = Describe("Status backfill", func() {
 
 			rackKey := v0.Key(1<<16 | 1)
 			testRack := &v0.Rack{Key: rackKey, Name: "Migration Test Rack"}
-			Expect(gorp.NewCreate[v0.Key, v0.Rack]().Entry(testRack).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v0.Key, *v0.Rack]().Entry(testRack).Exec(ctx, db)).
 				To(Succeed())
 
 			// Write a status using Status[any] with the rack key as float64, simulating
@@ -188,7 +187,7 @@ var _ = Describe("Status backfill", func() {
 			// The rack table is not open during its own migration, so the status skips
 			// reference checks.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statusSvc.NewMigrationWriter(tx).Set(ctx, legacyStatus)
+				return statusSvc.NewMigrationWriter(tx).Set(ctx, &legacyStatus)
 			})).
 				To(Succeed())
 
@@ -231,14 +230,14 @@ var _ = Describe("NormalizeKeys", func() {
 				e.GorpKey(),
 				e,
 			)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Rack]{
+			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, *v0.Rack]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.NormalizeKeys},
 			}))
 			var res v0.Rack
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[v0.Key, v0.Rack](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[v0.Key, *v0.Rack](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

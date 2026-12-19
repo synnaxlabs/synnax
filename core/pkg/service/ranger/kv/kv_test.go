@@ -41,10 +41,7 @@ var _ = Describe("KV", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		g := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: channeltestutil.NameRules(),
-			DB:        db,
-		}))
+		g := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,
 		}))

@@ -26,6 +26,8 @@ public:
     Timestamp local_start_t = Timestamp(0);
     /// @brief most recently measured clock skew
     TimeSpan last_skew = TimeSpan::ZERO();
+    /// @brief round trip time of the most recent measurement
+    TimeSpan last_round_trip = TimeSpan::ZERO();
 
     /// @brief default constructor
     ClockSkewCalculator() = default;
@@ -46,14 +48,19 @@ public:
         const auto this_midpoint_t = this->local_start_t +
                                      (local_end_t - this->local_start_t) / 2;
         this->last_skew = this_midpoint_t - remote_midpoint_t;
+        this->last_round_trip = local_end_t - this->local_start_t;
     }
+
+    /// @brief returns the round trip of the most recent measurement. The skew is off by
+    /// at most half of it.
+    [[nodiscard]] TimeSpan round_trip() const { return this->last_round_trip; }
 
     /// @brief returns the most recently measured clock skew
     /// @return TimeSpan representing the clock skew
     [[nodiscard]] TimeSpan skew() const { return this->last_skew; }
 
-    /// @brief checks if the absolute value of the average clock skew exceeds a
-    /// threshold
+    /// @brief checks if the absolute value of the most recently measured clock skew
+    /// exceeds a threshold
     /// @param threshold The maximum acceptable clock skew
     /// @return true if the absolute skew exceeds the threshold, false otherwise
     [[nodiscard]] bool exceeds(const TimeSpan &threshold) const {

@@ -77,7 +77,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					// Two domains before the read, each in its own file.
 					write(1, 2)
@@ -105,7 +105,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 						// The bound makes a read that does not end fail instead of
 						// hang.
 						var out []int64
-						for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+						for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 							out = append(out, read(iter)...)
 						}
 						Expect(iter.Error()).To(Succeed())
@@ -114,8 +114,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 					iters := make([]*cesium.Iterator, readers)
 					for r := range iters {
 						iters[r] = open()
-						Expect(iters[r].SeekFirst()).To(BeTrue())
-						Expect(iters[r].Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(iters[r].SeekFirst(ctx)).To(BeTrue())
+						Expect(iters[r].Next(ctx, cesium.AutoSpan)).To(BeTrue())
 						Expect(read(iters[r])).To(Equal([]int64{10, 11, 12, 13}))
 					}
 					closed := make([]bool, readers)
@@ -130,6 +130,7 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							Expect(db.DeleteTimeRange(
 								ctx,
 								keys,
+								nil,
 								(telem.TimeStamp(s.first) * telem.SecondTS).Range(
 									telem.TimeStamp(s.last+1)*telem.SecondTS,
 								),
@@ -153,8 +154,8 @@ var _ = Describe("Check: chunk reads that hold the index across deletes and garb
 							}()
 						case s.fresh:
 							iter := open()
-							Expect(iter.SeekFirst()).To(BeTrue())
-							Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+							Expect(iter.SeekFirst(ctx)).To(BeTrue())
+							Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 							got := append(read(iter), rest(iter)...)
 							Expect(iter.Close()).To(Succeed())
 							Expect(got).To(Equal(

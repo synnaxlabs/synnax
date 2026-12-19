@@ -15,10 +15,8 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/internal/index"
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/gorp/internal/keyset"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -62,7 +60,7 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 	name  string
 	space string
 	// value returns the value of an entry, and false when the entry holds none.
-	value func(e *E) (V, bool)
+	value func(e E) (V, bool)
 	store *index.Lookup[*txState, K, V]
 	// members is the space of the index on the DB of its table, and table is the name
 	// of that table. Both are set when the index joins its space. joined is true from
@@ -81,7 +79,7 @@ type UniqueIndex[K Key, E Entry[K], V comparable] struct {
 func NewUniqueIndex[K Key, E Entry[K], V comparable](
 	name string,
 	space string,
-	value func(e *E) (V, bool),
+	value func(e E) (V, bool),
 ) *UniqueIndex[K, E, V] {
 	return &UniqueIndex[K, E, V]{
 		name:  name,
@@ -94,22 +92,22 @@ func NewUniqueIndex[K Key, E Entry[K], V comparable](
 // Name implements Index.
 func (u *UniqueIndex[K, E, V]) Name() string { return u.name }
 
-func (u *UniqueIndex[K, E, V]) populate() (func(*E), func(error)) {
+func (u *UniqueIndex[K, E, V]) populate() (func(E), func(error)) {
 	insert, finish := u.store.Populate()
-	return func(entry *E) {
+	return func(entry E) {
 			if v, ok := u.value(entry); ok {
-				insert((*entry).GorpKey(), v)
+				insert(entry.GorpKey(), v)
 			}
 		},
 		func(err error) { finish(populateErr(u.name, err)) }
 }
 
-func (u *UniqueIndex[K, E, V]) stageSet(tx Tx, entry *E) {
+func (u *UniqueIndex[K, E, V]) stageSet(tx Tx, entry E) {
 	if v, ok := u.value(entry); ok {
-		u.store.Stage(tx.txIdentity(), (*entry).GorpKey(), v)
+		u.store.Stage(tx.txIdentity(), entry.GorpKey(), v)
 		return
 	}
-	u.store.StageDelete(tx.txIdentity(), (*entry).GorpKey())
+	u.store.StageDelete(tx.txIdentity(), entry.GorpKey())
 }
 
 func (u *UniqueIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -117,7 +115,7 @@ func (u *UniqueIndex[K, E, V]) stageDelete(tx Tx, key K) {
 }
 
 // check implements checkedIndex.
-func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e *E) error {
+func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e E) error {
 	v, ok := u.value(e)
 	if !ok {
 		return nil
@@ -126,7 +124,7 @@ func (u *UniqueIndex[K, E, V]) check(ctx context.Context, tx Tx, e *E) error {
 		return err
 	}
 	scope := tx.txIdentity()
-	k := (*e).GorpKey()
+	k := e.GorpKey()
 	held, holds, err := u.store.Value(scope, k)
 	if err != nil || (holds && held == v) {
 		return err
@@ -208,31 +206,14 @@ func (u *UniqueIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 func (u *UniqueIndex[K, E, V]) FilterFunc(
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
-	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
-			values, err := f(newContext(ctx, snap))
-			if err != nil {
-				return resolved[K, E]{}, err
-			}
-			values = lo.Uniq(values)
-			in := index.AnyOf(values)
-			eval := func(_ Context, e *E, _, _ []byte) (bool, error) {
-				return u.holds(e, in), nil
-			}
-			keys, err := probe(ctx, u.store, snap, values)
-			if errors.Is(err, ErrIndexInvalid) {
-				return resolved[K, E]{eval: eval}, nil
-			}
-			if err != nil {
-				return resolved[K, E]{}, err
-			}
-			return resolved[K, E]{keys: keyset.Hashed(keys), eval: eval}, nil
-		},
-	}
+	return indexFilterFunc[K, E, V](u, f)
 }
 
+// readSide implements funcIndex.
+func (u *UniqueIndex[K, E, V]) readSide() indexStore[K, V] { return u.store }
+
 // holds reports whether e holds a value that in accepts.
-func (u *UniqueIndex[K, E, V]) holds(e *E, in func(V) bool) bool {
+func (u *UniqueIndex[K, E, V]) holds(e E, in func(V) bool) bool {
 	v, ok := u.value(e)
 	return ok && in(v)
 }
@@ -274,15 +255,53 @@ func (u *UniqueIndex[K, E, V]) holder(
 	return NewTarget(u.table, k), true, nil
 }
 
-// stored implements uniqueMember.
+// stored implements uniqueMember. It reads the entries with the keys that the index
+// maps to v, with no query and no binding, since it returns only a key.
 func (u *UniqueIndex[K, E, V]) stored(
 	ctx context.Context,
 	snap Snapshot,
 	v V,
 ) (Target, bool, error) {
+	keys, err := probe(ctx, u.store, snap, []V{v})
+	if err != nil {
+		if errors.Is(err, ErrIndexInvalid) {
+			return u.scanStored(ctx, snap, v)
+		}
+		return Target{}, false, err
+	}
+	if len(keys) == 0 {
+		return Target{}, false, nil
+	}
+	var (
+		gorpCtx = newContext(ctx, snap)
+		all     Filter[K, E]
+		s       = sink[K, E]{reader: wrapReader[K, E](snap, u.prefix)}
+	)
+	for _, k := range keys {
+		found, _, err := all.read(gorpCtx, k, nil, &s)
+		if err != nil {
+			return Target{}, false, err
+		}
+		// A commit in flight can fail, so its key need not hold v.
+		if !found {
+			continue
+		}
+		if held, ok := u.value(s.cur); ok && held == v {
+			return NewTarget(u.table, k), true, nil
+		}
+	}
+	return Target{}, false, nil
+}
+
+// scanStored is stored for an index that failed to populate: it checks every entry.
+func (u *UniqueIndex[K, E, V]) scanStored(
+	ctx context.Context,
+	snap Snapshot,
+	v V,
+) (Target, bool, error) {
+	var held []E
 	r := NewRetrieve[K, E]()
 	r.keyPrefix = u.prefix
-	var held []E
 	if err := r.
 		Where(u.FilterFunc(func(Context) ([]V, error) { return []V{v}, nil })).
 		Entries(&held).
@@ -343,7 +362,7 @@ type checkedIndex[K Key, E Entry[K]] interface {
 	Index[K, E]
 	// check returns a UniqueError when another entry of the space holds the value of e
 	// in tx, unless the entry of e already holds that value in tx.
-	check(ctx context.Context, tx Tx, e *E) error
+	check(ctx context.Context, tx Tx, e E) error
 	// release stages, in tx, the removal of the values of the entries with the text
 	// keys keys.
 	release(tx Tx, keys []string) error

@@ -312,7 +312,7 @@ func (m *monitor) outageStarted(state rackState, now telem.TimeStamp) bool {
 
 func (m *monitor) handleChange(
 	ctx context.Context,
-	t gorp.TxReader[status.Key, status.Status[any]],
+	t gorp.TxReader[status.Key, *status.Status[any]],
 ) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -327,9 +327,9 @@ func (m *monitor) handleChange(
 		}
 		switch owner.Type {
 		case resource.TypeRack:
-			m.handleRackStatus(*owner, ch.Value)
+			m.handleRackStatus(*owner, *ch.Value)
 		case resource.TypeTask:
-			m.handleTaskStatus(ch.Key, ch.Value)
+			m.handleTaskStatus(ch.Key, *ch.Value)
 		case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
 			resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 			resource.TypeLabel, resource.TypeLineplot, resource.TypeLog,
@@ -350,6 +350,7 @@ func (m *monitor) handleChange(
 			resource.TypeUDPSocket,
 			resource.TypeSerialPort,
 			resource.TypeCANBus,
+			resource.TypeWebsocketServer,
 			resource.TypeCalculation:
 			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		default:

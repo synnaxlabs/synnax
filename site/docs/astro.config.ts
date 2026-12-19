@@ -20,6 +20,7 @@ import { defineConfig, envField } from "astro/config";
 
 import { ORIGIN as ALGOLIA } from "./src/components/search/algolia";
 import { HASHES } from "./src/inline";
+import { clients } from "./src/util/clients";
 import { tokenSource } from "./src/util/githubApp";
 import { IMAGES } from "./src/util/images";
 import { inlineCode } from "./src/util/inlineCode";
@@ -88,7 +89,7 @@ export default defineConfig({
     define: { __DOCS_VERSION__: JSON.stringify(version) },
   },
   markdown: {
-    processor: satteri({ hastPlugins: [outline, inlineCode, quantities] }),
+    processor: satteri({ hastPlugins: [outline, clients, inlineCode, quantities] }),
     shikiConfig: {
       theme,
       langs: [arcGrammar],

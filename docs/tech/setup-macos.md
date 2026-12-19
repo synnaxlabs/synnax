@@ -71,13 +71,11 @@ go version
 The output should look something like
 
 ```text
-go version go1.26.5 darwin/arm64
+go version go1.27.5 darwin/arm64
 ```
 
-Each Go module pins its toolchain in `go.mod`. The Core currently does not compile with
-Go 1.27, because a Pebble dependency uses runtime internals that 1.27 removed. If your
-local Go is newer than the pinned version, prefix commands in `core/` with
-`GOTOOLCHAIN=go1.26.5`, and Go downloads the correct toolchain for you.
+Each Go module pins its Go version in `go.mod`. If your local Go is older than the
+pinned version, Go downloads the correct toolchain for you.
 
 As an additional check, run some test cases. In the repository root, run
 

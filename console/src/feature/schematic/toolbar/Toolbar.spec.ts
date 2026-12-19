@@ -18,6 +18,7 @@ import {
   createActiveBinding,
   createSymbolPayload,
   createValveNode,
+  findToolbarTab,
   pickSymbol,
   preloadTab,
   renderSchematic,
@@ -95,7 +96,7 @@ describe("Toolbar", () => {
       const { key, store } = await renderSchematic(TabToolbar, {
         sessionState: { editable: true },
       });
-      fireEvent.click(await screen.findByText("Control"));
+      fireEvent.click(await findToolbarTab("Control"));
       await screen.findByText("Control authority");
       const switchInput = getSwitch("Show control state legend");
       expect(
@@ -156,6 +157,7 @@ describe("Toolbar", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },
@@ -208,8 +210,9 @@ describe("Toolbar", () => {
       expect(screen.queryByLabelText("Change symbol")).toBeNull();
     });
 
-    it("marks the current symbol in the symbols tab", async () => {
-      await renderSelected({ n1: createValveNode() });
+    // isMarked returns whether the symbols tab marks the item of the built-in symbol
+    // with the key as current. It searches for the name, which other symbols may share.
+    const isMarked = async (key: string, name: string): Promise<boolean> => {
       fireEvent.click(await screen.findByLabelText("Change symbol"));
       const symbols = await waitFor(() => {
         const el = document.querySelector<HTMLElement>(".console-schematic__symbols");
@@ -217,12 +220,24 @@ describe("Toolbar", () => {
         return el;
       });
       fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
-        target: { value: "Generic" },
+        target: { value: name },
       });
-      const current = (
-        await within(symbols).findByText("Generic", { selector: "small" })
-      ).parentElement;
-      expect(current?.classList.contains("lyra--selected")).toBe(true);
+      const named = await within(symbols).findAllByText(name, { selector: "small" });
+      const item = named.map((el) => el.parentElement).find((el) => el?.id === key);
+      assertDefined(item);
+      return item.classList.contains("lyra--selected");
+    };
+
+    it("marks the current symbol in the symbols tab", async () => {
+      await renderSelected({
+        n1: createValveNode({ spec: { type: "builtin", name: "solenoid_valve" } }),
+      });
+      expect(await isMarked("solenoid_valve", "Solenoid")).toBe(true);
+    });
+
+    it("marks the item that the alias of the symbol stands for", async () => {
+      await renderSelected({ n1: createValveNode() });
+      expect(await isMarked("gate_valve", "Gate")).toBe(true);
     });
 
     it("changes the symbol without adding one", async () => {

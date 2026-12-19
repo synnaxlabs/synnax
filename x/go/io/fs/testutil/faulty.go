@@ -56,7 +56,7 @@ type options struct {
 	fail map[FaultOp]set.Set[string]
 	// after holds every failure back until this operation has run.
 	after FaultOp
-	// beforeWrite runs at the start of every File.Write.
+	// beforeWrite runs at the start of every File.Write and File.WriteAt.
 	beforeWrite func()
 	// beforeRemove runs at the start of every FS.Remove.
 	beforeRemove func()
@@ -135,8 +135,8 @@ func WithFailAfter(op FaultOp) FaultyFSOption {
 	return func(o *options) { o.after = op }
 }
 
-// WithBeforeWrite runs f at the start of every File.Write, and the write waits for f. A
-// test can use it to hold a write in progress.
+// WithBeforeWrite runs f at the start of every File.Write and File.WriteAt, and the
+// write waits for f. A test can use it to hold a write in progress.
 func WithBeforeWrite(f func()) FaultyFSOption {
 	return func(o *options) { o.beforeWrite = f }
 }
@@ -273,6 +273,16 @@ type faultyFile struct {
 	name string
 }
 
+// beforeWrite runs the function that WithBeforeWrite set, if any.
+func (fs *FaultyFS) beforeWrite() {
+	fs.mu.Lock()
+	before := fs.mu.opts.beforeWrite
+	fs.mu.Unlock()
+	if before != nil {
+		before()
+	}
+}
+
 func (f *faultyFile) ReadAt(p []byte, off int64) (int, error) {
 	if err := f.fs.fault(FaultOpReadAt, f.name); err != nil {
 		return 0, err
@@ -281,12 +291,7 @@ func (f *faultyFile) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (f *faultyFile) Write(p []byte) (int, error) {
-	f.fs.mu.Lock()
-	before := f.fs.mu.opts.beforeWrite
-	f.fs.mu.Unlock()
-	if before != nil {
-		before()
-	}
+	f.fs.beforeWrite()
 	if err := f.fs.fault(FaultOpWrite, f.name); err != nil {
 		return 0, err
 	}
@@ -294,6 +299,7 @@ func (f *faultyFile) Write(p []byte) (int, error) {
 }
 
 func (f *faultyFile) WriteAt(p []byte, off int64) (int, error) {
+	f.fs.beforeWrite()
 	if err := f.fs.fault(FaultOpWriteAt, f.name); err != nil {
 		return 0, err
 	}

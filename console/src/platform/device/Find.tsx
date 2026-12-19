@@ -59,9 +59,9 @@ const State = ({ variant, message, description, action }: StateProps): ReactElem
         {message}
       </Text.Text>
       {description != null && description.length > 0 && (
-        <Text.Text level="small" color={9}>
+        <Status.Description level="small" color={9}>
           {description}
-        </Text.Text>
+        </Status.Description>
       )}
     </Flex.Box>
     {action}
@@ -414,10 +414,11 @@ export const Find = (props: FindProps): ReactElement => {
   return <ListFound>{(devices) => <View {...props} devices={devices} />}</ListFound>;
 };
 
-export interface FindModalParams extends Pick<FindProps, "hardware"> {}
+export interface FindModalParams extends Pick<FindProps, "hardware" | "rack"> {}
 
 const FindModal = ({
   hardware,
+  rack,
   close,
 }: Session.Modals.ContentProps<FindModalParams, string>): ReactElement => {
   const [configuring, setConfiguring] = useState<string | null>(null);
@@ -425,6 +426,7 @@ const FindModal = ({
     return (
       <Find
         hardware={hardware}
+        rack={rack}
         // A form that suspends would hide the list and so close its native dialog.
         onConfigure={(key) => startTransition(() => setConfiguring(key))}
       />

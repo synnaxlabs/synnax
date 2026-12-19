@@ -25,7 +25,7 @@ import (
 
 func main() {
 	configureInstrumentation()
-	handler, err := ihttp.New(context.Background())
+	handler, err := ihttp.New()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,6 +39,8 @@ func main() {
 
 	err = func() error {
 		sCtx, cancel := xsignal.Isolated()
+		// cancel ends the streams after the server drains.
+		sCtx.Go(handler.Run)
 		sCtx.Go(func(context.Context) error {
 			return errors.Skip(srv.ListenAndServe(), http.ErrServerClosed)
 		})
@@ -46,7 +48,6 @@ func main() {
 		if err := srv.Shutdown(context.Background()); err != nil {
 			return err
 		}
-		handler.Stop()
 		cancel()
 		return sCtx.Wait()
 	}()

@@ -37,8 +37,7 @@ type ungrouping struct {
 	// parents maps the key of each of folders to the parent that takes its child
 	// folders.
 	parents map[group.Key]*resource.ID
-	// text is the text part of the plan.
-	text texting
+	text    texting
 }
 
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
@@ -49,14 +48,16 @@ type ungrouping struct {
 // move deletes is an entry with the effect delete, as PlanMove plans. Each Arc and
 // calculation whose text names a path below the folders is an entry with the effect
 // update_text. No entry offers a choice. A group that is not a channel folder fails
-// with a validation error. pass is what PrepareUngroup prepared, or nil.
+// with a validation error. pass is what PrepareUngroup prepared, or nil. Plan.Kept
+// counts only the records that allowed accepts, or each record when allowed is nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
 	pass *TextPass,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, snap, groups, pass)
+	u, err := s.planUngroup(ctx, snap, groups, pass, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -73,15 +74,16 @@ func (s *Service) PlanUngroup(
 // ungroup in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before
 // any write when token names another plan. An empty token skips the check, and the plan
 // it returns then holds no entries. A member whose new path is taken fails the ungroup,
-// as a move does.
+// as a move does. allowed is the allowed of PlanUngroup.
 func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
 	groups []group.Key,
 	pass *TextPass,
+	allowed func(resource.ID) (bool, error),
 	token string,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, tx, groups, pass)
+	u, err := s.planUngroup(ctx, tx, groups, pass, allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -120,6 +122,7 @@ func (s *Service) planUngroup(
 	snap gorp.Snapshot,
 	groups []group.Key,
 	pass *TextPass,
+	allowed func(resource.ID) (bool, error),
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
 	if err != nil {
@@ -148,7 +151,7 @@ func (s *Service) planUngroup(
 	for _, c := range members {
 		moves[c.Key()] = u.moves[*c.Group]
 	}
-	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil); err != nil {
+	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil, allowed); err != nil {
 		return ungrouping{}, err
 	}
 	c, err := s.ungroupPaths(ctx, snap, u.moves, dropped)

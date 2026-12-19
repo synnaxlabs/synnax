@@ -31,9 +31,6 @@ inline const x::errors::Error NO_CONNECTION = UNREACHABLE.sub("no_connection");
 /// @brief the server refused to open or activate a Session. The Driver tries again,
 /// since a server with a full Session table refuses valid credentials.
 inline const x::errors::Error SESSION_REJECTED = TEMPORARY.sub("session_rejected");
-/// @brief the server or the Driver did not write a command to one or more nodes. The
-/// write task warns and keeps running.
-inline const x::errors::Error COMMAND_REJECTED = TEMPORARY.sub("command_rejected");
 /// @brief the server used up the time given to a set of requests.
 inline const x::errors::Error DEADLINE_EXCEEDED(
     TEMPORARY.sub("deadline_exceeded"),
@@ -65,6 +62,16 @@ inline const x::errors::Error CLIENT_CERTIFICATE_REJECTED = SECURITY.sub(
 /// @brief the server presented a certificate other than the trusted one.
 inline const x::errors::Error SERVER_CERTIFICATE_UNTRUSTED = SECURITY.sub(
     "server_certificate_untrusted"
+);
+/// @brief the configuration trusts the first server certificate, and no certificate
+/// is pinned yet. Only the health check that pins one trusts the first, so a task that
+/// gets it tries again until the pin lands.
+inline const x::errors::Error SERVER_CERTIFICATE_UNPINNED(
+    TEMPORARY.sub("server_certificate_unpinned"),
+    "Waiting for the server certificate to be trusted. The OPC UA scan task of the "
+    "Driver trusts the certificate that the server presents on its next check of the "
+    "server, so that task must run. You can also trust it in the server's connection "
+    "settings."
 );
 /// @brief the server certificate is outside its validity period.
 inline const x::errors::Error SERVER_CERTIFICATE_TIME_INVALID = SECURITY.sub(

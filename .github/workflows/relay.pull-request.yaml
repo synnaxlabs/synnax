@@ -31,6 +31,8 @@ on:
       - unlabeled
       - review_requested
       - auto_merge_enabled
+      - auto_merge_disabled
+      - enqueued
       - dequeued
 
 permissions: {}
@@ -45,10 +47,10 @@ jobs:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]' && (!contains(fromJSON('["labeled", "unlabeled", "edited",
-      "review_requested", "dequeued"]'), github.event.action) ||
-      startsWith(github.event.label.name, 'review/') || github.event.label.name ==
-      'hold' || github.event.label.name == 'agent/needs-human' ||
-      github.event.changes.base)
+      "review_requested", "auto_merge_disabled", "enqueued", "dequeued"]'),
+      github.event.action) || startsWith(github.event.label.name, 'review/') ||
+      github.event.label.name == 'hold' || github.event.label.name ==
+      'agent/needs-human' || github.event.changes.base)
     runs-on: [self-hosted, control]
     permissions:
       actions: write
@@ -130,6 +132,35 @@ jobs:
             "repos/$GH_REPO/actions/workflows/merge.hold.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
             -f "inputs[since]=$(date -u -d "$created - 2 minutes" +%FT%TZ)"
+
+  # The rules check of a child passes while its parent is queued or on auto-merge. A
+  # change of that state is an event of the parent, so this reruns the check of each
+  # child. It runs only for a head in this repository, whose author can already change
+  # this file, so it takes the script from the same commit as this file.
+  recheck:
+    name: Recheck child rules
+    if: >-
+      contains(fromJSON('["auto_merge_enabled", "auto_merge_disabled", "enqueued",
+      "dequeued"]'), github.event.action) &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Rerun the rules check of each child
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 .github/scripts/recheck_rules.py "$PR"
 
   # Fails when the pull request breaks a rule of its shape: a native stack off main, one
   # tier label, and a Performance section. It reads the pull request through the API

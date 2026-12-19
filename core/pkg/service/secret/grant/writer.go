@@ -30,7 +30,7 @@ type Writer struct {
 // g. It also deletes the grants that have expired. It returns a validation error when
 // g's subject is not a rack or g names no secret and no certificate.
 func (w Writer) Create(ctx context.Context, g *Grant) error {
-	v := validate.New("grant")
+	v := validate.New()
 	v.Ternaryf(
 		"subject",
 		g.Subject.Type != resource.TypeRack,

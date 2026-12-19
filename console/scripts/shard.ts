@@ -62,7 +62,7 @@ export const deal = (files: File[], count: number): number[] => {
 
 /**
  * Shards the spec files by size. Vitest shards by a hash of each path, so one shard can
- * get twice the Chromium bytes of another, and Chromium runs one file at a time.
+ * get twice the Chromium bytes of another, and in CI Chromium runs on only two pages.
  */
 export class Sequencer extends BaseSequencer {
   override async shard(specs: TestSpecification[]): Promise<TestSpecification[]> {

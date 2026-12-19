@@ -211,40 +211,63 @@ describe("tree", () => {
 
   describe("labels", () => {
     it("should name a page after its node", () => {
-      expect(Nav.labels(NODES).get("/reference/channels/create")).toBe(
+      expect(Nav.labels(NODES, "/reference").get("/reference/channels/create")).toBe(
         "Create channels",
       );
     });
 
     it("should name the route that a group's pages share after the group", () => {
-      expect(Nav.labels(NODES).get("/reference/enterprise")).toBe("Enterprise");
+      expect(Nav.labels(NODES, "/reference").get("/reference/enterprise")).toBe(
+        "Enterprise",
+      );
     });
 
     it("should name a route that nested groups share after the outermost one", () => {
-      const named = Nav.labels([
-        {
-          key: "enterprise",
-          name: "Enterprise",
-          children: [
-            { href: "/reference/enterprise", name: "Set up" },
-            {
-              key: "tls",
-              name: "TLS",
-              children: [
-                { href: "/reference/enterprise/tls", name: "Set up TLS" },
-                { href: "/reference/enterprise/certificates", name: "Certificates" },
-              ],
-            },
-          ],
-        },
-        { href: "/reference/desktop", name: "Desktop" },
-      ]);
+      const named = Nav.labels(
+        [
+          {
+            key: "enterprise",
+            name: "Enterprise",
+            children: [
+              { href: "/reference/enterprise", name: "Set up" },
+              {
+                key: "tls",
+                name: "TLS",
+                children: [
+                  { href: "/reference/enterprise/tls", name: "Set up TLS" },
+                  { href: "/reference/enterprise/certificates", name: "Certificates" },
+                ],
+              },
+            ],
+          },
+          { href: "/reference/desktop", name: "Desktop" },
+        ],
+        "/reference",
+      );
       expect(named.get("/reference/enterprise")).toBe("Enterprise");
       expect(named.get("/reference/enterprise/tls")).toBe("Set up TLS");
     });
 
+    it("should name the route of a group that no page holds after the group", () => {
+      const named = Nav.labels(
+        [
+          {
+            key: "get-started",
+            name: "Get started",
+            children: [
+              { href: "/reference/", name: "Overview" },
+              { href: "/reference/get-started/concepts", name: "Concepts" },
+            ],
+          },
+          { href: "/reference/desktop", name: "Desktop" },
+        ],
+        "/reference",
+      );
+      expect(named.get("/reference/get-started")).toBe("Get started");
+    });
+
     it("should leave the route that every page shares without a name", () => {
-      expect(Nav.labels(NODES).has("/reference")).toBe(false);
+      expect(Nav.labels(NODES, "/reference").has("/reference")).toBe(false);
     });
   });
 });

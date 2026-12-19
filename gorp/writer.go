@@ -11,7 +11,6 @@ package gorp
 
 import (
 	"context"
-	"reflect"
 
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/errors"
@@ -46,16 +45,14 @@ type Writer[K Key, E Entry[K]] struct {
 	relationsDeferred bool
 	// exclusive is true when Set refuses an entry whose key exists.
 	exclusive bool
-	// err is returned by every write. It is set when an open table under the prefix of
-	// the Writer holds the other form of E: a pointer for a value E, or the reverse.
-	err error
 }
 
 // WrapWriter wraps the given Tx to provide a strongly typed Writer that checks no
 // references. The Writer keeps the indexes of each open Table of E on the DB of tx
 // current, and records its writes under the name of the table of E, with the links of
 // the references of each open Table of E. It skips unique checks, so only a migration
-// may write through it to a table with a unique index.
+// may write through it to a table with a unique index. It panics when E is not a
+// pointer type.
 func WrapWriter[K Key, E Entry[K]](tx Tx) *Writer[K, E] {
 	w := wrapWriter[K, E](tx, "", nil, nil)
 	return &w
@@ -73,7 +70,9 @@ func wrapWriter[K Key, E Entry[K]](
 	prefix []byte,
 	indexes []Index[K, E],
 ) Writer[K, E] {
+	// Only a table gives a prefix, and OpenTable checked its E.
 	if prefix == nil {
+		mustBePointer[E]()
 		prefix = key.Prefix[E]()
 	}
 	if name == "" {
@@ -86,7 +85,7 @@ func wrapWriter[K Key, E Entry[K]](
 		tableName: name,
 	}
 	if indexes == nil {
-		w.indexes, w.references, w.err = openTables[K, E](tx, prefix)
+		w.indexes, w.references = openTables[K, E](tx, prefix)
 	}
 	return w
 }
@@ -106,22 +105,10 @@ func tableName[E any](tx Tx, prefix []byte) string {
 // Set writes the provided entries to the DB. When the Writer wraps a DB, Set writes all
 // of them in one transaction.
 func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
-	if w.err != nil {
-		return w.err
-	}
-	pointer := isPointer[E]()
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for i, entry := range entries {
-			if pointer && isNil(entry) {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"[gorp] - %s entry %d is nil",
-					w.tableName,
-					i,
-				)
-			}
-			if err := bound.set(ctx, entry); err != nil {
+			if err := bound.setAt(ctx, i, entry); err != nil {
 				return err
 			}
 		}
@@ -129,12 +116,31 @@ func (w *Writer[K, E]) Set(ctx context.Context, entries ...E) error {
 	})
 }
 
+// setEntry is Set for one entry, with no slice to hold it.
+func (w *Writer[K, E]) setEntry(ctx context.Context, entry E) error {
+	return inTx(ctx, w.tx, func(tx Tx) error {
+		bound := w.bind(tx)
+		return bound.setAt(ctx, 0, entry)
+	})
+}
+
+// setAt writes entry, the entry at index i of a write, and returns a validation error
+// that names i when entry is a nil pointer.
+func (w *Writer[K, E]) setAt(ctx context.Context, i int, entry E) error {
+	if isNil(entry) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"[gorp] - %s entry %d is nil",
+			w.tableName,
+			i,
+		)
+	}
+	return w.set(ctx, entry)
+}
+
 // Delete deletes the provided keys from the DB. When the Writer wraps a DB, Delete
 // deletes all of them in one transaction.
 func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
-	if w.err != nil {
-		return w.err
-	}
 	return inTx(ctx, w.tx, func(tx Tx) error {
 		bound := w.bind(tx)
 		for _, key := range keys {
@@ -149,9 +155,6 @@ func (w *Writer[K, E]) Delete(ctx context.Context, keys ...K) error {
 // deleteEntries deletes entries, the values that a delete read in the transaction that
 // w wraps, without reading them again.
 func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
-	if w.err != nil {
-		return w.err
-	}
 	for i := range entries {
 		if err := w.delete(ctx, entries[i].GorpKey(), &entries[i]); err != nil {
 			return err
@@ -161,16 +164,14 @@ func (w *Writer[K, E]) deleteEntries(ctx context.Context, entries []E) error {
 }
 
 // openTables returns the indexes and the references of the open tables of E on the DB
-// of tx that store under prefix. It returns an error when an open table under prefix
-// holds a pointer to E, or E is a pointer to the entries of an open table under prefix,
-// since a Writer of one form cannot stage changes to the indexes of the other.
+// of tx that store under prefix.
 func openTables[K Key, E Entry[K]](
 	tx Tx,
 	prefix []byte,
-) ([]Index[K, E], []Reference[K, E], error) {
+) ([]Index[K, E], []Reference[K, E]) {
 	db := txDB(tx)
 	if db == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	var (
 		indexes    []Index[K, E]
@@ -180,26 +181,9 @@ func openTables[K Key, E Entry[K]](
 		if t, ok := t.(*Table[K, E]); ok {
 			indexes = append(indexes, t.indexes...)
 			references = append(references, t.references...)
-			continue
-		}
-		if t, ok := t.(entryTyped); ok && otherForm[E](t.entryType()) {
-			return nil, nil, errors.Newf(
-				"[gorp] - cannot write %s entries to the open table of %s entries",
-				reflect.TypeFor[E](),
-				t.entryType(),
-			)
 		}
 	}
-	return indexes, references, nil
-}
-
-// entryTyped is a Table that reports the type of its entries.
-type entryTyped interface{ entryType() reflect.Type }
-
-// otherForm reports whether typ is a pointer to E, or E is a pointer to typ.
-func otherForm[E any](typ reflect.Type) bool {
-	e := reflect.TypeFor[E]()
-	return typ == reflect.PointerTo(e) || e == reflect.PointerTo(typ)
+	return indexes, references
 }
 
 // bind returns a copy of w that writes through tx.
@@ -228,13 +212,13 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	}
 	var current bool
 	if w.table != nil {
-		current, err = w.table.check(ctx, w.tx, &entry, !w.relationsDeferred)
+		current, err = w.table.check(ctx, w.tx, entry, !w.relationsDeferred)
 		if err != nil {
 			return err
 		}
 	}
 	for _, u := range w.uniques {
-		if err = u.check(ctx, w.tx, &entry); err != nil {
+		if err = u.check(ctx, w.tx, entry); err != nil {
 			return err
 		}
 	}
@@ -250,11 +234,11 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 		if _, ok := idx.(Reference[K, E]); ok && current {
 			continue
 		}
-		idx.stageSet(w.tx, &entry)
+		idx.stageSet(w.tx, entry)
 	}
 	links, indexed := s.indexedBefore()
 	if !current || !indexed {
-		links = w.links(k, &entry)
+		links = w.links(k, entry)
 	}
 	changes.set(s, data, links, w.derived || state.deriving > 0)
 	db := txDB(w.tx)
@@ -341,7 +325,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 				)
 			}
 		}
-		links = r.links(links, e)
+		links = r.links(links, *e)
 	}
 	return links, indexed, nil
 }
@@ -349,7 +333,7 @@ func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, erro
 // links returns the links that e, written with key k, holds. It reads them from the
 // index of each reference that has loaded, which holds the targets of e once the write
 // has staged them.
-func (w *Writer[K, E]) links(k K, e *E) []Link {
+func (w *Writer[K, E]) links(k K, e E) []Link {
 	var (
 		links []Link
 		known bool

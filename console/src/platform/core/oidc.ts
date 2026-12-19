@@ -7,19 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth } from "@synnaxlabs/client";
+import { auth, AuthError, InvalidCredentialsError } from "@synnaxlabs/client";
 import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import * as z from "zod";
 
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";
-import type { Session } from "@/session";
+import { Session } from "@/session";
 
 /** The scopes a login asks the provider for: the ID token, with the `name` claim. */
 const SCOPES = "openid profile";
 
 const PENDING_KEY = "synnax-oidc-login";
+
+const INVITE_REFUSED =
+  "This invite code is not valid. Ask your administrator for a new one.";
 
 const randomString = (): string =>
   binary.encodeBase64(crypto.getRandomValues(new Uint8Array(32)), {
@@ -126,33 +129,118 @@ export const authorizeDesktop = async (
 };
 
 /**
+ * Links the provider account that the credentials prove to the invited user and opens
+ * a session, without a logged-in client.
+ * @param invite - The invite code.
+ * @param cookie - Whether the Core keeps the session's token in a cookie.
+ * @returns The session's token, which is empty when the cookie holds it.
+ * @throws {Error} with a message for the person, caused by the Core's error, when the
+ * Core refuses the invite code or the proof, which it reports as one error.
+ */
+export const redeemInvite = async (
+  core: Session.Core.Reach,
+  invite: string,
+  credentials: auth.OIDCCredentials,
+  cookie = false,
+): Promise<string> => {
+  try {
+    const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+    const { token } = await auth.redeemInvite(client, {
+      token: invite,
+      credentials,
+      cookie,
+    });
+    return token;
+  } catch (e) {
+    if (!AuthError.matches(e)) throw errors.fromUnknown(e);
+    throw new Error(INVITE_REFUSED, { cause: e });
+  }
+};
+
+/**
+ * UnsavedSessionError is thrown when the Core redeemed an invite, but the desktop
+ * Console could not save the session's token. The username and password then work.
+ */
+export class UnsavedSessionError extends errors.createTyped(
+  "console.oidc.unsaved_session",
+) {}
+
+/**
+ * Gives the invited user its first username and password and opens a session, without
+ * a logged-in client. The desktop Console saves the session's token in the keychain.
+ * @param invite - The invite code.
+ * @param cookie - Whether the Core keeps the session's token in a cookie.
+ * @returns The session's token, which is empty when the cookie holds it.
+ * @throws {Error} with a message for the person, caused by the Core's error, when the
+ * Core refuses the invite code.
+ * @throws the Core's error when it refuses the username or password.
+ * @throws {UnsavedSessionError} when the desktop Console cannot save the token.
+ */
+export const redeemInviteWithPassword = async (
+  core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
+  invite: string,
+  credentials: auth.Credentials,
+  cookie = false,
+): Promise<string> => {
+  let token: string;
+  try {
+    const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+    ({ token } = await auth.redeemInviteWithPassword(client, {
+      token: invite,
+      credentials,
+      cookie,
+    }));
+  } catch (e) {
+    if (!InvalidCredentialsError.matches(e)) throw errors.fromUnknown(e);
+    throw new Error(INVITE_REFUSED, { cause: e });
+  }
+  if (Session.Runtime.ENGINE !== "tauri") return token;
+  try {
+    await writeToken({ ...core, username: "" }, token);
+  } catch (e) {
+    throw new UnsavedSessionError(errors.fromUnknown(e).message, { cause: e });
+  }
+  return token;
+};
+
+/**
  * Logs in through a provider from the desktop Console: exchanges the proof from
  * {@link authorizeDesktop} for a session and saves the session's token in the keychain.
  * The code never reaches the Core's shared record, so other windows resume the saved
  * session instead of spending the same code.
+ * @param invite - An invite code to redeem, which links the account before the session
+ * opens.
+ * @param signal - Ends the login once aborted, with its abort reason: it then sends
+ * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
  * @throws {Error} when the person does not finish within five minutes, the provider
  * returns another error, or the Core rejects the code.
  */
 export const logInDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "insecure">,
+  core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
   login: auth.OIDCLogin,
+  invite?: string,
+  signal?: AbortSignal,
 ): Promise<void> => {
   const credentials = await authorizeDesktop(login);
-  const { token } = await auth.createSession(auth.createTokenlessClient(core), {
-    method: "oidc",
-    ...credentials,
-  });
+  signal?.throwIfAborted();
+  const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
+  const token =
+    invite == null
+      ? (await auth.createSession(client, { method: "oidc", ...credentials })).token
+      : await redeemInvite(core, invite, credentials);
+  signal?.throwIfAborted();
   // recordLogin clears the username, so the session is saved under the account the
   // record has after it
   await writeToken({ ...core, username: "" }, token);
 };
 
-const purposeZ = z.enum(["login", "link"]);
+const purposeZ = z.enum(["login", "link", "invite"]);
 
 /**
- * What a provider redirect finishes: a login replaces the session, and a link adds the
- * account to the logged-in user.
+ * What a provider redirect finishes: a login replaces the session, a link adds the
+ * account to the logged-in user, and an invite links the account to the invited user
+ * and opens a session.
  */
 export type Purpose = z.infer<typeof purposeZ>;
 
@@ -162,12 +250,40 @@ const pendingZ = z.object({
   subject: z.string().optional(),
   /** The Settings section a link started from, which the return shows again. */
   section: z.string().optional(),
+  /** The code that redeems an invite. */
+  invite: z.string().optional(),
   core: z.string(),
   provider: z.string(),
   verifier: z.string(),
   state: z.string(),
   redirectUri: z.string(),
 });
+
+type PendingStart = Pick<
+  z.infer<typeof pendingZ>,
+  "purpose" | "subject" | "section" | "invite"
+>;
+
+const leaveForProvider = async (
+  core: string,
+  login: auth.OIDCLogin,
+  start: PendingStart,
+): Promise<void> => {
+  const { verifier, challenge } = await createPKCE();
+  const state = randomString();
+  const redirectUri = `${window.location.origin}/`;
+  const url = authorizeURL({ login, redirectUri, challenge, state });
+  const pending: z.infer<typeof pendingZ> = {
+    ...start,
+    core,
+    provider: login.provider,
+    verifier,
+    state,
+    redirectUri,
+  };
+  sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  window.location.assign(url);
+};
 
 /**
  * Starts a login through a provider from the browser Console: saves the verifier for
@@ -182,30 +298,32 @@ export const beginBrowserLogin = async (
   core: string,
   login: auth.OIDCLogin,
   link?: { subject: string; section?: string },
-): Promise<void> => {
-  const { verifier, challenge } = await createPKCE();
-  const state = randomString();
-  const redirectUri = `${window.location.origin}/`;
-  const url = authorizeURL({ login, redirectUri, challenge, state });
-  const pending: z.infer<typeof pendingZ> = {
+): Promise<void> =>
+  await leaveForProvider(core, login, {
     purpose: link == null ? "login" : "link",
     subject: link?.subject,
     section: link?.section,
-    core,
-    provider: login.provider,
-    verifier,
-    state,
-    redirectUri,
-  };
-  sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-  window.location.assign(url);
-};
+  });
+
+/**
+ * Starts redeeming an invite from the browser Console, as
+ * {@link beginBrowserLogin} starts a login. The invite code stays in session storage
+ * and never reaches a URL.
+ * @throws {Error} when the browser cannot create the PKCE pair or save the login.
+ */
+export const beginBrowserInvite = async (
+  core: string,
+  login: auth.OIDCLogin,
+  invite: string,
+): Promise<void> => await leaveForProvider(core, login, { purpose: "invite", invite });
 
 /** A browser login that returned from its provider. */
 export interface CompletedLogin {
   purpose: Purpose;
   /** The key of the user who started a link. */
   subject?: string;
+  /** The code of the invite to redeem. */
+  invite?: string;
   /** The key of the Core the login is for. */
   core: string;
   credentials: auth.OIDCCredentials;
@@ -276,6 +394,7 @@ export const completeBrowserLogin = (): CompletedLogin | undefined => {
   return {
     purpose: pending.purpose,
     subject: pending.subject,
+    invite: pending.invite,
     core: pending.core,
     credentials: {
       provider: pending.provider,

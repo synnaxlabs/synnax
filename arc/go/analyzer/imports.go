@@ -41,9 +41,7 @@ func checkImportOrder(ctx acontext.Context[parser.IProgramContext]) {
 }
 
 // collectImports installs a KindModuleAlias child on the program root for each `import`
-// statement. The alias's Target points at the underlying module symbol (looked up in
-// the ambient prelude, then the root's module resolver). Dotted lookups (`t.now`)
-// resolve through the alias by ordinary scope walk and member descent.
+// statement, with its Target set to the imported module.
 //
 // Diagnoses duplicate aliases and unknown module paths. A failed import still binds
 // its alias, with no Target, so its uses report nothing more.

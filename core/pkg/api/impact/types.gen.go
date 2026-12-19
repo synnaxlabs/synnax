@@ -63,7 +63,7 @@ func (DeleteChange) isChangeVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteChange) Validate() error {
-	v := validate.New("DeleteChange")
+	v := validate.New()
 	for i := range d.Records {
 		v.Exec(func() error { return validate.PathedError(d.Records[i].Validate(), "records", strconv.Itoa(i)) })
 	}
@@ -130,7 +130,8 @@ type MoveGroupsChange struct {
 
 func (MoveGroupsChange) isChangeVariant() {}
 
-// Change is a change that a plan covers.
+// Change is a change that a plan covers. The import of a file has upload routes of its
+// own, which carry the file as the body (ImportPlanParams).
 type Change struct {
 	Variant ChangeVariant
 }
@@ -297,7 +298,7 @@ func (u Change) Type() ChangeType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Change) Validate() error {
-	v := validate.New("Change")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteChange:
@@ -324,6 +325,8 @@ const (
 	RenameGroupResponseType ResponseType = "rename_group"
 	// MoveGroupsResponseType answers a move of channel folders.
 	MoveGroupsResponseType ResponseType = "move_groups"
+	// ImportResponseType answers an import of a file.
+	ImportResponseType ResponseType = "import"
 )
 
 // ResponseVariant is implemented by every Response variant.
@@ -342,7 +345,7 @@ func (DeleteResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteResponse) Validate() error {
-	v := validate.New("DeleteResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(d.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -358,7 +361,7 @@ func (DeleteGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DeleteGroupsResponse) Validate() error {
-	v := validate.New("DeleteGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(d.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -374,7 +377,7 @@ func (UngroupGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (u UngroupGroupsResponse) Validate() error {
-	v := validate.New("UngroupGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(u.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -390,7 +393,7 @@ func (MoveChannelsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MoveChannelsResponse) Validate() error {
-	v := validate.New("MoveChannelsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -406,7 +409,7 @@ func (RenameChannelResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RenameChannelResponse) Validate() error {
-	v := validate.New("RenameChannelResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -422,7 +425,7 @@ func (RenameGroupResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RenameGroupResponse) Validate() error {
-	v := validate.New("RenameGroupResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(r.Plan.Validate(), "plan") })
 	return v.Error()
 }
@@ -438,8 +441,24 @@ func (MoveGroupsResponse) isResponseVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m MoveGroupsResponse) Validate() error {
-	v := validate.New("MoveGroupsResponse")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(m.Plan.Validate(), "plan") })
+	return v.Error()
+}
+
+// ImportResponse answers an import of a file.
+type ImportResponse struct {
+	// Plan is the plan of the import.
+	Plan serviceimpact.Plan `json:"plan" msgpack:"plan"`
+}
+
+func (ImportResponse) isResponseVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportResponse) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(i.Plan.Validate(), "plan") })
 	return v.Error()
 }
 
@@ -488,6 +507,11 @@ func (u Response) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ResponseType `json:"type"`
 			MoveGroupsResponse
 		}{Type: MoveGroupsResponseType, MoveGroupsResponse: v})
+	case ImportResponse:
+		return json.MarshalEncode(enc, struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}{Type: ImportResponseType, ImportResponse: v})
 	default:
 		return errors.Newf("Response: unknown variant %T", v)
 	}
@@ -576,6 +600,15 @@ func (u *Response) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.MoveGroupsResponse
+	case ImportResponseType:
+		var v struct {
+			Type ResponseType `json:"type"`
+			ImportResponse
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ImportResponse
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -603,6 +636,8 @@ func (u Response) Type() ResponseType {
 		return RenameGroupResponseType
 	case MoveGroupsResponse:
 		return MoveGroupsResponseType
+	case ImportResponse:
+		return ImportResponseType
 	}
 	return ""
 }
@@ -610,7 +645,7 @@ func (u Response) Type() ResponseType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Response) Validate() error {
-	v := validate.New("Response")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case DeleteResponse:
@@ -627,6 +662,8 @@ func (u Response) Validate() error {
 		v.Exec(variant.Validate)
 	case MoveGroupsResponse:
 		v.Exec(variant.Validate)
+	case ImportResponse:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
 }
@@ -642,7 +679,7 @@ type PlanRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlanRequest) Validate() error {
-	v := validate.New("PlanRequest")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Change.Validate(), "change") })
 	return v.Error()
 }
@@ -660,7 +697,47 @@ type ApplyRequest struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a ApplyRequest) Validate() error {
-	v := validate.New("ApplyRequest")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(a.Change.Validate(), "change") })
+	return v.Error()
+}
+
+// ImportPlanParams are the params of the plan of an import, whose body is the file, as
+// the import route takes it.
+type ImportPlanParams struct {
+	// Filename is the name of the file, which names the imported record when the file
+	// holds no name.
+	Filename string `json:"filename" msgpack:"filename"`
+	// Parent is the record to create the imported record under.
+	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	// Group is the group to put the imported record in.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	// Picks maps the text form of the record of an entry to the pick for it.
+	Picks map[string]serviceimpact.Effect `json:"picks" msgpack:"picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportPlanParams) Validate() error {
+	v := validate.New()
+	if i.Parent != nil {
+		v.Exec(func() error { return validate.PathedError(i.Parent.Validate(), "parent") })
+	}
+	return v.Error()
+}
+
+// ImportApplyParams are the params of the apply of an import, whose body is the file,
+// as the import route takes it.
+type ImportApplyParams struct {
+	ImportPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (i ImportApplyParams) Validate() error {
+	v := validate.New()
+	v.Exec(i.ImportPlanParams.Validate)
 	return v.Error()
 }

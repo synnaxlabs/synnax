@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_bazel.sh"
 
@@ -57,12 +57,7 @@ class Runner:
         self.calls.write_text("")
         self.repo_cache = path / "repocache"
         (self.repo_cache / "contents").mkdir(parents=True)
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        bazel = bin_dir / "bazel"
-        bazel.write_text(FAKE_BAZEL)
-        bazel.chmod(0o755)
-        self.bin_dir = bin_dir
+        self.bin_dir = write_stubs(path / "bin", {"bazel": FAKE_BAZEL})
 
     def run(
         self,
@@ -71,13 +66,13 @@ class Runner:
         fail_code: int = 1,
         args: list[str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        env = os.environ | {
-            "PATH": f"{self.bin_dir}:{os.environ['PATH']}",
-            "BAZEL_CALLS": str(self.calls),
-            "BAZEL_REPO_CACHE": str(self.repo_cache),
-            "BAZEL_FAIL_OUTPUT": fail_output,
-            "BAZEL_FAIL_CODE": str(fail_code),
-        }
+        env = stub_env(
+            self.bin_dir,
+            BAZEL_CALLS=str(self.calls),
+            BAZEL_REPO_CACHE=str(self.repo_cache),
+            BAZEL_FAIL_OUTPUT=fail_output,
+            BAZEL_FAIL_CODE=str(fail_code),
+        )
         return subprocess.run(
             [str(SCRIPT), *(["build", "//driver"] if args is None else args)],
             capture_output=True,

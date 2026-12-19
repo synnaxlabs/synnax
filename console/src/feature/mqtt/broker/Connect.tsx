@@ -9,7 +9,7 @@
 
 import "@/feature/mqtt/broker/Connect.css";
 
-import { type mqtt, TimeSpan, type tls } from "@synnaxlabs/client";
+import { type mqtt, rack, TimeSpan, type tls } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -37,7 +37,7 @@ import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
 /** The name a rack lists in its integrations when its Driver runs MQTT. */
-const INTEGRATION_KEY = "mqtt";
+const INTEGRATION_KEY = rack.integrationZ.enum.mqtt;
 
 const MAKE = "mqtt";
 

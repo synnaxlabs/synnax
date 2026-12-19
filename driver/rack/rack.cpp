@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
+#include <tuple>
 
 #include "absl/log/log.h"
 
+#include "client/cpp/connection/checker.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/thread/thread.h"
@@ -20,6 +25,7 @@
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/state.h"
+#include "driver/version/version.h"
 #include "rack.h"
 
 namespace driver::rack {
@@ -102,6 +108,133 @@ status::Health outbox_stuck(
 }
 
 status::Health
+spool_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
+    const auto path = dir.string();
+    std::string fix;
+    if (err.matches(x::fs::LOCKED))
+        fix = "Another Driver uses it. Stop the other Driver, or give each Driver its "
+              "own state directory.";
+    else if (err.matches(spool::INVALID_CONFIG))
+        fix = "Fix the spool settings of the Driver.";
+    else
+        fix = "Make sure that the Driver can write to " + path +
+              " and that the disk has free space. On Linux, run 'sudo synnax-driver "
+              "install' to update the service.";
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = SPOOL_FAILURE_MSG,
+        .description = "The Driver cannot open its spool in " + path + ": " +
+                       sentence(err) +
+                       " Until it opens, tasks drop the frames that the Core cannot "
+                       "take during an outage. " +
+                       fix + " Then restart the Driver.",
+    };
+}
+
+status::Health spool_lost(
+    const std::filesystem::path &dir,
+    const spool::Losses &lost,
+    const std::vector<spool::BadSegment> &bad,
+    const std::uint64_t cut
+) {
+    std::string description;
+    if (lost.frames > 0)
+        description += "The Core refused " + std::to_string(lost.frames) +
+                       " spooled frames, most often because it had stored data at "
+                       "their times.";
+    if (lost.segments > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver deleted " + std::to_string(lost.segments) +
+                       " spool segments of another cluster.";
+    if (lost.deleted_samples > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver dropped " + std::to_string(lost.deleted_samples) +
+                       " spooled samples of channels that were deleted from the Core.";
+    if (lost.uncontrolled_samples > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver dropped " +
+                       std::to_string(lost.uncontrolled_samples) +
+                       " spooled samples of channels whose index the task did not "
+                       "control during the outage.";
+    if (!bad.empty()) {
+        description += std::string(description.empty() ? "" : " ") +
+                       "The Driver kept the segments that failed their checks in " +
+                       dir.string() + ":";
+        for (const auto &segment: bad)
+            description += " " + segment.path.filename().string() + ": " +
+                           sentence(segment.cause);
+    }
+    if (cut > 0)
+        description += std::string(description.empty() ? "" : " ") +
+                       spool_cut(dir, cut).description;
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = bad.empty()
+                     ? "Dropped spooled frames"
+                     : "Set aside " + std::to_string(bad.size()) + " spool segments",
+        .description = description,
+    };
+}
+
+status::Health spool_cut(const std::filesystem::path &dir, const std::uint64_t bytes) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = "Lost damaged spool data",
+        .description = "A crash or a power loss damaged " + std::to_string(bytes) +
+                       " bytes at the end of spool segments in " + dir.string() +
+                       ". The Driver cut them, so the frames in them do not reach the "
+                       "Core.",
+    };
+}
+
+std::shared_ptr<spool::Spool> open_spool(const Config &cfg) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    auto spool_cfg = cfg.spool;
+    spool_cfg.dir = data / SPOOL_DIR;
+    auto [spool, err] =
+        [&]() -> std::pair<std::unique_ptr<spool::Spool>, x::errors::Error> {
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + data.string() + ": " + ec.message()
+                )
+            };
+        auto [hook, hook_err] = state::owner_hook(data);
+        if (hook_err) return {nullptr, hook_err};
+        // The spool runs the hook only on its files, so the directory gets it here.
+        const bool created = std::filesystem::create_directory(spool_cfg.dir, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + spool_cfg.dir.string() + ": " + ec.message()
+                )
+            };
+        if (created)
+            if (auto c_err = hook(spool_cfg.dir)) return {nullptr, c_err};
+        spool_cfg.on_create = std::move(hook);
+        return spool::Spool::open(spool_cfg);
+    }();
+    if (!err) {
+        if (const auto bytes = spool->cut(); bytes > 0) {
+            auto health = spool_cut(spool_cfg.dir, bytes);
+            LOG(WARNING) << health.message << ". " << health.description;
+            cfg.spool_alert->raise(std::move(health));
+        }
+        return std::move(spool);
+    }
+    auto health = spool_failure(spool_cfg.dir, err);
+    LOG(ERROR) << health.message << ". " << health.description;
+    cfg.spool_alert->raise(std::move(health));
+    return nullptr;
+}
+
+status::Health
 outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &err) {
     return {
         .variant = synnax::status::VARIANT_WARNING,
@@ -116,12 +249,26 @@ outbox_write_failed(const std::filesystem::path &dir, const x::errors::Error &er
     };
 }
 
+status::Health outbox_lost(const std::uint64_t calls) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = OUTBOX_LOST_MSG,
+        .description = "The Driver deleted " + std::to_string(calls) +
+                       " Arc status sets and range changes of another cluster.",
+    };
+}
+
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     const auto data = cfg.state_dir / DATA_DIR;
     const auto keys_path = data / arc::status::KEYS_FILE;
     auto outbox_cfg = cfg.outbox;
     outbox_cfg.dir = data / OUTBOX_DIR;
+    outbox_cfg.cluster = cfg.remote_info.cluster_key;
+    // Each send checks, because the client connects to a new Core on its own.
+    outbox_cfg.check_cluster = [client, cluster = outbox_cfg.cluster] {
+        return check_cluster(*client, cluster);
+    };
     outbox_cfg.statuses = client->statuses;
     outbox_cfg.ranges = client->ranges;
     outbox_cfg.on_stuck =
@@ -203,7 +350,42 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     } else if (const auto err = keys->remove_temps()) {
         raise_keys_warning(cfg, keys_path, err);
     }
+    if (outbox != nullptr && outbox->deleted() > 0) {
+        auto health = outbox_lost(outbox->deleted());
+        LOG(WARNING) << health.message << ". " << health.description;
+        cfg.outbox_lost_alert->raise(std::move(health));
+    }
     return std::move(outbox);
+}
+
+std::shared_ptr<bypass::Clocks> open_clocks(const Config &cfg) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    const auto path = data / bypass::CLOCKS_FILE;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(data, ec)) {
+        LOG(WARNING) << "[rack] failed to open the channel clocks: " << data
+                     << " is not a directory";
+        return nullptr;
+    }
+    auto [hook, err] = state::owner_hook(data);
+    std::shared_ptr<bypass::Clocks> clocks;
+    if (!err)
+        std::tie(clocks, err) = bypass::Clocks::open(
+            path,
+            cfg.remote_info.cluster_key.to_string(),
+            bypass::DEFAULT_MAX_CLOCKS,
+            std::move(hook)
+        );
+    if (clocks == nullptr) {
+        LOG(WARNING) << "[rack] failed to open the channel clocks in " << path << ": "
+                     << err;
+        return nullptr;
+    }
+    if (err)
+        LOG(WARNING) << "[rack] dropped the damaged channel clocks in " << path << ": "
+                     << err;
+    if (const auto t_err = clocks->remove_temps()) LOG(WARNING) << "[rack] " << t_err;
+    return clocks;
 }
 
 bool Rack::should_exit(
@@ -238,6 +420,30 @@ void Rack::reached_core() {
     );
 }
 
+namespace {
+/// @returns the rack status while the Core runs another minor, which err describes.
+status::Health needs_update(const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = NEEDS_UPDATE_MSG,
+        .description =
+            sentence(err) +
+            " The Driver keeps its running tasks and starts no new ones. The "
+            "Console cannot stop the tasks until the Driver restarts. "
+            "Install the Driver release that matches the Core, then restart "
+            "the Driver.",
+    };
+}
+}
+
+Rack::Rack(const x::breaker::Config &breaker_config):
+    Rack(breaker_config, [](const std::string &core_version) {
+        return synnax::connection::versions_compatible(
+            driver::version::get(),
+            core_version
+        );
+    }) {}
+
 Rack::~Rack() {
     this->stop();
     // A detached worker still uses the task manager, so it lives until the process
@@ -253,7 +459,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     Config cfg;
     const auto started = std::chrono::steady_clock::now();
     while (true) {
-        auto [loaded, err] = Config::load(args, this->breaker);
+        auto [loaded, err] = Config::load(args, this->breaker, this->cancelers);
         if (!err) {
             cfg = std::move(loaded);
             break;
@@ -268,8 +474,62 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
-    const auto client = cfg.new_client();
-    auto outbox = open_outbox(cfg, client);
+    const auto gate = cfg.hold.gate;
+    // The calls that a stop gives time to finish. It owns the login, so a renewed API
+    // key reaches every client and the logout gets that time too.
+    auto closing_cfg = cfg.connection;
+    closing_cfg.canceler = cfg.cancelers.closing;
+    const auto closing = std::make_shared<synnax::Synnax>(
+        closing_cfg,
+        std::vector<std::shared_ptr<freighter::Middleware>>{gate}
+    );
+    cfg.hold.client = cfg.new_client({}, closing->auth);
+    const auto client = cfg.new_client({gate}, closing->auth);
+    auto outbox = open_outbox(cfg, closing);
+    // Only the Driver that holds the outbox saves the clocks.
+    auto clocks = outbox != nullptr ? open_clocks(cfg) : nullptr;
+    // A Driver that logs in with a password has no key to renew.
+    std::shared_ptr<key::Renewer> renewer;
+    if (!cfg.connection.api_key.empty()) {
+        key::Save save;
+        if (cfg.api_key_persisted)
+            save = [&args, conn = cfg.connection](const std::string &token) mutable {
+                conn.api_key = token;
+                return Config::save_api_key(args, conn);
+            };
+        // The gate can hold calls for days, so the renewer uses the client without it.
+        renewer = std::make_shared<key::Renewer>(
+            cfg.key_renewal,
+            cfg.hold.client,
+            std::move(save),
+            cfg.api_key_alert
+        );
+    }
+    x::defer::defer stop_renewer([renewer] {
+        if (renewer != nullptr) renewer->stop();
+    });
+    const auto spool = open_spool(cfg);
+    // Destroyed after the task manager closes, which stops the forwarders that spool.
+    std::unique_ptr<spool::Drainer> drainer;
+    // A Core that this Driver cannot work with could refuse frames that the matching
+    // Driver would deliver, so the spool waits for that Driver.
+    if (spool != nullptr && !cfg.incompatible_core_version)
+        drainer = std::make_unique<spool::Drainer>(spool::DrainerConfig{
+            .spool = spool,
+            .client = client,
+            .cluster = cfg.remote_info.cluster_key,
+            .commit_bytes = cfg.spool_commit_size,
+            .on_loss = [alert = cfg.spool_alert,
+                        spool,
+                        dir = cfg.state_dir / DATA_DIR / SPOOL_DIR](
+                           const spool::Losses &lost,
+                           const std::vector<spool::BadSegment> &bad
+                       ) {
+                auto health = spool_lost(dir, lost, bad, spool->cut());
+                LOG(WARNING) << health.message << ". " << health.description;
+                alert->raise(std::move(health));
+            },
+        });
     {
         std::lock_guard lock{this->mu};
         // A stop that came first sees no task manager, so none starts.
@@ -284,42 +544,125 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 std::move(outbox),
                 cfg.outbox_err
             },
-            cfg.manager
+            cfg.manager,
+            cfg.outage,
+            spool,
+            spool::Header{
+                .cluster = cfg.remote_info.cluster_key,
+                .rack = cfg.rack.key,
+                .version = driver::version::get(),
+            },
+            std::move(clocks)
         );
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
     // A run that lost the Core leaves its tasks running for the next run.
-    x::defer::defer close([this] { this->task_manager->close(); });
+    x::defer::defer close([this, &closing] {
+        this->task_manager->close();
+        {
+            std::lock_guard lock{this->mu};
+            this->tasks_stopped = std::chrono::steady_clock::now();
+        }
+        this->cv.notify_all();
+        this->task_manager->send_cut_statuses(closing->statuses);
+        // A detached worker still uses the task manager.
+        if (this->task_manager->worker_detached()) return;
+        std::unique_ptr<task::Manager> manager;
+        {
+            std::lock_guard lock{this->mu};
+            manager = std::move(this->task_manager);
+        }
+        // The outbox goes with the manager, and waits for its send in progress.
+        manager.reset();
+    });
     while (true) {
         const auto err = this->task_manager->run([this]() { this->reached_core(); });
+        // Tasks reach the Core again only after a check passes, so none writes to a
+        // Core on another minor. A stop leaves the gate open for the last statuses.
+        if (this->breaker.running()) gate->close();
         if (this->should_exit(err, on_shutdown, true) || !this->breaker.running())
             return;
-        // The factories hold the Core version and cluster from startup, so a new one
-        // needs a new Driver process. No run starts before a check passes.
-        while (const auto check_err = cfg.check_core()) {
+        // The factories hold the Core version and cluster from startup, so a new
+        // cluster, or a Core that became compatible, needs a new Driver process.
+        while (
+            const auto check_err = cfg.check_core(*cfg.hold.client, this->compatible)) {
+            if (check_err.matches(NEEDS_UPDATE)) {
+                if (cfg.hold.update->get() == std::nullopt)
+                    LOG(ERROR) << NEEDS_UPDATE_MSG << ". " << check_err.data();
+                cfg.hold.update->raise(needs_update(check_err));
+                // The state can last for days, so the wait logs nothing.
+                this->breaker.wait_for(this->update_check_interval);
+                if (!this->breaker.running()) return;
+                continue;
+            }
             if (check_err.matches(CORE_CHANGED))
                 LOG(ERROR) << "Core changed cluster or version, restarting: "
                            << check_err.data();
             if (this->should_exit(check_err, on_shutdown, true)) return;
         }
+        cfg.hold.update->clear();
+        gate->open();
     }
 }
 
 void Rack::start(x::args::Parser &args, std::function<void()> on_shutdown) {
+    this->cancelers = {
+        .calls = std::make_shared<freighter::Canceler>(),
+        .closing = std::make_shared<freighter::Canceler>(),
+    };
+    this->tasks_stopped.reset();
+    this->ended = false;
     this->breaker.start();
     this->run_thread = std::thread(
         [this, args, callback = std::move(on_shutdown)]() mutable {
             this->run(args, callback);
+            {
+                std::lock_guard lock{this->mu};
+                this->ended = true;
+            }
+            this->cv.notify_all();
         }
     );
+}
+
+std::chrono::steady_clock::time_point closing_deadline(
+    const std::chrono::steady_clock::time_point stop,
+    const std::chrono::steady_clock::time_point tasks_stopped
+) {
+    return std::max(
+        stop + CLOSING_TIME.chrono(),
+        tasks_stopped + MIN_CLOSING_TIME.chrono()
+    );
+}
+
+void Rack::end_closing() {
+    const auto stop = std::chrono::steady_clock::now();
+    std::unique_lock lock{this->mu};
+    const auto has_ended = [this] { return this->ended; };
+    if (this->cv.wait_until(lock, stop + CLOSING_TIME.chrono(), has_ended)) return;
+    // A load has no tasks to wait for.
+    if (this->task_manager != nullptr)
+        this->cv.wait(lock, [this] {
+            return this->ended || this->tasks_stopped.has_value();
+        });
+    if (this->tasks_stopped.has_value() &&
+        this->cv
+            .wait_until(lock, closing_deadline(stop, *this->tasks_stopped), has_ended))
+        return;
+    lock.unlock();
+    this->cancelers.closing->cancel();
 }
 
 x::errors::Error Rack::stop() {
     if (!this->breaker.stop()) return x::errors::NIL;
     {
         std::lock_guard lock{this->mu};
-        if (this->task_manager != nullptr) this->task_manager->stop();
+        if (this->task_manager != nullptr)
+            this->task_manager->stop(this->cancelers.calls);
+        else
+            this->cancelers.calls->cancel();
     }
+    this->end_closing();
     this->run_thread.join();
     return this->run_err;
 }

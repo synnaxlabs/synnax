@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -74,7 +75,7 @@ Channel struct {
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
@@ -131,7 +132,7 @@ Thing struct {
 			"schemas/synnax/thing.oracle", "thing",
 			analyzer.NewStandardFileLoader(root), table,
 		)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 		req := &plugin.Request{
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
@@ -143,6 +144,41 @@ Thing struct {
 		var frozen string
 		for _, f := range resp.Files {
 			Expect(f.Path).ToNot(ContainSubstring("versions/v1"))
+			if f.Path == "core/thing/versions/v0/codec.gen.go" {
+				frozen = string(f.Content)
+			}
+		}
+		Expect(frozen).To(ContainSubstring("func (t Thing) EncodeOrc"))
+	})
+
+	It("Should emit frozen codecs from the tombstone's Go root", func() {
+		root := GinkgoT().TempDir()
+		write := schemaWriter(root)
+		write("schemas/synnax/versions/thing/v0.oracle", `
+Thing struct {
+	key uuid @key
+	name string
+
+	@go marshal
+}
+`)
+		write(
+			"schemas/synnax/versions/thing/v1.oracle",
+			"// gone\n\n@go output \"core/thing\"\n",
+		)
+		resolver := versions.NewResolver(
+			MustSucceed(versions.Discover(root)), analyzer.NewStandardFileLoader(root),
+		)
+		req := &plugin.Request{
+			Resolutions: resolution.NewTable(), RepoRoot: root, Versions: resolver,
+		}
+		resp := MustSucceed(marshal.New(marshal.Options{
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
+			RequireVersioned:    true,
+		}).Generate(req))
+		var frozen string
+		for _, f := range resp.Files {
 			if f.Path == "core/thing/versions/v0/codec.gen.go" {
 				frozen = string(f.Content)
 			}
@@ -405,7 +441,7 @@ func generateWithSpecs(root string, paths ...string) *plugin.Response {
 	chains := MustSucceed(versions.Discover(root))
 	loader := analyzer.NewStandardFileLoader(root)
 	table, diag := analyzer.Analyze(paths, loader, nil)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	return MustSucceed(marshal.New(marshal.Options{
 		FilenamePattern:     "codec.gen.go",
 		TestFilenamePattern: "codec_gen_test.go",

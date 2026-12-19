@@ -36,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      free_threaded_latest:
+        description: Whether to also test on free-threaded Python 3.15t
+        required: false
+        type: boolean
+        default: false
       freighter_image:
         description:
           Freighter integration server image to test against, or empty for none
@@ -59,6 +64,14 @@ on:
         required: false
         type: boolean
         default: false
+      native_artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names. When set, the rows
+          other than Linux x64 start the services natively from it, or empty to start
+          them only on Linux x64
+        required: false
+        type: string
+        default: ""
       newest:
         description:
           Whether to resolve the newest runtime dependencies, pre-releases included, on
@@ -143,8 +156,8 @@ jobs:
         # The versions follow SPEC 0. oldest is the lower bound of requires-python.
         python:
           ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.newest && '["oldest",
-          "3.15"]' || inputs.free_threaded && '["oldest", "3.14", "3.15", "3.14t"]' ||
-          '["oldest", "3.14", "3.15"]') }}
+          "3.15"]' || format('["oldest", "3.14", "3.15"{0}{1}]', inputs.free_threaded &&
+          ', "3.14t"' || '', inputs.free_threaded_latest && ', "3.15t"' || '')) }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.macos_intel && 'macos-26-intel' }}
@@ -163,32 +176,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # The service images are only for linux/amd64.
-      - name: Start Core
-        if:
-          runner.os == 'Linux' && runner.arch == 'X64' && inputs.core_image != '' &&
-          env.FORK != 'true'
-        uses: ./.github/actions/start-service
+      # The service images are only for linux/amd64, so the other rows run the
+      # services natively when a build of them is given.
+      - name: Choose where the services run
+        shell: bash
         env:
-          SYNNAX_VERBOSE: true
-          SYNNAX_INSECURE: true
-          SYNNAX_MEM: true
-          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        with:
-          name: synnax
-          image: ${{ inputs.core_image }}
-          port: 9090
-          token: ${{ github.token }}
-          variables: SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
-
-      - name: Start the Freighter server
-        if: runner.os == 'Linux' && runner.arch == 'X64' && inputs.freighter_image != ''
-        uses: ./.github/actions/start-service
-        with:
-          name: freighter
-          image: ${{ inputs.freighter_image }}
-          port: 8080
-          token: ${{ github.token }}
+          NATIVE_ARTIFACT: ${{ inputs.native_artifact }}
+        run: |
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64 ]; then
+            echo "SERVICES=docker" >> "$GITHUB_ENV"
+          elif [ -n "$NATIVE_ARTIFACT" ]; then
+            echo "SERVICES=native" >> "$GITHUB_ENV"
+          else
+            echo "SERVICES=none" >> "$GITHUB_ENV"
+          fi
 
       - name: Install uv
         uses: ./.github/actions/setup-uv
@@ -197,6 +198,13 @@ jobs:
           cache-dependency-glob: |
             uv.lock
             ${{ inputs.directory }}/uv.lock
+          # The key names the runner's Python, not the matrix Python, and each package
+          # shares the root lock. A lowest or newest run relocks after setup-uv hashes
+          # the lock. Without the suffix, one row saves the cache and the other rows
+          # restore it without the wheels that they build from source.
+          cache-suffix:
+            ${{ inputs.directory }}-${{ matrix.python }}${{ inputs.lowest && '-lowest'
+            || inputs.newest && '-newest' || '' }}
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
       # resolution does not match uv.lock, so it relocks instead, and skips releases
@@ -237,7 +245,7 @@ jobs:
 
       # Fails on an import that pyproject.toml does not list, a listed dependency that
       # nothing imports, and a dev dependency that shipped code imports. deptry is in
-      # its own group, because it has no free-threaded wheel to install on 3.14t.
+      # its own group, because it has no free-threaded wheel to install.
       - name: Check dependencies
         if:
           matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest &&
@@ -258,13 +266,25 @@ jobs:
           uv run ruff format --check --diff . ||
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
 
+      # Another workspace member with a higher floor lifts the lowest resolution, and
+      # then the job does not test the floors.
+      - name: Check floors
+        if: inputs.lowest
+        run: uv run python "$GITHUB_WORKSPACE/.github/scripts/check_floors_py.py"
+
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
       # checks each OS's stubs there and the Linux stubs on other runs. Both Windows
       # rows use the same stubs, and a Windows ARM row can lack dev dependencies that
-      # have no wheel for it, so only the x64 row checks them when both run.
+      # have no wheel for it, so only the x64 row checks them when both run. The stubs
+      # of a floor can type an API in a different way, so a lowest run does not check.
       - name: Check types
         id: types
-        if: runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows
+        if:
+          (runner.os != 'Windows' || runner.arch != 'ARM64' || !inputs.windows) &&
+          !inputs.lowest
+        # The step takes up to 25 minutes on macos-26-intel. A hang fails here, so the
+        # log names the step.
+        timeout-minutes: 35
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -275,7 +295,9 @@ jobs:
       # A run with no Windows rows checks the Windows stubs on Linux, so an error that
       # only Windows shows fails the PR and not the nightly run.
       - name: Check types for Windows
-        if: inputs.windows_supported && !inputs.windows && runner.os == 'Linux'
+        if:
+          inputs.windows_supported && !inputs.windows && !inputs.lowest && runner.os ==
+          'Linux'
         shell: bash
         env:
           TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
@@ -283,24 +305,67 @@ jobs:
           read -ra directories <<< "$TYPE_CHECK_DIR"
           uv run mypy --platform win32 "${directories[@]}"
 
-      # Only the x86 Linux runners start a Core, and not for a fork, so the others skip
-      # the tests that need one.
-      - name: Skip the tests that need a Core
+      # An Intel Mac takes up to 22 minutes to check types, and a Core started before
+      # the check did not answer the first login in 5 seconds. The services start after
+      # the check, and a newest run still starts them after a type error.
+      - name: Start the native services
         if:
-          inputs.core_image != '' && (runner.os != 'Linux' || runner.arch != 'X64' ||
-          env.FORK == 'true')
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'native' && (inputs.core_image != '' && env.FORK
+          != 'true' || inputs.freighter_image != '')
+        uses: ./.github/actions/start-native
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          artifact: ${{ inputs.native_artifact }}
+          core: ${{ inputs.core_image != '' && env.FORK != 'true' }}
+          freighter: ${{ inputs.freighter_image != '' }}
+
+      - name: Start Core
+        if:
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'docker' && inputs.core_image != '' && env.FORK
+          != 'true'
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_VERBOSE: true
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ inputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables:
+            SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
+
+      - name: Start the Freighter server
+        if:
+          (success() || !cancelled() && inputs.newest && steps.types.outcome ==
+          'failure') && env.SERVICES == 'docker' && inputs.freighter_image != ''
+        uses: ./.github/actions/start-service
+        with:
+          name: freighter
+          image: ${{ inputs.freighter_image }}
+          port: 8080
+          token: ${{ github.token }}
+
+      # A row with no services, and a fork, which starts no Core, skip the tests that
+      # need them.
+      - name: Skip the tests that need a Core
+        if: inputs.core_image != '' && (env.SERVICES == 'none' || env.FORK == 'true')
         shell: bash
         run: echo 'PYTEST_ADDOPTS=-m "not core"' >> "$GITHUB_ENV"
 
-      # Only the x86 Linux runners start the Freighter server, so the others skip the
-      # tests that need it.
       - name: Skip the tests that need the Freighter server
-        if:
-          inputs.freighter_image != '' && (runner.os != 'Linux' || runner.arch != 'X64')
+        if: inputs.freighter_image != '' && env.SERVICES == 'none'
         shell: bash
         run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
-      # Without a limit, a hung test run holds the job for up to 6 hours. Only Python
+      # Without a limit, a hung test run holds the job for up to 6 hours. A Windows row
+      # with a native Core takes almost 5 minutes, so native rows get 10. Only Python
       # 3.15 measures coverage. A newest run still tests after a type error, as a new
       # type stub must not hide a runtime break.
       - name: Test
@@ -308,22 +373,25 @@ jobs:
           inputs.test && (inputs.coverage_module == '' || matrix.python != '3.15') &&
           (success() || !cancelled() && inputs.newest && steps.types.outcome ==
           'failure')
-        timeout-minutes: 5
+        timeout-minutes: &timeout ${{ env.SERVICES == 'native' && 10 || 5 }}
         run: uv run pytest
 
       - name: Test with coverage
         if: inputs.test && inputs.coverage_module != '' && matrix.python == '3.15'
         shell: bash
-        timeout-minutes: 5
+        timeout-minutes: *timeout
         env:
           COVERAGE_MODULE: ${{ inputs.coverage_module }}
         run: uv run pytest --cov="$COVERAGE_MODULE" --cov-report=xml
 
+      # The Linux x64 upload of a pull request checks the coverage. The other rows run
+      # only in full runs, so a Codecov outage there does not fail the run.
       - name: Upload coverage
         if: inputs.test && inputs.coverage_flag != '' && matrix.python == '3.15'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         timeout-minutes: 10
-        continue-on-error: ${{ github.event_name == 'merge_group' }}
+        continue-on-error:
+          ${{ github.event_name == 'merge_group' || matrix.os != 'ubuntu-latest' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
@@ -331,6 +399,11 @@ jobs:
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
 
+      - name: Show the native service logs
+        if: failure() && env.SERVICES == 'native'
+        shell: bash
+        run: tail -n +1 "$RUNNER_TEMP"/core.log "$RUNNER_TEMP"/freighter.log || true
+
       - name: Stop the services
-        if: always() && runner.os == 'Linux'
+        if: always() && env.SERVICES == 'docker'
         run: docker rm --force synnax freighter 2> /dev/null || true

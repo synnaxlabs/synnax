@@ -315,7 +315,7 @@ is dead code and gets deleted. A cast that forces the branch tests a lie. Coroll
 - Null-erasing lookup casts (`query(...) as HTMLButtonElement`) use the throwing
   variants instead (`getIconButton`, `getBySelector`, `assertDefined` in `@/testutil`).
 - The only tolerated `as unknown as` lives inside a documented testutil factory for DOM
-  types jsdom cannot construct (`fakeDataTransferItem`, `fakeSaveFileHandle`).
+  types jsdom cannot construct (`fakeSaveFileHandle`).
 - Untestable branches (needs canvas, Tauri drag, a deterministic server failure) are
   skipped silently, with no `it.todo` litter; note the constraint in the PR summary.
 

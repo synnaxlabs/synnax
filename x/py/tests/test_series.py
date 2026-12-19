@@ -95,6 +95,41 @@ class TestSeries:
         assert s[2] == 3
         assert s.data_type == telem.DataType.INT64
 
+    def test_construction_from_np_float64_list(self) -> None:
+        """Should build a FLOAT64 series from a typed list of NumPy float64"""
+        d: list[np.float64] = [np.sin(np.float64(x)) for x in (0.0, 1.0)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT64
+        assert list(s) == [0.0, np.sin(1.0)]
+
+    def test_construction_from_np_int32_list(self) -> None:
+        """Should build an INT32 series from a typed list of NumPy int32"""
+        d: list[np.int32] = [np.int32(1), np.int32(-2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.INT32
+        assert list(s) == [1, -2]
+
+    def test_construction_from_np_uint8_list(self) -> None:
+        """Should build a UINT8 series from a typed list of NumPy uint8"""
+        d: list[np.uint8] = [np.uint8(255)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.UINT8
+        assert list(s) == [255]
+
+    def test_construction_from_np_bool_list(self) -> None:
+        """Should build a BOOLEAN series from a typed list of NumPy bool_"""
+        d: list[np.bool_] = [np.True_, np.False_]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.BOOLEAN
+        assert list(s) == [True, False]
+
+    def test_construction_from_mixed_np_list(self) -> None:
+        """Should promote a list that mixes NumPy scalar types"""
+        d: list[np.number[Any]] = [np.float32(1.5), np.int16(2)]
+        s = telem.Series(d)
+        assert s.data_type == telem.DataType.FLOAT32
+        assert list(s) == [1.5, 2.0]
+
     @pytest.mark.parametrize("data", [[1, 2**40], 2**40, [telem.Timestamp(2**40)]])
     def test_python_ints_to_int64(self, data: telem.CrudeSeries) -> None:
         """Should hold Python ints as 64-bit samples on every platform"""
@@ -376,12 +411,33 @@ class TestSeries:
         multi = telem.MultiSeries([s1])
         assert telem.Series(multi, alignment_multiple=2).alignment_multiple == 2
 
+    def test_crude_time_range(self) -> None:
+        """Should take the time range as a tuple or a mapping"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8, time_range=(1, 5))
+        assert s.time_range == telem.TimeRange(1, 5)
+        s = telem.Series(
+            [1, 2], data_type=telem.DataType.INT8, time_range={"start": 1, "end": 5}
+        )
+        assert s.time_range == telem.TimeRange(1, 5)
+
     def test_astype_keeps_alignment_multiple(self) -> None:
         """Should keep the alignment multiple when converting the data type"""
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, alignment_multiple=4)
         converted = s1.astype(telem.DataType.FLOAT64)
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
+
+    def test_astype_crude(self) -> None:
+        """Should convert to a data type given as a string or a NumPy type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert s.astype("float64").data_type == telem.DataType.FLOAT64
+        assert s.astype(np.int32).data_type == telem.DataType.INT32
+
+    def test_astype_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        with pytest.raises(ValueError, match="not a valid data type"):
+            s.astype("float")
 
     def test_clock_defaults_to_zero(self) -> None:
         """Should give a series no clock unless one is set"""
@@ -505,10 +561,21 @@ class TestSeries:
         assert s.data_type == telem.DataType.TIMESTAMP
         assert list(s) == [telem.Timestamp(10**9), telem.Timestamp(2 * 10**9)]
 
-    def test_construction_from_datetime64_out_of_range(self) -> None:
+    @pytest.mark.parametrize(
+        ("value", "unit"),
+        [("3000-01-01", "s"), ("1000-01-01", "D"), ("3000", "Y"), ("3000-01", "M")],
+    )
+    def test_construction_from_datetime64_out_of_range(
+        self, value: str, unit: str
+    ) -> None:
         """Should reject a datetime64 that does not fit in nanoseconds"""
         with pytest.raises(OverflowError):
-            telem.Series(np.array(["3000-01-01"], dtype="datetime64[s]"))
+            telem.Series(np.array([value], dtype=f"datetime64[{unit}]"))
+
+    def test_construction_from_datetime64_with_nat(self) -> None:
+        """Should keep a NaT beside an in-range datetime64 of a coarse unit"""
+        s = telem.Series(np.array(["1970-01-02", "NaT"], dtype="datetime64[D]"))
+        assert s[0] == telem.Timestamp(86_400 * 10**9)
 
     def test_construction_from_datetime64_list(self) -> None:
         """Should build a timestamp series from a list of datetime64"""

@@ -15,8 +15,8 @@ in `tests/` (Python).
 ## Live-Core tests
 
 Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`seldon`). They read `SYNNAX_TEST_HOST` and
-`SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
+connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
+and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
 Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
 the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
 
@@ -25,8 +25,8 @@ free port. Never use, stop, or replace a Core that you did not start.
 
 ```bash
 cd core && go build -o synnax . && cd ..
-lsof -nP -iTCP:9190 -sTCP:LISTEN          # no output means the port is free
-./core/synnax start -mi -l localhost:9190 # -m in-memory storage, -i insecure
+lsof -nP -iTCP:9190 -sTCP:LISTEN # no output means the port is free
+./core/synnax start -mi -l localhost:9190 --password synnax-test-password
 ```
 
 Start it in the background; in-memory state is lost on restart. Then set
@@ -45,7 +45,8 @@ SYNNAX_TEST_PORT=9190 bazel test //client/cpp/channel:all
   `license active` in its log.
 - A Core older than your branch fails specs in ways that look like regressions. Rebuild
   it after a merge.
-- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`.
+- `uv run tc` does not read `SYNNAX_TEST_PORT`. Give it the Core's port with `--port`,
+  and the root password with `--password synnax-test-password`.
 - A Pluto spec that changes a built-in record, such as a series color, goes in a
   `*.builtins.spec.ts` or `*.builtins.spec.tsx` file. The `builtins` project runs these
   files one at a time, after every other spec, because every spec file shares the
@@ -75,16 +76,16 @@ TS/Python/C++ clients. Console UI tests use Playwright.
 Integration tests need a running Synnax server with the embedded Console:
 
 ```bash
-pnpm build:console-vite                                                 # 1. build Console web assets
-cp -r console/dist/* core/pkg/console/dist/                             # 2. copy into Core's embed dir
-cd core && go build -tags=console -ldflags="-w -s" -o synnax . && cd .. # 3.
-mkdir -p ~/synnax-data && cd ~/synnax-data                              # 4. start server (in-memory)
-./path/to/synnax start -mi &
-cd integration && uv run tc console # 5. run tests
+pnpm build:console-vite                                   # 1. build Console web assets
+cp -r console/dist/* core/pkg/console/dist/               # 2. copy into Core's embed dir
+cd core && go build -ldflags="-w -s" -o synnax . && cd .. # 3.
+mkdir -p ~/synnax-data && cd ~/synnax-data                # 4. start server (in-memory)
+./path/to/synnax start -mi --password synnax-test-password &
+cd integration && uv run tc console --password synnax-test-password # 5. run tests
 ```
 
-The `-tags=console` build tag activates `core/pkg/console/enabled.go`
-(`//go:embed all:dist`).
+The Core always embeds `core/pkg/console/dist`. It serves the Console when that
+directory holds an `index.html`, and a fallback page otherwise.
 
 ### Test conductor CLI (`uv run tc`)
 

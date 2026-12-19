@@ -13,10 +13,11 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import type { z } from "zod";
 
@@ -173,7 +174,7 @@ const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
     onConfigChange,
   );
   const button = await vi.waitUntil(() => queryButton(container));
-  await page.elementLocator(button).click();
+  await clickInPage(button);
   return { onConfigChange, button };
 };
 
@@ -213,8 +214,10 @@ describe("Symbol node", () => {
     });
     const widthOf = async (spec: Config["spec"]) => {
       const { container } = await renderNode(Wrapper, { spec });
-      const circle = await vi.waitUntil(() => container.querySelector("circle"));
-      return getComputedStyle(circle).strokeWidth;
+      const body = await vi.waitUntil(() =>
+        container.querySelector(".pluto-valve__body"),
+      );
+      return getComputedStyle(body).strokeWidth;
     };
     expect([
       await widthOf({ type: "custom", key: copy.key }),
@@ -279,19 +282,37 @@ describe("Symbol node", () => {
     const { sinks, factory } = createChannelTelem();
     const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
     await expect.element(page.getByRole("img", { name: "Unknown" })).toBeVisible();
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     const open = page.getByRole("menuitem", { name: "Open" });
     await expect.element(page.getByRole("menuitem", { name: "Close" })).toBeVisible();
-    await open.click();
+    await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
+  });
+
+  it("should take a click on a valve's drawing but not beside it in its box", async () => {
+    const { factory } = createChannelTelem();
+    const button = await renderValve(factory, { type: "channel", key: 5, command: 7 });
+    const svg = button.querySelector(".pluto-custom-drawing__frame > svg");
+    expect(svg).toBeInstanceOf(SVGElement);
+    const box = button.getBoundingClientRect();
+    const drawn = svg!.getBoundingClientRect();
+    // The valve on the default pipe draws inside its box, which keeps its old size.
+    expect(drawn.left).toBeGreaterThan(box.left + 2);
+    const beside = document.elementFromPoint(box.left + 1, box.top + 1);
+    expect(button.contains(beside)).toBe(false);
+    const on = document.elementFromPoint(
+      drawn.left + drawn.width / 2,
+      drawn.top + drawn.height / 2,
+    );
+    expect(button.contains(on)).toBe(true);
   });
 
   it("should open a valve with no state channel on its first click", async () => {
     const { sinks, factory } = createChannelTelem();
     const button = await renderValve(factory, { type: "channel", command: 7 });
     await vi.waitUntil(() => sinks.has(7));
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     expect(page.getByRole("menuitem").elements()).toHaveLength(0);
   });
@@ -302,8 +323,8 @@ describe("Symbol node", () => {
     await expect
       .element(page.getByRole("img", { name: "Unknown" }))
       .not.toBeInTheDocument();
-    await page.elementLocator(button).click();
-    await page.getByRole("menuitem", { name: "Close" }).click();
+    await clickInPage(button);
+    await clickInPage(page.getByRole("menuitem", { name: "Close" }));
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
   });
 
@@ -328,9 +349,9 @@ describe("Symbol node", () => {
       onConfigChange,
     );
     const button = await vi.waitUntil(() => queryButton(container));
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     expect(onConfigChange).not.toHaveBeenCalled();
-    await page.getByRole("menuitem", { name: "Open" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "Open" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -382,9 +403,9 @@ describe("Symbol node", () => {
       onConfigChange,
     );
     const lamp = await vi.waitUntil(() => container.querySelector(".lamp"));
-    await page.elementLocator(lamp).click();
+    await clickInPage(lamp);
     expect(onConfigChange).not.toHaveBeenCalled();
-    await page.getByRole("menuitem", { name: "On" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "On" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -413,7 +434,7 @@ describe("Symbol node", () => {
       default: 0,
     });
     const { onConfigChange } = await renderAsk(client, symbol);
-    await page.getByRole("menuitem", { name: "Manual" }).click();
+    await clickInPage(page.getByRole("menuitem", { name: "Manual" }));
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -436,11 +457,10 @@ describe("Symbol node", () => {
     const set = page.getByRole("button", { name: "Set" });
     const field = page.getByRole("textbox");
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
-    await field.click();
-    await userEvent.keyboard("{Enter}");
+    await pressInPage(field, "Enter");
     expect(onConfigChange).not.toHaveBeenCalled();
-    await field.fill("42");
-    await set.click();
+    await fillInPage(field, "42");
+    await clickInPage(set);
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -449,7 +469,7 @@ describe("Symbol node", () => {
         }),
       ],
     });
-    await page.elementLocator(button).click();
+    await clickInPage(button);
     await expect.element(field).toHaveValue(null);
     await expect.element(set).toHaveAttribute("aria-disabled", "true");
   });
@@ -464,8 +484,8 @@ describe("Symbol node", () => {
       default: 0,
     });
     const { onConfigChange } = await renderAsk(client, symbol);
-    await page.getByRole("textbox").fill("3");
-    await userEvent.keyboard("{Enter}");
+    await fillInPage(page.getByRole("textbox"), "3");
+    await pressInPage(page.getByRole("textbox"), "Enter");
     expect(onConfigChange).toHaveBeenCalledExactlyOnceWith({
       states: [
         schematic.stateBindingZ.parse({
@@ -503,7 +523,7 @@ describe("Symbol node", () => {
     expect(page.getByRole("menuitem").elements()).toHaveLength(0);
   });
 
-  // A shape body, and a letter in a span of a text.
+  // A shape body, and the medium in a meter's bore.
   it.each(["t_junction", "flowmeter_orifice"])(
     "should fill the solid shapes of %s with the node color",
     async (name) => {
@@ -514,11 +534,10 @@ describe("Symbol node", () => {
     },
   );
 
-  // The theme draws a body in the stroke color of the drawing, and a letter in the
-  // color of its text.
+  // The theme draws a body and a meter's medium in the stroke color of the drawing.
   it.each([
     ["t_junction", ".lyra-symbol-colored", "stroke"],
-    ["flowmeter_orifice", "text", "fill"],
+    ["flowmeter_orifice", ".lyra-symbol-colored", "stroke"],
   ] as const)(
     "should fill the solid shapes of %s as the theme draws them with no node color",
     async (name, selector, property) => {
@@ -530,10 +549,99 @@ describe("Symbol node", () => {
   );
 
   it("should stroke a built-in in the theme color with no node color", async () => {
-    const path = await renderBuiltin("filter", "path");
+    const path = await renderBuiltin("nozzle", "path");
     const root = path.closest(".lyra-symbol-colored");
     assert(root != null);
     expect(path.style.stroke).toBe("");
     expect(getComputedStyle(path).stroke).toBe(getComputedStyle(root).stroke);
   });
+});
+
+describe("Symbol label inside its drawing", () => {
+  const renderLabeled = async (name: string): Promise<Element> => {
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name },
+      label: { label: "PT 101", orientation: "center" },
+    });
+    const Labeled = ({ id }: NodeProps) => (
+      <Node.REGISTRY.symbol.Node
+        nodeKey={id}
+        selected={false}
+        onConfigChange={vi.fn()}
+        config={config}
+      />
+    );
+    const { container } = await renderThemed(
+      <BuiltinWrapper>
+        <div style={{ width: 400, height: 400 }}>
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={[
+                { id: "s", type: "labeled", position: { x: 100, y: 100 }, data: {} },
+              ]}
+              nodeTypes={{ labeled: Labeled }}
+              defaultViewport={{ x: 0, y: 0, zoom: 1 }}
+            />
+          </ReactFlowProvider>
+        </div>
+      </BuiltinWrapper>,
+    );
+    return container;
+  };
+
+  it("should center the label on the drawing of a built-in that holds it", async () => {
+    const container = await renderLabeled("instrument_bubble");
+    const label = await vi.waitUntil(() =>
+      container.querySelector(".pluto-symbol__label"),
+    );
+    const drawing = container.querySelector(".pluto-symbol__drawing");
+    assert(drawing != null);
+    const l = label.getBoundingClientRect();
+    const d = drawing.getBoundingClientRect();
+    expect(l.left + l.width / 2).toBeCloseTo(d.left + d.width / 2, 0);
+    expect(l.top + l.height / 2).toBeCloseTo(d.top + d.height / 2, 0);
+    expect(l.width).toBeLessThan(d.width);
+    expect(l.height).toBeLessThan(d.height);
+  });
+
+  it("should show no label inside a built-in that cannot hold it", async () => {
+    const container = await renderLabeled("gate_valve");
+    await vi.waitUntil(() => container.querySelector(".pluto-symbol__drawing"));
+    expect(container.querySelector(".pluto-symbol__label")).toBeNull();
+  });
+});
+
+describe("Symbol thumbnail", () => {
+  // Each draws inside a frame that keeps the box the symbol had: the U tube spills
+  // far past its frame, the thruster reaches past it downstream of its injector, and
+  // the valve draws smaller than its frame.
+  it.each(["heat_exchanger_m", "thruster", "valve"])(
+    "should center all of %s in its thumbnail, with no frame",
+    async (name) => {
+      const config = Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name },
+      });
+      const { container } = await renderThemed(
+        <BuiltinWrapper>
+          <Node.Thumbnail config={config} />
+        </BuiltinWrapper>,
+      );
+      const svg = await vi.waitUntil(() =>
+        container.querySelector(".pluto-symbol__drawing"),
+      );
+      const thumbnail = container.querySelector(".pluto-symbol-thumbnail");
+      assert(thumbnail != null);
+      expect(container.querySelector(".pluto-custom-drawing__frame")).toBeNull();
+      const t = thumbnail.getBoundingClientRect();
+      const s = svg.getBoundingClientRect();
+      expect(s.left).toBeGreaterThanOrEqual(t.left - 0.5);
+      expect(s.right).toBeLessThanOrEqual(t.right + 0.5);
+      expect(s.top).toBeGreaterThanOrEqual(t.top - 0.5);
+      expect(s.bottom).toBeLessThanOrEqual(t.bottom + 0.5);
+      expect(s.left + s.width / 2).toBeCloseTo(t.left + t.width / 2, 0);
+      expect(s.top + s.height / 2).toBeCloseTo(t.top + t.height / 2, 0);
+    },
+  );
 });

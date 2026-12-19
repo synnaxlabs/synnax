@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("One clock handoff check", func() {
@@ -31,20 +30,7 @@ var _ = Describe("One clock handoff check", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, FileSystems["memFS"]())
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      idx,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      data,
-				Index:    idx,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
+		idx, data = db.createIndexed(ctx, telem.Int64T)
 		keys = []cesium.ChannelKey{idx, data}
 	})
 	fr := func(values ...int64) cesium.Frame {
@@ -56,14 +42,6 @@ var _ = Describe("One clock handoff check", func() {
 			telem.NewSeries(stamps),
 			telem.NewSeries(values),
 		})
-	}
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
 	}
 	stored := func(ctx SpecContext, tr telem.TimeRange) []int64 {
 		GinkgoHelper()
@@ -93,7 +71,7 @@ var _ = Describe("One clock handoff check", func() {
 		"Should give the clock back from its last commit after a stream-only writer "+
 			"held it",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
-			a := open(ctx, storageConfig{
+			a := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -133,7 +111,7 @@ var _ = Describe("One clock handoff check", func() {
 		"Should commit the samples of the holder that a handoff took the clock from, "+
 			"once the clock comes back",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
-			a := open(ctx, storageConfig{
+			a := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
@@ -162,8 +140,8 @@ var _ = Describe("One clock handoff check", func() {
 	)
 
 	It("Should commit the stamps that a handoff moves to the new holder, and the "+
-		"data of the old holder after its refused write", func(ctx SpecContext) {
-		a := open(ctx, storageConfig{
+		"data of the old holder at the handoff", func(ctx SpecContext) {
+		a := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "a", Name: "a"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
@@ -191,14 +169,15 @@ var _ = Describe("One clock handoff check", func() {
 		)))
 		MustSucceed(b.Commit(ctx))
 		Expect(b.Close()).To(Succeed())
-		// The commit after the refused write reports it and stores nothing.
+		// The commit after the refused write reports it, and answers the end of the
+		// commit that the handoff to b made of the held data.
 		end, authorized := MustSucceed2(a.w.Commit())
-		Expect(end).To(Equal(10 * telem.SecondTS))
+		Expect(end).To(Equal(13*telem.SecondTS + 1))
 		Expect(authorized).To(BeFalse(), "reports the refused write")
 		index, values := lengths(ctx)
 		Expect(index).To(Equal(int64(5)))
-		Expect(values).To(BeZero())
-		// The next commit stores the data written before the refused write.
+		Expect(values).To(Equal(int64(4)))
+		// The next commit has nothing more to store.
 		Expect(MustSucceed(a.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
 		index, values = lengths(ctx)
 		Expect(index).To(Equal(int64(5)))

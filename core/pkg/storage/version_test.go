@@ -15,9 +15,12 @@ import (
 	"os"
 	"path/filepath"
 
+	pebblev1 "github.com/cockroachdb/pebble"
+	"github.com/cockroachdb/pebble/v2"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -47,12 +50,62 @@ func entries(dir string) []string {
 	return names
 }
 
+// writeNewerLayout writes an index channel with three samples to the time-series data
+// of dir in the pointer log layout, and leaves the recorded version as it is.
+func writeNewerLayout(ctx context.Context, dir string) {
+	GinkgoHelper()
+	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:           dir,
+		Version:           "0.0.0",
+		PointerLogEnabled: new(true),
+	}))
+	stop := StartRun(l.Run)
+	Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
+	write(ctx, l, 10, indexCh.Key)
+	stop()
+	Expect(l.Close(ctx)).To(Succeed())
+}
+
+// files returns the contents of each file under dir by its path.
+func files(dir string) map[string]string {
+	GinkgoHelper()
+	found := make(map[string]string)
+	root := os.DirFS(dir)
+	Expect(fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(root, p)
+		found[p] = string(data)
+		return err
+	})).To(Succeed())
+	return found
+}
+
+// linkToDisk moves each of the stores of dir to a directory that stands for another
+// disk, and leaves a link in its place. It returns the directory.
+func linkToDisk(dir string, stores ...string) string {
+	GinkgoHelper()
+	disk := filepath.Join(filepath.Dir(dir), "disk")
+	Expect(os.Mkdir(disk, 0o700)).To(Succeed())
+	for _, name := range stores {
+		store, target := filepath.Join(dir, name), filepath.Join(disk, name)
+		Expect(os.Rename(store, target)).To(Succeed())
+		Expect(os.Symlink(target, store)).To(Succeed())
+	}
+	return disk
+}
+
 func newDataDir() string {
 	GinkgoHelper()
 	tempDir := MustSucceed(os.MkdirTemp("", "synnax-storage-version"))
 	DeferCleanup(func() { Expect(os.RemoveAll(tempDir)).To(Succeed()) })
 	return filepath.Join(tempDir, "data")
 }
+
+func isTable(name string) bool { return filepath.Ext(name) == ".sst" }
+
+func isLock(name string) bool { return name == "LOCK" }
 
 var _ = Describe("Recorded version", func() {
 	var dir string
@@ -115,6 +168,36 @@ var _ = Describe("Recorded version", func() {
 		Entry("later candidate", "0.60.0-rc.10", "0.60.0-rc.9"),
 	)
 
+	It("Should name the newer version that recorded data in a newer layout", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.64.0")
+		writeNewerLayout(ctx, dir)
+		Expect(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		)).Error().To(And(
+			beRefused(),
+			MatchError(ContainSubstring("Data was last opened by Core 0.64.0.")),
+		))
+	})
+
+	It("Should update data in the newer layout with the pointer log on", func(
+		ctx SpecContext,
+	) {
+		openAt(ctx, dir, "0.62.0")
+		writeNewerLayout(ctx, dir)
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           dir,
+			Version:           "0.64.0",
+			PointerLogEnabled: new(true),
+		}))
+		MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key))
+		Expect(l.Update.Commit()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(recordedVersion(dir)).To(Equal("0.64.0"))
+	})
+
 	DescribeTable(
 		"Opening as a dev Core",
 		func(ctx SpecContext, dev string) {
@@ -129,6 +212,181 @@ var _ = Describe("Recorded version", func() {
 		Entry("unstamped", "0.0.0"),
 		Entry("dev build", "0.0.0-dev.0.60.1.abc1234"),
 		Entry("dev build with a numeric commit", "0.0.0-dev.0123456"),
+	)
+
+	It("Should keep the metadata of a store in the oldest format", func(
+		ctx SpecContext,
+	) {
+		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+		old := MustSucceed(pebblev1.Open(filepath.Join(dir, "kv"), &pebblev1.Options{
+			FormatMajorVersion: pebblev1.FormatMostCompatible,
+			Logger:             pebblekv.NewNoopLogger(),
+		}))
+		Expect(old.Set([]byte("key"), []byte("before"), pebblev1.Sync)).To(Succeed())
+		Expect(old.Close()).To(Succeed())
+		l := openLayer(ctx, dir, "0.61.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(entries(filepath.Join(dir, "backups"))).
+			To(ConsistOf(HaveSuffix("-before-0.61.0.tar")))
+	})
+
+	DescribeTable(
+		"Should back up data after a start at which the disk of a store was missing",
+		func(ctx SpecContext, missing string, linked ...string) {
+			openAt(ctx, dir, "0.60.0")
+			disk := linkToDisk(dir, linked...)
+			Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
+			for _, version := range []string{"0.60.0", "0.61.0"} {
+				Expect(storage.OpenLayer(
+					ctx,
+					storage.LayerConfig{Dirname: dir, Version: version},
+				)).Error().To(And(
+					MatchError(ContainSubstring(
+						"no data at %s: mount its disk, or put the directory back",
+						filepath.Join(dir, missing),
+					)),
+					// A service does not start again after a refusal, and the disk can
+					// mount late.
+					Not(beRefused()),
+				))
+			}
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
+			openAt(ctx, dir, "0.61.0")
+			Expect(entries(filepath.Join(dir, "backups"))).
+				To(ConsistOf(HaveSuffix("-0.60.0.tar")))
+		},
+		Entry("the key-value store", "kv", "kv"),
+		Entry("the time-series engine", "cesium", "cesium"),
+		Entry("both stores", "cesium", "kv", "cesium"),
+	)
+
+	DescribeTable(
+		"Should not start while the key-value store is missing",
+		func(ctx SpecContext, version string, linked, mountPoint bool) {
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			store := filepath.Join(dir, "kv")
+			if linked {
+				store = filepath.Join(linkToDisk(dir, "kv"), "kv")
+			}
+			Expect(os.Rename(store, store+".unmounted")).To(Succeed())
+			if mountPoint {
+				Expect(os.Mkdir(store, 0o700)).To(Succeed())
+			}
+			names, channels := entries(dir), files(filepath.Join(dir, "cesium"))
+			Expect(storage.OpenLayer(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: version},
+			)).Error().To(And(
+				MatchError(ContainSubstring(
+					"no data at %s: mount its disk, or put the directory back. To "+
+						"start with no data, move the data directory away",
+					filepath.Join(dir, "kv"),
+				)),
+				Not(beRefused()),
+			))
+			Expect(entries(dir)).To(Equal(names))
+			Expect(files(filepath.Join(dir, "cesium"))).To(Equal(channels))
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(os.RemoveAll(store)).To(Succeed())
+			Expect(os.Rename(store+".unmounted", store)).To(Succeed())
+			l = openLayer(ctx, dir, version)
+			Expect(readValue(l)).To(Equal("before"))
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		Entry("behind a link, with no mount point", "0.61.0", true, false),
+		Entry("behind a link, with an empty mount point", "0.61.0", true, true),
+		Entry("with an empty mount point in its place", "0.61.0", false, true),
+		Entry("with nothing in its place", "0.61.0", false, false),
+		Entry("at the version of the data", "0.60.0", true, true),
+		Entry("in a dev build", "0.0.0-dev.abc1234", true, true),
+	)
+
+	DescribeTable(
+		"Should keep what is left of a key-value store that lost its database",
+		func(ctx SpecContext, version string, left func(name string) bool) {
+			l := openLayer(ctx, dir, "0.60.0")
+			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			// An open flushes the log of the last one to a table.
+			openAt(ctx, dir, "0.60.0")
+			store := filepath.Join(dir, "kv")
+			for name := range files(store) {
+				if !left(name) {
+					Expect(os.Remove(filepath.Join(store, name))).To(Succeed())
+				}
+			}
+			before := files(dir)
+			Expect(before).To(HaveKey(HavePrefix("kv/")))
+			for range 2 {
+				Expect(storage.OpenLayer(
+					ctx,
+					storage.LayerConfig{Dirname: dir, Version: version},
+				)).Error().To(MatchError(ContainSubstring("no data at %s", store)))
+				Expect(files(dir)).To(Equal(before))
+			}
+		},
+		Entry("its tables, at a new version", "0.61.0", isTable),
+		Entry("its tables, at the same version", "0.60.0", isTable),
+		Entry("its lock file, at a new version", "0.61.0", isLock),
+		Entry("its lock file, at the same version", "0.60.0", isLock),
+	)
+
+	It("Should keep a key-value store that lost its format marker", func(
+		ctx SpecContext,
+	) {
+		l := openLayer(ctx, dir, "0.60.0")
+		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		// An open flushes the log of the last one to a table.
+		openAt(ctx, dir, "0.60.0")
+		store := filepath.Join(dir, "kv")
+		markers := MustSucceed(
+			filepath.Glob(filepath.Join(store, "marker.format-version.*")),
+		)
+		Expect(markers).To(HaveLen(1))
+		marker := MustSucceed(os.ReadFile(markers[0]))
+		Expect(os.Remove(markers[0])).To(Succeed())
+		before := files(store)
+		for range 2 {
+			Expect(storage.OpenLayer(
+				ctx,
+				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			)).Error().To(MatchError(pebble.ErrDBNotPristine))
+			after := files(store)
+			for name, data := range before {
+				Expect(after).To(HaveKeyWithValue(name, data))
+			}
+		}
+		Expect(os.WriteFile(markers[0], marker, 0o600)).To(Succeed())
+		l = openLayer(ctx, dir, "0.60.0")
+		Expect(readValue(l)).To(Equal("before"))
+		Expect(l.Close(ctx)).To(Succeed())
+	})
+
+	DescribeTable(
+		"Should start on a store with no database while there is no channel",
+		func(ctx SpecContext, before string, stores ...string) {
+			Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
+			// A first start records its version before it opens the stores.
+			writeFile(filepath.Join(dir, "VERSION"), before)
+			for _, store := range stores {
+				Expect(os.Mkdir(filepath.Join(dir, store), 0o700)).To(Succeed())
+			}
+			openAt(ctx, dir, "0.60.0")
+			Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+			Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
+		},
+		Entry("after a first start that stopped before the stores", "0.60.0"),
+		Entry("after a first start that stopped in the store", "0.60.0", "kv"),
+		Entry("at the first start of a new version", "0.59.0"),
+		Entry("at the first start of a new version, with empty stores",
+			"0.59.0", "kv", "cesium"),
 	)
 
 	It("Should not open data with an invalid recorded version", func(ctx SpecContext) {

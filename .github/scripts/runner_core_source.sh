@@ -18,7 +18,8 @@ repo=${GITHUB_REPOSITORY:?}
 
 if [[ $core =~ /actions/runs/([0-9]+) ]]; then
     run=${BASH_REMATCH[1]}
-    ids=$(gh api --paginate "repos/$repo/actions/runs/$run/artifacts" --jq \
+    ids=$("$(dirname "$0")/gh_api.sh" --paginate \
+        "repos/$repo/actions/runs/$run/artifacts" --jq \
         '.artifacts[] | select(.expired | not)
         | select(.name | test("^synnax-core-(v.+-)?windows$")) | .id')
     count=$(wc -w <<< "$ids" | tr -d ' ')

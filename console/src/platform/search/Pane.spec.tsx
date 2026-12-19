@@ -29,6 +29,20 @@ describe("Search.TaskState", () => {
     );
   });
 
+  it("should show code in the cause as code", () => {
+    const { container } = render(
+      <Search.TaskState
+        status={status.create({
+          variant: "error",
+          message: "Node failed",
+          description: "Check `sensor_1`.",
+        })}
+        running
+      />,
+    );
+    expect(container.querySelector("code")?.textContent).toBe("sensor_1");
+  });
+
   it("should show the message of a task that is changing state, while it runs", () => {
     expect(stateOf({ variant: "loading", message: "Stopping task" }, true)).toEqual(
       "Stopping task",

@@ -215,31 +215,51 @@ each time the Driver starts.
 
 ## Endpoint reference
 
-Each table shows the Console label of a setting, with its Python field under it. An
-endpoint has these settings:
+An endpoint has these settings:
 
-| Setting                                        | Default | Notes                                                |
-| ---------------------------------------------- | ------- | ---------------------------------------------------- |
-| Method <small>`method`</small>                 | `POST`  | `POST`, `PUT`, or `PATCH` in the Console.            |
-| Path <small>`path`</small>                     |         | Added to the base address of the server.             |
-| Query parameters <small>`query_params`</small> | None    | A list of `{parameter, value}`.                      |
-| Headers <small>`headers`</small>               | None    | A list of `{name, value}`.                           |
-| <small>`disabled`</small>                      | `false` | Leaves the endpoint out of the task.                 |
-| Message format <small>`icd`</small>            |         | The ICD that holds the message.                      |
-| <small>`message`</small>                       |         | The message to send, and the bindings of its fields. |
+| Field          | Default  | Notes                                                |
+| -------------- | -------- | ---------------------------------------------------- |
+| `method`       | `"POST"` | `POST`, `PUT`, or `PATCH` in the Console.            |
+| `idempotent`   | `false`  | See [Retries](#retries). Always on for `PUT`.        |
+| `path`         |          | Added to the base address of the server.             |
+| `query_params` | `[]`     | A list of `{parameter, value}`.                      |
+| `headers`      | `[]`     | A list of `{name, value}`.                           |
+| `disabled`     | `false`  | Leaves the endpoint out of the task.                 |
+| `icd`          |          | The ICD that holds the message.                      |
+| `message`      |          | The message to send, and the bindings of its fields. |
 
 A binding fills one field of the message from a command channel or a fixed value. A
 field with no binding sends its default.
 
-| Setting                          | Default | Notes                                                               |
-| -------------------------------- | ------- | ------------------------------------------------------------------- |
-| <small>`type`</small>            |         | `channel` or `value`. **Channel** or **Value** in the Console.      |
-| <small>`field`</small>           |         | The field to fill.                                                  |
-| Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
-| <small>`value`</small>           |         | Value bindings only. The fixed value that it sends.                 |
+| Field     | Default | Notes                                                               |
+| --------- | ------- | ------------------------------------------------------------------- |
+| `type`    |         | `channel` or `value`. **Channel** or **Value** in the Console.      |
+| `field`   |         | The field to fill.                                                  |
+| `channel` |         | Channel bindings only. The command channel whose commands it sends. |
+| `value`   |         | Value bindings only. The fixed value that it sends.                 |
 
 In code, a binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a
 fixed value is `icd.ValueWriteBinding`.
+
+### Retries
+
+A request can fail after the device got it, such as a timeout or a 500 code. The device
+may then have run the command. The task sends such a command again only when the
+endpoint is idempotent: a command sent twice has the same effect as one, such as "set
+the valve to open". A `PUT` endpoint is always idempotent. Turn on **Idempotent** for a
+`POST` or `PATCH` endpoint only when a repeat is harmless. Leave it off for a command
+such as "toggle", "pulse", or "start".
+
+The task always sends a command again when it did not reach the device, such as when the
+connection is refused, or when the device answers 408, 425, 429, or 503.
+
+### Redirects
+
+The task follows a redirect only to the same scheme, host, and port. On a 307 or 308, it
+sends the same method and body to the new path. On a 303, it sends a `GET` with no body.
+An idempotent endpoint also keeps its method and body on a 301 or 302. For an endpoint
+that is not idempotent, a 302 becomes a `GET` with no body, as in a browser, and a 301
+stops the task with an error that names the new path. Set the endpoint path to it.
 
 <Divider.Divider x />
 
@@ -255,11 +275,13 @@ request, and the status code and the response body if the server answered. The t
 drops the later commands of that endpoint in the same write. The other endpoints still
 send their commands.
 
-- **No answer, or 408, 429, or a 5xx code** -> the task waits, then goes on with the
-  next write. The wait pauses all endpoints of the task. After 50 failures in a row, the
-  task stops.
-- **Other codes, such as a 4xx code** -> the task stops after the other endpoints send
-  their commands.
+- **No answer, a connection closed with no reply, a reset connection over HTTP, or 408,
+  425, 429, or a 5xx code other than 501 and 505** -> the task keeps running and shows
+  **Retrying command**, or **Dropped command** when it cannot send the command again.
+  See the next items.
+- **A reset connection over HTTPS, or other codes, such as a 4xx code, 501, or 505** ->
+  the task stops after the other endpoints send their commands. When a retry gets such a
+  failure, the task shows the error and stops at the next command or at a stop.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -267,6 +289,43 @@ send their commands.
 Make sure that the server is running and that the Driver can reach it. For a 4xx code,
 check the path, the message, and the authentication of the server. Then start the task
 again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Retrying command"}>
+<Problem.Cause>
+
+A request got no answer, a connection closed with no reply, a reset connection over HTTP
+(not HTTPS), or a 408, 425, 429, or 5xx code other than 501 and 505, and the task can
+send it again (see [Retries](#retries)). The task keeps the latest command of that
+endpoint and sends it again, first after 100 ms, then with a wait that doubles up to 2
+s. A newer command for the endpoint replaces it. The other endpoints still send their
+commands. A stop of the task drops the command.
+
+</Problem.Cause>
+<Problem.Fix>
+
+No action is necessary if the device recovers. The warning clears when the device
+accepts the command.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped command"}>
+<Problem.Cause>
+
+The device did not accept a command within 10 s of its first failure, so the task
+stopped sending it. Or the device may have run a command of an endpoint that is not
+idempotent, so the task did not send it again. The description shows the endpoint and
+the last error. The task keeps running.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the server is running and that the Driver can reach it. Check whether the
+device ran the command, then send it again if it did not. The warning clears when the
+endpoint accepts a later command.
 
 </Problem.Fix>
 </Problem.Item>

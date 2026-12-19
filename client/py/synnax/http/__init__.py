@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.http import server
+from synnax.http import auth, server
 from synnax.http.client import Client
 from synnax.http.types import ReadTask, WriteTask
 from synnax.http.types_gen import (
@@ -27,5 +27,6 @@ __all__ = [
     "WriteConfig",
     "WriteEndpoint",
     "WriteTask",
+    "auth",
     "server",
 ]

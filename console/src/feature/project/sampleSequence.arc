@@ -5,7 +5,7 @@ import time
 // operator takes a valve with its control chip.
 authority 100
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -38,4 +38,4 @@ sequence press {
     }
 }
 
-true => press
+true => press()

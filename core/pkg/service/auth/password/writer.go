@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer sets and changes passwords in one transaction. It makes no identity check: the
@@ -30,42 +29,48 @@ type Writer struct {
 }
 
 // Set stores h as the password of the subject under username, replacing any password
-// it holds. It returns [auth.ErrRepeatedUsername] when another subject holds username,
-// a validation error when username is empty, and the errors of a write of h.
+// it holds. A new or changed username must pass the username rule and differ, in more
+// than case, from the username of every other subject. Set returns
+// [auth.ErrRepeatedUsername] when another subject holds username, a validation error
+// that names the rule username breaks, and the errors of a write of h.
 func (w Writer) Set(
 	ctx context.Context,
 	subject resource.ID,
 	username string,
 	h Hash,
 ) error {
-	if username == "" {
-		return errors.Wrap(validate.ErrValidation, "username: required")
-	}
-	if err := w.assertUsernameFree(ctx, subject, username); err != nil {
+	p, err := w.retrieve(ctx, subject)
+	found := err == nil
+	if !found && !errors.Is(err, query.ErrNotFound) {
 		return err
 	}
-	p, err := w.retrieve(ctx, subject)
-	if errors.Is(err, query.ErrNotFound) {
+	if !found || username != p.Username {
+		if username, err = enforceUsername(username); err != nil {
+			return err
+		}
+		if err = w.assertUsernameFree(ctx, subject, username); err != nil {
+			return err
+		}
+	}
+	if !found {
+		key := uuid.New()
 		return w.svc.table.NewCreate().Entry(&Password{
-			Key:      uuid.New(),
+			Key:      key,
 			Subject:  subject,
 			Username: username,
-			Hash:     h.value,
+			Hash:     w.svc.seal(key, h.value),
 			Created:  telem.Now(),
 		}).Exec(ctx, w.tx)
-	}
-	if err != nil {
-		return err
 	}
 	if err = h.check(p); err != nil {
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
 			p.Username = username
-			p.Hash = h.value
-			p.Created = next(p.Created)
+			p.Hash = w.svc.seal(p.Key, h.value)
+			p.Created = auth.NextVersion(p.Created, telem.Now())
 			return p
 		}).
 		Exec(ctx, w.tx)
@@ -84,19 +89,19 @@ func (w Writer) SetHash(ctx context.Context, subject resource.ID, h Hash) error 
 		return err
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](p.Key)).
-		Change(func(_ gorp.Context, p Password) Password {
-			p.Hash = h.value
-			p.Created = next(p.Created)
+		Where(gorp.MatchKeys[Key, *Password](p.Key)).
+		Change(func(_ gorp.Context, p *Password) *Password {
+			p.Hash = w.svc.seal(p.Key, h.value)
+			p.Created = auth.NextVersion(p.Created, telem.Now())
 			return p
 		}).
 		Exec(ctx, w.tx)
 }
 
 // Apply applies the actions in order to the password with the given key. It returns
-// [auth.ErrRepeatedUsername] when another subject holds the username that the actions
-// set, the errors of Reduce, and an error wrapping query.ErrNotFound when no password
-// has the key.
+// [auth.ErrRepeatedUsername] when another subject holds a username that differs from
+// the one the actions set only in case, the errors of Reduce, and an error wrapping
+// query.ErrNotFound when no password has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var p Password
 	if err := w.svc.NewRetrieve().
@@ -115,13 +120,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		}
 	}
 	return w.svc.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Password](key)).
-		Change(func(gorp.Context, Password) Password { return changed }).
+		Where(gorp.MatchKeys[Key, *Password](key)).
+		Change(func(gorp.Context, *Password) *Password { return &changed }).
 		Exec(ctx, w.tx)
 }
-
-// next always moves past prev, since sessions treat Created as the password's version.
-func next(prev telem.TimeStamp) telem.TimeStamp { return max(telem.Now(), prev+1) }
 
 func (w Writer) retrieve(ctx context.Context, subject resource.ID) (Password, error) {
 	var p Password
@@ -132,6 +134,7 @@ func (w Writer) retrieve(ctx context.Context, subject resource.ID) (Password, er
 	return p, err
 }
 
+// assertUsernameFree compares usernames without case.
 func (w Writer) assertUsernameFree(
 	ctx context.Context,
 	subject resource.ID,
@@ -139,7 +142,7 @@ func (w Writer) assertUsernameFree(
 ) error {
 	var holders []Password
 	if err := w.svc.NewRetrieve().
-		Where(MatchUsernames(username)).
+		Where(w.svc.matchFolded(foldUsername(username))).
 		Entries(&holders).
 		Exec(ctx, w.tx); err != nil {
 		return err

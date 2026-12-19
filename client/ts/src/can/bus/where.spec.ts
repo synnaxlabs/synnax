@@ -15,7 +15,12 @@ import { can } from "@/can";
 describe("compareCursors", () => {
   const [low, high] = [uuid.create(), uuid.create()].sort(compare.uuids);
   const record = (key: string, name: string): can.bus.Bus =>
-    can.bus.busZ.parse({ key, rack: 1, name, interface: "can0" });
+    can.bus.busZ.parse({
+      key,
+      rack: 1,
+      name,
+      adapter: { backend: "socketcan", interface: "can0" },
+    });
 
   it("should order names by lower case, then by key", () => {
     const order: can.bus.Order = { field: "name", descending: false };

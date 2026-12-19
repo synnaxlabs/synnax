@@ -65,9 +65,10 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
    rerun, never a dequeue. Once the queue removed it, for a flake or an outage, put the
    line `<!-- agent:rerun -->` in your last message. Never rerun the merge group run of
    a removed pull request: it cannot put the pull request back, and a rerun of an old
-   head can cancel a newer run. The workflow then turns auto-merge on again for a
-   `review/bot` pull request that is not a draft, not `review/human`, not labeled
-   `hold`, and not in a stack, and GitHub queues it when the checks of its head pass.
+   head can cancel a newer run. The workflow then turns auto-merge on again for a pull
+   request that is not a draft, not labeled `hold`, and not in a stack, when it is
+   `review/bot` and not `review/human`, or when the bot opened it as `review/human` and
+   a maintainer approved its head. GitHub queues it when the checks of its head pass.
    For any other pull request, also name the flake in your last message so a person can
    queue it again. Never remove a `hold` label: a person put it there, and only a person
    removes it. For a break on the base branch, follow the base branch case of section 2.
@@ -79,6 +80,11 @@ and style findings included, gets a fix or a reply that gives the reason.
 
 - `.github/scripts/review_threads.sh <number>` prints each review thread that needs
   action as one JSON line.
+- Each `review <id> <changed> <url>` line of the work is a review body from a person
+  that nobody answered yet. Read it with
+  `gh api repos/synnaxlabs/synnax/pulls/<number>/reviews/<id> --jq .body`. A body can
+  hold many findings. Each one needs a fix or a reply. An approval body is often a nit
+  or a remark. When it asks for no change, a one-line reply is enough.
 - `.github/scripts/outside_diff.sh <number>` prints Sedosaur's "Comments Outside Diff"
   comment when it lists findings nobody answered yet.
 
@@ -114,7 +120,10 @@ You deliver the work yourself, as your GitHub App.
    `<!-- agent:outside-diff -->`, since it answers the findings outside the diff: name
    each one with its fix or the reason you left it. When one is wrong, give the evidence
    and mention `@sedosaur`. The review of your push may have read the comments already,
-   so ask a person in the comment to run a `repeat=true` review. Keep it short: what you
-   merged, fixed, and answered, and the decisions a person must make.
+   so ask a person in the comment to run a `repeat=true` review. For each review body
+   you answer, add the line `<!-- agent:review <id> <changed> -->`, with the values of
+   its work line, and name each of its findings with its fix or the reason you left it.
+   Keep it short: what you merged, fixed, and answered, and the decisions a person must
+   make.
 
 Your last message is the run report. Keep it to a few lines.

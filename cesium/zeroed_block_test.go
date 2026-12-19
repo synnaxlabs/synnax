@@ -147,11 +147,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		stop := StartRun(db.Run)
 		clock, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{clock, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: clock, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, clock, data, telem.Int64T)
 		// session writes and commits seconds, and arms c before its writer closes.
 		// The close syncs the segment files, then logs the commit.
 		session := func(arm bool, seconds ...telem.TimeStamp) {
@@ -173,7 +169,7 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			if arm {
 				c.arm()
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		if oneSession {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -193,13 +189,13 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			c.arm()
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		} else {
 			session(false, 1, 2, 3)
 			session(true, 10)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		c.mu.Lock()
 		image, synced, err := c.image, c.synced, c.err
 		c.mu.Unlock()
@@ -225,12 +221,12 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 			re := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(image),
+				cesium.WithFS(image), heldIdentity(image),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { reported <- err }),
 			))
-			DeferClose(re)
+			DeferCloseContext(re)
 			id := MustSucceed(strconv.ParseUint(
 				strings.TrimSuffix(path.Base(synced), ".seg"),
 				16,
@@ -259,12 +255,12 @@ var _ = Describe("A crash that zeroes a synced block", func() {
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(readFaultFS{FS: image, err: fault}),
+			cesium.WithFS(readFaultFS{FS: image, err: fault}), heldIdentity(image),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) { reported <- err }),
 		))
-		DeferClose(re)
+		DeferCloseContext(re)
 		id := MustSucceed(strconv.ParseUint(
 			strings.TrimSuffix(path.Base(synced), ".seg"),
 			16,

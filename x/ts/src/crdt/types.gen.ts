@@ -12,13 +12,7 @@
 import * as z from "zod";
 
 import { spatial } from "@/spatial";
-
-/**
- * ID uniquely identifies a character within a replicated text document. It pairs the
- * replica that created the character with that replica's counter value, making the
- * identifier globally unique without coordination.
- */
-export const idZ = z.object({
+const idZSchema = z.object({
   /**
    * replica is the replica that created the character. A zero replica marks the
    * document root sentinel.
@@ -30,10 +24,16 @@ export const idZ = z.object({
    */
   counter: z.uint32(),
 });
+type IDZSchema = typeof idZSchema;
+export interface IDZ extends IDZSchema {}
+/**
+ * ID uniquely identifies a character within a replicated text document. It pairs the
+ * replica that created the character with that replica's counter value, making the
+ * identifier globally unique without coordination.
+ */
+export const idZ: IDZ = idZSchema;
 export interface ID extends z.infer<typeof idZ> {}
-
-/** Insert introduces a single character into a replicated text document. */
-export const insertZ = z.object({
+const insertZSchema = z.object({
   /** id is the identity of the inserted character. */
   id: idZ,
   /**
@@ -49,15 +49,21 @@ export const insertZ = z.object({
   /** char is the inserted Unicode code point. */
   char: z.int32(),
 });
+type InsertZSchema = typeof insertZSchema;
+export interface InsertZ extends InsertZSchema {}
+/** Insert introduces a single character into a replicated text document. */
+export const insertZ: InsertZ = insertZSchema;
 export interface Insert extends z.infer<typeof insertZ> {}
-
+const deleteZSchema = z.object({
+  /** id is the identity of the character to tombstone. */
+  id: idZ,
+});
+type DeleteZSchema = typeof deleteZSchema;
+export interface DeleteZ extends DeleteZSchema {}
 /**
  * Delete tombstones the character with the given ID. It carries only the ID because
  * removal needs no position; the character remains in the document tree as a tombstone
  * so concurrently-inserted neighbors can still anchor to it.
  */
-export const deleteZ = z.object({
-  /** id is the identity of the character to tombstone. */
-  id: idZ,
-});
+export const deleteZ: DeleteZ = deleteZSchema;
 export interface Delete extends z.infer<typeof deleteZ> {}

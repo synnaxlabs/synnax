@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight, renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
-import { fireEvent, render, renderHook } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { type Node, ReactFlowProvider, ResizeControlVariant } from "@xyflow/react";
 import {
   type PropsWithChildren,
@@ -53,6 +54,15 @@ const GridHost = ({ children, initialNodes, ...rest }: GridHostProps): ReactElem
 
 const slot = (container: HTMLElement, loc: location.Location): HTMLElement | null =>
   container.querySelector(`.pluto-grid__item.lyra--location-${loc}`);
+
+// Returns the top slot of the grid inside the node with the key.
+const topSlotOf = (nodeKey: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(
+    `[data-id="${nodeKey}"] .pluto-grid__item.lyra--location-top`,
+  );
+  if (el == null) throw new Error(`no top slot in ${nodeKey}`);
+  return el;
+};
 
 const dragHandle = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-drag-handle");
@@ -393,6 +403,23 @@ describe("Grid drag-and-drop", () => {
   const draggable = (container: HTMLElement, itemTestId: string): HTMLElement =>
     container.querySelector(`[data-testid="${itemTestId}"]`) as HTMLElement;
 
+  // renderWithAnchor renders item x on top, with a spy for its moves, and an anchor on
+  // the right.
+  const renderWithAnchor = (editable = true) => {
+    const onMoveX = vi.fn();
+    const { container } = render(
+      <GridHost editable={editable} nodeKey={NODE_KEY}>
+        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
+          <div data-testid="x">X</div>
+        </Grid.Item>
+        <Grid.Item itemKey="anchor" location="right">
+          <div data-testid="anchor">A</div>
+        </Grid.Item>
+      </GridHost>,
+    );
+    return { container, onMoveX };
+  };
+
   it("should set draggable=true and a grab cursor on items in editable mode", () => {
     const { container } = render(
       <GridHost editable nodeKey={NODE_KEY}>
@@ -455,17 +482,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should not call onLocationChange before a drag has started", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     // No dragStart — the haul state is empty, so canDrop returns false and
     // onDragOver should be a no-op.
     fireEvent.dragOver(slot(container, "right") as HTMLElement, {
@@ -476,17 +493,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should ignore drag-over events that do not move the cursor", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     const right = slot(container, "right") as HTMLElement;
     fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
@@ -496,17 +503,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should reset Haul state on drop so a subsequent drag-over does not re-trigger", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     const right = slot(container, "right") as HTMLElement;
     fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
@@ -518,8 +515,8 @@ describe("Grid drag-and-drop", () => {
     expect(onMoveX).not.toHaveBeenCalled();
   });
 
-  it("should expose dragging visuals while a drag is in progress", () => {
-    const { container } = render(
+  it("should highlight each slot during a drag and strongly the one under it", async () => {
+    await renderThemed(
       <GridHost editable nodeKey={NODE_KEY}>
         <Grid.Item itemKey="x" location="top">
           <div data-testid="x">X</div>
@@ -529,47 +526,45 @@ describe("Grid drag-and-drop", () => {
         </Grid.Item>
       </GridHost>,
     );
-    const top = slot(container, "top") as HTMLElement;
-    const right = slot(container, "right") as HTMLElement;
-    expect(top.className).not.toContain("pluto-dragging");
-    expect(right.className).not.toContain("pluto-dragging");
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    expect(top.className).toContain("pluto-dragging");
-    expect(right.className).toContain("pluto-dragging");
-    expect(top.className).toContain("lyra-haul-drop-region");
+    const top = topSlotOf(NODE_KEY);
+    const right = document.querySelector<HTMLElement>(
+      `[data-id="${NODE_KEY}"] .pluto-grid__item.lyra--location-right`,
+    );
+    if (right == null) throw new Error("no right slot");
+    expect(dropHighlight(right)).toBe("none");
+    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
+    expect(dropHighlight(top)).toBe("light");
+    expect(getComputedStyle(top).position).toBe("absolute");
+    fireEvent.dragEnter(right, DRAG);
+    expect(dropHighlight(right)).toBe("strong");
+    expect(dropHighlight(top)).toBe("light");
+    fireEvent.dragLeave(right, DRAG);
+    expect(dropHighlight(right)).toBe("light");
   });
 
-  it("should mark the hovered slot with the dragging-over class and clear it on dragLeave", () => {
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top">
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
+  it("should not highlight a slot for a drag from another node's grid", async () => {
+    // A nested provider reuses the outer one, so both grids share one drag.
+    await renderThemed(
+      <Haul.Provider>
+        <GridHost editable nodeKey={NODE_KEY}>
+          <Grid.Item itemKey="x" location="top">
+            <div data-testid="x">X</div>
+          </Grid.Item>
+        </GridHost>
+        <GridHost editable nodeKey="node-2">
+          <Grid.Item itemKey="y" location="top">
+            <div data-testid="y">Y</div>
+          </Grid.Item>
+        </GridHost>
+      </Haul.Provider>,
     );
-    fireEvent.dragStart(draggable(container, "x"), DRAG);
-    const right = slot(container, "right") as HTMLElement;
-    fireEvent.dragOver(right, { screenX: 1, screenY: 1 });
-    expect(right.className).toContain("pluto-dragging-over");
-    fireEvent.dragLeave(right);
-    expect(right.className).not.toContain("pluto-dragging-over");
+    fireEvent.dragStart(draggable(document.body, "x"), DRAG);
+    expect(dropHighlight(topSlotOf(NODE_KEY))).toBe("light");
+    expect(dropHighlight(topSlotOf("node-2"))).toBe("none");
   });
 
   it("should not register dragstart handlers on items in static (non-editable) mode", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable={false} nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor(false);
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     fireEvent.dragOver(slot(container, "right") as HTMLElement, {
       screenX: 10,
@@ -580,6 +575,12 @@ describe("Grid drag-and-drop", () => {
 });
 
 describe("Grid resize controls", () => {
+  it("uses the theme's tabular digits for live measurements", async () => {
+    const label = "Shaft length · 70 px";
+    await renderThemed(<Grid.Readout anchor={document.body} label={label} />);
+    expect(treatment(screen.getByText(label))).toBe("numeric");
+  });
+
   const EDGES = ["top", "right", "bottom", "left"];
   const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
 

@@ -127,7 +127,7 @@ var _ = Describe("Service", func() {
 					Path:    "/setpoint",
 					Channel: v4.ChannelField{Pointer: "/value"},
 				}}}
-				Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
+				Expect(gorp.WrapWriter[uuid.UUID, *v4.WriteConfig](db).Set(ctx, &old)).
 					To(Succeed())
 				enumerations := MustOpen(enumeration.OpenService(
 					ctx,
@@ -187,13 +187,13 @@ var _ = Describe("Service", func() {
 						"channel": map[string]any{"pointer": "/value"},
 					}}},
 				}
-				Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&row).Exec(ctx, db)).
+				Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&row).Exec(ctx, db)).
 					To(Succeed())
 				Expect(ontology.DefineResources(ctx, db, resource.ID{
 					Type: resource.TypeTask,
 					Key:  row.Key.String(),
 				})).To(Succeed())
-				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, v2.Task]{
+				MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v2.Key, *v2.Task]{
 					DB:   db,
 					Name: string(resource.TypeTask),
 					Migrations: []gorp.Migration{v3.NewMigration(v3.MigrationConfig{
@@ -584,14 +584,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError("rate: must be greater than 0"))
+			})).Error().To(MatchError(msg))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable("Should reject a read config whose rate is not positive",
@@ -603,4 +604,25 @@ var _ = Describe("Service", func() {
 		Entry("zero", 0.0),
 		Entry("negative", -1.0),
 	)
+
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
+		ctx SpecContext,
+	) {
+		in := msgpack.EncodedJSON{"rate": 1e10}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"rate: must be less than or equal to 1e+09",
+		)))
+		current := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), in,
+		)).Normalize(ctx, db))
+		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
+		older := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version()-1, in,
+		)).Normalize(ctx, db))
+		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
 })

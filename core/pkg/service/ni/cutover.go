@@ -103,15 +103,16 @@ type cutover struct {
 
 func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	var rows []legacy.Device
-	if err := devices.NewRetrieve().
-		Where(legacy.Match(func(_ gorp.Context, _ legacy.Retrieve, d *legacy.Device) (
-			bool,
-			error,
-		) {
-			return strings.EqualFold(d.Make, "NI"), nil
-		})).
-		Entries(&rows).
-		Exec(ctx, c.tx); err != nil || len(rows) == 0 {
+	if err := gorp.BindValues(
+		devices.NewRetrieve().
+			Where(gorp.Match[legacy.Key, *legacy.Device](func(_ gorp.Context, d *legacy.Device) (
+				bool,
+				error,
+			) {
+				return strings.EqualFold(d.Make, "NI"), nil
+			})),
+		&rows,
+	).Exec(ctx, c.tx); err != nil || len(rows) == 0 {
 		return err
 	}
 	props := make([]legacyProperties, len(rows))
@@ -138,9 +139,8 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 			}
 		}
 	}
-	w := devices.NewWriter(c.tx)
 	for _, d := range rows {
-		if err := w.Delete(ctx, d.Key); err != nil {
+		if err := devices.Delete(ctx, c.tx, d.Key); err != nil {
 			return err
 		}
 	}
@@ -207,7 +207,7 @@ func (c cutover) moveChassis(
 		if modules, err = c.detachModules(ctx, next.Key); err != nil {
 			return err
 		}
-		if err = w.Delete(ctx, next.Key); err != nil {
+		if err := w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
 	}
@@ -218,10 +218,10 @@ func (c cutover) moveChassis(
 		return err
 	}
 	next.Key, next.Group = legacy.TypedKey(d.Key), g
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
+	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
@@ -325,7 +325,7 @@ func (c cutover) moveDevice(
 		return nil
 	}
 	var found []device.Device
-	if err = c.svc.Devices.NewRetrieve().
+	if err := c.svc.Devices.NewRetrieve().
 		Where(sameHardware(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
@@ -339,7 +339,7 @@ func (c cutover) moveDevice(
 		if found[0].Alias != "" {
 			next.Alias = found[0].Alias
 		}
-		if err = w.Delete(ctx, found[0].Key); err != nil {
+		if err := w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
 	}
@@ -353,7 +353,7 @@ func (c cutover) moveDevice(
 		return err
 	}
 	next.Key = legacy.TypedKey(d.Key)
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
 	return c.finish(

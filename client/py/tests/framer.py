@@ -1,0 +1,107 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+"""Builds a framer client for specs that run with no Core."""
+
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager
+
+from pydantic import BaseModel
+
+from alamos import NOOP
+from freighter import AsyncStreamClient, Middleware, StreamClient, UnaryClient
+from synnax.channel.retrieve import Retriever
+from synnax.framer.client import Client
+from synnax.framer.deleter import Deleter
+from tests.loop import LoopResponse
+from x.exceptions import Registry
+from x.fs import FilePath
+
+
+class FakeUnaryClient:
+    def use(self, *middleware: Middleware) -> None:
+        pass
+
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        raise NotImplementedError
+
+
+class SlowUnaryClient:
+    """Waits for the event loop to answer before returning a channel. answers holds
+    whether the loop answered, for each request.
+    """
+
+    def __init__(self) -> None:
+        self._response = LoopResponse()
+        self.answers: list[bool] = []
+
+    def use(self, *middleware: Middleware) -> None:
+        pass
+
+    def send[Q: BaseModel, R: BaseModel](
+        self,
+        target: str,
+        req: Q,
+        res_t: type[R],
+        *,
+        params: dict[str, str] | None = None,
+    ) -> R:
+        self._response.request_and_wait()
+        self.answers.append(self._response.received)
+        return res_t.model_validate(
+            {"channels": [{"key": 1, "name": "slow", "data_type": "float64"}]}
+        )
+
+
+class _FakeFileTransport:
+    def use(self, *middleware: Middleware) -> None:
+        pass
+
+    def upload[R: BaseModel](
+        self,
+        target: str,
+        req: FilePath,
+        res_t: type[R],
+        *,
+        params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
+    ) -> R:
+        raise NotImplementedError
+
+    def download(self, target: str, req: BaseModel, *, dest: FilePath) -> None:
+        raise NotImplementedError
+
+    def stream(
+        self, target: str, req: BaseModel, *, accept: str
+    ) -> AbstractContextManager[Iterator[bytes]]:
+        raise NotImplementedError
+
+
+def framer_client(
+    *,
+    stream_client: StreamClient,
+    async_client: AsyncStreamClient,
+    unary: UnaryClient,
+) -> Client:
+    return Client(
+        stream_client=stream_client,
+        async_client=async_client,
+        unary_client=unary,
+        file_transport=_FakeFileTransport(),
+        retriever=Retriever(client=unary),
+        deleter=Deleter(client=unary, instrumentation=NOOP),
+        registry=Registry(),
+    )

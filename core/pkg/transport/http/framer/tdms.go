@@ -10,7 +10,6 @@
 package framer
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -19,9 +18,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
-	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -41,27 +40,17 @@ import (
 // channel. UUID, bytes, and JSON samples become TDMS strings in their text form. A
 // latest or earliest read holds only the newest or oldest rows. A read of a channel
 // whose index it does not include, or a read under a limit reduction, fails before the
-// first byte. A read that fails after the first byte truncates the body. ctx bounds the
-// iterators the encoder opens.
-func NewTDMSEncoder(ctx context.Context) xhttp.Encoder { return tdmsEncoder{ctx: ctx} }
+// first byte. A read that fails after the first byte truncates the body.
+func NewTDMSEncoder() http.Encoder { return tdmsEncoder{} }
 
-type tdmsEncoder struct{ ctx context.Context }
+type tdmsEncoder struct{}
 
 // ContentType implements http.Encoder.
 func (tdmsEncoder) ContentType() string { return "application/x-tdms" }
 
-// Encode implements encoding.Encoder. It holds the whole read in memory, so prefer
-// EncodeStream.
-func (e tdmsEncoder) Encode(value any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := e.EncodeStream(&buf, value); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// EncodeStream implements encoding.Encoder. value must be a ReadResponse.
-func (e tdmsEncoder) EncodeStream(w io.Writer, value any) error {
+// EncodeStream implements http.Encoder. value must be a ReadResponse. ctx bounds the
+// iterators that the encoder opens.
+func (tdmsEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) error {
 	res, err := readResponse(value)
 	if err != nil {
 		return err
@@ -71,7 +60,7 @@ func (e tdmsEncoder) EncodeStream(w io.Writer, value any) error {
 		return err
 	}
 	columns := f.columns()
-	if err = openColumns(e.ctx, res, columns); err != nil {
+	if err = openColumns(ctx, res, columns); err != nil {
 		return err
 	}
 	return errors.Combine(f.write(w), closeColumns(columns))

@@ -9,6 +9,7 @@
 
 import { type channel, type color, log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -43,6 +44,33 @@ interface ChannelRowProps {
 }
 
 const SHADOW_TRIGGER_PROPS: Select.SingleTriggerProps = { variant: "shadow" };
+
+/**
+ * @returns trigger props that take only a dropped channel that the log does not hold,
+ * and pass the first one to onDrop.
+ */
+const useNewChannelDrop = (
+  onDrop: (channel: channel.Key) => void,
+): Pick<Select.SingleTriggerProps, "canDrop" | "onDrop"> => {
+  const present = Log.useChannelKeys();
+  const firstNew = (items: Haul.Item[]): Channel.HaulItem | undefined => {
+    const dropped = Channel.filterHaulItems(items);
+    const [key] = Log.filterNewChannels(
+      present,
+      dropped.map((item) => item.key),
+    );
+    return dropped.find((item) => item.key === key);
+  };
+  return {
+    canDrop: ({ items }) => firstNew(items) != null,
+    onDrop: ({ items }) => {
+      const item = firstNew(items);
+      if (item == null) return [];
+      onDrop(item.key);
+      return [item];
+    },
+  };
+};
 
 const ChannelRow = ({
   index,
@@ -85,6 +113,7 @@ const ChannelRow = ({
         ? log.removeChannel({ channel })
         : log.swapChannel({ from: channel, to }),
     );
+  const drop = useNewChannelDrop(handleChannelChange);
   if (config == null) return null;
   const { alias, timestampConfig, precision, notation } = config;
   return (
@@ -106,7 +135,7 @@ const ChannelRow = ({
           allowNone
           query={selectQueryExcluding(otherChannels)}
           disabled={disabled}
-          triggerProps={SHADOW_TRIGGER_PROPS}
+          triggerProps={{ ...SHADOW_TRIGGER_PROPS, ...drop }}
           className={CSS.BE("log", "channel-select")}
         />
         <Input.Text
@@ -201,14 +230,16 @@ interface AddChannelRowProps {
 const AddChannelRow = ({ disabled }: AddChannelRowProps): ReactElement => {
   const dispatch = Log.useSingleDispatch();
   const handleAdd = (channel: channel.Key) => dispatch(log.addChannel({ channel }));
+  const drop = useNewChannelDrop(handleAdd);
+  const present = Log.useChannelKeys();
   return (
     <Flex.Box x align="center" className={CSS.BE("log", "add-channel-row")}>
       <Channel.SelectSingle
         allowNone
         onChange={handleAdd}
-        query={SELECT_CHANNEL_INITIAL_QUERY}
+        query={selectQueryExcluding(present)}
         disabled={disabled}
-        triggerProps={ADD_CHANNEL_TRIGGER_PROPS}
+        triggerProps={{ ...ADD_CHANNEL_TRIGGER_PROPS, ...drop }}
         className={CSS.BE("log", "channel-select")}
       />
     </Flex.Box>

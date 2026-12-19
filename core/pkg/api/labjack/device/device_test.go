@@ -15,9 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -34,11 +32,6 @@ import (
 var (
 	deviceType = resource.ID{Type: resource.TypeLabjackDevice}
 	statusType = resource.ID{Type: resource.TypeStatus}
-	allWrites  = []access.Action{
-		access.ActionCreate,
-		access.ActionUpdate,
-		access.ActionDelete,
-	}
 )
 
 var _ = Describe("Service", func() {
@@ -70,7 +63,7 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any LabJack device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		testutil.Grant(ctx, db, svc, u, allWrites, deviceType, statusType)
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), deviceType, statusType)
 		testutil.Grant(
 			ctx,
 			db,
@@ -148,35 +141,19 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should fail a replay of a record that no longer exists", func(
-			ctx SpecContext,
-		) {
-			tx := DeferClose(db.OpenTx())
-			Expect(apiSvc.Replay().Retrieve(
-				ctx,
-				tx,
-				gorp.IdempotencyRecord[uuid.UUID]{Keys: []uuid.UUID{uuid.New()}},
-			)).Error().To(MatchError(query.ErrNotFound))
-		})
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
 
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				d := newDevice()
 				req := func() apidevice.CreateRequest {
 					return apidevice.CreateRequest{Devices: []device.Device{d}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Devices[0].Key).To(Equal(res.Devices[0].Key))
-				Expect(create(keyed(ctx), apidevice.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
 				deleteDevice(ctx, res.Devices[0].Key)
 			},
@@ -259,118 +236,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
-			b := createDevice(ctx, func(d *device.Device) { d.Name = "b" })
-			a := createDevice(ctx, func(d *device.Device) { d.Name = "a" })
-			grantRetrieve(ctx)
-			byName := func(descending bool, after *apidevice.Cursor) []device.Key {
-				GinkgoHelper()
-				res := MustSucceed(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apidevice.RetrieveRequest{
-						Where: &device.Where{
-							Key: &filter.Set[device.Key]{
-								In: []device.Key{a.Key, b.Key},
-							},
-						},
-						After: after,
-						Order: &apidevice.Order{
-							Field:      apidevice.OrderFieldName,
-							Descending: descending,
-						},
-					},
-				))
-				return lo.Map(
-					res.Devices,
-					func(e device.Device, _ int) device.Key { return e.Key },
-				)
-			}
-			Expect(byName(false, nil)).To(Equal([]device.Key{a.Key, b.Key}))
-			Expect(byName(true, nil)).To(Equal([]device.Key{b.Key, a.Key}))
-			pastA := &apidevice.Cursor{Key: a.Key, Name: &a.Name}
-			Expect(byName(false, pastA)).To(Equal([]device.Key{b.Key}))
-			pastB := &apidevice.Cursor{Key: b.Key, Name: &b.Name}
-			Expect(byName(true, pastB)).To(Equal([]device.Key{a.Key}))
-		})
-
-		DescribeTable("Should reject an ordered request",
-			func(ctx SpecContext, req apidevice.RetrieveRequest, message string) {
-				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
-					BeAssignableToTypeOf(validate.PathError{}),
-					MatchError(message),
-				))
-			},
-			Entry(
-				"that resumes an order by name without a name",
-				apidevice.RetrieveRequest{
-					Order: &apidevice.Order{Field: apidevice.OrderFieldName},
-					After: &apidevice.Cursor{Key: uuid.New()},
-				},
-				"after.name: is required to resume an order by name: validation error",
-			),
-			Entry(
-				"that sorts a search",
-				apidevice.RetrieveRequest{
-					SearchTerm: "a",
-					Order:      &apidevice.Order{Field: apidevice.OrderFieldName},
-				},
-				"order: a search sorts by relevance: validation error",
-			),
-		)
-
-		It("Should page by name in both directions, ignoring case", func(
-			ctx SpecContext,
-		) {
-			prefix := uuid.New().String()
-			named := func(name string) device.Key {
-				GinkgoHelper()
-				return createDevice(
-					ctx,
-					func(d *device.Device) { d.Name = prefix + name },
-				).Key
-			}
-			beta := named("Beta")
-			alpha := named("alpha")
-			gamma := named("gamma")
-			grantRetrieve(ctx)
-			page := func(order apidevice.Order) []device.Key {
-				GinkgoHelper()
-				var (
-					keys  []device.Key
-					after *apidevice.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apidevice.RetrieveRequest{
-							Where: &device.Where{Name: &filter.String{
-								In: []string{
-									prefix + "Beta",
-									prefix + "alpha",
-									prefix + "gamma",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Devices) == 0 {
-						return keys
-					}
-					last := res.Devices[len(res.Devices)-1]
-					keys = append(keys, last.Key)
-					after = &apidevice.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-			Expect(page(apidevice.Order{Field: apidevice.OrderFieldName})).
-				To(Equal([]device.Key{alpha, beta, gamma}))
-			Expect(page(apidevice.Order{
-				Field:      apidevice.OrderFieldName,
-				Descending: true,
-			})).To(Equal([]device.Key{gamma, beta, alpha}))
-		})
-
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -417,19 +282,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Devices[0].Model).To(Equal(device.ModelT7))
 		})
 
-		It("Should leave out the devices the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			serial := createDevice(ctx).Serial
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					Where: &device.Where{Serial: &filter.Ordered[uint32]{Eq: &serial}},
-				},
-			))
-			Expect(res.Devices).To(BeEmpty())
-		})
-
 		It("Should find a device by its name", func(ctx SpecContext) {
 			d := createDevice(ctx, func(b *device.Device) { b.Name = "Pump LabJack" })
 			grantRetrieve(ctx)
@@ -440,54 +292,6 @@ var _ = Describe("Service", func() {
 			Expect(lo.Map(res.Devices, func(d device.Device, _ int) device.Key {
 				return d.Key
 			})).To(ContainElement(d.Key))
-		})
-
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createDevice(ctx)
-			b := createDevice(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					Where: &device.Where{Key: &filter.Set[device.Key]{
-						In: []device.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Devices).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createDevice(ctx)
-			b := createDevice(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apidevice.RetrieveRequest{
-				Where: &device.Where{Key: &filter.Set[device.Key]{
-					In: []device.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Devices).To(HaveLen(1))
-			req.After = &apidevice.Cursor{Key: first.Devices[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Devices).To(HaveLen(1))
-			Expect(second.Devices[0].Key).
-				ToNot(Equal(first.Devices[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apidevice.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
@@ -501,16 +305,6 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should return no devices for a zero limit", func(ctx SpecContext) {
-			createDevice(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Devices).To(BeEmpty())
-		})
-
 		It("Should return no devices for a missing key", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			missing := uuid.New()
@@ -521,6 +315,48 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Devices).To(BeEmpty())
+		})
+
+		testutil.DescribeRetrieve(func() testutil.NameOrder[device.Key] {
+			return testutil.NameOrder[device.Key]{
+				Create: func(ctx SpecContext, name string) device.Key {
+					return createDevice(
+						ctx,
+						func(d *device.Device) { d.Name = name },
+					).Key
+				},
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[device.Key],
+				) ([]testutil.Named[device.Key], error) {
+					req := apidevice.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &device.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apidevice.Order{
+							Field:      apidevice.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apidevice.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[device.Key], len(res.Devices))
+					for i, e := range res.Devices {
+						named[i] = testutil.Named[device.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 

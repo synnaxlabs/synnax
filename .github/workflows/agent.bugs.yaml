@@ -51,7 +51,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
+          run=$(.github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
             --jq '[.artifacts[] | select((.expired | not)
               and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
           if [ -n "$run" ]; then
@@ -68,7 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          created=$(.github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --jq .created_at)
           python3 -I .github/scripts/agent_progress.py plan \
             --areas .github/agents/bug-hunt-areas.json \
@@ -122,8 +124,6 @@ jobs:
 
         ${{ matrix.slice.list }}
 
-        The reviewer for a `review/human` PR is
-        `${{ vars.AGENT_REVIEWER || 'pjdotson' }}`.
         End each PR body with the line `Bug hunt run ${{ github.run_id }}`.
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
@@ -142,6 +142,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      checks: read
       pull-requests: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -153,12 +154,31 @@ jobs:
         with:
           persist-credentials: false
 
-      # The agents open their own PRs, so the run finds them by the run ID each PR body
-      # ends with. Every attempt of the run lists them all. The plan and progress of
-      # the run show the units left for the next run, apart from the jobs that failed.
-      # When the plan or progress cannot be downloaded, the post says so.
-      - name: Post the PRs the run opened
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
         if: env.SLACK_WEBHOOK_URL != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
+      # The agents open their own PRs, so the run finds them by the run ID each PR body
+      # ends with. The plan and progress of the run show the units left for the next
+      # run, apart from the jobs that failed. When the plan or progress cannot be
+      # downloaded, the post says so. Each post records the review/human PRs it listed,
+      # and a later attempt of the run links the open ones on one line.
+      - name: Post the PRs the run opened
+        id: post
+        if: env.SLACK_WEBHOOK_URL != '' && steps.last.outputs.last == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL:
@@ -168,9 +188,15 @@ jobs:
           set -euo pipefail
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
             --search "\"Bug hunt run $GITHUB_RUN_ID\" in:body" \
-            --json number,title,url,labels > "$RUNNER_TEMP/prs.json"
+            --json number,title,url,labels,state,createdAt > "$RUNNER_TEMP/prs.json"
+          mkdir -p "$RUNNER_TEMP/posted"
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            timeout 300 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/posted" --pattern 'posted-prs-*' || true
+          fi
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
-          gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
+          .github/scripts/gh_api.sh --paginate "$jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]' |
             jq --slurp . > "$RUNNER_TEMP/jobs.json"
           if ! timeout 300 gh run download "$GITHUB_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/run" \
@@ -179,11 +205,20 @@ jobs:
           fi
           python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
             --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
-            --run-url "$RUN_URL" |
+            --run-url "$RUN_URL" --posted "$RUNNER_TEMP/posted" \
+            --record "$RUNNER_TEMP/posted.json" --summary "$GITHUB_STEP_SUMMARY" |
             jq --raw-input --slurp '{text: .}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"
+
+      - name: Record the PRs the post listed
+        if: steps.post.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: posted-prs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/posted.json
+          retention-days: 30
 
   relay-failure:
     name: Relay the failure

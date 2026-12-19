@@ -9,6 +9,7 @@
 
 import { type color, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import { border } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
@@ -65,6 +66,77 @@ describe("Category", () => {
       });
     });
 
+    it("keeps a rate channel across line kinds and drops unsupported contents", () => {
+      const rate = { key: "rate", source: { type: "channel", key: 9 } };
+      const target = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [rate, { key: "contents", source: { type: "local", value: 1 } }],
+      });
+      const source = schematic.edgeConfigZ.parse({
+        variant: "power",
+        glow: "off",
+        states: [
+          {
+            key: "rate",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [rate],
+      });
+      expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
+        variant: "power",
+        glow: "off",
+        states: [{ ...rate, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    it("pastes a zero nominal rate without replacing the pump source", () => {
+      const bounds = { lower: -1, upper: 0 };
+      const pipe = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [{ key: "rate", bounds }],
+      });
+      const source = { type: "channel", key: 9 };
+      const pump = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [{ key: "rate", source }],
+      });
+      const pasted = Category.paste(pipe, pump, ["telemetry"]);
+      expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
+        { key: "rate", bounds, source },
+      ]);
+    });
+
+    it("does not apply a message rate to a pump or copy its channel", () => {
+      const source = schematic.edgeConfigZ.parse({
+        variant: "data",
+        states: [
+          {
+            key: "messages",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      const target = schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+      });
+      expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
+    });
+
+    it("keeps a vacuum line out of color edits", () => {
+      const target = schematic.edgeConfigZ.parse({ variant: "vacuum" });
+      expect(Category.mainColorOf(target)).toBeUndefined();
+      expect(Category.paste(createValve(), target, ["style"])).toEqual(target);
+    });
+
     it("should paste a symbol size only onto the same kind of symbol", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
@@ -78,6 +150,246 @@ describe("Category", () => {
       ).not.toHaveProperty("scale");
     });
 
+    describe("symbol dimensions", () => {
+      const symbol = (
+        name: string,
+        fields: Partial<schematic.SymbolNodeConfig> = {},
+      ): schematic.SymbolNodeConfig =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+          ...fields,
+        });
+
+      it("keeps pipe sized fittings out of scale edits and pastes supported lengths", () => {
+        const vent = symbol("vent", { scale: 2 });
+        const stack = symbol("vent_stack", { scale: 3, stackHeight: 70 });
+        expect(Category.paste(vent, stack, ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        expect(Category.paste(stack, vent, ["style"])).toMatchObject({ scale: 2 });
+        expect(Category.paste(stack, symbol("flare_stack"), ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        const dpt = symbol("differential_pressure_transmitter", {
+          mountingHeight: 60,
+          portSpacing: 90,
+        });
+        const pressure = Category.paste(dpt, symbol("pressure_transmitter"), ["style"]);
+        expect(pressure).toMatchObject({ mountingHeight: 60 });
+        expect(pressure).not.toHaveProperty("portSpacing");
+        const paddle = symbol("paddle_agitator", { impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("anchor_agitator"), ["style"]),
+        ).toMatchObject({ impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("propeller_agitator"), ["style"]),
+        ).not.toHaveProperty("impellerHeight");
+      });
+
+      it("pastes only dimensions that both drawings use in a mixed selection", () => {
+        const source = symbol("two_impeller_agitator", {
+          shaftLength: 90,
+          impellerDiameter: 60,
+          impellerSpacing: 25,
+        });
+        const targets = [
+          symbol("two_impeller_agitator"),
+          symbol("anchor_agitator"),
+          createValve(),
+          symbol("humidity_transmitter", { probeDepth: 7 }),
+        ];
+        const [pair, anchor, valve, probe] = targets.map((target) =>
+          Category.paste(source, target, ["style"]),
+        );
+        expect(pair).toMatchObject({
+          shaftLength: 90,
+          impellerDiameter: 60,
+          impellerSpacing: 25,
+        });
+        expect(anchor).toMatchObject({ shaftLength: 90, impellerDiameter: 60 });
+        expect(anchor).not.toHaveProperty("impellerSpacing");
+        expect(valve).not.toHaveProperty("shaftLength");
+        expect(valve).not.toHaveProperty("impellerDiameter");
+        expect(valve).toMatchObject({ label: { label: "V-1" } });
+        expect(probe).toMatchObject({ probeDepth: 7 });
+        expect(probe).not.toHaveProperty("shaftLength");
+        expect(Category.paste(anchor, pair, ["style"])).toMatchObject({
+          impellerSpacing: 25,
+        });
+      });
+
+      it("pastes probe depth across probe types, including an implicit depth", () => {
+        const source = symbol("temperature_transmitter", { probeDepth: 13 });
+        const target = symbol("humidity_transmitter", { probeDepth: 8 });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          probeDepth: 13,
+        });
+        expect(
+          Category.paste(symbol("temperature_transmitter"), target, ["style"]),
+        ).not.toHaveProperty("probeDepth");
+        expect(Category.paste(source, createValve(), ["style"])).not.toHaveProperty(
+          "probeDepth",
+        );
+      });
+
+      it("copies coil winding only to coils and keeps room for a full turn", () => {
+        const source = symbol("immersion_coil", { turns: 3, tubeSize: 2 });
+        const other = symbol("immersion_coil");
+        expect(Category.paste(source, other, ["style"])).toMatchObject({
+          turns: 3,
+          tubeSize: 2,
+        });
+        const valve = Category.paste(source, createValve(), ["style"]);
+        expect(valve).not.toHaveProperty("turns");
+        expect(valve).not.toHaveProperty("tubeSize");
+        expect(
+          Category.paste(symbol("valve", { scale: 0.05 }), source, ["style"]),
+        ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
+      });
+
+      it("pastes coil dimensions but leaves a fitted coil at its tank scale", () => {
+        const source = symbol("immersion_coil", {
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        const target = symbol("immersion_coil", { scale: 1.5 });
+        expect(Category.paste(source, target, ["style"], true)).toMatchObject({
+          scale: 1.5,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+      });
+
+      it("pastes coverage only between jackets and preserves each level channel", () => {
+        const plain = schematic.tankNodeConfigZ.parse({
+          variant: "tank",
+          shape: "horizontal",
+          borderRadius: border.constructRadius({ x: 8, y: 6 }),
+          channel: 7,
+        });
+        const jacket = schematic.tankNodeConfigZ.parse({
+          variant: "tank",
+          jacketCoverage: 70,
+          channel: 9,
+          shape: "vertical",
+          borderRadius: border.constructRadius({ x: 3, y: 5 }),
+        });
+        const second = { ...jacket, jacketCoverage: 80, channel: 11 };
+        expect(Category.paste(jacket, second, ["style"])).toMatchObject({
+          jacketCoverage: 70,
+          channel: 11,
+        });
+        expect(Category.paste(plain, jacket, ["style"])).toMatchObject({
+          jacketCoverage: 70,
+          channel: 9,
+          shape: jacket.shape,
+          dimensions: jacket.dimensions,
+          borderRadius: jacket.borderRadius,
+        });
+        const tank = Category.paste(jacket, plain, ["style"]);
+        expect(tank).not.toHaveProperty("jacketCoverage");
+        expect(tank).toMatchObject({
+          channel: 7,
+          shape: "horizontal",
+          dimensions: plain.dimensions,
+          borderRadius: plain.borderRadius,
+        });
+      });
+    });
+
+    it("should paste a tank's shape and heads onto a tank, and turn its box", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "horizontal" as const,
+        heads: "dished" as const,
+        dimensions: { width: 200, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "horizontal",
+        heads: "dished",
+        dimensions: { width: 160, height: 100 },
+      });
+    });
+
+    it("should square the box of a tank that a sphere's shape pastes onto", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        shape: "sphere" as const,
+        dimensions: { width: 125, height: 125 },
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        dimensions: { width: 100, height: 160 },
+      };
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        shape: "sphere",
+        dimensions: { width: 100, height: 100 },
+      });
+    });
+
+    it("should paste a tank's supports onto a tank", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        supports: "legs" as const,
+      };
+      const target = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        supports: "legs",
+      });
+    });
+
+    it("should paste the pipe ends of a symbol onto a tank", () => {
+      const source = { ...createValve(), ends: "welded" as const };
+      const tank = Schematic.Node.createConfig({ variant: "tank" });
+      expect(Category.paste(source, tank, ["style"])).toMatchObject({
+        variant: "tank",
+        ends: "welded",
+      });
+    });
+
+    it("should remove the pipe ends of a target when the source takes the schematic's", () => {
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "tank" }),
+        ends: "flanged" as const,
+      };
+      expect(Category.paste(createValve(), target, ["style"])).not.toHaveProperty(
+        "ends",
+      );
+    });
+
+    it("should keep a symbol's pipe ends on a paste from a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const target = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(flange, target, ["style"])).toMatchObject({
+        ends: "welded",
+      });
+    });
+
+    it("should paste no pipe ends onto a line part", () => {
+      const flange = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "flange" },
+      });
+      const source = { ...createValve(), ends: "welded" as const };
+      expect(Category.paste(source, flange, ["style"])).not.toHaveProperty("ends");
+    });
+
     it("should paste the look of a symbol label and keep its text", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
@@ -86,6 +398,17 @@ describe("Category", () => {
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
         label: { label: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
+      });
+    });
+
+    it("should keep a label above a valve when a bubble's label inside it pastes", () => {
+      const bubble = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "instrument_bubble" },
+        label: { label: "PT-1", orientation: "center" },
+      });
+      expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
+        label: { label: "V-1", orientation: "top" },
       });
     });
 
@@ -162,7 +485,7 @@ describe("Category", () => {
     it("should list only the categories that change the target", () => {
       expect(
         Category.KEYS.filter((c) => Category.applies(createValve(), createPipe(), c)),
-      ).toEqual(["style", "label"]);
+      ).toEqual(["style", "label", "telemetry"]);
     });
   });
 

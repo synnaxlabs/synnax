@@ -37,15 +37,14 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 				return err
 			}
 			for key := range staged {
-				if err = tx.Delete(ctx, v2.PlainRoutingKeyKVKey(key)); err != nil {
+				if err := tx.Delete(ctx, v2.PlainRoutingKeyKVKey(key)); err != nil {
 					return err
 				}
 			}
 			var cfgs []TaskConfig
-			if err = gorp.NewRetrieve[uuid.UUID, TaskConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, TaskConfig](lo.Keys(staged)...)).
-				SkipMissingKeys().
-				Entries(&cfgs).
+			if err = gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *TaskConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *TaskConfig](lo.Keys(staged)...)).
+				SkipMissingKeys(), &cfgs).
 				Exec(ctx, tx); err != nil || len(cfgs) == 0 {
 				return err
 			}
@@ -68,7 +67,9 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 					return errors.Wrapf(err, "config %s", cfg.Key)
 				}
 			}
-			return gorp.WrapWriter[uuid.UUID, TaskConfig](tx).Set(ctx, cfgs...)
+			return gorp.WrapWriter[uuid.UUID, *TaskConfig](
+				tx,
+			).Set(ctx, lo.ToSlicePtr(cfgs)...)
 		},
 	)
 }
@@ -88,7 +89,7 @@ func stagedRoutingKeys(tx gorp.Tx) (map[uuid.UUID]string, error) {
 		}
 		staged[key] = string(iter.Value())
 	}
-	if err = errors.Combine(iter.Error(), iter.Close()); err != nil {
+	if err := errors.Combine(iter.Error(), iter.Close()); err != nil {
 		return nil, err
 	}
 	return staged, nil

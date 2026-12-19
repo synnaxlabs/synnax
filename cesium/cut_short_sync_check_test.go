@@ -102,7 +102,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// open opens db on fs and returns the errors that db sends to its error handler.
 	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func() []error) {
@@ -128,8 +128,8 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			return slices.Clone(failed)
 		}
 	}
-	// cutShort returns a disk where the directory of breakData holds the segments of
-	// the deleted key and no channel file: a read held them when the DB closed.
+	// cutShort returns the image of a crash during a call of a read, where the
+	// directory of breakData holds the segments of the deleted key and no channel file.
 	cutShort := func(ctx context.Context) *fault.FS {
 		GinkgoHelper()
 		disk := MustSucceed(fault.New(fault.Config{}))
@@ -141,16 +141,27 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
-			Should(Equal([]cesium.ChannelKey{breakIdx}))
-		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		var image *fault.FS
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+			Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
+				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			Eventually(disk.Exists).
+				WithArguments(path.Join(dir, "channel")).
+				Should(BeFalse())
+			image = MustSucceed(disk.Crash(fault.CrashConfig{
+				DataSurvivalRate:  1,
+				EntrySurvivalRate: 1,
+			}))
+			return nil
+		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
-		Expect(MustSucceed(disk.Exists(dir))).To(BeTrue(), "the read held the files")
-		Expect(MustSucceed(disk.Exists(path.Join(dir, "channel")))).To(BeFalse())
-		return disk
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		Expect(MustSucceed(image.Exists(dir))).To(BeTrue(), "the call held the files")
+		Expect(MustSucceed(image.Exists(path.Join(dir, "channel")))).To(BeFalse())
+		return image
 	}
 	removeFailed := Satisfy(func(err error) bool {
 		return errors.Is(err, cesium.ErrRemoveFailed)
@@ -196,7 +207,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 		}
 		Expect(keysOf(db)).To(Equal(keys))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		if after == nil {
 			// The first image keeps only what is durable.
 			Expect(MustSucceed(images[0].Exists(dir))).To(BeTrue())
@@ -218,7 +229,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 				Expect(read(ctx, re, breakData)).To(Equal(data))
 			}
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 			Expect(reFailed()).To(BeEmpty())
 			again, againFailed := open(ctx, kept)
 			stopAgain := StartRun(again.Run)
@@ -228,7 +239,7 @@ var _ = Describe("Check: a crash after Open fails to sync the removal of a cut-s
 				Expect(read(ctx, again, breakData)).To(Equal(data))
 			}
 			stopAgain()
-			Expect(again.Close()).To(Succeed())
+			Expect(again.Close(ctx)).To(Succeed())
 			Expect(againFailed()).To(BeEmpty())
 		}
 	},

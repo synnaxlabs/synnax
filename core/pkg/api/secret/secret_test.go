@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -46,6 +46,7 @@ var (
 	secretType      = resource.ID{Type: resource.TypeSecret}
 	deviceType      = resource.ID{Type: resource.TypeDevice}
 	certificateType = resource.ID{Type: resource.TypeCertificate}
+	taskType        = resource.ID{Type: resource.TypeTask}
 	rackType        = resource.ID{Type: resource.TypeRack}
 	all             = access.AllActions
 )
@@ -632,6 +633,7 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionRetrieve},
 				secretType,
 				certificateType,
+				taskType,
 			)
 		}
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
@@ -856,6 +858,29 @@ var _ = Describe("Service", func() {
 				)).Error().To(MatchError(access.ErrDenied))
 			},
 		)
+		It("Should deny a grant for a task the user cannot retrieve",
+			func(ctx SpecContext) {
+				other := rack.Rack{Name: "Other"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Rack.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				cmd.Task = createTask(ctx, other.Key).Key
+				u := createUser(ctx)
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					deviceType,
+				)
+				Expect(createGrant(
+					SubjectCtx(ctx, u.ResourceID()),
+					grantReq(),
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring("Scanner"))),
+				))
+			},
+		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {
 			s := createSecret(ctx, "A", "v")
 			Expect(createGrant(
@@ -978,19 +1003,26 @@ var _ = Describe("Service", func() {
 			It("Should return the private key of a certificate a device uses",
 				func(ctx SpecContext) {
 					rk := svc.Rack.EmbeddedKey
-					dev := device.Device{
-						Key:      uuid.New().String(),
-						Rack:     rk,
-						Location: "opc.tcp://plc:4840",
-						Make:     "opc",
-						Model:    "OPC UA",
-						Name:     "PLC",
-						Properties: msgpack.EncodedJSON{"connection": map[string]any{
-							"client_certificate": cert.Base().Key.String(),
-						}},
+					var ch opcua.SecuredChannel
+					ch.SetDefaults()
+					ch.Policy = opcua.SecurityPolicyBasic256Sha256
+					ch.ClientCertificate = new(cert.Base().Key)
+					ch.ServerTrust = opcua.Trust{Variant: opcua.FirstUseTrust{}}
+					var conn opcua.Connection
+					conn.SetDefaults()
+					conn.Endpoint = "opc.tcp://plc:4840"
+					conn.Auth = opcua.Auth{Variant: opcua.AnonymousAuth{}}
+					conn.Security = opcua.Security{
+						Variant: opcua.SignSecurity{SecuredChannel: ch},
+					}
+					srv := opcua.Server{
+						Key:        uuid.New(),
+						Rack:       rk,
+						Name:       "PLC",
+						Connection: conn,
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.Device.NewWriter(tx).Create(ctx, &dev)
+						return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &srv)
 					})).To(Succeed())
 					res := MustSucceed(resolve(
 						SubjectCtx(ctx, rk.ResourceID()),

@@ -10,49 +10,25 @@
 package start_test
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
-	"go.uber.org/zap"
+	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("BootupCore", func() {
+var _ = Describe("Core", func() {
 	var data string
-	BeforeEach(func() {
-		data = GinkgoT().TempDir()
-		cache := GinkgoT().TempDir()
-		GinkgoT().Setenv("HOME", cache)
-		GinkgoT().Setenv("XDG_CACHE_HOME", cache)
-		GinkgoT().Setenv("LocalAppData", cache)
-		viper.Reset()
-		cmd := &cobra.Command{}
-		start.AddFlags(cmd)
-		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
-		viper.Set(listener.FlagListen, "127.0.0.1:0")
-		viper.Set(start.FlagInsecure, true)
-		viper.Set(start.FlagNoDriver, true)
-		viper.Set(start.FlagData, data)
-		DeferCleanup(viper.Reset)
-	})
-
-	bootup := func(ctx SpecContext) error {
-		GinkgoHelper()
-		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-			ZapLogger: zap.NewNop(),
-		}))
-		ins := alamos.New("start", alamos.WithLogger(logger))
-		cfg := MustSucceed(start.GetCoreConfigFromViper(ins))
-		return start.BootupCore(ctx, ctx, nil, cfg)
-	}
+	BeforeEach(func() { data = configureCore() })
 
 	It("Should not start with an invalid key in the secrets key file", func(
 		ctx SpecContext,
@@ -60,10 +36,14 @@ var _ = Describe("BootupCore", func() {
 		keyFile := filepath.Join(GinkgoT().TempDir(), "synnax.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagPassword, "test-password")
 		viper.Set(start.FlagSecretsKeyFile, keyFile)
-		Expect(bootup(ctx)).To(MatchError(
+		core := newCore()
+		Expect(core.Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+		// A caller that selects on Ready and on Run gets the error from Run.
+		Expect(core.Ready()).ToNot(BeClosed())
 	})
 
 	It("Should not start with an invalid key in the data folder", func(
@@ -72,8 +52,121 @@ var _ = Describe("BootupCore", func() {
 		keyFile := filepath.Join(data, "secrets.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, false)
-		Expect(bootup(ctx)).To(MatchError(
+		Expect(newCore().Run(ctx)).To(MatchError(
 			ContainSubstring("invalid secrets key in " + keyFile),
 		))
+	})
+
+	It("Should not be created with an invalid configuration", func() {
+		Expect(start.New()).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should commit an update before it serves clients", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, false)
+		createData(ctx, data)
+		core := newCore(start.CoreConfig{Version: "0.64.0"})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(filepath.Join(data, "UPDATING")).ToNot(BeAnExistingFile())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+		expectData(ctx, data, "0.64.0")
+	})
+
+	It("Should serve clients in secure mode with an auto certificate", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagInsecure, false)
+		viper.Set(cert.FlagAutoCert, true)
+		viper.Set(cert.FlagCertsDir, GinkgoT().TempDir())
+		core := newCore()
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	Describe("Stop", func() {
+		It("Should end a Run that starts after it", func(ctx SpecContext) {
+			viper.Set(start.FlagMem, false)
+			core := newCore()
+			core.Stop()
+			Expect(core.Run(ctx)).To(Succeed())
+			Expect(core.Ready()).ToNot(BeClosed())
+			Expect(filepath.Join(data, "VERSION")).ToNot(BeAnExistingFile())
+			Expect(filepath.Join(data, "cesium")).ToNot(BeAnExistingFile())
+		})
+
+		It("Should end a Core that serves clients, and do nothing after", func(
+			ctx SpecContext,
+		) {
+			viper.Set(start.FlagMem, true)
+			viper.Set(start.FlagPassword, "test-password")
+			core := newCore()
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Expect(errs).ToNot(Receive())
+			core.Stop()
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			core.Stop()
+			Expect(core.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+	})
+})
+
+var _ = Describe("Cmd", func() {
+	AfterEach(viper.Reset)
+
+	It("Should fail when it cannot create the folder of the log file", func() {
+		file := filepath.Join(GinkgoT().TempDir(), "logs")
+		Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+		cmd := start.NewCmd(start.Options{})
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs([]string{"--log-file-path", filepath.Join(file, "synnax.log")})
+		Expect(cmd.Execute()).To(MatchError(os.ErrExist))
+	})
+})
+
+var _ = Describe("Root password", func() {
+	var data string
+	BeforeEach(func() { data = configureCore() })
+
+	It("Should write a generated password for the empty password that a service "+
+		"config file holds", func(ctx SpecContext) {
+		config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(
+			config,
+			[]byte("username: synnax\npassword: \"\"\n"),
+			xfs.UserRW,
+		)).To(Succeed())
+		viper.SetConfigFile(config)
+		Expect(viper.ReadInConfig()).To(Succeed())
+		viper.Set(start.FlagMem, false)
+		core := newCore()
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		file := filepath.Clean(filepath.Join(data, "root-password"))
+		Expect(MustSucceed(os.ReadFile(file))).To(HaveLen(26))
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	It("Should print a generated password for a Core in memory", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, true)
+		var stderr bytes.Buffer
+		core := newCore(start.CoreConfig{Stderr: &stderr})
+		errs := runCore(ctx, core)
+		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+		Expect(stderr.String()).To(MatchRegexp(
+			`^generated root password for synnax: [A-Z2-7]{26}\n.*in memory`,
+		))
+		Expect(filepath.Join(data, "root-password")).ToNot(BeAnExistingFile())
+		core.Stop()
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
 	})
 })

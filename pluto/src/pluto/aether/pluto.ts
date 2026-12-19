@@ -21,6 +21,7 @@ import { table } from "@/table/aether";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
 import { theming } from "@/theming/aether";
+import { backdrop } from "@/vis/backdrop/aether";
 import { button } from "@/vis/button/aether";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
@@ -40,6 +41,7 @@ import { value } from "@/vis/value/aether";
 /** @returns the registry of every component that the worker can build. */
 export const createRegistry = (): aether.ComponentRegistry => ({
   ...alamos.REGISTRY,
+  ...backdrop.REGISTRY,
   ...button.REGISTRY,
   ...canvas.REGISTRY,
   ...control.REGISTRY,

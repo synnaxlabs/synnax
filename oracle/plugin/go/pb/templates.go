@@ -17,7 +17,6 @@ import (
 )
 
 var templateFuncs = template.FuncMap{
-	"join":    strings.Join,
 	"lcFirst": lcFirst,
 }
 
@@ -109,7 +108,13 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 {{- end}}
 {{- end}}
 {{- range .Fields}}
+{{- if and $defaults .IsMessage (not .BackwardCast)}}
+	if pb.{{.PBName}} != nil {
+		r.{{.GoName}} = {{.BackwardExpr}}
+	}
+{{- else}}
 	r.{{.GoName}} = {{.BackwardExpr}}
+{{- end}}
 {{- end}}
 {{- template "optionalFieldsFromPB" .}}
 {{- if .Defaults}}
@@ -220,15 +225,26 @@ func {{.Name}}ToPB(r {{.GoType}}) (*{{.PBType}}, error) {
 	switch v := r.Variant.(type) {
 {{- range .Variants}}
 	case {{.GoVariantType}}:
+{{- if .PayloadHasError}}
 		inner, err := {{.PayloadToPB}}({{if .IsInline}}v{{else}}v.{{.PayloadGoField}}{{end}})
 		if err != nil {
 			return nil, err
 		}
+{{- else}}
+{{- if $ut.BasesHaveError}}
+		var err error
+{{- end}}
+		inner := {{.PayloadToPB}}(v.{{.PayloadGoField}})
+{{- end}}
 {{- range $ut.Bases}}
+{{- if .HasError}}
 		pb.{{.PBGoName}}, err = {{.ToPB}}(v.{{.GoEmbed}})
 		if err != nil {
 			return nil, err
 		}
+{{- else}}
+		pb.{{.PBGoName}} = {{.ToPB}}(v.{{.GoEmbed}})
+{{- end}}
 {{- end}}
 		pb.Variant = &{{.PBWrapper}}{{"{"}}{{.PBField}}: inner}
 {{- end}}
@@ -247,18 +263,29 @@ func {{.Name}}FromPB(pb *{{.PBType}}) ({{.GoType}}, error) {
 	switch v := pb.Variant.(type) {
 {{- range .Variants}}
 	case *{{.PBWrapper}}:
+{{- if .PayloadHasError}}
 		inner, err := {{.PayloadFromPB}}(v.{{.PBField}})
 		if err != nil {
 			return r, err
 		}
+{{- else}}
+{{- if $ut.BasesHaveError}}
+		var err error
+{{- end}}
+		inner := {{.PayloadFromPB}}(v.{{.PBField}})
+{{- end}}
 {{- if or $ut.Bases .IsInline}}
 		m := {{if .IsInline}}inner{{else}}{{.GoVariantType}}{{"{"}}{{.PayloadGoField}}: inner}{{end}}
 {{- range $ut.Bases}}
 		if pb.{{.PBGoName}} != nil {
+{{- if .HasError}}
 			m.{{.GoEmbed}}, err = {{.FromPB}}(pb.{{.PBGoName}})
 			if err != nil {
 				return r, err
 			}
+{{- else}}
+			m.{{.GoEmbed}} = {{.FromPB}}(pb.{{.PBGoName}})
+{{- end}}
 		}
 {{- end}}
 		r.Variant = m
@@ -353,10 +380,14 @@ func {{.SliceName}}FromPB(pbs []*{{.PBType}}) ([]{{.GoType}}, error) {
 {{- else}}
 	if pb.{{.PBName}} != nil {
 {{- if or .IsOptionalStruct .IsOptionalEnum}}
+{{- if .HasBackwardError}}
 		val, err := {{.BackwardExpr}}
 		if err != nil {
 			return {{$goType}}{}, err
 		}
+{{- else}}
+		val := {{.BackwardExpr}}
+{{- end}}
 {{- if .BackwardCast}}
 		r.{{.GoName}} = {{.BackwardCast}}(&val)
 {{- else}}
@@ -557,7 +588,7 @@ func {{.Name}}ToPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}, 
 	translate{{.Name}} func({{.Name}}) (*anypb.Any, error),
 {{- end}}
 ) (*{{.UnderlyingPBType}}, error) {
-	return {{.UnderlyingTranslatorPrefix}}{{.UnderlyingName}}ToPB({{.UnderlyingGoType}}(r){{range .TypeParams}}, translate{{.Name}}{{end}})
+	return {{.UnderlyingTranslatorPrefix}}{{.UnderlyingName}}ToPB({{.UnderlyingGoType}}(r){{range .TypeParams}}, translate{{.Name}}{{end}}){{if not .HasError}}, nil{{end}}
 }
 
 // {{.Name}}FromPB delegates to the underlying type's translator.
@@ -567,8 +598,12 @@ func {{.Name}}FromPB{{if .TypeParams}}[{{range $i, $tp := .TypeParams}}{{if $i}}
 	translate{{.Name}} func(*anypb.Any) ({{.Name}}, error),
 {{- end}}
 ) ({{.GoType}}, error) {
+{{- if .HasError}}
 	result, err := {{.UnderlyingTranslatorPrefix}}{{.UnderlyingName}}FromPB(pb{{range .TypeParams}}, translate{{.Name}}{{end}})
 	return {{.GoType}}(result), err
+{{- else}}
+	return {{.GoType}}({{.UnderlyingTranslatorPrefix}}{{.UnderlyingName}}FromPB(pb)), nil
+{{- end}}
 }
 {{- end}}
 `),

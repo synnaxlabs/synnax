@@ -79,7 +79,7 @@ func (s *Symbol) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Symbol) Validate() error {
-	v := validate.New("Symbol")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()
 }

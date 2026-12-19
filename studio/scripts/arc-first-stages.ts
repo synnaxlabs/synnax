@@ -22,7 +22,7 @@ import {
 
 export const desktop = true;
 
-const PROGRAM = `sequence press {
+const PROGRAM = `sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -34,7 +34,7 @@ const PROGRAM = `sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 /**

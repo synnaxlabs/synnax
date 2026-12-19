@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -64,23 +65,51 @@ func logIn(
 	return svc.Authenticate(ctx, proof(credentials(providerName, code, "v")))
 }
 
+// run runs svc until the spec ends.
+func run(svc *oidc.Service) *oidc.Service {
+	GinkgoHelper()
+	StartRun(svc.Run)
+	return svc
+}
+
+// unlinking removes the link that a proof proves before the login that asked opens its
+// session.
+type unlinking struct {
+	*oidc.Service
+	proved *auth.Identity
+}
+
+func (u unlinking) Authenticate(
+	ctx context.Context,
+	proof auth.Proof,
+) (auth.Identity, error) {
+	identity, err := u.Service.Authenticate(ctx, proof)
+	if err != nil {
+		return identity, err
+	}
+	*u.proved = identity
+	return identity, db.WithTx(ctx, func(tx gorp.Tx) error {
+		return u.NewWriter(tx).Delete(ctx, identity.Credential)
+	})
+}
+
 var _ = Describe("Service", func() {
 	var svc *oidc.Service
 	open := func(ctx SpecContext, providers ...oidc.Provider) *oidc.Service {
 		GinkgoHelper()
-		return MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
+		return run(MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 			DB:          db,
 			User:        userSvc,
 			NewUserRole: viewer,
 			Providers:   providers,
-		}))
+		})))
 	}
 	// openFresh opens a service on a new DB, since a DB holds one open link table.
 	openFresh := func(ctx SpecContext, cfg oidc.ServiceConfig) *oidc.Service {
 		GinkgoHelper()
 		cfg.DB = DeferClose(gorp.Wrap(memkv.New()))
 		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
-		return MustOpen(oidc.OpenService(ctx, cfg))
+		return run(MustOpen(oidc.OpenService(ctx, cfg)))
 	}
 	// openOther opens a second service with the given providers.
 	openOther := func(ctx SpecContext, providers ...oidc.Provider) *oidc.Service {
@@ -102,6 +131,40 @@ var _ = Describe("Service", func() {
 				UserCreationDisabled: true,
 			},
 		)
+	})
+
+	Describe("Run", func() {
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			Expect(svc.Close()).To(MatchError(ContainSubstring("while Run runs")))
+		})
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			cfg := oidc.ServiceConfig{DB: DeferClose(gorp.Wrap(memkv.New()))}
+			cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
+			closed := MustSucceed(oidc.OpenService(ctx, cfg))
+			Expect(closed.Close()).To(Succeed())
+			Expect(closed.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		})
+		It("Should fail a discovery once Run returns", func(ctx SpecContext) {
+			cfg := oidc.ServiceConfig{
+				DB: DeferClose(gorp.Wrap(memkv.New())),
+				Providers: []oidc.Provider{{
+					Name:     "idp",
+					Issuer:   provider.Issuer(),
+					ClientID: testutil.ClientID,
+				}},
+			}
+			cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
+			stopped := MustOpen(oidc.OpenService(ctx, cfg))
+			cancelled, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stop the OIDC service"))
+			Expect(stopped.Run(cancelled)).To(Succeed())
+			Expect(stopped.Verify(ctx, credentials("idp", "c", "v"))).Error().
+				To(MatchError(ContainSubstring(`discover provider "idp"`)))
+			Expect(stopped.Logins()).To(BeEmpty())
+		})
 	})
 
 	Describe("Config", func() {
@@ -467,11 +530,13 @@ var _ = Describe("Service", func() {
 					},
 				}
 				before := MustSucceed(oidc.OpenService(ctx, cfg))
+				stop := StartRun(before.Run)
 				sub := uuid.New().String()
 				identity := MustSucceed(logIn(before, ctx, "idp", sub))
+				stop()
 				Expect(before.Close()).To(Succeed())
 				cfg.Providers[0].Issuer = moved.Issuer()
-				after := MustOpen(oidc.OpenService(ctx, cfg))
+				after := run(MustOpen(oidc.OpenService(ctx, cfg)))
 				moved.Grant("moved", testutil.Grant{
 					Subject: sub, Verifier: "v", RedirectURI: redirect,
 				})
@@ -499,11 +564,13 @@ var _ = Describe("Service", func() {
 				},
 			}
 			before := MustSucceed(oidc.OpenService(ctx, cfg))
+			stop := StartRun(before.Run)
 			sub := uuid.New().String()
 			identity := MustSucceed(logIn(before, ctx, "idp", sub))
+			stop()
 			Expect(before.Close()).To(Succeed())
 			cfg.Providers[0].Name = "renamed"
-			after := MustOpen(oidc.OpenService(ctx, cfg))
+			after := run(MustOpen(oidc.OpenService(ctx, cfg)))
 			Expect(after.Version(ctx, other, identity.Credential)).Error().
 				ToNot(HaveOccurred())
 			Expect(logIn(after, ctx, "renamed", sub)).To(Equal(identity))
@@ -534,6 +601,25 @@ var _ = Describe("Service", func() {
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).Exists(ctx, db)).
 				To(BeFalse())
+		})
+		It("Should open no session for a link removed during its login", func(
+			ctx SpecContext,
+		) {
+			var proved auth.Identity
+			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB: db,
+				Authenticators: auth.Authenticators{
+					OIDC: unlinking{Service: svc, proved: &proved},
+				},
+			}))
+			code := uuid.New().String()
+			provider.Grant(code, testutil.Grant{
+				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
+			})
+			Expect(authSvc.LogIn(ctx, proof(credentials("idp", code, "v")))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(authSvc.NewRetrieve().Where(auth.MatchSubjects(proved.Subject)).
+				Exists(ctx, db)).To(BeFalse())
 		})
 		It("Should open a session through the auth service", func(ctx SpecContext) {
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
@@ -711,7 +797,7 @@ var _ = Describe("Service", func() {
 		) {
 			other := DeferClose(gorp.Wrap(memkv.New()))
 			otherUsers, otherViewer := openUsers(ctx, other)
-			linked := MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
+			linked := run(MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 				DB:          other,
 				User:        otherUsers,
 				NewUserRole: otherViewer,
@@ -720,7 +806,7 @@ var _ = Describe("Service", func() {
 					Issuer:   provider.Issuer(),
 					ClientID: testutil.ClientID,
 				}},
-			}))
+			})))
 			authSvc := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
 				Authenticators: auth.Authenticators{
@@ -773,6 +859,7 @@ var _ = Describe("Service", func() {
 				},
 			}
 			withIDP := MustSucceed(oidc.OpenService(ctx, cfg))
+			stop := StartRun(withIDP.Run)
 			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
 				Authenticators: auth.Authenticators{
@@ -789,9 +876,10 @@ var _ = Describe("Service", func() {
 				on.LogIn(ctx, proof(credentials("idp", code, "v"))),
 			)
 			Expect(on.Close()).To(Succeed())
+			stop()
 			Expect(withIDP.Close()).To(Succeed())
 			cfg.Providers = nil
-			without := MustOpen(oidc.OpenService(ctx, cfg))
+			without := run(MustOpen(oidc.OpenService(ctx, cfg)))
 			Expect(without.Version(ctx, other, session.Credential)).Error().
 				To(MatchError(query.ErrNotFound))
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{

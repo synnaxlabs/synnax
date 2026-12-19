@@ -100,7 +100,7 @@ export const Status = ({
               {message}
             </Text.Text>
             {!expanded && hasDescription && (
-              <Text.Text
+              <PStatus.Description
                 level="small"
                 color={9}
                 overflow="wrap"
@@ -108,7 +108,7 @@ export const Status = ({
                 className={CSS.BE("task-status", "summary")}
               >
                 {stat.description}
-              </Text.Text>
+              </PStatus.Description>
             )}
           </Flex.Box>
         </Flex.Box>
@@ -138,9 +138,13 @@ export const Status = ({
       </Flex.Box>
       <ExpansionIcon className={CSS.BE("task-status", "expand-indicator")} />
       {expanded && hasDescription && (
-        <Text.Text level="p" color={9} className={CSS.BE("task-status", "description")}>
+        <PStatus.Description
+          level="p"
+          color={9}
+          className={CSS.BE("task-status", "description")}
+        >
           {stat.description}
-        </Text.Text>
+        </PStatus.Description>
       )}
     </Button.Button>
   );

@@ -24,7 +24,7 @@ Before you start, you need a
 
 A read task reads four types of data, each with its own address range:
 
-| Console label    | Function code | Value                         |
+| Type             | Function code | Value                         |
 | ---------------- | ------------- | ----------------------------- |
 | Coil             | 01            | 0 or 1                        |
 | Discrete input   | 02            | 0 or 1                        |
@@ -191,21 +191,20 @@ be running.
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                     |
-| ------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Modbus server | `device`               |         | The key of the server.                                    |
-| Sample rate   | `sample_rate`          | 10 Hz   | How often the Driver reads the server. Up to 50,000 Hz.   |
-| Stream rate   | `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | **Modbus server** in the Console. The key of the server.  |
+| `sample_rate`          | 10 Hz   | How often the Driver reads the server. Up to 50,000 Hz.   |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Each channel has an `address`, from 0 to 65535, and a `channel`, the Synnax channel that
-records the value. Each table shows the Console label of a setting, with its Python
-field under it.
+records the value.
 
 The Console also accepts a six-digit Modicon address, such as 300001 for input
 register 0. The first digit is the table: 0 for coils, 1 for discrete inputs, 3 for
@@ -242,10 +241,10 @@ Reads a discrete input as 0 or 1, as `uint8`.
 
 Reads a number from one or more holding registers.
 
-| Setting                                                    | Default     | Notes                                                                                           |
-| ---------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| Data type <small>`data_type`</small>                       | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| Byte order <small>`bytes_swapped`, `words_swapped`</small> | From device | See [byte and word order](#byte-and-word-order).                                                |
+| Field                            | Default    | Notes                                                                                           |
+| -------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
+| `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](#byte-and-word-order).                  |
 
 </Channel.Type>
 
@@ -257,10 +256,10 @@ Reads a number from one or more holding registers.
 
 Reads a number from one or more input registers.
 
-| Setting                                                    | Default     | Notes                                                                                           |
-| ---------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| Data type <small>`data_type`</small>                       | `uint16`    | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
-| Byte order <small>`bytes_swapped`, `words_swapped`</small> | From device | See [byte and word order](#byte-and-word-order).                                                |
+| Field                            | Default    | Notes                                                                                           |
+| -------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| `data_type`                      | `"uint16"` | `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`. |
+| `bytes_swapped`, `words_swapped` |            | Absent uses the server order. See [byte and word order](#byte-and-word-order).                  |
 
 </Channel.Type>
 
@@ -272,10 +271,10 @@ Reads a number from one or more input registers.
 
 Reads a string from consecutive holding registers. See [strings](#strings).
 
-| Setting                                   | Default     | Notes                                                                                              |
-| ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| Length <small>`length`</small>            |             | The number of characters, from 1 to 250.                                                           |
-| Byte order <small>`bytes_swapped`</small> | From device | `True` swaps the two characters in each register. See [byte and word order](#byte-and-word-order). |
+| Field           | Default | Notes                                                                                                                            |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `length`        |         | The number of characters, from 1 to 250.                                                                                         |
+| `bytes_swapped` |         | Absent uses the server order. `True` swaps the two characters in each register. See [byte and word order](#byte-and-word-order). |
 
 </Channel.Type>
 
@@ -287,10 +286,10 @@ Reads a string from consecutive holding registers. See [strings](#strings).
 
 Reads a string from consecutive input registers. See [strings](#strings).
 
-| Setting                                   | Default     | Notes                                                                                              |
-| ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| Length <small>`length`</small>            |             | The number of characters, from 1 to 250.                                                           |
-| Byte order <small>`bytes_swapped`</small> | From device | `True` swaps the two characters in each register. See [byte and word order](#byte-and-word-order). |
+| Field           | Default | Notes                                                                                                                            |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `length`        |         | The number of characters, from 1 to 250.                                                                                         |
+| `bytes_swapped` |         | Absent uses the server order. `True` swaps the two characters in each register. See [byte and word order](#byte-and-word-order). |
 
 </Channel.Type>
 
@@ -302,9 +301,9 @@ Reads a string from consecutive input registers. See [strings](#strings).
 
 Reads one bit of a holding register as 0 or 1, as `uint8`.
 
-| Setting                  | Default | Notes                             |
-| ------------------------ | ------- | --------------------------------- |
-| Bit <small>`bit`</small> | `0`     | From 0 (least significant) to 15. |
+| Field | Default | Notes                             |
+| ----- | ------- | --------------------------------- |
+| `bit` | `0`     | From 0 (least significant) to 15. |
 
 </Channel.Type>
 
@@ -316,9 +315,9 @@ Reads one bit of a holding register as 0 or 1, as `uint8`.
 
 Reads one bit of an input register as 0 or 1, as `uint8`.
 
-| Setting                  | Default | Notes                             |
-| ------------------------ | ------- | --------------------------------- |
-| Bit <small>`bit`</small> | `0`     | From 0 (least significant) to 15. |
+| Field | Default | Notes                             |
+| ----- | ------- | --------------------------------- |
+| `bit` | `0`     | From 0 (least significant) to 15. |
 
 </Channel.Type>
 

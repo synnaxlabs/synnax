@@ -63,7 +63,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.connectivity")
+	v := validate.New()
 	v.Ternary("identity.key", c.Identity.Key == uuid.Nil(), "must be set")
 	v.NonZero("identity.host_key", c.Identity.HostKey)
 	v.NotNil("license", c.License)

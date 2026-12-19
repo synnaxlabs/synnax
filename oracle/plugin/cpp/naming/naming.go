@@ -132,3 +132,15 @@ func screamingSnake(s string) string { return strings.ToUpper(lo.SnakeCase(s)) }
 func EnumConstant(enum, value string) string {
 	return keywords.Escape(screamingSnake(enum) + "_" + screamingSnake(value))
 }
+
+// EnumValues returns the name of the array that holds the value of each member of the
+// string enum enum, such as INTEGRATION_VALUES for Integration.
+func EnumValues(enum string) string {
+	return keywords.Escape(screamingSnake(enum) + "_VALUES")
+}
+
+// EnumIs returns the name of the function that reports whether a string is the value
+// of a member of the string enum enum, such as is_integration for Integration.
+func EnumIs(enum string) string {
+	return keywords.Escape("is_" + casing.TypeSnake(enum))
+}

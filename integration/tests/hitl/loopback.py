@@ -16,6 +16,7 @@ import synnax as sy
 from tests.driver.task import ReadTaskCase, Task, delete_channels
 
 LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
+_OFF_TOLERANCE = 1e-6
 
 
 class WriteChannel(Protocol):
@@ -36,8 +37,8 @@ def open_loopback(
     timeout: float | sy.TimeSpan,
 ) -> Iterator[tuple[sy.Streamer, Callable[[Sequence[float]], None]]]:
     """Configure write, run read beside it, and yield a streamer of inputs and a
-    function that writes one value to each of channels. Delete write and channels on
-    exit.
+    function that writes one value to each of channels. On exit, write 0 to channels and
+    wait for their states to report it, then delete write and channels.
 
     :param channels: The channels of write.
     :param timeout: Bounds each start and stop of the tasks.
@@ -63,11 +64,33 @@ def open_loopback(
                     }
                 )
 
-            yield streamer, command
+            try:
+                yield streamer, command
+            finally:
+                # The Driver leaves outputs as they are when a task stops.
+                _turn_off(client, [ch.state_channel for ch in channels], command)
     finally:
         # The Core refuses to delete a channel that a task uses.
         client.tasks.delete(write.key)
         delete_channels(client, commands + [ch.state_channel for ch in channels])
+
+
+def _turn_off(
+    client: sy.Synnax,
+    states: list[int],
+    command: Callable[[Sequence[float]], None],
+) -> None:
+    """Write 0 to each output, and wait until each of states reports it. Without the
+    wait, the task can stop before it writes the command.
+
+    :raises RuntimeError: If a state does not report 0 within LEVEL_TIMEOUT.
+    """
+    off = [0.0] * len(states)
+    with client.open_streamer(states) as streamer:
+        command(off)
+        last = _read_level(streamer, states, off, _OFF_TOLERANCE)
+    if last is not None:
+        raise RuntimeError(f"The outputs reported {last} after the command to 0")
 
 
 def run_loopback(

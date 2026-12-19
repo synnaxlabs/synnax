@@ -19,9 +19,18 @@ const PLOT = "11111111-2222-4333-8444-555555555555";
 const createEmpty = (overrides: Partial<lineplot.LinePlot> = {}): lineplot.LinePlot =>
   lineplot.linePlotZ.parse({ name: "Test Line Plot", key: PLOT, ...overrides });
 
-// lk is the key of the test plot's y1 line plotting yChannel against xChannel.
+// lk is the key of the test plot's y1 line plotting yChannel against xChannel, or
+// against time when xChannel is 0.
 const lk = (yChannel: number, xChannel = 10): string =>
-  lineplot.lineKey(PLOT, { yAxis: "y1", yChannel, xChannel });
+  lineplot.lineKey(
+    PLOT,
+    { yAxis: "y1", yChannel },
+    xChannel === 0 ? undefined : xChannel,
+  );
+
+const TIME: lineplot.XAxisKind = { type: "time", mode: "absolute" };
+const RELATIVE: lineplot.XAxisKind = { type: "time", mode: "relative" };
+const VALUE: lineplot.XAxisKind = { type: "value" };
 
 const apply = (
   state: lineplot.LinePlot,
@@ -165,7 +174,7 @@ describe("lineplot reducer", () => {
     });
     it("should be a no-op when the channel is already present", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [42], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [42], y2: [], y3: [], y4: [] },
       });
       const out = apply(state, lineplot.addChannel({ axisKey: "y1", channel: 42 }));
       expect(out.channels.y1).toEqual([42]);
@@ -188,21 +197,21 @@ describe("lineplot reducer", () => {
   describe("removeChannel", () => {
     it("should drop the channel from the named y-axis", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1, 2, 3], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1, 2, 3], y2: [], y3: [], y4: [] },
       });
       const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 2 }));
       expect(out.channels.y1).toEqual([1, 3]);
     });
     it("should be a no-op when the channel is not present", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1], y2: [], y3: [], y4: [] },
       });
       const out = apply(state, lineplot.removeChannel({ axisKey: "y1", channel: 99 }));
       expect(out.channels.y1).toEqual([1]);
     });
     it("should round-trip through addChannel as its inverse", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [5], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [5], y2: [], y3: [], y4: [] },
       });
       expect(
         roundTrip(state, lineplot.removeChannel({ axisKey: "y1", channel: 5 })).channels
@@ -212,27 +221,67 @@ describe("lineplot reducer", () => {
   });
 
   describe("setXChannel", () => {
-    it("should set the channel on the named x-axis", () => {
+    const manual = (state: lineplot.LinePlot): lineplot.LinePlot =>
+      apply(
+        state,
+        lineplot.setAxisBounds({
+          key: "x1",
+          bounds: { lower: 10, upper: 20 },
+          manualBounds: { lower: true, upper: true },
+        }),
+      );
+
+    it("should set the x1 channel and kind", () => {
       const out = apply(
         createEmpty(),
-        lineplot.setXChannel({ axisKey: "x1", channel: 99 }),
+        lineplot.setXChannel({ channel: 99, kind: VALUE }),
       );
       expect(out.channels.x1).toEqual(99);
+      expect(out.axes.x1.kind).toEqual(VALUE);
     });
-    it("should round-trip the previous x-channel through its inverse", () => {
-      const state = createEmpty({
-        channels: { x1: 42, x2: 0, y1: [], y2: [], y3: [], y4: [] },
-      });
-      expect(
-        roundTrip(state, lineplot.setXChannel({ axisKey: "x1", channel: 99 })).channels
-          .x1,
-      ).toEqual(42);
+
+    it("should return the bounds to auto on a change of channel, and undo them", () => {
+      const state = manual(
+        apply(createEmpty(), lineplot.setXChannel({ channel: 42, kind: VALUE })),
+      );
+      const action = lineplot.setXChannel({ channel: 99, kind: VALUE });
+      const out = apply(state, action).axes.x1;
+      expect(out.bounds).toBeUndefined();
+      expect(out.manualBounds).toEqual({ lower: false, upper: false });
+      const restored = roundTrip(state, action);
+      expect(restored.channels.x1).toEqual(42);
+      expect(restored.axes.x1).toEqual(state.axes.x1);
     });
-    it("should target the x-axis so x1 and x2 edits are independent", () => {
+
+    it("should return the bounds to auto on a change of kind, and undo them", () => {
+      const state = manual(createEmpty());
+      const action = lineplot.setXChannel({ kind: RELATIVE });
+      const out = apply(state, action).axes.x1;
+      expect(out.kind).toEqual(RELATIVE);
+      expect(out.bounds).toBeUndefined();
+      expect(roundTrip(state, action).axes.x1).toEqual(state.axes.x1);
+    });
+
+    it("should drop a line with no y channel, and restore it on undo", () => {
+      const stale = createLine("stale", "#ff0000");
+      const state = createEmpty({ lines: [stale] });
+      const action = lineplot.setXChannel({ channel: 99, kind: VALUE });
+      expect(apply(state, action).lines).toEqual([]);
+      expect(roundTrip(state, action).lines).toEqual([stale]);
+    });
+
+    it("should be a no-op for the same channel and kind", () => {
       const { targets } = lineplot.reduceAll(createEmpty(), [
-        lineplot.setXChannel({ axisKey: "x2", channel: 99 }),
+        lineplot.setXChannel({ kind: TIME }),
       ]);
-      expect(targets).toEqual(["axis:x2"]);
+      expect(targets).toEqual([]);
+    });
+
+    it("should target the x-axis", () => {
+      const { targets } = lineplot.reduceAll(createEmpty(), [
+        lineplot.setXChannel({ channel: 99, kind: VALUE }),
+      ]);
+      expect(targets).toEqual(["axis:x1"]);
     });
   });
 
@@ -365,10 +414,44 @@ describe("lineplot reducer", () => {
     });
   });
 
+  describe("kindOf", () => {
+    it.each([
+      ["label", (k: lineplot.AxisKey) => lineplot.setAxisLabel({ key: k, label: "a" })],
+      [
+        "label direction",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelDirection({ key: k, labelDirection: "y" }),
+      ],
+      [
+        "label level",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisLabelLevel({ key: k, labelLevel: "h2" }),
+      ],
+      [
+        "bounds",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisBounds({
+            key: k,
+            bounds: { lower: 0, upper: 1 },
+            manualBounds: { lower: true, upper: true },
+          }),
+      ],
+      [
+        "tick spacing",
+        (k: lineplot.AxisKey) =>
+          lineplot.setAxisTickSpacing({ key: k, tickSpacing: 9 }),
+      ],
+    ])("should coalesce %s edits to one axis, and not across axes", (_, edit) => {
+      const kind = (k: lineplot.AxisKey): string => lineplot.kindOf([edit(k)]);
+      expect(kind("x1")).toEqual("axis:x1");
+      expect(kind("y1")).toEqual("axis:y1");
+    });
+  });
+
   describe("setChannels", () => {
     it("should replace the whole channel set on the named y-axis", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1, 2, 3], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1, 2, 3], y2: [], y3: [], y4: [] },
       });
       const out = apply(
         state,
@@ -379,7 +462,7 @@ describe("lineplot reducer", () => {
 
     it("should be a no-op when the set is unchanged", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1, 2], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       const { next, inverse, targets } = lineplot.reduceAll(state, [
         lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
@@ -391,7 +474,7 @@ describe("lineplot reducer", () => {
 
     it("should target only the channels that changed", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1, 2], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       const { targets } = lineplot.reduceAll(state, [
         lineplot.setChannels({ axisKey: "y1", channels: [2, 3] }),
@@ -401,7 +484,7 @@ describe("lineplot reducer", () => {
 
     it("should round-trip the previous channel set through its inverse", () => {
       const state = createEmpty({
-        channels: { x1: 0, x2: 0, y1: [1, 2], y2: [], y3: [], y4: [] },
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       expect(
         roundTrip(state, lineplot.setChannels({ axisKey: "y1", channels: [3, 4] }))
@@ -411,7 +494,7 @@ describe("lineplot reducer", () => {
 
     it("should drop lines for removed channels and add lines for new ones", () => {
       const state = createEmpty({
-        channels: { x1: 10, x2: 0, y1: [], y2: [], y3: [], y4: [] },
+        channels: { x1: 10, y1: [], y2: [], y3: [], y4: [] },
       });
       const withLines = apply(
         state,
@@ -426,7 +509,7 @@ describe("lineplot reducer", () => {
 
     it("should preserve styling of surviving channels and restore dropped lines on undo", () => {
       const state = createEmpty({
-        channels: { x1: 10, x2: 0, y1: [], y2: [], y3: [], y4: [] },
+        channels: { x1: 10, y1: [], y2: [], y3: [], y4: [] },
       });
       let s = apply(state, lineplot.setChannels({ axisKey: "y1", channels: [5, 6] }));
       const keep = lk(5, 10);
@@ -507,7 +590,7 @@ describe("lineplot reducer", () => {
 
     it("should edit a window and leave the plot's lines unchanged", () => {
       const state = createEmpty({
-        channels: { x1: 10, x2: 0, y1: [5], y2: [], y3: [], y4: [] },
+        channels: { x1: 10, y1: [5], y2: [], y3: [], y4: [] },
       });
       let s = apply(state, lineplot.addChannel({ axisKey: "y1", channel: 5 }));
       s = apply(s, lineplot.addRange({ range: windowRef(60e9) }));
@@ -541,7 +624,7 @@ describe("lineplot reducer", () => {
     const relativeOver = (ranges: ranger.Ref[]): lineplot.LinePlot =>
       apply(
         createEmpty({ ranges }),
-        lineplot.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+        lineplot.setXChannel({ kind: RELATIVE }),
         lineplot.setAxisBounds({
           key: "x1",
           bounds: { lower: 0, upper: 60e9 },
@@ -563,7 +646,7 @@ describe("lineplot reducer", () => {
       (_, action) => {
         const state = relativeOver([windowRef(60e9), keyRef(r1)]);
         const { next, inverse, targets } = lineplot.reduceAll(state, [action]);
-        expect(next.axes.x1.timeMode).toBeUndefined();
+        expect(next.axes.x1.kind).toEqual(TIME);
         expect(next.axes.x1.manualBounds).toEqual({ lower: false, upper: false });
         expect(targets).toContain("axis:x1");
         expect(lineplot.reduceAll(next, inverse).next).toEqual(state);
@@ -596,7 +679,7 @@ describe("lineplot reducer", () => {
 
     it("should materialize one line per y-channel across every range", () => {
       const state = createEmpty({ ranges: [keyRef(r1), keyRef(r2)] });
-      const s = apply(state, lineplot.setXChannel({ axisKey: "x1", channel: 10 }));
+      const s = apply(state, lineplot.setXChannel({ channel: 10, kind: VALUE }));
       const out = apply(s, lineplot.addChannel({ axisKey: "y1", channel: 5 }));
       expect(out.lines.map((l) => l.key)).toEqual([lk(5)]);
     });
@@ -662,7 +745,7 @@ describe("lineplot reducer", () => {
         createEmpty(),
         lineplot.addChannel({ axisKey: "y1", channel: 5 }),
       );
-      const out = apply(s, lineplot.setXChannel({ axisKey: "x1", channel: 20 }));
+      const out = apply(s, lineplot.setXChannel({ channel: 20, kind: VALUE }));
       expect(out.lines.map((l) => l.key)).toEqual([lk(5, 20)]);
     });
   });
@@ -706,53 +789,6 @@ describe("lineplot reducer", () => {
       expect(out.bounds).toEqual({ lower: 1, upper: 2 });
       expect(out.manualBounds).toEqual({ lower: true, upper: true });
       expect(roundTrip(state, action).axes.y1).toEqual(state.axes.y1);
-    });
-
-    it("setAxisType sets the tick type, clears it with null, and round-trips", () => {
-      const state = createEmpty({
-        axes: { ...createEmpty().axes, x1: { ...createEmpty().axes.x1, type: "time" } },
-      });
-      expect(
-        apply(state, lineplot.setAxisType({ key: "x1", type: "linear" })).axes.x1.type,
-      ).toEqual("linear");
-      expect(
-        apply(state, lineplot.setAxisType({ key: "x1" })).axes.x1.type,
-      ).toBeUndefined();
-      expect(roundTrip(state, lineplot.setAxisType({ key: "x1" })).axes.x1).toEqual(
-        state.axes.x1,
-      );
-    });
-
-    it("setAxisTimeMode sets the time mode, clears it with null, and round-trips", () => {
-      const state = createEmpty();
-      const action = lineplot.setAxisTimeMode({ key: "x1", timeMode: "relative" });
-      const out = apply(state, action);
-      expect(out.axes.x1.timeMode).toEqual("relative");
-      expect(
-        apply(out, lineplot.setAxisTimeMode({ key: "x1" })).axes.x1.timeMode,
-      ).toBeUndefined();
-      expect(roundTrip(state, action).axes.x1).toEqual(state.axes.x1);
-      expect(lineplot.kindOf([action])).toEqual("axis:x1");
-    });
-
-    it("setAxisTimeMode returns the bounds to auto on a change of mode", () => {
-      const manual = apply(
-        createEmpty(),
-        lineplot.setAxisBounds({
-          key: "x1",
-          bounds: { lower: 10, upper: 20 },
-          manualBounds: { lower: true, upper: true },
-        }),
-      );
-      const absolute = lineplot.setAxisTimeMode({ key: "x1", timeMode: "absolute" });
-      expect(apply(manual, absolute).axes.x1.manualBounds).toEqual(
-        manual.axes.x1.manualBounds,
-      );
-      const relative = lineplot.setAxisTimeMode({ key: "x1", timeMode: "relative" });
-      const out = apply(manual, relative).axes.x1;
-      expect(out.bounds).toBeUndefined();
-      expect(out.manualBounds).toEqual({ lower: false, upper: false });
-      expect(roundTrip(manual, relative).axes.x1).toEqual(manual.axes.x1);
     });
 
     it("targets the edited axis so distinct axes are independent", () => {
@@ -813,7 +849,6 @@ describe("lineplot reducer", () => {
         key: "l1",
         yAxis: "y1",
         yChannel: 1,
-        xChannel: 0,
         strokeWidth: 2,
         aggregation: "min_max",
         detail: "medium",
@@ -849,7 +884,6 @@ describe("lineplot reducer", () => {
         key: "l1",
         yAxis: "y1",
         yChannel: 1,
-        xChannel: 0,
         color: fixed("#0000ff"),
         strokeWidth: 4,
         aggregation: "average",
@@ -865,7 +899,6 @@ describe("lineplot reducer", () => {
         key: "l1",
         yAxis: "y1",
         yChannel: 1,
-        xChannel: 0,
         strokeWidth: 2,
         aggregation: "min_max",
         detail: "medium",
@@ -1061,6 +1094,16 @@ describe("scopedActionZ", () => {
 describe("group and project patches", () => {
   const G1 = "11111111-1111-4111-8111-111111111111";
   const G2 = "22222222-2222-4222-8222-222222222222";
+  it.each(["group", "project"] as const)(
+    "should clear the %s with a set of null, as the Core sends it",
+    (field) => {
+      const doc = createEmpty({ group: G1, project: G2 });
+      const { next } = lineplot.reduceAll(doc, [
+        lineplot.set({ path: [field], value: null }),
+      ]);
+      expect(next).not.toHaveProperty(field);
+    },
+  );
   it("should move the document into the group", () => {
     const doc = createEmpty();
     expect(

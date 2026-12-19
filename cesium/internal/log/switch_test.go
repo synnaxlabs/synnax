@@ -14,10 +14,12 @@ import (
 	"encoding/binary"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
 	"github.com/synnaxlabs/x/errors"
@@ -63,20 +65,25 @@ var _ = Describe("Switch", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
 			var (
-				fs    *opfs.FS
-				l     *log.Log
-				ran   chan error
-				hook  *durables
-				calls *switches
-				clock *timetestutil.Clock
+				// faulty fails the operations that fs cannot.
+				faulty *fstestutil.FaultyFS
+				fs     *opfs.FS
+				l      *log.Log
+				ran    chan error
+				hook   *durables
+				calls  *switches
+				clock  *timetestutil.Clock
+				// closed matches the error that Run returns as l stops.
+				closed types.GomegaMatcher
 			)
 
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
 			open := func(answer func(next uint64)) {
 				GinkgoHelper()
 				var answers sync.WaitGroup
-				fs = opfs.New(makeFS(), "write", "sync", "syncdir")
-				hook, calls = &durables{}, &switches{}
+				faulty = fstestutil.WrapFaultyFS(makeFS())
+				fs = opfs.New(faulty, "write", "sync", "syncdir")
+				hook, calls, closed = &durables{}, &switches{}, Succeed()
 				clock = timetestutil.NewClock(time.Unix(0, 0))
 				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
 				l = MustSucceed(log.Start(log.Config{
@@ -100,9 +107,8 @@ var _ = Describe("Switch", func() {
 				ctx, cancel := context.WithCancel(context.Background())
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {
-					Expect(l.Close()).To(Succeed())
-					Eventually(ran).Should(Receive(BeNil()))
 					cancel()
+					Eventually(ran).Should(Receive(closed))
 					answers.Wait()
 				})
 			}
@@ -203,7 +209,7 @@ var _ = Describe("Switch", func() {
 			)
 
 			It(
-				"Should take fenced entries again in the next log after one did not fit "+
+				"Should take the next fenced entry in the next log after one did not fit "+
 					"in the last",
 				func() {
 					done := make(chan uint64, 4)
@@ -215,14 +221,7 @@ var _ = Describe("Switch", func() {
 						Should(Receive(Equal(uint64(generation + 1))))
 					Expect(l.Append(commitEntry(log.MaxFrame)).Wait()).Error().
 						To(MatchError(ContainSubstring("does not fit in log 3")))
-					Expect(l.Append(commitEntry(64)).Wait()).Error().To(MatchError(
-						ContainSubstring(
-							"log 3 refuses each fenced entry after one that did not " +
-								"fit",
-						),
-					))
-					Expect(fill()).To(Equal(uint64(7)))
-					Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(8)))
+					Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(5)))
 					_, switched := calls.get()
 					Expect(switched).To(Equal([]uint64{4}))
 				},
@@ -308,6 +307,30 @@ var _ = Describe("Switch", func() {
 				Expect(switched).To(BeEmpty())
 			})
 
+			It("Should refuse an entry for space with the last failure of the next "+
+				"file, also while the log asks for that file again", func() {
+				open(func(uint64) {})
+				Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				l.Prepared(generation+1, syscall.ENOSPC)
+				By("Leaving that failure out for an entry that no log file takes")
+				Expect(l.Append(deleteEntry(log.MaxFrame)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				Expect(l.Append(deleteEntry(logSize)).Wait()).Error().
+					To(MatchError(HaveSuffix(full)))
+				Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+					To(MatchError(HaveSuffix("log file is full")))
+				refused := And(
+					MatchError(ContainSubstring("log file is full")),
+					MatchError(ContainSubstring("the file of log 4 is not ready")),
+					MatchError(syscall.ENOSPC),
+				)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				clock.Advance(retry)
+				Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+				Expect(prepared()).To(Equal([]uint64{4, 4}))
+			})
+
 			It("Should ask again once for a failed next file, on the first frame past "+
 				"three quarters at least the retry interval after the failure", func() {
 				failed := make(chan uint64, 4)
@@ -352,6 +375,193 @@ var _ = Describe("Switch", func() {
 				_, switched := calls.get()
 				Expect(switched).To(Equal([]uint64{4}))
 			})
+
+			It(
+				"Should switch a log under three quarters that refuses every Commit for "+
+					"space once the next file is ready after the retry interval",
+				func() {
+					failed, done := make(chan uint64, 4), make(chan uint64, 4)
+					var answers atomic.Int32
+					open(func(next uint64) {
+						if answers.Add(1) == 1 {
+							failing(failed)(next)
+							return
+						}
+						ready(next)
+						done <- next
+					})
+					Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+					Expect(l.Append(commitEntry(logSize - reserve)).Wait()).Error().
+						To(MatchError(ContainSubstring(full)))
+					refused := MatchError(ContainSubstring(
+						"log 3 refuses each fenced entry after one that did not fit",
+					))
+					Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+					Expect(prepared()).To(Equal([]uint64{4}))
+					clock.Advance(retry)
+					Expect(l.Append(commitEntry(64)).Wait()).Error().To(refused)
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
+					Expect(l.Append(commitEntry(64)).Wait()).To(Equal(uint64(5)))
+					Expect(switchedTo()).To(Equal([]uint64{4}))
+				},
+			)
+
+			It(
+				"Should count the entries ahead in the same frame toward the end of the "+
+					"log while the next file is not ready",
+				func() {
+					failed := make(chan uint64, 4)
+					open(failing(failed))
+					Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+					fs.Hold()
+					first := l.Append(commitEntry(64))
+					Eventually(fs.Held()).Should(Receive())
+					fit := []log.Ack{
+						l.Append(commitEntry(logSize * 3 / 8)),
+						l.Append(commitEntry(logSize * 3 / 8)),
+					}
+					over := l.Append(commitEntry(logSize / 4))
+					fs.Free()
+					Expect(first.Wait()).To(Equal(uint64(5)))
+					Expect(fit[0].Wait()).To(Equal(uint64(6)))
+					Expect(fit[1].Wait()).To(Equal(uint64(7)))
+					Expect(over.Wait()).Error().To(MatchError(ContainSubstring(full)))
+				},
+			)
+
+			// half appends two entries, so the next of their size passes three
+			// quarters.
+			half := func() {
+				GinkgoHelper()
+				for range 2 {
+					MustSucceed(l.Append(deleteEntry(logSize / 4)).Wait())
+				}
+			}
+
+			It("Should go on in the live log when the write of the next header fails, "+
+				"and switch once the next file is ready again", func() {
+				done := make(chan uint64, 4)
+				open(func(next uint64) {
+					ready(next)
+					done <- next
+				})
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				half()
+				fault := errors.New("no space left on device")
+				fs.FailWrite(fault)
+				Expect(l.Append(deleteEntry(logSize / 4)).Wait()).Error().
+					To(MatchError(fault))
+				Expect(fs.Exists(log.Name(generation + 1))).To(BeFalse())
+				fs.FailWrite(nil)
+				Expect(l.Append(deleteEntry(logSize / 4)).Wait()).To(Equal(uint64(7)))
+				Expect(prepared()).To(Equal([]uint64{4}))
+				clock.Advance(retry)
+				Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).To(Equal(uint64(8)))
+				Eventually(done, zeroFill).
+					Should(Receive(Equal(uint64(generation + 1))))
+				Expect(switchedTo()).To(BeEmpty())
+				Expect(l.Append(of(&log.Drop{Key: 2})).Wait()).To(Equal(uint64(9)))
+				Expect(switchedTo()).To(Equal([]uint64{4}))
+				old := walkLog(logBytes(fs, generation), generation)
+				h := MustSucceed(log.DecodeHeader(
+					logBytes(fs, generation+1), db, generation+1, 0,
+				))
+				Expect(h.Sequence).To(Equal(uint64(9)))
+				Expect(h.PrevCRC).To(Equal(old[len(old)-1].CRC))
+			})
+
+			It(
+				"Should write every entry ahead of a failed next header once, and those "+
+					"after it in the live log",
+				func() {
+					openReady()
+					half()
+					fs.Hold()
+					first := l.Append(of(&log.Drop{Key: 1}))
+					Eventually(fs.Held()).Should(Receive())
+					ahead := l.Append(of(&log.Drop{Key: 2}))
+					after := l.Append(deleteEntry(logSize / 4))
+					Expect(fs.Remove(log.Name(generation + 1))).To(Succeed())
+					fs.Free()
+					Expect(first.Wait()).To(Equal(uint64(7)))
+					Expect(ahead.Wait()).To(Equal(uint64(8)))
+					Expect(after.Wait()).To(Equal(uint64(9)))
+					Expect(switchedTo()).To(BeEmpty())
+				},
+			)
+
+			It(
+				"Should keep a Switch whose next header fails, and switch once the "+
+					"next file is ready again",
+				func() {
+					done := make(chan uint64, 4)
+					open(func(next uint64) {
+						ready(next)
+						done <- next
+					})
+					Eventually(done, zeroFill).
+						Should(Receive(Equal(uint64(generation + 1))))
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					faulty.SetOptions(
+						fstestutil.WithFailWriteAt(log.Name(generation + 1)),
+					)
+					l.Switch()
+					Eventually(func() (bool, error) {
+						return fs.Exists(log.Name(generation + 1))
+					}).Should(BeFalse())
+					faulty.SetOptions()
+					// This ack comes after the step of the failed switch.
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					Expect(prepared()).To(Equal([]uint64{4}))
+					clock.Advance(retry)
+					MustSucceed(l.Append(commitEntry(64)).Wait())
+					Eventually(switchedTo, zeroFill).Should(Equal([]uint64{4}))
+				},
+			)
+
+			DescribeTable(
+				"Should fail the log until a restart when the switch fails at",
+				func(fail func(err error)) {
+					openReady()
+					half()
+					fault := fstestutil.ErrFault
+					fail(fault)
+					failed := SatisfyAll(
+						MatchError(log.ErrSyncFailed),
+						MatchError(fault),
+						MatchError(ContainSubstring(
+							"log 3 failed, and no entry is durable until a restart",
+						)),
+					)
+					closed = failed
+					Expect(l.Append(deleteEntry(logSize / 4)).Wait()).Error().To(failed)
+					fail(nil)
+					fs.FailWrite(nil)
+					Expect(l.Append(of(&log.Drop{Key: 1})).Wait()).Error().To(failed)
+					Expect(switchedTo()).To(BeEmpty())
+				},
+				Entry("the sync of the next header", func(err error) {
+					fs.FailSync(log.Name(generation+1), err)
+				}),
+				Entry("the removal of a file whose header failed", func(err error) {
+					fs.FailWrite(errors.New("no space left on device"))
+					if err == nil {
+						faulty.SetOptions()
+						return
+					}
+					faulty.SetOptions(
+						fstestutil.WithFailRemove(log.Name(generation + 1)),
+					)
+				}),
+				Entry("the sync of the removal of a file whose header failed", func(
+					err error,
+				) {
+					fs.FailWrite(errors.New("no space left on device"))
+					fs.FailSyncDir(err)
+				}),
+			)
 		})
 	}
 })

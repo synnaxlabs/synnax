@@ -10,7 +10,6 @@
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
 import { Keys } from "@/components/keys/Keys";
@@ -44,11 +43,7 @@ export const Search = (): ReactElement => (
         rounded={1}
         className="search-results__content"
       >
-        {/* Follows the system theme, as the page styles do. A null el leaves the page
-          alone. */}
-        <Theming.Provider el={null}>
-          <Results />
-        </Theming.Provider>
+        <Results />
       </Dialog.Dialog>
     </Dialog.Frame>
   </Shortcut.Provider>

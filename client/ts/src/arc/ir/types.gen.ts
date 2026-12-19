@@ -34,28 +34,30 @@ export enum Liveness {
   gated = 2,
 }
 export const livenessZ = z.enum(Liveness);
-
-/**
- * Handle is a reference to a specific parameter on a specific node in the dataflow
- * graph.
- */
-export const handleZ = z.object({
+const handleZSchema = z.object({
   /** node is the node identifier. */
   node: z.string(),
   /** param is the parameter name (input or output). */
   param: z.string(),
 });
+type HandleZSchema = typeof handleZSchema;
+export interface HandleZ extends HandleZSchema {}
+/**
+ * Handle is a reference to a specific parameter on a specific node in the dataflow
+ * graph.
+ */
+export const handleZ: HandleZ = handleZSchema;
 export interface Handle extends z.infer<typeof handleZ> {}
-
-/** Body is raw function body source code with optional parsed AST. */
-export const bodyZ = z.object({
+const bodyZSchema = z.object({
   /** raw is the raw source code text. */
   raw: z.string(),
 });
+type BodyZSchema = typeof bodyZSchema;
+export interface BodyZ extends BodyZSchema {}
+/** Body is raw function body source code with optional parsed AST. */
+export const bodyZ: BodyZ = bodyZSchema;
 export interface Body extends z.infer<typeof bodyZ> {}
-
-/** Node is a concrete instantiation of a function with typed parameters and values. */
-export const nodeZ = z.object({
+const nodeZSchema = z.object({
   /** key is the unique identifier for this node instance. */
   key: z.string(),
   /** type is the function type being instantiated. */
@@ -67,49 +69,70 @@ export const nodeZ = z.object({
   /** channels contains channel read/write mappings. */
   channels: types.channelsZ,
 });
+type NodeZSchema = typeof nodeZSchema;
+export interface NodeZ extends NodeZSchema {}
+/** Node is a concrete instantiation of a function with typed parameters and values. */
+export const nodeZ: NodeZ = nodeZSchema;
 export interface Node extends z.infer<typeof nodeZ> {}
-
-/** Authorities holds the static authority declarations from an Arc program. */
-export const authoritiesZ = z.object({
+const authoritiesZSchema = z.object({
   /** default is the default authority for all write channels not explicitly listed. */
   default: zod.uint8.optional(),
   /** channels maps channel keys to their specific authority values. */
   channels: z.record(z.uint32(), zod.uint8).default(() => ({})),
 });
+type AuthoritiesZSchema = typeof authoritiesZSchema;
+export interface AuthoritiesZ extends AuthoritiesZSchema {}
+/** Authorities holds the static authority declarations from an Arc program. */
+export const authoritiesZ: AuthoritiesZ = authoritiesZSchema;
 export interface Authorities extends z.infer<typeof authoritiesZ> {}
 
-/** ExitTarget leaves the scope and yields to its parent. */
-export const exitTargetZ = z.object({
+const exitTargetZSchema = z.object({
   type: z.literal("exit"),
 });
+type ExitTargetZSchema = typeof exitTargetZSchema;
+export interface ExitTargetZ extends ExitTargetZSchema {}
+/** ExitTarget leaves the scope and yields to its parent. */
+export const exitTargetZ: ExitTargetZ = exitTargetZSchema;
 export interface ExitTarget extends z.infer<typeof exitTargetZ> {}
 
-/** StepTarget activates a sibling step of the same scope. */
-export const stepTargetZ = z.object({
+const stepTargetZSchema = z.object({
   type: z.literal("step"),
   /** key is the key of the sibling step to activate. */
   key: z.string(),
 });
+type StepTargetZSchema = typeof stepTargetZSchema;
+export interface StepTargetZ extends StepTargetZSchema {}
+/** StepTarget activates a sibling step of the same scope. */
+export const stepTargetZ: StepTargetZ = stepTargetZSchema;
 export interface StepTarget extends z.infer<typeof stepTargetZ> {}
 
-/** ScopeTarget leaves the scope, then activates a top-level scope. */
-export const scopeTargetZ = z.object({
+const scopeTargetZSchema = z.object({
   type: z.literal("scope"),
   /** key is the key of the top-level scope to activate. */
   key: z.string(),
 });
+type ScopeTargetZSchema = typeof scopeTargetZSchema;
+export interface ScopeTargetZ extends ScopeTargetZSchema {}
+/** ScopeTarget leaves the scope, then activates a top-level scope. */
+export const scopeTargetZ: ScopeTargetZ = scopeTargetZSchema;
 export interface ScopeTarget extends z.infer<typeof scopeTargetZ> {}
 
 export const TARGET_TYPES = ["exit", "step", "scope"] as const;
-export const targetTypeZ = z.enum(TARGET_TYPES);
+const targetTypeZSchema = z.enum(TARGET_TYPES);
+type TargetTypeZSchema = typeof targetTypeZSchema;
+export interface TargetTypeZ extends TargetTypeZSchema {}
+export const targetTypeZ: TargetTypeZ = targetTypeZSchema;
 export type TargetType = z.infer<typeof targetTypeZ>;
 
-/** Target is where a transition goes when it fires. */
-export const targetZ = z.discriminatedUnion("type", [
+const targetZSchema = z.discriminatedUnion("type", [
   exitTargetZ,
   stepTargetZ,
   scopeTargetZ,
 ]);
+type TargetZSchema = typeof targetZSchema;
+export interface TargetZ extends TargetZSchema {}
+/** Target is where a transition goes when it fires. */
+export const targetZ: TargetZ = targetZSchema;
 export type Target = ExitTarget | StepTarget | ScopeTarget;
 
 export const TARGET_SCHEMAS: {
@@ -119,9 +142,7 @@ export const TARGET_SCHEMAS: {
   step: stepTargetZ,
   scope: scopeTargetZ,
 };
-
-/** Edge is a dataflow connection between node parameters in the Arc graph. */
-export const edgeZ = z.object({
+const edgeZSchema = z.object({
   /** source is the source node parameter producing data. */
   source: handleZ,
   /** target is the target node parameter consuming data. */
@@ -129,10 +150,12 @@ export const edgeZ = z.object({
   /** kind defines execution semantics for this connection. */
   kind: edgeKindZ,
 });
+type EdgeZSchema = typeof edgeZSchema;
+export interface EdgeZ extends EdgeZSchema {}
+/** Edge is a dataflow connection between node parameters in the Arc graph. */
+export const edgeZ: EdgeZ = edgeZSchema;
 export interface Edge extends z.infer<typeof edgeZ> {}
-
-/** Activation is a handle that activates a gated Scope without leaving any scope. */
-export const activationZ = z.object({
+const activationZSchema = z.object({
   /** on is the dataflow handle whose output activates the scope. */
   on: handleZ,
   /**
@@ -140,14 +163,18 @@ export const activationZ = z.object({
    * continuous when every output does (`->`).
    */
   kind: edgeKindZ,
+  /** path contains the key of each member down to the one that starts. */
+  path: z
+    .string()
+    .array()
+    .default(() => []),
 });
+type ActivationZSchema = typeof activationZSchema;
+export interface ActivationZ extends ActivationZSchema {}
+/** Activation is a handle that activates a gated Scope without leaving any scope. */
+export const activationZ: ActivationZ = activationZSchema;
 export interface Activation extends z.infer<typeof activationZ> {}
-
-/**
- * Function is a function template definition with typed parameters, serving as a
- * blueprint for node instantiation.
- */
-export const functionZ = z.object({
+const functionZSchema = z.object({
   /** key is the function identifier (template name). */
   key: z.string(),
   /** body is raw source code for user-defined functions. */
@@ -159,16 +186,18 @@ export const functionZ = z.object({
   /** channels contains channel read/write declarations. */
   channels: types.channelsZ,
 });
+type FunctionZSchema = typeof functionZSchema;
+export interface FunctionZ extends FunctionZSchema {}
+/**
+ * Function is a function template definition with typed parameters, serving as a
+ * blueprint for node instantiation.
+ */
+export const functionZ: FunctionZ = functionZSchema;
 export interface Function extends z.infer<typeof functionZ> {}
 
 export const nodesZ = nodeZ.array().default(() => []);
 export type Nodes = z.infer<typeof nodesZ>;
-
-/**
- * Transition is a declarative state-transition rule on a sequential Scope, or an exit
- * from a parallel Scope.
- */
-export const transitionZ = z.object({
+const transitionZSchema = z.object({
   /** on is the dataflow handle whose output fires this transition. */
   on: handleZ,
   /**
@@ -179,6 +208,13 @@ export const transitionZ = z.object({
   /** target is where the transition goes when it fires. */
   target: targetZ,
 });
+type TransitionZSchema = typeof transitionZSchema;
+export interface TransitionZ extends TransitionZSchema {}
+/**
+ * Transition is a declarative state-transition rule on a sequential Scope, or an exit
+ * from a parallel Scope.
+ */
+export const transitionZ: TransitionZ = transitionZSchema;
 export interface Transition extends z.infer<typeof transitionZ> {}
 
 export const edgesZ = edgeZ.array().default(() => []);
@@ -222,6 +258,7 @@ export type Scope = {
   steps: Members;
   transitions: Transition[];
   label: string;
+  start: string[];
 };
 export const scopeZ: z.ZodType<Scope> = z.object({
   /** key is the scope identifier. */
@@ -259,13 +296,13 @@ export const scopeZ: z.ZodType<Scope> = z.object({
    * shown.
    */
   label: z.string(),
+  /** start contains the key of each member down to the one the scope starts at. */
+  start: z
+    .string()
+    .array()
+    .default(() => []),
 });
-
-/**
- * IR is the intermediate representation of an Arc program as a dataflow graph with
- * stratified execution, bridging semantic analysis and WebAssembly compilation.
- */
-export const irZ = z.object({
+const irZSchema = z.object({
   /** functions contains function template definitions. */
   functions: functionsZ,
   /** nodes contains node instantiations. */
@@ -280,6 +317,13 @@ export const irZ = z.object({
    */
   root: scopeZ,
 });
+type IRZSchema = typeof irZSchema;
+export interface IRZ extends IRZSchema {}
+/**
+ * IR is the intermediate representation of an Arc program as a dataflow graph with
+ * stratified execution, bridging semantic analysis and WebAssembly compilation.
+ */
+export const irZ: IRZ = irZSchema;
 export interface IR extends z.infer<typeof irZ> {}
 
 export const membersZ = memberZ.array().default(() => []);

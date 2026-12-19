@@ -81,5 +81,5 @@ func (w *Writer) Write(data []byte) int {
 	return count
 }
 
-// Bytes returns the underlying binary buffer.
+// Bytes returns the bytes written so far. The slice shares memory with the buffer.
 func (w *Writer) Bytes() []byte { return w.buf[:w.offset] }

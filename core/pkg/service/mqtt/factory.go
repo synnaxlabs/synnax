@@ -11,7 +11,6 @@ package mqtt
 
 import (
 	"context"
-	"io"
 	"strconv"
 	"sync"
 	"time"
@@ -35,13 +34,17 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// errFactoryStopped is the error of an edge task that starts after Run returns or after
+// Close.
+var errFactoryStopped = errors.New("the MQTT factory has stopped")
 
 // FactoryConfig is the configuration for the MQTT task factory.
 type FactoryConfig struct {
@@ -158,7 +161,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 
 // Validate implements config.Config.
 func (c FactoryConfig) Validate() error {
-	v := validate.New("mqtt.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("brokers", c.Brokers)
 	v.NotNil("secret", c.Secret)
@@ -204,13 +207,22 @@ type Factory struct {
 	// wake signals that edited holds a key.
 	wake       chan struct{}
 	disconnect observe.Disconnect
-	shutdown   io.Closer
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 var _ driver.Factory = (*Factory)(nil)
 
-// OpenFactory opens the factory for the MQTT task types. The caller must Close it after
-// the last of its tasks stops.
+// OpenFactory opens the factory for the MQTT task types. Its tasks connect to brokers
+// only while Run runs. The caller must Close it after the last of its tasks stops.
 func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
 	if err != nil {
@@ -244,9 +256,6 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 		wake: make(chan struct{}, 1),
 	}
 	f.edited.keys = make(set.Set[broker.Key])
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	sCtx.Go(f.reconfigureEdited, signal.RecoverWithErrOnPanic())
-	f.shutdown = signal.NewHardShutdown(sCtx, cancel)
 	stopBrokers := cfg.Brokers.Observe().OnChange(f.onBrokerChange)
 	stopCredentials := b.observeCredentials(f.onCredentialChange)
 	f.disconnect = func() {
@@ -256,17 +265,73 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	return f, nil
 }
 
-// Close stops following the edits of brokers.
+// Run runs the connections of the tasks to their brokers, and points each one at the
+// new settings of its broker after an edit, until ctx ends or Close is called. Run also
+// runs the edge sessions and the writes of historical values. A task that starts before
+// Run waits for it to connect, and an edit before Run applies when Run starts. When ctx
+// ends, edge sessions disconnect and historical values not yet written are dropped, so
+// the caller must stop its tasks before ctx ends. Run waits for every connection,
+// session, and write to stop before it returns. A second Run, or a Run after Close,
+// returns an error.
+func (f *Factory) Run(ctx context.Context) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := f.begin(stop); err != nil {
+		return err
+	}
+	defer f.end()
+	var reconfigures sync.WaitGroup
+	reconfigures.Go(func() { f.reconfigureEdited(ctx) })
+	f.pool.loops.run(ctx)
+	reconfigures.Wait()
+	return nil
+}
+
+// begin marks the Factory running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (f *Factory) begin(stop context.CancelCauseFunc) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := f.guard.Begin(); err != nil {
+		return err
+	}
+	f.mu.stop = stop
+	f.mu.running.Add(1)
+	return nil
+}
+
+func (f *Factory) end() {
+	f.guard.End()
+	f.mu.running.Done()
+}
+
+// Close ends a running Run and waits for it, and stops following the edits of brokers.
+// A connection that Run has not started never connects.
 func (f *Factory) Close() error {
+	f.mu.Lock()
+	f.mu.closed = true
+	if f.mu.stop != nil {
+		f.mu.stop(errors.New("mqtt factory closed"))
+	}
+	f.mu.Unlock()
+	f.mu.running.Wait()
+	first, err := f.guard.Close()
+	if !first || err != nil {
+		return err
+	}
 	f.disconnect()
-	return f.shutdown.Close()
+	f.pool.loops.end()
+	return nil
 }
 
 // onBrokerChange runs in the commit of a broker change, so it hands the edited brokers
 // to reconfigureEdited and never waits.
 func (f *Factory) onBrokerChange(
 	_ context.Context,
-	r gorp.TxReader[broker.Key, broker.Broker],
+	r gorp.TxReader[broker.Key, *broker.Broker],
 ) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {
@@ -303,11 +368,11 @@ func (f *Factory) onCredentialChange() {
 
 // reconfigureEdited points the connection of each edited broker at its new settings
 // until ctx is cancelled.
-func (f *Factory) reconfigureEdited(ctx context.Context) error {
+func (f *Factory) reconfigureEdited(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-f.wake:
 		}
 		f.edited.Lock()
@@ -364,7 +429,7 @@ func (f *Factory) ConfigureTask(
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
 	if autoStart && cmdKey == driver.NoCommand {
-		if err = configured.Start(ctx, cmdKey); err != nil {
+		if err := configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -420,7 +485,7 @@ func (f *Factory) configureRead(
 		ins:        f.cfg.Child(t.Key.String()),
 	}
 	var w writers
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil, nil)
 		if err != nil {
 			return err
@@ -575,7 +640,10 @@ func (f *Factory) configureWrite(
 		enabled,
 		func(v WriteTargetVariant, _ int) (channel.Key, bool) {
 			target, ok := v.(SparkplugWriteTarget)
-			return target.Channel, ok
+			if !ok {
+				return 0, false
+			}
+			return commandChannel(target)
 		},
 	)
 	sink := &writeSink{
@@ -583,7 +651,7 @@ func (f *Factory) configureWrite(
 		broker:    b.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
 		if err != nil {
 			return err
@@ -612,8 +680,9 @@ func (f *Factory) configureWrite(
 // enabledTargets returns the enabled targets and their command channels.
 func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, error) {
 	var (
-		enabled []WriteTargetVariant
-		keys    channel.Keys
+		enabled   []WriteTargetVariant
+		keys      channel.Keys
+		noCommand int
 	)
 	for i, tg := range targets {
 		switch target := tg.Variant.(type) {
@@ -628,7 +697,24 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			if target.Disabled {
 				continue
 			}
-			keys = append(keys, target.Channel)
+			switch c := target.Command.Variant.(type) {
+			case nil, NoneWriteCommand:
+				noCommand++
+				continue
+			case ChannelWriteCommand:
+				keys = append(keys, c.Channel)
+			case CreateWriteCommand:
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"target %s: command channel %s does not exist. Create it, "+
+							"then set its key",
+						target.Tag, c.Name,
+					),
+					"targets", strconv.Itoa(i), "command", "name",
+				)
+			default:
+				panic(errors.Newf("mqtt: unknown write command variant %T", c))
+			}
 		case nil:
 			return nil, nil, validate.PathedError(
 				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
@@ -637,6 +723,15 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}
 		enabled = append(enabled, tg.Variant)
+	}
+	if len(enabled) == 0 && noCommand > 0 {
+		return nil, nil, validate.PathedError(
+			validate.Errorf(
+				"no enabled target of the task has a command channel. Give a "+
+					"target a command channel, or configure the task from the Console",
+			),
+			"targets",
+		)
 	}
 	if len(enabled) == 0 {
 		return nil, nil, validate.PathedError(
@@ -659,18 +754,19 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 			}
 			s.add(built, built.payloads.Channels()...)
 		case SparkplugWriteTarget:
-			ch, ok := channels[target.Channel]
+			key, _ := commandChannel(target)
+			ch, ok := channels[key]
 			if !ok {
 				return errors.Wrapf(
 					validate.ErrValidation,
-					"target %s: channel %d does not exist", target.Tag, target.Channel,
+					"target %s: channel %d does not exist", target.Tag, key,
 				)
 			}
 			built, err := newCommandTarget(target, ch)
 			if err != nil {
 				return err
 			}
-			s.add(built, target.Channel)
+			s.add(built, key)
 		default:
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
 		}
@@ -691,7 +787,7 @@ func (f *Factory) configureEdge(
 		return nil, cfg.AutoStart, err
 	}
 	node := sparkplug.NodeID{Group: cfg.Group, EdgeNode: cfg.EdgeNode}
-	if err = node.Validate(); err != nil {
+	if err := node.Validate(); err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	keys, err := enabledTagKeys(cfg.Tags)
@@ -707,6 +803,7 @@ func (f *Factory) configureEdge(
 		broker:            b.Key,
 		brokers:           f.brokers,
 		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
 		operationTimeout:  f.cfg.OperationTimeout,
 		reconnectInterval: f.cfg.ReconnectInterval,
 		command:           sparkplug.CommandTopic(node, "").String(),
@@ -748,8 +845,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 			continue
 		}
 		keys = append(keys, tg.Channel)
-		if tg.CommandChannel != 0 {
-			keys = append(keys, tg.CommandChannel)
+		if c, ok := tg.Command.Variant.(ChannelEdgeCommand); ok {
+			keys = append(keys, c.Channel)
 		}
 	}
 	if len(keys) == 0 {
@@ -791,7 +888,7 @@ func (n *edgeNode) addTags(
 						"tag %s and tag %s write to the same command channel %d",
 						other, et.name, et.command.channel,
 					),
-					"tags", strconv.Itoa(i), "command_channel",
+					"tags", strconv.Itoa(i), "command", "channel",
 				)
 			}
 			commanded[et.command.channel] = et.name
@@ -812,7 +909,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, broker.StatusDetails]{
+	scanCfg := driver.ScanTaskConfig[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:              f.cfg.Instrumentation,

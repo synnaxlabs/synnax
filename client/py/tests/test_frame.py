@@ -968,6 +968,65 @@ class TestWriteFrameAdapter:
         with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
             adapter.adapt(pd.DataFrame({ch.name: col}))
 
+    @pytest.mark.parametrize(
+        ("data_type", "values"),
+        [
+            (sy.DataType.FLOAT32, [1.0, np.nan]),
+            (sy.DataType.INT64, [pd.Timestamp("2026-01-01"), pd.NaT]),
+        ],
+    )
+    def test_refuse_dataframe_with_blank_cell(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        data_type: sy.DataType,
+        values: Any,
+    ) -> None:
+        """Should refuse a blank in a column with a NumPy dtype and name the column."""
+        ch = pandas_channels[data_type]
+        df = pd.DataFrame({ch.name: values})
+        with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
+            pandas_adapters[False].adapt(df)
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [1.0, np.nan],
+            [pd.Timestamp("2026-01-01"), pd.NaT],
+            [pd.Timestamp("2026-01-01", tz="UTC"), pd.NaT],
+        ],
+    )
+    def test_refuse_frame_of_dataframe_with_blank_cell(self, values: Any) -> None:
+        """Should refuse a blank when a Frame is built from a DataFrame, so a write of
+        the Frame cannot store it, and name the column."""
+        with pytest.raises(ValueError, match="'pressure' has missing values"):
+            sy.Frame(pd.DataFrame({"pressure": values}))
+
+    def test_adapt_frame_read_with_nan(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should keep a NaN sample that the Core sent, in the frame of a read, in its
+        DataFrame, and in a write of the frame."""
+        ch = pandas_channels[sy.DataType.FLOAT32]
+        data = sy.Series([1.0, np.nan], data_type=sy.DataType.FLOAT32)
+        read = sy.Frame(FramePayload(keys=[ch.key], series=[data]))
+        np.testing.assert_array_equal(read[ch.key].to_numpy(), [1.0, np.nan])
+        np.testing.assert_array_equal(read.to_df()[ch.key], [1.0, np.nan])
+        written = pandas_adapters[False].adapt(read)
+        np.testing.assert_array_equal(written.series[0].to_numpy(), [1.0, np.nan])
+
+    def test_adapt_nan_in_mapping(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should keep a NaN sample of a mapping, where it is not a blank cell."""
+        ch = pandas_channels[sy.DataType.FLOAT32]
+        f = pandas_adapters[False].adapt({ch.key: pd.Series([1.0, np.nan])})
+        np.testing.assert_array_equal(f.series[0].to_numpy(), [1.0, np.nan])
+
     def test_refuse_pandas_column_of_other_type_when_strict(
         self,
         pandas_channels: dict[sy.DataType, sy.Channel],
@@ -1823,7 +1882,7 @@ _CALC = ChannelPayload(
     name="calc",
     data_type=sy.DataType.FLOAT64,
     virtual=True,
-    expression="return d * 2",
+    calculated=True,
 )
 
 

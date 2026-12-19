@@ -80,6 +80,29 @@ func (s *Service) Uses(
 	return out, nil
 }
 
+type usedFilters struct{ in, out gorp.Filter[Key, *Channel] }
+
+func newUsedFilters(table *gorp.Table[Key, *Channel]) usedFilters {
+	read, write := DirectionRead.Tag(), DirectionWrite.Tag()
+	return usedFilters{
+		in:  table.FilterReferenced(true, read, write),
+		out: table.FilterReferenced(false, read, write),
+	}
+}
+
+func matchUsed(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.used.in }
+
+func matchUnused(r Retrieve) gorp.Filter[Key, *Channel] { return r.filters.used.out }
+
+// MatchUsed selects channels with a stored read or write link, or channels with no such
+// link when used is false. It counts records the caller cannot retrieve.
+func MatchUsed(used bool) Filter {
+	if used {
+		return matchUsed
+	}
+	return matchUnused
+}
+
 // PlanDelete returns the keys that a delete of the channels with keys removes, the
 // index of each deleted calculated channel that no other channel uses included, and
 // what that delete would do to the records that hold them, as gorp.Table.PlanDelete

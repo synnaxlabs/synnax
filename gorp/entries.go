@@ -13,7 +13,9 @@ import (
 	"reflect"
 
 	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a unique key for an entry of a particular type.
@@ -31,8 +33,7 @@ type Entry[K Key] interface {
 	GorpKey() K
 }
 
-// Entries is a query option used to bind entities from a retrieve query or
-// write values to a create query.
+// Entries is the binding of a retrieve query: the entry or the slice that it fills.
 type Entries[K Key, E Entry[K]] struct {
 	// entry is set when the client binds a single entry. Mutually
 	// exclusive with entries.
@@ -40,24 +41,20 @@ type Entries[K Key, E Entry[K]] struct {
 	// entries is set when the client binds a slice. Mutually exclusive
 	// with entry.
 	entries *[]E
+	// values is set when BindValues binds a slice of the values that E points to, or
+	// BindValue binds one of them. Mutually exclusive with entry and entries.
+	values valueBind[E]
 	// changes counts the number of writes applied to the bound
 	// entry/entries since the last bind.
 	changes int
-	// isMultiple is true when the query was bound via bindMultiple.
-	isMultiple bool
-}
-
-func (e *Entries[K, E]) add(entry E) {
-	if e.isMultiple {
-		*e.entries = append(*e.entries, entry)
-	} else if e.entry != nil {
-		*e.entry = entry
-	}
-	e.changes++
 }
 
 func (e *Entries[K, E]) replace(entries []E) {
-	if e.isMultiple {
+	if e.values != nil {
+		e.changes += e.values.replace(entries)
+		return
+	}
+	if e.entries != nil {
 		*e.entries = entries
 		e.changes += len(entries)
 		return
@@ -74,7 +71,19 @@ func (e *Entries[K, E]) replace(entries []E) {
 // the query. If the function returns an error, the iteration will stop and the error
 // will be returned.
 func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
-	if e.isMultiple {
+	if e.values != nil {
+		n, err := e.values.mapInPlace(f)
+		if err != nil || e.values.multiple() {
+			e.changes += n
+			return err
+		}
+		if n == 0 {
+			e.values = nil
+		}
+		e.changes++
+		return nil
+	}
+	if e.entries != nil {
 		nEntries := make([]E, 0, len(*e.entries))
 		for _, entry := range *e.entries {
 			n, ok, err := f(entry)
@@ -107,10 +116,10 @@ func (e *Entries[K, E]) MapInPlace(f func(E) (E, bool, error)) error {
 
 // All returns a slice of all entries currently bound to the query.
 func (e *Entries[K, E]) All() []E {
-	if e.isMultiple {
-		if e.entries == nil {
-			return nil
-		}
+	if e.values != nil {
+		return e.values.all()
+	}
+	if e.entries != nil {
 		return *e.entries
 	}
 	if e.entry == nil {
@@ -121,60 +130,72 @@ func (e *Entries[K, E]) All() []E {
 
 // Bound returns true if entries binding was set on the query.
 func (e *Entries[K, E]) Bound() bool {
-	if e.isMultiple {
-		return e.entries != nil
-	}
-	return e.entry != nil
+	return e.entry != nil || e.entries != nil || e.values != nil
 }
 
-// IsMultiple returns true if multiple entries were bound to the query.
-func (e *Entries[K, E]) IsMultiple() bool { return e.isMultiple }
+// IsMultiple returns true if a slice is bound to the query.
+func (e *Entries[K, E]) IsMultiple() bool {
+	return e.entries != nil || (e.values != nil && e.values.multiple())
+}
 
 func (e *Entries[K, E]) bindMultiple(entries *[]E) {
 	e.entries = entries
 	e.entry = nil
-	e.isMultiple = true
+	e.values = nil
 	e.changes = 0
 }
 
 func (e *Entries[K, E]) bindSingle(entry *E) {
 	e.entry = entry
 	e.entries = nil
-	e.isMultiple = false
+	e.values = nil
+	e.changes = 0
+}
+
+func (e *Entries[K, E]) bindValues(values valueBind[E]) {
+	e.values = values
+	e.entry = nil
+	e.entries = nil
 	e.changes = 0
 }
 
 func (e *Entries[K, E]) ensureCap(n int) {
-	if !e.isMultiple || e.entries == nil {
+	if e.values != nil {
+		e.values.reset(n)
 		return
 	}
-	if cap(*e.entries) < n {
-		*e.entries = make([]E, 0, n)
-		return
+	if e.entries != nil {
+		resetIn(e.entries, n)
 	}
-	*e.entries = (*e.entries)[:0]
 }
 
-// isPointer reports whether E is a pointer type.
-func isPointer[E any]() bool { return reflect.TypeFor[E]().Kind() == reflect.Pointer }
+// mustBePointer panics when E is not a pointer type. All tables of pointer types share
+// one compiled copy of the Gorp code, so a value type is a programming fault.
+func mustBePointer[E any]() {
+	if t := reflect.TypeFor[E](); t.Kind() != reflect.Pointer {
+		panic("[gorp] - entry type " + t.String() + " is not a pointer")
+	}
+}
 
-// isNil reports whether e, of a pointer type E, is nil.
+// errNilEntries is the error that Exec returns for a query that Entries bound to a nil
+// slice.
+func errNilEntries[E any]() error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"[gorp] - %s entries binding is nil",
+		types.PluralName[E](),
+	)
+}
+
+// isNil reports whether e is nil.
 func isNil[E any](e E) bool {
 	var zero E
 	return any(e) == any(zero)
 }
 
-// decode decodes data into e. For a pointer E, it decodes into a new value and points e
-// at it, so the result of an earlier decode does not change.
+// decode decodes data into a new value and points e at it, so the result of an earlier
+// decode does not change.
 func decode[E any](d encoding.Decoder, data []byte, e *E) error {
-	if !isPointer[E]() {
-		return d.Decode(data, e)
-	}
-	return decodePointer(d, data, e)
-}
-
-// decodePointer is decode for a pointer E.
-func decodePointer[E any](d encoding.Decoder, data []byte, e *E) error {
 	v := reflect.New(reflect.TypeFor[E]().Elem())
 	if err := d.Decode(data, v.Interface()); err != nil {
 		return err

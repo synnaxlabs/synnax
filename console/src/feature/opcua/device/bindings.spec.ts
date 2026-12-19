@@ -132,6 +132,26 @@ describe("OPCUA.Device bindings", async () => {
     expect(reads.map(({ channel }) => channel).sort()).toEqual([a, b].sort());
   });
 
+  it("should rebind a channel that another write stored on another node", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const index = await createChannel(true);
+    const ch = await createChannel(false, index);
+    const first = deep.copy(bindings);
+    first.reads.push({ node: "ns=2;s=A", field: "", channel: ch });
+    await OPCUA.Device.writeBindings(client, server.key, bindings, first);
+    const second = deep.copy(bindings);
+    second.reads.push({ node: "nsu=urn:bench;s=B", field: "", channel: ch });
+    await OPCUA.Device.writeBindings(client, server.key, bindings, second);
+    const { reads, unresolved } = await client.opcua.servers.retrieve({
+      key: server.key,
+    });
+    expect(reads.map(({ channel, node }) => [channel, node])).toEqual([
+      [ch, "nsu=urn:bench;s=B"],
+    ]);
+    expect(unresolved).toEqual([]);
+  });
+
   it("should replace the read of a node that binds another channel", async () => {
     const server = await create();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
@@ -271,6 +291,17 @@ describe("OPCUA.Device bindings", async () => {
     expect(OPCUA.Device.readChannel(reread.bindings, unheld("NS=2;S=Tag"))).toBe(
       parked,
     );
+  });
+
+  it("should reject a read of a node whose namespace URI is not UTF-8", async () => {
+    const server = await create();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, server.key);
+    const ch = await createChannel(false, await createChannel(true));
+    const after = deep.copy(bindings);
+    after.reads.push({ node: "nsu=urn:%FF;s=Tag", field: "", channel: ch });
+    await expect(
+      OPCUA.Device.writeBindings(client, server.key, bindings, after),
+    ).rejects.toThrow("malformed namespace URI");
   });
 
   it("should find the command of a node in the form the Core stores", async () => {

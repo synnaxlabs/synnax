@@ -72,10 +72,10 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 	case ValueCellConfig:
 		w.String("value")
 		w.Uint32(uint32(v.Channel))
-		w.Int32(int32(v.RollingAverage))
+		w.Uint16(uint16(v.RollingAverage))
 		if v.Precision != nil {
 			w.Bool(true)
-			w.Int32(int32(*v.Precision))
+			w.Uint8(uint8(*v.Precision))
 		} else {
 			w.Bool(false)
 		}
@@ -181,7 +181,7 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			v.Channel = channel.Key(rawV)
 		}
-		if v.RollingAverage, err = r.Int32(); err != nil {
+		if v.RollingAverage, err = r.Uint16(); err != nil {
 			return err
 		}
 		{
@@ -190,8 +190,8 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
-				var hv int32
-				if hv, err = r.Int32(); err != nil {
+				var hv uint8
+				if hv, err = r.Uint8(); err != nil {
 					return err
 				}
 				v.Precision = &hv

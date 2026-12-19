@@ -133,3 +133,83 @@ func BenchmarkExtend(b *testing.B) {
 		})
 	}
 }
+
+// newKeyFrame returns a frame of total series, keyed 0 to total - 1.
+func newKeyFrame(total int) telem.Frame[int32] {
+	keys := make([]int32, total)
+	series := make([]telem.Series, total)
+	for i := range keys {
+		keys[i] = int32(i)
+		series[i] = telem.NewSeriesV(float64(i))
+	}
+	return telem.MultiFrame(keys, series)
+}
+
+// BenchmarkExcludeKeys measures excluding keys from a frame. Writers exclude every key
+// of a frame when another session holds control of them.
+func BenchmarkExcludeKeys(b *testing.B) {
+	for _, c := range []struct {
+		name            string
+		total, excluded int
+	}{
+		{"10Frame/2Excluded", 10, 2},
+		{"10Frame/10Excluded", 10, 10},
+		{"30Frame/30Excluded", 30, 30},
+		{"60Frame/60Excluded", 60, 60},
+		{"100Frame/100Excluded", 100, 100},
+		{"10000Frame/10Excluded", 10_000, 10},
+		{"10000Frame/10000Excluded", 10_000, 10_000},
+	} {
+		fr := newKeyFrame(c.total)
+		excluded := fr.KeysSlice()[:c.excluded]
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = fr.ExcludeKeys(excluded)
+			}
+		})
+	}
+}
+
+// BenchmarkGet measures getting the series of one key from a frame.
+func BenchmarkGet(b *testing.B) {
+	for _, total := range []int{10, 10_000} {
+		fr := newKeyFrame(total)
+		key := int32(total / 2)
+		b.Run(fmt.Sprintf("frame=%d", total), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = fr.Get(key)
+			}
+		})
+	}
+}
+
+// BenchmarkKeepTimed measures keeping the data series of a frame and the time series
+// they name, with each data series on its own clock.
+func BenchmarkKeepTimed(b *testing.B) {
+	for _, clocks := range []int{4, 1_000} {
+		var (
+			keys   = make([]uint32, 0, 2*clocks)
+			series = make([]telem.Series, 0, 2*clocks)
+			kept   = set.New[uint32]()
+		)
+		for i := range uint32(clocks) {
+			clock := uint32(clocks) + i
+			keys = append(keys, i, clock)
+			data := telem.NewSeriesV[float32](1)
+			data.Clock = clock
+			stamps := telem.NewSeriesSecondsTSV(1)
+			stamps.Clock = clock
+			series = append(series, data, stamps)
+			kept.Add(i)
+		}
+		fr := telem.MultiFrame(keys, series)
+		b.Run(fmt.Sprintf("clocks=%d", clocks), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = fr.KeepTimed(kept, nil)
+			}
+		})
+	}
+}

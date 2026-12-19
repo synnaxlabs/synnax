@@ -73,6 +73,9 @@ class Frame:
     indexes: dict[channel.Key, channel.Key]
     # _times holds the time series of each clock, by clock key.
     _times: dict[int, list[Series]]
+    # _paths holds the text that keys each channel of a read by name or path, by channel
+    # key.
+    _paths: dict[channel.Key, str]
 
     @overload
     def __init__(
@@ -120,17 +123,24 @@ class Frame:
         self.names = {}
         self.indexes = {}
         self._times = {}
+        self._paths = {}
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
             self.names = channels.names
             self.indexes = channels.indexes
             self._times = channels._times
+            self._paths = channels._paths
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
             self.series = channels.series
         elif is_dataframe(channels):
             self.channels = list(channels.columns)
+            for i in range(len(self.channels)):
+                column = channels.iloc[:, i]
+                # Series checks an object column, where None can be a JSON value.
+                if column.dtype != object:
+                    check_no_missing(column)
             self.series = [Series(data=channels[k]) for k in self.channels]
         elif isinstance(channels, Mapping):
             self.channels = list(channels.keys())
@@ -180,6 +190,7 @@ class Frame:
             self.channels.extend(col_or_frame.channels)
             self.names.update(col_or_frame.names)
             self.indexes.update(col_or_frame.indexes)
+            self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
         else:
@@ -223,16 +234,19 @@ class Frame:
 
     def _columns(self, key: channel.Key | str) -> set[channel.Key | str]:
         if isinstance(key, channel.Key):
+            cols: set[channel.Key | str] = {key}
+            if key in self._paths:
+                cols.add(self._paths[key])
             name = self.names.get(key)
-            if name is None or list(self.names.values()).count(name) > 1:
-                return {key}
-            return {key, name}
-        keys = [k for k, name in self.names.items() if name == key]
+            if name is not None and list(self.names.values()).count(name) == 1:
+                cols.add(name)
+            return cols
+        keys = self._keys(key)
         if len(keys) > 1:
             raise MultipleFoundError(
                 f"Channels {keys} in the frame share the name {key}. Use a key."
             )
-        return {key, *keys}
+        return {key, *keys, *(self._paths[k] for k in keys if k in self._paths)}
 
     @overload
     def get(
@@ -389,8 +403,14 @@ class Frame:
     def _key(self, key: channel.Key | str) -> channel.Key | None:
         if isinstance(key, channel.Key):
             return key
-        keys = [k for k, name in self.names.items() if name == key]
+        keys = self._keys(key)
         return keys[0] if len(keys) == 1 else None
+
+    def _keys(self, text: str) -> list[channel.Key]:
+        """Returns the keys of the channels that text names, by path or by name."""
+        if text in self._paths.values():
+            return [k for k, path in self._paths.items() if path == text]
+        return [k for k, name in self.names.items() if name == text]
 
     def _index(self, key: channel.Key | str) -> channel.Key | None:
         k = self._key(key)
@@ -560,3 +580,34 @@ def is_dataframe(value: object) -> TypeIs[DataFrame]:
     """Returns whether value is a pandas DataFrame, without loading pandas."""
     # A value cannot be a DataFrame while pandas is not loaded.
     return "pandas" in sys.modules and isinstance(value, DataFrame)
+
+
+def check_no_missing(column: object) -> None:
+    """Checks that a column of a DataFrame has no missing cell. Any other column passes.
+
+    :raises ValueError: If a cell is missing, with the name of the column.
+    """
+    if "pandas" not in sys.modules or not isinstance(column, pd.Series):
+        return
+    if not column.isna().any():
+        return
+    raise ValueError(
+        f"pandas column {column.name!r} has missing values. A blank cell and a NaN "
+        "sample look the same in pandas, so write a mapping of channels to data to "
+        "store NaN."
+    )
+
+
+def columns_of[C: channel.Key | str | channel.Payload](
+    data: channel.Params | CrudeFrame[C],
+) -> channel.Params:
+    """Returns the channels that a write of data names."""
+    if isinstance(data, Mapping):
+        return list(data.keys())
+    if isinstance(data, Frame):
+        return data.channels
+    if isinstance(data, FramePayload):
+        return data.keys
+    if is_dataframe(data):
+        return list(data.columns)
+    return data

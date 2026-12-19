@@ -9,8 +9,64 @@
  * included in the file licenses/APL.txt.
  */
 
-.pluto-tank {
-    border: var(--pluto-border);
-    border-color: var(--pluto-symbol-display);
-    border-width: 2px;
+/* In flow, so it sizes to its own tank, and labels and handles paint over it. The child
+   selector outranks the bounds a thumbnail puts on a whole drawing. */
+.pluto-tank > .pluto-tank__wall {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    pointer-events: none;
+}
+
+/* A preview's drawing sizes to its box, which a host can bound. Block, so no line box
+   adds room below it. */
+.pluto-tank__drawing {
+    display: block;
+    overflow: visible;
+}
+
+/* Only the ring is cut at nozzles. A stroke on the fill closes each opening. */
+.pluto-tank__body,
+.pluto-tank__ring,
+.pluto-tank__tint {
+    stroke: none;
+}
+
+.pluto-tank__ring {
+    fill: var(--pluto-symbol-display);
+}
+
+/* The schematic fills the tint while the tank is selected. */
+.pluto-tank__tint {
+    fill: none;
+}
+
+/* Supports are solid steel in the theme's grays: members in front of the vessel stand
+   two steps further from the ground than those behind it, and an upper edge catches
+   the light. They take presses, so a press on them selects the tank. */
+.pluto-tank__steel {
+    fill: var(--pluto-gray-l4);
+    stroke: var(--pluto-gray-l6);
+    stroke-width: 1px;
+    stroke-linejoin: round;
+    pointer-events: auto;
+}
+
+.pluto-tank__steel--back {
+    fill: var(--pluto-gray-l2);
+    stroke: var(--pluto-gray-l4);
+}
+
+.pluto-tank__steel--door {
+    fill: var(--pluto-gray-l0);
+    stroke: var(--pluto-gray-l4);
+}
+
+.pluto-tank__lit {
+    fill: none;
+    stroke: var(--pluto-gray-l8);
+    stroke-width: 1px;
+    stroke-linecap: round;
 }

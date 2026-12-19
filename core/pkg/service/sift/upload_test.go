@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -63,20 +64,20 @@ var _ = Describe("Upload", func() {
 	// returned clock, so the spec can see or act on an upload while it waits to retry.
 	holdRetries := func(ctx context.Context) *timetestutil.Clock {
 		GinkgoHelper()
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		clock := timetestutil.NewClock(time.Now())
-		f = MustOpen(sift.OpenFactory(heldRetryConfig(clock)))
+		f = openFactory(heldRetryConfig(clock))
 		configure(ctx)
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		return clock
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		f = MustOpen(sift.OpenFactory(factoryConfig()))
+		f = openFactory(factoryConfig())
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		configure(ctx)
-		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
 		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
@@ -111,7 +112,7 @@ var _ = Describe("Upload", func() {
 		GinkgoHelper()
 		other := rack.Rack{
 			Name:         "other",
-			Integrations: []string{environment.Integration},
+			Integrations: []rack.Integration{environment.Integration},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -190,7 +191,7 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should upload while scanning is off", func(ctx SpecContext) {
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"disabled": true})
 		configure(ctx)
 		key := upload(ctx)
@@ -446,7 +447,7 @@ var _ = Describe("Upload", func() {
 		server.PauseRuns()
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Details.Samples", BeEquivalentTo(4)))
-		Expect(dt.Stop()).To(Succeed())
+		Expect(dt.Stop(ctx)).To(Succeed())
 		Expect(uploadStatus(ctx, key)).To(HaveField("Variant", status.VariantLoading))
 		server.ResumeRuns()
 		configure(ctx)
@@ -464,7 +465,7 @@ var _ = Describe("Upload", func() {
 			)
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
-			Expect(dt.Stop()).To(Succeed())
+			Expect(dt.Stop(ctx)).To(Succeed())
 			Expect(uploadStatus(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Details.Samples", BeEquivalentTo(4)),
@@ -514,7 +515,7 @@ var _ = Describe("Upload", func() {
 			Eventually(server.Streams).Should(Equal(1))
 			last := dt
 			stopped := make(chan error, 1)
-			go func() { stopped <- last.Stop() }()
+			go func() { stopped <- last.Stop(ctx) }()
 			// Lets the stop start before the next scan task configures.
 			Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
 			scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
@@ -544,7 +545,7 @@ var _ = Describe("Upload", func() {
 		Eventually(server.Streams).Should(Equal(1))
 		last := dt
 		stopped := make(chan error, 1)
-		go func() { stopped <- last.Stop() }()
+		go func() { stopped <- last.Stop(ctx) }()
 		Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
 		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		claimCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
@@ -561,6 +562,33 @@ var _ = Describe("Upload", func() {
 		StartRun(dt.Run)
 	})
 
+	It("Should finish a stop whose ctx ended before Run returns", func(
+		ctx SpecContext,
+	) {
+		Expect(dt.Stop(ctx)).To(Succeed())
+		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		stopRun := GoRun(ctx, dt.Run)
+		server.Pause()
+		DeferCleanup(server.Resume)
+		upload(ctx)
+		Eventually(server.Streams).Should(Equal(1))
+		errLimit := errors.New("out of time")
+		stopCtx, cancel := context.WithCancelCause(ctx)
+		cancel(errLimit)
+		Expect(dt.Stop(stopCtx)).To(MatchError(errLimit))
+		By("Holding the rack until the stop ends")
+		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+		claimCtx, cancelClaim := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancelClaim()
+		Expect(f.ConfigureTask(claimCtx, scan, driver.NoCommand)).Error().
+			To(MatchError(context.DeadlineExceeded))
+		returned := make(chan error, 1)
+		go func() { returned <- stopRun() }()
+		Consistently(returned, 50*time.Millisecond).ShouldNot(Receive())
+		server.Resume()
+		Eventually(returned).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
+	})
+
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {
 		dev = createEnvironment(ctx, sift.Properties{
 			URI:    server.Address(),
@@ -572,6 +600,23 @@ var _ = Describe("Upload", func() {
 			HaveField("Message", "Failed to upload to Sift"),
 			HaveField("Description", ContainSubstring("Sift rejected the API key")),
 		))
+	})
+
+	It("Should fail an upload to an environment with no API key", func(
+		ctx SpecContext,
+	) {
+		dev = createEnvironment(ctx, sift.Properties{URI: server.Address()})
+		key := upload(ctx)
+		statusOf(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to upload to Sift"),
+			HaveField("Description", Equal(
+				"Sift environment "+dev.Name+" has no API key. Set an API key on "+
+					"the environment, then try again.",
+			)),
+		))
+		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+		Expect(server.Runs()).To(BeEmpty())
 	})
 
 	It("Should reject upload arguments that do not decode", func(ctx SpecContext) {
@@ -718,4 +763,135 @@ var _ = Describe("Upload", func() {
 			}
 		}, "has no time span to upload"),
 	)
+
+	Describe("Factory Run", func() {
+		// idle stops the scan task and opens a factory that does not run yet.
+		idle := func(ctx context.Context) *sift.Factory {
+			GinkgoHelper()
+			Expect(dt.Stop(ctx)).To(Succeed())
+			idle := MustOpen(sift.OpenFactory(factoryConfig()))
+			f = idle
+			return idle
+		}
+
+		// claim configures the scan task t on f, and stops it when the spec ends.
+		claim := func(ctx context.Context) {
+			GinkgoHelper()
+			configure(ctx)
+			DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+		}
+
+		waiting := func(ctx context.Context, key status.Key) {
+			GinkgoHelper()
+			Consistently(func() (sift.UploadStatus, error) {
+				return uploadStatus(ctx, key)
+			}, 100*time.Millisecond).Should(SatisfyAll(
+				HaveField("Variant", status.VariantLoading),
+				HaveField("Message", "Waiting to upload to Sift"),
+			))
+		}
+
+		It("Should run the uploads of a claim made before Run", func(ctx SpecContext) {
+			run := idle(ctx)
+			claim(ctx)
+			key := upload(ctx)
+			waiting(ctx, key)
+			StartRun(run.Run)
+			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+		})
+
+		It(
+			"Should run the uploads of a claim made while Run runs",
+			func(ctx SpecContext) {
+				StartRun(idle(ctx).Run)
+				claim(ctx)
+				key := upload(ctx)
+				statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
+				Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
+			},
+		)
+
+		It("Should wait in the last release until Sift confirms what was sent",
+			func(ctx SpecContext) {
+				server.Pause()
+				DeferCleanup(server.Resume)
+				key := upload(ctx)
+				Eventually(server.Streams).Should(Equal(1))
+				stopped := make(chan error, 1)
+				go func() { stopped <- dt.Stop(ctx) }()
+				Consistently(stopped, 100*time.Millisecond).ShouldNot(Receive())
+				server.Resume()
+				Eventually(stopped).WithTimeout(10 * time.Second).
+					Should(Receive(Succeed()))
+				Expect(uploadStatus(ctx, key)).To(HaveField(
+					"Variant",
+					BeElementOf(status.VariantLoading, status.VariantWarning),
+				))
+			})
+
+		It("Should end the last release when Run never starts", func(ctx SpecContext) {
+			idle(ctx)
+			claim(ctx)
+			key := upload(ctx)
+			stopped := make(chan error, 1)
+			go func() { stopped <- dt.Stop(ctx) }()
+			Eventually(stopped).Should(Receive(Succeed()))
+			waiting(ctx, key)
+		})
+
+		It("Should resume a stopped upload in the next claim of the rack",
+			func(ctx SpecContext) {
+				// The upload cannot finish before the stop: Sift holds its run.
+				server.PauseRuns()
+				key := upload(ctx)
+				statusOf(
+					ctx,
+					key,
+				).Should(HaveField("Details.Samples", BeEquivalentTo(4)))
+				Expect(dt.Stop(ctx)).To(Succeed())
+				Expect(uploadStatus(ctx, key)).
+					To(HaveField("Variant", status.VariantLoading))
+				server.ResumeRuns()
+				t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+				claim(ctx)
+				statusOf(ctx, key).Should(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", "Sent 4 samples to asset stand."),
+				))
+				Expect(server.Runs()).To(HaveLen(1))
+			})
+
+		It(
+			"Should end its uploads and return when its ctx ends",
+			func(ctx SpecContext) {
+				run := idle(ctx)
+				stopRun := StartRun(run.Run)
+				claim(ctx)
+				server.Pause()
+				DeferCleanup(server.Resume)
+				key := upload(ctx)
+				Eventually(server.Streams).Should(Equal(1))
+				stopRun()
+				Expect(uploadStatus(ctx, key)).To(HaveField(
+					"Variant",
+					BeElementOf(status.VariantLoading, status.VariantWarning),
+				))
+				stopped := make(chan error, 1)
+				go func() { stopped <- dt.Stop(ctx) }()
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(
+					run.Run(ctx),
+				).To(MatchError(ContainSubstring("run called twice")))
+			},
+		)
+
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			run := idle(ctx)
+			Expect(run.Close()).To(Succeed())
+			Expect(
+				run.Run(ctx),
+			).To(MatchError(ContainSubstring("run called after close")))
+		})
+	})
 })

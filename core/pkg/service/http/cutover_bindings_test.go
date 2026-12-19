@@ -56,7 +56,6 @@ var _ = Describe("DeviceMigration bindings", func() {
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
 			DB:          db,
@@ -77,7 +76,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Properties: map[string]any{"version": 1},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		m = jsonMessage("Status",
 			jsonField("ts", "/ts", icd.TimestampJSONField{
@@ -148,12 +147,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[uuid.UUID, http.ReadConfig]().
+			if err := gorp.NewCreate[uuid.UUID, *http.ReadConfig]().
 				Entry(&r).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return gorp.NewCreate[uuid.UUID, http.WriteConfig]().
+			return gorp.NewCreate[uuid.UUID, *http.WriteConfig]().
 				Entry(&w).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -223,6 +222,72 @@ var _ = Describe("DeviceMigration bindings", func() {
 		)))
 	})
 
+	It("Should keep the case of task paths and pointers over the stored device keys",
+		func(ctx SpecContext) {
+			m = jsonMessage("Sensor",
+				jsonField("camel", "/sensorData/maxTemp", icd.FloatJSONField{}),
+				jsonField("snake", "/sensor_data/max_temp", icd.FloatJSONField{}),
+			)
+			ic = icd.ICD{Name: "Sensors", Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			other := createChannel(ctx, telem.Float64T, idx)
+			// The Console stored each path and pointer key in snake_case, whatever the
+			// case in the task.
+			dev.Properties = map[string]any{
+				"version": 1,
+				"read": map[string]any{
+					"/api/sensor_data": map[string]any{
+						"index": idx.Key(),
+						"channels": map[string]any{
+							"/sensor_data/max_temp": value.Key(),
+						},
+					},
+				},
+				"write": map[string]any{
+					"/api/set_point": value.Key(),
+					"PUT /api/set_point#" + fieldKey(m, 1).String(): value.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
+				To(Succeed())
+			store(ctx,
+				[]http.ReadEndpoint{
+					read("/api/sensorData", bind(0, value.Key())),
+					read("/api/sensor_data", bind(1, other.Key())),
+				},
+				[]http.WriteEndpoint{
+					write("/api/setPoint", value.Key()),
+					write("/api/set_point", other.Key()),
+				},
+			)
+			s := move(ctx)
+			Expect(s.Reads).To(HaveExactElements(
+				SatisfyAll(
+					HaveField("Request.Path", "/api/sensorData"),
+					HaveField("Pointer", BeEquivalentTo("/sensorData/maxTemp")),
+					HaveField("Channel", value.Key()),
+				),
+				SatisfyAll(
+					HaveField("Request.Path", "/api/sensor_data"),
+					HaveField("Pointer", BeEquivalentTo("/sensor_data/max_temp")),
+					HaveField("Channel", other.Key()),
+				),
+			))
+			Expect(s.Writes).To(HaveExactElements(
+				SatisfyAll(
+					HaveField("Request.Path", "/api/setPoint"),
+					HaveField("Channel", value.Key()),
+				),
+				SatisfyAll(
+					HaveField("Request.Path", "/api/set_point"),
+					HaveField("Channel", other.Key()),
+				),
+			))
+		},
+	)
+
 	It("Should bind each stored command channel of the device to its field",
 		func(ctx SpecContext) {
 			field := fieldKey(m, 1)
@@ -234,7 +299,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 					"PUT /invalid":                    idx.Key(),
 				},
 			}
-			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+			Expect(gorp.WrapWriter[device.Key, *device.Device](db).Set(ctx, &dev)).
 				To(Succeed())
 			store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key())})
 			Expect(move(ctx).Writes).To(HaveExactElements(
@@ -333,7 +398,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Name:     "Other API",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &other)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &other)
 		})).To(Succeed())
 		storeFor(ctx, other.Key, nil, []http.WriteEndpoint{
 			write("/setpoint", value.Key()),

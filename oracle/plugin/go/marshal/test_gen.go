@@ -856,7 +856,12 @@ func (b *testValueBuilder) valueExpr(
 		return b.structExpr(actual, form, effectiveTypeArgs)
 	case resolution.BuiltinGenericForm:
 		if form.Name == "Array" && len(effectiveTypeArgs) > 0 {
-			return b.arrayExpr(effectiveTypeArgs[0])
+			prefix := "[]"
+			size, fixed := resolution.ArraySize(ref, b.table)
+			if fixed {
+				prefix = fmt.Sprintf("[%d]", size)
+			}
+			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed && size == 0)
 		}
 		if form.Name == "Map" && len(effectiveTypeArgs) >= 2 {
 			return b.mapExpr(effectiveTypeArgs[0], effectiveTypeArgs[1])
@@ -1091,7 +1096,11 @@ func (b *testValueBuilder) baseEmbeds(
 }
 
 func (b *testValueBuilder) primitiveExpr(typ resolution.Type) (string, error) {
-	primName, goTypeCast, err := b.resolveLeafPrim(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -1244,7 +1253,14 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 	return "[" + strings.Join(rendered, ", ") + "]", nil
 }
 
-func (b *testValueBuilder) arrayExpr(elemRef resolution.TypeRef) (string, error) {
+// arrayExpr builds a literal of an array with one element, or with none when empty is
+// true. prefix is the array part of the type: [] for a slice, [N] for a fixed-size
+// array.
+func (b *testValueBuilder) arrayExpr(
+	prefix string,
+	elemRef resolution.TypeRef,
+	empty bool,
+) (string, error) {
 	elemType, ok := elemRef.Resolve(b.table)
 	if !ok {
 		return "nil", nil
@@ -1255,17 +1271,17 @@ func (b *testValueBuilder) arrayExpr(elemRef resolution.TypeRef) (string, error)
 	}
 	// A nil collection decodes as an allocated empty one, so the round-trippable zero
 	// of a collection field is the empty value, not nil.
-	if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
-		return fmt.Sprintf("[]%s{}", goType), nil
+	if empty || b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+		return fmt.Sprintf("%s%s{}", prefix, goType), nil
 	}
 	elemExpr, err := b.valueExpr(elemType, elemRef)
 	if err != nil {
 		return "", err
 	}
 	if strings.Contains(elemExpr, "\n") {
-		return b.formatComposite("[]"+goType, []string{elemExpr}), nil
+		return b.formatComposite(prefix+goType, []string{elemExpr}), nil
 	}
-	return fmt.Sprintf("[]%s{%s}", goType, elemExpr), nil
+	return fmt.Sprintf("%s%s{%s}", prefix, goType, elemExpr), nil
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {
@@ -1301,12 +1317,6 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 		return b.formatComposite(mapType, []string{entry}), nil
 	}
 	return fmt.Sprintf("%s{%s}", mapType, entry), nil
-}
-
-func (b *testValueBuilder) resolveLeafPrim(
-	typ resolution.Type,
-) (string, string, error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
 }
 
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {

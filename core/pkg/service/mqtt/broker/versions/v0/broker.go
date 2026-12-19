@@ -34,7 +34,7 @@ func (b Broker) ValidateWrite() error {
 	if err := b.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Broker")
+	v := validate.New()
 	v.Ternary(
 		"keep_alive",
 		b.KeepAlive%telem.Second != 0,

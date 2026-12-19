@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import write_stubs
 
 from agent import pr_board, pr_events, pr_watch
 from agent.fleet import Fleet
@@ -71,11 +72,7 @@ class FakeGitHub:
     """A fake `gh` on the PATH for the event subscription commands."""
 
     def __init__(self, path: Path) -> None:
-        self.dir = path / "gh-bin"
-        self.dir.mkdir()
-        gh = self.dir / "gh"
-        gh.write_text(f"#!{sys.executable}\n{FAKE}")
-        gh.chmod(0o755)
+        self.dir = write_stubs(path / "gh-bin", {"gh": f"#!{sys.executable}\n{FAKE}"})
         self.state({"subs": []})
         (self.dir / "calls.jsonl").touch()
 

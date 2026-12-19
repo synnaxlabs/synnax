@@ -75,42 +75,28 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 				Describe("Happy Path", func() {
 					Specify("Next", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								10*telem.SecondTS,
-								telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+						)
 
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								16*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(16, 17, 18, 19),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								16*telem.SecondTS,
-								telem.NewSeriesV[int64](7, 8, 9, 10),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							16*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(16, 17, 18, 19),
+							telem.NewSeriesV[int64](7, 8, 9, 10),
+						)
 
 						iter := MustSucceed(
-							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+							db.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							),
 						)
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
 						Expect(
@@ -132,42 +118,28 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(iter.Close()).To(Succeed())
 					})
 					Specify("Prev", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								10*telem.SecondTS,
-								telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+						)
 
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								16*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(16, 17, 18, 19),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								16*telem.SecondTS,
-								telem.NewSeriesV[int64](7, 8, 9, 10),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							16*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(16, 17, 18, 19),
+							telem.NewSeriesV[int64](7, 8, 9, 10),
+						)
 
 						iter := MustSucceed(
-							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+							db.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							),
 						)
 						Expect(iter.SeekLast(ctx)).To(BeTrue())
 						Expect(
@@ -186,59 +158,37 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(iter.Close()).To(Succeed())
 					})
 					Specify("Next and Prev", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								10*telem.SecondTS,
-								telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](10, 11, 12, 13, 14, 15),
+						)
 
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								16*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(16, 17, 18, 19),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								16*telem.SecondTS,
-								telem.NewSeriesV[int64](16, 17, 18, 19),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							16*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(16, 17, 18, 19),
+							telem.NewSeriesV[int64](16, 17, 18, 19),
+						)
 
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								20*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(20, 23),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								20*telem.SecondTS,
-								telem.NewSeriesV[int64](20, 23),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							20*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(20, 23),
+							telem.NewSeriesV[int64](20, 23),
+						)
 
 						iter := MustSucceed(
-							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+							db.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							),
 						)
 						// Iter window: [15*telem.SecondTS, 18*telem.SecondTS)
 						Expect(iter.SeekGE(ctx, 15*telem.SecondTS)).To(BeTrue())
@@ -277,7 +227,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						// Test case added to fix the bug where immediately contiguous
 						// domains get flipped in order by read.
 						Expect(
-							unary.Write(
+							WriteUnary(
 								ctx,
 								indexDB,
 								10*telem.SecondTS,
@@ -305,6 +255,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						)
 						MustSucceed2(
 							w.WriteUnless(
+								ctx,
 								telem.NewSeriesV[telem.TimeStamp](
 									10,
 									11,
@@ -318,7 +269,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						w = MustSucceed(
 							db.OpenWriter(
@@ -329,13 +280,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							),
 						)
 						MustSucceed2(
-							w.WriteUnless(telem.NewSeriesV[int64](17, 18), nil),
+							w.WriteUnless(ctx, telem.NewSeriesV[int64](17, 18), nil),
 						)
 						MustSucceed(w.Commit(ctx))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 
 						i := MustSucceed(
-							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+							db.OpenIterator(
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
+							),
 						)
 						Expect(i.SeekFirst(ctx)).To(BeTrue())
 						Expect(i.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
@@ -354,27 +307,21 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 				Describe("Exhaustion", func() {
 					Specify("Single Time Range", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								10*telem.SecondTS,
-								telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+						)
 						iter := MustSucceed(
 							db.OpenIterator(
-								unary.IterRange(
-									(5 * telem.SecondTS).SpanRange(10 * telem.Second),
-								),
+								unary.IteratorConfig{
+									Bounds: (5 * telem.SecondTS).SpanRange(
+										10 * telem.Second,
+									),
+								},
 							),
 						)
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -393,43 +340,29 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Expect(iter.Close()).To(Succeed())
 					})
 					Specify("Multi Time Range", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								10*telem.SecondTS,
-								telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								20*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(20, 21, 22, 23, 24, 25),
-							),
-						).To(Succeed())
-						Expect(
-							unary.Write(
-								ctx,
-								db,
-								20*telem.SecondTS,
-								telem.NewSeriesV[int64](7, 8, 9, 10, 11, 12),
-							),
-						).To(Succeed())
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							10*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+							telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6),
+						)
+						writeIndexed(
+							ctx,
+							indexDB,
+							db,
+							20*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(20, 21, 22, 23, 24, 25),
+							telem.NewSeriesV[int64](7, 8, 9, 10, 11, 12),
+						)
 						iter := MustSucceed(
 							db.OpenIterator(
-								unary.IterRange(
-									(5 * telem.SecondTS).SpanRange(30 * telem.Second),
-								),
+								unary.IteratorConfig{
+									Bounds: (5 * telem.SecondTS).SpanRange(
+										30 * telem.Second,
+									),
+								},
 							),
 						)
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -457,13 +390,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Single Domain - Last chunk view ends at the data",
 							func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
 									telem.NewSeriesSecondsTSV(10, 11, 12),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -490,30 +423,22 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Single Domain - Leftover chunk",
 							func(ctx SpecContext) {
-								Expect(
-									unary.Write(
-										ctx,
-										indexDB,
-										10*telem.SecondTS,
-										telem.NewSeriesSecondsTSV(
-											10,
-											11,
-											12,
-											13,
-											14,
-											15,
-											16,
-										),
+								writeIndexed(
+									ctx,
+									indexDB,
+									db,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(
+										10,
+										11,
+										12,
+										13,
+										14,
+										15,
+										16,
 									),
-								).To(Succeed())
-								Expect(
-									unary.Write(
-										ctx,
-										db,
-										10*telem.SecondTS,
-										telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7),
-									),
-								).To(Succeed())
+									telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7),
+								)
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (5 * telem.SecondTS).SpanRange(
@@ -538,31 +463,23 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Single Domain - Full number chunks in domain",
 							func(ctx SpecContext) {
-								Expect(
-									unary.Write(
-										ctx,
-										indexDB,
-										10*telem.SecondTS,
-										telem.NewSeriesSecondsTSV(
-											10,
-											11,
-											12,
-											13,
-											14,
-											15,
-											16,
-											17,
-										),
+								writeIndexed(
+									ctx,
+									indexDB,
+									db,
+									10*telem.SecondTS,
+									telem.NewSeriesSecondsTSV(
+										10,
+										11,
+										12,
+										13,
+										14,
+										15,
+										16,
+										17,
 									),
-								).To(Succeed())
-								Expect(
-									unary.Write(
-										ctx,
-										db,
-										10*telem.SecondTS,
-										telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8),
-									),
-								).To(Succeed())
+									telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8),
+								)
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (5 * telem.SecondTS).SpanRange(
@@ -585,30 +502,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							},
 						)
 						Specify("Partial Domain", func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-									),
-								),
-							).To(Succeed())
-							Expect(
-								unary.Write(
-									ctx,
-									db,
-									10*telem.SecondTS,
-									telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7),
-								),
-							).To(Succeed())
+							writeIndexed(
+								ctx,
+								indexDB,
+								db,
+								10*telem.SecondTS,
+								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16),
+								telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7),
+							)
 							iter := MustSucceed(db.OpenIterator(unary.IteratorConfig{
 								Bounds: (10 * telem.SecondTS).SpanRange(
 									3 * telem.Second,
@@ -625,7 +526,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						})
 						Specify("Partial Domain 2 - Regression", func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -641,7 +542,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -713,7 +614,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						// This spec asserts that this behavior is fixed.
 						Specify("Partial Domain 3 - Regression", func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									6*telem.SecondTS,
@@ -733,7 +634,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									6*telem.SecondTS,
@@ -797,7 +698,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						// view of  (5 * telem.SecondTS).SpanRange(0)
 						Specify("Partial Domain 4 - Regression", func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -813,7 +714,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -821,7 +722,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									20*telem.SecondTS,
@@ -837,7 +738,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									20*telem.SecondTS,
@@ -894,7 +795,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Multi domain - Uneven Crossing",
 							func(ctx SpecContext) {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -910,7 +811,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -918,7 +819,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										20*telem.SecondTS,
@@ -934,7 +835,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										20*telem.SecondTS,
@@ -976,7 +877,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Multi TimeRange - Even Crossing",
 							func(ctx SpecContext) {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -991,7 +892,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -999,7 +900,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										20*telem.SecondTS,
@@ -1007,7 +908,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										20*telem.SecondTS,
@@ -1038,7 +939,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 						Specify("Prev Auto Span - Basic", func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -1055,7 +956,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -1092,7 +993,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Prev Auto Span - Domain Crossing",
 							func(ctx SpecContext) {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -1107,7 +1008,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -1115,7 +1016,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										20*telem.SecondTS,
@@ -1123,7 +1024,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										20*telem.SecondTS,
@@ -1171,7 +1072,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Prev Auto Span - Cut-off Domain",
 							func(ctx SpecContext) {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -1186,7 +1087,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -1194,7 +1095,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										20*telem.SecondTS,
@@ -1202,7 +1103,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										20*telem.SecondTS,
@@ -1245,7 +1146,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Prev Auto Span - Partial Domain",
 							func(ctx SpecContext) {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -1260,7 +1161,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -1295,7 +1196,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							var i telem.TimeStamp
 							for i = 1; i < 6; i++ {
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										telem.SecondTS*i,
@@ -1303,7 +1204,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										telem.SecondTS*i,
@@ -1325,7 +1226,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								// 0  1  4  6 / 10  11  12 / 13  15  17
 								// 0  1  4  6 / 10  11  12 / 13  15  17
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										0,
@@ -1333,7 +1234,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										0,
@@ -1341,7 +1242,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -1349,7 +1250,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -1357,7 +1258,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										indexDB,
 										13*telem.SecondTS,
@@ -1365,7 +1266,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									),
 								).To(Succeed())
 								Expect(
-									unary.Write(
+									WriteUnary(
 										ctx,
 										db,
 										13*telem.SecondTS,
@@ -1386,7 +1287,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									By("Opening an iterator")
 									iter := MustSucceed(
 										db.OpenIterator(
-											unary.IterRange(telem.TimeRangeMax),
+											unary.IteratorConfig{
+												Bounds: telem.TimeRangeMax,
+											},
 										),
 									)
 									Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -1450,11 +1353,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									By("Opening an iterator")
 									i := MustSucceed(
 										db.OpenIterator(
-											unary.IterRange(
-												(2 * telem.SecondTS).Range(
+											unary.IteratorConfig{
+												Bounds: (2 * telem.SecondTS).Range(
 													15 * telem.SecondTS,
 												),
-											),
+											},
 										),
 									)
 
@@ -1511,7 +1414,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								By("Opening an iterator")
 								i := MustSucceed(
 									db.OpenIterator(
-										unary.IterRange(telem.TimeRangeMax),
+										unary.IteratorConfig{
+											Bounds: telem.TimeRangeMax,
+										},
 									),
 								)
 
@@ -1696,7 +1601,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								By("Opening an iterator")
 								i := MustSucceed(
 									db.OpenIterator(
-										unary.IterRange(telem.TimeRangeMax),
+										unary.IteratorConfig{
+											Bounds: telem.TimeRangeMax,
+										},
 									),
 								)
 
@@ -1757,11 +1664,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									},
 								))
 								align, _ := MustSucceed2(iw.WriteUnless(
+									ctx,
 									telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
 									nil,
 								))
 								MustSucceed(iw.Commit(ctx))
-								Expect(iw.Close()).To(Succeed())
+								Expect(iw.Close(ctx)).To(Succeed())
 								dw := MustSucceed(db.OpenWriter(
 									ctx,
 									unary.WriterConfig{
@@ -1769,9 +1677,10 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									},
 								))
 								MustSucceed2(dw.WriteAtUnless(
+									ctx,
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
-									0,
+									unary.Stamps{},
 									nil,
 								))
 								left, skipped := MustSucceed2(dw.CommitHeldUnless(
@@ -1782,7 +1691,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								))
 								Expect(left).To(BeFalse())
 								Expect(skipped).To(BeFalse())
-								Expect(dw.Close()).To(Succeed())
+								Expect(dw.Close(ctx)).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (4*telem.SecondTS + 1).
@@ -1818,13 +1727,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Chunk starts on the first sample it holds",
 							func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									4*telem.SecondTS,
 									telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									4*telem.SecondTS,
@@ -1871,25 +1780,25 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Prev steps over a domain the chunk before it consumed",
 							func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									1*telem.SecondTS,
 									telem.NewSeriesSecondsTSV(1, 2, 3),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									1*telem.SecondTS,
 									telem.NewSeriesV[int64](0, 1, 2),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
 									telem.NewSeriesSecondsTSV(10, 11, 12),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -1950,13 +1859,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Instrumentation: PanicLogger(),
 							}))
 							faultyDB.SetIndex(faultyIndexDB.Index())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								faultyIndexDB,
 								10*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								faultyDB,
 								10*telem.SecondTS,
@@ -2084,7 +1993,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							for i := range stamps {
 								stamps[i] = telem.TimeStamp(i + 1)
 							}
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								indexDB,
 								telem.SecondTS,
@@ -2215,7 +2124,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						"Should correctly define the alignment of a series when a domain has already been written to the index channel",
 						func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									6*telem.SecondTS,
@@ -2234,7 +2143,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									20*telem.SecondTS,
@@ -2250,7 +2159,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									20*telem.SecondTS,
@@ -2290,7 +2199,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						"Should bound an iterator's view to a sought domain",
 						func(ctx SpecContext) {
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									0*telem.SecondTS,
@@ -2298,7 +2207,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -2306,7 +2215,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									indexDB,
 									15*telem.SecondTS,
@@ -2314,7 +2223,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									0*telem.SecondTS,
@@ -2322,7 +2231,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -2330,7 +2239,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									db,
 									15*telem.SecondTS,
@@ -2401,6 +2310,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							)
 							MustSucceed2(
 								w.WriteUnless(
+									ctx,
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
 									nil,
 								),
@@ -2408,14 +2318,15 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							MustSucceed(w.Commit(ctx))
 							MustSucceed2(
 								w.WriteUnless(
+									ctx,
 									telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
 									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 							Expect(
-								unary.Write(
+								WriteUnary(
 									ctx,
 									dataDB2,
 									10*telem.SecondTS,
@@ -2498,6 +2409,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							)
 							MustSucceed2(
 								w.WriteUnless(
+									ctx,
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
 									nil,
 								),
@@ -2505,6 +2417,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							MustSucceed(w.Commit(ctx))
 							MustSucceed2(
 								w.WriteUnless(
+									ctx,
 									telem.NewSeriesSecondsTSV(
 										16,
 										17,
@@ -2519,7 +2432,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.Close()).To(Succeed())
+							Expect(w.Close(ctx)).To(Succeed())
 						})
 						// The following regression test is used to assert that upon
 						// reading the second auto-span in a domain that begins with an
@@ -2631,7 +2544,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						const half = 500 * telem.MillisecondTS
 						Context("Of a data channel", func() {
 							BeforeEach(func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -2652,7 +2565,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							rewrite := func(ctx context.Context, tr telem.TimeRange) {
 								GinkgoHelper()
 								Expect(deleteRange(ctx, db, tr)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -2680,7 +2593,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									prev bool,
 									want []int64,
 								) {
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										db,
 										start,
@@ -2688,7 +2601,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)).To(Succeed())
 									i := MustSucceed(
 										db.OpenIterator(
-											unary.IterRange(telem.TimeRangeMax),
+											unary.IteratorConfig{
+												Bounds: telem.TimeRangeMax,
+											},
 										),
 									)
 									seek, move := i.SeekFirst, i.Next
@@ -2727,7 +2642,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								"Should read on Next the old samples, then the new samples "+
 									"after them",
 								func(ctx SpecContext) {
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -2735,7 +2650,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)).To(Succeed())
 									i := MustSucceed(
 										db.OpenIterator(
-											unary.IterRange(telem.TimeRangeMax),
+											unary.IteratorConfig{
+												Bounds: telem.TimeRangeMax,
+											},
 										),
 									)
 									Expect(i.SeekFirst(ctx)).To(BeTrue())
@@ -2768,7 +2685,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								"Should read on Prev the old samples, then the new samples "+
 									"before them",
 								func(ctx SpecContext) {
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										db,
 										15*telem.SecondTS,
@@ -2776,7 +2693,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)).To(Succeed())
 									i := MustSucceed(
 										db.OpenIterator(
-											unary.IterRange(telem.TimeRangeMax),
+											unary.IteratorConfig{
+												Bounds: telem.TimeRangeMax,
+											},
 										),
 									)
 									Expect(i.SeekLast(ctx)).To(BeTrue())
@@ -2839,7 +2758,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Instrumentation: PanicLogger(),
 								}))
 								db.SetIndex(indexDB.Index())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -2847,7 +2766,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
 									),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									db,
 									10*telem.SecondTS,
@@ -2878,14 +2797,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									stamps[k] = telem.TimeStamp(start + 2*k)
 								}
 								at := telem.TimeStamp(start) * telem.SecondTS
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									at,
 									telem.NewSeriesSecondsTSV(stamps...),
 								)).To(Succeed())
 								if data {
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										db,
 										at,
@@ -2907,7 +2826,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							}
 							open := func(chunk int64) *unary.Iterator {
 								GinkgoHelper()
-								cfg := unary.IterRange(telem.TimeRangeMax)
+								cfg := unary.IteratorConfig{Bounds: telem.TimeRangeMax}
 								cfg.AutoChunkSize = chunk
 								return MustSucceed(db.OpenIterator(cfg))
 							}
@@ -3018,7 +2937,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								"Should not give a reader that loaded after a rewrite the "+
 									"stamps that a shared cache holds from before it",
 								func(ctx SpecContext) {
-									cfg := unary.IterRange(telem.TimeRangeMax)
+									cfg := unary.IteratorConfig{
+										Bounds: telem.TimeRangeMax,
+									}
 									cfg.AutoChunkSize, cfg.Cache = 5, newCache()
 									a := MustSucceed(db.OpenIterator(cfg))
 									Expect(a.SeekFirst(ctx)).To(BeTrue())
@@ -3099,7 +3020,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 												10+k,
 											)
 										}
-										Expect(unary.Write(
+										Expect(WriteUnary(
 											ctx,
 											strings,
 											10*telem.SecondTS,
@@ -3107,7 +3028,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										)).To(Succeed())
 									}
 									write("v0", "------------")
-									cfg := unary.IterRange(telem.TimeRangeMax)
+									cfg := unary.IteratorConfig{
+										Bounds: telem.TimeRangeMax,
+									}
 									cfg.AutoChunkSize = 4
 									i := MustSucceed(strings.OpenIterator(cfg))
 									Expect(i.SeekFirst(ctx)).To(BeTrue())
@@ -3117,7 +3040,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)
 									Expect(deleteRange(ctx, strings, tr)).To(Succeed())
 									Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
@@ -3174,7 +3097,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									// A read of the old stamps holds the first file of
 									// the clock open, so the collection moves no file.
 									clock := MustSucceed(indexDB.OpenIterator(
-										unary.IterRange(telem.TimeRangeMax),
+										unary.IteratorConfig{
+											Bounds: telem.TimeRangeMax,
+										},
 									))
 									Expect(clock.SeekFirst(ctx)).To(BeTrue())
 									held.armed.Store(true)
@@ -3224,7 +3149,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Expect(i.SeekFirst(ctx)).To(BeTrue())
 									Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())
 									Expect(values(i)).To(Equal([]int64{0, 1, 2, 3, 4}))
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										indexDB,
 										20*telem.SecondTS,
@@ -3235,13 +3160,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)
 									Expect(deleteRange(ctx, db, tr)).To(Succeed())
 									Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										indexDB,
 										10*telem.SecondTS,
 										telem.NewSeriesSecondsTSV(10, 12, 14, 16, 18),
 									)).To(Succeed())
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										db,
 										10*telem.SecondTS,
@@ -3301,7 +3226,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										)
 										DeferCleanup(release)
 										d.SetIndex(clock.Index())
-										Expect(unary.Write(
+										Expect(WriteUnary(
 											ctx,
 											clock,
 											10*telem.SecondTS,
@@ -3309,7 +3234,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 												10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
 											),
 										)).To(Succeed())
-										Expect(unary.Write(
+										Expect(WriteUnary(
 											ctx,
 											d,
 											10*telem.SecondTS,
@@ -3328,7 +3253,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										)).To(Succeed())
 										i := MustSucceed(
 											d.OpenIterator(
-												unary.IterRange(telem.TimeRangeMax),
+												unary.IteratorConfig{
+													Bounds: telem.TimeRangeMax,
+												},
 											),
 										)
 										deleted := (15 * telem.SecondTS).Range(
@@ -3398,7 +3325,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									Instrumentation: PanicLogger(),
 								}))
 								d.SetIndex(clock.Index())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									clock,
 									20*telem.SecondTS,
@@ -3409,12 +3336,20 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									End:   25 * telem.SecondTS,
 								}))
 								MustSucceed2(
-									w.WriteUnless(telem.NewSeriesV[int64](20, 21), nil),
+									w.WriteUnless(
+										ctx,
+										telem.NewSeriesV[int64](20, 21),
+										nil,
+									),
 								)
 								MustSucceed(w.Commit(ctx))
-								Expect(w.Close()).To(Succeed())
+								Expect(w.Close(ctx)).To(Succeed())
 								i = MustSucceed(
-									d.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
+									d.OpenIterator(
+										unary.IteratorConfig{
+											Bounds: telem.TimeRangeMax,
+										},
+									),
 								)
 							})
 							// seek starts a SeekGE to 22 s, and deletes the data of the
@@ -3441,7 +3376,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									"data land during the seek",
 								func(ctx SpecContext) {
 									sought := seek(ctx)
-									Expect(unary.Write(
+									Expect(WriteUnary(
 										ctx,
 										d,
 										20*telem.SecondTS,
@@ -3474,12 +3409,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									)
 									MustSucceed2(
 										w.WriteUnless(
+											ctx,
 											telem.NewSeriesV[int64](100),
 											nil,
 										),
 									)
 									MustSucceed(w.Commit(ctx))
-									Expect(w.Close()).To(Succeed())
+									Expect(w.Close(ctx)).To(Succeed())
 									release()
 									Eventually(sought).Should(Receive(BeFalse()))
 									Expect(i.Error()).To(Succeed())
@@ -3492,7 +3428,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							"Should read on Next the old stamps of an index, then the new "+
 								"stamps after them",
 							func(ctx SpecContext) {
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -3500,7 +3436,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								)).To(Succeed())
 								i := MustSucceed(
 									indexDB.OpenIterator(
-										unary.IterRange(telem.TimeRangeMax),
+										unary.IteratorConfig{
+											Bounds: telem.TimeRangeMax,
+										},
 									),
 								)
 								Expect(i.SeekFirst(ctx)).To(BeTrue())
@@ -3515,7 +3453,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									indexDB,
 									(10 * telem.SecondTS).Range(15*telem.SecondTS),
 								)).To(Succeed())
-								Expect(unary.Write(
+								Expect(WriteUnary(
 									ctx,
 									indexDB,
 									10*telem.SecondTS,
@@ -3587,7 +3525,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					"Should not allow an iterator to operate on a closed db",
 					func(ctx SpecContext) {
 						Expect(
-							unary.Write(
+							WriteUnary(
 								ctx,
 								db,
 								0,
@@ -3662,16 +3600,21 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					))
 					MustSucceed2(
 						indexW.WriteUnless(
+							ctx,
 							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 							nil,
 						),
 					)
 					MustSucceed(indexW.Commit(ctx))
 					MustSucceed2(
-						indexW.WriteUnless(telem.NewSeriesSecondsTSV(6, 7, 8), nil),
+						indexW.WriteUnless(
+							ctx,
+							telem.NewSeriesSecondsTSV(6, 7, 8),
+							nil,
+						),
 					)
 					MustSucceed(indexW.Commit(ctx))
-					Expect(indexW.Close()).To(Succeed())
+					Expect(indexW.Close(ctx)).To(Succeed())
 					Expect(
 						indexFS.List("."),
 					).To(HaveLen(4 /* index, counter, and 2 data files*/))
@@ -3684,6 +3627,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					))
 					MustSucceed2(
 						unaryW.WriteUnless(
+							ctx,
 							telem.NewSeriesV[float32](1, 2, 3, 4, 5),
 							nil,
 						),
@@ -3691,10 +3635,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
 					MustSucceed2(
-						unaryW.WriteUnless(telem.NewSeriesV[float32](6, 7, 8), nil),
+						unaryW.WriteUnless(
+							ctx,
+							telem.NewSeriesV[float32](6, 7, 8),
+							nil,
+						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						unaryFS.List("."),
@@ -3776,6 +3724,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					)
 					MustSucceed2(
 						indexW.WriteUnless(
+							ctx,
 							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 							nil,
 						),
@@ -3784,16 +3733,19 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					MustSucceed(indexW.Commit(ctx))
 					MustSucceed2(
 						indexW.WriteUnless(
+							ctx,
 							telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10),
 							nil,
 						),
 					)
 					MustSucceed(indexW.Commit(ctx))
 					// Rollover 2
-					MustSucceed2(indexW.WriteUnless(telem.NewSeriesSecondsTSV(11), nil))
+					MustSucceed2(
+						indexW.WriteUnless(ctx, telem.NewSeriesSecondsTSV(11), nil),
+					)
 					MustSucceed(indexW.Commit(ctx))
 
-					Expect(indexW.Close()).To(Succeed())
+					Expect(indexW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						indexFS.List("."),
@@ -3810,6 +3762,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 					MustSucceed2(
 						unaryW.WriteUnless(
+							ctx,
 							telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9),
 							nil,
 						),
@@ -3817,13 +3770,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
 					// Rollover 2
-					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](10), nil))
+					MustSucceed2(
+						unaryW.WriteUnless(ctx, telem.NewSeriesV[float32](10), nil),
+					)
 					MustSucceed(unaryW.Commit(ctx))
 
-					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](11), nil))
+					MustSucceed2(
+						unaryW.WriteUnless(ctx, telem.NewSeriesV[float32](11), nil),
+					)
 					MustSucceed(unaryW.Commit(ctx))
 
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS1.List("."),
@@ -3840,12 +3797,13 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 
 					MustSucceed2(
 						unaryW.WriteUnless(
+							ctx,
 							telem.NewSeriesV[uint8](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
 							nil,
 						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					Expect(unaryW.Close()).To(Succeed())
+					Expect(unaryW.Close(ctx)).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS2.List("."),
@@ -3948,10 +3906,10 @@ var _ = Describe("Downsampled Iteration", func() {
 					values[i] = int64(i) + 1
 				}
 				Expect(
-					unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
+					WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps)),
 				).To(Succeed())
 				Expect(
-					unary.Write(ctx, dataDB, stamps[0], telem.NewSeries(values)),
+					WriteUnary(ctx, dataDB, stamps[0], telem.NewSeries(values)),
 				).To(Succeed())
 			}
 
@@ -3961,7 +3919,7 @@ var _ = Describe("Downsampled Iteration", func() {
 				factor uint32,
 			) []telem.Series {
 				GinkgoHelper()
-				cfg := unary.IterRange(telem.TimeRangeMax)
+				cfg := unary.IteratorConfig{Bounds: telem.TimeRangeMax}
 				cfg.Reduction.Variant = telem.StrideReduction{Factor: factor}
 				iter := MustOpen(db.OpenIterator(cfg))
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -4054,14 +4012,14 @@ var _ = Describe("Downsampled Iteration", func() {
 				corrupt := telem.Series{DataType: telem.StringT, Data: data}
 				Expect(corrupt.Len()).To(Equal(int64(2)))
 
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					telem.SecondTS,
 					telem.NewSeriesSecondsTSV(1, 2, 3),
 				)).To(Succeed())
 				Expect(
-					unary.Write(ctx, stringDB, telem.SecondTS, corrupt),
+					WriteUnary(ctx, stringDB, telem.SecondTS, corrupt),
 				).To(Succeed())
 
 				var before, after runtime.MemStats
@@ -4083,13 +4041,13 @@ var _ = Describe("Downsampled Iteration", func() {
 			It("Should keep every other variable-length sample", func(
 				ctx SpecContext,
 			) {
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					telem.SecondTS,
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				)).To(Succeed())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					stringDB,
 					telem.SecondTS,
@@ -4106,7 +4064,7 @@ var _ = Describe("Downsampled Iteration", func() {
 			It("Should size auto spans by source samples", func(ctx SpecContext) {
 				writeInt64(ctx, telem.SecondTS, 4)
 				writeInt64(ctx, 100*telem.SecondTS, 4)
-				cfg := unary.IterRange(telem.TimeRangeMax)
+				cfg := unary.IteratorConfig{Bounds: telem.TimeRangeMax}
 				cfg.Reduction.Variant = telem.StrideReduction{Factor: 2}
 				cfg.AutoChunkSize = 6
 				iter := MustOpen(dataDB.OpenIterator(cfg))
@@ -4149,13 +4107,13 @@ var _ = Describe("Chunked Iteration", func() {
 					},
 				}))
 				dataDB.SetIndex(indexDB.Index())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					telem.SecondTS,
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
 				)).To(Succeed())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					dataDB,
 					telem.SecondTS,
@@ -4167,9 +4125,9 @@ var _ = Describe("Chunked Iteration", func() {
 				DescribeTable(
 					"returns the end of the range holding the next n samples",
 					func(ctx SpecContext, n int64, expected telem.TimeStamp) {
-						iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
-							telem.TimeRangeMax,
-						)))
+						iter := MustOpen(dataDB.OpenIterator(unary.IteratorConfig{
+							Bounds: telem.TimeRangeMax,
+						}))
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
 						Expect(iter.EndAfter(ctx, n)).To(Equal(expected))
 					},
@@ -4180,13 +4138,13 @@ var _ = Describe("Chunked Iteration", func() {
 
 			Describe("MoveTo", func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						dataDB,
 						10*telem.SecondTS,
@@ -4202,9 +4160,9 @@ var _ = Describe("Chunked Iteration", func() {
 						end telem.TimeStamp,
 						expected []int64,
 					) {
-						iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
-							telem.TimeRangeMax,
-						)))
+						iter := MustOpen(dataDB.OpenIterator(unary.IteratorConfig{
+							Bounds: telem.TimeRangeMax,
+						}))
 						Expect(iter.SeekFirst(ctx)).To(BeTrue())
 						Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 						iter.MoveTo(ctx, ts)
@@ -4237,9 +4195,9 @@ var _ = Describe("Chunked Iteration", func() {
 				It("Should stay on the last domain when ts follows every domain", func(
 					ctx SpecContext,
 				) {
-					iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
-						telem.TimeRangeMax,
-					)))
+					iter := MustOpen(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: telem.TimeRangeMax,
+					}))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					iter.MoveTo(ctx, 20*telem.SecondTS)
 					Expect(iter.Prev(ctx, unary.AutoSpan)).To(BeTrue())
@@ -4251,9 +4209,9 @@ var _ = Describe("Chunked Iteration", func() {
 				It("Should read on from the view end and keep its start", func(
 					ctx SpecContext,
 				) {
-					iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
-						telem.TimeRangeMax,
-					)))
+					iter := MustOpen(dataDB.OpenIterator(unary.IteratorConfig{
+						Bounds: telem.TimeRangeMax,
+					}))
 					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					Expect(iter.Next(ctx, 2*telem.Second)).To(BeTrue())
 					Expect(iter.Continue(ctx, 5*telem.SecondTS)).To(BeTrue())
@@ -4294,25 +4252,25 @@ var _ = Describe("Seek", func() {
 					},
 				}))
 				dataDB.SetIndex(indexDB.Index())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					telem.SecondTS,
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4),
 				)).To(Succeed())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					dataDB,
 					telem.SecondTS,
 					telem.NewSeriesV[int64](1, 2, 3, 4),
 				)).To(Succeed())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					10*telem.SecondTS,
 					telem.NewSeriesSecondsTSV(10, 11),
 				)).To(Succeed())
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					dataDB,
 					10*telem.SecondTS,
@@ -4329,11 +4287,13 @@ var _ = Describe("Seek", func() {
 			) *unary.Iterator {
 				GinkgoHelper()
 				if !reused {
-					return MustOpen(dataDB.OpenIterator(unary.IterRange(bounds)))
+					return MustOpen(
+						dataDB.OpenIterator(unary.IteratorConfig{Bounds: bounds}),
+					)
 				}
-				iter := MustOpen(dataDB.OpenIterator(unary.IterRange(
-					telem.TimeRangeMax,
-				)))
+				iter := MustOpen(dataDB.OpenIterator(unary.IteratorConfig{
+					Bounds: telem.TimeRangeMax,
+				}))
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
 				Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 				iter.SetBounds(bounds)
@@ -4713,7 +4673,7 @@ var _ = Describe("Seek", func() {
 
 			Describe("A domain that ends after its last sample", func() {
 				BeforeEach(func(ctx SpecContext) {
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						20*telem.SecondTS,
@@ -4723,10 +4683,12 @@ var _ = Describe("Seek", func() {
 						Start: 20 * telem.SecondTS,
 						End:   25 * telem.SecondTS,
 					}))
-					MustSucceed2(w.WriteUnless(telem.NewSeriesV[int64](20, 21), nil))
+					MustSucceed2(
+						w.WriteUnless(ctx, telem.NewSeriesV[int64](20, 21), nil),
+					)
 					MustSucceed(w.Commit(ctx))
-					Expect(w.Close()).To(Succeed())
-					Expect(unary.Write(
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(WriteUnary(
 						ctx,
 						dataDB,
 						30*telem.SecondTS,
@@ -4776,24 +4738,26 @@ var _ = Describe("Seek", func() {
 						Start: 15 * telem.SecondTS,
 					}))
 					align, _ := MustSucceed2(iw.WriteUnless(
+						ctx,
 						telem.NewSeriesSecondsTSV(18, 19),
 						nil,
 					))
 					MustSucceed(iw.Commit(ctx))
-					Expect(iw.Close()).To(Succeed())
+					Expect(iw.Close(ctx)).To(Succeed())
 					dw := MustSucceed(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start: 15 * telem.SecondTS,
 					}))
 					MustSucceed2(dw.WriteAtUnless(
+						ctx,
 						telem.NewSeriesV[int64](18, 19),
 						align,
-						0,
+						unary.Stamps{},
 						nil,
 					))
 					MustSucceed2(
 						dw.CommitHeldUnless(ctx, 19*telem.SecondTS+1, nil, nil),
 					)
-					Expect(dw.Close()).To(Succeed())
+					Expect(dw.Close(ctx)).To(Succeed())
 				})
 
 				DescribeTable(
@@ -4851,7 +4815,7 @@ var _ = Describe("Iterator cache", func() {
 			},
 			Instrumentation: PanicLogger(),
 		}))
-		Expect(unary.Write(
+		Expect(WriteUnary(
 			ctx,
 			indexDB,
 			1*telem.SecondTS,
@@ -4869,7 +4833,7 @@ var _ = Describe("Iterator cache", func() {
 				Instrumentation: PanicLogger(),
 			}))
 			dataDBs[i].SetIndex(indexDB.Index())
-			Expect(unary.Write(
+			Expect(WriteUnary(
 				ctx,
 				dataDBs[i],
 				1*telem.SecondTS,

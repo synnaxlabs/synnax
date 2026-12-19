@@ -12,8 +12,8 @@ compiles one copy of generic code for all pointer type arguments, so a table sto
 adding its own copy of the Gorp query, index, and writer code. Stored keys and channel
 names do not change. Generated service APIs keep value types, and Gorp decodes straight
 into the caller's values, so reads copy less than today. One PR switches the whole Core,
-so `main` never holds both forms. At the end Gorp takes pointer entries only. This RFC
-plans 10 PRs, and none may regress a benchmark under the gate of §4.1.
+so `main` never holds both forms. The same PR makes Gorp take pointer entries only. This
+RFC plans 8 PRs, and none may regress a benchmark under the gate of §4.1.
 
 ## 1 Motivation
 
@@ -79,12 +79,12 @@ copy per `T`, and Go infers no type arguments for a generic type, so each use wo
 
 The constraint form fits a thin generic function whose callers rely on inference. Phase
 8 changes `migrate.NewEntry` and `migrate.NewInstrumentedEntry`
-(`gorp/migrate/migrate.go:54`, `:68`, 148 callers) to take
-`[IK, OK Key, I, O any, PI interface{ *I; Entry[IK] }, PO interface{ *O; Entry[OK] }]`.
-The probe showed that inference fills `PI` from `I`, so callers keep value transforms
-and the reader and writer use the shared copy. `migrate.Codec` and
-`migrate.NormalizeKeys` change the same way; Phase 8 confirms that `Codec[Key, Label]`
-still compiles.
+(`gorp/migrate/migrate.go:56`, `:82`, 148 callers) to take
+`[IK, OK Key, I Entry[IK], O Entry[OK], PI interface{ *I; Entry[IK] }, PO interface{ *O; Entry[OK] }]`.
+Inference fills `PI` from `I`, so callers keep value transforms and the reader and
+writer use the shared copy. `I` and `O` keep the `Entry` constraint: with `I, O any`, Go
+does not infer `IK` and `OK` from the methods of `PI` and `PO`. `migrate.Codec` and
+`migrate.NormalizeKeys` change the same way, and `Codec[Key, Label]` still compiles.
 
 ### 3.1 Names
 
@@ -151,11 +151,11 @@ a prefix on purpose, such as `Status[json.RawMessage]`
 (`core/pkg/service/status/versions/v2/migrate.go:77`) under the `Status[any]` table
 (`core/pkg/service/status/service.go:89`), and keep today's behavior. Specs cover both
 cases. Phase 7 then switches every table and every Core caller in one PR, so no release
-holds both forms. The switch also fixes hand-written JSON decodes into `var e E`, where
-`null` now gives a nil entry: task config `Prepare` and `redecode`
-(`core/pkg/service/task/config/config.go:417`, `:467`) and `signals.UnmarshalEntryKey`
-(`core/pkg/service/signals/records.go:49`). Each returns a validation error for `null`,
-with a spec.
+holds both forms. A hand-written JSON decode into `var e E` now gives a nil entry for
+`null`. The task config `Service` takes the record type `T` and its pointer `E`, and
+decodes into a new `T`, so `null` still gives the zero config.
+`signals.UnmarshalEntryKey` (`core/pkg/service/signals/records.go`) returns a validation
+error for `null`, with a spec.
 
 ### 3.5 Oracle
 
@@ -168,13 +168,13 @@ type arguments and `gorp.BindValues`. The generated `Match` keeps
 
 ### 3.6 End state
 
-Phase 9 passes `E` to the callbacks that take `*E` today (filters, index and reference
-functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and each filter
-call loses one dereference. It also makes `Create.Entry` take `E` (112 sites in 79 Core
-files), and `Entries` holds a single entry by value, so a caller writes `Entry(l)`.
-Phase 10 makes `OpenTable`, `WrapReader`, and `WrapWriter` panic on a value `E`, a
+Phase 7 also passes `E` to the callbacks that take `*E` today (filters, index and
+reference functions, `Iterator.Value`): about 240 sites, so no caller writes `**T` and
+each filter call loses one dereference. It also makes `Create.Entry` take `E` (112 sites
+in 79 Core files), and `Entries` holds a single entry by value, so a caller writes
+`Entry(l)`. It makes `OpenTable`, `WrapReader`, and `WrapWriter` panic on a value `E`, a
 programming fault, so no new table brings the per-type copy back. Gorp has no outside
-callers, so neither phase keeps a compatibility layer.
+callers, so Phase 7 keeps no compatibility layer.
 
 ## 4 Performance
 
@@ -204,7 +204,8 @@ Phase 1 adds these before any change, with the Orc codec, small (about 40 B) and
 Each phase runs `main` and the branch in the same CI job, interleaved, with `-count 10`,
 and compares them with `benchstat`. The rule is no regression:
 
-- **Allocations**: exact counts, so any increase fails.
+- **Allocations**: a change fails when it is significant (`p < 0.05`) and more than 0.5
+  %. Go scheduling moves counts by a few allocations on rows of thousands.
 - **Time and bytes**: a change fails when it is significant (`p < 0.05`) and also passes
   a real-size floor: 2 % and 20 ns per operation for time, 2 % and 16 B for bytes.
 - **Rerun**: a flagged benchmark runs again in a new job, and fails the gate only when
@@ -243,29 +244,91 @@ runtime gain: shared code calls through a dictionary, so the 10,000-entry migrat
 2. Phase 3 adds `types.Name[*T]` to each pin, and a Gorp spec: for a plain type, a
    `CustomTypeName` type, and a type with no name, both forms write equal keys under the
    same namespace and table name, and a nil `*T` does not panic.
-3. Phase 7 lists all 54 `OpenTable` sites (91 tables) with their pins.
+3. Phase 7 lists all 54 `OpenTable` sites below, which open 97 tables. Paths are under
+   `core/pkg/service`. A pin is the `codec_gen_test.go` of the package unless a file is
+   named. The task config site (`task/config/config.go`) opens 44 tables, one per task
+   type, each named `<type>_config`: `task/config/config_test.go` pins the name, and the
+   generated spec of each config type pins its prefix. Phase 7 adds the missing pin of
+   `calculation` and the `*T` pin of `labjack_device`.
+
+| Site                            | Entry                      | Pin                                           |
+| ------------------------------- | -------------------------- | --------------------------------------------- |
+| `sift/environment/service.go`   | `*environment.Environment` | `sift/environment/versions/v0`                |
+| `ranger/service.go`             | `*ranger.Range`            | `ranger/versions/v5`                          |
+| `ranger/kv/service.go`          | `*kv.Pair`                 | `ranger/kv/versions/v0`                       |
+| `websocket/server/service.go`   | `*server.Server`           | `websocket/server/versions/v0`                |
+| `can/bus/service.go`            | `*bus.Bus`                 | `can/bus/versions/v0`                         |
+| `schematic/service.go`          | `*schematic.Schematic`     | `schematic/versions/v14`                      |
+| `schematic/symbol/service.go`   | `*symbol.Symbol`           | `schematic/symbol/versions/v5`                |
+| `ni/chassis/service.go`         | `*chassis.Chassis`         | `ni/chassis/versions/v1`                      |
+| `ni/device/service.go`          | `*device.Device`           | `ni/device/versions/v2`                       |
+| `panel/service.go`              | `*panel.Panel`             | `panel/versions/v6`                           |
+| `access/rbac/role/service.go`   | `*role.Role`               | `access/rbac/role/versions/v0`                |
+| `access/rbac/policy/service.go` | `*policy.Policy`           | `access/rbac/policy/versions/v2`              |
+| `certificate/service.go`        | `*certificate.Certificate` | `certificate/versions/v1`                     |
+| `udp/socket/service.go`         | `*socket.Socket`           | `udp/socket/versions/v0`                      |
+| `auth/password/service.go`      | `*password.Password`       | `auth/password/versions/v0`                   |
+| `auth/service.go`               | `*auth.Session`            | `auth/versions/v3`                            |
+| `auth/oidc/service.go`          | `*oidc.Link`               | `auth/oidc/versions/v0`                       |
+| `auth/oidc/invite/service.go`   | `*invite.Invite`           | `auth/oidc/invite/versions/v0`                |
+| `group/service.go`              | `*group.Group`             | `group/versions/v1`                           |
+| `opcua/server/service.go`       | `*server.Server`           | `opcua/server/versions/v0`                    |
+| `auth/apikey/service.go`        | `*apikey.APIKey`           | `auth/apikey/versions/v1`                     |
+| `color/service.go`              | `*color.Named`             | `color/versions/v0`                           |
+| `enumeration/service.go`        | `*enumeration.Enumeration` | `enumeration/versions/v0`                     |
+| `ethercat/slave/service.go`     | `*slave.Slave`             | `ethercat/slave/versions/v0`                  |
+| `ethercat/master/service.go`    | `*master.Master`           | `ethercat/master/versions/v0`                 |
+| `label/service.go`              | `*label.Label`             | `label/versions/v2`                           |
+| `legacy/device/service.go`      | `*device.Device`           | `legacy/device/versions/v2`                   |
+| `user/service.go`               | `*user.User`               | `user/versions/v1`                            |
+| `status/service.go`             | `*status.Status[any]`      | `status/versions/v2` (as `Status[string]`)    |
+| `project/service.go`            | `*project.Project`         | `project/versions/v3`                         |
+| `icd/service.go`                | `*icd.ICD`                 | `icd/versions/v1`                             |
+| `channel/service.go`            | `*channel.PendingDrop`     | `channel/versions/v2`                         |
+| `channel/service.go`            | `*channel.Channel`         | `channel/versions/v2/channel_test.go`         |
+| `calculation/service.go`        | `*calculation.Calculation` | `calculation/versions/v0/calculation_test.go` |
+| `tcp/server/service.go`         | `*server.Server`           | `tcp/server/versions/v0`                      |
+| `channel/tombstone.go`          | `*channel.Tombstone`       | `channel/versions/v2`                         |
+| `table/service.go`              | `*table.Table`             | `table/versions/v7`                           |
+| `kafka/cluster/service.go`      | `*cluster.Cluster`         | `kafka/cluster/versions/v0`                   |
+| `lineplot/service.go`           | `*lineplot.LinePlot`       | `lineplot/versions/v11`                       |
+| `http/server/service.go`        | `*server.Server`           | `http/server/versions/v0`                     |
+| `view/service.go`               | `*view.View`               | `view/versions/v3`                            |
+| `task/service.go`               | `*task.Task`               | `task/versions/v4`                            |
+| `labjack/device/service.go`     | `*device.Device`           | `labjack/device/versions/v0/device_test.go`   |
+| `secret/service.go`             | `*secret.Secret`           | `secret/versions/v1`                          |
+| `secret/grant/service.go`       | `*grant.Grant`             | `secret/grant/versions/v1`                    |
+| `rack/service.go`               | `*rack.Rack`               | `rack/versions/v3`                            |
+| `log/service.go`                | `*log.Log`                 | `log/versions/v6`                             |
+| `arc/table.go`                  | `*arc.Arc`                 | `arc/versions/v5`                             |
+| `arc/table.go`                  | `*drift.Record`            | `arc/drift/versions/v1`                       |
+| `modbus/server/service.go`      | `*server.Server`           | `modbus/server/versions/v0`                   |
+| `mqtt/broker/service.go`        | `*broker.Broker`           | `mqtt/broker/versions/v0`                     |
+| `arc/directory/table.go`        | `*directory.Directory`     | `arc/directory/versions/v0`                   |
+| `serial/port/service.go`        | `*port.Port`               | `serial/port/versions/v0`                     |
 
 No stored key, codec, or channel name changes, so each stable release upgrades to the
 next with no migration.
 
 ## 6 Implementation phases
 
-Phase 7 is one PR of about 4,000 lines: the regenerated code and every hand-written Gorp
-use in the Core, specs included. The user chose one PR so that no commit on `main` holds
-both forms. Phases 2 and 6 can start at once.
+Phase 7 is one PR: the regenerated code, every hand-written Gorp use in the Core, specs
+included, the callback API of §3.6, and the check that rejects value entries. The user
+chose one PR so that no commit on `main` holds both forms (§7.3), and put the callback
+API and the check in it (§7.8). Phases 2 and 6 can start at once. Phase 8 goes before
+Phase 7, because the check panics on the value readers and writers that
+`migrate.NewEntry` opens on `main`.
 
-| Phase | Scope                                                     | Touches                                                                                                                                            | Depends on |
-| ----- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add Gorp and Core benchmarks and record a baseline        | `gorp`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/api/channel`, `core/pkg/service/resource`, `core/pkg/service/access/rbac` | -          |
-| 2     | Pin the stored name of each table in a spec               | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                     | -          |
-| 3     | Read and write pointer entries in Gorp                    | `gorp`, `x/go/types`, `oracle/plugin/go/marshal`, `core/pkg/service`                                                                               | 1, 2       |
-| 4     | Decode Gorp reads into the caller's values                | `gorp`                                                                                                                                             | 3          |
-| 5     | Write pointer entries from the query plugin behind a flag | `oracle/plugin/go/query`                                                                                                                           | 4          |
-| 6     | Use pointer entries in the Gorp specs                     | `gorp`                                                                                                                                             | 3          |
-| 7     | Switch the Core to pointer entries                        | `oracle/plugin/go/query`, `core`                                                                                                                   | 5          |
-| 8     | Share the code of typed migrations                        | `gorp/migrate`                                                                                                                                     | 7          |
-| 9     | Pass entries to Gorp callbacks as `E`                     | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 6, 7, 8    |
-| 10    | Reject value entries in Gorp                              | `gorp`                                                                                                                                             | 9          |
+| Phase | Scope                                                                                               | Touches                                                                                                                                            | Depends on |
+| ----- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add Gorp and Core benchmarks and record a baseline                                                  | `gorp`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/api/channel`, `core/pkg/service/resource`, `core/pkg/service/access/rbac` | -          |
+| 2     | Pin the stored name of each table in a spec                                                         | `oracle/plugin/go/marshal`, `core/pkg/service`                                                                                                     | -          |
+| 3     | Read and write pointer entries in Gorp                                                              | `gorp`, `x/go/types`, `oracle/plugin/go/marshal`, `core/pkg/service`                                                                               | 1, 2       |
+| 4     | Decode Gorp reads into the caller's values                                                          | `gorp`                                                                                                                                             | 3          |
+| 5     | Write pointer entries from the query plugin behind a flag                                           | `oracle/plugin/go/query`                                                                                                                           | 4          |
+| 6     | Use pointer entries in the Gorp specs                                                               | `gorp`                                                                                                                                             | 3          |
+| 7     | Switch the Core to pointer entries, pass entries to Gorp callbacks as `E`, and reject value entries | `gorp`, `oracle/plugin/go/query`, `core`                                                                                                           | 5, 6, 8    |
+| 8     | Share the code of typed migrations                                                                  | `gorp/migrate`                                                                                                                                     | 3          |
 
 ## 7 Resolved decisions
 
@@ -277,12 +340,19 @@ both forms. Phases 2 and 6 can start at once.
    wrapper pays: 24.6 kB more per 1,000 small entries in the prototype.
 3. **One switch PR** (user decision): per-package switches would leave both forms on
    `main` between PRs, and a writer of one form would miss the indexes of the other.
-4. **Pointer-only Gorp** (user decision): Phases 6, 9, and 10 cost about 2,100
-   mechanical lines (1,560 Gorp spec uses in Phase 6, about 240 callback sites and 112
-   `Create.Entry` sites in Phase 9). They remove `**T` from the API and keep new tables
-   from compiling their own copy.
+4. **Pointer-only Gorp** (user decision): Phase 6 and the callback API of Phase 7 cost
+   about 2,100 mechanical lines (1,560 Gorp spec uses in Phase 6, about 240 callback
+   sites and 112 `Create.Entry` sites in Phase 7). They remove `**T` from the API and
+   keep new tables from compiling their own copy.
 5. **Value-facing Gorp over a pointer core rejected**: Go cannot reach the methods of
    `*E` from a type parameter `E` without a second type argument.
 6. **Names fixed in `types.Name`, not in Gorp**: the signal channel names come from it.
 7. **Refuse mixed forms, not match them**: matching both forms in `openTables` would
    keep a second path alive for a state that §3.4 never lets `main` reach.
+8. **Callbacks and the check in the switch PR** (user decision): the callback API of
+   §3.6 was Phase 9 and the check was Phase 10. With the switch alone, about 1,100 lines
+   of Core callbacks and `Create.Entry` calls would change to `**T` and `(*e).X`, and
+   Phase 9 would change them back. With the callback API in the same PR, those lines do
+   not change. The check needs Phase 8 first: each table's own migrations run in
+   `OpenTable` before it registers its indexes, so Phase 8 alone meets no open table of
+   the other form.

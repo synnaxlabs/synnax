@@ -12,5 +12,8 @@
 import * as z from "zod";
 
 export const TYPES = ["J", "K", "N", "R", "S", "T", "B", "E", "C"] as const;
-export const typeZ = z.enum(TYPES);
+const typeZSchema = z.enum(TYPES);
+type TypeZSchema = typeof typeZSchema;
+export interface TypeZ extends TypeZSchema {}
+export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;

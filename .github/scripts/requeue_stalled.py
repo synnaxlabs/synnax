@@ -7,7 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Requeues the pull request of a merge group for which GitHub started no workflow.
+"""Requeues the pull request of a merge group for which GitHub started no workflow, or
+reruns its relay when it failed.
 
     python3 requeue_stalled.py
 
@@ -19,14 +20,26 @@ and adds it again, which builds a new merge group with a new event. A dispatched
 is no substitute: it runs the jobs of a dispatch, and CodeQL skips its gate. The pull
 request jumps to the front only when it was first, so no group ahead of it is built
 again. When the queue refuses the add, the script adds it at the back through the
-asynchronous merge API. It skips a stacked pull request, one whose base is not main:
-the API cannot remove it alone.
+asynchronous merge API. It skips a stacked pull request, one whose base is not main.
+The API removes the lowest layer of a stack, but the pull requests stacked on it leave
+the queue with it, and it can refuse a higher layer.
 
-It prints one line when it requeues a pull request. It retries a failed add; when the
-pull request may be out of the queue, it prints a line that names it and exits with
-status 1. Any other failed request also exits with status 1. The token must be an App
-token: a queue add by GITHUB_TOKEN starts no workflow. Environment: GH_TOKEN and
-GITHUB_REPOSITORY.
+It also looks at each entry that waits for checks and has no Review gate status. A
+network fault can fail its Relay - Merge group run, or the Check - Review queue run
+that the relay started, and then no gate posts. It reruns the failed run, or the relay
+when no gate run started, up to attempt MAX_ATTEMPTS. A rerun is safe: a second gate
+run posts the same status. When the last attempt fails, it prints a line that a person
+must act on, and writes the group commit to the file at RELAY_ALERT_SHAS. Relay - Queue
+marks each commit in that file with the ALERT status once Slack has the line, so no
+later sweep prints it again. ALERT is not a required check. The script never posts the
+status itself.
+
+It prints one line when it requeues a pull request, and the reruns to stderr. It
+retries a failed add; when the pull request may be out of the queue, it prints a line
+that names it and exits with status 1. Any other failed request also exits with status
+1. The token must be an App token: a queue add by GITHUB_TOKEN starts no workflow.
+Environment: GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), RELAY_ALERT_SHAS,
+and GITHUB_REPOSITORY.
 """
 
 import json
@@ -44,6 +57,11 @@ from typing import Any
 STALL = timedelta(minutes=20)
 ADD_ATTEMPTS = 3
 ADD_DELAY = 10
+MAX_ATTEMPTS = 3
+FAILED = ("failure", "timed_out")
+# A dispatch starts its run within seconds.
+LINK_WAIT = timedelta(minutes=5)
+ALERT = "Relay alert"
 # 15368 is the id of the GitHub Actions app. The query reads no app of a check suite:
 # the app of an organization with an IP allow list fails the whole query.
 QUERY = """query($owner: String!, $name: String!) {
@@ -57,6 +75,8 @@ QUERY = """query($owner: String!, $name: String!) {
           headCommit {
             oid
             checkSuites(first: 50) { nodes { createdAt } }
+            status { context(name: "Review gate") { state } }
+            alert: status { context(name: "Relay alert") { state } }
             actions: checkSuites(filterBy: {appId: 15368}) { totalCount }
           }
         }
@@ -79,6 +99,10 @@ ENQUEUE = """mutation($id: ID!, $jump: Boolean!) {
 # Calls `gh api` with its arguments and returns the output.
 Api = Callable[..., str]
 Entry = dict[str, Any]
+Run = dict[str, Any]
+# Takes a line, whether a person must act on it, and the commit that the line alerts
+# for, if any.
+Emit = Callable[[str, bool, str | None], None]
 
 
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
@@ -99,6 +123,98 @@ def stalled(entries: list[Entry], now: datetime) -> Entry | None:
         if created <= now - STALL:
             return entry
     return None
+
+
+def ungated(entries: list[Entry]) -> list[Entry]:
+    """Returns the entries, lowest position first, whose merge group waits for checks
+    and has no Review gate status."""
+    return [
+        e
+        for e in sorted(entries, key=lambda e: e["position"])
+        if e["state"] == "AWAITING_CHECKS"
+        and e["headCommit"] is not None
+        and ((e["headCommit"].get("status") or {}).get("context")) is None
+    ]
+
+
+def _run(read: Api, path: str, jq: str) -> Run | None:
+    out = read(path, "--jq", jq)
+    run: Run | None = json.loads(out) if out.strip() not in ("", "null") else None
+    return run
+
+
+def _relay_run(read: Api, repo: str, sha: str) -> Run | None:
+    return _run(
+        read,
+        f"repos/{repo}/actions/workflows/relay.merge-group.yaml/runs?head_sha={sha}"
+        "&event=merge_group&per_page=1",
+        ".workflow_runs[0]",
+    )
+
+
+def _gate_run(read: Api, repo: str, sha: str, since: str) -> Run | None:
+    """Returns the newest Check - Review queue run for sha created at or after since.
+    The run is dispatched on the default branch, so only its name holds sha."""
+    return _run(
+        read,
+        f"repos/{repo}/actions/workflows/check.review.queue.yaml/runs"
+        f"?event=workflow_dispatch&created=%3E%3D{since}&per_page=100",
+        f'[.workflow_runs[] | select(.display_title == "Review gate {sha}")][0]',
+    )
+
+
+def _alerted(entry: Entry) -> bool:
+    return ((entry["headCommit"].get("alert") or {}).get("context")) is not None
+
+
+def _ago(run: Run, now: datetime) -> timedelta:
+    return now - datetime.fromisoformat(run["updated_at"])
+
+
+def _target(read: Api, repo: str, sha: str, now: datetime) -> tuple[Run, str] | None:
+    """Returns the completed run to rerun so that the Review gate of sha runs, and
+    what it is, or None when no run needs one."""
+    relay = _relay_run(read, repo, sha)
+    if relay is None or relay["status"] != "completed":
+        return None
+    if relay["conclusion"] in FAILED:
+        return relay, "relay"
+    if relay["conclusion"] != "success":
+        return None
+    gate = _gate_run(read, repo, sha, relay["created_at"])
+    if gate is None:
+        # The dispatch can land without a run, and a run can appear a little late.
+        return (relay, "relay") if _ago(relay, now) >= LINK_WAIT else None
+    if gate["status"] == "completed" and gate["conclusion"] in FAILED:
+        return gate, "Review gate run"
+    return None
+
+
+def rerun_gates(
+    read: Api, rerun: Api, repo: str, entries: list[Entry], now: datetime, emit: Emit
+) -> None:
+    """For each entry in ungated, reruns the failed relay or Check - Review queue run
+    of its group, or the relay whose dispatch started no run, below attempt
+    MAX_ATTEMPTS, and emits a line. At MAX_ATTEMPTS, when the group commit has no
+    ALERT status, emits a line that a person must act on, with the commit."""
+    for entry in ungated(entries):
+        sha = entry["headCommit"]["oid"]
+        found = _target(read, repo, sha, now)
+        if found is None:
+            continue
+        run, what = found
+        number = entry["pullRequest"]["number"]
+        if run["run_attempt"] < MAX_ATTEMPTS:
+            how = "rerun-failed-jobs" if run["conclusion"] in FAILED else "rerun"
+            rerun(f"repos/{repo}/actions/runs/{run['id']}/{how}", "-X", "POST")
+            emit(f"Reran the {what} of #{number}. {run['html_url']}", False, None)
+        elif not _alerted(entry):
+            line = (
+                f"The {what} of #{number} ran {MAX_ATTEMPTS} times, and its Review "
+                f"gate never posted. Fix it or remove the pull request. "
+                f"{run['html_url']}"
+            )
+            emit(line, True, sha)
 
 
 def _queue(read: Api, repo: str) -> list[Entry]:
@@ -197,26 +313,35 @@ def requeue(
 def sweep(
     read: Api,
     write: Api,
+    rerun: Api,
     repo: str,
     now: datetime,
+    emit: Emit,
     sleep: Callable[[float], None] = time.sleep,
-) -> str | None:
-    """Requeues the first stalled merge queue entry. Returns the line from requeue, or
-    None when no entry stalled. Read calls may be retried; write calls must not be,
-    because a write that fails can still land."""
-    entry = stalled(_queue(read, repo), now)
-    return None if entry is None else requeue(read, write, repo, entry, sleep)
+) -> None:
+    """Requeues the first stalled merge queue entry, then reruns the runs that keep a
+    Review gate from posting. Emits a line for each action as it happens, so an error
+    later in the sweep keeps it. Read calls may be retried; write and rerun calls must
+    not be, because a write that fails can still land."""
+    entries = _queue(read, repo)
+    entry = stalled(entries, now)
+    if entry is not None:
+        emit(requeue(read, write, repo, entry, sleep), True, None)
+    rerun_gates(read, rerun, repo, entries, now, emit)
 
 
-def _gh(*args: str, retry: bool) -> str:
+def _gh(*args: str, retry: bool, token: str | None = None) -> str:
     cmd = [str(Path(__file__).parent / "gh_api.sh")] if retry else ["gh", "api"]
+    env = {**os.environ, "GH_TOKEN": token} if token else None
     return subprocess.run(
-        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True
+        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True, env=env
     ).stdout
 
 
 def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
+    rerun_token = os.environ["RERUN_TOKEN"]
+    shas = Path(os.environ["RELAY_ALERT_SHAS"])
 
     def read(*args: str) -> str:
         return _gh(*args, retry=True)
@@ -224,8 +349,17 @@ def main() -> None:
     def write(*args: str) -> str:
         return _gh(*args, retry=False)
 
+    def rerun(*args: str) -> str:
+        return _gh(*args, retry=False, token=rerun_token)
+
+    def emit(line: str, act: bool, sha: str | None) -> None:
+        print(line, file=sys.stdout if act else sys.stderr, flush=True)
+        if sha is not None:
+            with shas.open("a") as f:
+                f.write(f"{sha}\n")
+
     try:
-        line = sweep(read, write, repo, datetime.now(UTC))
+        sweep(read, write, rerun, repo, datetime.now(UTC), emit)
     except Lost as e:
         print(
             f"Could not requeue #{e.args[0]}: it may be out of the merge queue. "
@@ -233,8 +367,6 @@ def main() -> None:
             f"{e.args[0]}"
         )
         sys.exit(1)
-    if line is not None:
-        print(line)
 
 
 if __name__ == "__main__":

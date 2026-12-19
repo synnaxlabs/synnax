@@ -1,6 +1,6 @@
 module github.com/synnaxlabs/gorp
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	github.com/synnaxlabs/alamos => ../alamos/go
@@ -72,7 +72,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp v0.0.0-20261119141654-b15d094f3610 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

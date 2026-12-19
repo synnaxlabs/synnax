@@ -286,7 +286,7 @@ private:
             apply_numeric_op<double, T>(rhs, op);
         else if (dt == FLOAT32_T)
             apply_numeric_op<float, T>(rhs, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_numeric_op<int64_t, T>(rhs, op);
         else if (dt == INT32_T)
             apply_numeric_op<int32_t, T>(rhs, op);
@@ -328,7 +328,7 @@ private:
             apply_binary_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
             apply_binary_op_typed<float>(other, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_binary_op_typed<int64_t>(other, result, op);
         else if (dt == INT32_T)
             apply_binary_op_typed<int32_t>(other, result, op);
@@ -372,7 +372,7 @@ private:
             apply_comparison_op_typed<double>(other, result, op);
         else if (dt == FLOAT32_T)
             apply_comparison_op_typed<float>(other, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_comparison_op_typed<int64_t>(other, result, op);
         else if (dt == INT32_T)
             apply_comparison_op_typed<int32_t>(other, result, op);
@@ -410,7 +410,7 @@ private:
             apply_unary_op_typed<double>(result, op);
         else if (dt == FLOAT32_T)
             apply_unary_op_typed<float>(result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_unary_op_typed<int64_t>(result, op);
         else if (dt == INT32_T)
             apply_unary_op_typed<int32_t>(result, op);
@@ -448,7 +448,7 @@ private:
             apply_scalar_comparison_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
             apply_scalar_comparison_op_typed<float>(scalar, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_scalar_comparison_op_typed<int64_t>(scalar, result, op);
         else if (dt == INT32_T)
             apply_scalar_comparison_op_typed<int32_t>(scalar, result, op);
@@ -535,7 +535,7 @@ private:
             apply_reverse_scalar_op_typed<double>(scalar, result, op);
         else if (dt == FLOAT32_T)
             apply_reverse_scalar_op_typed<float>(scalar, result, op);
-        else if (dt == INT64_T)
+        else if (dt == INT64_T || dt == TIMESTAMP_T)
             apply_reverse_scalar_op_typed<int64_t>(scalar, result, op);
         else if (dt == INT32_T)
             apply_reverse_scalar_op_typed<int32_t>(scalar, result, op);
@@ -561,8 +561,8 @@ public:
 
     /// @brief returns the size of the series in bytes.
     [[nodiscard]] size_t byte_size() const {
-        if (this->data_type().is_variable()) return this->cached_byte_size;
-        return this->size() * this->data_type().density();
+        if (this->type.is_variable()) return this->cached_byte_size;
+        return this->size() * this->type.density();
     }
 
     /// @brief returns true if the series is empty.

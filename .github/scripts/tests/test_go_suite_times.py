@@ -1,0 +1,213 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+from pathlib import Path
+
+import pytest
+
+import go_suite_times
+
+
+def suite(path: str, seconds: float, passed: bool = True) -> dict[str, object]:
+    return {"SuitePath": path, "RunTime": int(seconds * 1e9), "SuiteSucceeded": passed}
+
+
+class TestSuiteRuns:
+    def test_names_each_suite_by_its_path_from_the_root(self) -> None:
+        report = [suite("/w/core/pkg/a", 2.5), suite("/w/core", 1.0)]
+        assert go_suite_times.suite_runs(report, "/w/core") == {
+            "./pkg/a": 2.5,
+            ".": 1.0,
+        }
+
+    def test_skips_a_suite_that_failed(self) -> None:
+        report = [suite("/w/core/pkg/a", 2.5, passed=False), suite("/w/core/b", 1.0)]
+        assert go_suite_times.suite_runs(report, "/w/core") == {"./b": 1.0}
+
+
+class TestTsv:
+    def test_parses_the_lines_it_writes(self) -> None:
+        times = {"./a": 1.25, "./b": 30.0}
+        assert go_suite_times.parse_tsv(go_suite_times.tsv(times)) == {
+            "./a": 1.2,
+            "./b": 30.0,
+        }
+
+    def test_skips_blank_lines(self) -> None:
+        assert go_suite_times.parse_tsv("./a\t1.0\n\n") == {"./a": 1.0}
+
+
+class TestReadRun:
+    def test_reads_the_build_and_run_files_of_every_shard(self, tmp_path: Path) -> None:
+        for shard, name in ((1, "./a"), (2, "./b")):
+            folder = tmp_path / f"suite-times-core-{shard}"
+            folder.mkdir()
+            (folder / f"build-{shard}.tsv").write_text(f"{name}\t{shard}0.0\n")
+            (folder / f"run-{shard}.tsv").write_text(f"{name}\t{shard}.0\n")
+        assert go_suite_times.read_run(tmp_path) == (
+            {"./a": 10.0, "./b": 20.0},
+            {"./a": 1.0, "./b": 2.0},
+        )
+
+
+class TestRebuild:
+    def test_takes_the_median_of_each_suite_across_runs(self) -> None:
+        builds = [{"./a": 10.0}, {"./a": 30.0}, {"./a": 20.0}]
+        runs = [{"./a": 1.0}, {"./a": 3.0}]
+        assert go_suite_times.rebuild(builds, runs, {}) == {"./a": (20.0, 2.0)}
+
+    def test_sorts_the_suites(self) -> None:
+        times = go_suite_times.rebuild(
+            [{"./b": 1.0, "./a": 1.0}], [{"./b": 1.0, "./a": 1.0}], {}
+        )
+        assert list(times) == ["./a", "./b"]
+
+    def test_keeps_the_old_time_of_a_suite_with_no_record_of_it(self) -> None:
+        old = {"./a": (5.0, 6.0), "./b": (7.0, 8.0)}
+        times = go_suite_times.rebuild([{"./a": 1.0}], [{"./b": 2.0}], old)
+        assert times == {"./a": (1.0, 6.0), "./b": (7.0, 2.0)}
+
+    def test_drops_a_suite_that_no_run_recorded(self) -> None:
+        old = {"./gone": (5.0, 6.0)}
+        assert go_suite_times.rebuild([{"./a": 1.0}], [{"./a": 2.0}], old) == {
+            "./a": (1.0, 2.0)
+        }
+
+    def test_drops_a_new_suite_with_only_one_of_the_two_times(self) -> None:
+        assert go_suite_times.rebuild([{"./a": 1.0}], [{"./b": 2.0}], {}) == {}
+
+
+class TestDump:
+    def test_writes_the_format_of_the_core_file(self) -> None:
+        path = go_suite_times.TIMES / "core.json"
+        assert go_suite_times.dump(go_suite_times.load(path)) == path.read_text()
+
+    def test_rounds_to_a_tenth_of_a_second(self) -> None:
+        text = go_suite_times.dump({"./a": (1.26, 2.0)})
+        assert text == '{\n  "./a": [1.3, 2.0]\n}\n'
+        assert json.loads(text) == {"./a": [1.3, 2.0]}
+
+
+def fake_download(tmp_path: Path, code: int, output: str) -> Path:
+    """Writes a download_run_artifacts.sh that prints output and exits with code."""
+    script = tmp_path / "download_run_artifacts.sh"
+    script.write_text(f"#!/bin/sh\necho '{output}'\nexit {code}\n")
+    script.chmod(0o755)
+    return tmp_path
+
+
+class TestDownload:
+    def test_returns_true_when_the_run_has_artifacts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", fake_download(tmp_path, 0, "ok"))
+        assert go_suite_times.download(1, "p", tmp_path / "out")
+
+    def test_prints_the_reason_of_a_failed_download(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        scripts = fake_download(tmp_path, 1, "::error::HTTP 403")
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", scripts)
+        assert not go_suite_times.download(7, "p", tmp_path / "out")
+        assert capsys.readouterr().err == "Run 7: ::error::HTTP 403\n"
+
+    @pytest.mark.parametrize(
+        "output",
+        [
+            "no artifact matches any of the names or patterns provided",
+            "no valid artifacts found to download",
+        ],
+    )
+    def test_prints_nothing_for_a_run_with_no_artifacts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        output: str,
+    ) -> None:
+        scripts = fake_download(tmp_path, 1, output)
+        monkeypatch.setattr(go_suite_times, "SCRIPTS", scripts)
+        assert not go_suite_times.download(7, "p", tmp_path / "out")
+        assert capsys.readouterr().err == ""
+
+
+class FakeArtifacts:
+    """Serves the artifacts of each run, and has none for the runs it does not hold."""
+
+    def __init__(self, runs: dict[int, dict[str, str]]) -> None:
+        self.runs = runs
+        self.patterns: list[str] = []
+        self.downloaded: list[int] = []
+
+    def list(self, limit: int) -> list[int]:
+        return list(self.runs)[:limit]
+
+    def download(self, run: int, pattern: str, folder: Path) -> bool:
+        self.patterns.append(pattern)
+        self.downloaded.append(run)
+        files = self.runs[run]
+        if not files:
+            return False
+        artifact = folder / "suite-times-core-1"
+        artifact.mkdir(parents=True)
+        for name, text in files.items():
+            (artifact / name).write_text(text)
+        return True
+
+
+class TestMain:
+    def test_record_prints_the_run_time_of_each_suite(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        report = tmp_path / "ginkgo.json"
+        report.write_text(json.dumps([suite(str(tmp_path / "pkg" / "a"), 1.5)]))
+        args = ["record", str(report), f"--root={tmp_path}"]
+        assert go_suite_times.main(args) == 0
+        assert capsys.readouterr().out == "./pkg/a\t1.5\n"
+
+    def test_rebuild_writes_the_medians_of_the_runs_with_artifacts(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "core.json"
+        out.write_text('{\n  "./old": [1.0, 1.0]\n}\n')
+        fake = FakeArtifacts(
+            {
+                1: {"build-1.tsv": "./a\t10.0\n", "run-1.tsv": "./a\t1.0\n"},
+                2: {},
+                3: {"build-1.tsv": "./a\t20.0\n", "run-1.tsv": "./a\t2.0\n"},
+            }
+        )
+        args = ["rebuild", "--runs=3", f"--out={out}"]
+        assert go_suite_times.main(args, fake.list, fake.download) == 0
+        assert out.read_text() == '{\n  "./a": [15.0, 1.5]\n}\n'
+        assert fake.patterns == ["suite-times-core-*"] * 3
+
+    def test_rebuild_reads_older_runs_until_enough_hold_the_times(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "core.json"
+        files = {"build-1.tsv": "./a\t10.0\n", "run-1.tsv": "./a\t1.0\n"}
+        fake = FakeArtifacts({1: {}, 2: {}, 3: files, 4: files, 5: files})
+        args = ["rebuild", "--runs=2", f"--out={out}"]
+        assert go_suite_times.main(args, fake.list, fake.download) == 0
+        assert fake.downloaded == [1, 2, 3, 4]
+
+    def test_rebuild_fails_and_keeps_the_file_when_no_run_has_times(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "core.json"
+        out.write_text("{}\n")
+        fake = FakeArtifacts({1: {}})
+        args = ["rebuild", f"--out={out}"]
+        assert go_suite_times.main(args, fake.list, fake.download) == 1
+        assert out.read_text() == "{}\n"

@@ -46,8 +46,8 @@ export interface Clipboard {
 }
 
 /**
- * @returns the property clipboard of the schematic in scope. It reads the schematic
- * when it runs, so its caller does not re-render when the schematic changes.
+ * @returns the property clipboard of the schematic in scope. It reads the target
+ * configs at paste time and leaves the scale of a fitted coil to its tank.
  */
 export const useClipboard = (): Clipboard => {
   const client = Synnax.use();
@@ -55,6 +55,7 @@ export const useClipboard = (): Clipboard => {
   const dispatch = Schematic.useSingleDispatch();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
+  const fitted = Schematic.useFittedCoils();
   const targetsFor = (keys: string[]): Map<string, Config> | null => {
     if (client == null) return null;
     const doc = client.schematics.watch(key).getCached();
@@ -81,7 +82,7 @@ export const useClipboard = (): Clipboard => {
         schematic.setChanged({
           key: k,
           base,
-          next: Category.paste(copied, base, categories),
+          next: Category.paste(copied, base, categories, fitted.has(k)),
         }),
       );
       if (actions.length > 0) dispatch(actions);

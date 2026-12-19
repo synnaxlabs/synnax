@@ -1,0 +1,139 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Starts an agent on a GitHub issue when a person with write access adds the
+# `agent/start` label to it. Anyone can file an issue, so the label is the approval to
+# start. Remove the label and add it again to start another agent.
+# .github/scripts/issue_agent.py tells how the gate works.
+
+name: Agent - Issue
+run-name: Issue ${{ github.event.issue.number }}
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+# A second run waits for the first, then sees the pull request that its agent opened.
+# The label is in the group, so another label never replaces a run that waits.
+concurrency:
+  group: agent-issue-${{ github.event.issue.number }}-${{ github.event.label.name }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Gate
+    if:
+      github.repository == 'synnaxlabs/synnax' && github.event.label.name ==
+      'agent/start'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      prompt: ${{ steps.gate.outputs.prompt }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Gate the issue
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          python3 .github/scripts/issue_agent.py "$GITHUB_EVENT_PATH" \
+            --run-url "$RUN_URL" --output "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    permissions:
+      contents: read
+    # The agent reads text from strangers, so it gets no token that can write, and runs
+    # on a seat where no other job holds one. The next job delivers its work.
+    uses: ./.github/workflows/agent.yaml
+    with:
+      prompt: ${{ needs.gate.outputs.prompt }}
+      agent: claude
+      pool: issue
+      output: report
+      handoff: issue-handoff
+      setup: .github/agents/setup.sh
+      timeout-minutes: 120
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  deliver:
+    name: Deliver
+    needs: agent
+    if: always() && contains(fromJSON('["success", "failure"]'), needs.agent.result)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the handoff
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: issue-handoff
+          path: ${{ runner.temp }}/handoff
+
+      - name: Mint the GitHub App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CLAUDE_CODE_CLIENT_ID }}
+          private-key: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Open the pull request or comment
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}[bot]
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          ISSUE: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.agent.result }}
+          PYTHONPATH: scripts
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          args=(--issue "$ISSUE" --run-url "$RUN_URL")
+          args+=(--branch "agent/issue-$ISSUE-$GITHUB_RUN_ID")
+          if [ "$RESULT" = failure ]; then args+=(--failed); fi
+          python3 .github/scripts/issue_deliver.py "$RUNNER_TEMP/handoff" "${args[@]}"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [gate, agent, deliver]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true

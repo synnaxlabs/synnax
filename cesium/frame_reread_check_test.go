@@ -33,7 +33,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 		return cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(telem.Size(8*log.DeleteReserve)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -64,9 +64,9 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				[]telem.Series{telem.NewSeriesV(stamps[i])},
 			), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		}
 		want := make([]any, n)
 		for i, stamp := range stamps {
@@ -112,7 +112,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 		stop := StartRun(db.Run)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		return fr.Get(1).Series
 	}
 
@@ -224,7 +224,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 				at := opens.Load()
 				stop := StartRun(db.Run)
 				stop()
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 				Expect(opened(ctx, image)).To(samples)
 				return at
 			}

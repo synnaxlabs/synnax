@@ -8,4 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export { GROUP } from "@/schematic/node/process/group";
-export { BUILTINS, NAMES } from "@/schematic/node/process/symbols";
+export { BUILTINS, NAMES, PARTS } from "@/schematic/node/process/symbols";

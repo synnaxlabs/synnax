@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <variant>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/modbus/device/server.h"
 
 namespace driver::modbus::device {
@@ -41,8 +43,8 @@ ConnectionConfig from_server(const srv::Connection &conn) {
         cfg.unit_id = rtu.unit_id;
     }
     const auto &base = srv::base(conn);
-    cfg.swap_bytes = base.bytes_swapped;
-    cfg.swap_words = base.words_swapped;
+    cfg.bytes_swapped = base.bytes_swapped;
+    cfg.words_swapped = base.words_swapped;
     cfg.timeout = base.timeout;
     cfg.retries = base.retries;
     return cfg;
@@ -51,6 +53,9 @@ ConnectionConfig from_server(const srv::Connection &conn) {
 RequestConfig from_server(const srv::RequestPolicy &policy) {
     RequestConfig cfg;
     cfg.max_registers = policy.max_read_registers;
+    cfg.max_write_registers = policy.max_write_registers;
+    cfg.max_read_bits = policy.max_read_bits;
+    cfg.max_write_bits = policy.max_write_bits;
     cfg.max_gap = policy.max_gap;
     cfg.write_codes = policy.write_function == srv::WRITE_FUNCTION_SINGLE
                         ? WriteCodes::Single

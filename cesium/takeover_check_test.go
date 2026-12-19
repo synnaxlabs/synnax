@@ -99,7 +99,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 	options := make([]cesium.Option, 0, 5+len(e.opts))
 	options = append(
 		options,
-		cesium.WithFS(e.fs),
+		cesium.WithFS(e.fs), heldIdentity(e.fs),
 		cesium.WithInstrumentation(PanicLogger()),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -127,7 +127,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 			err = db.CreateChannel(ctx, ch)
 		}
 		if err != nil {
-			return errors.Combine(err, e.Close())
+			return errors.Combine(err, e.Close(ctx))
 		}
 	}
 	return nil
@@ -135,7 +135,7 @@ func (e *takeoverEngine) open(ctx context.Context) error {
 
 // reopen closes the DB and opens it again on the same file system.
 func (e *takeoverEngine) reopen(ctx context.Context) error {
-	if err := e.Close(); err != nil {
+	if err := e.Close(ctx); err != nil {
 		return err
 	}
 	return e.open(ctx)
@@ -179,7 +179,7 @@ func session(ctx context.Context, db *cesium.DB, r crash.Record) error {
 		after := start + telem.TimeStamp(len(r.Payload))
 		_, _, err = w.Write(ctx, takeoverFrame(after, reversed(r.Payload)), nil)
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }
 
 // takeoverFrame holds payload on the three channels, at stamps one nanosecond apart
@@ -245,11 +245,11 @@ func (e *takeoverEngine) payload(ctx context.Context, id uint64) ([]byte, error)
 	return data, nil
 }
 
-func (e *takeoverEngine) Close() error {
+func (e *takeoverEngine) Close(ctx context.Context) error {
 	if e.db == nil {
 		return nil
 	}
-	err := errors.Combine(e.stop(), e.db.Close())
+	err := errors.Combine(e.stop(), e.db.Close(ctx))
 	e.db = nil
 	return err
 }
@@ -358,7 +358,7 @@ var _ = Describe("Takeover check", func() {
 		for _, key := range takeoverKeys {
 			Expect(segments(fs, key)).To(HaveLen(1))
 		}
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	It("Should start a new segment for each key after a crash", func(ctx SpecContext) {
@@ -369,14 +369,14 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed(e.Commit(ctx, r, crash.Durable))
 		}
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		e = MustSucceed(newTakeoverEngine(ctx, image, crash.Durable))
 		MustSucceed(e.Commit(ctx, want[2], crash.Durable))
 		Expect(e.Recovered(ctx)).To(Equal(want))
 		for _, key := range takeoverKeys {
 			Expect(segments(image, key)).To(HaveLen(2))
 		}
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
 
 	It("Should seal an open segment whose tail fails its check after a clean reopen, "+
@@ -395,7 +395,7 @@ var _ = Describe("Takeover check", func() {
 		fs := xfs.NewMem()
 		e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
 		MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: []byte{1, 2, 3}}, 0))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 		names := segments(fs, takeoverData)
 		Expect(names).To(HaveLen(1))
 		f := MustSucceed(fs.Open(names[0], os.O_RDWR))
@@ -415,7 +415,8 @@ var _ = Describe("Takeover check", func() {
 		Expect(handled).To(ConsistOf(SatisfyAll(
 			MatchError(place.ErrCorrupt),
 			MatchError(fmt.Sprintf(
-				"sealed segment %d of channel %d, whose tail fails its check: corrupt",
+				"sealed segment %d of channel %d, whose tail fails its check: block at "+
+					"stream offset 0 failed its check, kept records may be wrong: corrupt",
 				id,
 				takeoverData,
 			)),
@@ -423,8 +424,80 @@ var _ = Describe("Takeover check", func() {
 		mu.Unlock()
 		Expect(segments(fs, takeoverData)).To(HaveLen(2))
 		Expect(e.payload(ctx, 2)).To(Equal(second.Payload))
-		Expect(e.Close()).To(Succeed())
+		Expect(e.Close(ctx)).To(Succeed())
 	})
+
+	It(
+		"Should drop the samples of a short open segment after a clean reopen from every "+
+			"key of its clock, and start a new one",
+		func(ctx SpecContext) {
+			var (
+				mu      sync.Mutex
+				handled []error
+			)
+			handler := func() cesium.Option {
+				return cesium.WithErrorHandler(func(err error) {
+					mu.Lock()
+					defer mu.Unlock()
+					handled = append(handled, err)
+				})
+			}
+			fs := xfs.NewMem()
+			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			MustSucceed(e.Commit(ctx, crash.Record{ID: 1, Payload: []byte{1, 2, 3}}, 0))
+			Expect(e.Close(ctx)).To(Succeed())
+			names := segments(fs, takeoverData)
+			Expect(names).To(HaveLen(1))
+			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
+			Expect(f.Truncate(2)).To(Succeed())
+			Expect(f.Close()).To(Succeed())
+			e = MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			second := crash.Record{ID: 2, Payload: []byte{4, 5}}
+			MustSucceed(e.Commit(ctx, second, 0))
+			id := MustSucceed(strconv.ParseUint(
+				strings.TrimSuffix(path.Base(names[0]), ".seg"),
+				16,
+				64,
+			))
+			mu.Lock()
+			got := slices.Clone(handled)
+			mu.Unlock()
+			Expect(got).To(HaveLen(1))
+			Expect(got[0]).To(MatchError(place.ErrCorrupt))
+			Expect(got[0].Error()).To(ContainSubstring(
+				"sealed segment %d of channel %d, whose tail fails its check",
+				id,
+				takeoverData,
+			))
+			for _, key := range takeoverKeys {
+				Expect(got[0].Error()).To(ContainSubstring(
+					"dropped the samples of key %d from %d to %d ",
+					key, telem.SecondTS, telem.SecondTS+3,
+				))
+			}
+			// The old file has no live pointer after the cut. Its unlink can finish
+			// before this read.
+			fresh := slices.DeleteFunc(
+				segments(fs, takeoverData),
+				func(name string) bool {
+					return name == names[0]
+				},
+			)
+			Expect(fresh).To(HaveLen(1))
+			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
+			fr := MustSucceed(
+				e.db.Read(ctx, telem.SecondTS.Range(2*telem.SecondTS), takeoverKeys...),
+			)
+			for _, key := range takeoverKeys {
+				Expect(fr.Get(key).Len()).To(BeZero())
+			}
+			Expect(e.Close(ctx)).To(Succeed())
+			e = MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
+			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
+			Expect(e.Close(ctx)).To(Succeed())
+			Expect(segments(fs, takeoverData)).To(Equal(fresh))
+		},
+	)
 
 	It("Should take over an open segment with no commit, and report no error", func(
 		ctx SpecContext,
@@ -450,7 +523,7 @@ var _ = Describe("Takeover check", func() {
 			Clock:    takeoverClock,
 		}))
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, []byte{1, 2}), nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		second := takeoverRecord(2)
 		Expect(session(ctx, e.db, second)).To(Succeed())
 		Expect(e.Recovered(ctx)).To(Equal([]crash.Record{second}))
@@ -492,11 +565,11 @@ var _ = Describe("Takeover check", func() {
 		}))
 		MustSucceed2(b.Write(ctx, takeoverFrame(start, bounded.Payload), nil))
 		MustSucceed2(b.Commit(ctx, nil))
-		Expect(b.Close()).To(Succeed())
+		Expect(b.Close(ctx)).To(Succeed())
 		after := at + telem.TimeStamp(half)
 		MustSucceed2(w.Write(ctx, takeoverFrame(after, live.Payload[half:]), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(e.Recovered(ctx)).To(Equal([]crash.Record{bounded, live}))
 		for _, key := range takeoverKeys {
 			Expect(segments(fs, key)).To(HaveLen(2))
@@ -538,7 +611,7 @@ var _ = Describe("Takeover check", func() {
 				at++
 			}
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		names := segments(fs, takeoverText)
 		Expect(names).To(HaveLen(1))
@@ -575,6 +648,9 @@ var _ = Describe("Takeover check", func() {
 
 	Describe("Segment sync failure", func() {
 		var failing *atomic.Bool
+		BeforeEach(func() {
+			DeferCleanup(func() { failing = nil })
+		})
 		// open opens the engine on a file system that fails each segment sync while
 		// failing holds. The DB runs until the spec ends.
 		open := func(ctx context.Context) *takeoverEngine {
@@ -598,7 +674,7 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed2(w.Write(ctx, takeoverFrame(start, r.Payload), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 		}
 
@@ -621,7 +697,7 @@ var _ = Describe("Takeover check", func() {
 			e := MustSucceed(newTakeoverEngine(ctx, fs, crash.Durable, handler))
 			DeferCleanup(e.Close)
 			Expect(session(ctx, e.db, takeoverRecord(1))).To(Succeed())
-			Expect(e.Close()).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
 			names := segments(fs, takeoverClock)
 			Expect(names).To(HaveLen(1))
 			f := MustSucceed(fs.Open(names[0], os.O_RDWR))
@@ -677,7 +753,7 @@ var _ = Describe("Takeover check", func() {
 				Expect(w.Commit(ctx, nil)).Error().To(MatchError(syscall.EIO))
 				failing.Store(false)
 			}
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			read := func() ([]telem.TimeStamp, []string) {
 				stamps, _, text := columns(MustSucceed(e.db.Read(
 					ctx,
@@ -729,7 +805,7 @@ var _ = Describe("Takeover check", func() {
 					}
 				}
 				failing.Store(true)
-				Expect(w.Close()).To(MatchError(syscall.EIO))
+				Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 				failing.Store(false)
 				last := takeoverRecord(20)
 				Expect(session(ctx, e.db, last)).To(Succeed())
@@ -777,7 +853,7 @@ var _ = Describe("Takeover check", func() {
 			MustSucceed2(w.Write(ctx, takeoverFrame(after, []byte{9, 9, 9}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			failing.Store(true)
-			Expect(w.Close()).To(MatchError(syscall.EIO))
+			Expect(w.Close(ctx)).To(MatchError(syscall.EIO))
 			failing.Store(false)
 			MustSucceed(e.Commit(ctx, last, 0))
 			Expect(e.Recovered(ctx)).To(Equal([]crash.Record{first, last}))
@@ -814,22 +890,35 @@ var _ = Describe("Takeover check", func() {
 		MustSucceed2(w.Write(ctx, takeoverFrame(start, first.Payload), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		armed.Store(true)
+		// A failure below still frees the held log sync, so the close of w and the
+		// cleanup of e end.
+		var unhold sync.Once
+		free := func() {
+			unhold.Do(func() {
+				armed.Store(false)
+				close(release)
+			})
+		}
+		DeferCleanup(free)
 		closed := make(chan error, 1)
-		go func() { closed <- w.Close() }()
+		go func() { closed <- w.Close(ctx) }()
 		Eventually(entered).Should(Receive())
 		opened := make(chan error, 1)
 		go func() {
-			_, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
+			defer GinkgoRecover()
+			later, err := e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Start:    telem.TimeStamp(second.ID) * telem.SecondTS,
 				Channels: takeoverKeys,
 				Clock:    takeoverClock,
 			})
 			opened <- err
+			if err == nil {
+				Expect(later.Close(ctx)).To(Succeed())
+			}
 		}()
 		var err error
 		Eventually(opened).Should(Receive(&err))
-		armed.Store(false)
-		close(release)
+		free()
 		held := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.TimeStampMax}
 		Expect(err).To(SatisfyAll(
 			MatchError(MatchRegexp(`^writer of key 1[123] starting at 2000000000 `+
@@ -930,7 +1019,7 @@ var _ = Describe("Takeover check", func() {
 				}
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		Expect(segments(fs, takeoverText)).To(HaveLen(2))
 		last := takeoverRecord(3)
@@ -1043,7 +1132,7 @@ var _ = Describe("Takeover check", func() {
 					Equal(records[:1]),
 					Equal(records),
 				), "image %d", i)
-				Expect(re.Close()).To(Succeed())
+				Expect(re.Close(ctx)).To(Succeed())
 			}
 		})
 	})
@@ -1159,5 +1248,5 @@ func stretches(ctx context.Context, db *cesium.DB, first, n uint64) error {
 			_, err = w.EndDomain(ctx, nil)
 		}
 	}
-	return errors.Join(err, w.Close())
+	return errors.Join(err, w.Close(ctx))
 }

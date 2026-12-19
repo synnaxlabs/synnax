@@ -56,7 +56,7 @@ var _ config.Config[TracingConfig] = (*TracingConfig)(nil)
 
 // Validate implements config.Config.
 func (c TracingConfig) Validate() error {
-	v := validate.New("alamos.tracing_config")
+	v := validate.New()
 	v.NotNil("otel_provider", c.OtelProvider)
 	v.NotNil("otel_propagator", c.OtelPropagator)
 	v.NotNil("filter", c.Filter)
@@ -79,9 +79,9 @@ type Tracer struct {
 	meta   InstrumentationMeta
 }
 
-// NewTracer initializes a new Tracer using the given configuration. If no
-// configuration is provided, NewTracer will return a validation error. If you want a
-// no-op Tracer, use a nil pointer.
+// NewTracer initializes a new Tracer using the given configuration. If no configuration
+// is provided, NewTracer will return a validation error. If you want a no-op Tracer,
+// use a nil pointer.
 func NewTracer(configs ...TracingConfig) (*Tracer, error) {
 	cfg, err := config.New(TracingConfig{
 		Filter: thresholdEnvFilter(EnvironmentBench),
@@ -125,12 +125,12 @@ func (t *Tracer) Trace(
 	}
 }
 
-// Transfer transfers the trace from the source context to the target context.
-// Transfer should be used sparingly, and is typically only used when preventing
-// the propagation of context cancellation but the preservation of tracing:
+// Transfer transfers the trace from the source context to the target context. Transfer
+// should be used sparingly, and is typically only used when preventing the propagation
+// of context cancellation but the preservation of tracing:
 //
 //	func myFunc(ctx context.Context) {
-//		// Transfer the trace so the given context cant be used for cancellation,
+//		// Transfer the trace so the given context can't be used for cancellation.
 //		ctx = ins.T.Transfer(ctx, context.Background())
 //		// Will never return.
 //		<-ctx.Done()

@@ -29,7 +29,11 @@ describe("Serial port queries", async () => {
         wrapper,
       });
       await waitFor(() => expect(result.current.data?.name).toBe(port.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status).toMatchObject({
+        variant: "info",
+        message: "Waiting for the Driver",
+        details: { port: port.key, connected: false },
+      });
     });
   });
 

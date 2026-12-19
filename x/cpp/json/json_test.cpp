@@ -2048,6 +2048,83 @@ TEST(CheckIncreasing, BindTheComparedField) {
     EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
 }
 
+/// @brief returns true for an item that is not disabled.
+const auto enabled = [](const bool disabled) { return !disabled; };
+
+/// @brief it should accept a read that holds the limit.
+TEST(CheckSamplesPerRead, AcceptReadAtLimit) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false, true, false};
+    check_samples_per_read(
+        parser,
+        "sample_rate",
+        100,
+        2,
+        disabled,
+        enabled,
+        100,
+        "bad"
+    );
+    EXPECT_TRUE(parser.ok());
+}
+
+/// @brief it should bind an error to the path of a read over the limit.
+TEST(CheckSamplesPerRead, BindReadOverLimit) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false, true, false};
+    check_samples_per_read(
+        parser,
+        "sample_rate",
+        102,
+        2,
+        disabled,
+        enabled,
+        100,
+        "bad"
+    );
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ((*parser.errors)[0]["path"], "sample_rate");
+    EXPECT_EQ((*parser.errors)[0]["message"], "bad");
+}
+
+/// @brief it should floor the samples of each item and count one item when none does.
+TEST(CheckSamplesPerRead, FloorSamplesAndCountOneItem) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false, true, false};
+    check_samples_per_read(
+        parser,
+        "sample_rate",
+        101.9,
+        2,
+        disabled,
+        enabled,
+        100,
+        "bad"
+    );
+    const std::vector<bool> none{true, true};
+    check_samples_per_read(parser, "sample_rate", 200, 2, none, enabled, 100, "bad");
+    EXPECT_TRUE(parser.ok());
+    check_samples_per_read(parser, "sample_rate", 202, 2, none, enabled, 100, "bad");
+    EXPECT_FALSE(parser.ok());
+}
+
+/// @brief it should bind nothing while the stream rate is not positive.
+TEST(CheckSamplesPerRead, SkipStreamRateNotPositive) {
+    const Parser parser(json::object());
+    const std::vector<bool> disabled{false};
+    check_samples_per_read(
+        parser,
+        "sample_rate",
+        1e12,
+        0,
+        disabled,
+        enabled,
+        100,
+        "bad"
+    );
+    EXPECT_TRUE(parser.ok());
+}
+
 /// @brief returns "bad" for an item below one.
 const auto below_one = [](const int item) -> const char * {
     return item < 1 ? "bad" : nullptr;

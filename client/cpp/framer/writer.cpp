@@ -7,19 +7,27 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/framer/framer.h"
+#include "x/cpp/defer/defer.h"
+
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
-/// @brief enumeration of possible writer commands.
-enum WriterCommand : uint32_t {
-    OPEN = 0,
-    WRITE = 1,
-    COMMIT = 2,
-    SET_AUTHORITY = 3,
-};
+namespace {
+std::int32_t command(const WriterCommand cmd) {
+    return static_cast<std::int32_t>(cmd);
+}
+}
 
 std::pair<Writer, x::errors::Error> Client::open_writer(
     const WriterConfig &cfg,
@@ -34,7 +42,7 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     );
     if (err) return {Writer(), err};
     grpc::framer::WriterRequest req;
-    req.set_command(OPEN);
+    req.set_command(command(WriterCommand::Open));
     if (const auto cfg_err = cfg.to_proto(req.mutable_config()))
         return {Writer(), cfg_err};
     if (!net_writer->send(req).ok()) net_writer->close_send();
@@ -43,8 +51,46 @@ std::pair<Writer, x::errors::Error> Client::open_writer(
     return {std::move(writer), res_exc};
 }
 
+struct Writer::Ack {
+    std::mutex mu;
+    std::condition_variable cv;
+    /// @brief the command whose response exec waits for.
+    std::optional<std::int32_t> command;
+    std::optional<grpc::framer::WriterResponse> res;
+    /// @brief true once wait() stops reading.
+    bool done = false;
+    /// @brief the responses that the Core still owes to a set_authority sent
+    /// without ack. The Core answers every set_authority, so exec and wait() skip
+    /// them.
+    std::size_t unacked = 0;
+
+    /// @brief reports whether res answers a set_authority sent without ack, and
+    /// counts it read. Requires mu.
+    bool skip(const grpc::framer::WriterResponse &res) {
+        if (this->unacked == 0 ||
+            res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
+            return false;
+        this->unacked--;
+        return true;
+    }
+    /// @brief true once wait() reads an error response. The Core then refuses
+    /// every later write without a response, so write returns the error.
+    std::atomic<bool> failed = false;
+};
+
+Writer::Writer(): pending(std::make_unique<Ack>()) {}
+
+Writer::~Writer() = default;
+
+Writer::Writer(Writer &&) noexcept = default;
+
+Writer &Writer::operator=(Writer &&) noexcept = default;
+
 Writer::Writer(std::unique_ptr<WriterStream> s, WriterConfig cfg, Codec codec):
-    cfg(std::move(cfg)), codec(std::move(codec)), stream(std::move(s)) {}
+    pending(std::make_unique<Ack>()),
+    cfg(std::move(cfg)),
+    codec(std::move(codec)),
+    stream(std::move(s)) {}
 
 x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto [pb, pb_err] = this->subject.to_proto();
@@ -63,6 +109,8 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
 
 x::errors::Error Writer::write(const x::telem::Frame &fr) {
     if (this->close_err) return this->close_err;
+    if (this->pending->failed.load(std::memory_order_acquire))
+        return this->close(x::errors::NIL);
     if (const auto err = this->init_request(fr)) return this->close(err);
     return this->exec(*this->cached_write_req, false).second;
 }
@@ -75,7 +123,7 @@ std::pair<x::telem::Timestamp, x::errors::Error> Writer::commit() {
 std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
     if (this->close_err) return {CommitResult{}, this->close_err};
     grpc::framer::WriterRequest req;
-    req.set_command(COMMIT);
+    req.set_command(command(WriterCommand::Commit));
     const auto [res, err] = this->exec(req, true);
     if (err) return {CommitResult{}, err};
     return {CommitResult::from_proto(res), x::errors::NIL};
@@ -106,7 +154,7 @@ x::errors::Error Writer::set_authority(
     if (auto err = validate_authorities(keys, authorities)) return err;
     const WriterConfig config{.channels = keys, .authorities = authorities};
     grpc::framer::WriterRequest req;
-    req.set_command(SET_AUTHORITY);
+    req.set_command(command(WriterCommand::SetAuthority));
     if (const auto cfg_err = config.to_proto(req.mutable_config())) return cfg_err;
     return this->exec(req, ack).second;
 }
@@ -115,10 +163,14 @@ x::errors::Error Writer::close() {
     return this->close(x::errors::NIL);
 }
 
+void Writer::cancel() const {
+    this->stream->cancel();
+}
+
 x::errors::Error Writer::init_request(const x::telem::Frame &fr) {
     if (this->cached_write_req == nullptr)
         this->cached_write_req = std::make_unique<grpc::framer::WriterRequest>();
-    this->cached_write_req->set_command(WRITE);
+    this->cached_write_req->set_command(command(WriterCommand::Write));
     if (const auto err = this->codec.encode(fr, this->codec_data)) return err;
     this->cached_write_req->set_buffer(
         this->codec_data.data(),
@@ -131,19 +183,56 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
     if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
     this->close_err = err;
     stream->close_send();
-    while (true) {
-        if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
+    if (this->close_err) return this->close_err.skip(WRITER_CLOSED);
+    std::lock_guard lock(*this->recv_mu);
+    while (!this->end_err) {
         auto [res, recv_err] = stream->receive();
         if (recv_err)
-            this->close_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
-                                                                   : recv_err;
+            this->end_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
+                                                                 : recv_err;
         else
-            this->close_err = x::errors::Error(res.error());
+            this->end_err = x::errors::Error(res.error());
     }
+    this->close_err = this->end_err;
+    return this->close_err.skip(WRITER_CLOSED);
+}
+
+void Writer::wait() {
+    std::lock_guard lock(*this->recv_mu);
+    grpc::framer::WriterResponse res;
+    while (!this->end_err && this->stream->read(res)) {
+        this->end_err = x::errors::Error(res.error());
+        if (this->end_err) {
+            this->pending->failed.store(true, std::memory_order_release);
+            break;
+        }
+        std::lock_guard ack_lock(this->pending->mu);
+        if (this->pending->skip(res)) continue;
+        if (this->pending->command == res.command()) {
+            this->pending->res = res;
+            this->pending->cv.notify_all();
+        }
+    }
+    std::lock_guard ack_lock(this->pending->mu);
+    this->pending->done = true;
+    this->pending->cv.notify_all();
 }
 
 std::pair<grpc::framer::WriterResponse, x::errors::Error>
 Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
+    if (ack) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command = req.command();
+        this->pending->res.reset();
+    } else if (req.command() == command(WriterCommand::SetAuthority)) {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->unacked++;
+    }
+    x::defer::defer clear([this, ack] {
+        if (!ack) return;
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->command.reset();
+    });
     if (const auto err = this->stream->send(req); err) {
         // A send fails once the stream has ended. The stream status holds the cause,
         // such as an unreachable Core. A stream that ended with no error keeps the
@@ -153,12 +242,35 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
         this->close_err = err;
         return {grpc::framer::WriterResponse(), err};
     }
-    while (ack) {
+    if (!ack) return {grpc::framer::WriterResponse(), x::errors::NIL};
+    std::unique_lock read_lock(*this->recv_mu, std::try_to_lock);
+    if (!read_lock.owns_lock()) {
+        // wait() reads the stream, so it hands over the response.
+        std::unique_lock ack_lock(this->pending->mu);
+        this->pending->cv.wait(ack_lock, [this] {
+            return this->pending->res.has_value() || this->pending->done;
+        });
+        if (auto res = std::exchange(this->pending->res, std::nullopt))
+            return {std::move(*res), x::errors::NIL};
+        ack_lock.unlock();
+        if (const auto err = this->close(x::errors::NIL)) return {{}, err};
+        return {{}, WRITER_CLOSED};
+    }
+    while (true) {
         auto [res, res_err] = stream->receive();
-        if (res_err) return {res, this->close(res_err)};
-        if (auto err = x::errors::Error(res.error())) return {res, this->close(err)};
+        if (res_err) {
+            read_lock.unlock();
+            return {res, this->close(res_err)};
+        }
+        if (auto err = x::errors::Error(res.error())) {
+            read_lock.unlock();
+            return {res, this->close(err)};
+        }
+        {
+            std::lock_guard ack_lock(this->pending->mu);
+            if (this->pending->skip(res)) continue;
+        }
         if (res.command() == req.command()) return {res, x::errors::NIL};
     }
-    return {grpc::framer::WriterResponse(), x::errors::NIL};
 }
 }

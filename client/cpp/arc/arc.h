@@ -23,8 +23,18 @@
 #include "arc/cpp/graph/json.gen.h"
 #include "arc/cpp/program/json.gen.h"
 #include "arc/cpp/text/json.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/transport/grpc/arc/arc.pb.h"
+
+namespace api::arc::pb {
+class RetrieveResponse;
+}
+
+namespace grpc::arc {
+class CalculationsRequest;
+class CalculationsResponse;
+class CreateRequest;
+class CreateResponse;
+class RetrieveRequest;
+}
 
 namespace synnax::arc {
 /// @brief the name of the channel that carries the stored form of each calculation that
@@ -101,7 +111,7 @@ public:
     /// @param key the key of the Arc program.
     /// @param options the options of the retrieve.
     /// @param canceler ends the retrieve from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     /// @returns the Arc program, and an error that matches NOT_FOUND when no program
     /// has the key.
     [[nodiscard]] std::pair<Arc, x::errors::Error> retrieve(
@@ -139,7 +149,7 @@ public:
     /// programs.
     /// @param options the options of the retrieve.
     /// @param canceler ends the retrieve from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     [[nodiscard]] std::pair<std::vector<Arc>, x::errors::Error> retrieve(
         const Where &where,
         const RetrieveOptions &options = {},
@@ -150,7 +160,7 @@ public:
     /// @param where the filter that the program matches.
     /// @param options the options of the retrieve.
     /// @param canceler ends the retrieve from another thread, which then returns
-    /// x::errors::CANCELLED. Null means the retrieve cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the retrieve to synnax::Config::canceler.
     /// @returns the Arc program, and an error that matches NOT_FOUND when no program
     /// matches, MULTIPLE_RESULTS when more than one does, or VALIDATION when options
     /// set a limit or a cursor.
@@ -171,13 +181,10 @@ public:
     calculations(const std::vector<channel::Key> &channels) const;
 
 private:
-    /// @brief Client for retrieving Arc programs.
     std::shared_ptr<RetrieveClient> retrieve_client;
 
-    /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
 
-    /// @brief Client for compiling calculations.
     std::shared_ptr<CalculationsClient> calculations_client;
 };
 

@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  errors,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
 import {
@@ -16,6 +23,7 @@ import {
   parseTimeStamp,
   type Reading,
 } from "@/input/time/grammar";
+import { Text as TelemText } from "@/telem/text";
 
 const createLanguage = async () => {
   const [nlp, dates] = await Promise.all([
@@ -332,18 +340,22 @@ const unitName = (unit: TimeSpan): string => {
 export const suggestTimeSpans = (
   text: string,
   language: Language | null,
-  unit: TimeSpan = TimeSpan.SECOND,
+  unit: CrudeTimeSpan = TimeSpan.SECOND,
 ): Suggestion<TimeSpan>[] => {
+  const unitSpan = new TimeSpan(unit);
   const out: Suggestion<TimeSpan>[] = [];
   const trimmed = text.trim();
   if (trimmed.length === 0) return [];
-  const exact = parseTimeSpan(trimmed, unit);
+  const exact = parseTimeSpan(trimmed, unitSpan);
   if (exact != null) {
-    const reading = exact.kind === "number" ? unitName(unit) : "duration";
+    const reading = exact.kind === "number" ? unitName(unitSpan) : "duration";
     out.push({ key: exact.value.valueOf().toString(), value: exact.value, reading });
   }
   const phrase = normalizeDurationWords(expandAbbreviations(trimmed));
-  const normalized = parseTimeSpan(phrase.replace(/\s*(and|,)\s*/g, " "), unit)?.value;
+  const normalized = parseTimeSpan(
+    phrase.replace(/\s*(and|,)\s*/g, " "),
+    unitSpan,
+  )?.value;
   if (normalized != null)
     out.push({
       key: normalized.valueOf().toString(),
@@ -445,15 +457,19 @@ const readSince: RangeForm = (text, language, now) => {
   return from == null ? null : new TimeRange(from.range.start, now);
 };
 
-const BETWEEN_RE =
-  /^(?:from\s+)?(.+?)(?:\s+(?:to|until|till|through)\s+|\s*→\s*|\s+-\s+)(.+)$/i;
+const FROM_RE = /^from\s+/i;
 
-/** `3h ago to 1h ago`, `monday 3pm to tuesday 4pm`, `13:00 to 14:00 yesterday`. */
-const readBetween: RangeForm = (text, language, now) => {
-  const match = BETWEEN_RE.exec(text);
-  if (match == null) return null;
-  const from = readSide(match[1], language, now);
-  const to = readSide(match[2], language, now);
+const SEPARATOR_RE = /\s+(?:to|until|till|through)\s+|\s*→\s*|\s+-\s+/gi;
+
+const readEnds = (
+  fromText: string,
+  toText: string,
+  language: Language,
+  now: TimeStamp,
+): TimeRange | null => {
+  if (fromText.length === 0 || toText.length === 0) return null;
+  const from = readSide(fromText, language, now);
+  const to = readSide(toText, language, now);
   if (from == null || to == null) return null;
   let start = from.range.start;
   let end = to.range.end;
@@ -466,6 +482,24 @@ const readBetween: RangeForm = (text, language, now) => {
   if (crosses && to.timeOfDay) end = addDays(end, 1);
   else if (crosses && from.timeOfDay) start = addDays(start, -1);
   return new TimeRange(start, end);
+};
+
+/**
+ * `3h ago to 1h ago`, `monday 3pm to tuesday 4pm`, `13:00 to 14:00 yesterday`. An end
+ * can hold a separator, as `now - 1h to now` does, so each separator is tried in turn.
+ */
+const readBetween: RangeForm = (text, language, now) => {
+  const body = text.replace(FROM_RE, "");
+  for (const separator of body.matchAll(SEPARATOR_RE)) {
+    const range = readEnds(
+      body.slice(0, separator.index),
+      body.slice(separator.index + separator[0].length),
+      language,
+      now,
+    );
+    if (range != null && range.isValid && !range.span.isZero) return range;
+  }
+  return null;
 };
 
 const INSTANT_LENGTH = TimeSpan.HOUR;
@@ -496,8 +530,9 @@ const RANGE_FORMS: RangeForm[] = [readFor, readSince, readBetween, readWhole];
 export const suggestTimeRange = (
   text: string,
   language: Language,
-  now: TimeStamp,
+  crudeNow: CrudeTimeStamp,
 ): TimeRange | null => {
+  const now = TelemText.toLocal(crudeNow);
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {
     const range = read(trimmed, language, now);

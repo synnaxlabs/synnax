@@ -42,7 +42,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/config"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
-	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -81,6 +80,7 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -100,6 +100,7 @@ type Transport struct {
 	AuthAPIKeyCreate    freighter.UnaryServer[apikey.CreateRequest, apikey.CreateResponse]
 	AuthAPIKeyRetrieve  freighter.UnaryServer[apikey.RetrieveRequest, apikey.RetrieveResponse]
 	AuthAPIKeyDelete    freighter.UnaryServer[apikey.DeleteRequest, struct{}]
+	AuthAPIKeyRotate    freighter.UnaryServer[apikey.RotateRequest, apikey.CreateResponse]
 	// AuthOIDCLink links a provider account to the caller.
 	AuthOIDCLink freighter.UnaryServer[oidc.LinkRequest, oidc.LinkResponse]
 	// AuthOIDCRetrieve lists provider links.
@@ -115,6 +116,12 @@ type Transport struct {
 	// AuthOIDCInviteRedeem links a provider account through an invite and opens a
 	// session. It needs no session.
 	AuthOIDCInviteRedeem freighter.UnaryServer[oidc.RedeemInviteRequest, session.CreateResponse]
+	// AuthOIDCInviteRedeemWithPassword gives the invited user a password through an
+	// invite and opens a session. It needs no session.
+	AuthOIDCInviteRedeemWithPassword freighter.UnaryServer[
+		oidc.RedeemInviteWithPasswordRequest,
+		session.CreateResponse,
+	]
 	// AuthPasswordCreate gives the caller or another user its first password.
 	AuthPasswordCreate freighter.UnaryServer[password.CreateRequest, struct{}]
 	// AuthPasswordRetrieve lists passwords by subject or username, without hashes.
@@ -141,6 +148,10 @@ type Transport struct {
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
 	// ImpactApply carries out a change to records with the caller's picks.
 	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
+	// ImpactImportPlan returns what the import of the file of its body would do.
+	ImpactImportPlan freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
+	// ImpactImportApply imports the file of its body with the caller's picks.
+	ImpactImportApply freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -297,13 +308,6 @@ type Transport struct {
 	TaskDelete   freighter.UnaryServer[task.DeleteRequest, struct{}]
 	// TaskDispatch applies path actions to a task.
 	TaskDispatch freighter.UnaryServer[task.DispatchRequest, task.DispatchResponse]
-	// DEVICE
-	DeviceCreate   freighter.UnaryServer[device.CreateRequest, device.CreateResponse]
-	DeviceRetrieve freighter.UnaryServer[device.RetrieveRequest, device.RetrieveResponse]
-	DeviceDelete   freighter.UnaryServer[device.DeleteRequest, struct{}]
-	// DeviceDispatch applies actions to a device.
-	DeviceDispatch freighter.UnaryServer[device.DispatchRequest, device.DispatchResponse]
-
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
@@ -448,6 +452,21 @@ type Transport struct {
 	CANBusDispatch freighter.UnaryServer[canbus.DispatchRequest, struct{}]
 	CANBusDelete   freighter.UnaryServer[canbus.DeleteRequest, struct{}]
 
+	// WEBSOCKET SERVER
+	WebSocketServerCreate freighter.UnaryServer[
+		websocketserver.CreateRequest,
+		websocketserver.CreateResponse,
+	]
+	WebSocketServerRetrieve freighter.UnaryServer[
+		websocketserver.RetrieveRequest,
+		websocketserver.RetrieveResponse,
+	]
+	WebSocketServerDispatch freighter.UnaryServer[
+		websocketserver.DispatchRequest,
+		struct{},
+	]
+	WebSocketServerDelete freighter.UnaryServer[websocketserver.DeleteRequest, struct{}]
+
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -524,7 +543,7 @@ type Layer struct {
 	Auth         *auth.Service
 	// Session logs in and lists, renews, and ends sessions.
 	Session *session.Service
-	// APIKey creates, lists, and deletes API keys.
+	// APIKey creates, lists, rotates, and deletes API keys.
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
@@ -543,7 +562,6 @@ type Layer struct {
 	Calculation    *calculation.Service
 	Rack           *rack.Service
 	Task           *task.Service
-	Device         *device.Service
 	NIDevice       *nidevice.Service
 	NIChassis      *nichassis.Service
 	ModbusServer   *modbusserver.Service
@@ -569,6 +587,7 @@ type Layer struct {
 	UDPSocket       *udpsocket.Service
 	SerialPort      *serialport.Service
 	CANBus          *canbus.Service
+	WebSocketServer *websocketserver.Service
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -605,16 +624,18 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthMethods,
 		t.AuthSessionCreate,
 		t.AuthOIDCInviteRedeem,
+		t.AuthOIDCInviteRedeemWithPassword,
 		t.ConnectivityCheck,
 	)
 
-	// Session upkeep skips the gate so a client can renew and log out of an unlicensed
-	// Core.
+	// Session and key upkeep skip the gate so a client can renew its session or key and
+	// log out of an unlicensed Core.
 	freighter.UseOnAll(
 		secureMiddleware,
 		t.AuthSessionRenew,
 		t.AuthSessionRetrieve,
 		t.AuthSessionDelete,
+		t.AuthAPIKeyRotate,
 	)
 
 	// The license endpoints skip the gate so an unlicensed Core can be activated.
@@ -655,6 +676,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.ChannelDelete,
 		t.ImpactPlan,
 		t.ImpactApply,
+		t.ImpactImportPlan,
+		t.ImpactImportApply,
 		t.ChannelCountLimited,
 		t.ChannelDispatch,
 
@@ -786,12 +809,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.TaskDelete,
 		t.TaskDispatch,
 
-		// DEVICE
-		t.DeviceCreate,
-		t.DeviceRetrieve,
-		t.DeviceDelete,
-		t.DeviceDispatch,
-
 		// NI DEVICE
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
@@ -879,6 +896,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.CANBusDispatch,
 		t.CANBusDelete,
 
+		// WEBSOCKET SERVER
+		t.WebSocketServerCreate,
+		t.WebSocketServerRetrieve,
+		t.WebSocketServerDispatch,
+		t.WebSocketServerDelete,
+
 		// ACCESS
 		t.AccessCreatePolicy,
 		t.AccessDeletePolicy,
@@ -959,6 +982,7 @@ func (l *Layer) BindTo(t Transport) {
 		return l.APIKey.Retrieve(ctx, snap, req)
 	})
 	t.AuthAPIKeyDelete.BindHandler(bind.Write(l.binder, l.APIKey.Delete))
+	t.AuthAPIKeyRotate.BindHandler(bind.Write(l.binder, l.APIKey.Rotate))
 	t.AuthOIDCLink.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.OIDC.PrepareLink,
@@ -982,6 +1006,7 @@ func (l *Layer) BindTo(t Transport) {
 	})
 	t.AuthOIDCInviteDelete.BindHandler(bind.Write(l.binder, l.OIDC.DeleteInvites))
 	t.AuthOIDCInviteRedeem.BindHandler(l.OIDC.RedeemInvite)
+	t.AuthOIDCInviteRedeemWithPassword.BindHandler(l.OIDC.RedeemInviteWithPassword)
 	t.AuthPasswordCreate.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Password.PrepareCreate,
@@ -1013,7 +1038,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	bind.CreateRetrievable(
+	bind.Create(
 		l.binder,
 		t.ChannelCreate,
 		l.Channel.Create,
@@ -1024,8 +1049,14 @@ func (l *Layer) BindTo(t Transport) {
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
 	bind.RetrieveHandler(l.binder, t.ImpactPlan, l.Impact.PlanHandler(l.binder))
 	t.ImpactApply.BindHandler(l.Impact.ApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactImportPlan,
+		l.Impact.ImportPlanHandler(l.binder),
+	)
+	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
-	t.ChannelDispatch.BindHandler(bind.WritePreparedRetrievable(
+	t.ChannelDispatch.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Channel.PrepareDispatch,
 		l.Channel.DispatchPrepared,
@@ -1057,7 +1088,7 @@ func (l *Layer) BindTo(t Transport) {
 	// BATCH
 	// A group dispatch in a batch runs the text pass with no prepared pass, so every
 	// batch first brings the text index up to date, outside the transaction.
-	t.Batch.BindHandler(bind.WritePreparedRetrievable(
+	t.Batch.BindHandler(bind.WritePrepared(
 		l.binder,
 		func(ctx context.Context, _ batch.ExecRequest) (struct{}, error) {
 			return struct{}{}, l.config.Service.Tree.Refresh(ctx)
@@ -1065,11 +1096,10 @@ func (l *Layer) BindTo(t Transport) {
 		func(
 			ctx context.Context,
 			tx gorp.Tx,
-			allowed bind.Retrievable,
 			req batch.ExecRequest,
 			_ struct{},
 		) (batch.ExecResponse, error) {
-			return l.Batch.Exec(ctx, tx, allowed, req)
+			return l.Batch.Exec(ctx, tx, req)
 		},
 	))
 
@@ -1197,12 +1227,6 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
-
-	// DEVICE
-	bind.Create(l.binder, t.DeviceCreate, l.Device.Create, l.Device.Replay())
-	bind.Retrieve(l.binder, t.DeviceRetrieve, l.Device.Retrieve)
-	t.DeviceDelete.BindHandler(bind.Write(l.binder, l.Device.Delete))
-	t.DeviceDispatch.BindHandler(bind.Write(l.binder, l.Device.Dispatch))
 
 	// NI DEVICE
 	bind.Create(l.binder, t.NIDeviceCreate, l.NIDevice.Create, l.NIDevice.Replay())
@@ -1349,6 +1373,19 @@ func (l *Layer) BindTo(t Transport) {
 	t.CANBusDispatch.BindHandler(bind.Write(l.binder, l.CANBus.Dispatch))
 	t.CANBusDelete.BindHandler(bind.Write(l.binder, l.CANBus.Delete))
 
+	// WEBSOCKET SERVER
+	bind.Create(
+		l.binder,
+		t.WebSocketServerCreate,
+		l.WebSocketServer.Create,
+		l.WebSocketServer.Replay(),
+	)
+	bind.Retrieve(l.binder, t.WebSocketServerRetrieve, l.WebSocketServer.Retrieve)
+	t.WebSocketServerDispatch.BindHandler(
+		bind.Write(l.binder, l.WebSocketServer.Dispatch),
+	)
+	t.WebSocketServerDelete.BindHandler(bind.Write(l.binder, l.WebSocketServer.Delete))
+
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
 	t.AccessDeletePolicy.BindHandler(bind.Write(l.binder, l.Policy.Delete))
@@ -1476,19 +1513,22 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Password, err = password.NewService(password.ServiceConfig{
-		DB:       cfg.Distribution.DB,
-		Auth:     cfg.Service.Auth,
-		Password: cfg.Service.Password,
-		User:     cfg.Service.User,
-		RBAC:     cfg.Service.RBAC,
+		DB:           cfg.Distribution.DB,
+		Auth:         cfg.Service.Auth,
+		Password:     cfg.Service.Password,
+		User:         cfg.Service.User,
+		RBAC:         cfg.Service.RBAC,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
 	if l.OIDC, err = oidc.NewService(oidc.ServiceConfig{
-		Auth:    cfg.Service.Auth,
-		OIDC:    cfg.Service.OIDC,
-		Invite:  cfg.Service.Invite,
-		Session: l.Session,
+		Auth:         cfg.Service.Auth,
+		OIDC:         cfg.Service.OIDC,
+		Invite:       cfg.Service.Invite,
+		Session:      l.Session,
+		Password:     cfg.Service.Password,
+		RootUsername: cfg.RootUsername,
 	}); err != nil {
 		return nil, err
 	}
@@ -1531,6 +1571,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Password:        cfg.Service.Password,
 		Rack:            cfg.Service.Rack,
 		Namer:           l.namer,
+		Task:            cfg.Service.Task,
 	}); err != nil {
 		return nil, err
 	}
@@ -1538,7 +1579,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:          cfg.Distribution.DB,
 		RBAC:        cfg.Service.RBAC,
 		Channel:     cfg.Service.Channel,
-		Status:      cfg.Service.Status,
 		Calculation: cfg.Service.Calculation,
 		Holders:     cfg.Service.TaskHolders,
 		Impact:      cfg.Service.Impact,
@@ -1552,6 +1592,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Tree:     cfg.Service.Tree,
 		Channel:  cfg.Service.Channel,
 		Resource: cfg.Service.Resource,
+		ImEx:     cfg.Service.ImEx,
 	}); err != nil {
 		return nil, err
 	}
@@ -1600,6 +1641,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Project, err = project.NewService(project.ServiceConfig{
 		Project: cfg.Service.Project,
 		Bundle:  cfg.Service.Bundle,
+		DB:      cfg.Distribution.DB,
+		RBAC:    cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}
@@ -1668,13 +1711,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if l.Device, err = device.NewService(device.ServiceConfig{
-		Device: cfg.Service.Device,
-		Status: cfg.Service.Status,
-		RBAC:   cfg.Service.RBAC,
-	}); err != nil {
-		return nil, err
-	}
 	if l.LabJackDevice, err = labjackdevice.NewService(labjackdevice.ServiceConfig{
 		Device: cfg.Service.LabJack.Devices,
 		Status: cfg.Service.Status,
@@ -1715,6 +1751,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Bus:    cfg.Service.CAN.Buses,
 		Status: cfg.Service.Status,
 	}); err != nil {
+		return nil, err
+	}
+	if l.WebSocketServer, err = websocketserver.NewService(
+		websocketserver.ServiceConfig{
+			Server: cfg.Service.WebSocket.Servers,
+			Status: cfg.Service.Status,
+		},
+	); err != nil {
 		return nil, err
 	}
 	if l.NIChassis, err = nichassis.NewService(nichassis.ServiceConfig{
@@ -1788,7 +1832,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:         cfg.Service.Channel,
 		Calculation:     cfg.Service.Calculation,
 		RBAC:            cfg.Service.RBAC,
-		DispatchChannel: bind.WritePreparedRetrievable(
+		DispatchChannel: bind.WritePrepared(
 			l.binder,
 			l.Channel.PrepareDispatch,
 			l.Channel.DispatchPrepared,
@@ -1819,7 +1863,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx: cfg.Service.ImEx,
+		ImEx:    cfg.Service.ImEx,
+		Channel: cfg.Service.Channel,
 	}); err != nil {
 		return nil, err
 	}

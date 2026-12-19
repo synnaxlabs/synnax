@@ -17,9 +17,10 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//driver/curl",
+        "//driver/curl:secrets",
         "//driver/http/types",
         "//driver/secret",
-        "//x/cpp/base64",
         "//x/cpp/errors",
         "//x/cpp/telem",
         "@curl",
@@ -29,7 +30,10 @@ cc_library(
 cc_test(
     name = "device_test",
     srcs = ["device_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":device",

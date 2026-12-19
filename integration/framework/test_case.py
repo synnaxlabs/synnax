@@ -108,9 +108,8 @@ class TestCase(ABC):
     # Opt-in: when True, the base lifecycle records cluster status notifications
     # for the duration of the test so wait_for_notification can match them.
     collect_notifications: bool = False
-    # Opt-in: when True, the base lifecycle records per-task status updates for
-    # the duration of the test so wait_for_task_status / task_is_running can
-    # read them.
+    # Opt-in: when True, the base lifecycle records per-task status updates for the
+    # duration of the test so wait_for_task_status / task_is_running can read them.
     collect_task_status: bool = False
 
     log_client: LogClient
@@ -682,10 +681,8 @@ class TestCase(ABC):
             # in a finally of their own.
             try:
                 phase_started = sy.Timestamp.now()
-                try:
+                with self._try_to("tear down"):
                     self.teardown()
-                except Exception as teardown_error:
-                    self.log(f"Teardown error: {teardown_error}")
                 log_phase("teardown")
                 if self._notifications is not None:
                     self._notifications.close()

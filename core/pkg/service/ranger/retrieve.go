@@ -21,7 +21,7 @@ import (
 
 // Retrieve is used to retrieve ranges from the cluster using a builder pattern.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Range]
+	gorp    gorp.Retrieve[Key, *Range]
 	indexes indexes
 	// now is the Core's clock when the query opened. Every filter of the query that
 	// reads the time reads now.
@@ -33,7 +33,7 @@ type bound = gorp.Bound[telem.TimeStamp]
 // MatchOverlaps returns a filter that matches ranges whose TimeRange overlaps tr.
 func MatchOverlaps(tr telem.TimeRange) Filter {
 	valid := tr.MakeValid()
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		return gorp.And(
 			r.indexes.timeRangeEnd.FilterRange(&bound{Value: valid.Start}, nil),
 			r.indexes.timeRangeStart.FilterRange(nil, &bound{Value: valid.End}),
@@ -47,8 +47,8 @@ func MatchOverlaps(tr telem.TimeRange) Filter {
 // MatchAncestors returns a filter for the ranges nested at any depth in any of the
 // given ranges.
 func MatchAncestors(keys ...Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
-		return gorp.MatchKeysFunc[Key, Range](func(ctx gorp.Context) ([]Key, error) {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
+		return gorp.MatchKeysFunc[Key, *Range](func(ctx gorp.Context) ([]Key, error) {
 			return r.descendants(ctx, keys)
 		})
 	}
@@ -63,8 +63,7 @@ func (r Retrieve) descendants(ctx gorp.Context, keys []Key) ([]Key, error) {
 	}
 	// Scan when the index failed to populate, as an index Filter does.
 	var ranges []Range
-	if err = gorp.NewRetrieve[Key, Range]().
-		Entries(&ranges).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Range](), &ranges).
 		Exec(ctx, ctx.Snapshot); err != nil {
 		return nil, err
 	}
@@ -103,8 +102,8 @@ func walk(keys []Key, children func(parents []Key) ([]Key, error)) ([]Key, error
 // MatchStages returns a filter for ranges in any of the given stages when the query
 // opened. It panics on an invalid stage.
 func MatchStages(stages ...Stage) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
-		fs := make([]gorp.Filter[Key, Range], len(stages))
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
+		fs := make([]gorp.Filter[Key, *Range], len(stages))
 		for i, s := range stages {
 			fs[i] = r.matchStage(s)
 		}
@@ -115,7 +114,7 @@ func MatchStages(stages ...Stage) Filter {
 // MatchRecent returns a filter for ranges that overlap the span of time that ends when
 // the query opened. A negative span starts when the query opened and reaches forward.
 func MatchRecent(span telem.TimeSpan) Filter {
-	return func(r Retrieve) gorp.Filter[Key, Range] {
+	return func(r Retrieve) gorp.Filter[Key, *Range] {
 		if span >= 0 {
 			return MatchOverlaps(r.now.Add(-span).Range(r.now))(r)
 		}
@@ -124,7 +123,7 @@ func MatchRecent(span telem.TimeSpan) Filter {
 	}
 }
 
-func (r Retrieve) matchStage(s Stage) gorp.Filter[Key, Range] {
+func (r Retrieve) matchStage(s Stage) gorp.Filter[Key, *Range] {
 	var (
 		upToNow  = &bound{Value: r.now}
 		afterNow = &bound{Value: r.now, Exclusive: true}

@@ -23,6 +23,5 @@ export const GROUP: Group = {
     "flame_arrestor_explosion",
     "flame_arrestor_fire_res",
     "flame_arrestor_fire_res_detonation",
-    "iso_burst_disc",
   ],
 };

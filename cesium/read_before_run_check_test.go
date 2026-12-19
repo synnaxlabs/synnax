@@ -38,7 +38,7 @@ var _ = Describe("Check: a read before Run", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -55,6 +55,6 @@ var _ = Describe("Check: a read before Run", func() {
 		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Len()).
 			To(Equal(int64(2)))
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

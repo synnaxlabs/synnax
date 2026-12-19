@@ -27,8 +27,8 @@ orchestration.
 
 ### Console dev login
 
-Host and port of your Core, user `synnax`, password `seldon`. The login form does not
-pre-fill them: type the values.
+Host and port of your Core, user `synnax`, password `synnax-test-password`. The login
+form does not pre-fill them: type the values.
 
 ## Style
 
@@ -42,6 +42,10 @@ pre-fill them: type the values.
   spread props.
 - `no-floating-promises`: await or `void` every promise. Unused vars must be
   underscore-prefixed.
+- An exported function takes the crude form of a value, such as `CrudeTimeRange`, and
+  returns the specific form, such as `TimeRange`. Hot paths and internal geometry keep
+  the specific form: per-frame draw code, per-point or per-vertex functions, series,
+  frame, and scale methods in data loops, and Pluto and Lyra layout and hit tests.
 
 ## Namespaces & imports
 
@@ -76,7 +80,9 @@ no root barrel: its exports map is generated from `src/*/index.ts` by `pnpm expo
 `lyra/`, and the build fails when the map is stale. X also exports each namespace of its
 root barrel at a subpath named after it (`@synnaxlabs/x/xy`), which built packages
 import. `pnpm exports` in `x/ts/` generates those entries, and the build fails when they
-are stale.
+are stale. A published package keeps its `./testutil` entries for the workspace only:
+`publishConfig.exports` leaves them out, `files` drops the files, and it declares no
+Vitest peer. npm checks optional peers strictly, so a Vitest peer breaks installs.
 
 ### Rule 4: Alias only to resolve a name collision
 
@@ -255,5 +261,5 @@ Before you change a package's layout, dependencies, or published output, read
 After console UI changes, verify against the Vite dev server at `localhost:5173` (ensure
 `pnpm dev:console-vite` is running or ask): `browser_navigate` → navigate to the
 page/modal → `browser_snapshot` to inspect layout and form defaults. The command palette
-(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect an HTTP server`). Take a fresh
+(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect HTTP server`). Take a fresh
 snapshot before each interaction — refs go stale after navigation.

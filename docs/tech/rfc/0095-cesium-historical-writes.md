@@ -59,7 +59,8 @@ before the start, as for any writer. Live writers do not change.
 | -------------------------------------------------------- | ---------------------------------------------- |
 | Start before every other claim                           | Opens                                          |
 | Start inside another claim, at any authority             | Fails to open with `ErrUnauthorized`           |
-| No start, next to a live writer                          | Fails to open: the start is the open time      |
+| No start, next to a live writer                          | Opens. A first write inside the claim fails    |
+| Start after the open of a live writer that has no start  | Opens. The live writer claims no time yet      |
 | A commit reaches a stored domain                         | The commit fails with a write conflict         |
 | A live writer opens over a persist claim                 | Opens, and the persist writer goes on          |
 | A commit reaches another claim                           | The commit fails, and the other writer goes on |
@@ -102,8 +103,14 @@ refuses an index whose data channel another writer holds.
 
 The first sample of any live domain moves the claim's start forward to it, whether the
 domain follows an end or opens a session. A gap then ends where the session's data
-starts, not at the open time. Until that sample arrives, the claim still holds the
-outage: the writer does not yet know where the outage ends.
+starts, not at the open time. After an end, the claim still holds the outage until that
+sample arrives: the writer does not yet know where the outage ends.
+
+A writer with no start claims no time until it stores its first sample. Late data for
+any time then finds no claim, however long the writer has been open. A claim from the
+open time refused the outage of one Driver task while another task on the same channels
+had no live frame yet. The trade is real: late data that is stored first can overlap the
+first frame of the live writer, which then fails its first write (RFC 0086 §6.1).
 
 The command reaches Cesium and the Core framer only. Its one caller, the MQTT read task,
 runs in the Core.

@@ -226,7 +226,7 @@ func uint32FromInt[T int | int64](val T) (uint32, error) {
 }
 
 func uint32FromFloat[T float32 | float64](val T) (uint32, error) {
-	if val < 0 || val > math.MaxUint32 {
+	if val < 0 || float64(val) >= 1<<32 || math.IsNaN(float64(val)) {
 		return 0, errors.Newf("value %f out of uint32 range", val)
 	}
 	return uint32(val), nil
@@ -279,6 +279,10 @@ func uint64FromInt[T int | int8 | int16 | int32 | int64](val T) (uint64, error) 
 func uint64FromFloat[T float32 | float64](val T) (uint64, error) {
 	if val < 0 {
 		return 0, errors.Newf("negative value %f cannot be converted to uint64", val)
+	}
+	// No float holds math.MaxUint64 exactly, so 1<<64 bounds the range.
+	if float64(val) >= 1<<64 || math.IsNaN(float64(val)) {
+		return 0, errors.Newf("value %f out of uint64 range", val)
 	}
 	return uint64(val), nil
 }

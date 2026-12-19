@@ -4,7 +4,6 @@ description:
   "Connect and authenticate a Python or TypeScript client with a Synnax Core: connect to
   Synnax Desktop, log in with arguments, an API key, or sy login, use TLS or a proxy,
   and close the client."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -29,7 +28,11 @@ Synnax Desktop saves the address of its Core in `desktop.json` in the
 prints the API key. When you give no host, the clients read the address and run that
 program to get the key:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console in Synnax Desktop connects to its Core by itself.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -81,7 +84,7 @@ Without `--allow-sys` or `--allow-read`, the client cannot see Synnax Desktop. I
 for a host and names the missing flag. Without `--allow-run` or `--allow-env`, it throws
 an error that names the flag. A browser cannot read the file, so give a host. When there
 is no file, the constructor throws `ValidationError`. When Synnax Desktop is closed,
-`connect` throws `DisconnectedError`, as for any Core that does not answer.
+`connect` throws `Unreachable`, as for any Core that does not answer.
 
   </Fragment>
 
@@ -112,7 +115,15 @@ the old key needs the new one. **Erase all data** also deletes the key.
 
 ## Connect with arguments
 
-<Client.Tabs exclude={["console"]}>
+Replace the host, username, and password in these examples with those of your Core. A
+Core that starts without `--password` gives its root user a random password. To find it,
+see [The root user](/reference/enterprise/users#the-root-user).
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console takes the host and port in its Add a Core dialog.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -123,7 +134,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -142,15 +153,18 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 await client.connect();
 ```
 
 The client starts to connect when you create it, but it does not wait. `connect` waits
 for the connection. It throws `AuthError` when the credentials are wrong, and
-`DisconnectedError` when it cannot reach the Core. Without `connect`, the first request
-throws the same errors.
+`Unreachable` when it cannot reach the Core. Without `connect`, the first request throws
+the same errors. While the client knows that it cannot reach the Core, each new request
+throws `DisconnectedError` at once. When you close the client while `connect` waits,
+`connect` throws the error of the last failed attempt, or `DisconnectedError` when none
+failed. Import each error from `@synnaxlabs/client`.
 
   </Fragment>
 
@@ -176,7 +190,11 @@ user that owns the key. To get a key:
 - **`sy login`** -> the command makes a key for you and saves it. See
   [Log in once with sy login](#log-in-once-with-sy-login).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console logs in with a password or a provider, not an API key.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -274,7 +292,8 @@ Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a lo
 0.62 saved keeps working. The next save writes the config folder, which then hides
 `~/.synnax/config.json`. The client never changes `~/.synnax`. It saves the API key in
 the keychain of your operating system, under the name `synnax.api_key`. It does not save
-your username or password, and it deletes a password that an older version saved. In the
+your username or password, and it deletes a password that an older version saved. A
+login that a version before 0.61 saved does not connect: run `sy login` again. In the
 Console, the key shows in **Manage sign-in** for your user. When the login fails, the
 command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
 the values.
@@ -287,6 +306,40 @@ address from `config.json` and the API key from the keychain. The key stays vali
 Core until it expires or you delete it in the Console. When the session has no keychain,
 the command fails and deletes nothing. When no login is saved, it prints so and exits
 with code 0.
+
+### Log in from a script
+
+To run `sy login` with no prompts, give the address in flags and pipe an
+[API key](#connect-with-an-api-key) to standard input. This also works on a Core with
+password login off:
+
+```bash
+sy login --host core.example.com --ca-cert ./ca.crt --api-key-stdin < key.txt
+```
+
+| Flag              | Value                                                                      |
+| ----------------- | -------------------------------------------------------------------------- |
+| `--host`          | The host of the Core.                                                      |
+| `--port`          | The port of the Core. The default is `9090`.                               |
+| `--insecure`      | Connect without TLS, for a Core that runs with `--insecure`.               |
+| `--ca-cert`       | The path to the CA certificate of the Core. Not valid with `--insecure`.   |
+| `--api-key-stdin` | Log in with the API key on standard input, and save it. Requires `--host`. |
+
+There is no flag for the key itself, because other users of the computer can see the
+arguments of a command. The file must be UTF-8 text. In a terminal, `--api-key-stdin`
+asks for the key and does not show it.
+
+The command saves your key and creates no new one. It never deletes your key from the
+Core, not even when a later `sy login` replaces it. When your key replaces a key of the
+same user that an earlier `sy login` created, the command deletes the earlier key from
+the Core. It keeps a key that `sy login` of Synnax 0.62 or older saved. Delete that key
+in the Console.
+
+Without `--api-key-stdin`, the command asks for each value that you do not give. When
+the input ends before an answer, it names the missing value and exits with code 1. A
+flag that is not valid, or `--api-key-stdin` without `--host`, exits with code 2. The
+session still needs a keychain. See
+[Connect without a keychain](#connect-without-a-keychain).
 
 When the shell cannot find `sy`, run the same commands through Python, such as
 `python -m synnax login`. To see the version of the installed client, run
@@ -344,7 +397,11 @@ variable, then its default.
 | `insecure` | `insecure` | False   |
 | `ca_cert`  | `caCert`   | None    |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console takes the Core and the login from its Cores list.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -372,8 +429,9 @@ both are set, the new name wins with no warning, because the old name can hold a
 for the Core. When the variables, a saved login, or Synnax Desktop turn TLS off, the
 client ignores `SYNNAX_CA_CERT`, because it can be the certificate of the Core.
 `SYNNAX_CLIENT_CA_CERT` with no TLS variable turns TLS on, even over a saved login or
-Synnax Desktop without TLS. The client warns each time you pass `secure`. When you give
-both `secure` and `insecure` and they disagree, the client raises `sy.ValidationError`.
+Synnax Desktop without TLS. A leading `~` in its path is your home directory. The client
+warns each time you pass `secure`. When you give both `secure` and `insecure` and they
+disagree, the client raises `sy.ValidationError`.
 
 To keep the API key out of your code, give the host and set only
 `SYNNAX_CLIENT_API_KEY`:
@@ -468,6 +526,10 @@ to another Core.
 On Linux, a keychain that is locked can wait for a password prompt that an SSH session
 cannot show. If a script stops at `sy.Synnax()` over SSH, set the environment variables.
 
+To stop all keychain access, such as on a CI host, set `PYTHON_KEYRING_BACKEND` to
+`keyring.backends.fail.Keyring`. When a login is saved, `sy.Synnax()` then raises
+`sy.ConfigurationError` at once, and `sy login` fails and saves nothing.
+
 <Divider.Divider x />
 
 ## Connect with TLS
@@ -476,10 +538,27 @@ Both clients connect with TLS by default. For how to give the Core a certificate
 [Set up TLS](/reference/enterprise/tls). A Core that runs with `--insecure` does not
 serve TLS. To connect to it, set `insecure` to `True` in Python or `true` in TypeScript.
 When a client uses TLS and the Core does not, the Python client and the TypeScript
-client in Node.js raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a
-subclass of `Unreachable`.
+client raise `NoTLS`, which names the fix. In Python, it is `sy.NoTLS`, a subclass of
+`Unreachable`. When the TypeScript client connects without TLS to a Core with TLS, it
+throws `RequiresTLS`: in Node.js only when it does not trust the certificate of the
+Core, and in a browser when two more requests find the mismatch. Its cause is an
+`UntrustedCertificate` when the runtime does not trust the certificate. In a browser, a
+client with TLS throws `UntrustedCertificate` when the Core uses TLS and the browser
+does not trust its certificate. A Core older than 0.63 does not let the browser see
+that, so the `Unreachable` error then names the mismatch as a possible cause. No extra
+request goes through a `tlsProxy`.
 
-<Client.Tabs exclude={["console"]}>
+In Node.js, Bun, and Deno, the TypeScript client also throws `UntrustedCertificate` when
+the certificate of the Core expired, is not valid yet, or is for a different host. The
+`problem` of the error is `"issuer"`, `"expired"`, `"not_yet_valid"`, or `"hostname"`. A
+browser does not give the cause, so `problem` is undefined there. A stream in Node.js
+throws `Unreachable` for each of these, because Node.js hides the cause.
+
+<Client.Tabs
+  unavailable={{
+    console: "The Console sets TLS with the Security field of each Core.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -488,7 +567,7 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
 )
 ```
 
@@ -503,10 +582,14 @@ client = sy.Synnax(
     host="core.example.com",
     port=9090,
     username="operator",
-    password="secret",
+    password="your-password",
     ca_cert="/path/to/ca.crt",
 )
 ```
+
+With no `ca_cert`, the client on macOS and Windows reads only the store of the operating
+system, and ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`. On Linux, the client reads the
+store through OpenSSL, so these variables change the CAs that it trusts.
 
 A Core that you start with `--auto-cert` makes its own CA certificate. Give its path in
 `ca_cert`, or save it with [`sy login`](#log-in-once-with-sy-login). To find the file,
@@ -520,7 +603,7 @@ client = sy.Synnax(
     host="localhost",
     port=9090,
     username="synnax",
-    password="seldon",
+    password="your-password",
     insecure=True,
 )
 ```
@@ -534,7 +617,7 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
 });
 ```
 
@@ -545,7 +628,7 @@ const client = new Synnax({
   host: "localhost",
   port: 9090,
   username: "synnax",
-  password: "seldon",
+  password: "your-password",
   insecure: true,
 });
 ```
@@ -560,26 +643,27 @@ const client = new Synnax({
   host: "core.example.com",
   port: 9090,
   username: "operator",
-  password: "secret",
+  password: "your-password",
   caCert: readFileSync("/path/to/ca.crt", "utf8"),
 });
 ```
 
-In Node.js and Bun, the client then trusts only that CA. In Node.js, a certificate that
-the operating system trusts needs no `caCert`. Bun and Deno do not read the operating
-system store.
+In Node.js and Bun, the client then trusts only that CA. In Deno, the client also trusts
+the default certificates of Deno. In Node.js, a certificate that the operating system
+trusts needs no `caCert`. Bun and Deno do not read the operating system store.
 
-`caCert` works in Node.js and Bun. In Deno, leave out `caCert` and give Deno the CA file
-with `--cert /path/to/ca.crt` or `DENO_CERT`. In Deno, `SYNNAX_CLIENT_CA_CERT` turns on
-TLS, but the client does not read the file. Set `DENO_CERT` to the same file. Deno does
-not expand `~`, so give both variables an absolute path:
+In Deno, `caCert` needs Deno 2.5.1 or later. To let the client read the file at
+`SYNNAX_CLIENT_CA_CERT`, give Deno the `--allow-read` flag:
 
 ```bash
 export SYNNAX_CLIENT_CA_CERT="$HOME/ca.crt"
-export DENO_CERT="$SYNNAX_CLIENT_CA_CERT"
+deno run --allow-net --allow-env --allow-read="$SYNNAX_CLIENT_CA_CERT" app.ts
 ```
 
-A browser cannot use `caCert`.
+Without the flag, the client throws a `ValidationError` that names it.
+
+A browser or an Electron renderer cannot use `caCert`, and the client throws a
+`ValidationError` there.
 [Install the CA certificate](/reference/enterprise/certificates) on the computer
 instead.
 
@@ -594,8 +678,8 @@ When the client also offers it, the connection uses it. This protects recorded t
 from decryption by a quantum computer in the future. A client that does not offer it
 uses X25519. That connection is encrypted, but it has no post-quantum protection.
 
-The runtime of the client sets the key exchange, not the Synnax client library. These
-runtimes offer X25519MLKEM768:
+The runtime of the client sets the default key exchange. These runtimes offer
+X25519MLKEM768:
 
 | Client     | Runtime                   | X25519MLKEM768 from                                     |
 | ---------- | ------------------------- | ------------------------------------------------------- |
@@ -624,10 +708,42 @@ X25519MLKEM768. Debian 13, Ubuntu 24.04, and Ubuntu 26.04 do not.
 
 An administrator can set the Core to refuse clients without post-quantum key exchange.
 With `--key-exchange=hybrid`, a client must offer X25519MLKEM768 or another ML-KEM
-group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or MLKEM1024.
-Most runtimes offer only X25519MLKEM768 by default, so check each runtime first. The
-Driver and the C++ client offer MLKEM1024 from version 0.63. See
-[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
+group. With `--key-exchange=cnsa2`, a client must offer SecP384r1MLKEM1024 or MLKEM1024,
+and the TLS_AES_256_GCM_SHA384 cipher suite. Most runtimes offer only X25519MLKEM768 by
+default, so check each runtime first. The Driver and the C++ client offer MLKEM1024 from
+version 0.63. See
+[Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange). The
+desktop Console reaches a `cnsa2` Core through a proxy of its own. See
+[Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
+
+The Python client offers SecP384r1MLKEM1024 and MLKEM1024 with Python 3.15 or later and
+OpenSSL 3.5 or later. When an OpenSSL configuration sets the groups, the client keeps
+them, so add SecP384r1MLKEM1024 or MLKEM1024 to that configuration. Python 3.13 and 3.14
+cannot choose the groups. With OpenSSL 3.5 or later, you can add the groups in an
+OpenSSL configuration file, such as `cnsa2.cnf`:
+
+```ini
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_init
+
+[ssl_init]
+system_default = groups
+
+[groups]
+Groups = DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024
+```
+
+Then run Python with `OPENSSL_CONF=cnsa2.cnf`. Without the groups, the client raises
+`Unreachable` with the cause when a Core in `cnsa2` mode refuses the connection.
+
+The TypeScript client offers SecP384r1MLKEM1024 and MLKEM1024 in Node.js with OpenSSL
+3.5 or later. When you set `tls.DEFAULT_ECDH_CURVE` or an OpenSSL configuration sets the
+groups, the client keeps them. In Node.js with an older OpenSSL, a request throws
+`KeyExchangeRefused` with the cause when a Core in `cnsa2` mode refuses the connection.
+In Bun, it offers MLKEM1024 when the Bun build has it, as Bun 1.4.5 does. Deno and
+browsers cannot choose the groups, so they cannot connect to a Core in `cnsa2` mode.
 
 <Divider.Divider x />
 
@@ -638,7 +754,7 @@ streams through the proxy in `HTTPS_PROXY` when it uses TLS, and through the pro
 `HTTP_PROXY` when it does not. It connects to the Core directly when `NO_PROXY` names
 its host. Set the variables before you create the client:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console has no proxy setting." }}>
 
   <Fragment slot="python">
 
@@ -685,9 +801,21 @@ proxy of the browser.
 ## Connect from a web page
 
 The TypeScript client also runs in a web page. The Core accepts requests from pages on
-each origin, so a page that you serve from a different host can connect to it. Each
-person who opens the page can read the API key or password in its code, so do not put
-them in a public page.
+each origin, so a page that you serve from a different host can connect to it. The Core
+sends `Access-Control-Allow-Origin: *` for this. Each person who opens the page can read
+the API key or password in its code, so do not put them in a public page.
+
+A browser does not let an `https://` page send `http://` or `ws://` requests. Such a
+page cannot connect to a Core that runs with `--insecure`. Give the Core a certificate,
+as in [Connect with TLS](#connect-with-tls).
+
+When a page from a public address connects to a Core on a private address or on
+`localhost`, Chrome asks the user for permission. When the user blocks it, the client
+cannot connect.
+
+Vite, webpack, esbuild, and Next.js bundle the client with no extra settings. Rollup
+needs two. See
+[process is not defined](/reference/client/troubleshooting#process-is-not-defined).
 
 For a page on the same origin as the Core, such as a page behind a reverse proxy that
 also forwards the routes of the Core, set `sessionCookie` to `true`. The Core then keeps
@@ -695,12 +823,70 @@ the session token in a cookie that page scripts cannot read. The cookie works on
 pages on the origin of the Core. The proxy must forward the `Host` header that the
 browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
 
+The client uses Zod, which tests `new Function("")` when the client loads. Under a
+Content Security Policy whose `script-src` does not have `'unsafe-eval'`, the browser
+reports this test as a violation. The client still works. To stop the report, add `zod`
+to the dependencies of your app with the range that the client uses, `^4.6.7`, so that
+both use one copy of Zod. Then turn on the `jitless` mode of Zod in a module that you
+import before the client:
+
+```typescript
+// zod-config.ts
+import * as z from "zod";
+
+z.config({ jitless: true });
+```
+
+```typescript
+import "./zod-config";
+import { Synnax } from "@synnaxlabs/client";
+```
+
 <Divider.Divider x />
 
 ## Use the client in worker processes
 
-A Python client cannot go to a worker process: it raises an error when `multiprocessing`
-pickles it. Create a client in each worker instead:
+You can pass a Python client to a worker process. The worker gets a new client with the
+same options, which logs in on its first use:
+
+```python
+import multiprocessing
+
+import synnax as sy
+
+
+def print_latest(client: sy.Synnax, name: str) -> None:
+    try:
+        print(client.read_latest(name, n=10))
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    client = sy.Synnax()
+    ctx = multiprocessing.get_context("spawn")
+    process = ctx.Process(target=print_latest, args=(client, "temp_1"))
+    process.start()
+    process.join()
+```
+
+Close the client in the worker, as `print_latest` does. This does not close the client
+of the parent. A client that you do not close leaves its session on the Core until the
+session idles out.
+
+- The worker connects to the same Core with the same credentials, also when they came
+  from environment variables, `sy login`, or Synnax Desktop.
+- **The pickled client holds the password or API key as plain text.** Do not save it, or
+  send it to another computer.
+- When the worker cannot connect, its first use of the client raises the error, such as
+  `sy.Unreachable` or `sy.AuthError`.
+- A client with an `instrumentation` argument cannot go to a worker. Create it there.
+- Only the client itself can go to a worker. Records from the client, such as channels,
+  ranges, and tasks, and open writers and streamers cannot. Pass the key or name, and
+  retrieve or open it there.
+
+Each task that takes a client as an argument logs in again. For many tasks, create one
+client in each worker instead:
 
 ```python
 import multiprocessing
@@ -733,6 +919,26 @@ Use the `spawn` or `forkserver` start method. Python uses `spawn` on Windows and
 and `forkserver` on Linux from Python 3.14. On Linux, Python 3.13 uses `fork`. With
 `fork`, a client that the parent made before the fork is not safe to use in the worker.
 The two processes share its connections, and requests fail.
+
+<Divider.Divider x />
+
+## Package a Python app with PyInstaller
+
+[PyInstaller](https://pyinstaller.org) turns a script that uses the Python client into
+an app that runs on a computer with no Python:
+
+```bash
+pip install pyinstaller
+pyinstaller app.py
+```
+
+The client needs no hidden imports, metadata flags, or hooks. Build the app on each
+operating system that it must run on.
+
+The app finds its Core in the same way as a script. On a computer with no saved login,
+set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY`, or pass the options to
+`sy.Synnax()`. Do not put an API key in the code of an app that you share: a person who
+has the app can read it.
 
 <Divider.Divider x />
 
@@ -788,13 +994,16 @@ except sy.Timeout as e:
     print(f"The Core did not answer: {e}")
 ```
 
+An async iterator raises `sy.StreamClosed` when you read from it after it closes. See
+[Iterate with asyncio in Python](/reference/client/read-data#iterate-with-asyncio-in-python).
+
 <Divider.Divider x />
 
 ## Close the client
 
 Close the client when your code is done with it:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console closes its own connection." }}>
 
   <Fragment slot="python">
 
@@ -823,7 +1032,11 @@ A Node.js script does not exit until you close the client.
 
 ## Client options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "These options are only for the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -910,7 +1123,10 @@ A Node.js script does not exit until you close the client.
 </Field.Item>
 
 <Field.Item name="max_retries" id="python-max-retries" type="int" default="3">
-  How many times to retry a request that fails to reach the Core.
+  How many times to retry a request that fails to reach the Core. When the connection
+  does not open, the client waits 1 second before each retry, so by default a refused
+  connection fails after about 3 seconds. This includes the login when you create the
+  client. Use 0 to fail at once.
 </Field.Item>
 
 <Field.Item
@@ -920,7 +1136,8 @@ A Node.js script does not exit until you close the client.
   default="1 s"
 >
   The largest difference between the clocks of the computer and the Core before the
-  client prints a warning.
+  client prints a warning. The network delay hides a small difference, so a slow
+  connection raises this limit by half of its round trip time.
 </Field.Item>
 
 </Field.List>
@@ -1000,9 +1217,9 @@ A Node.js script does not exit until you close the client.
 <Field.Item name="caCert" id="typescript-ca-cert" type="string">
   The PEM text of the CA certificate that signs the certificate of the Core. With
   `caCert` and `insecure` set to true, the client throws an error. In Node.js and Bun,
-  the client trusts only that CA. With no `caCert` and no `insecure`, the default is the
-  text of the file at `SYNNAX_CLIENT_CA_CERT`. Node.js and Bun only. In Deno, use
-  `--cert` or `DENO_CERT`.
+  the client trusts only that CA. In Deno, it also trusts the default certificates of
+  Deno. With no `caCert` and no `insecure`, the default is the text of the file at
+  `SYNNAX_CLIENT_CA_CERT`. Not for a browser or an Electron renderer.
 </Field.Item>
 
 <Field.Item name="tlsProxy" id="typescript-tls-proxy" type="string">
@@ -1030,7 +1247,8 @@ A Node.js script does not exit until you close the client.
   default="1 s"
 >
   The largest difference between the clocks of the computer and the Core before the
-  client prints a warning.
+  client prints a warning. The network delay hides a small difference, so a slow
+  connection raises this limit by half of its round trip time.
 </Field.Item>
 
 <Field.Item

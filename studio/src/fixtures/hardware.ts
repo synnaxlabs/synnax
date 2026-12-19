@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import {
-  device,
   ethercat,
   labjack,
   modbus,
@@ -18,12 +17,18 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { caseconv, sleep, TimeSpan } from "@synnaxlabs/x";
+import { binary, caseconv, type record, sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
 
-/** A device the simulated Driver reports, minus the rack it is created on. */
-export interface SimulatedDevice extends Omit<device.New, "rack"> {
+/** A device the simulated Driver reports. */
+export interface SimulatedDevice {
+  key: string;
+  name: string;
+  make: string;
+  model: string;
+  /** The fields of the device that its table stores, as the Driver once wrote them. */
+  properties: record.Unknown;
   /** Message of the device status. Defaults to "Device present". */
   message?: string;
   /** The prefix of the id of the device's tree item. Defaults to `device:`. */
@@ -31,11 +36,11 @@ export interface SimulatedDevice extends Omit<device.New, "rack"> {
   /** The tree item between the rack and the device, such as an EtherCAT master. */
   treeParent?: TreeParent;
   /**
-   * Creates the device in the table of its type, not as a generic device. Returns the
-   * resource that owns the status of the device and the details that the status of its
-   * type requires beyond the rack, such as the key of the device.
+   * Creates the device in the table of its type. Returns the resource that owns the
+   * status of the device and the details that the status of its type requires beyond
+   * the rack, such as the key of the device.
    */
-  create?: (
+  create: (
     client: Synnax,
     rack: rack.Key,
     dev: SimulatedDevice,
@@ -55,7 +60,7 @@ export interface TypedStatus {
 }
 
 const identifier = ({ properties }: SimulatedDevice): string => {
-  const id = properties?.identifier;
+  const id = properties.identifier;
   return typeof id === "string" ? id : "";
 };
 
@@ -65,7 +70,6 @@ export const NI_USB_6343: SimulatedDevice = {
   name: "NI USB-6343",
   make: "NI",
   model: "USB-6343",
-  location: "Dev1",
   properties: {
     is_simulated: false,
     resource_name: "Dev1",
@@ -108,7 +112,7 @@ export const NI_USB_6343: SimulatedDevice = {
       model: dev.model,
       identifier: identifier(dev) || undefined,
       hardware: ni.device.hardwareZ.parse(
-        caseconv.snakeToCamel(dev.properties?.hardware),
+        caseconv.snakeToCamel(dev.properties.hardware),
       ),
     });
     return { owner: ni.device.resourceID(d.key), details: { device: d.key } };
@@ -121,7 +125,6 @@ export const LABJACK_T7: SimulatedDevice = {
   name: "LJM_dtT7-8422",
   make: "LabJack",
   model: "LJM_dtT7",
-  location: "LJM_ctUSB",
   properties: { identifier: "" },
   treePrefix: "labjack_device:",
   create: async (client, rack, dev) => {
@@ -144,8 +147,6 @@ export const MODBUS_PLC: SimulatedDevice = {
   name: "Pump skid PLC",
   make: "Modbus",
   model: "Modbus",
-  location: "192.168.1.20:502",
-  configured: true,
   message: "Device connected",
   properties: {
     connection: {
@@ -277,7 +278,7 @@ const createEtherCATSlave = async (
   dev: SimulatedDevice,
 ): Promise<TypedStatus> => {
   const master = await en5Master(client, rack);
-  const props = caseconv.snakeToCamel(dev.properties ?? {});
+  const props = caseconv.snakeToCamel(dev.properties);
   const slave = await client.ethercat.slaves.create({
     rack,
     master: master.key,
@@ -301,7 +302,6 @@ const createEtherCATSlave = async (
   };
 };
 
-/** The tree item of the master that holds the EtherCAT slave fixtures. */
 const EN5_TREE_PARENT: TreeParent = { prefix: "ethercat_master:", name: EN5 };
 
 /** The input entries of one EL3102 channel in its standard PDOs. */
@@ -327,7 +327,6 @@ export const EL3102: SimulatedDevice = {
   name: "EL3102",
   make: "ethercat",
   model: "slave",
-  location: "en5.Slot 2",
   message: "Discovered (28 inputs, 0 outputs)",
   treePrefix: "ethercat_slave:",
   treeParent: EN5_TREE_PARENT,
@@ -376,7 +375,6 @@ export const EL2004: SimulatedDevice = {
   name: "EL2004",
   make: "ethercat",
   model: "slave",
-  location: "en5.Slot 3",
   message: "Discovered (0 inputs, 4 outputs)",
   treePrefix: "ethercat_slave:",
   treeParent: EN5_TREE_PARENT,
@@ -406,7 +404,6 @@ export const configured = (
 ): SimulatedDevice => ({
   ...dev,
   name,
-  configured: true,
   properties: { ...dev.properties, identifier },
 });
 
@@ -419,13 +416,15 @@ export const rackStatus = ({ key, name }: { key: rack.Key; name: string }) => ({
   details: { running: true },
 });
 
-/** deviceStatus returns the status a Driver on `rackKey` writes for a found device. */
+/**
+ * deviceStatus returns the status a Driver on `rackKey` writes for a found device, less
+ * the resource that owns it.
+ */
 export const deviceStatus = (
   rackKey: rack.Key,
-  { key, name }: { key: string; name: string },
+  { name }: { name: string },
   message = "Device present",
 ) => ({
-  owner: device.resourceID(key),
   name,
   variant: "success" as const,
   message,
@@ -506,19 +505,7 @@ export const simulatedDriver = async ({
       })),
     );
 
-  const generic = devices.filter((dev) => dev.create == null);
-  if (generic.length > 0)
-    await client.devices.create(
-      generic.map(
-        ({ message, treePrefix: _, treeParent: __, create: ___, ...dev }) => ({
-          ...dev,
-          rack: embedded.key,
-          status: deviceStatus(embedded.key, dev, message),
-        }),
-      ),
-    );
   for (const dev of devices) {
-    if (dev.create == null) continue;
     const { owner, details } = await dev.create(client, embedded.key, dev);
     const base = deviceStatus(embedded.key, dev, dev.message);
     await client.statuses.set({
@@ -531,7 +518,8 @@ export const simulatedDriver = async ({
   const streamer = await client.openStreamer([task.COMMAND_CHANNEL_NAME]);
   const answer = (async () => {
     for await (const frame of streamer)
-      for (const cmd of frame.get(task.COMMAND_CHANNEL_NAME).parseJSON(task.commandZ)) {
+      for (const s of frame.get(task.COMMAND_CHANNEL_NAME).toStrings()) {
+        const cmd = binary.JSON_CODEC.decodeString(s, task.commandZ);
         if (cmd.type !== "start" && cmd.type !== "stop") continue;
         const t = await client.tasks.retrieve({ key: cmd.task });
         await client.statuses.set(

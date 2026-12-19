@@ -58,17 +58,31 @@ var _ = It(
 		}
 		other := MustSucceed(db.OpenWriter(ctx, open(30)))
 		write(other, 30, 31)
-		Expect(other.Close()).To(Succeed())
+		Expect(other.Close(ctx)).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, open(10)))
 		write(w, 10, 11, 12)
-		// The new writer would start inside the data of the other writer, as an open of
-		// it refuses.
-		Expect(db.Handoff(ctx, w, open(30))).Error().To(SatisfyAll(
+		// The claims of the next writer would start inside the data of the other
+		// writer, so the handoff refuses, and w goes on.
+		cfg := open(30)
+		cfg.Inheriting = true
+		next := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(db.Handoff(ctx, idx, w, next)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("inside its stored data from 30000000000")),
 			MatchError(ContainSubstring("write conflict")),
+			Not(beMarked(cesium.ErrHandoffRefused)),
 		))
+		Expect(next.Close(ctx)).To(Succeed())
+		write(w, 13)
+		Expect(w.Close(ctx)).To(Succeed())
+		got := make([]int64, 0, 6)
+		for _, s := range MustSucceed(
+			db.Read(ctx, telem.TimeRangeMax, data),
+		).Get(data).Series {
+			got = append(got, s.Unmarshal[int64]()...)
+		}
+		Expect(got).To(Equal([]int64{10, 11, 12, 13, 30, 31}))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	},
 )

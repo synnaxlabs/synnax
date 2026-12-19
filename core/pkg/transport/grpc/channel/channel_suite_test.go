@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcchannel "github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
@@ -25,7 +24,7 @@ import (
 
 var (
 	transport api.Transport
-	conn      *fgrpc.ClientConn
+	conn      *grpc.ClientConn
 )
 
 func TestChannel(t *testing.T) {
@@ -36,13 +35,7 @@ func TestChannel(t *testing.T) {
 
 var _ = BeforeSuite(func() {
 	ShouldNotLeakGoroutines()
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		grpcchannel.New(&transport, api.NewErrorCodec()).BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	conn = Connect(grpcchannel.New(&transport, api.NewErrorCodec()).BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

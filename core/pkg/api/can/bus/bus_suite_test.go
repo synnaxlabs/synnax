@@ -66,7 +66,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
-// grant grants the actions on the objects to u.
 func grant(
 	ctx SpecContext,
 	u user.User,

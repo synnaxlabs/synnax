@@ -32,7 +32,7 @@ Driver that restarts while the Core is down still starts with no tasks.
   no storage.
 - **The Driver gives up**: After about 2.8 hours it stops every task and exits
   (`driver/rack/rack.h:340-346`, `driver/rack/rack.cpp:72`). A Core on a new minor makes
-  it restart and refuse every integration (`driver/rack/remote.cpp:197-220`).
+  it restart and refuse every integration (`driver/rack/remote.cpp:231-249`).
 
 ## 2 Principles
 
@@ -56,20 +56,111 @@ Driver that restarts while the Core is down still starts with no tasks.
 
 `bypass::pipeline::Writer::write` (`driver/bypass/pipeline/writer.h:43-61`) publishes to
 the bus and hands the frame to a `bypass::pipeline::Forwarder` (NEW), which opens,
-writes, and reopens the task's Core writer on its own thread. `open_writer` returns at
-once. The handoff queue holds 64 MB.
+writes, and reopens the task's Core writer on its own thread. `open_writer` waits for
+the first open, and returns once it succeeds, fails for good, or fails with a transient
+error, such as an unreachable Core or a missing license. All forwarders share one queue
+budget, the Driver setting `outage.queue_size`, 256 MB by default. The forwarder sends
+each frame at once. Frames that come during a send go together in the next one. A stop
+sends what the queue holds for at most `outage.drain_timeout`, 5 s by default, then
+cancels the Core stream, and drops and counts the rest. A stop during a backoff drops
+and counts the queue at once, because the Core is down and the forwarder does not try it
+again. A stop cancels a Core open in progress at the drain deadline.
 
-After a transient or interrupted Core error (§3.8), the forwarder closes the live
-writer, spools the queued frames in order, and reopens the live writer only after the
-queue is empty. Every spooled frame therefore comes before the next live session, as RFC
-0095 §4.4 requires.
+The forwarder retrieves the channels of a writer before its first Core open. The bus
+keeps the clock of each channel that a retrieve gives in the file `data/channel_clocks`,
+with the key of the cluster. When a retrieve fails, the bus gives each channel of the
+writer the clock that the file kept. A channel that the Driver never saw, or a file that
+is missing, damaged, or from another cluster, gives clock 0 until a retrieve succeeds.
+For the outage, Arc pairs those series with synthetic timestamps, and the clocks change
+when the Core returns. Only local pairing is affected: the Core sets the clocks of
+stored data.
+
+After a transient or interrupted Core error (§3.8), the forwarder closes the live writer
+and stores its queue in held spool segments, which the drainer does not take. A task
+authority change during the outage closes the open segment and goes after it. The
+forwarder does not send these changes to the Core. It keeps them only to order the
+segments and to set the authority of the next open.
+
+When the Core returns, the forwarder sends the outage through two writers on its own
+thread. The live writer streams new frames at once, so they never wait behind the
+outage. A `PersistOnly` backlog writer sends the held segments, oldest first, in slices
+of `backlog_slice` (50 ms by default) between sends of the live writer. Replayed frames
+do not reach Core streamers. A Core error on either writer closes both.
+
+- **Writer start and authority**: The backlog writer opens at the oldest outage frame,
+  so its claim covers the replay. The live writer opens with no start, so it claims no
+  time until its first frame, and its claim then starts at that frame (RFC 0095 §4.2).
+  The outage of this task, of other tasks on the same channels, and of the drainer stays
+  free for their writers, whatever the clocks of the Driver and the Core read. Frames
+  that the task read just before the open, or queued during a backoff, reach the live
+  writer. For each channel, the live writer opens at the lower of the authority last
+  sent and the newest authority of the outage, so a reconnect never takes back a channel
+  that the task let go.
+- **Held range**: When the claim of another writer holds the range of the outage, the
+  Core refuses the backlog writer with `sy.control.unauthorized.held` at an open, or
+  `sy.validation.held` at a commit. The backlog waits for at most `held_wait`, 5 min by
+  default, with the task status "Waiting for another writer", then drops and counts its
+  frames.
+- **Order across tasks**: When another task, running or stopped, spooled earlier frames
+  of a channel, the backlog writer commits, closes, and waits for them, with the task
+  status "Waiting for frames from another task". It then opens again at its next frame,
+  so its claim and the stored data leave the gap free for those frames. When the drainer
+  keeps its earliest mark on the channels for `held_wait`, as when it cannot send a
+  segment, the backlog stops waiting for the drainer and sends past its marks until the
+  backlog ends. The Core can then refuse the frames of the drainer, which it counts. The
+  live writer never waits.
+- **Restart claim**: Before its first Core open, a forwarder holds the shared segments
+  of the same cluster, task, and channels that no reader has open, such as those of a
+  run before a Driver restart, and sends them through its backlog writer.
+- **Commit bound**: A replay commits at least once each `commit_frames` frames, 65,536
+  by default. The live writer commits once `commit_interval` (1 s) passes after a send,
+  or once 1,024 frames, or 512 KB in at least 16 frames, wait since its last commit. The
+  Driver keeps up to 1 MB of the confirmed frames for the task thread to reuse, which
+  holds a commit of frames of up to 64 KB, and frees the rest. Large frames, which a
+  commit stops for a round trip, commit at most once per 16 frames. The queue size does
+  not count the frames that wait for a commit, so a writer also commits its 512 KB once
+  the frames that all tasks hold this way reach a 16th of the queue size.
+- **Frames the Core holds**: After a lost commit response or a restart, the Core can
+  hold replayed frames, or a frame of the queue that a lost writer sent. The live writer
+  has no start, so the Core reports such a frame at a write, not at the open. The client
+  reports the error only at a later write or at the next commit, and the Core takes no
+  write after it. After a live overlap, the forwarder stores the frames sent since the
+  last commit in the spool before its queue, and the backlog writer sends them. When the
+  spool is full, those frames go back to the front of the queue. Overlaps that repeat
+  within a minute, as after the host clock steps back, back off and show on the task
+  status, and stop the forwarder once they last a minute. An overlap at a commit marks
+  the frames since the last commit, and the next writer commits each one alone. It finds
+  the first frame that the Core does not hold with a binary search over writer opens at
+  authority 0, which take no channel. A marked frame that the Core refuses as an overlap
+  counts as delivered.
+- **Hand-off**: The drainer gets the held segments that are left when the task stops or
+  the drain deadline passes, and a segment that fails `read_attempts` opens or reads, 3
+  by default. No writer of the task claims the time of that segment, so the drainer can
+  write it into the gap.
 
 gRPC finds a silent network loss only when a keepalive ping goes unanswered, so the
 Driver pings the Core every 10 s and closes a connection whose ping goes 20 s without an
 answer. That fails every call on the connection, the forwarder's included, in about 30
-s. The Core accepts pings as often as every 5 s. The 64 MB queue covers that time at up
-to about 2 MB/s. A reachable Core too slow for the task fills it, and `write` then drops
-the frame and counts it.
+s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that time at
+up to about 8 MB/s for all tasks together. A reachable Core too slow for a task makes
+`write` wait, as a direct Core writer does, so no frame drops. It waits while the Core
+has queued frames to send. Frames that queued during an outage do not count, so a task
+does not wait for the backlog to drain. Without a spool, it also waits for space when
+the budget is full. With one, the frame goes to disk (§3.3). The stall bound is 2 ms, or
+8 times the average time the Core takes per frame when that is longer. Until the Core
+takes its second frame, it is 50 ms, since a first frame can be slow. A frame that takes
+the stall bound or longer stays out of the average, but three such frames in a row show
+a slower Core, and the last one sets the average. A Core that takes no frame for the
+stall bound counts as stalled, and `write` does not wait on it. One `write` waits at
+most the stall bound for the Core, and then the frames it waited behind stop counting. A
+stop ends the wait. While the Core is unreachable, a `write` to a full queue without a
+spool drops the frame and counts it.
+
+After a short network loss, the Core can still hold the old writer's control subject and
+refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue
+and reopens for up to 1 min from the first refusal, as the acquisition pipeline does
+(`pipeline::SubjectRefusals`), then stops with the refusal. Two Drivers on one rack
+therefore still fail.
 
 Any other Core error, such as a deleted channel, closes the forwarder; the next `write`
 returns it and the task stops as today (`acquisition.cpp:162-167`).
@@ -79,9 +170,27 @@ returns it and the task stops as today (`acquisition.cpp:162-167`).
 Today the local mirror applies only increases (`driver/control/state.h:79-92`). While
 the Core is down, `control::States` tracks each local writer's authority per channel and
 applies decreases and closes too, so two tasks on one Driver can hand off a channel. The
-forwarder opens each Core writer with the authorities in effect. On reconnect, the
-forwarders open before the task manager retrieves control states
-(`driver/task/manager.cpp:260-271`).
+forwarder opens each Core writer at the lower of the authority it last sent and the
+newest authority of the outage, for each channel, so a reconnect never takes back a
+channel the task let go. A change that is still in the live queue, and not in the
+outage, does not lower the open, so the frames queued before it go to the Core at the
+authority they were written with. It sends the frames of the outage through a
+`PersistOnly` writer, which takes no control, and does not send the authority changes of
+the outage (§3.0). When the claim of another writer holds the range of the outage past
+`held_wait`, the forwarder drops those frames and counts them as uncontrolled. The next
+gate opens only after the writer sends the last change it queued before the open. While
+the Core is connected, its holder of a channel decides for the writers open on the Core.
+A writer that has not opened on the Core yet competes with that holder by the Core's
+rule, so a reconnect never hands a channel to a writer with less authority. The read of
+control state after a reconnect ends the backoff of each forwarder that still waits, one
+at a time in the order their gates opened. A forwarder whose own backoff ends first
+opens before that read, so the Core can then break a tie in a different order than the
+gates.
+
+Authority changes go through the forwarder queue in order with the frames. While the
+Core is up, only an increase applies to the local mirror at once. A decrease reaches the
+Core and the other writers only after the frames queued before it, which can take
+seconds when the Core is slow.
 
 ### 3.2 Streamers read the bus without the Core
 
@@ -91,19 +200,48 @@ a transient or interrupted Core error never ends `read`.
 
 ### 3.3 The spool
 
+RFC 0120 §4.9 amends this section: the spool records the keys that the authority filter
+dropped, the drainer opens on the present keys of each frame, with auto commit off, and
+moves its read offset only after a commit, which then persists, returns, and it retries
+each storage error of the Core with backoff, setting aside only a segment that fails its
+own checks.
+
 `spool::Spool` (NEW) is one per Driver, in the state directory
 (`driver/rack/state.h:17-28`), capped at 10 GB by default in the Driver config. A full
-spool refuses new frames and counts them, so each segment stays contiguous. A segment
-holds one forwarder's outage: a header with the cluster key, the subject, and the
-channels with their data types, then the frames as `driver.spool.pb.Frame` records
-without data types, and a close record when its writer closes. A writer starts a new
-segment at 1 GiB, so space frees as segments drain. The spool syncs each second or each
-64 MB. A reader of a closed segment treats any damage as corrupt. At open, the spool
-cuts the damaged tail of a segment without a close record, syncs it, and closes it. The
-cap, a 1 GB free-space floor, the segment size, and both sync limits are Driver config
-settings. The forwarder spools `states->filter(fr, subject)`, the frame the bus
-publishes, and drops virtual calculated channels
-(`core/pkg/service/channel/writer.go:407-408`).
+spool refuses new frames, so each segment stays contiguous. A queued frame that the
+spool refuses because it is full or its disk fails goes back to the front of the
+forwarder queue with the frames after it, and the forwarder tries the spool again at its
+next backoff, and the task status shows the refusal with what to do, such as free disk.
+A queued frame that neither the spool nor the Core takes is dropped and counted once:
+when the task stops, or when a permanent Core error stops the forwarder. While the queue
+budget is full, new writes go to a spill, described below. A frame that the spool can
+never take, as it is too large, is dropped and counted at once. A segment holds one
+forwarder's outage: a header with the cluster key, the subject, and the channels with
+their data types, then the frames as `driver.spool.pb.Frame` records without data types,
+and a close record when its writer closes. A writer starts a new segment at 1 GiB, so
+space frees as segments drain. The spool syncs each second or each 64 MB. A reader of a
+closed segment treats any damage as corrupt. At open, the spool cuts the damaged tail of
+a segment without a close record, syncs it, and closes it. The cap, a 1 GB free-space
+floor, the segment size, and both sync limits are Driver config settings. The forwarder
+spools the channels of a frame that the task held at its write, as the route of the
+write gives them, so a hand-off after the write does not drop them. It spools virtual
+channels too.
+
+A write that finds the queue budget full starts a spill: a thread that writes the new
+frames to a held segment, in their place in the queue. At most `outage.spill_size` of
+frames, 64 MiB by default, wait in memory for that disk write, and then `write` waits.
+When the spool refuses a frame of a spill, the result depends on the Core:
+
+- **Reachable Core**: The spill keeps the refused frame and the frames after it in
+  memory and sends them to the Core in order. Later writes to a full queue wait for the
+  Core.
+- **Unreachable Core**: The refused frames drop and count as `unspooled`, so the data
+  has a hole there. One refusal loses at most the frames that wait in the memory of the
+  spill: `outage.spill_size`, or one larger frame. Later writes to a full queue drop and
+  count until a Core writer opens.
+
+In both cases, a failed disk can also lose the frames that the segment buffers, up to 1
+MiB. They count as `unspooled` too.
 
 The spool and the outbox (§3.4) share one file format, `journal` (NEW). A file starts
 with a magic for its kind, a format version, flags, a random salt, the sync size and
@@ -116,16 +254,33 @@ or fails its CRC ends the file when it starts in the last sync size plus one lar
 record of the file start, which a crash can leave unsynced, and the writer cuts the rest
 and reports how much it cut. Damage before that fails the open as corrupt.
 
-The spool's own drainer thread sends segments whenever the Core is reachable, so a
-segment survives its task stopping, a config change, a second outage, and a restart. For
-each segment it opens a `PersistOnly` writer at the segment's first timestamp with auto
-commit off (`client/cpp/framer/framer.h:282-325`), and moves its read offset only after
-a commit succeeds (RFC 0095 §4.0 and §4.4).
+The spool's own drainer thread sends the segments that no forwarder holds whenever the
+Core is reachable (§3.0), so a segment survives its task stopping, a config change, a
+second outage, and a restart. For each segment it opens a `PersistOnly` writer at the
+segment's first timestamp with auto commit off (`client/cpp/framer/framer.h:282-325`),
+and moves its read offset only after a commit succeeds (RFC 0095 §4.0 and §4.4). When
+segments share a channel, the drainer sends their frames in time order. It reads the
+next frame of each segment from disk, and where their times cross, it commits, closes
+the writer, and opens the writer of the other segment. A spill segment has a smaller key
+than the outage segment of its run but newer frames, so the drainer sends the older
+segment first, and a task that claims its run during the drain gets only the newer one.
+The drainer also stops before the frames that are later than the earliest mark of a
+running forwarder on the same channels, and a backlog writer stops before a frame that
+is later than a mark of the drainer. Each one waits only for an earlier mark, and when
+two forwarders wait for each other, the one with the earlier frame goes first, so
+crossed marks cannot stop them all. At open, the spool gives the drainer a mark on each
+segment at its next frame, and a restart claim gives the marks of its segments to the
+forwarder.
 
-- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim. The
-  drainer retries with backoff.
+- **Open fails with `ErrUnauthorized`**: An old live writer still holds the claim, and
+  the Core refuses with `sy.control.unauthorized.held`. The drainer retries with
+  backoff.
 - **Commit reaches stored data**: The drainer drops the overlap and counts it.
 - **Segment from another cluster**: The drainer deletes and counts it.
+- **Channel deleted during the outage**: The drainer sends the other channels of the
+  segment, and drops and counts the samples of the deleted channel once their read
+  offset moves. A frame that the Core refuses counts only as a refused frame. The rack
+  status shows the count.
 - **Segment fails its checks**: The spool renames it to `<key>.seg.bad`, keeps it, and
   reports it in a rack status. A read error repeats, so the drainer never skips a frame.
 
@@ -160,6 +315,14 @@ outbox refuses and counts new calls. It still takes the first `range.end` of one
 last `max_open_ranges` ranges whose create it took, while it holds fewer than
 `max_ends_when_full` such ends.
 
+Each segment starts with a header record that holds the cluster key, as a spool segment
+does (§3.3). When the outbox opens, it deletes the segments of another cluster and
+counts their unsent calls, and the rack status shows the count. The sets of one status
+count once, because the outbox would send only the last. A segment with unsent calls and
+no header fails the open as corrupt. Before each send, the outbox checks that the Core
+is still the cluster of its calls. While it is another cluster, the outbox holds its
+calls, until the Driver restarts for the new cluster (§3.6) and deletes them.
+
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
 older than the stored status does not replace it.
@@ -174,6 +337,8 @@ to the `arc.Program` the Driver runs
 (`core/pkg/service/channel/calculation/compiler/compile.go:106-241`). The Arc task runs
 each module on its base inputs and streams those inputs instead. Inputs from another
 Driver go stale during an outage. The Core keeps computing the channel for the Console.
+RFC 0120 §4.9 amends this section: the Driver pairs inputs through a C++ twin of the
+join node, and running operations keep `main`'s behavior.
 
 The modules run on the control task's streamer thread, before the frame reaches the
 runtime, at the C++ Arc runtime's cost of about 0.37 µs per sample per module. A
@@ -193,7 +358,7 @@ interrupted enrollment is not sent again, since a rack create is not safe to sen
 On reconnect the task manager deploys again only tasks whose config changed
 (`driver/task/manager.cpp:714-724`).
 
-When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:209-218`), the
+When `check_core` finds a Core on another minor (`driver/rack/remote.cpp:235-248`), the
 Driver does not restart. It keeps its running tasks, starts no new ones, and treats the
 Core as unreachable except for one rack status: "Driver needs an update", whose
 description says the Console cannot stop its tasks until the Driver restarts, and keeps
@@ -236,24 +401,25 @@ restart, a Core kill, and a proxy stall. Only the outage length is a `hold`.
 
 - **`cores.Process`**: Adds `kill`, `stop`, and `start(binary)`. Tests set
   `persisted=True`, and `stop` and `kill` keep the data directory.
-- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory, and
-  takes the `outage` settings.
+- **`drivers.Process`**: Adds `restart(binary)`, which keeps the state directory and
+  returns false if it had to kill the Driver. Takes the `outage` settings.
 - **`SeverableProxy`**: Adds a bind address, `stall`, and `resume`. A stall holds old
   and new connections, forwards no byte, and passes no close. `resume` sends held
-  chunks.
+  chunks. `replace` changes bytes in the replies of the Core, such as its version, until
+  `keep`.
 
 Per §3.3, an outage may leave one gap at its start, ending when the Driver finds the
 fault (about 30 s for a stall). The reported loss is at most the gap. No other gap or
 repeat is allowed.
 
-| Test                       | Fault and setup                                                                               | Checks                                                                      |
-| -------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                      | All counts and samples arrive, less the gap                                 |
-| `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                     | The coil follows the second; the Core gets the commands of both in order    |
-| `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                       | The stage moves; the status and range arrive with outage times; no loss     |
-| `driver/outage_spool_full` | `cap` 256 kB, `segment_bytes` 64 kB, `sync_bytes` 16 kB, `sync_interval` 1 s, counter at 1 ms | Samples missing after the spool fills equal the refused count               |
-| `driver/outage_restart`    | Driver restart during the outage                                                              | No task runs until the Core returns; the spool and outbox drain             |
-| `driver/outage_new_minor`  | Release-stamped Driver on the dev Core, then a Core one minor up on the same data             | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
+| Test                       | Fault and setup                                                                                       | Checks                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `driver/outage_data`       | Arc counter at 10 ms, Modbus read at 100 Hz, Arc copy of it from the bus                              | All counts and samples arrive, less the gap                                 |
+| `driver/outage_control`    | Two Arcs write one Modbus coil at authority 200 and 100; the first closes                             | The coil follows the second; the Core gets the commands of both in order    |
+| `driver/outage_effects`    | Arc reads a calculated channel, sets a status, creates and ends a range                               | The stage moves; the status and range arrive with outage times; no loss     |
+| `driver/outage_spool_full` | Spool 150 kB, its segments 64 kB, sync 16 kB, queue 32 kB; counter at 10 ms; outage 70 s              | Missing samples equal the frames the task status counts as dropped          |
+| `driver/outage_restart`    | Driver restart during the outage                                                                      | No task runs until the Core returns; the spool and outbox drain             |
+| `driver/outage_new_minor`  | Release-stamped Driver on a Core that a proxy shows as its minor; then its real version, one minor up | "Driver needs an update"; the Arc runs on; then the dev Driver on its state |
 
 `outage_new_minor` never starts an older Core, which refuses newer data. The swap
 restarts the counter at 1: the old span drains with no gap, and the gap before the new
@@ -291,6 +457,14 @@ Running control logic offline needs no new model, because Arc already runs in th
 
 Phases 1 and 2 help today on their own. After phases 3 and 5, tasks run through an
 outage and offline data is dropped with a count; phase 7 keeps it.
+
+Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
+of these phases take their blockers from this table too.
+
+| Phase    | Waits for                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 7        | Nothing: it is built, with item 2 of RFC 0120 §4.9, Amendments to RFC 0113, except the part from RFC 0120 Phase 50 and the spec that fills the disk during a drain, which waits for a Core under test whose disk a spec can fill: the drainer specs run on a Core in memory, and the fault file system of `x/go/io/fs/testutil/fault` reaches only Go specs. RFC 0120 Phase 31 follows it |
+| 10 to 11 | RFC 0120 Phase 55, the C++ join of rack calculations                                                                                                                                                                                                                                                                                                                                      |
 
 | Phase | Scope                                                      | Touches                                                                                                                      | Depends on         |
 | ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------ |

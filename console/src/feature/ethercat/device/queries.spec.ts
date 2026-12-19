@@ -14,7 +14,7 @@ import {
   task,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { caseconv, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -303,7 +303,7 @@ describe("useSetStandalone", () => {
         for (;;) {
           const frame = await streamer.read();
           for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-            const cmd = task.commandZ.parse(sample);
+            const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
             if (cmd.task !== read.key && cmd.task !== scan.key) continue;
             types.push(cmd.type);
             if (cmd.type === "stop") await answerCommand(client, read, cmd);

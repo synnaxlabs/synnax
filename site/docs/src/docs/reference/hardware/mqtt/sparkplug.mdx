@@ -53,8 +53,9 @@ The **Sparkplug B** settings of the broker control the host application:
 - **Groups** -> the group IDs that the **Add data** dialog searches. Separate them with
   commas. Empty searches all groups.
 
-In code, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
-`mqtt.broker.PassiveSparkplugMode()`.
+In Python, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
+`mqtt.broker.PassiveSparkplugMode()`. In TypeScript, it is
+`{ type: "primary", hostId: "synnax" }` or `{ type: "passive" }`.
 
 Set a host ID only when your edge nodes name Synnax as their primary host and hold their
 data until that host is online. Each host ID must be in use by one application only.
@@ -84,7 +85,7 @@ virtual channel, store nothing, so they drop historical values with no warning.
 
 ## Read tags
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create read task**.
@@ -135,6 +136,50 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Give each tag a channel with its own index.
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const time = await client.channels.create({
+  name: "pump1_speed_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const speed = await client.channels.create({
+  name: "pump1_speed",
+  index: time.key,
+  dataType: "float32",
+});
+
+const task = await client.tasks.create({
+  name: "Line 1 tags",
+  rack: broker.rack,
+  type: "mqtt_read",
+  config: mqtt.readConfigZ.parse({
+    device: broker.key,
+    entries: [
+      {
+        type: "sparkplug",
+        group: "Plant",
+        edgeNode: "Line1",
+        device: "Pump1",
+        tag: "speed",
+        channel: speed.key,
+        dataType: "float32",
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -145,7 +190,7 @@ Each value written to the command channel becomes one `NCMD` message, or one `DC
 message for a tag of a device. Sparkplug B sends each command at quality of service 0,
 with no reply. To confirm a command, read the tag back with a read task.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create write task**.
@@ -181,13 +226,55 @@ task = sy.mqtt.WriteTask(
             edge_node="Line1",
             device="Pump1",
             tag="setpoint",
-            channel=cmd.key,
+            command=sy.mqtt.ChannelWriteCommand(channel=cmd.key),
             tag_type="double",
         )
     ],
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const cmdTime = await client.channels.create({
+  name: "pump1_setpoint_cmd_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const cmd = await client.channels.create({
+  name: "pump1_setpoint_cmd",
+  index: cmdTime.key,
+  dataType: "float64",
+});
+
+const task = await client.tasks.create({
+  name: "Pump 1 commands",
+  rack: broker.rack,
+  type: "mqtt_write",
+  config: mqtt.writeConfigZ.parse({
+    device: broker.key,
+    targets: [
+      {
+        type: "sparkplug",
+        group: "Plant",
+        edgeNode: "Line1",
+        device: "Pump1",
+        tag: "setpoint",
+        command: { type: "channel", channel: cmd.key },
+        tagType: "double",
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>
@@ -201,7 +288,7 @@ The edge node task makes the Core one Sparkplug B edge node. Each tag publishes 
 Synnax channel, and a SCADA system such as Ignition sees the channels as tags, with
 their births, deaths, and sequence numbers.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create Sparkplug edge
@@ -237,12 +324,47 @@ task = sy.mqtt.EdgeTask(
         sy.mqtt.EdgeTag(
             name="setpoint",
             channel=setpoint.key,
-            command_channel=setpoint_cmd.key,
+            command=sy.mqtt.ChannelEdgeCommand(channel=setpoint_cmd.key),
         ),
     ],
 )
 client.tasks.configure(task)
 task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const temperature = await client.channels.retrieve("line1_temperature");
+const setpoint = await client.channels.retrieve("line1_setpoint");
+const setpointCmd = await client.channels.retrieve("line1_setpoint_cmd");
+
+const task = await client.tasks.create({
+  name: "Line 1 edge node",
+  rack: broker.rack,
+  type: "mqtt_sparkplug_edge",
+  config: mqtt.edgeConfigZ.parse({
+    device: broker.key,
+    group: "Plant",
+    edgeNode: "Line1",
+    authority: 200,
+    tags: [
+      { name: "temperature", channel: temperature.key },
+      {
+        name: "setpoint",
+        channel: setpoint.key,
+        command: { type: "channel", channel: setpointCmd.key },
+      },
+    ],
+  }),
+});
+await task.start();
 ```
 
   </Fragment>
@@ -266,31 +388,41 @@ higher authority on the channel keeps control, so the command is dropped with a 
 
 A tag in a read task has these settings:
 
-| Setting                              | Default   | Notes                                  |
-| ------------------------------------ | --------- | -------------------------------------- |
-| Group <small>`group`</small>         |           | See [identify a tag](#identify-a-tag). |
-| Edge node <small>`edge_node`</small> |           | See [identify a tag](#identify-a-tag). |
-| Device <small>`device`</small>       | Empty     | Empty for a tag of the edge node.      |
-| Tag <small>`tag`</small>             |           | The name of the tag.                   |
-| Channel <small>`channel`</small>     |           | The channel that records the value.    |
-| Data type <small>`data_type`</small> | `float64` | The data type of the channel.          |
+| Field       | Default     | Notes                                  |
+| ----------- | ----------- | -------------------------------------- |
+| `group`     |             | See [identify a tag](#identify-a-tag). |
+| `edge_node` |             | See [identify a tag](#identify-a-tag). |
+| `device`    | `""`        | Empty for a tag of the edge node.      |
+| `tag`       |             | The name of the tag.                   |
+| `channel`   |             | The channel that records the value.    |
+| `data_type` | `"float64"` | The data type of the channel.          |
 
-In code, a tag to read is `SparkplugReadEntry`, of type `"sparkplug"`. A tag to command
-is `SparkplugWriteTarget`, with the same identity fields, a command `channel`, and
-**Sparkplug B type** (`tag_type`), which is `double` by default.
+In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
+`SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`. A
+tag to command has the same identity fields, a `command`, and a **Sparkplug B type**
+(`tag_type`), which is `"double"` by default. A command is `ChannelWriteCommand`, which
+sends the values written to an existing `channel`, or `NoneWriteCommand` (the default),
+which sends nothing. The Console gives a target with no command a new command channel at
+configure. It stores `CreateWriteCommand`, which names the command channel to create,
+until it creates the channel. The Core refuses to configure a target that holds it.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
-| Setting                                | Default | Notes                                              |
-| -------------------------------------- | ------- | -------------------------------------------------- |
-| Group <small>`group`</small>           |         | The group ID of the edge node.                     |
-| Edge node <small>`edge_node`</small>   |         | The edge node ID.                                  |
-| Authority <small>`authority`</small>   | 0       | 0 to 255. The authority of the writes of commands. |
-| Auto start <small>`auto_start`</small> | Off     | Starts the task each time the Core starts.         |
+| Field        | Default | Notes                                              |
+| ------------ | ------- | -------------------------------------------------- |
+| `group`      |         | The group ID of the edge node.                     |
+| `edge_node`  |         | The edge node ID.                                  |
+| `authority`  | `0`     | 0 to 255. The authority of the writes of commands. |
+| `auto_start` | `false` | Starts the task each time the Core starts.         |
 
-Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`double` by
-default), and a `command_channel` (0 rejects commands). Every birth declares the tags
-`bdSeq` and `Node Control/Rebirth`, so no tag of the task can use these names.
+Each of its tags (`EdgeTag`) has a `name`, a `channel`, a `tag_type` (`"double"` by
+default), and a `command`. A command is `NoneEdgeCommand` (the default), which rejects
+commands, or `ChannelEdgeCommand`, which writes commands to an existing `channel`. The
+Console stores `CreateEdgeCommand`, which names a command channel to create, until it
+creates the channel at configure. The Core refuses to configure a tag that holds it. In
+TypeScript, a tag is a plain object, and a command is a plain object with a `type` of
+`none`, `channel`, or `create`. Every birth declares the tags `bdSeq` and
+`Node Control/Rebirth`, so no tag of the task can use these names.
 
 ### Data types
 
@@ -347,6 +479,52 @@ Two tags of an edge node task have the same name, or share one command channel.
 <Problem.Fix>
 
 Give each tag its own name and its own command channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Tag ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Cause>
+
+A tag of an edge node task holds a `CreateEdgeCommand`. Only the Console creates its
+channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create the command channel, then give the tag a `ChannelEdgeCommand` with its key. Or
+configure the task from the Console.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Target ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Cause>
+
+A target of a write task holds a `CreateWriteCommand`. Only the Console creates its
+channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create the command channel, then give the target a `ChannelWriteCommand` with its key.
+Or configure the task from the Console.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"No enabled target of the task has a command channel"}>
+<Problem.Cause>
+
+Each enabled target of a write task holds a `NoneWriteCommand`, so the task sends no
+commands. A target also loses its command channel when the channel is missing, such as
+on import.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give a target a `ChannelWriteCommand` with the key of its command channel. Or configure
+the task from the Console, which creates a command channel for each target.
 
 </Problem.Fix>
 </Problem.Item>

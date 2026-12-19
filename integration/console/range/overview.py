@@ -233,9 +233,11 @@ class Overview(Surface):
         link_btn.click(timeout=5000)
 
     def open_csv_download_modal(self) -> None:
-        """Click the CSV download button in the range overview and wait for
+        """Click the download button in the range overview and wait for the
         modal."""
-        click_past(self.layout.page.locator("button:has(svg.lyra-icon--csv)"))
+        click_past(
+            self.layout.page.get_by_role("button", name="Download data", exact=True)
+        )
         self.layout.page.get_by_text("Download data for").wait_for(
             state="visible", timeout=5000
         )
@@ -519,14 +521,11 @@ class Overview(Surface):
         item.wait_for(state="hidden", timeout=5000)
 
     def _deselect_all_child_ranges(self) -> None:
-        """Deselect all child ranges by dispatching click on their checkbox
-        labels."""
         self.layout.deselect_all_items(
             self._get_child_ranges_section(), item_selector="[role='listitem']"
         )
 
     def _select_child_ranges(self, names: list[str]) -> Locator:
-        """Select multiple child ranges via their checkbox labels."""
         return self.layout.select_items(names, get_item_fn=self.get_child_range)
 
     def delete_child_ranges(self, names: list[str]) -> None:

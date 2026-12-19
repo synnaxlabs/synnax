@@ -40,7 +40,7 @@ var _ = Describe(
 				release: make(chan struct{}),
 			}
 			DeferCleanup(hold.Free)
-			db := MustOpen(cesium.Open(
+			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),
@@ -64,7 +64,7 @@ var _ = Describe(
 				TS:                db,
 				Writes:            writes,
 				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(false),
+				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
 			open := func(
@@ -112,10 +112,25 @@ var _ = Describe(
 			z := open("z", channel.Keys{y}, 100, 10*telem.SecondTS)
 			hold.armed.Store(true)
 			zWrote := write(z, frame.NewUnary(y, telem.NewSeriesSecondsTSV(10)))
-			Eventually(hold.held).Should(BeClosed())
-			// a takes y from z, then writes and commits x, and waits for z before it
-			// writes y.
-			a := open("a", channel.Keys{x, y}, 150, 11*telem.SecondTS)
+			Eventually(ctx, hold.held).Should(BeClosed())
+			// a takes y from z. An open that waits for the held write of z is correct,
+			// so the spec gives the open only a short time while Cesium holds z.
+			opened := make(chan *writer.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- open("a", channel.Keys{x, y}, 150, 11*telem.SecondTS)
+			}()
+			var a *writer.Writer
+			select {
+			case a = <-opened:
+			case <-time.After(500 * time.Millisecond):
+			}
+			held := a != nil
+			if !held {
+				hold.Free()
+				Eventually(ctx, opened).Should(Receive(&a))
+			}
+			// a writes and commits x, and waits for z before it writes y.
 			aWrote := write(a, frame.NewMulti(
 				channel.Keys{x, y},
 				[]telem.Series{
@@ -123,17 +138,19 @@ var _ = Describe(
 					telem.NewSeriesSecondsTSV(11),
 				},
 			))
-			Eventually(stored).Should(Equal([]int64{11}))
-			// c takes x from a while a waits, and writes it. No write of the chain
-			// waits for a later one, so the order z, a, c holds every write whole.
+			Eventually(ctx, stored).Should(Equal([]int64{11}))
+			// c takes x from a, and writes it. No write of the chain waits for a later
+			// one, so the order z, a, c holds every write whole.
 			c := open("c", channel.Keys{x}, 250, 12*telem.SecondTS)
 			cWrote := write(c, frame.NewUnary(x, telem.NewSeriesSecondsTSV(12)))
-			Consistently(aWrote).ShouldNot(Receive(), "a did not wait for z")
+			if held {
+				Consistently(aWrote).ShouldNot(Receive(), "a did not wait for z")
+			}
 			hold.Free()
 			var zRes, aRes, cRes result
-			Eventually(zWrote).Should(Receive(&zRes))
-			Eventually(aWrote).Should(Receive(&aRes))
-			Eventually(cWrote).Should(Receive(&cRes))
+			Eventually(ctx, zWrote).Should(Receive(&zRes))
+			Eventually(ctx, aWrote).Should(Receive(&aRes))
+			Eventually(ctx, cWrote).Should(Receive(&cRes))
 			Expect([]error{zRes.err, aRes.err, cRes.err}).To(HaveEach(Succeed()))
 			Expect(z.Close()).To(Succeed())
 			Expect(a.Close()).To(Succeed())

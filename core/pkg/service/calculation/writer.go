@@ -39,7 +39,7 @@ type Writer struct {
 	tx  gorp.Tx
 	// dispatchKey is stamped onto the broadcasts of the channel edits the writer makes.
 	dispatchKey string
-	table       *gorp.Table[Key, Calculation]
+	table       *gorp.Table[Key, *Calculation]
 	indexes     indexes
 	channels    *channel.Service
 	dispatcher  actions.Dispatcher[Key, Action]
@@ -92,7 +92,7 @@ func (w Writer) create(ctx context.Context, c *Calculation) error {
 	if err != nil {
 		return err
 	}
-	if err = w.compile(ctx, output, c); err != nil {
+	if err = w.compile(ctx, output, c, c.Primary != nil); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
@@ -231,31 +231,25 @@ func outputError(format string, ch channel.Channel) error {
 
 // Apply applies the actions to the calculation with the given key. The commit
 // broadcasts an action for each field that they changed, with its new value, in place
-// of the actions. When the expression or the operations change, the commit also sends
-// all the calculation fields of the output on the channel stream to each subject who
+// of the actions. When the channels that the calculation links change, the commit also
+// sends the calculation key of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts, such as a set of the reads that the new expression changed.
+// adds to acts: a set of the reads that the new expression changed, and a set of the
+// primary that it picks when that is not the primary that acts leave, or a remove when
+// it picks none. A primary that an action sets is named, and the save fails on it as
+// compile does, even when it is the stored primary. Otherwise it picks when acts leave
+// no primary, one that the new expression no longer reads, or one with no clock beside
+// a read with one, and it attaches a Repick when the pick replaces a primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](key)).
-		Entry(&c).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](key)), &c).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	return w.ApplyTo(ctx, c, acts...)
-}
-
-// ApplyTo applies the actions to c, which the caller read in the transaction of w, as
-// Apply does.
-func (w Writer) ApplyTo(
-	ctx context.Context,
-	c Calculation,
-	acts ...Action,
-) ([]Action, error) {
 	next, err := Reduce(c, acts...)
 	if err != nil {
 		return nil, err
@@ -270,12 +264,16 @@ func (w Writer) ApplyTo(
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	if err = w.compile(ctx, output, &next); err != nil {
+	reduced := next.Primary
+	named := next.Primary != nil && slices.ContainsFunc(acts, func(a Action) bool {
+		return a.Set != nil && slices.Equal(a.Set.Path, []string{"primary"})
+	})
+	if err = w.compile(ctx, output, &next, named); err != nil {
 		return nil, err
 	}
 	if err = w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(gorp.Context, Calculation) Calculation { return next }).
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(gorp.Context, *Calculation) *Calculation { return &next }).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -289,9 +287,23 @@ func (w Writer) ApplyTo(
 			Value: next.Reads,
 		}))
 	}
-	w.attach(next, slices.Concat(changes(c, next), computed)...)
-	if next.Expression != c.Expression || !sameOperations(next, c) {
-		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	if !samePrimary(next.Primary, reduced) {
+		computed = append(computed, primaryAction(next.Primary))
+		if reduced != nil {
+			w.svc.repicks.Add(w.tx, Repick{
+				Output: next.Output,
+				From:   *reduced,
+				To:     next.Primary,
+			})
+		}
+	}
+	// The broadcast holds the fields that acts changed, then computed, as the sender
+	// applies them. The primary that the save picks is in computed, not in changes.
+	sent := next
+	sent.Primary = reduced
+	w.attach(next, slices.Concat(changes(c, sent), computed)...)
+	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
+		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
 }
@@ -302,9 +314,8 @@ func (w Writer) ApplyTo(
 func changes(c, next Calculation) []Action {
 	var acts []Action
 	if next.Expression != c.Expression {
-		acts = append(acts, NewSetAction(SetPayload{
-			Path:  []string{"expression"},
-			Value: next.Expression,
+		acts = append(acts, NewSetExpressionAction(SetExpressionPayload{
+			Expression: next.Expression,
 		}))
 	}
 	if !sameOperations(next, c) {
@@ -313,35 +324,32 @@ func changes(c, next Calculation) []Action {
 			Value: next.Operations,
 		}))
 	}
-	switch {
-	case next.Primary == nil && c.Primary != nil:
-		acts = append(acts, NewRemoveAction(RemovePayload{Key: "primary"}))
-	case next.Primary != nil && (c.Primary == nil || *next.Primary != *c.Primary):
-		acts = append(acts, NewSetAction(SetPayload{
-			Path:  []string{"primary"},
-			Value: *next.Primary,
-		}))
+	if !samePrimary(next.Primary, c.Primary) {
+		acts = append(acts, primaryAction(next.Primary))
 	}
 	return acts
 }
 
-func sameOperations(a, b Calculation) bool {
-	return slices.Equal(
-		ToChannelOperations(a.Operations),
-		ToChannelOperations(b.Operations),
-	)
+// primaryAction returns the action that sets the primary input of a calculation to
+// primary, or that removes it when primary is nil.
+func primaryAction(primary *channel.Key) Action {
+	if primary == nil {
+		return NewRemoveAction(RemovePayload{Key: "primary"})
+	}
+	return NewSetAction(SetPayload{Path: []string{"primary"}, Value: *primary})
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
 // error when the expression does not compile, and an error wrapping
-// validate.ErrValidation when the primary of c is not a channel the expression reads or
-// the calculations the expression reads lead back to output. It sets the data type of
-// output to the type of the expression, and the reads of c to the channels the
-// expression reads.
+// validate.ErrValidation when the calculations the expression reads lead back to
+// output, or when setPrimary refuses the primary of c, which named marks as the user's.
+// It sets the data type of output to the type of the expression, the reads of c to the
+// channels the expression reads, and the primary of c as setPrimary does.
 func (w Writer) compile(
 	ctx context.Context,
 	output channel.Channel,
 	c *Calculation,
+	named bool,
 ) error {
 	analyzer := w.newAnalyzer()
 	result, err := analyzer.AnalyzeExpression(
@@ -354,7 +362,7 @@ func (w Writer) compile(
 	if err != nil {
 		return validate.PathedError(err, "expression")
 	}
-	return w.compileAnalyzed(ctx, analyzer, output, c, result)
+	return w.compileAnalyzed(ctx, analyzer, output, c, result, named)
 }
 
 // compileAnalyzed compiles c, which result analyzes, as compile does.
@@ -364,14 +372,8 @@ func (w Writer) compileAnalyzed(
 	output channel.Channel,
 	c *Calculation,
 	result compiler.AnalysisResult,
+	named bool,
 ) error {
-	if c.Primary != nil && !slices.Contains(result.Deps, *c.Primary) {
-		return validate.PathedError(errors.Wrapf(
-			validate.ErrValidation,
-			"channel %s is not a channel that the expression reads",
-			*c.Primary,
-		), "primary")
-	}
 	reads := slices.Concat(result.Deps, resets(c.Operations))
 	if err := w.checkCycle(ctx, analyzer, output, reads); err != nil {
 		return err
@@ -383,10 +385,18 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	if err := validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
+	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	if err != nil {
+		return err
+	}
+	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+		return err
+	}
+	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
+		Unclocked:      unclocked,
 	}), "operations"); err != nil {
 		return err
 	}
@@ -416,7 +426,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 
@@ -442,7 +452,7 @@ func (w Writer) recompile(
 	case err != nil:
 		return validate.PathedError(err, "expression")
 	}
-	return w.compileAnalyzed(ctx, analyzer, output, c, result)
+	return w.compileAnalyzed(ctx, analyzer, output, c, result, false)
 }
 
 var (
@@ -503,12 +513,12 @@ func (w Writer) checkCycle(
 			continue
 		}
 		visited.Add(s.key)
-		level, err := w.svc.pendingOf(ctx, w.tx, channel.Keys{s.key})
+		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, p := range level {
-			reads, err := calculationReads(ctx, analyzer, p)
+		for _, c := range calcs {
+			reads, err := calculationReads(ctx, analyzer, c, true)
 			if err != nil {
 				return err
 			}
@@ -603,10 +613,10 @@ func (w Writer) SetReads(
 	reads = slices.Sorted(slices.Values(lo.Uniq(reads)))
 	var next Calculation
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Calculation](c.Key)).
-		Change(func(_ gorp.Context, stored Calculation) Calculation {
+		Where(gorp.MatchKeys[Key, *Calculation](c.Key)).
+		Change(func(_ gorp.Context, stored *Calculation) *Calculation {
 			stored.Reads = reads
-			next = stored
+			next = *stored
 			return stored
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -621,15 +631,14 @@ func (w Writer) SetReads(
 // broadcasts to every reader of the output a set of its calculated flag to false.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	var deleted []Calculation
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
-		SkipMissingKeys().
-		Entries(&deleted).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
+		SkipMissingKeys(), &deleted).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Calculation](keys...)).
+		Where(gorp.MatchKeys[Key, *Calculation](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

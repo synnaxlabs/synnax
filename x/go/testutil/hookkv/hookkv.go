@@ -7,18 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package hookkv provides a kv.DB whose transaction commits a test can intercept, and
-// whose transaction reads and writes a test can fail.
+// Package hookkv provides an in-memory kv.DB whose transaction commits a test can
+// intercept, and whose transaction reads and writes a test can fail.
 package hookkv
 
 import (
 	"bytes"
 	"context"
-	"io"
+	"iter"
 	"sync"
 	"sync/atomic"
 
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -61,9 +65,20 @@ type keyHook struct {
 	hook   Hook
 }
 
-// Wrap returns a DB over db.
-func Wrap(db kv.DB) *DB {
-	return &DB{DB: db, keys: set.New[*keyHook](), faults: set.New[*fault]()}
+// New opens a DB over an in-memory Pebble DB.
+func New() *DB {
+	d := &DB{keys: set.New[*keyHook](), faults: set.New[*fault]()}
+	logger := pebblekv.NewNoopLogger()
+	base := lo.Must(pebble.Open("", &pebble.Options{FS: vfs.NewMem(), Logger: logger}))
+	d.DB = pebblekv.Wrap(base, pebblekv.Config{
+		Logger:    logger,
+		OnGet:     func(key []byte) error { return d.fail(OpGet, key) },
+		OnIterate: func(lower []byte) error { return d.fail(OpIterate, lower) },
+		OnSet:     func(key []byte) error { return d.fail(OpSet, key) },
+		OnDelete:  func(key []byte) error { return d.fail(OpDelete, key) },
+		OnCommit:  d.commit,
+	})
+	return d
 }
 
 type contextKey struct{}
@@ -125,9 +140,6 @@ func Hold(held chan<- struct{}, release <-chan struct{}) Hook {
 	}
 }
 
-// OpenTx implements kv.DB.
-func (d *DB) OpenTx() kv.Tx { return &tx{Tx: d.DB.OpenTx(), db: d} }
-
 func (d *DB) match(key []byte) Hook {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -139,55 +151,18 @@ func (d *DB) match(key []byte) Hook {
 	return nil
 }
 
-type tx struct {
-	kv.Tx
-	db      *DB
-	keyHook Hook
-}
-
-// Get implements kv.Reader.
-func (t *tx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
-	if err := t.db.fail(OpGet, key); err != nil {
-		return nil, nil, err
-	}
-	return t.Tx.Get(key, opts...)
-}
-
-// OpenIterator implements kv.Reader.
-func (t *tx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
-	if err := t.db.fail(OpIterate, opts.LowerBound); err != nil {
-		return nil, err
-	}
-	return t.Tx.OpenIterator(opts)
-}
-
-// Delete implements kv.Writer.
-func (t *tx) Delete(ctx context.Context, key []byte) error {
-	if err := t.db.fail(OpDelete, key); err != nil {
-		return err
-	}
-	return t.Tx.Delete(ctx, key)
-}
-
-// Set implements kv.Writer.
-func (t *tx) Set(ctx context.Context, key, value []byte) error {
-	if err := t.db.fail(OpSet, key); err != nil {
-		return err
-	}
-	if t.keyHook == nil {
-		t.keyHook = t.db.match(key)
-	}
-	return t.Tx.Set(ctx, key, value)
-}
-
-// Commit implements kv.Tx.
-func (t *tx) Commit(ctx context.Context, opts ...any) error {
-	commit := func() error { return t.Tx.Commit(ctx, opts...) }
+func (d *DB) commit(
+	ctx context.Context,
+	sets iter.Seq[[]byte],
+	commit func() error,
+) error {
 	if hook, ok := ctx.Value(contextKey{}).(Hook); ok {
 		return hook(commit)
 	}
-	if t.keyHook != nil {
-		return t.keyHook(commit)
+	for key := range sets {
+		if hook := d.match(key); hook != nil {
+			return hook(commit)
+		}
 	}
 	return commit()
 }

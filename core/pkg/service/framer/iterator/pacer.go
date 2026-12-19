@@ -1,0 +1,1003 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package iterator
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sort"
+
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// maxClockChunk is the most samples of each channel that one step of a clock reads.
+const maxClockChunk = 32768
+
+// clock reads the stored channels of one index for a history read that runs
+// calculations.
+type clock struct {
+	it    *framer.Iterator
+	index channel.Key
+	// through is the last stamp up to which the clock has read every sample of its
+	// channels in the current pass.
+	through telem.TimeStamp
+	ended   bool
+	// stamps holds the stamps of the clock's last chunk.
+	stamps []telem.Series
+}
+
+// step reads the next chunk of the clock's channels, and ends the clock when none
+// remains. Cesium ends a chunk of each channel at the stamp of its next sample, and
+// never splits a run of equal stamps, so the clock has read every sample before the
+// earliest end of its channels' chunks.
+func (c *clock) step() (framer.Frame, error) {
+	if !c.it.Next(AutoSpan) {
+		c.ended, c.stamps = true, nil
+		return framer.Frame{}, c.it.Error()
+	}
+	fr := c.it.Value()
+	c.stamps = fr.Get(c.index).Series
+	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
+	for key, s := range fr.Entries() {
+		ends[key] = max(ends[key], s.TimeRange.End)
+	}
+	through := telem.TimeStampMax
+	for _, end := range ends {
+		through = min(through, end)
+	}
+	if through == telem.TimeStampMax {
+		c.ended = true
+		return fr, nil
+	}
+	c.through = through - 1
+	return fr, nil
+}
+
+// sampled returns true when the clock's last chunk holds a stamp in tr.
+func (c *clock) sampled(tr telem.TimeRange) bool {
+	for _, s := range c.stamps {
+		n := int(s.Len())
+		i := sort.Search(n, func(i int) bool {
+			return s.ValueAt[telem.TimeStamp](i) >= tr.Start
+		})
+		if i < n && s.ValueAt[telem.TimeStamp](i) < tr.End {
+			return true
+		}
+	}
+	return false
+}
+
+// pacedModule is a calculation of a history read.
+type pacedModule struct {
+	compiler.Module
+	// clocks holds the positions of the clocks of the stored channels at the end of the
+	// module's chain.
+	clocks []int
+	// leads holds the positions of the clocks that give the module's output its stamps.
+	leads []int
+	// primaries holds the stored channels whose samples give the module's output its
+	// stamps.
+	primaries []channel.Channel
+	// window is the longest duration of a windowed operation of the module.
+	window telem.TimeSpan
+	// reads holds the positions of the modules whose output the module reads.
+	reads []int
+	// held holds the outputs, and their indexes, of the modules that the module joins
+	// as inputs other than its primary. They reach the module from before its from, so
+	// its join holds their samples there as it holds the samples that Load returns for
+	// a stored input.
+	held set.Set[channel.Key]
+	// from is the first stamp of the current pass that the module's join passes.
+	from telem.TimeStamp
+}
+
+// pass is a read forward through the calculations from one start.
+type pass struct {
+	open bool
+	done bool
+	// start is the first stamp that the pass returns, and from the first stamp that it
+	// reads.
+	start, from telem.TimeStamp
+}
+
+// pacer is a segment that runs the calculations of a history read. It reads the stored
+// channels at the end of their chains with one iterator per clock, and steps the clock
+// that has read the least time first, so each join has every input up to the stamps it
+// passes. A pass ends when the clocks of the requested calculations' primary inputs
+// end. Each request also goes to the stream of the requested stored channels, when
+// there is one.
+type pacer struct {
+	confluence.AbstractUnarySink[Request]
+	confluence.AbstractUnarySource[Response]
+	framer *framer.Service
+	// stored reads the requested stored channels, or is nil when the read requests
+	// none.
+	stored StreamIterator
+	// storedPipe runs requests on stored while the pacer flows.
+	storedPipe *framer.IteratorPipeline
+	clocks     []*clock
+	// leads holds the positions of the clocks of the requested calculations' primary
+	// inputs.
+	leads   []int
+	modules []pacedModule
+	calcs   []*calculator.Calculator
+	// keep holds the requested calculated channels, and untimed the ones among them
+	// that the read takes with no time.
+	keep, untimed set.Set[channel.Key]
+	bounds        telem.TimeRange
+	// cursor is where the next Next starts, and prevStart where the next Prev ends.
+	cursor, prevStart telem.TimeStamp
+	positioned        bool
+	// onSample is false after a seek until a Next or Prev moves the read to the nearest
+	// sample of a primary input, as a seek of stored channels does.
+	onSample bool
+	valid    bool
+	pass     pass
+	// until is the last stamp that a join passes in the current request.
+	until telem.TimeStamp
+	// held is the last stamp before the samples that the running calculator has not
+	// taken yet.
+	held telem.TimeStamp
+	// pending holds output past the end of the last Next with a span.
+	pending framer.Frame
+	err     error
+}
+
+type pacerConfig struct {
+	framer *framer.Service
+	// modules holds the calculations of the read in graph order.
+	modules []compiler.Module
+	// bases returns the stored channels at the end of the chain of a calculated
+	// channel.
+	bases func(channel.Key) ([]channel.Channel, error)
+	// keep holds the requested calculated channels, and untimed the ones among them
+	// that the read takes with no time.
+	keep, untimed set.Set[channel.Key]
+	bounds        telem.TimeRange
+	chunkSize     int64
+}
+
+// clockKeys groups the stored channels of a read by index: one group of keys per clock,
+// led by the index.
+type clockKeys struct {
+	byIndex map[channel.Key]int
+	keys    [][]channel.Key
+	// channels holds each channel added, by key.
+	channels map[channel.Key]channel.Channel
+}
+
+// add adds ch to the group of its index, and returns the position of the group.
+func (c *clockKeys) add(ch channel.Channel) int {
+	i, ok := c.byIndex[ch.Index()]
+	if !ok {
+		i = len(c.keys)
+		c.byIndex[ch.Index()] = i
+		c.keys = append(c.keys, []channel.Key{ch.Index()})
+	}
+	if _, added := c.channels[ch.Key()]; !added && ch.Key() != ch.Index() {
+		c.keys[i] = append(c.keys[i], ch.Key())
+	}
+	c.channels[ch.Key()] = ch
+	return i
+}
+
+// openPacer opens a pacer with the clocks of cfg's calculations.
+func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
+	p := &pacer{
+		framer:  cfg.framer,
+		keep:    cfg.keep,
+		untimed: cfg.untimed,
+		bounds:  cfg.bounds,
+		modules: make([]pacedModule, len(cfg.modules)),
+		held:    telem.TimeStampMax,
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Combine(err, p.close(ctx))
+		}
+	}()
+	chunk := int64(maxClockChunk)
+	if cfg.chunkSize > 0 {
+		chunk = min(chunk, cfg.chunkSize)
+	}
+	groups := clockKeys{
+		byIndex:  make(map[channel.Key]int),
+		channels: make(map[channel.Key]channel.Channel),
+	}
+	byOutput, err := p.paceModules(cfg, &groups)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range groups.keys {
+		it, err := cfg.framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:      k,
+			Bounds:    cfg.bounds,
+			ChunkSize: chunk,
+		})
+		if err != nil {
+			return nil, err
+		}
+		p.clocks = append(p.clocks, &clock{it: it, index: k[0]})
+	}
+	leads := make(set.Set[int])
+	for i := range p.modules {
+		m := &p.modules[i]
+		own, primaries := make(set.Set[int]), make(set.Set[channel.Key])
+		p.addLeads(own, primaries, i, byOutput, groups.byIndex)
+		m.leads = own.Slice()
+		for key := range primaries {
+			m.primaries = append(m.primaries, groups.channels[key])
+		}
+		if cfg.keep.Contains(m.Channel.Key()) || cfg.keep.Contains(m.Channel.Index()) {
+			leads.Add(m.leads...)
+		}
+	}
+	p.leads = leads.Slice()
+	slices.Sort(p.leads)
+	return p, nil
+}
+
+// paceModules sets the clocks that each module of cfg reads, grouped in groups, the
+// window of its operations, and the modules that it reads and holds. It returns the
+// position of each module by its output.
+func (p *pacer) paceModules(
+	cfg pacerConfig,
+	groups *clockKeys,
+) (map[channel.Key]int, error) {
+	byOutput := make(map[channel.Key]int, len(cfg.modules))
+	for i, mod := range cfg.modules {
+		byOutput[mod.Channel.Key()] = i
+		m := pacedModule{Module: mod}
+		bases, err := cfg.bases(mod.Channel.Key())
+		if err != nil {
+			return nil, err
+		}
+		for _, ch := range bases {
+			if c := groups.add(ch); !slices.Contains(m.clocks, c) {
+				m.clocks = append(m.clocks, c)
+			}
+		}
+		for _, op := range mod.Calculation.Operations {
+			m.window = max(m.window, window(op))
+		}
+		p.addReads(&m, i, byOutput)
+		p.modules[i] = m
+	}
+	return byOutput, nil
+}
+
+// addReads adds to m the positions of the modules before position i whose output m
+// reads, and holds the output and index of each one that m joins as an input other than
+// its primary.
+func (p *pacer) addReads(m *pacedModule, i int, byOutput map[channel.Key]int) {
+	joined := make(set.Set[channel.Key], len(m.JoinInputs))
+	if m.Calculation.Primary != nil {
+		for _, in := range m.JoinInputs {
+			if in.Key() != *m.Calculation.Primary {
+				joined.Add(in.Key())
+			}
+		}
+	}
+	for read := range m.Dependencies.Reads {
+		j, ok := byOutput[read]
+		if !ok || j >= i {
+			continue
+		}
+		m.reads = append(m.reads, j)
+		if joined.Contains(read) {
+			if m.held == nil {
+				m.held = make(set.Set[channel.Key])
+			}
+			m.held.Add(read, p.modules[j].Channel.Index())
+		}
+	}
+}
+
+// window returns the duration of op's window, or zero when op has none.
+func window(op calculation.Operation) telem.TimeSpan {
+	var w calculation.Window
+	switch v := op.Variant.(type) {
+	case calculation.MinOperation:
+		w = v.Window
+	case calculation.MaxOperation:
+		w = v.Window
+	case calculation.AvgOperation:
+		w = v.Window
+	case calculation.DerivativeOperation:
+	default:
+		panic(fmt.Sprintf("operation of unknown variant %T", op.Variant))
+	}
+	if w.Duration == nil {
+		return 0
+	}
+	return *w.Duration
+}
+
+// addLeads adds to leads the clocks of the primary input of the module at position i,
+// and to primaries its stored channels: its primary, or else, with no primary, the
+// inputs that reset no operation. A calculated input adds its own leads. A module whose
+// inputs give none adds every clock of its chain.
+func (p *pacer) addLeads(
+	leads set.Set[int],
+	primaries set.Set[channel.Key],
+	i int,
+	byOutput map[channel.Key]int,
+	byIndex map[channel.Key]int,
+) {
+	m := p.modules[i]
+	var inputs []channel.Key
+	if m.Calculation.Primary != nil {
+		inputs = []channel.Key{*m.Calculation.Primary}
+	} else {
+		resets := resetKeys(m.Calculation.Operations)
+		for _, d := range m.Dependencies.ChannelDigests {
+			key := channel.Key(d.Key)
+			if m.Dependencies.Reads.Contains(key) && !resets.Contains(key) &&
+				d.Index != d.Key {
+				inputs = append(inputs, key)
+			}
+		}
+	}
+	added := false
+	for _, in := range inputs {
+		if j, ok := byOutput[in]; ok {
+			p.addLeads(leads, primaries, j, byOutput, byIndex)
+			added = true
+			continue
+		}
+		for _, d := range m.Dependencies.ChannelDigests {
+			if channel.Key(d.Key) != in {
+				continue
+			}
+			if c, ok := byIndex[channel.Key(d.Index)]; ok {
+				leads.Add(c)
+				primaries.Add(in)
+				added = true
+			}
+		}
+	}
+	if !added {
+		leads.Add(m.clocks...)
+	}
+}
+
+// resetKeys returns the channels that reset an operation of ops.
+func resetKeys(ops []calculation.Operation) set.Set[channel.Key] {
+	resets := make(set.Set[channel.Key])
+	for _, op := range ops {
+		var w calculation.Window
+		switch v := op.Variant.(type) {
+		case calculation.MinOperation:
+			w = v.Window
+		case calculation.MaxOperation:
+			w = v.Window
+		case calculation.AvgOperation:
+			w = v.Window
+		}
+		if w.Reset != nil {
+			resets.Add(*w.Reset)
+		}
+	}
+	return resets
+}
+
+// Flow implements confluence.Segment.
+func (p *pacer) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	opts = append(opts, confluence.DeferErr(func() error { return p.close(sCtx) }))
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(p.Out)
+	if p.stored != nil {
+		req := confluence.NewStream[Request]()
+		res := confluence.NewStream[Response]()
+		p.stored.InFrom(req)
+		p.stored.OutTo(res)
+		storedCtx, cancel := signal.WithCancel(sCtx)
+		p.stored.Flow(storedCtx, confluence.CloseOutputInletsOnExit())
+		p.storedPipe = &framer.IteratorPipeline{
+			Requests:  req,
+			Responses: res,
+			Shutdown:  cancel,
+			WaitGroup: storedCtx,
+		}
+	}
+	sCtx.Go(func(ctx context.Context) error {
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case req, ok := <-p.In.Outlet():
+				if !ok {
+					return nil
+				}
+				if err := p.exec(ctx, req); err != nil {
+					return err
+				}
+			}
+		}
+	}, o.Signal...)
+}
+
+// exec runs req on the stored channels and the calculations, and sends their data
+// responses, then one ack.
+func (p *pacer) exec(ctx context.Context, req Request) error {
+	send := func(fr framer.Frame) error {
+		if fr.Count() == 0 {
+			return nil
+		}
+		return signal.SendUnderContext(ctx, p.Out.Inlet(), Response{
+			Variant: ResponseVariantData,
+			Command: req.Command,
+			Frame:   fr,
+		})
+	}
+	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
+	if p.storedPipe != nil {
+		stored := p.storedPipe.ExecFunc(req, func(res Response) error {
+			return send(res.Frame)
+		})
+		ack.Ack, ack.Error = stored.Ack, stored.Error
+	}
+	ok, err := p.run(ctx, req, send)
+	if err != nil && p.err == nil {
+		p.err = err
+	}
+	ack.Ack = ack.Ack || ok
+	if req.Command == CommandError {
+		ack.Error = errors.Combine(ack.Error, p.err)
+	} else if p.err != nil {
+		ack.Ack = false
+	}
+	return signal.SendUnderContext(ctx, p.Out.Inlet(), ack)
+}
+
+// run runs req on the calculations, and gives send each frame of their output. It
+// returns the ack of the calculations.
+func (p *pacer) run(
+	ctx context.Context,
+	req Request,
+	send func(framer.Frame) error,
+) (bool, error) {
+	var (
+		ok  bool
+		err error
+	)
+	switch req.Command {
+	case CommandSeekFirst:
+		p.clearErr()
+		ok, err = p.seek(p.bounds.Start, true)
+	case CommandSeekGE:
+		p.clearErr()
+		ok, err = p.seek(max(req.Stamp, p.bounds.Start), true)
+	case CommandSeekLast:
+		p.clearErr()
+		ok, err = p.seek(p.bounds.End, false)
+	case CommandSeekLE:
+		p.clearErr()
+		ok, err = p.seek(min(req.Stamp, p.bounds.End-1)+1, false)
+	case CommandNext:
+		if p.err != nil {
+			return false, p.err
+		}
+		ok, err = p.next(ctx, req.Span, send)
+	case CommandPrev:
+		if p.err != nil {
+			return false, p.err
+		}
+		ok, err = p.prev(ctx, req.Span, send)
+	case CommandSetBounds:
+		p.bounds, p.positioned, p.pass, p.pending = req.Bounds, false, pass{}, framer.Frame{}
+		p.clearErr()
+		ok = true
+	case CommandValid:
+		return p.positioned && p.valid, nil
+	case CommandError:
+		return p.err == nil, nil
+	default:
+		return false, errors.Newf("unknown iterator command %v", req.Command)
+	}
+	p.valid = ok && err == nil
+	return ok, err
+}
+
+// clearErr clears the read error of the pacer and of each clock, so that Close does
+// not return a fault that a seek or SetBounds has cleared. A clock fails a read only
+// when the pacer does, so a pacer with no error has no clock to clear.
+func (p *pacer) clearErr() {
+	if p.err == nil {
+		return
+	}
+	p.err = nil
+	for _, c := range p.clocks {
+		c.it.SetBounds(p.bounds)
+	}
+}
+
+// seek moves the read to at, forward when forward is true, and closes the open pass. It
+// returns true when a primary input has samples in the direction of the read.
+func (p *pacer) seek(at telem.TimeStamp, forward bool) (bool, error) {
+	p.cursor, p.prevStart, p.positioned, p.onSample = at, at, true, false
+	p.pass, p.pending = pass{}, framer.Frame{}
+	tr := telem.TimeRange{Start: at, End: p.bounds.End}
+	if !forward {
+		tr = telem.TimeRange{Start: p.bounds.Start, End: at}
+	}
+	if tr.Span() <= 0 {
+		return false, nil
+	}
+	for _, l := range p.leads {
+		it := p.clocks[l].it
+		if it.SetBounds(tr) && it.SeekFirst() {
+			return true, nil
+		}
+		if err := it.Error(); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// next runs a Next of span from the cursor. A fixed span gives the output of the stamps
+// before its end, and keeps the rest for the next call. It returns true when a primary
+// input has samples in the span, as a stored channel does, though a join can drop their
+// output. AutoSpan steps until a primary input has stepped and the output of that step
+// is complete.
+func (p *pacer) next(
+	ctx context.Context,
+	span telem.TimeSpan,
+	send func(framer.Frame) error,
+) (bool, error) {
+	if !p.positioned || p.cursor >= p.bounds.End {
+		return false, nil
+	}
+	if !p.onSample && span != AutoSpan {
+		first, found, err := p.leadChunks(
+			telem.TimeRange{Start: p.cursor, End: p.bounds.End},
+			true,
+		)
+		if err != nil || !found {
+			return false, err
+		}
+		p.cursor = first.Start
+	}
+	p.onSample = true
+	if !p.pass.open {
+		if err := p.openPass(ctx, p.cursor, p.bounds.End); err != nil {
+			return false, err
+		}
+	}
+	if span == AutoSpan {
+		return p.nextAuto(ctx, send)
+	}
+	end := min(p.cursor.Add(span), p.bounds.End)
+	p.until = end - 1
+	// The joins pass the samples that the last request's until held back.
+	out, err := p.calculate(ctx, framer.Frame{})
+	if err != nil {
+		return false, err
+	}
+	var (
+		stretch = telem.TimeRange{Start: p.cursor, End: end}
+		sent    bool
+		sampled = slices.ContainsFunc(p.leads, func(l int) bool {
+			return p.clocks[l].sampled(stretch)
+		})
+		lead int
+	)
+	for {
+		now, later := split(frame.Merge([]framer.Frame{p.pending, out}), end)
+		p.pending = later
+		if err = p.emit(now, &sent, send); err != nil {
+			return false, err
+		}
+		if p.pass.done || p.reached(end-1) {
+			break
+		}
+		if out, lead, err = p.step(ctx); err != nil {
+			return false, err
+		}
+		sampled = sampled || (lead >= 0 && p.clocks[lead].sampled(stretch))
+	}
+	p.cursor = end
+	return sent || sampled, nil
+}
+
+// nextAuto steps until the output holds samples, a primary input has stepped, and every
+// clock has read through that step, or until the pass ends.
+func (p *pacer) nextAuto(
+	ctx context.Context,
+	send func(framer.Frame) error,
+) (bool, error) {
+	p.until = telem.TimeStampMax
+	out, err := p.calculate(ctx, framer.Frame{})
+	if err != nil {
+		return false, err
+	}
+	var (
+		outs    = []framer.Frame{p.pending, out}
+		count   = p.pending.Count() + out.Count()
+		through = telem.TimeStampMax
+		stepped bool
+	)
+	p.pending = framer.Frame{}
+	for !p.pass.done && (!stepped || count == 0 || !p.reached(through)) {
+		out, lead, err := p.step(ctx)
+		if err != nil {
+			return false, err
+		}
+		outs, count = append(outs, out), count+out.Count()
+		if lead >= 0 {
+			stepped, through = true, p.clocks[lead].through
+		}
+	}
+	p.cursor = p.bounds.End
+	for _, c := range p.clocks {
+		if !c.ended {
+			p.cursor = min(p.cursor, c.through+1)
+		}
+	}
+	var sent bool
+	err = p.emit(frame.Merge(outs), &sent, send)
+	return sent, err
+}
+
+// prev runs a pass over the span before prevStart, or over the chunk of the primary
+// inputs before it for AutoSpan, and moves prevStart to the start of that span.
+func (p *pacer) prev(
+	ctx context.Context,
+	span telem.TimeSpan,
+	send func(framer.Frame) error,
+) (bool, error) {
+	if !p.positioned || p.prevStart <= p.bounds.Start {
+		return false, nil
+	}
+	before := telem.TimeRange{Start: p.bounds.Start, End: p.prevStart}
+	if !p.onSample || span == AutoSpan {
+		last, found, err := p.leadChunks(before, false)
+		if err != nil || !found {
+			return false, err
+		}
+		if !p.onSample {
+			before.End = last.End
+		}
+		if span == AutoSpan {
+			before.Start = last.Start
+		}
+	}
+	p.onSample = true
+	end, start := before.End, before.Start
+	if span != AutoSpan {
+		start = max(p.bounds.Start, end.Add(-span))
+	}
+	if err := p.openPass(ctx, start, end); err != nil {
+		return false, err
+	}
+	p.until = telem.TimeStampMax
+	var sent bool
+	for !p.pass.done {
+		out, _, err := p.step(ctx)
+		if err != nil {
+			return false, err
+		}
+		if err = p.emit(out, &sent, send); err != nil {
+			return false, err
+		}
+	}
+	p.pass = pass{}
+	p.prevStart, p.cursor = start, end
+	return sent, nil
+}
+
+// leadChunks reads the chunk at the start of tr from the clock of each primary input,
+// or at its end when forward is false. It returns the earliest start and the latest end
+// of those chunks, or false when no such clock has samples in tr.
+func (p *pacer) leadChunks(
+	tr telem.TimeRange,
+	forward bool,
+) (telem.TimeRange, bool, error) {
+	var (
+		chunks = telem.TimeRange{Start: telem.TimeStampMax, End: telem.TimeStampMin}
+		found  bool
+	)
+	for _, l := range p.leads {
+		it := p.clocks[l].it
+		ok := it.SetBounds(tr)
+		if forward {
+			ok = ok && it.SeekFirst() && it.Next(AutoSpan)
+		} else {
+			ok = ok && it.SeekLast() && it.Prev(AutoSpan)
+		}
+		if !ok {
+			if err := it.Error(); err != nil {
+				return telem.TimeRange{}, false, err
+			}
+			continue
+		}
+		for _, s := range it.Value().SeriesSlice() {
+			if s.Len() > 0 {
+				chunks.Start = min(chunks.Start, s.TimeRange.Start)
+				chunks.End = max(chunks.End, s.TimeRange.End)
+				found = true
+			}
+		}
+	}
+	return chunks, found, nil
+}
+
+// emit sends fr, kept to the requested calculations, and sets sent when it holds
+// samples.
+func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error) error {
+	fr = fr.KeepTimed(p.keep, p.untimed)
+	if fr.Count() == 0 {
+		return nil
+	}
+	*sent = true
+	return send(fr)
+}
+
+// openPass opens new calculators for a pass that returns the output from start to end.
+// A module starts no later than each module that reads it, and early enough to give its
+// last 17 outputs before the from of each module that holds it. A module with a
+// windowed operation then starts at the start of the window that holds that stamp. Each
+// clock reads from the earliest from of the modules whose chains hold it.
+func (p *pacer) openPass(ctx context.Context, start, end telem.TimeStamp) error {
+	if err := p.closeCalculators(ctx); err != nil {
+		return err
+	}
+	p.pending = framer.Frame{}
+	for i := range p.modules {
+		p.modules[i].from = start
+	}
+	from := start
+	for i := len(p.modules) - 1; i >= 0; i-- {
+		m := &p.modules[i]
+		if m.window > 0 {
+			m.from -= m.from % telem.TimeStamp(m.window)
+		}
+		for _, j := range m.reads {
+			u, back := &p.modules[j], m.from
+			if m.held.Contains(u.Channel.Key()) {
+				var err error
+				if back, err = p.lookBack(ctx, u, m.from); err != nil {
+					return err
+				}
+			}
+			u.from = min(u.from, back)
+		}
+		from = min(from, m.from)
+	}
+	earliest := make([]telem.TimeStamp, len(p.clocks))
+	for i := range earliest {
+		earliest[i] = telem.TimeStampMax
+	}
+	for i := range p.modules {
+		m := &p.modules[i]
+		for _, c := range m.clocks {
+			earliest[c] = min(earliest[c], m.from)
+		}
+	}
+	for i, c := range p.clocks {
+		c.through, c.ended, c.stamps = earliest[i]-1, false, nil
+		if !c.it.SetBounds(telem.TimeRange{Start: earliest[i], End: end}) ||
+			!c.it.SeekFirst() {
+			if err := c.it.Error(); err != nil {
+				return err
+			}
+			c.ended = true
+		}
+	}
+	for i := range p.modules {
+		m := &p.modules[i]
+		calc, err := calculator.Open(ctx, calculator.Config{
+			Module: m.Module,
+			From:   m.from,
+			Until:  p.untilOf(m),
+			Load:   p.loadBefore(m.from),
+		})
+		if err != nil {
+			return err
+		}
+		p.calcs = append(p.calcs, calc)
+	}
+	p.pass = pass{open: true, start: start, from: from}
+	p.finish()
+	return nil
+}
+
+// untilOf returns the Until of the calculator of m: the last stamp up to which every
+// clock of its chain that has not ended has read, capped at the request's until.
+func (p *pacer) untilOf(m *pacedModule) func() telem.TimeStamp {
+	return func() telem.TimeStamp {
+		until := min(p.until, p.held)
+		for _, c := range m.clocks {
+			if cl := p.clocks[c]; !cl.ended {
+				until = min(until, cl.through)
+			}
+		}
+		return until
+	}
+}
+
+// lookBack returns the first of the last 17 stamps before at of each stored channel
+// that gives u's output its stamps, or at when none of them has a sample before at.
+func (p *pacer) lookBack(
+	ctx context.Context,
+	u *pacedModule,
+	at telem.TimeStamp,
+) (telem.TimeStamp, error) {
+	back := at
+	for _, ch := range u.primaries {
+		_, time, err := calculation.LastSamples(ctx, p.framer, ch, at)
+		if err != nil {
+			return 0, err
+		}
+		if time.Len() > 0 {
+			back = min(back, time.ValueAt[telem.TimeStamp](0))
+		}
+	}
+	return back, nil
+}
+
+// loadBefore returns the Load of a calculator whose first stamp is from.
+func (p *pacer) loadBefore(
+	from telem.TimeStamp,
+) func(context.Context, channel.Channel) (telem.Series, telem.Series, error) {
+	return func(ctx context.Context, ch channel.Channel) (telem.Series, telem.Series, error) {
+		return calculation.LastSamples(ctx, p.framer, ch, from)
+	}
+}
+
+// step reads the next chunk of the clock that has read the least time, runs the
+// calculators on it, and returns their output for the pass. It also returns the
+// position of the clock when it is the clock of a primary input that read samples, and
+// -1 otherwise.
+func (p *pacer) step(ctx context.Context) (framer.Frame, int, error) {
+	next := -1
+	for i, c := range p.clocks {
+		if !c.ended && (next < 0 || c.through < p.clocks[next].through) {
+			next = i
+		}
+	}
+	var (
+		fr   framer.Frame
+		lead = -1
+		err  error
+	)
+	if next >= 0 {
+		if fr, err = p.clocks[next].step(); err != nil {
+			return framer.Frame{}, -1, err
+		}
+		if fr.Count() > 0 && slices.Contains(p.leads, next) {
+			lead = next
+		}
+	}
+	p.finish()
+	out, err := p.calculate(ctx, fr)
+	return out, lead, err
+}
+
+// finish ends the pass once every clock of a primary input has ended: each other clock
+// ends once it has read through the last stamp of those clocks.
+func (p *pacer) finish() {
+	last := telem.TimeStamp(-1)
+	for _, l := range p.leads {
+		if !p.clocks[l].ended {
+			return
+		}
+		last = max(last, p.clocks[l].through)
+	}
+	done := true
+	for _, c := range p.clocks {
+		if !c.ended && c.through >= last {
+			c.ended = true
+		}
+		done = done && c.ended
+	}
+	p.pass.done = done
+}
+
+// reached returns true when every clock has ended or read through stamp.
+func (p *pacer) reached(stamp telem.TimeStamp) bool {
+	for _, c := range p.clocks {
+		if !c.ended && c.through < stamp {
+			return false
+		}
+	}
+	return true
+}
+
+// calculate runs each calculator on fr in graph order, and returns the output of the
+// requested calculations from the start of the pass. A module that starts after the
+// pass reads none of fr before its start, except the modules that it holds.
+func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, error) {
+	for i, c := range p.calcs {
+		in := fr
+		if m := p.modules[i]; m.from > p.pass.from {
+			_, in = split(fr.ExcludeKeys(m.held.Slice()), m.from)
+			if len(m.held) > 0 {
+				in = in.Extend(fr.KeepKeys(m.held))
+			}
+		}
+		for {
+			now, later, next := layer(in)
+			if p.held = telem.TimeStampMax; next != telem.TimeStampMax {
+				p.held = next - 1
+			}
+			var err error
+			if fr, _, err = c.Next(ctx, now, fr); err != nil {
+				return framer.Frame{}, err
+			}
+			if later.Count() == 0 {
+				break
+			}
+			in = later
+		}
+		p.held = telem.TimeStampMax
+	}
+	out := fr.KeepTimed(p.keep, nil)
+	if p.pass.from < p.pass.start {
+		_, out = split(out, p.pass.start)
+	}
+	return out, nil
+}
+
+// layer splits fr at next, the start of the second series of any channel, or returns
+// all of fr and telem.TimeStampMax when no channel has two. A calculation takes one
+// series of each input per cycle, so its join must not pass the stamps of a second
+// series before that series arrives.
+func layer(fr framer.Frame) (now, later framer.Frame, next telem.TimeStamp) {
+	next = telem.TimeStampMax
+	seen := make(set.Set[channel.Key], fr.Count())
+	for key, s := range fr.Entries() {
+		if seen.Contains(key) {
+			next = min(next, s.TimeRange.Start)
+		}
+		seen.Add(key)
+	}
+	if next == telem.TimeStampMax {
+		return fr, framer.Frame{}, next
+	}
+	if now, later = split(fr, next); now.Count() == 0 {
+		return fr, framer.Frame{}, telem.TimeStampMax
+	}
+	return now, later, next
+}
+
+func (p *pacer) closeCalculators(ctx context.Context) error {
+	var err error
+	for _, c := range p.calcs {
+		err = errors.Join(err, c.Close(ctx))
+	}
+	p.calcs = p.calcs[:0]
+	return err
+}
+
+// close closes the calculators on ctx, the clocks, and the stream of the stored
+// channels.
+func (p *pacer) close(ctx context.Context) error {
+	err := p.closeCalculators(ctx)
+	for _, c := range p.clocks {
+		err = errors.Join(err, c.it.Close())
+	}
+	if p.storedPipe != nil {
+		err = errors.Join(err, p.storedPipe.Close())
+	}
+	return err
+}

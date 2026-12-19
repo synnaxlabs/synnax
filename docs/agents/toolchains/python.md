@@ -11,6 +11,23 @@ The workspace and CI run the Python in `.python-version`. Published packages sup
 3.13+ (SPEC 0): Ruff `target-version` and mypy `python_version` reject newer syntax and
 APIs.
 
+## Dependency floors
+
+The runtime floors of `synnax`, `synnax-freighter`, `synnax-x`, and `alamos` follow SPEC
+0: a floor is the oldest minor release of the last 24 months.
+
+- A dependency upgrade changes `uv.lock` only. Do not raise a floor in it.
+- Raise a floor only when the code needs a newer release. Write why in a comment above
+  the line, and add the floor to `EXCEPTIONS` in `.github/scripts/check_spec0_py.py`.
+  That check fails a floor above the window, nightly and when a `pyproject.toml` floor
+  changes.
+- When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
+  with the first release that has one.
+- Free-threaded builds are out of this rule: no marker can select them, so CI tests them
+  on the locked versions only.
+- Another workspace member must not set a higher floor for the same dependency, because
+  that lifts the `*-lowest` CI jobs above the floors. Those jobs fail when it does.
+
 ## Commands
 
 ```bash
@@ -50,6 +67,9 @@ Always prefix with `uv run`. Client CLI: `uv run sy --help`.
 - The top-level `synnax/__init__.py` flattens the public SDK surface; name collisions
   resolve with import aliases (`from synnax.task import Status as TaskStatus`), never by
   renaming the source class.
+- A public function takes the `Crude*` form of a value, such as `CrudeTimeSpan`, and
+  converts it inside. It returns the specific type, such as `TimeSpan`, never the crude
+  form.
 - Never use `TYPE_CHECKING`; `scripts/check_suppressions_py.py` fails CI on any use.
   Break an import cycle by moving the shared type into a module both sides import, or by
   importing the module instead of names from it.

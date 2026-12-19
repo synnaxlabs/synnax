@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.lineplot")
+	v := validate.New()
 	v.NotNil("line_plot", c.LinePlot)
 	return v.Error()
 }
@@ -123,8 +123,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single line plot.
-// DispatchKey identifies the originating client's batch so cluster broadcasts can be
-// deduplicated against the local optimistic update.
 type DispatchRequest = actions.DispatchRequest[lineplot.Key, lineplot.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

@@ -10,18 +10,46 @@
 package unary_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// failSeekSource fails each seek of a cursor that opens in bounds, as a failed part
+// read does.
+type failSeekSource struct {
+	*domain.DB
+	bounds telem.TimeRange
+}
+
+func (s failSeekSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+	if cfg.Bounds != s.bounds {
+		return s.DB.OpenCursor(cfg)
+	}
+	return domain.NewCursor(failSeekRanges{s.OpenIterator(cfg)}, cfg.Bounds)
+}
+
+type failSeekRanges struct{ *domain.Iterator }
+
+func (failSeekRanges) SeekGE(context.Context, telem.TimeStamp) bool { return false }
+
+func (failSeekRanges) Error() error { return ErrFault }
+
+func (r failSeekRanges) Close() error {
+	return errors.Combine(ErrFault, r.Iterator.Close())
+}
 
 var _ = Describe("Timed iteration", func() {
 	for fsName, openFS := range FileSystems {
@@ -71,10 +99,10 @@ var _ = Describe("Timed iteration", func() {
 					stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 					values[i] = int64(i)
 				}
-				Expect(unary.Write(ctx, indexDB, stamps[0], telem.NewSeries(stamps))).
+				Expect(WriteUnary(ctx, indexDB, stamps[0], telem.NewSeries(stamps))).
 					To(Succeed())
 				for _, db := range []*unary.DB{data, other} {
-					Expect(unary.Write(ctx, db, stamps[0], telem.NewSeries(values))).
+					Expect(WriteUnary(ctx, db, stamps[0], telem.NewSeries(values))).
 						To(Succeed())
 				}
 			})
@@ -88,7 +116,7 @@ var _ = Describe("Timed iteration", func() {
 			) (channel.Frame, channel.Frame) {
 				GinkgoHelper()
 				iter := MustOpen(db.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					cfg,
 				))
 				Expect(iter.SeekFirst(ctx)).To(BeTrue())
@@ -104,7 +132,7 @@ var _ = Describe("Timed iteration", func() {
 			) (channel.Frame, channel.Frame) {
 				GinkgoHelper()
 				iter := MustOpen(db.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					cfg,
 				))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
@@ -129,6 +157,27 @@ var _ = Describe("Timed iteration", func() {
 				Expect(s.AlignmentBounds()).To(Equal(SeriesAt(fr, 0).AlignmentBounds()))
 				Expect(s.TimeRange).To(Equal(SeriesAt(fr, 0).TimeRange))
 			})
+
+			It("Should return the error of a clock that fails after its segments load",
+				func(ctx SpecContext) {
+					idx := indexDB.Index()
+					source, ok := idx.DB.(*domain.DB)
+					Expect(ok).To(BeTrue())
+					data.SetIndex(&index.Domain{
+						DB: failSeekSource{
+							DB:     source,
+							bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
+						},
+						Channel: idx.Channel,
+					})
+					iter := MustSucceed(data.OpenIterator(
+						unary.IteratorConfig{Bounds: telem.TimeRangeMax, Timed: true},
+					))
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					iter.Next(ctx, telem.TimeSpan(1e6)*telem.Second)
+					Expect(iter.Error()).To(MatchError(ErrFault))
+					Expect(iter.Close()).To(MatchError(ErrFault))
+				})
 
 			It("Should give no stamps for a read that is not timed", func(
 				ctx SpecContext,
@@ -157,7 +206,7 @@ var _ = Describe("Timed iteration", func() {
 
 			It("Should give the stamps of a backward read", func(ctx SpecContext) {
 				iter := MustOpen(data.OpenIterator(
-					unary.IterRange(telem.TimeRangeMax),
+					unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 					unary.IteratorConfig{Timed: true},
 				))
 				Expect(iter.SeekLast(ctx)).To(BeTrue())
@@ -189,7 +238,7 @@ var _ = Describe("Timed iteration", func() {
 								float64(stamps[i])/float64(telem.Second),
 							)
 						}
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							db,
 							stamps[span[0]],
@@ -287,7 +336,7 @@ var _ = Describe("Timed iteration", func() {
 					readTimed(ctx, data, cfg)
 					all := stamps[0].Range(stamps[len(stamps)-1] + 1)
 					for _, db := range []*unary.DB{other, indexDB} {
-						del, release := MustSucceed2(db.OpenDelete(all))
+						del, release := MustSucceed2(db.OpenDelete(ctx, all))
 						MustSucceed(del(ctx))
 						release()
 					}
@@ -297,14 +346,14 @@ var _ = Describe("Timed iteration", func() {
 					for i := range values {
 						values[i] = int64(100 + i)
 					}
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						rewritten[0],
 						telem.NewSeries(rewritten),
 					)).To(Succeed())
 					Expect(
-						unary.Write(ctx, other, rewritten[0], telem.NewSeries(values)),
+						WriteUnary(ctx, other, rewritten[0], telem.NewSeries(values)),
 					).
 						To(Succeed())
 					fr, time := readTimed(ctx, other, cfg)
@@ -329,14 +378,14 @@ var _ = Describe("Timed iteration", func() {
 						for i := range later {
 							later[i] = stamps[i] + 20*telem.SecondTS
 						}
-						Expect(unary.Write(
+						Expect(WriteUnary(
 							ctx,
 							indexDB,
 							later[0],
 							telem.NewSeries(later),
 						)).To(Succeed())
 						for _, db := range []*unary.DB{data, other} {
-							Expect(unary.Write(
+							Expect(WriteUnary(
 								ctx,
 								db,
 								later[0],
@@ -354,7 +403,7 @@ var _ = Describe("Timed iteration", func() {
 					cache := unary.NewStampCache()
 					timed := unary.IteratorConfig{Timed: true, Stamps: cache}
 					Expect(read(MustOpen(data.OpenIterator(
-						unary.IterRange(telem.TimeRangeMax),
+						unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 						timed,
 					)))).To(BeTrue())
 					allocs := func(cfg unary.IteratorConfig) float64 {
@@ -367,14 +416,14 @@ var _ = Describe("Timed iteration", func() {
 						)
 						if reused {
 							iter = MustOpen(other.OpenIterator(
-								unary.IterRange(telem.TimeRangeMax),
+								unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 								cfg,
 							))
 						}
 						n := testing.AllocsPerRun(20, func() {
 							if !reused {
 								if iter, err = other.OpenIterator(
-									unary.IterRange(telem.TimeRangeMax),
+									unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 									cfg,
 								); err != nil {
 									return

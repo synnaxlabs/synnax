@@ -408,6 +408,26 @@ describe("pair.search", () => {
   });
 });
 
+describe("pair.finiteFrom", () => {
+  const from = (data: number[], i: number): number =>
+    pair.finiteFrom(new Series({ data: new Float64Array(data) }), i);
+
+  it("should give i when its sample is finite", () => {
+    expect(from([1, 2, 3], 0)).toBe(0);
+    expect(from([1, 2, 3], 2)).toBe(2);
+  });
+
+  it("should give the first finite sample after a run of non-finite samples", () => {
+    expect(from([1, NaN, NaN, 4], 1)).toBe(3);
+    expect(from([1, Infinity, 3], 1)).toBe(2);
+  });
+
+  it("should give the length of x when no sample at or after i is finite", () => {
+    expect(from([1, NaN, NaN], 1)).toBe(3);
+    expect(from([1, 2], 2)).toBe(2);
+  });
+});
+
 describe("pair.finiteBefore", () => {
   const before = (data: number[], i: number): number =>
     pair.finiteBefore(new Series({ data: new Float64Array(data) }), i);

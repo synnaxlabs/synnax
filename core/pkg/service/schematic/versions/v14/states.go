@@ -51,7 +51,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 				intern: intern,
 				create: func(ctx context.Context, sym *symbol.Symbol) error {
 					sym.Key = uuid.New()
-					return gorp.NewCreate[symbol.Key, symbol.Symbol]().
+					return gorp.NewCreate[symbol.Key, *symbol.Symbol]().
 						Entry(sym).
 						Exec(ctx, tx)
 				},
@@ -70,19 +70,19 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 					if err != nil {
 						return Schematic{}, err
 					}
-					if err = InternStates(ctx, &s, old, intern, ins); err != nil {
+					if err := InternStates(ctx, &s, old, intern, ins); err != nil {
 						return Schematic{}, err
 					}
-					if err = InternLights(ctx, &s, old, intern); err != nil {
+					if err := InternLights(ctx, &s, old, intern); err != nil {
 						return Schematic{}, err
 					}
-					if err = actuate(ctx, tx, intern, old); err != nil {
+					if err := actuate(ctx, tx, intern, old); err != nil {
 						return Schematic{}, err
 					}
-					if err = o.apply(ctx, &s, old); err != nil {
+					if err := o.apply(ctx, &s, old); err != nil {
 						return Schematic{}, err
 					}
-					if err = resolveSymbols(ctx, tx, &s); err != nil {
+					if err := resolveSymbols(ctx, tx, &s); err != nil {
 						return Schematic{}, err
 					}
 					warnEmptyThresholds(old, ins)

@@ -27,15 +27,19 @@ export const SECURITY_POLICYS = [
   "Aes128_Sha256_RsaOaep",
   "Aes256_Sha256_RsaPss",
 ] as const;
-export const securityPolicyZ = z.enum(SECURITY_POLICYS);
+const securityPolicyZSchema = z.enum(SECURITY_POLICYS);
+type SecurityPolicyZSchema = typeof securityPolicyZSchema;
+export interface SecurityPolicyZ extends SecurityPolicyZSchema {}
+export const securityPolicyZ: SecurityPolicyZ = securityPolicyZSchema;
 export type SecurityPolicy = z.infer<typeof securityPolicyZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Read binds a node, or a member of its structure value, to a channel. */
-export const readZ = z.object({
+const readZSchema = z.object({
   /** key is the channel key as a string, which keys the binding in the list. */
   key: z.string(),
   /**
@@ -56,10 +60,12 @@ export const readZ = z.object({
   /** channel is the channel that holds the samples of the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type ReadZSchema = typeof readZSchema;
+export interface ReadZ extends ReadZSchema {}
+/** Read binds a node, or a member of its structure value, to a channel. */
+export const readZ: ReadZ = readZSchema;
 export interface Read extends z.infer<typeof readZ> {}
-
-/** Write binds a node to the channel that commands it. */
-export const writeZ = z.object({
+const writeZSchema = z.object({
   /** key is the channel key as a string, which keys the binding in the list. */
   key: z.string(),
   /**
@@ -73,33 +79,44 @@ export const writeZ = z.object({
   /** channel is the channel that commands the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type WriteZSchema = typeof writeZSchema;
+export interface WriteZ extends WriteZSchema {}
+/** Write binds a node to the channel that commands it. */
+export const writeZ: WriteZ = writeZSchema;
 export interface Write extends z.infer<typeof writeZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of servers. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** AnonymousAuth logs in with no credentials. */
-export const anonymousAuthZ = z.object({
+const anonymousAuthZSchema = z.object({
   type: z.literal("anonymous"),
 });
+type AnonymousAuthZSchema = typeof anonymousAuthZSchema;
+export interface AnonymousAuthZ extends AnonymousAuthZSchema {}
+/** AnonymousAuth logs in with no credentials. */
+export const anonymousAuthZ: AnonymousAuthZ = anonymousAuthZSchema;
 export interface AnonymousAuth extends z.infer<typeof anonymousAuthZ> {}
 
-/** UsernameAuth logs in with a user name and password. */
-export const usernameAuthZ = z.object({
+const usernameAuthZSchema = z.object({
   type: z.literal("username"),
   /** username is the user name to log in with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent for no password. */
-  password: secret.keyZ.optional(),
+  password: zod.nullToUndefined(secret.keyZ),
 });
+type UsernameAuthZSchema = typeof usernameAuthZSchema;
+export interface UsernameAuthZ extends UsernameAuthZSchema {}
+/** UsernameAuth logs in with a user name and password. */
+export const usernameAuthZ: UsernameAuthZ = usernameAuthZSchema;
 export interface UsernameAuth extends z.infer<typeof usernameAuthZ> {}
 
-/** CertificateAuth logs in with a user certificate. */
-export const certificateAuthZ = z.object({
+const certificateAuthZSchema = z.object({
   type: z.literal("certificate"),
   /**
    * certificate is the user certificate to log in with. It holds a private key and is
@@ -112,18 +129,28 @@ export const certificateAuthZ = z.object({
       "Certificate is required",
     ),
 });
+type CertificateAuthZSchema = typeof certificateAuthZSchema;
+export interface CertificateAuthZ extends CertificateAuthZSchema {}
+/** CertificateAuth logs in with a user certificate. */
+export const certificateAuthZ: CertificateAuthZ = certificateAuthZSchema;
 export interface CertificateAuth extends z.infer<typeof certificateAuthZ> {}
 
 export const AUTH_TYPES = ["anonymous", "username", "certificate"] as const;
-export const authTypeZ = z.enum(AUTH_TYPES);
+const authTypeZSchema = z.enum(AUTH_TYPES);
+type AuthTypeZSchema = typeof authTypeZSchema;
+export interface AuthTypeZ extends AuthTypeZSchema {}
+export const authTypeZ: AuthTypeZ = authTypeZSchema;
 export type AuthType = z.infer<typeof authTypeZ>;
 
-/** Auth is how the Driver logs in to the server. */
-export const authZ = z.discriminatedUnion("type", [
+const authZSchema = z.discriminatedUnion("type", [
   anonymousAuthZ,
   usernameAuthZ,
   certificateAuthZ,
 ]);
+type AuthZSchema = typeof authZSchema;
+export interface AuthZ extends AuthZSchema {}
+/** Auth is how the Driver logs in to the server. */
+export const authZ: AuthZ = authZSchema;
 export type Auth = AnonymousAuth | UsernameAuth | CertificateAuth;
 
 export const AUTH_SCHEMAS: {
@@ -134,17 +161,19 @@ export const AUTH_SCHEMAS: {
   certificate: certificateAuthZ,
 };
 
+const firstUseTrustZSchema = z.object({
+  type: z.literal("first_use"),
+});
+type FirstUseTrustZSchema = typeof firstUseTrustZSchema;
+export interface FirstUseTrustZ extends FirstUseTrustZSchema {}
 /**
  * FirstUseTrust trusts the first certificate that the server presents, which the
  * scanner then pins.
  */
-export const firstUseTrustZ = z.object({
-  type: z.literal("first_use"),
-});
+export const firstUseTrustZ: FirstUseTrustZ = firstUseTrustZSchema;
 export interface FirstUseTrust extends z.infer<typeof firstUseTrustZ> {}
 
-/** PinnedTrust trusts one stored server certificate. */
-export const pinnedTrustZ = z.object({
+const pinnedTrustZSchema = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
   certificate: certificate.keyZ
@@ -154,26 +183,40 @@ export const pinnedTrustZ = z.object({
       "Certificate is required",
     ),
 });
+type PinnedTrustZSchema = typeof pinnedTrustZSchema;
+export interface PinnedTrustZ extends PinnedTrustZSchema {}
+/** PinnedTrust trusts one stored server certificate. */
+export const pinnedTrustZ: PinnedTrustZ = pinnedTrustZSchema;
 export interface PinnedTrust extends z.infer<typeof pinnedTrustZ> {}
 
-/** ValidationDisabledTrust accepts any server certificate. */
-export const validationDisabledTrustZ = z.object({
+const validationDisabledTrustZSchema = z.object({
   type: z.literal("validation_disabled"),
 });
+type ValidationDisabledTrustZSchema = typeof validationDisabledTrustZSchema;
+export interface ValidationDisabledTrustZ extends ValidationDisabledTrustZSchema {}
+/** ValidationDisabledTrust accepts any server certificate. */
+export const validationDisabledTrustZ: ValidationDisabledTrustZ =
+  validationDisabledTrustZSchema;
 export interface ValidationDisabledTrust extends z.infer<
   typeof validationDisabledTrustZ
 > {}
 
 export const TRUST_TYPES = ["first_use", "pinned", "validation_disabled"] as const;
-export const trustTypeZ = z.enum(TRUST_TYPES);
+const trustTypeZSchema = z.enum(TRUST_TYPES);
+type TrustTypeZSchema = typeof trustTypeZSchema;
+export interface TrustTypeZ extends TrustTypeZSchema {}
+export const trustTypeZ: TrustTypeZ = trustTypeZSchema;
 export type TrustType = z.infer<typeof trustTypeZ>;
 
-/** Trust is which server certificates the Driver trusts. */
-export const trustZ = z.discriminatedUnion("type", [
+const trustZSchema = z.discriminatedUnion("type", [
   firstUseTrustZ,
   pinnedTrustZ,
   validationDisabledTrustZ,
 ]);
+type TrustZSchema = typeof trustZSchema;
+export interface TrustZ extends TrustZSchema {}
+/** Trust is which server certificates the Driver trusts. */
+export const trustZ: TrustZ = trustZSchema;
 export type Trust = FirstUseTrust | PinnedTrust | ValidationDisabledTrust;
 
 export const TRUST_SCHEMAS: {
@@ -184,31 +227,43 @@ export const TRUST_SCHEMAS: {
   validation_disabled: validationDisabledTrustZ,
 };
 
-/** ReadUnresolved is a read binding. */
-export const readUnresolvedZ = readZ.extend({
+const readUnresolvedZSchema = readZ.extend({
   kind: z.literal("read"),
 });
+type ReadUnresolvedZSchema = typeof readUnresolvedZSchema;
+export interface ReadUnresolvedZ extends ReadUnresolvedZSchema {}
+/** ReadUnresolved is a read binding. */
+export const readUnresolvedZ: ReadUnresolvedZ = readUnresolvedZSchema;
 export interface ReadUnresolved extends z.infer<typeof readUnresolvedZ> {}
 
-/** WriteUnresolved is a write binding. */
-export const writeUnresolvedZ = writeZ.extend({
+const writeUnresolvedZSchema = writeZ.extend({
   kind: z.literal("write"),
 });
+type WriteUnresolvedZSchema = typeof writeUnresolvedZSchema;
+export interface WriteUnresolvedZ extends WriteUnresolvedZSchema {}
+/** WriteUnresolved is a write binding. */
+export const writeUnresolvedZ: WriteUnresolvedZ = writeUnresolvedZSchema;
 export interface WriteUnresolved extends z.infer<typeof writeUnresolvedZ> {}
 
 export const UNRESOLVED_TYPES = ["read", "write"] as const;
-export const unresolvedTypeZ = z.enum(UNRESOLVED_TYPES);
+const unresolvedTypeZSchema = z.enum(UNRESOLVED_TYPES);
+type UnresolvedTypeZSchema = typeof unresolvedTypeZSchema;
+export interface UnresolvedTypeZ extends UnresolvedTypeZSchema {}
+export const unresolvedTypeZ: UnresolvedTypeZ = unresolvedTypeZSchema;
 export type UnresolvedType = z.infer<typeof unresolvedTypeZ>;
 
+const unresolvedZSchema = z.discriminatedUnion("kind", [
+  readUnresolvedZ,
+  writeUnresolvedZ,
+]);
+type UnresolvedZSchema = typeof unresolvedZSchema;
+export interface UnresolvedZ extends UnresolvedZSchema {}
 /**
  * Unresolved is a binding whose node ID names its namespace by index, as
  * ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
  * it connects to the server.
  */
-export const unresolvedZ = z.discriminatedUnion("kind", [
-  readUnresolvedZ,
-  writeUnresolvedZ,
-]);
+export const unresolvedZ: UnresolvedZ = unresolvedZSchema;
 export type Unresolved = ReadUnresolved | WriteUnresolved;
 
 export const UNRESOLVED_SCHEMAS: {
@@ -217,9 +272,7 @@ export const UNRESOLVED_SCHEMAS: {
   read: readUnresolvedZ,
   write: writeUnresolvedZ,
 };
-
-/** StatusDetails identifies the server and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the server belongs to. */
   rack: rack.keyZ,
   /** server is the key of the server. */
@@ -227,6 +280,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the server answered the last health check. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the server and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects OPC UA servers. */
@@ -255,37 +312,39 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of servers: the sort value and the key of a server.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
   /** name is the name of the server at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of servers: the sort value and the key of a server.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** SecuredChannel holds the settings of a signed or encrypted connection. */
-export const securedChannelZ = z.object({
+const securedChannelZSchema = z.object({
   /** policy is the security policy. */
   policy: securityPolicyZ,
   /**
    * clientCertificate is the certificate that the Driver presents. Absent for the
    * Driver certificate.
    */
-  clientCertificate: certificate.keyZ.optional(),
+  clientCertificate: zod.nullToUndefined(certificate.keyZ),
   /** serverTrust is which server certificates the Driver trusts. */
   serverTrust: trustZ.prefault({ type: "first_use" }),
 });
+type SecuredChannelZSchema = typeof securedChannelZSchema;
+export interface SecuredChannelZ extends SecuredChannelZSchema {}
+/** SecuredChannel holds the settings of a signed or encrypted connection. */
+export const securedChannelZ: SecuredChannelZ = securedChannelZSchema;
 export interface SecuredChannel extends z.infer<typeof securedChannelZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the servers. An absent order returns them in no set order. */
@@ -295,38 +354,58 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve servers. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** NoneSecurity signs and encrypts no messages. */
-export const noneSecurityZ = z.object({
+const noneSecurityZSchema = z.object({
   mode: z.literal("none"),
 });
+type NoneSecurityZSchema = typeof noneSecurityZSchema;
+export interface NoneSecurityZ extends NoneSecurityZSchema {}
+/** NoneSecurity signs and encrypts no messages. */
+export const noneSecurityZ: NoneSecurityZ = noneSecurityZSchema;
 export interface NoneSecurity extends z.infer<typeof noneSecurityZ> {}
 
-/** SignSecurity signs every message. */
-export const signSecurityZ = securedChannelZ.extend({
+const signSecurityZSchema = securedChannelZ.extend({
   mode: z.literal("sign"),
 });
+type SignSecurityZSchema = typeof signSecurityZSchema;
+export interface SignSecurityZ extends SignSecurityZSchema {}
+/** SignSecurity signs every message. */
+export const signSecurityZ: SignSecurityZ = signSecurityZSchema;
 export interface SignSecurity extends z.infer<typeof signSecurityZ> {}
 
-/** SignAndEncryptSecurity signs and encrypts every message. */
-export const signAndEncryptSecurityZ = securedChannelZ.extend({
+const signAndEncryptSecurityZSchema = securedChannelZ.extend({
   mode: z.literal("sign_and_encrypt"),
 });
+type SignAndEncryptSecurityZSchema = typeof signAndEncryptSecurityZSchema;
+export interface SignAndEncryptSecurityZ extends SignAndEncryptSecurityZSchema {}
+/** SignAndEncryptSecurity signs and encrypts every message. */
+export const signAndEncryptSecurityZ: SignAndEncryptSecurityZ =
+  signAndEncryptSecurityZSchema;
 export interface SignAndEncryptSecurity extends z.infer<
   typeof signAndEncryptSecurityZ
 > {}
 
 export const SECURITY_TYPES = ["none", "sign", "sign_and_encrypt"] as const;
-export const securityTypeZ = z.enum(SECURITY_TYPES);
+const securityTypeZSchema = z.enum(SECURITY_TYPES);
+type SecurityTypeZSchema = typeof securityTypeZSchema;
+export interface SecurityTypeZ extends SecurityTypeZSchema {}
+export const securityTypeZ: SecurityTypeZ = securityTypeZSchema;
 export type SecurityType = z.infer<typeof securityTypeZ>;
 
-/** Security is the message security of a connection. */
-export const securityZ = z.discriminatedUnion("mode", [
+const securityZSchema = z.discriminatedUnion("mode", [
   noneSecurityZ,
   signSecurityZ,
   signAndEncryptSecurityZ,
 ]);
+type SecurityZSchema = typeof securityZSchema;
+export interface SecurityZ extends SecurityZSchema {}
+/** Security is the message security of a connection. */
+export const securityZ: SecurityZ = securityZSchema;
 export type Security = NoneSecurity | SignSecurity | SignAndEncryptSecurity;
 
 export const SECURITY_SCHEMAS: {
@@ -336,9 +415,7 @@ export const SECURITY_SCHEMAS: {
   sign: signSecurityZ,
   sign_and_encrypt: signAndEncryptSecurityZ,
 };
-
-/** Connection holds the settings that the Driver connects to a server with. */
-export const connectionZ = z.object({
+const connectionZSchema = z.object({
   /** endpoint is the endpoint URL of the server. */
   endpoint: z.string().min(1, "Endpoint is required"),
   /** auth is how the Driver logs in. */
@@ -365,12 +442,14 @@ export const connectionZ = z.object({
    * readNodeTimeout is the longest time that reading the details of one node may take.
    * Absent for the Driver default of 20 seconds.
    */
-  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+  readNodeTimeout: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
 });
+type ConnectionZSchema = typeof connectionZSchema;
+export interface ConnectionZ extends ConnectionZSchema {}
+/** Connection holds the settings that the Driver connects to a server with. */
+export const connectionZ: ConnectionZ = connectionZSchema;
 export interface Connection extends z.infer<typeof connectionZ> {}
-
-/** Server is an OPC UA server that a rack's Driver connects to. */
-export const serverZ = z.object({
+const serverZSchema = z.object({
   /** key uniquely identifies the server. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack whose Driver connects to the server. */
@@ -394,16 +473,22 @@ export const serverZ = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type ServerZSchema = typeof serverZSchema;
+export interface ServerZ extends ServerZSchema {}
+/** Server is an OPC UA server that a rack's Driver connects to. */
+export const serverZ: ServerZ = serverZSchema;
 export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
-
-/** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the servers a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("opcua_server");

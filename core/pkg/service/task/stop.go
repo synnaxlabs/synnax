@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -39,6 +40,9 @@ const (
 	// notifications under load, so a read is the only reliable ack.
 	stopPollInterval = 20 * time.Millisecond
 )
+
+// errStopTimeout is the cause of a Stop call that its timeout ends.
+var errStopTimeout = errors.New("task stop timed out")
 
 // StopperConfig is the configuration for creating a Stopper.
 type StopperConfig struct {
@@ -63,12 +67,16 @@ type StopperConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 4 seconds.
 	Timeout time.Duration
+	// Clock ends a Stop call at its timeout.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 }
 
 var (
 	_ xconfig.Config[StopperConfig] = StopperConfig{}
 	// DefaultStopperConfig is the default configuration for a Stopper.
-	DefaultStopperConfig = StopperConfig{Timeout: 4 * time.Second}
+	DefaultStopperConfig = StopperConfig{Timeout: 4 * time.Second, Clock: xtime.Real}
 )
 
 // Override implements xconfig.Config.
@@ -78,17 +86,19 @@ func (c StopperConfig) Override(other StopperConfig) StopperConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Timeout = override.Numeric(c.Timeout, other.Timeout)
+	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
 
 // Validate implements xconfig.Config.
 func (c StopperConfig) Validate() error {
-	v := validate.New("task.stopper")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("task", c.Task)
 	v.NotNil("status", c.Status)
 	v.NotNil("framer", c.Framer)
 	v.Positive("timeout", c.Timeout)
+	v.NotNil("clock", c.Clock)
 	return v.Error()
 }
 
@@ -110,9 +120,18 @@ func NewStopper(cfgs ...StopperConfig) (*Stopper, error) {
 // silent rack as not running, so an offline Driver costs no wait. A timeout is not an
 // error: the caller deletes the tasks anyway. Stop returns the error of a canceled ctx.
 func (s *Stopper) Stop(ctx context.Context, keys []Key) error {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-	defer cancel()
-	return errors.Skip(s.stopAndWait(ctx, keys), context.DeadlineExceeded)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timeout := s.cfg.Clock.RunAt(s.cfg.Clock.Now().Add(s.cfg.Timeout), func() {
+		cancel(errStopTimeout)
+	})
+	defer timeout.Stop()
+	err := s.stopAndWait(ctx, keys)
+	if errors.Is(context.Cause(ctx), errStopTimeout) &&
+		(errors.Is(err, context.Canceled) || errors.Is(err, errStopTimeout)) {
+		return nil
+	}
+	return errors.Skip(err, context.DeadlineExceeded)
 }
 
 func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
@@ -120,7 +139,7 @@ func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
 	if err != nil || len(running) == 0 {
 		return err
 	}
-	if err = s.sendStops(ctx, running); err != nil {
+	if err := s.sendStops(ctx, running); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(stopPollInterval)

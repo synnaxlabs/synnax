@@ -65,7 +65,7 @@ const (
 // clock that each spec controls. The DB holds coreRack and otherRack.
 type env struct {
 	db      *gorp.DB
-	racks   *gorp.Table[rack.Key, rack.Rack]
+	racks   *gorp.Table[rack.Key, *rack.Rack]
 	secrets *secret.Service
 	status  *status.Service
 	svc     *certificate.Service
@@ -93,7 +93,7 @@ func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	e.db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(e.db.Run)
 	e.status = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: e.db}))
-	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, rack.Rack]{
+	e.racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[rack.Key, *rack.Rack]{
 		DB:   e.db,
 		Name: "rack",
 	}))
@@ -509,10 +509,10 @@ var _ = Describe("Service", func() {
 		e := newStore(ctx)
 		old := MustSucceed(gorp.OpenTable(
 			ctx,
-			gorp.TableConfig[v0.Key, v0.Certificate]{DB: e.db, Name: "certificate"},
+			gorp.TableConfig[v0.Key, *v0.Certificate]{DB: e.db, Name: "certificate"},
 		))
 		base := v0.Base{Key: uuid.New(), Name: "Plant"}
-		Expect(gorp.NewCreate[v0.Key, v0.Certificate]().
+		Expect(gorp.NewCreate[v0.Key, *v0.Certificate]().
 			Entry(&v0.Certificate{Variant: v0.FileCertificate{
 				Base:            base,
 				CertificatePath: "/c.pem",
@@ -702,7 +702,7 @@ var _ = Describe("Service", func() {
 				pemText := newCertificate(newKey(), "a", time.Hour)
 				renamed := e.create(ctx, stored("Before", pemText), nil)
 				deleted := e.create(ctx, stored("Deleted", pemText), nil)
-				var changes []gorp.EntryChange[certificate.Key, certificate.Certificate]
+				var changes []gorp.EntryChange[certificate.Key, *certificate.Certificate]
 				DeferCleanup(
 					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
@@ -723,7 +723,10 @@ var _ = Describe("Service", func() {
 				kinds := make(map[certificate.Key]gorp.ChangeKind, len(changes))
 				names := make(map[certificate.Key]string, len(changes))
 				for _, ch := range changes {
-					kinds[ch.Key], names[ch.Key] = ch.Kind, ch.Value.Base().Name
+					kinds[ch.Key] = ch.Kind
+					if ch.Kind != gorp.ChangeDelete {
+						names[ch.Key] = ch.Value.Base().Name
+					}
 				}
 				Expect(kinds).To(Equal(map[certificate.Key]gorp.ChangeKind{
 					created.Base().Key: gorp.ChangeCreate,
@@ -743,7 +746,7 @@ var _ = Describe("Service", func() {
 				var kinds []gorp.ChangeKind
 				DeferCleanup(e.svc.Observe().OnChange(func(
 					_ context.Context,
-					r gorp.TxReader[certificate.Key, certificate.Certificate],
+					r gorp.TxReader[certificate.Key, *certificate.Certificate],
 				) {
 					for ch := range r {
 						kinds = append(kinds, ch.Kind)

@@ -13,7 +13,9 @@ import { color } from "@synnaxlabs/x";
 import { type RefCallback, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import { cycleOf } from "@/schematic/node/common/custom/builtin";
 import {
+  CycleMotion,
   Motion,
   type MotionParams,
   moves,
@@ -170,7 +172,7 @@ interface RenderState {
   prevSvg: string | undefined;
   // The paints on the drawing, so the next paints can undo them.
   prevPaints: Paint[];
-  motion: Motion | null;
+  motion: Motion | CycleMotion | null;
 }
 
 const NO_PAINTS: Paint[] = [];
@@ -194,8 +196,16 @@ const applyMotion = (
 ) => {
   const { drawing } = state;
   if (drawing == null) return;
-  if (params == null || state.motion?.loop !== params.loop) stopMotion(state);
+  const cycle = cycleOf(spec);
+  if (
+    params == null ||
+    state.motion?.loop !== params.loop ||
+    (state.motion instanceof CycleMotion ? state.motion.cycle : undefined) !== cycle
+  )
+    stopMotion(state);
   if (params == null) return;
+  if (state.motion == null && cycle != null)
+    state.motion = new CycleMotion(params.loop, drawing, cycle);
   if (state.motion == null) {
     if (!spec.looks.some(moves)) return;
     const box = Region.measure(spec.drawing.markup);
@@ -238,6 +248,14 @@ const buildDrawing = (
   for (const { namespaceURI, name, value } of Array.from(root.attributes))
     if (namespaceURI !== XMLNS_NAMESPACE && !ROOT_ONLY_ATTRIBUTES.has(name))
       drawing.setAttributeNS(namespaceURI, name, value);
+  // The view box of the host starts at zero, so the drawing moves its own view box
+  // there.
+  const { x, y } = Region.origin(root);
+  if (x !== 0 || y !== 0) {
+    const shift = `translate(${-x} ${-y})`;
+    const own = drawing.getAttribute("transform");
+    drawing.setAttribute("transform", own == null ? shift : `${own} ${shift}`);
+  }
   while (root.firstChild != null) drawing.appendChild(root.firstChild);
   moveMotionStyles(drawing);
   host.appendChild(drawing);
@@ -310,14 +328,16 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   applyMotion(spec, params.motion, state);
 };
 
-/// useRender returns a ref callback that mounts the drawing of a custom symbol into the
-/// element it attaches to, as one <g>, and keeps its paints and strokes applied.
-/// Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
-/// The returned callback is stable across renders. When the element detaches, the
-/// drawing is removed and internal state is cleared so the next attach re-creates it
-/// cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
-/// StrictMode's simulated remount). The drawing updates when a param it draws changes
-/// identity, so copy the spec on change and never change it in place.
+/**
+ * useRender returns a ref callback that mounts the drawing of a custom symbol into the
+ * element it attaches to, as one <g>, and keeps its paints and strokes applied.
+ * Attach it inside an <svg> that sizes and turns the drawing, such as Primitive.SVG.
+ * The returned callback is stable across renders. When the element detaches, the
+ * drawing is removed and internal state is cleared so the next attach re-creates it
+ * cleanly (including after a Missing→Resolved→Missing→Resolved cycle and under
+ * StrictMode's simulated remount). The drawing updates when a param it draws changes
+ * identity, so copy the spec on change and never change it in place.
+ */
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
   const { spec, paints, strokeColor, motion, mirrored } = params;
   const hostRef = useRef<Element | null>(null);
@@ -341,7 +361,15 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
   useLayoutEffect(() => {
     const { spec, motion } = paramsRef.current;
     if (spec != null) applyMotion(spec, motion, stateRef.current);
-  }, [paramsRef, stateRef, spec?.looks, spec?.parts, spec?.states, motion]);
+  }, [
+    paramsRef,
+    stateRef,
+    spec?.looks,
+    spec?.parts,
+    spec?.states,
+    spec?.drawing,
+    motion,
+  ]);
 
   return (el) => {
     if (el == null) {

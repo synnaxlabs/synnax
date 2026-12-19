@@ -83,32 +83,25 @@ export type LabeledConfig = schematic.LabeledConfig;
 
 interface LabeledOverrides<C extends LabeledConfig> {
   grid?: Pick<Grid.GridProps, "allowRotate" | "keepAspectRatio">;
-  onResize?: (dimensions: dimensions.Dimensions) => Partial<C>;
+  resizeValue: (config: C) => Grid.GridProps["resizeValue"];
+  onResize: (dimensions: dimensions.Dimensions, config: C) => Partial<C>;
 }
 
 export const createLabeled = <C extends LabeledConfig>(
   BaseSymbol: FC<Omit<C, "label"> & Primitive.SVGBasedProps>,
-  overrides?: LabeledOverrides<C>,
+  { grid, resizeValue, onResize }: LabeledOverrides<C>,
 ): FC<NodeProps<C>> => {
   // BaseSymbol's prop type is derived from C so callers are checked, but the node only
   // renders it with the shared SVG props; the config's symbol-specific fields reach it
   // at runtime via the rest spread.
   const Sym = BaseSymbol as FC<Primitive.SVGBasedProps>;
-  const { grid, onResize } = overrides ?? {};
   const Inner = ({
     nodeKey,
     onConfigChange,
     selected,
     config,
-  }: NodeProps<LabeledConfig & Partial<schematic.ScaledConfig>>): ReactElement => {
+  }: NodeProps<LabeledConfig>): ReactElement => {
     const { label, orientation = "left", ...rest } = config;
-    const scaleResize = Grid.useScaleResize(config, onConfigChange);
-    // A custom onResize override (e.g. circle's radius) takes over; otherwise the
-    // symbol resizes by scale.
-    const resize =
-      onResize == null
-        ? scaleResize
-        : { onResize: (d: dimensions.Dimensions) => onConfigChange(onResize(d)) };
     return (
       <Grid.Grid
         {...grid}
@@ -116,7 +109,10 @@ export const createLabeled = <C extends LabeledConfig>(
         nodeKey={nodeKey}
         orientation={orientation}
         onRotate={onConfigChange}
-        {...resize}
+        resizeValue={resizeValue(config as C)}
+        onResize={(d: dimensions.Dimensions) =>
+          onConfigChange(onResize(d, config as C))
+        }
       >
         <Label config={label} onChange={onConfigChange} />
         <Sym orientation={orientation} {...rest} />

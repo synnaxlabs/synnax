@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 
 import type { ScannedNode } from "@/feature/opcua/device/scan";
 
@@ -23,5 +23,3 @@ export const createHaulItem = (node: ScannedNode): HaulItem => ({
 
 export const isHaulItem = (item: Haul.Item): item is HaulItem =>
   item.type === HAUL_TYPE;
-
-export const canDropHaulItem = Haul.canDropOfType<HaulItem>(HAUL_TYPE);

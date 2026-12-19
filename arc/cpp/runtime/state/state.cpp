@@ -77,7 +77,6 @@ Series parse_default_value(
         default:
             return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
     }
-    return x::mem::make_local_shared<x::telem::Series>(data_type, 0);
 }
 
 std::pair<std::shared_ptr<State>, x::errors::Error>
@@ -342,6 +341,10 @@ void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
 
+void State::set_reserved(const x::telem::Timestamp last) {
+    this->channel->set_reserved(last);
+}
+
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     const auto highest = this->channel->flush_into(out, now);
@@ -352,7 +355,7 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 
 void State::reset() {
     (*this->channel).reset();
-    (*this->strings).reset();
+    this->strings->clear();
     this->series->clear();
     (*this->vars).reset();
     this->authority_changes.clear();

@@ -74,12 +74,12 @@ var _ = Describe("Signals", Ordered, func() {
 			},
 		}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[broker.Key, broker.Broker]().Entry(&s).Exec(ctx, tx)
+			return gorp.NewCreate[broker.Key, *broker.Broker]().Entry(&s).Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(s.Key))
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewDelete[broker.Key, broker.Broker]().
-				Where(gorp.MatchKeys[broker.Key, broker.Broker](s.Key)).
+			return gorp.NewDelete[broker.Key, *broker.Broker]().
+				Where(gorp.MatchKeys[broker.Key, *broker.Broker](s.Key)).
 				Exec(ctx, tx)
 		})).To(Succeed())
 		Expect(svctestutil.ReceiveDeletedKeys(deletes)).

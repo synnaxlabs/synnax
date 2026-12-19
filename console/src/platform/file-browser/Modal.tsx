@@ -21,6 +21,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Progress } from "@synnaxlabs/lyra/progress";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack } from "@synnaxlabs/pluto";
 import {
@@ -375,9 +376,9 @@ const Content = ({
         <Text.Text level="small" status="error">
           {failure.message}
         </Text.Text>
-        <Text.Text level="small" color={10}>
+        <Status.Description level="small" color={10}>
           {failure.description}
-        </Text.Text>
+        </Status.Description>
         <Flex.Box x gap="small">
           <Button.Button
             variant="text"

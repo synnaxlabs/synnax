@@ -9,6 +9,7 @@
 
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
+from datetime import datetime
 from typing import Any
 
 import synnax as sy
@@ -16,7 +17,16 @@ import synnax as sy
 from common import Channels
 from conftest import Client
 from github import GitHub
-from jobs import Jobs, Queued, completed_line, ref, started_line, step_events, view
+from jobs import (
+    CUT_WINDOW,
+    Jobs,
+    Queued,
+    completed_line,
+    ref,
+    started_line,
+    step_events,
+    view,
+)
 from log import Log
 
 LABELS = ["self-hosted", "ubuntu-test-bot"]
@@ -125,6 +135,15 @@ class TestJobs:
             ]
         )
         assert j.counts() == {"ubuntu-test-bot": 1}
+
+    def test_should_count_only_the_jobs_that_waited_long_enough(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([queued(1)])
+        wait = sy.TimeSpan.SECOND * 15
+        assert j.counts(now=WAITING.since + wait - sy.TimeSpan(1), waited=wait) == {}
+        assert j.counts(now=WAITING.since + wait, waited=wait) == {"ubuntu-test-bot": 1}
 
     def test_should_count_the_jobs_of_an_unscaled_pool(self, client: Client) -> None:
         j = jobs(Responses({}), client=client)
@@ -238,6 +257,67 @@ class TestJobs:
         j = jobs(Responses({}), client=client)
         j.apply([delivery("in_progress", id=2), delivery("completed", id=1)])
         assert j.active["runner"]["id"] == 2
+
+
+ENDED = "2026-12-14T15:37:58Z"
+AT_END = sy.TimeStamp(datetime.fromisoformat(ENDED))
+
+
+def failed(id: int, *, conclusion: str = "failure") -> dict:
+    payload = delivery("completed", id=id)
+    payload["workflow_job"] |= {"conclusion": conclusion, "completed_at": ENDED}
+    return payload
+
+
+class TestCutShort:
+    """Tests for the jobs that a stop of an instance would have cut short."""
+
+    def test_should_name_the_run_of_a_job_in_progress(self, client: Client) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([delivery("in_progress", id=1)])
+        assert j.cut_short(sy.TimeStamp.now()) == {"runner": (7, None)}
+
+    def test_should_name_the_run_of_a_job_that_just_failed(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([delivery("in_progress", id=1), failed(1)])
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {"runner": (7, AT_END)}
+
+    def test_should_forget_a_failure_after_the_window(self, client: Client) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([failed(1)])
+        assert j.cut_short(AT_END + CUT_WINDOW) == {}
+
+    def test_should_skip_a_job_that_succeeded(self, client: Client) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply([failed(1, conclusion="success")])
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {}
+
+    def test_should_forget_a_failure_once_a_later_job_succeeds(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        j.apply(
+            [failed(1), delivery("in_progress", id=2), failed(2, conclusion="success")]
+        )
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {}
+
+    def test_should_forget_a_failure_once_a_later_job_starts(
+        self, client: Client
+    ) -> None:
+        j = jobs(Responses({}), client=client)
+        later = delivery("in_progress", id=2)
+        later["workflow_job"]["run_id"] = 8
+        j.apply([failed(1), later])
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {"runner": (8, None)}
+
+    def test_should_name_a_failure_the_step_poll_finished(self, client: Client) -> None:
+        done = failed(1)["workflow_job"] | {"status": "completed"}
+        j = jobs(in_progress_run([done]), client=client)
+        j.apply([delivery("in_progress", id=1)])
+        j.poll()
+        assert j.cut_short(AT_END + sy.TimeSpan.SECOND) == {"runner": (7, AT_END)}
 
 
 URL = "https://github.com/synnaxlabs/synnax/actions/runs/7/job/3"

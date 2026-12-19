@@ -101,4 +101,4 @@ export const renderOverview = async (
  * Loads the module of the lazy overview. Await it at the top level of a spec file, so
  * the cold load runs while the file imports, which no timeout bounds.
  */
-export const preloadOverview = async (): Promise<void> => await TAB.Content.preload();
+export const preloadOverview = (): Promise<void> => TAB.Content.preload();

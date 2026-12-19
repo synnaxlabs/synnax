@@ -67,12 +67,12 @@ var _ = Describe("Device keys", func() {
 		read := v3.ReadConfig{Key: uuid.New(), Device: legacyKey}
 		write := writeConfig(legacyKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+			if err := gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
 				Entry(&read).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+			return gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 				Entry(&write).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -87,14 +87,14 @@ var _ = Describe("Device keys", func() {
 			Migrations: []gorp.Migration{v4.WriteMigration},
 		})).To(Succeed())
 		var gotRead v4.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.ReadConfig](read.Key)).
-			Entry(&gotRead).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.ReadConfig](read.Key)),
+			&gotRead).Exec(ctx, db)).To(Succeed())
 		Expect(gotRead.Device).To(HaveValue(Equal(typed)))
 		var gotWrite v4.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.WriteConfig](write.Key)).
-			Entry(&gotWrite).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.WriteConfig](write.Key)),
+			&gotWrite).Exec(ctx, db)).To(Succeed())
 		Expect(gotWrite.Device).To(HaveValue(Equal(typed)))
 	})
 })

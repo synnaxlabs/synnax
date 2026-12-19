@@ -906,6 +906,18 @@ func main() {
 				Expect(renamed).To(Equal([]int{7}))
 			})
 
+		It("Should give a block that a stored query marks no edits of a channel rename",
+			func(ctx SpecContext) {
+				block := uri.URI("arc://block/stored?stored#eyJpc19ibG9jayI6dHJ1ZX0=")
+				OpenArcDocument(server, ctx, block, "return pt_01 + stand.pt_01")
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: block},
+					Position:     protocol.Position{Line: 0, Character: 8},
+					NewName:      "pt_02",
+				})).To(Equal(&protocol.WorkspaceEdit{}))
+				Expect(renamed).To(Equal([]int{7}))
+			})
+
 		DescribeTable(
 			"Should not rename the channel from the folder segment of its path",
 			func(ctx SpecContext, at protocol.Position) {

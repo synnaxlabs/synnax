@@ -44,6 +44,10 @@ var _ = Describe("ImEx", func() {
 		Entry("empty body", map[string]any{}, false),
 	)
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	Describe("Export", func() {
 		It("Should export an Arc as a versioned envelope", func(ctx SpecContext) {
 			a := newAutomation(

@@ -38,12 +38,12 @@ func (p refPanel) GorpKey() string { return p.Key }
 // locateIn returns the path to the first value of a field of a slot of p that equals
 // target. of returns the values of the field.
 func locateIn[T comparable](
-	p **refPanel,
+	p *refPanel,
 	target T,
 	field string,
 	of func(refSlot) []T,
 ) []string {
-	for i, s := range (*p).Slots {
+	for i, s := range p.Slots {
 		for j, v := range of(s) {
 			if v == target {
 				return []string{"slots", strconv.Itoa(i), field, strconv.Itoa(j)}
@@ -62,7 +62,7 @@ var _ = Describe("Reference Locate", func() {
 		db     *gorp.DB
 		panels *gorp.Table[string, *refPanel]
 		// locateLabels is the Locate of the label reference, which a spec can replace.
-		locateLabels func(p **refPanel, target string) []string
+		locateLabels func(p *refPanel, target string) []string
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
@@ -84,9 +84,9 @@ var _ = Describe("Reference Locate", func() {
 			}).
 			Exec(ctx, db)).To(Succeed())
 		Expect(
-			racks.NewCreate().Entry(new(&refRack{Key: 7})).Exec(ctx, db),
+			racks.NewCreate().Entry(&refRack{Key: 7}).Exec(ctx, db),
 		).To(Succeed())
-		locateLabels = func(p **refPanel, target string) []string {
+		locateLabels = func(p *refPanel, target string) []string {
 			return locateIn(p, target, "labels", labelsOf)
 		}
 		panels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refPanel]{
@@ -99,17 +99,17 @@ var _ = Describe("Reference Locate", func() {
 					OnDelete: gorp.Restrict,
 					Kind:     gorp.Use,
 					Unique:   true,
-					Targets: func(p **refPanel) []string {
+					Targets: func(p *refPanel) []string {
 						var targets []string
-						for _, s := range (*p).Slots {
+						for _, s := range p.Slots {
 							targets = append(targets, s.Labels...)
 						}
 						return targets
 					},
-					Locate: func(p **refPanel, target string) []string {
+					Locate: func(p *refPanel, target string) []string {
 						return locateLabels(p, target)
 					},
-					Check: func(_ context.Context, _ gorp.Tx, _ **refPanel, l string) error {
+					Check: func(_ context.Context, _ gorp.Tx, _ *refPanel, l string) error {
 						if l == "pinned" {
 							return validate.PathedError(
 								errors.Wrap(validate.ErrValidation, "label is pinned"),
@@ -131,14 +131,14 @@ var _ = Describe("Reference Locate", func() {
 					Tables:   []string{"rack"},
 					OnDelete: gorp.Restrict,
 					Kind:     gorp.Use,
-					Targets: func(p **refPanel) []gorp.Target {
+					Targets: func(p *refPanel) []gorp.Target {
 						var targets []gorp.Target
-						for _, s := range (*p).Slots {
+						for _, s := range p.Slots {
 							targets = append(targets, s.Owners...)
 						}
 						return targets
 					},
-					Locate: func(p **refPanel, target gorp.Target) []string {
+					Locate: func(p *refPanel, target gorp.Target) []string {
 						return locateIn(p, target, "owners", ownersOf)
 					},
 				}),
@@ -149,10 +149,10 @@ var _ = Describe("Reference Locate", func() {
 	DescribeTable("Should report a failed target at its position",
 		func(ctx SpecContext, held []*refPanel, slots []refSlot, expected string) {
 			for _, h := range held {
-				Expect(panels.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+				Expect(panels.NewCreate().Entry(h).Exec(ctx, db)).To(Succeed())
 			}
 			Expect(panels.NewCreate().
-				Entry(new(&refPanel{Key: "p", Slots: slots})).
+				Entry(&refPanel{Key: "p", Slots: slots}).
 				Exec(ctx, db)).To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(expected),
@@ -192,11 +192,11 @@ var _ = Describe("Reference Locate", func() {
 
 	It("Should fail with no validation error when Locate finds no place for a target",
 		func(ctx SpecContext) {
-			locateLabels = func(**refPanel, string) []string { return nil }
-			err := panels.NewCreate().Entry(new(&refPanel{
+			locateLabels = func(*refPanel, string) []string { return nil }
+			err := panels.NewCreate().Entry(&refPanel{
 				Key:   "p",
 				Slots: []refSlot{{Labels: []string{"l9"}}},
-			})).Exec(ctx, db)
+			}).Exec(ctx, db)
 			Expect(errors.Is(err, validate.ErrValidation)).To(BeFalse())
 			Expect(err).To(MatchError(
 				"reference slots.labels found no place that holds label l9",

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from asyncio import Future
 from collections.abc import Callable
 from threading import Event, RLock
@@ -18,7 +19,7 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan
 from synnax.timing import sleep
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
@@ -127,19 +128,23 @@ class Controller:
     ) -> None:
         self._retriever = retriever
         self._channels = {}
+        # Looked up before the writer opens, so that a failed lookup leaves no control.
+        found = (
+            retriever.look_up_found(read)
+            if read is not None and len(channel_.lookups(read)) > 0
+            else None
+        )
         write_lookups = [] if write is None else channel_.lookups(write)
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
-            write_keys = [ch.index for ch in write_channels if ch.index != 0]
-            write_keys.extend([ch.key for ch in write_channels])
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_keys,
+                channels=write_channels,
                 authorities=write_authorities,
+                auto_index=True,
             )
-        if read is not None and len(channel_.lookups(read)) > 0:
-            found = retriever.look_up_found(read)
+        if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
             self._index(found)
             self._receiver.start()
@@ -152,6 +157,19 @@ class Controller:
         for lookup, ch in found.items():
             self._channels[ch.key] = ch
             self._channels[lookup] = ch
+
+    def _command_key(self, ch: channel_.Key | str) -> channel_.Key:
+        """Returns the key of the channel that ch names.
+
+        :raises ValidationError: If the channel is an index channel.
+        """
+        pld = self._resolve(ch)
+        if pld.is_index:
+            raise ValidationError(
+                f"cannot set {pld.name}, because it is an index channel. The Core "
+                "stamps each command when it arrives."
+            )
+        return pld.key
 
     def _resolve(self, ch: channel_.Key | str | channel_.Payload) -> channel_.Payload:
         """Resolves a channel by the key or path that acquired it, or by any other key
@@ -208,6 +226,8 @@ class Controller:
         and names to their corresponding values to set.
         :param value: The value to set the channel to. This parameter should not be
         provided if channel is a dictionary.
+        :raises ValidationError: If a channel is an index channel, because the Core
+        stamps each command when it arrives.
 
         Examples:
         >>> controller.set("my_channel", 42)
@@ -217,23 +237,11 @@ class Controller:
         ... })
         """
         if isinstance(channel, dict):
-            values = list(channel.values())
-            channels = [self._resolve(ch) for ch in channel]
-            now = Timestamp.now()
-            updated = {channels[i].key: values[i] for i in range(len(channels))}
-            updated_idx = {
-                channels[i].index: now
-                for i in range(len(channels))
-                if not channels[i].virtual
-            }
-            self._writer.write({**updated, **updated_idx})
+            self._writer.write({self._command_key(k): v for k, v in channel.items()})
             return
-        ch = self._resolve(channel)
+        key = self._command_key(channel)
         assert value is not None
-        to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
-        if not ch.virtual:
-            to_write[ch.index] = Timestamp.now()
-        self._writer.write(to_write)
+        self._writer.write({key: value})
 
     @overload
     def set_authority(
@@ -440,10 +448,15 @@ class Controller:
         processor = _RemainsTrueFor(cond, percentage)
         self._receiver.add_processor(processor)
         try:
-            timeout_seconds = TimeSpan.from_seconds(duration).seconds
+            deadline = time.perf_counter() + TimeSpan.from_seconds(duration).seconds
             # The event sets when the target percentage is at least 1 and the callback
-            # returned False.
-            ok = not processor.event.wait(timeout=timeout_seconds)
+            # returned False. Event.wait can return early on the coarse Windows clock,
+            # so wait again until the deadline passes.
+            ok = True
+            while (remaining := deadline - time.perf_counter()) > 0:
+                if processor.event.wait(timeout=remaining):
+                    ok = False
+                    break
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()

@@ -15,23 +15,28 @@ cc_library(
     name = "framer",
     srcs = [
         "codec.cpp",
+        "iterator.cpp",
         "streamer.cpp",
         "writer.cpp",
     ],
     hdrs = [
         "framer.h",
+        "types.gen.h",
+    ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp/grpc",
+        "//x/go/telem:telem_grpc",
+        "@grpc//:grpc++",
     ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
         "//client/cpp/connection:versions",
-        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/binary",
+        "//x/cpp/defer",
         "//x/cpp/telem",
-        "//x/go/telem:telem_grpc",
-        "@grpc//:grpc++",
     ],
 )
 
@@ -61,6 +66,7 @@ cc_test(
     name = "framer_test",
     srcs = [
         "codec_core_test.cpp",
+        "iterator_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
@@ -68,6 +74,7 @@ cc_test(
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
@@ -103,6 +110,8 @@ cc_test(
         "//client/cpp/connection:versions",
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/api/channel:channel_grpc",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -116,6 +125,7 @@ cc_test(
     deps = [
         "//client/cpp/framer",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:framer_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -128,6 +138,19 @@ cc_test(
     srcs = ["authorities_test.cpp"],
     deps = [
         "//client/cpp/framer",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "iterator_stream_test",
+    srcs = ["iterator_stream_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//core/pkg/transport/grpc:framer_grpc",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

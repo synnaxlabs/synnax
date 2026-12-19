@@ -64,30 +64,19 @@ func unmarshalArgs(cmd task.Command, args any) error {
 	return nil
 }
 
-func validateScanConfig(cfg *ScanConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	if cfg.Rate.Period() <= 0 {
-		return validate.PathedError(
-			validate.Errorf("the scan rate %v is too high", cfg.Rate), "rate",
-		)
-	}
-	return nil
-}
-
 // configureScan returns the scan task of t, and whether the factory starts it.
 func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	var cfg ScanConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if err := validateScanConfig(&cfg); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
 	st, err := driver.NewScanTask(driver.ScanTaskConfig[
 		cluster.Key,
 		cluster.Cluster,
+		*cluster.Cluster,
 		cluster.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),

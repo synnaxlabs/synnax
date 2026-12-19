@@ -233,6 +233,69 @@ class TestTick:
         assert machine.commands == []
 
 
+NOTICE = "spot interruption notice"
+
+
+class TestHold:
+    """Tests for keeping the runner stopped on an instance that EC2 will reclaim."""
+
+    def test_should_stop_the_runner(self, machine: Machine, runner: Runner) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        assert machine.commands == [STOP]
+        assert runner.state is False
+
+    def test_should_keep_the_stop_through_a_start_during_the_job(
+        self, machine: Machine, runner: Runner, sink: Sink
+    ) -> None:
+        machine.processes = {LISTENER, WORKER}
+        runner.hold(NOTICE)
+        runner.apply(True, "command")
+        assert sink.lines[-1] == f"gh_cmd=True (command): held stopped ({NOTICE})"
+        machine.processes.discard(WORKER)
+        runner.tick()
+        assert machine.commands == [STOP]
+        assert runner.state is False
+
+    def test_should_not_start_a_held_runner(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        runner.apply(True, "command")
+        assert machine.commands == [STOP]
+
+    def test_should_stop_again_after_a_failed_stop(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        machine.processes = {LISTENER}
+        machine.ignored = True
+        machine.code = 1
+        runner.hold(NOTICE)
+        runner.tick()
+        assert machine.commands == [STOP]
+        runner.attempted -= RETRY
+        runner.tick()
+        assert machine.commands == [STOP, STOP]
+
+    def test_should_not_restart_a_held_runner_whose_listener_died(
+        self, machine: Machine, runner: Runner
+    ) -> None:
+        runner.apply(True, "command")
+        runner.hold(NOTICE)
+        machine.processes.clear()
+        runner.attempted -= RETRY
+        runner.tick()
+        assert machine.commands == [START, STOP]
+
+    def test_should_hold_once(self, machine: Machine, runner: Runner) -> None:
+        machine.processes = {LISTENER}
+        runner.hold(NOTICE)
+        runner.hold("rebalance recommendation")
+        assert machine.commands == [STOP]
+        assert runner.held == NOTICE
+
+
 class Streamer(conftest.Streamer):
     """Fails the next reads counted in errors, then streams the frames, then signals
     drained. The first streamer of a client with a hold waits in each read for it."""

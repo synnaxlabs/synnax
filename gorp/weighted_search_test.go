@@ -34,12 +34,12 @@ var _ = Describe("Weighted search", func() {
 		)
 		idx = gorp.NewWeightedSearchIndex(
 			"text",
-			func(e **indexedEntry) []string { return []string{(*e).Name} },
-			func(e **indexedEntry) []string {
-				if (*e).Category == "" {
+			func(e *indexedEntry) []string { return []string{e.Name} },
+			func(e *indexedEntry) []string {
+				if e.Category == "" {
 					return nil
 				}
-				return []string{(*e).Category}
+				return []string{e.Category}
 			},
 		)
 		table = DeferClose(openIndexedTable(ctx, db, idx))
@@ -50,7 +50,7 @@ var _ = Describe("Weighted search", func() {
 	}
 	put := func(ctx SpecContext, tx gorp.Tx, e *indexedEntry) {
 		GinkgoHelper()
-		Expect(table.NewCreate().Entry(&e).Exec(ctx, tx)).To(Succeed())
+		Expect(table.NewCreate().Entry(e).Exec(ctx, tx)).To(Succeed())
 	}
 
 	It("Should rank a name prefix match above a description prefix match",

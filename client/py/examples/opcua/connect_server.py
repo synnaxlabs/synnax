@@ -22,7 +22,7 @@ Before running this example:
    For a TLS-encrypted server:
    uv run python -m examples.opcua.server --tls
 
-3. Login to Synnax (if not already logged in):
+3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:

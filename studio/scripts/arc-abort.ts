@@ -10,7 +10,7 @@
 import { capture } from "@/index";
 
 import {
-  button,
+  abortTest,
   controls,
   editor,
   openAutomation,
@@ -24,7 +24,7 @@ export const desktop = true;
 
 const HOLD_AND_VENT = `import time
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -45,12 +45,12 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 const ABORT = `import time
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -79,7 +79,7 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 /**
@@ -119,16 +119,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(symbol(page, "Start"));
     await session.hold(600);
     await session.zoom([symbol(page, "Start"), symbol(page, "Abort")], 1.6);
-    await session.click(button(page, "Start"));
-    await session.waitFor(() => tank.press === 1);
-    // After the hold, the sequence vents by itself, and the shot would show no abort.
-    if (tank.vent === 1) throw new Error("the test vented before the Abort click");
-    await session.click(button(page, "Abort"));
-    session.endZoom();
-    await session.moveTo(capture.PARK);
-    await session.waitFor(() => tank.press === 0 && tank.vent === 1);
-    await session.waitFor(() => tank.pressure < 20, 3600);
-    await session.hold(2500);
+    await abortTest(session, tank);
   } finally {
     await tank.stop();
   }

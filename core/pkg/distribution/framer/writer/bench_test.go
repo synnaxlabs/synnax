@@ -195,6 +195,72 @@ func storedFrame(keys channel.Keys, ts telem.TimeStamp) frame.Frame {
 	return frame.NewMulti(keys, series)
 }
 
+// BenchmarkWriteClocks writes stored channels on many clocks: each clock is an index
+// and one data channel of it, and each write holds every channel.
+func BenchmarkWriteClocks(b *testing.B) {
+	for _, channels := range []int{10, 1000, 10_000} {
+		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
+			benchWriteClocks(b, channels/2)
+		})
+	}
+}
+
+func benchWriteClocks(b *testing.B, clocks int) {
+	b.Helper()
+	gomega.RegisterTestingT(b)
+	dist := testutil.OpenNode(b.Context())
+	b.Cleanup(func() {
+		if err := dist.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+	indexes := make([]channel.Channel, clocks)
+	for i := range indexes {
+		indexes[i] = channel.Channel{
+			Name:     fmt.Sprintf("time_%d", i),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+	}
+	indexes = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), indexes))
+	data := make([]channel.Channel, clocks)
+	for i := range data {
+		data[i] = channel.Channel{
+			Name:       fmt.Sprintf("data_%d", i),
+			DataType:   telem.Int64T,
+			LocalIndex: indexes[i].LocalKey,
+		}
+	}
+	data = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), data))
+	keys := make(channel.Keys, 0, 2*clocks)
+	for i := range clocks {
+		keys = append(keys, indexes[i].Key(), data[i].Key())
+	}
+	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
+		Keys:           keys,
+		Start:          10 * telem.SecondTS,
+		ControlSubject: testSubject,
+	}))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		ts := telem.TimeStamp(i+10) * telem.SecondTS
+		series := make([]telem.Series, len(keys))
+		for j := range clocks {
+			series[2*j] = telem.NewSeries([]telem.TimeStamp{ts})
+			series[2*j+1] = telem.NewSeries([]int64{int64(j)})
+		}
+		if authorized, err := w.Write(frame.NewMulti(keys, series)); err != nil ||
+			!authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+	}
+	b.StopTimer()
+	if err := w.Close(); err != nil {
+		b.Fatal(err)
+	}
+}
+
 // BenchmarkWriteStored writes stored channels through the skip predicate. With
 // contended set, a writer with less authority writes the same channels once before each
 // write of the holder, and Cesium skips its every write. The steps are in turn, so the

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -32,6 +33,15 @@ func rangeView(name string) view.View {
 			Base:   view.Base{Key: uuid.New(), Name: name},
 			Sort:   view.RangeSortNewest,
 			Layout: view.RangeLayoutTree,
+		},
+	}
+}
+
+func channelView(name string) view.View {
+	return view.View{
+		Variant: view.ChannelView{
+			Base:   view.Base{Key: uuid.New(), Name: name},
+			Layout: view.ChannelLayoutTree,
 		},
 	}
 }
@@ -119,6 +129,59 @@ var _ = Describe("View", func() {
 						MatchError(ContainSubstring("sort: invalid sort: random")),
 					))
 				},
+			)
+			It(
+				"Should store a channel view with its where and layout",
+				func(ctx SpecContext) {
+					s := view.View{Variant: view.ChannelView{
+						Base: view.Base{Name: "Pressures"},
+						Where: &channel.Where{
+							Name:    &filter.String{Contains: new("pt")},
+							Virtual: new(false),
+						},
+						Layout: view.ChannelLayoutList,
+					}}
+					Expect(w.Create(ctx, &s)).To(Succeed())
+					var retrieved view.View
+					Expect(svc.NewRetrieve().
+						Where(view.MatchKeys(s.GorpKey())).
+						Entry(&retrieved).
+						Exec(ctx, tx)).To(Succeed())
+					Expect(retrieved).To(Equal(s))
+				},
+			)
+			DescribeTable(
+				"Should reject an invalid channel view",
+				func(ctx SpecContext, variant view.ChannelView, matcher string) {
+					variant.Base = view.Base{Name: "Bad"}
+					Expect(w.Create(ctx, &view.View{Variant: variant})).
+						To(MatchError(ContainSubstring(matcher)))
+				},
+				Entry(
+					"with an invalid regex",
+					view.ChannelView{
+						Where: &channel.Where{
+							Name: &filter.String{Regex: new("(")},
+						},
+						Layout: view.ChannelLayoutTree,
+					},
+					"where.name.regex: error parsing regexp: missing closing )",
+				),
+				Entry(
+					"with a filter that has no operator",
+					view.ChannelView{
+						Where: &channel.Where{Or: []channel.Where{
+							{Key: &filter.Set[channel.Key]{}},
+						}},
+						Layout: view.ChannelLayoutTree,
+					},
+					"where.or.0.key: no operator set",
+				),
+				Entry(
+					"with an invalid layout",
+					view.ChannelView{Layout: "grid"},
+					"layout: invalid layout: grid",
+				),
 			)
 			It("Should reject a view with no name", func(ctx SpecContext) {
 				s := rangeView("")

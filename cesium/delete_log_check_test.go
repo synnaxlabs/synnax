@@ -32,12 +32,14 @@ var _ = Describe("Pointer log delete check", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -67,7 +69,7 @@ var _ = Describe("Pointer log delete check", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	segments := func(key cesium.ChannelKey) int {
 		GinkgoHelper()
@@ -84,7 +86,7 @@ var _ = Describe("Pointer log delete check", func() {
 		ctx SpecContext,
 	) {
 		write(ctx, 10, 11, 12)
-		Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRange{
+		Expect(db.DeleteTimeRange(ctx, keys, nil, telem.TimeRange{
 			Start: 10 * telem.SecondTS,
 			End:   13 * telem.SecondTS,
 		})).To(Succeed())
@@ -98,7 +100,7 @@ var _ = Describe("Pointer log delete check", func() {
 				Should(Equal(1), "segment files of key %d", k)
 		}
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx)
 		for _, k := range keys {
 			Expect(segments(k)).To(Equal(1), "segment files of key %d after a "+

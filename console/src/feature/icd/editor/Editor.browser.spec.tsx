@@ -11,12 +11,14 @@ import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
+  dispatchesTo,
   failRequests,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Portal } from "@synnaxlabs/lyra/portal";
+import { pressInPage } from "@synnaxlabs/lyra/testutil";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -113,24 +115,22 @@ const renderEditor = async (
 
 /**
  * Renders the editor for a client whose reads of the tasks that use an ICD fail until
- * the test finishes. Returns once the editor logged the failed read.
+ * the test finishes. Returns once a read of the uses failed. The cache retries the read
+ * and reports it only after the retries, so the editor never learns the uses.
  */
 const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const failed = new Error("uses lookup failed");
+  vi.spyOn(console, "error").mockImplementation(() => {});
   const c = createTestClient();
-  failRequests(
+  const { failed } = failRequests(
     c,
     (target, req) =>
       target === "/icd/retrieve" &&
       icd.retrieveRequestZ.parse(req).includeUses === true,
-    failed,
+    new Error("uses lookup failed"),
   );
   await renderEditor(ic, c, [], undefined, false, false);
   await screen.findByRole("button", { name: "Import" });
-  await waitFor(() =>
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ cause: failed })),
-  );
+  await waitFor(() => expect(failed()).toBeGreaterThan(0));
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>
@@ -575,9 +575,7 @@ describe("ICD editor", () => {
       expect(await retrieveNames(ic.key)).toEqual(["A", "A copy", "B", "C", "C copy"]),
     );
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)[0]).toMatchObject({
         actions: [
           { type: "insert", insert: { path: ["messages"], after: a.key } },
           { type: "insert", insert: { path: ["messages"], after: c.key } },
@@ -906,8 +904,7 @@ describe("ICD editor", () => {
       await renderCAN();
       const id = await typeText(/^ID/, "0x18FF5G");
       await waitFor(() => expect(id.getAttribute("aria-invalid")).toBe("true"));
-      await userEvent.click(id);
-      await userEvent.keyboard("{Escape}");
+      await pressInPage(id, "Escape");
       await waitFor(() => expect(id.value).toBe("0x100"));
       expect(id.getAttribute("aria-invalid")).toBeNull();
     });
@@ -2341,9 +2338,7 @@ describe("ICD editor", () => {
     const send = spyOnSend(client);
     await commit("Start bit", 2, "16");
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/icd/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/icd/dispatch", ic.key)[0]).toMatchObject({
         actions: [
           {
             type: "set",

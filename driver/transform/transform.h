@@ -105,16 +105,15 @@ public:
         }
 
         for (const auto &key: channels) {
-            if (!tare_channels.contains(key)) {
-                parser.field_err(
-                    "keys",
-                    "Channel " + std::to_string(key) +
-                        " is not a configured channel to tare."
-                );
-                return parser.error();
-            }
-            channels_to_tare.insert(key);
+            if (tare_channels.contains(key)) continue;
+            parser.field_err(
+                "keys",
+                "Channel " + std::to_string(key) +
+                    " is not a configured channel to tare."
+            );
+            return parser.error();
         }
+        channels_to_tare.insert(channels.begin(), channels.end());
         return x::errors::NIL;
     }
 

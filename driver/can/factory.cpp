@@ -15,16 +15,18 @@
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/can/json.gen.h"
 #include "client/cpp/can/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/factory.h"
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/port.h"
+#include "driver/can/session.h"
 #include "driver/can/tasks.h"
 #include "driver/errors/errors.h"
 #include "driver/transport/connection.h"
-#include "driver/transport/errors.h"
 
 namespace driver::can {
 using Device = bus::Device<synnax::can::bus::Bus>;
@@ -52,7 +54,10 @@ retrieve(const synnax::Synnax &client, const std::string &key) {
 }
 }
 
-std::unique_ptr<task::Factory> create_factory(const Open &open) {
+std::unique_ptr<task::Factory> create_factory(std::shared_ptr<Backend> backend) {
+    auto sessions = std::make_shared<Sessions>(
+        Session::Config{.backend = std::move(backend)}
+    );
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
@@ -61,20 +66,17 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = "CAN",
-        .connect = [open](const Device &dev, const transport::Report &report)
+        .connect = [sessions](const Device &dev, const transport::Report &report)
             -> std::pair<std::shared_ptr<transport::Connection>, x::errors::Error> {
-            auto conn = std::make_shared<transport::Connection>(
-                transport::Connection::Config{
-                    .open = [open, props = dev.props] { return open(props, {}); },
+            auto [session, err] = sessions->acquire(dev.props);
+            if (err) return {nullptr, err};
+            return {
+                std::make_shared<transport::Connection>(transport::Connection::Config{
+                    .open = write_opener(std::move(session)),
                     .report = report,
-                }
-            );
-            auto guard = conn->lock();
-            if (const auto err = guard.transport().second.skip(
-                    transport::UNREACHABLE_ERROR
-                ))
-                return {nullptr, err};
-            return {std::move(conn), x::errors::NIL};
+                }),
+                x::errors::NIL,
+            };
         },
         .retrieve = retrieve,
         .datagram = true,
@@ -96,13 +98,13 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
             if (const auto err = check_fd(dev, ic, msg)) return {nullptr, err};
             return header(ic, msg);
         },
-        .read = [open](
+        .read = [sessions](
                     const std::shared_ptr<task::Context> &ctx,
                     const synnax::task::Task &task,
                     const synnax::task::PersistConfig &cfg,
                     const std::vector<synnax::bus::ReadEntry> &entries,
                     const Device &dev
-                ) { return configure_entries(ctx, task, cfg, entries, dev, open); },
+                ) { return configure_entries(ctx, task, cfg, entries, dev, sessions); },
     });
 }
 }

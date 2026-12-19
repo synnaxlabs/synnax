@@ -114,7 +114,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.arc")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("status", c.Status)
@@ -261,9 +261,7 @@ func (s *Service) Delete(
 }
 
 // DispatchRequest carries a sequence of collaborative-edit actions to relay to the
-// other clients editing a single arc. DispatchKey is the originating client's batch
-// identifier, echoed verbatim on the broadcast so the sender can recognize its own
-// edits.
+// other clients editing a single arc.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as
@@ -289,8 +287,10 @@ type (
 	UpdateTaskRequest struct {
 		// Key is the key of the arc.
 		Key arc.Key `json:"key"`
-		// Rack binds the arc to the rack. A zero rack unbinds it.
+		// Rack binds the arc to the rack.
 		Rack *rack.Key `json:"rack,omitempty"`
+		// Unbind removes the arc from its rack, deleting its task.
+		Unbind bool `json:"unbind,omitempty"`
 		// Performance sets how closely the task's runtime holds timer deadlines.
 		Performance *arctask.Performance `json:"performance,omitempty"`
 		// AutoStart sets whether the task starts when its Driver starts.
@@ -303,14 +303,25 @@ type (
 )
 
 // PrepareUpdateTask compiles the arc of req before UpdateTask opens its transaction, as
-// resolver.RetryChanged does. An unbind compiles nothing. It returns query.ErrNotFound
-// when the arc to compile does not exist.
+// resolver.RetryChanged does. An unbind compiles nothing. It returns the error of
+// arc.TaskUpdate.Validate, and compiles nothing, when req is malformed. It returns
+// access.ErrDenied, and compiles nothing, when the subject cannot retrieve the arc. It
+// returns query.ErrNotFound when the arc to compile does not exist.
 func (s *Service) PrepareUpdateTask(
 	ctx context.Context,
 	req UpdateTaskRequest,
 ) (arc.Build, error) {
-	if req.Rack != nil && *req.Rack == 0 {
-		return arc.Build{}, nil
+	if err := req.update(arc.Build{}).Validate(); err != nil || req.Unbind {
+		return arc.Build{}, err
+	}
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.rbac.NewEnforcer(snap).Enforce(ctx, access.Request{
+			Subject: auth.GetSubject(ctx),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{arc.ResourceID(req.Key)},
+		})
+	}); err != nil {
+		return arc.Build{}, err
 	}
 	return resolver.RetryChanged(ctx, func() (arc.Build, error) {
 		return s.internal.Build(ctx, req.Key)
@@ -318,24 +329,29 @@ func (s *Service) PrepareUpdateTask(
 }
 
 // UpdateTask creates, moves, or changes the arc's task with the compile from
-// PrepareUpdateTask. A zero rack unbinds the arc, deleting its task; unbinding a
-// running arc is rejected.
+// PrepareUpdateTask. Unbind deletes the arc's task; unbinding a running arc is
+// rejected.
 func (s *Service) UpdateTask(
 	ctx context.Context,
 	tx gorp.Tx,
 	req UpdateTaskRequest,
 	b arc.Build,
 ) (UpdateTaskResponse, error) {
-	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, arc.TaskUpdate{
-		Rack:        req.Rack,
-		Performance: req.Performance,
-		AutoStart:   req.AutoStart,
-		Build:       b,
-	})
+	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, req.update(b))
 	if err != nil {
 		return UpdateTaskResponse{}, err
 	}
 	return UpdateTaskResponse{Task: tsk}, nil
+}
+
+func (r UpdateTaskRequest) update(b arc.Build) arc.TaskUpdate {
+	return arc.TaskUpdate{
+		Rack:        r.Rack,
+		Unbind:      r.Unbind,
+		Performance: r.Performance,
+		AutoStart:   r.AutoStart,
+		Build:       b,
+	}
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -383,10 +399,9 @@ func (s *Service) Retrieve(
 }
 
 // Compiled returns a handler that runs retrieve and then, when the request includes
-// programs, compiles each automation that retrieve returns and each calculated channel
-// that the automation reads. Compilation runs after retrieve releases its snapshot. A
-// rack's request is its Driver taking the programs to run, so it records each program's
-// channels for the task that the rack holds.
+// programs, compiles each automation that retrieve returns. Compilation runs after
+// retrieve releases its snapshot. A rack's request is its Driver taking the programs to
+// run, so it records each program's channels for the task that the rack holds.
 func (s *Service) Compiled(
 	retrieve freighter.UnaryHandler[RetrieveRequest, RetrieveResponse],
 ) freighter.UnaryHandler[RetrieveRequest, RetrieveResponse] {
@@ -515,8 +530,7 @@ func materialize(a Arc) Arc {
 	return a
 }
 
-// compile compiles the source of an automation into its program and the calculated
-// channels that the program reads, as resolver.RetryChanged does, and leaves a module
+// compile compiles the source of an automation into its program, and leaves a module
 // as is. A rack's compile records the program's channels for the rack's task. Returns
 // an error if parsing, analysis, or compilation fails.
 func (s *Service) compile(ctx context.Context, a *Arc) error {
@@ -528,20 +542,7 @@ func (s *Service) compile(ctx context.Context, a *Arc) error {
 	if err != nil {
 		return err
 	}
-	reads := make(set.Set[channel.Key])
-	for _, n := range prog.Nodes {
-		for key := range n.Channels.Read {
-			reads.Add(channel.Key(key))
-		}
-	}
-	compiled, err := resolver.RetryChanged(ctx, func() (CalculationsResponse, error) {
-		return s.compileCalculations(ctx, reads, false)
-	})
-	if err != nil {
-		return err
-	}
 	automation.Program = &prog
-	automation.Calculations = compiled.Calculations
 	a.Variant = automation
 	return nil
 }
@@ -619,12 +620,11 @@ func (s *Service) CheckCalculations(
 }
 
 // Calculations returns a handler that compiles the calculated channels that a program
-// reading req.Channels needs, as compile does for an automation. A requested channel
-// that does not exist is left out. check runs on the requested channels before the
-// compile, and on every channel in the response after it, so the subject needs
-// retrieve on each. A denial after the compile names no channel, so that it does not
-// show a channel the request did not name. The compile runs outside the snapshot of
-// check.
+// reading req.Channels needs. A requested channel that does not exist is left out.
+// check runs on the requested channels before the compile, and on every channel in the
+// response after it, so the subject needs retrieve on each. A denial after the compile
+// names no channel, so that it does not show a channel the request did not name. The
+// compile runs outside the snapshot of check.
 func (s *Service) Calculations(
 	check freighter.UnaryHandler[CalculationsRequest, struct{}],
 ) freighter.UnaryHandler[CalculationsRequest, CalculationsResponse] {
@@ -634,7 +634,7 @@ func (s *Service) Calculations(
 		}
 		reads := set.New(req.Channels...)
 		res, err := resolver.RetryChanged(ctx, func() (CalculationsResponse, error) {
-			return s.compileCalculations(ctx, reads, true)
+			return s.compileCalculations(ctx, reads)
 		})
 		if err != nil {
 			return CalculationsResponse{}, err
@@ -657,12 +657,11 @@ func (s *Service) Calculations(
 // compileCalculations compiles the calculated channels in reads and the ones they read
 // in turn, dependencies first. It leaves out a channel whose expression fails analysis
 // or that reads itself through other channels, and each channel that reads it. The
-// Core cannot compute such a channel either. A key in reads with no channel returns
-// a not found error, unless skipMissing is true.
+// Core cannot compute such a channel either. A key in reads with no channel is left
+// out.
 func (s *Service) compileCalculations(
 	ctx context.Context,
 	reads set.Set[channel.Key],
-	skipMissing bool,
 ) (CalculationsResponse, error) {
 	res := CalculationsResponse{
 		Calculations: []arc.Calculation{},
@@ -677,13 +676,11 @@ func (s *Service) compileCalculations(
 		calcs    map[channel.Key]calculation.Calculation
 	)
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		q := s.channel.NewRetrieve().
+		if err = s.channel.NewRetrieve().
 			Entries(&channels).
-			Where(channel.MatchKeys(reads.Slice()...))
-		if skipMissing {
-			q = q.SkipMissingKeys()
-		}
-		if err = q.Exec(ctx, snap); err != nil {
+			Where(channel.MatchKeys(reads.Slice()...)).
+			SkipMissingKeys().
+			Exec(ctx, snap); err != nil {
 			return err
 		}
 		calcs, err = s.calculation.Outputs(ctx, snap, reads.Slice()...)

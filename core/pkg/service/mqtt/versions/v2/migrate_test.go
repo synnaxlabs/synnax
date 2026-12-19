@@ -312,10 +312,10 @@ var _ = Describe("NewReadMigration", func() {
 	// store writes old and, unless orphan, a task named name that owns it.
 	store := func(ctx SpecContext, name string, old v1.ReadConfig, orphan bool) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 			To(Succeed())
 		if !orphan {
-			Expect(gorp.WrapWriter[task.Key, task.Task](db).Set(ctx, task.Task{
+			Expect(gorp.WrapWriter[task.Key, *task.Task](db).Set(ctx, &task.Task{
 				Key:  old.Key,
 				Name: name,
 				Type: "mqtt_read",
@@ -340,9 +340,8 @@ var _ = Describe("NewReadMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v2.ReadConfig {
 		GinkgoHelper()
 		var cfg v2.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v2.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v2.ReadConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v2.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v2.ReadConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -433,9 +432,9 @@ var _ = Describe("NewReadMigration", func() {
 
 	It("Should make no ICD for the config of a snapshot", func(ctx SpecContext) {
 		old := plainConfig()
-		Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+		Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[task.Key, task.Task](db).Set(ctx, task.Task{
+		Expect(gorp.WrapWriter[task.Key, *task.Task](db).Set(ctx, &task.Task{
 			Key:      old.Key,
 			Name:     "Pump (snapshot)",
 			Type:     "mqtt_read",

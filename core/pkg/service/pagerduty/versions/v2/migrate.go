@@ -16,6 +16,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -54,8 +55,7 @@ var Migration = migrate.New(
 	"v61_pagerduty_routing_key_secret",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v1.TaskConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v1.TaskConfig]().
-			Entries(&olds).
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v1.TaskConfig](), &olds).
 			Exec(ctx, tx); err != nil || len(olds) == 0 {
 			return err
 		}
@@ -66,7 +66,7 @@ var Migration = migrate.New(
 				return errors.Wrapf(err, "config %s", old.Key)
 			}
 			if cfg.PlainRoutingKey != nil {
-				if err = tx.Set(
+				if err := tx.Set(
 					ctx,
 					PlainRoutingKeyKVKey(cfg.Key),
 					[]byte(*cfg.PlainRoutingKey),
@@ -76,6 +76,8 @@ var Migration = migrate.New(
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, TaskConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *TaskConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )

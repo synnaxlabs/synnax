@@ -27,6 +27,9 @@ var _ = Describe("History handlers that call the DB", func() {
 		db         *cesium.DB
 		key, other cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
 		key, other = GenerateChannelKey(), GenerateChannelKey()
@@ -49,7 +52,9 @@ var _ = Describe("History handlers that call the DB", func() {
 		}
 	})
 	written := (10 * telem.SecondTS).Range(11 * telem.SecondTS)
-	earliest := telem.TimeStamp(0).Range(2 * telem.SecondTS)
+	// The writer of a backfill claims back to the sample at 1 s, and a delete that
+	// reaches the claim of an open writer fails.
+	earliest := telem.TimeStamp(0).Range(telem.SecondTS)
 	calls := map[string]func(context.Context, cesium.HistoryChange) error{
 		"a read of the changed range": func(
 			ctx context.Context,
@@ -72,13 +77,13 @@ var _ = Describe("History handlers that call the DB", func() {
 			ctx context.Context,
 			c cesium.HistoryChange,
 		) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{c.Key}, earliest)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{c.Key}, nil, earliest)
 		},
 		"a delete of another channel": func(
 			ctx context.Context,
 			_ cesium.HistoryChange,
 		) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{other}, written)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{other}, nil, written)
 		},
 	}
 	changes := map[string]func(context.Context) error{
@@ -105,10 +110,10 @@ var _ = Describe("History handlers that call the DB", func() {
 			), nil); err == nil {
 				_, _, err = w.Commit(ctx, nil)
 			}
-			return xerrors.Join(err, w.Close())
+			return xerrors.Join(err, w.Close(ctx))
 		},
 		"a delete": func(ctx context.Context) error {
-			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, written)
+			return db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, nil, written)
 		},
 	}
 	for changeName, change := range changes {

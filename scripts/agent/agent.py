@@ -14,11 +14,14 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
     [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD] [--resume-minutes N]
-    [--transcript PATH --transcript-key KEY]
+    [--transcript PATH --transcript-key KEY] [--patch DIR --patch-key KEY]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
-             --pr, behave as comment.
+             --pr, behave as comment. When the agent names an open PR with the same
+             change in `duplicate.txt` in AGENT_OUT_DIR, push and open nothing. A PR
+             that changes a file under CI_PATHS gets review/human in place of any
+             other review tier.
     comment  Push the agent's commits to the branch of --pr, then post its final
              message as a comment there.
     report   Write the report to stdout, the step summary, and the `report` step
@@ -65,13 +68,22 @@ start and every 45 minutes while the agent runs, so a run can outlast the hour a
 lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
 logins.
 
+No agent pushes a change under HELD_PATHS, since GitHub runs a pushed workflow at once
+with the secrets of the repository. For pr and comment, the wrapper squashes the
+agent's commits into one without those files, pushes it if anything is left, and tells
+the person in a PR comment, the step summary, and the `held` step output how to apply
+the rest with scripts/agent/apply_patch.py. --patch writes the whole change to
+DIR/change.patch.asc, encrypted to the GPG public key file of --patch-key, and the
+branch, PR, and held files to DIR/change.json, before any push.
+
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_MODEL picks
 the Claude Code model when --model is absent, else CLAUDE_MODEL. Codex uses its login's
 default model. AGENT_GIT_NAME and AGENT_GIT_EMAIL are the bot identity for commits.
 BLOB_READ_WRITE_TOKEN stores screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when
 set. A Claude Code or Codex login authenticates the CLI. pr and comment need a clean
 checkout. AGENT_DEADLINE, the Unix time the job stops the agent, gives the minutes a
-Claude Code run left.
+Claude Code run left. CHECK_RUN_ID, the ID of the job's check run, names the artifact
+`agent-change-CHECK_RUN_ID` that holds the change.
 """
 
 import argparse
@@ -127,6 +139,19 @@ RETRY_SECONDS = 60
 MAX_RESUMES = 3
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
 ATTRIBUTION = {"commit": "", "pr": ""}
+HUMAN = "review/human"
+# A change here runs with the secrets of CI or steers its agents, so a person reads it.
+CI_PATHS = (
+    ".github/workflows/",
+    ".github/actions/",
+    ".github/scripts/",
+    ".github/agents/",
+    "scripts/agent/",
+)
+# GitHub runs a workflow from any pushed branch with the secrets of the repository, so
+# only a person pushes a change here.
+HELD_PATHS = (".github/workflows/",)
+APPLY = "python3 scripts/agent/apply_patch.py"
 # The sandbox confines shell commands only, so the tools that write or reach the network
 # on their own are off.
 UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
@@ -168,6 +193,8 @@ class Options:
     resume_minutes: int | None = None
     transcript: Path | None = None
     transcript_key: Path | None = None
+    patch: Path | None = None
+    patch_key: Path | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -201,6 +228,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--resume-minutes", type=int)
     p.add_argument("--transcript", type=Path, help="file for the encrypted output")
     p.add_argument("--transcript-key", type=Path, help="GPG public key file")
+    p.add_argument("--patch", type=Path, help="directory for the held change")
+    p.add_argument("--patch-key", type=Path, help="GPG public key file")
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -228,6 +257,10 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--transcript takes no --recipient: a private agent keeps no output")
     if a.app is not None and a.recipient is not None:
         p.error("--recipient takes no --app: a private agent gets no token")
+    if (a.patch is None) != (a.patch_key is None):
+        p.error("--patch and --patch-key go together")
+    if a.patch is not None and a.output == "report":
+        p.error("--patch needs --output pr or comment")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
@@ -256,11 +289,39 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         resume_minutes=a.resume_minutes,
         transcript=a.transcript.resolve() if a.transcript else None,
         transcript_key=a.transcript_key.resolve() if a.transcript_key else None,
+        patch=a.patch.resolve() if a.patch else None,
+        patch_key=a.patch_key.resolve() if a.patch_key else None,
     )
 
 
 def split_labels(raw: str) -> list[str]:
     return [label.strip() for label in re.split(r"[,\n]", raw) if label.strip()]
+
+
+def tier_labels(labels: list[str], *, files: Iterable[str]) -> list[str]:
+    """Returns labels with review/human as the only review tier when a file is under
+    CI_PATHS, and labels as they are otherwise."""
+    if not any(f.startswith(CI_PATHS) for f in files):
+        return labels
+    return [*(label for label in labels if not label.startswith("review/")), HUMAN]
+
+
+def held_note(
+    held: list[str], *, run_id: str | None, check_run_id: str | None, saved: bool
+) -> str:
+    """Returns the note that tells a person which workflow files the wrapper held back
+    and how to push them. check_run_id names the artifact of the change."""
+    files = ", ".join(f"`{f}`" for f in held)
+    note = f"No agent pushes a workflow file, so this run held back {files}."
+    if not saved:
+        return f"{note} The run could not save the change, so it is lost."
+    if run_id is None:
+        return f"{note} The encrypted change is in the patch directory of the run."
+    command = " ".join(a for a in (APPLY, run_id, check_run_id) if a)
+    return (
+        f"{note} A maintainer reviews and pushes it from a checkout of the repository"
+        f" with:\n\n```sh\n{command}\n```"
+    )
 
 
 def slug(text: str, *, words: int = 6) -> str:
@@ -290,7 +351,11 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 
 def instructions(opts: Options, *, out: Path) -> str:
-    lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    lines = [
+        "You run headless in CI. Nobody answers questions: decide and proceed.",
+        "Other jobs run on this host as your user. Stop only the processes you"
+        " started, by PID, never by name or pattern (`pkill`, `killall`).",
+    ]
     if opts.sandbox:
         dirs = ", ".join(f"`{d}`" for d in (out, *opts.add_dirs))
         lines += [
@@ -306,6 +371,8 @@ def instructions(opts: Options, *, out: Path) -> str:
     elif opts.output != "report":
         lines += [
             "Never push, open a PR, or comment on GitHub: the wrapper does that.",
+            "The wrapper pushes no change under `.github/workflows/`: it saves it for a"
+            " maintainer to push.",
             f"Save screenshots worth showing (PNG, JPEG, GIF) to `{out}/images/`.",
         ]
     if opts.pr is not None and opts.output != "report":
@@ -315,10 +382,18 @@ def instructions(opts: Options, *, out: Path) -> str:
         ]
     elif opts.output == "pr":
         lines += [
+            "Before you start, and again before you commit, look for an open PR that"
+            " changes the same files: `gh pr list --limit 200 --json number,files --jq"
+            """ '.[] | select(any(.files[]; .path == "<file>")) | .number'`."""
+            " When one makes the same change, write its number to"
+            f" `{out}/duplicate.txt` and stop: the wrapper then opens no PR.",
             "Commit your work on the current branch with short messages.",
             f"Write a PR title to `{out}/title.txt` (`SY-####: Sentence case`).",
             f"Write the PR description to `{out}/description.md`: what changed and"
             " why, short.",
+            f"Write the text of its Performance section to `{out}/performance.md`: the"
+            " measured cost on the changed paths, or why no runtime code path changes."
+            " Leave it out of the description.",
             f"Write the Linear issue key (SY-####), if any, to `{out}/issue.txt`.",
             f"Write one review tier label (see CONTRIBUTING.md) to `{out}/labels.txt`.",
         ]
@@ -361,13 +436,12 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
 def agent_command(
     opts: Options,
     *,
-    prompt: str,
     out: Path,
     session: str | None = None,
     resume: bool = False,
 ) -> list[str]:
-    """Returns the CLI command that runs prompt. For Claude Code, session names the
-    session to start, or with resume, the session to go on with."""
+    """Returns the CLI command that reads its prompt on stdin. For Claude Code, session
+    names the session to start, or with resume, the session to go on with."""
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
         cmd += ["--verbose", "--dangerously-skip-permissions"]
@@ -387,18 +461,76 @@ def agent_command(
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]
-    return [*cmd, prompt]
+    # Codex reads stdin only with no prompt or `-`. Claude Code reads it with no prompt.
+    return cmd if opts.agent == "claude" else [*cmd, "-"]
+
+
+def lower_headings(text: str) -> str:
+    """Turns each level 1 or 2 heading outside a code block into a level 3 one, since
+    such a heading in the text of a section would end the section."""
+    lines = text.split("\n")
+    fenced = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            lines[i] = re.sub(r"\A#{1,2}(?=\s)", "###", line)
+    return "\n".join(lines)
+
+
+def split_template(description: str, performance: str) -> tuple[str, str]:
+    """Returns the description without the template sections that an agent copied into
+    it, and the performance text, which comes from the copy when there is none."""
+    copied = re.match(
+        r"\A#+ Linear issue[ \t]*\n.*?^(?=#+ Description[ \t]*$)",
+        description,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    if copied:
+        description = description[copied.end() :]
+    if not re.match(r"#+ Description[ \t]*$", description, flags=re.MULTILINE):
+        return description, performance
+    sections: dict[str, list[str]] = {"": []}
+    name = ""
+    fenced = False
+    for line in description.split("\n")[1:]:
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced and re.match(r"#{1,2}\s", line):
+            name = line.lstrip("#").strip()
+            if name in ("Performance", "Review tier"):
+                sections.setdefault(name, [])
+                continue
+            name = ""
+        sections[name].append(line)
+    copy = "\n".join(sections.get("Performance", [])).strip()
+    return "\n".join(sections[""]).strip(), performance or copy
 
 
 def render_body(
-    template: str, *, issue: str, description: str, labels: list[str]
+    template: str,
+    *,
+    issue: str,
+    description: str,
+    performance: str,
+    labels: list[str],
+    extra: str = "",
 ) -> str:
+    """Fills the template. Extra text, such as pictures, goes after the description."""
     body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
-    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
+    description, performance = split_template(description, performance)
+    performance = re.sub(r"\A#+ Performance[ \t]*(\n\s*|\Z)", "", performance)
+    performance = lower_headings(performance)
+    description = lower_headings(description)
+    description = "\n\n".join(p for p in (description, extra) if p)
     tiers = ", ".join(f"`{label}`" for label in labels if label.startswith("review/"))
+    # From the last section to the first, so each heading found is the template's, not
+    # one in the agent's text.
     body = body.replace("## Review tier\n", f"## Review tier\n\n{tiers}\n", 1)
+    body = body.replace("## Performance\n", f"## Performance\n\n{performance}\n", 1)
+    body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
@@ -429,10 +561,17 @@ class Runner:
 
 
 def run_agent(
-    cmd: list[str], *, env: dict[str, str], seconds: float, quiet: bool = False
+    cmd: list[str],
+    *,
+    prompt: str,
+    env: dict[str, str],
+    seconds: float,
+    quiet: bool = False,
 ) -> tuple[int, str]:
-    """Runs the agent in its own process group and returns its exit code and stdout.
-    quiet discards its stderr.
+    """Runs the agent on prompt in its own process group and returns its exit code and
+    stdout. quiet discards its stderr. The prompt goes on stdin, not the command line:
+    the jobs of a host share one user, so a `pkill -f` in one job matches the command
+    lines of the others.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
     started outlives it. A TimeoutExpired holds the stdout up to the kill as its
@@ -442,12 +581,13 @@ def run_agent(
         cmd,
         env=env,
         text=True,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL if quiet else None,
         start_new_session=True,
     )
     try:
-        stdout, _ = proc.communicate(timeout=seconds)
+        stdout, _ = proc.communicate(input=prompt, timeout=seconds)
     except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
@@ -540,6 +680,28 @@ DENIALS = frozenset(
 )
 
 
+# The token counts of the usage of a Claude Code result event.
+TOKENS = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+)
+
+
+def token_use(tokens: Counter[str]) -> str:
+    if not tokens:
+        return ""
+    read = tokens["cache_read_input_tokens"]
+    total = tokens["input_tokens"] + read + tokens["cache_creation_input_tokens"]
+    share = f", cache read {round(100 * read / total)}% of input" if total else ""
+    return (
+        f" Tokens: {tokens['input_tokens']:,} input, {read:,} cache read,"
+        f" {tokens['cache_creation_input_tokens']:,} cache write,"
+        f" {tokens['output_tokens']:,} output{share}."
+    )
+
+
 def run_summary(
     events: list[dict[str, Any]], *, minutes_left: int | None = None
 ) -> str:
@@ -547,7 +709,11 @@ def run_summary(
     none of its text, so a private run can print it to a public log. A tool that
     Claude Code did not offer, an unknown API error, or a denial with no fixed code
     shows as "other", because the model writes the tool name. minutes_left is what the
-    run left of its budget."""
+    run left of its budget.
+
+    A run that waits for a background task gives a result event each time it ends its
+    turn. The turns, seconds, and tokens are the sums of all of them, and the rest comes
+    from the last. A token count that is not an integer is left out."""
     model = ""
     offered: set[str] = set()
     calls: Counter[str] = Counter()
@@ -556,6 +722,8 @@ def run_summary(
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
+    turns, ms = 0, 0
+    tokens: Counter[str] = Counter()
     for event in events:
         kind, subtype = event["type"], event.get("subtype")
         if kind == "system" and subtype == "init":
@@ -567,6 +735,13 @@ def run_summary(
             denials[f"{tool} ({code if code in DENIALS else 'other'})"] += 1
         elif kind == "result":
             end = event
+            turns += event.get("num_turns", 0)
+            ms += event.get("duration_ms", 0)
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                for key in TOKENS:
+                    if type(n := usage.get(key)) is int:
+                        tokens[key] += n
         elif kind == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         if kind not in ("assistant", "user"):
@@ -586,7 +761,7 @@ def run_summary(
     stop = f" (stop reason {end['stop_reason']})" if end.get("stop_reason") else ""
     ended = (
         f"ended with {end.get('subtype', 'no subtype')}{stop} after"
-        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        f" {turns} turns and {ms // 1000} s"
         if end
         else "ended with no result"
     )
@@ -595,6 +770,7 @@ def run_summary(
     final = "".join(
         (
             f" Cost: ${cost:.2f}." if isinstance(cost, int | float) else "",
+            token_use(tokens),
             f" Final message: {len(end.get('result') or '')} characters."
             if end
             else "",
@@ -628,14 +804,16 @@ def run_cli(
     opts: Options,
     cmd: list[str],
     *,
+    prompt: str,
     env: dict[str, str],
     quiet: bool = False,
     seconds: float | None = None,
     streams: list[str] | None = None,
 ) -> str:
-    """Runs the agent CLI for seconds, or --timeout-minutes when None, and returns its
-    final message on stdout. Prints how a Claude Code run ended to stderr and the step
-    summary. Appends the CLI output to streams, even when the run times out.
+    """Runs the agent CLI on prompt for seconds, or --timeout-minutes when None, and
+    returns its final message on stdout. Prints how a Claude Code run ended to stderr
+    and the step summary. Appends the CLI output to streams, even when the run times
+    out.
 
     Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
     Claude rejects its token, and CalledProcessError on any other failure.
@@ -644,7 +822,9 @@ def run_cli(
     try:
         if seconds is None:
             seconds = opts.timeout_minutes * 60
-        code, stdout = run_agent(cmd, env=env, seconds=seconds, quiet=quiet)
+        code, stdout = run_agent(
+            cmd, prompt=prompt, env=env, seconds=seconds, quiet=quiet
+        )
     except subprocess.TimeoutExpired as e:
         if streams is not None and isinstance(e.output, str):
             streams.append(e.output)
@@ -697,8 +877,8 @@ def run_session(
     the output of each run to streams."""
     deadline = time.monotonic() + opts.timeout_minutes * 60
     session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
-    cmd = agent_command(opts, prompt=prompt, out=out, session=session)
-    message = run_cli(opts, cmd, env=env, quiet=quiet, streams=streams)
+    cmd = agent_command(opts, out=out, session=session)
+    message = run_cli(opts, cmd, prompt=prompt, env=env, quiet=quiet, streams=streams)
     if opts.resume_minutes is None:
         return message
     for _ in range(MAX_RESUMES):
@@ -706,16 +886,16 @@ def run_session(
         if left <= opts.resume_minutes * 60:
             break
         print(f"The agent stopped with {left // 60:.0f} minutes left.", file=sys.stderr)
-        cmd = agent_command(
-            opts,
-            prompt=resume_prompt(int(left // 60)),
-            out=out,
-            session=session,
-            resume=True,
-        )
+        cmd = agent_command(opts, out=out, session=session, resume=True)
         try:
             message = run_cli(
-                opts, cmd, env=env, quiet=quiet, seconds=left, streams=streams
+                opts,
+                cmd,
+                prompt=resume_prompt(int(left // 60)),
+                env=env,
+                quiet=quiet,
+                seconds=left,
+                streams=streams,
             )
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
             print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
@@ -1154,17 +1334,69 @@ def deliver(argv: Sequence[str]) -> int:
 
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
 
-    if opts.output != "report":
-        if r.run(["git", "status", "--porcelain"]):
-            r.run(["git", "add", "--all"])
+    duplicate = read(out / "duplicate.txt")
+    if opts.output == "pr" and opts.pr is None and duplicate:
+        print(f"An open PR already makes this change: {duplicate}\n\n{message}")
+        return 0
+
+    if r.run(["git", "status", "--porcelain"]):
+        r.run(["git", "add", "--all"])
+        msg = read(out / "title.txt") or opts.title or default_title(opts.prompt)
+        r.run(["git", "commit", "--quiet", "-m", msg])
+    changed = r.run(["git", "rev-parse", "HEAD"]) != start
+    if not changed and opts.pr is None:
+        print(f"The agent made no changes.\n\n{message}")
+        return 0
+    # Without rename detection, a move out of a path lists the old path too. Git quotes
+    # a path with special characters unless quotePath is off.
+    names = ["git", "-c", "core.quotePath=false", "diff", "--no-renames"]
+    files = r.run([*names, "--name-only", start, "HEAD"]).splitlines()
+    held = [f for f in files if f.startswith(HELD_PATHS)]
+    saved = False
+    if changed and opts.patch is not None and opts.patch_key is not None:
+        # Without renames, as the held list is, so `git apply --include` keeps both
+        # sides of a move.
+        diff = [*names, "--binary", "--no-ext-diff", "--no-textconv"]
+        patch = subprocess.run(
+            [*diff, start, "HEAD"], check=True, capture_output=True, env=r.env
+        ).stdout
+        opts.patch.mkdir(parents=True, exist_ok=True)
+        try:
+            armor = encrypt(patch.decode(), recipient=opts.patch_key)
+        except (UnicodeDecodeError, RuntimeError) as e:
+            print(f"The change was not saved: {e!r}", file=sys.stderr)
+        else:
+            (opts.patch / "change.patch.asc").write_text(armor)
+            info = {"branch": head, "pr": opts.pr, "start": start, "held": held}
+            (opts.patch / "change.json").write_text(json.dumps(info, indent=2) + "\n")
+            saved = True
+    note = ""
+    if held:
+        note = held_note(
+            held,
+            run_id=env.get("GITHUB_RUN_ID"),
+            check_run_id=env.get("CHECK_RUN_ID"),
+            saved=saved,
+        )
+    if held:
+        # One commit without the held files, since GitHub refuses a push whose commits
+        # change a workflow.
+        r.run(["git", "reset", "--quiet", "--soft", start])
+        r.run(["git", "reset", "--quiet", start, "--", *held])
+        if r.run(["git", "diff", "--cached", "--name-only"]):
             msg = read(out / "title.txt") or opts.title or default_title(opts.prompt)
             r.run(["git", "commit", "--quiet", "-m", msg])
         changed = r.run(["git", "rev-parse", "HEAD"]) != start
+        write_output(env, name="held", value=note)
+        if path := env.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a", encoding="utf-8") as summary:
+                summary.write(note + "\n")
+        print(note, file=sys.stderr)
         if not changed and opts.pr is None:
-            print(f"The agent made no changes.\n\n{message}")
+            print(f"{note}\n\n{message}")
             return 0
-        if changed:
-            r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
+    if changed:
+        r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
 
     if opts.dry_run:
         urls = [path.as_uri() for path in images]
@@ -1175,7 +1407,7 @@ def deliver(argv: Sequence[str]) -> int:
     pictures = image_markdown(images, urls)
 
     if opts.pr is not None:
-        body = "\n\n".join(p for p in (message, pictures, footer) if p)
+        body = "\n\n".join(p for p in (message, note, pictures, footer) if p)
         body_file = out / "comment.md"
         body_file.write_text(body + "\n")
         r.run(
@@ -1186,11 +1418,16 @@ def deliver(argv: Sequence[str]) -> int:
     else:
         title = opts.title or read(out / "title.txt") or default_title(opts.prompt)
         description = read(out / "description.md") or message
-        description = "\n\n".join(p for p in (description, pictures, footer) if p)
         labels = [*opts.labels, *split_labels(read(out / "labels.txt"))]
+        labels = list(dict.fromkeys(tier_labels(labels, files=files)))
         issue = read(out / "issue.txt")
         body = render_body(
-            TEMPLATE.read_text(), issue=issue, description=description, labels=labels
+            TEMPLATE.read_text(),
+            issue=issue,
+            description=description,
+            performance=read(out / "performance.md"),
+            labels=labels,
+            extra="\n\n".join(p for p in (pictures, footer) if p),
         )
         body_file = out / "body.md"
         body_file.write_text(body)
@@ -1207,12 +1444,17 @@ def deliver(argv: Sequence[str]) -> int:
             "--body-file",
             str(body_file),
         ]
-        cmd += [arg for label in dict.fromkeys(labels) for arg in ("--label", label)]
+        cmd += [arg for label in labels for arg in ("--label", label)]
         if opts.draft:
             cmd.append("--draft")
         url = r.run(cmd, writes=True)
         if opts.dry_run:
             print(f"{title}\n\n{body}", file=sys.stderr)
+        if note:
+            note_file = out / "held.md"
+            note_file.write_text(note + "\n")
+            comment = ["gh", "pr", "comment", url, "--body-file", str(note_file)]
+            r.run(comment, writes=True)
     write_output(env, name="pr-url", value=url)
     print(url)
     return 0

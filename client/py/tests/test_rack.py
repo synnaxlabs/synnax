@@ -15,7 +15,7 @@ import pytest
 
 import synnax as sy
 from synnax import rack
-from x import filter
+from x import filter, net
 from x.testutil import assert_eventually, untyped
 
 
@@ -70,6 +70,21 @@ class TestRackClient:
         client.racks.rename(rack.key, "After Rename")
         assert client.racks.retrieve(key=rack.key).name == "After Rename"
 
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply actions to a rack."""
+        r = client.racks.create(name="Before")
+        client.racks.dispatch(
+            r.key, rack.set(rack.SetPayload(path=["name"], value="After"))
+        )
+        assert client.racks.retrieve(key=r.key).name == "After"
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise a NotFoundError for a key no rack has."""
+        with pytest.raises(sy.NotFoundError):
+            client.racks.dispatch(
+                2**31, rack.set(rack.SetPayload(path=["name"], value="R"))
+            )
+
     def test_rename_embedded(self, client: sy.Synnax) -> None:
         """Should rename the embedded rack and keep it embedded."""
         rack = client.racks.retrieve_embedded_rack()
@@ -93,6 +108,16 @@ class TestRackClient:
         finally:
             client.racks.rename(rack.key, rack.name)
 
+    def test_set_group_embedded(self, client: sy.Synnax) -> None:
+        """Should return the new group of the embedded rack after a set_group."""
+        rack = client.racks.retrieve_embedded_rack()
+        g = client.groups.create(str(uuid4()), scope="device")
+        try:
+            client.racks.set_group(rack.key, g.key)
+            assert client.racks.retrieve_embedded_rack().group == g.key
+        finally:
+            client.racks.set_group(rack.key, rack.group)
+
     def test_retrieve_by_name_multiple_found(self, client: sy.Synnax) -> None:
         """Should raise when more than one rack has the name"""
         name = str(uuid4())
@@ -110,21 +135,26 @@ class TestRackClient:
         with pytest.raises(sy.NotFoundError):
             client.racks.retrieve(key=rack.key)
 
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a rack by one key that is not in a list"""
+        rack = client.racks.create(name="test")
+        client.racks.delete(rack.key)
+        with pytest.raises(sy.NotFoundError):
+            client.racks.retrieve(key=rack.key)
+
     def test_delete_rack_attached(self, client: sy.Synnax) -> None:
         """Should raise a validation error if devices are attached to the rack"""
         rack = client.racks.create(name="test")
-        client.devices.create(
-            key=str(uuid4()),
-            name="test",
-            make="ni",
-            model="pxi",
-            rack=rack.key,
-            location="dev1",
-            properties={"foo": "bar"},
+        client.tcp.servers.create(
+            sy.tcp.server.Server(
+                rack=rack.key,
+                name="test",
+                address=net.Endpoint(host="10.0.0.2", port=502),
+            )
         )
         with pytest.raises(
             sy.ValidationError,
-            match=r"^cannot delete rack test because device test uses it as its rack$",
+            match=r"^cannot delete rack test because .* test uses it as its rack$",
         ):
             client.racks.delete([rack.key])
 
@@ -177,7 +207,9 @@ class TestRackClient:
         )
         where = rack.Where(
             or_=[
-                rack.Where(integrations=filter.Contains[str](any=["labjack"])),
+                rack.Where(
+                    integrations=filter.Contains[rack.Integration](any=["labjack"])
+                ),
                 rack.Where(name=filter.String(eq=racks[1].name)),
             ]
         )
@@ -223,7 +255,7 @@ class TestRackClient:
         with pytest.raises(
             sy.NotFoundError, match="No embedded rack runs the missing integration"
         ):
-            client.racks.retrieve_embedded_rack("missing")
+            untyped(client.racks.retrieve_embedded_rack)("missing")
 
     def test_retrieve_with_status(self, client: sy.Synnax) -> None:
         """Should attach the rack status when asked for it."""
@@ -324,3 +356,15 @@ class TestRackGroup:
         assert client.racks.retrieve(rack.key).group == g.key
         client.racks.set_group(rack.key)
         assert client.racks.retrieve(rack.key).group is None
+
+
+class TestRackIntegrations:
+    def test_drop_unknown_integration(self) -> None:
+        """Should drop an integration that this client does not know."""
+        r = rack.Rack.model_validate({"name": "r", "integrations": ["ni", "future"]})
+        assert r.integrations == ["ni"]
+
+    def test_retrieve_unknown_integration(self, client: sy.Synnax) -> None:
+        """Should refuse a retrieve by an integration that is not one."""
+        with pytest.raises(sy.ValidationError, match="'future' is not an integration"):
+            untyped(client.racks.retrieve)(integration="future")

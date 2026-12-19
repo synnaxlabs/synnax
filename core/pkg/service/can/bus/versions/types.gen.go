@@ -16,7 +16,7 @@ import "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
 // Key uniquely identifies a CAN bus.
 type Key = v0.Key
 
-// Backend is the driver library that the Driver reaches a CAN bus through.
+// Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend = v0.Backend
 
 // BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
@@ -37,5 +37,14 @@ type StatusDetails = v0.StatusDetails
 // Status is the status of a bus.
 type Status = v0.Status
 
-// Bus is a CAN bus that a rack's Driver reaches through a network interface.
+// Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 type Bus = v0.Bus
+
+// Adapter is the CAN adapter that the Driver opens to reach a bus.
+type Adapter = v0.Adapter
+
+// AdapterVariant is implemented by every Adapter variant.
+type AdapterVariant = v0.AdapterVariant
+
+// SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
+type SocketcanAdapter = v0.SocketcanAdapter

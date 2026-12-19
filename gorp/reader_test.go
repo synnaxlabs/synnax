@@ -33,9 +33,9 @@ var _ = Describe("Reader", func() {
 				gorp.WrapReader[int32, *entry](tx).OpenIterator(gorp.IterOptions{}),
 			)
 			Expect(iter.First()).To(BeTrue())
-			Expect((*iter.Value()).Data).To(Equal("data"))
+			Expect(iter.Value().Data).To(Equal("data"))
 			Expect(iter.Next()).To(BeTrue())
-			Expect((*iter.Value()).Data).To(Equal("data"))
+			Expect(iter.Value().Data).To(Equal("data"))
 			Expect(iter.Next()).To(BeFalse())
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -53,7 +53,7 @@ var _ = Describe("Reader", func() {
 				var rawKey []byte
 				for iter.First(); iter.Valid(); iter.Next() {
 					v := iter.Value()
-					if v != nil && (*v).ID == 99 {
+					if v != nil && v.ID == 99 {
 						rawKey = make([]byte, len(iter.Key()))
 						copy(rawKey, iter.Key())
 						break
@@ -149,7 +149,7 @@ func corrupt[K gorp.Key, E gorp.Entry[K]](ctx SpecContext, db *gorp.DB, key K) {
 	iter := MustSucceed(gorp.WrapReader[K, E](db).OpenIterator(gorp.IterOptions{}))
 	var raw []byte
 	for iter.First(); iter.Valid(); iter.Next() {
-		if v := iter.Value(); v != nil && (*v).GorpKey() == key {
+		if v := iter.Value(); iter.Error() == nil && v.GorpKey() == key {
 			raw = slices.Clone(iter.Key())
 			break
 		}

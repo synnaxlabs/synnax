@@ -1,0 +1,73 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/secret"
+
+@cpp output "client/cpp/http/auth"
+@go output  "core/pkg/service/http/auth"
+@pb
+@py output  "client/py/synnax/http/auth"
+@ts output  "client/ts/src/http/auth"
+
+Auth union on type {
+    none {
+        @doc value "sends no credentials."
+    }
+    bearer {
+        token secret.Key {
+            @doc value         "is the secret that holds the bearer token."
+            @validate required
+        }
+
+        @doc value "sends a bearer token in the Authorization header."
+    }
+    basic {
+        username string     {
+            @doc value         "is the user name to authenticate with."
+            @go validate       pattern "^[^:[:cntrl:]]*$" "User name must not contain a colon or a control character"
+            @validate required
+        }
+        password secret.Key {
+            @doc value         "is the secret that holds the password."
+            @validate required
+        }
+
+        @doc value "sends a user name and password with HTTP basic authentication."
+    }
+    api_key_header {
+        key    secret.Key {
+            @doc value         "is the secret that holds the API key."
+            @validate required
+        }
+        header string     {
+            @doc value         "is the name of the header that carries the key."
+            @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header must be a token, with no spaces or separators"
+            @validate required
+        }
+
+        @doc value "sends an API key in a request header."
+    }
+    api_key_query_param {
+        key       secret.Key {
+            @doc value         "is the secret that holds the API key."
+            @validate required
+        }
+        parameter string     {
+            @doc value         """
+                is the name of the URL query parameter that carries the key.
+            """
+            @validate required
+        }
+
+        @doc value "sends an API key in a URL query parameter."
+    }
+
+    @doc value  "holds the credentials that the Driver sends with each request."
+    @go marshal
+}

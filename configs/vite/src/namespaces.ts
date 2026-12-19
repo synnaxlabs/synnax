@@ -93,11 +93,12 @@ const isEntry = (value: unknown): value is ExportEntry =>
   typeof value.default === "string";
 
 /**
- * The `exports` map that the package at `root` must carry: its `.` entry, one
- * `./<name>` entry for each of `directories` that points at `./dist/<name>/index.js`,
- * and one `./<namespace>` entry for each namespace that `src/index.ts` exports, which
- * points at the namespace's own file. Subpaths are sorted. Throws when a directory has
- * no `src/<name>/index.ts`, or when a namespace has the name of a directory.
+ * The `exports` map that the package at `root` must carry: its `.` entry, a
+ * `./package.json` entry, one `./<name>` entry for each of `directories` that points at
+ * `./dist/<name>/index.js`, and one `./<namespace>` entry for each namespace that
+ * `src/index.ts` exports, which points at the namespace's own file. Other subpaths are
+ * sorted. Throws when a directory has no `src/<name>/index.ts`, or when a namespace has
+ * the name of a directory.
  */
 export const namespaceExports = (
   root: string,
@@ -123,7 +124,11 @@ export const namespaceExports = (
     entries.set(key, { types: `./dist/${rel}.d.ts`, default: `./dist/${rel}.js` });
   }
   const sorted = Array.from(entries).sort(([a], [b]) => (a < b ? -1 : 1));
-  return { ".": current["."], ...Object.fromEntries(sorted) };
+  return {
+    ".": current["."],
+    "./package.json": "./package.json",
+    ...Object.fromEntries(sorted),
+  };
 };
 
 /**

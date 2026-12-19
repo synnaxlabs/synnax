@@ -82,6 +82,8 @@ type impl struct {
 	lifecycle sync.Mutex
 	// exits tracks the stops that exit calls start.
 	exits sync.WaitGroup
+	// stops tracks the work of Stop. Run waits for it.
+	stops sync.WaitGroup
 	// run counts the runtimes that open built, so an exit stops only its own runtime.
 	run int
 	// closer shuts down the runtime, nil once released.
@@ -676,12 +678,21 @@ func (t *impl) handleWriterResponse(
 	return nil
 }
 
-// Run implements driver.Task. It returns nil at once: a start command starts the
-// runtime.
-func (t *impl) Run(context.Context) error { return nil }
+// Run implements driver.Task. A start command starts the runtime, so Run only waits for
+// ctx to end, then for the work of Stop.
+func (t *impl) Run(ctx context.Context) error {
+	<-ctx.Done()
+	t.stops.Wait()
+	return nil
+}
 
 // Stop implements driver.Task.
-func (t *impl) Stop() error {
+func (t *impl) Stop(ctx context.Context) error {
+	return driver.StopIn(ctx, &t.stops, t.shutdown)
+}
+
+// shutdown releases the runtime and waits for the stops that exit calls started.
+func (t *impl) shutdown() error {
 	t.lifecycle.Lock()
 	var err error
 	if t.closer != nil {
@@ -1022,7 +1033,9 @@ func (d *dataRuntime) next(
 	d.timeMod.SetNow(cycle.Now)
 	d.errorLogs.now = cycle.Now
 	d.budget.Reset()
-	d.clock.Advance(d.scheduler.Next(ctx, cycle))
+	reserved := d.scheduler.Next(ctx, cycle)
+	d.clock.Advance(reserved)
+	d.state.channel.SetReserved(reserved)
 	if err := d.budget.Err(); err != nil {
 		return err
 	}

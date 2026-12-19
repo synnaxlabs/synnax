@@ -9,6 +9,7 @@
 
 import type { enumeration, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -117,7 +118,7 @@ describe("Enumeration.Picker", () => {
   // finds the option as it acts.
   const pick = async (c: Rendered, e: enumeration.Enumeration): Promise<void> => {
     await openPicker(c, e.name);
-    await page.getByRole("option", { name: e.name, exact: true }).click();
+    await clickInPage(page.getByRole("option", { name: e.name, exact: true }));
   };
 
   describe("create", () => {

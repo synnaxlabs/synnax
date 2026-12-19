@@ -29,6 +29,7 @@
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
 #include "driver/version/version.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 bool Config::integration_enabled(const std::string &i) const {
@@ -72,14 +73,18 @@ std::string mismatch_message(const std::string &core_version) {
 void configure_state(const Config &config, FactoryList &factories) {
     if (!config.incompatible_core_version && config.outbox_err) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{
-                .variant = synnax::status::VARIANT_ERROR,
-                .message = OUTBOX_FAILURE_MSG,
-                .description =
-                    config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses or use ranges fail to "
-                    "start.",
-            })
+            std::make_unique<status::Factory>(
+                status::Health{
+                    .variant = synnax::status::VARIANT_ERROR,
+                    .message = OUTBOX_FAILURE_MSG,
+                    .description = config.outbox_err.data() +
+                                   " Until then, Arc tasks that set statuses or use "
+                                   "ranges fail to start.",
+                },
+                std::vector<std::shared_ptr<status::Alert>>{},
+                std::vector{config.spool_alert},
+                config.hold
+            )
         );
         return;
     }
@@ -90,8 +95,11 @@ void configure_state(const Config &config, FactoryList &factories) {
                 std::vector{
                     config.outbox_alert,
                     config.outbox_write_alert,
-                    config.keys_alert
-                }
+                    config.keys_alert,
+                    config.api_key_alert
+                },
+                std::vector{config.spool_alert, config.outbox_lost_alert},
+                config.hold
             )
         );
         return;
@@ -99,11 +107,16 @@ void configure_state(const Config &config, FactoryList &factories) {
     const auto message = mismatch_message(*config.incompatible_core_version);
     LOG(ERROR) << message << ". " << MISMATCH_DESCRIPTION;
     factories.push_back(
-        std::make_unique<status::Factory>(status::Health{
-            .variant = synnax::status::VARIANT_ERROR,
-            .message = message,
-            .description = MISMATCH_DESCRIPTION,
-        })
+        std::make_unique<status::Factory>(
+            status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = message,
+                .description = MISMATCH_DESCRIPTION,
+            },
+            std::vector<std::shared_ptr<status::Alert>>{},
+            std::vector{config.outbox_lost_alert},
+            config.hold
+        )
     );
 }
 
@@ -236,6 +249,16 @@ void configure_udp(const Config &config, FactoryList &factories) {
     });
 }
 
+void configure_websocket(
+    const Config &config,
+    FactoryList &factories,
+    const std::shared_ptr<secret::Reader> &reader
+) {
+    configure_integration(config, factories, websocket::INTEGRATION_NAME, [&reader]() {
+        return websocket::create_factory(reader);
+    });
+}
+
 std::unique_ptr<task::Factory> Config::new_factory(
     const std::shared_ptr<synnax::Synnax> &client,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
@@ -257,6 +280,7 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_serial(*this, factories);
     configure_tcp(*this, factories);
     configure_udp(*this, factories);
+    configure_websocket(*this, factories, reader);
     configure_can(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }

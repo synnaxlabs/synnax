@@ -15,14 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -36,36 +32,15 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		pstatus *status.Service
 		pgroups *group.Service
 		pcalcs  calctestutil.Creator
+		p       services
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		node := testutil.NewNode(ctx)
-		pdb = node.DB
-		pgroups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        pdb,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
-		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
-		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: node.Channel,
-			Framer:  node.Framer,
-			TS:      node.Storage.TS,
-			DB:      pdb,
-			HostKey: node.Identity.HostKey,
-			Status:  pstatus,
-			Group:   pgroups,
-		}))
-		pcalcs = calctestutil.Creator{
-			DB:      pdb,
-			Channel: psvc,
-			Calculation: MustOpen(calculation.OpenService(
-				ctx,
-				calculation.ServiceConfig{DB: pdb, Channel: psvc},
-			)),
-		}
+		p = openServices(ctx)
+		pdb, psvc, pgroups = p.db, p.channel, p.groups
+		pstatus, pcalcs = p.status, p.calcs
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
 			return pgroups.NewWriter(tx).Create(ctx, &g)
@@ -104,13 +79,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 
 	DescribeTable("G1 heals a calculation when the channel at its path is made again",
 		func(ctx SpecContext, dep, ref string, inStand bool) {
-			MustOpen(graph.Open(ctx, graph.Config{
-				DB:          pdb,
-				Channel:     psvc,
-				Calculation: pcalcs.Calculation,
-				Status:      pstatus,
-				Group:       pgroups,
-			}))
+			p.openGraph(ctx)
 			first := create(ctx, dep, inStand)
 			calc := MustSucceed(pcalcs.Create(
 				ctx,

@@ -103,7 +103,7 @@ var _ = Describe("NewInlineMigration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Arc]{
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Arc]{
 			DB: db,
 		}))
 		old := textArc(text.Text{Doc: text.Create(anonymousText)})
@@ -119,9 +119,8 @@ var _ = Describe("NewInlineMigration", func() {
 		stored := func(key v5.Key) string {
 			GinkgoHelper()
 			var a v5.Arc
-			Expect(gorp.NewRetrieve[v5.Key, v5.Arc]().
-				Where(gorp.MatchKeys[v5.Key, v5.Arc](key)).
-				Entry(&a).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Arc]().
+				Where(gorp.MatchKeys[v5.Key, *v5.Arc](key)), &a).
 				Exec(ctx, db)).To(Succeed())
 			return textOf(a.Base()).Materialize().Raw
 		}
@@ -134,7 +133,7 @@ var _ = Describe("NewInlineMigration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Arc]{
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Arc]{
 			DB: db,
 		}))
 		broken := textArc(text.Text{Doc: text.Create("trig => stage { 1 -> out")})

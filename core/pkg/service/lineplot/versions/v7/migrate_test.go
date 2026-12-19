@@ -129,9 +129,9 @@ var _ = Describe("Storage migration", func() {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			MustSucceed(gorp.OpenTable(
-				ctx, gorp.TableConfig[v6.Key, v6.LinePlot]{DB: db},
+				ctx, gorp.TableConfig[v6.Key, *v6.LinePlot]{DB: db},
 			))
-			Expect(gorp.NewCreate[v6.Key, v6.LinePlot]().
+			Expect(gorp.NewCreate[v6.Key, *v6.LinePlot]().
 				Entry(&stored).Exec(ctx, db)).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -139,9 +139,9 @@ var _ = Describe("Storage migration", func() {
 				Migrations: []gorp.Migration{v7.Migration},
 			})).To(Succeed())
 			var got v7.LinePlot
-			Expect(gorp.NewRetrieve[v7.Key, v7.LinePlot]().
-				Where(gorp.MatchKeys[v7.Key, v7.LinePlot](stored.Key)).
-				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v7.Key, *v7.LinePlot]().
+				Where(gorp.MatchKeys[v7.Key, *v7.LinePlot](stored.Key)),
+				&got).Exec(ctx, db)).To(Succeed())
 			Expect(got).To(Equal(MustSucceed(v7.MigrateLinePlot(ctx, stored))))
 		})
 })

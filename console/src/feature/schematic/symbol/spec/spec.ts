@@ -25,9 +25,12 @@ export interface At {
   value: number;
 }
 
-/** @returns the values of the states at `at`. Every other state reads its default. */
-export const stateValues = (at: At): Schematic.Node.Custom.StateValues =>
-  new Map([[at.state, at.value]]);
+/**
+ * @returns the values of the states at `at`. Every other state reads its default with
+ * no source. With no `at`, no state has a source, as on a node with none.
+ */
+export const stateValues = (at?: At): Schematic.Node.Custom.StateValues =>
+  at == null ? new Map() : new Map([[at.state, at.value]]);
 
 /**
  * @returns state when it is the key of an enumeration state of states, else the key of

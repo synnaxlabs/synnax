@@ -70,12 +70,8 @@ func NamedRefsFromPB(pbs []*RefNamedPayload) ([]color.NamedRef, error) {
 
 // FixedRefToPB converts FixedRef to RefFixedPayload.
 func FixedRefToPB(r color.FixedRef) (*RefFixedPayload, error) {
-	valueVal, err := colorpb.ColorToPB(r.Value)
-	if err != nil {
-		return nil, err
-	}
 	pb := &RefFixedPayload{
-		Value: valueVal,
+		Value: colorpb.ColorToPB(r.Value),
 	}
 	return pb, nil
 }
@@ -86,11 +82,7 @@ func FixedRefFromPB(pb *RefFixedPayload) (color.FixedRef, error) {
 	if pb == nil {
 		return r, nil
 	}
-	var err error
-	r.Value, err = colorpb.ColorFromPB(pb.Value)
-	if err != nil {
-		return color.FixedRef{}, err
-	}
+	r.Value = colorpb.ColorFromPB(pb.Value)
 	return r, nil
 }
 

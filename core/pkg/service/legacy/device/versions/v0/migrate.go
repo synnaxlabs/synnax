@@ -35,7 +35,7 @@ func newMigration(cfg MigrationConfig) gorp.Migration {
 	return migrate.New(
 		"v0.status_backfill",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			reader := gorp.WrapReader[Key, Device](tx)
+			reader := gorp.WrapReader[Key, *Device](tx)
 			iter, err := reader.OpenIterator(gorp.IterOptions{})
 			if err != nil {
 				return err

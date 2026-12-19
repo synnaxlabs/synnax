@@ -99,6 +99,43 @@ var _ = Describe("C++ Types Plugin", func() {
 				ToNotContain("x::mem::indirect<std::vector<Where>>")
 		})
 
+		It(
+			"Should list and check the values of an enum that drops unknown values",
+			func() {
+				source := `
+				@cpp output "client/cpp/thing"
+
+				Tag enum {
+					alpha = "alpha"
+					beta  = "beta"
+					delta = "delta"
+					pi    = "pi"
+
+					@unknown drop
+				}
+
+				Thing struct {
+					tags Tag[]
+					more Tag[]?
+				}
+			`
+				resp := MustGenerate(source, "thing", loader, cppPlugin)
+				ExpectContent(resp, "thing/types.gen.h").ToContain(
+					"#include <array>",
+					"#include <string_view>",
+					"inline constexpr std::array<std::string_view, 4> TAG_VALUES = {\n"+
+						"    TAG_ALPHA,\n    TAG_BETA,\n    TAG_DELTA,\n    TAG_PI,\n};",
+					"constexpr bool is_tag(const std::string_view v) {\n"+
+						"    switch (v.size()) {\n"+
+						"        case 2:\n            return v == TAG_PI;\n"+
+						"        case 4:\n            return v == TAG_BETA;\n"+
+						"        case 5:\n            return v == TAG_ALPHA || v == TAG_DELTA;\n"+
+						"        default:\n            return false;\n"+
+						"    }\n}",
+				)
+			},
+		)
+
 		It("Should type filter lines to take plain values", func() {
 			AddFilterSchema(loader)
 			source := `
@@ -2562,6 +2599,30 @@ var _ = Describe("C++ Union Generation", func() {
 		},
 	)
 
+	It("Should generate a file for a schema that holds only a union", func() {
+		source := `
+			@cpp output "out"
+
+			Auth union on type {
+				none {}
+				bearer {
+					token string
+				}
+
+				@doc value "holds the credentials."
+			}
+		`
+		resp := MustGenerate(source, "auth", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`struct NoneAuth {`,
+				`struct BearerAuth {`,
+				`std::string token;`,
+				"/// @brief Auth holds the credentials.\nusing Auth = std::variant<NoneAuth, BearerAuth>;",
+				`Auth parse_auth(x::json::Parser parser);`,
+			)
+	})
+
 	It("Should emit resource helpers for a union", func() {
 		source := `
 			@cpp output "out"
@@ -3095,7 +3156,9 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Transition struct { target Target }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "types.gen.h").
+			content := ExpectContent(resp, "types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.
 				ToContain(
 					"using proto_type = ::arc::ir::pb::TargetExitPayload;",
 					"static std::pair<StepTarget, x::errors::Error> "+
@@ -3104,7 +3167,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 						"to_proto(const Target& value);",
 					"std::pair<Target, x::errors::Error> "+
 						"target_from_proto(const ::arc::ir::pb::Target& pb);",
-					`#include "arc/go/ir/pb/ir.pb.h"`,
+					"namespace arc::ir::pb {\n"+
+						"class Target;\n"+
+						"class TargetExitPayload;\n"+
+						"class TargetStepPayload;\n"+
+						"class Transition;\n"+
+						"}\n\nnamespace arc::ir {",
 				)
 		},
 	)
@@ -3132,9 +3200,12 @@ var _ = Describe("C++ Union Variant Doc Coverage", func() {
 			Graph struct { node Node }
 			`
 			resp := MustGenerate(source, "ir", loader, cppPlugin)
-			ExpectContent(resp, "ir/types.gen.h").ToContain(
+			content := ExpectContent(resp, "ir/types.gen.h")
+			content.ToNotContain(".pb.h")
+			content.ToContain(
 				"using proto_type = ::service::hw::pb::Valve;",
-				`#include "core/pkg/service/hw/pb/hw.pb.h"`,
+				"namespace service::hw::pb {\nclass Valve;\n}",
+				"namespace arc::ir::pb {\nclass Graph;\nclass Node;\n}",
 			)
 		},
 	)

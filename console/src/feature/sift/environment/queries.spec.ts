@@ -9,6 +9,7 @@
 
 import { NotFoundError, sift } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { renderHookSuspended } from "@synnaxlabs/pluto/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -87,7 +88,7 @@ describe("Sift environment queries", async () => {
       () =>
         Sift.Environment.useForm({
           query: null,
-          initialValues: { ...env, name: "Recovered" },
+          initialValues: { ...env, apiKey: env.apiKey ?? "", name: "Recovered" },
         }),
       { wrapper },
     );
@@ -95,6 +96,32 @@ describe("Sift environment queries", async () => {
     const got = await client.sift.environments.retrieve({ key: env.key });
     expect(got.name).toBe("Recovered");
     expect(got.address).toEqual(env.address);
+  });
+
+  it("should set the API key of an environment that has none", async () => {
+    const env = await client.sift.environments.create({
+      rack: rack.key,
+      name: uniqueName("sift_env"),
+      address: { host: "api.siftstack.com" },
+    });
+    expect(env.apiKey).toBeUndefined();
+    const apiKey = await createAPIKey(client);
+    // A client made after the create has no cached copy, so the form retrieves it.
+    const fresh = createTestClient();
+    const wrapper = await createAsyncSynnaxWrapper({ client: fresh });
+    const { result } = await renderHookSuspended(
+      () => Sift.Environment.useForm({ query: { key: env.key } }),
+      { wrapper },
+    );
+    expect(result.current.form.value().name).toBe(env.name);
+    expect(result.current.form.value().apiKey).toBe("");
+    await act(async () => expect(await result.current.saveAsync()).toBe(false));
+    act(() => {
+      result.current.form.set(path.apiKey, apiKey.key);
+    });
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    const got = await fresh.sift.environments.retrieve({ key: env.key });
+    expect(got.apiKey).toBe(apiKey.key);
   });
 
   it("should send the same key on a retry after the Core refuses a create", async () => {

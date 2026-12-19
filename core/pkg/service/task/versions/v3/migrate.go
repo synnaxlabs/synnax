@@ -104,14 +104,13 @@ func migrateConfigsToRecords(
 	cfg MigrationConfig,
 ) error {
 	var tasks []v2.Task
-	err := gorp.NewRetrieve[v2.Key, v2.Task]().
-		Entries(&tasks).
+	err := gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Task](), &tasks).
 		Exec(ctx, tx)
 	if err != nil || len(tasks) == 0 {
 		return err
 	}
 	var (
-		rows    = gorp.WrapWriter[v2.Key, v2.Task](tx)
+		rows    = gorp.WrapWriter[v2.Key, *v2.Task](tx)
 		removed []resource.ID
 	)
 	for _, t := range tasks {
@@ -126,7 +125,7 @@ func migrateConfigsToRecords(
 			)
 			continue
 		}
-		if err = rows.Set(ctx, migrated); err != nil {
+		if err := rows.Set(ctx, &migrated); err != nil {
 			return err
 		}
 	}
@@ -223,7 +222,7 @@ func stageAndRemove(
 	if err := tx.Set(ctx, QuarantineKVKey(t.Key), b); err != nil {
 		return err
 	}
-	if err := gorp.WrapWriter[v2.Key, v2.Task](tx).Delete(ctx, t.Key); err != nil {
+	if err := gorp.WrapWriter[v2.Key, *v2.Task](tx).Delete(ctx, t.Key); err != nil {
 		return err
 	}
 	return statuses.NewWriter(tx).DeleteOwned(

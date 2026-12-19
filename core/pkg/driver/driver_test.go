@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/driver"
@@ -37,6 +38,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap"
@@ -84,13 +87,16 @@ var rackKey = rack.NewKey(1, 1)
 // does not see the mark.
 func notLoaded(err error) bool { return errors.Is(err, driver.ErrNotLoaded) }
 
+// coreAddress is the address the mock Driver connects to.
+var coreAddress = net.Address{Host: "localhost", Port: new(uint16(9090))}
+
 // mockConfig returns a config that starts the mock Driver in new directories.
 func mockConfig(logger *alamos.Logger) driver.Config {
 	return driver.Config{
 		Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 		FS:              mockFS,
 		Insecure:        new(true),
-		Address:         "localhost:9090",
+		Address:         coreAddress,
 		ParentDirname:   GinkgoT().TempDir(),
 		BinaryDirname:   GinkgoT().TempDir(),
 		Keys:            keys,
@@ -156,22 +162,12 @@ func (r racingFS) Rename(oldPath, newPath string) error {
 	return fstestutil.ErrFault
 }
 
-var _ = Describe("AllIntegrations", func() {
-	It("Should hold every integration that a Driver build can run", func() {
-		Expect(driver.AllIntegrations).To(ConsistOf(
-			"arc",
-			"can",
-			"ethercat",
-			"file",
-			"http",
-			"labjack",
-			"modbus",
-			"ni",
-			"opc",
-			"serial",
-			"tcp",
-			"udp",
-		))
+var _ = Describe("Integrations", func() {
+	It("Should hold each integration that the Driver runs on some platform", func() {
+		Expect(driver.Integrations()).To(Equal([]string{
+			"arc", "can", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc",
+			"serial", "tcp", "udp", "websocket",
+		}))
 	})
 })
 
@@ -195,7 +191,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -266,7 +262,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -373,14 +369,35 @@ var _ = Describe("Open", func() {
 			Expect(d.Close()).To(Succeed())
 		})
 
+		It("Should report a bundled binary when assets holds one", func() {
+			name := "driver"
+			if runtime.GOOS == "windows" {
+				name = "driver.exe"
+			}
+			_, err := os.Stat(filepath.Join("assets", name))
+			Expect(driver.Bundled()).To(Equal(err == nil))
+		})
+
+		It("Should need no rack key when the binary is unavailable", func(
+			ctx SpecContext,
+		) {
+			d := MustSucceed(driver.Open(ctx, driver.Config{
+				FS:       fstest.MapFS{".gitkeep": &fstest.MapFile{}},
+				Enabled:  new(true),
+				Insecure: new(true),
+			}))
+			Expect(d.Close()).To(Succeed())
+		})
+
 		It(
 			"Should return a non-nil no-op driver when the binary is unavailable",
 			func(ctx SpecContext) {
 				logger, buffer := newTestLogger()
 				d := MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					FS:              fstest.MapFS{".gitkeep": &fstest.MapFile{}},
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -403,7 +420,7 @@ var _ = Describe("Open", func() {
 					Instrumentation:     alamos.New("test", alamos.WithLogger(logger)),
 					FS:                  mockFS,
 					Insecure:            new(true),
-					Address:             "localhost:9090",
+					Address:             coreAddress,
 					Keys:                keys,
 					DB:                  db,
 					License:             licenses,
@@ -425,7 +442,7 @@ var _ = Describe("Open", func() {
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					FS:              mockFS,
 					Insecure:        new(true),
-					Address:         "localhost:9090",
+					Address:         coreAddress,
 					Keys:            keys,
 					DB:              db,
 					License:         licenses,
@@ -461,12 +478,12 @@ var _ = Describe("Open", func() {
 		)
 
 		It(
-			"Should fail to start when the binary is missing from the filesystem",
+			"Should fail to start when the filesystem refuses to open the binary",
 			func(ctx SpecContext) {
 				logger, _ := newTestLogger()
 				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
-					FS: fstest.MapFS{},
-				})).Error().To(MatchError(fs.ErrNotExist))
+					FS: deniedFS{},
+				})).Error().To(MatchError(fs.ErrPermission))
 			},
 		)
 
@@ -543,7 +560,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: anchors,
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", true))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", false))
 			anchorFile := filepath.Join(dir, "driver", "trust-anchors.pem")
 			Expect(
 				fs.ReadFile(os.DirFS(dir), "driver/trust-anchors.pem"),
@@ -552,6 +569,35 @@ var _ = Describe("Open", func() {
 				"GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=" + anchorFile,
 			))
 			Expect(d.Close()).To(Succeed())
+		})
+
+		It("Should hide the connection variables of another Driver", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			envFile := filepath.Join(GinkgoT().TempDir(), "env")
+			GinkgoT().Setenv("MOCK_ENV_DUMP_FILE", envFile)
+			hidden := []string{
+				"SYNNAX_DRIVER_HOST",
+				"SYNNAX_DRIVER_PORT",
+				"SYNNAX_DRIVER_USERNAME",
+				"SYNNAX_DRIVER_PASSWORD",
+				"SYNNAX_DRIVER_API_KEY",
+				"SYNNAX_DRIVER_INSECURE",
+				"SYNNAX_DRIVER_SECURE",
+				"SYNNAX_DRIVER_CA_CERT",
+			}
+			for _, name := range hidden {
+				GinkgoT().Setenv(name, "other")
+			}
+			GinkgoT().Setenv("SYNNAX_DRIVER_KEEPALIVE_TIME", "10")
+			d := openMockDriver(ctx, logger, driver.Config{})
+			env := string(MustSucceed(os.ReadFile(filepath.Clean(envFile))))
+			Expect(d.Close()).To(Succeed())
+			for _, name := range hidden {
+				Expect(env).ToNot(ContainSubstring(name + "="))
+			}
+			Expect(env).To(ContainSubstring("SYNNAX_DRIVER_KEEPALIVE_TIME=10"))
 		})
 
 		It("Should give the Driver the secrets folder of its rack", func(
@@ -569,6 +615,50 @@ var _ = Describe("Open", func() {
 			Expect(cfg).To(HaveKeyWithValue("secrets_dir", secrets))
 		})
 
+		It("Should give the Driver each integration of the platform by default", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElements("arc", "http", "opc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("kafka"))
+		})
+
+		It("Should give the Driver each enabled integration once", func(
+			ctx SpecContext,
+		) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:       dir,
+				EnabledIntegrations: []string{"http", "kafka", "http"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(Equal([]any{"http"}))
+			Expect(buffer.String()).To(SatisfyAll(
+				ContainSubstring("integration is not available on this platform"),
+				ContainSubstring(`"integration":"kafka"`),
+			))
+		})
+
+		It("Should leave out each disabled integration", func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname:        dir,
+				DisabledIntegrations: []string{"http", "sift"},
+			})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(cfg["integrations"]).To(ContainElement("arc"))
+			Expect(cfg["integrations"]).ToNot(ContainElement("http"))
+			Expect(buffer.String()).To(ContainSubstring(`"integration":"sift"`))
+		})
+
 		It("Should give the Driver no secrets folder when none is set", func(
 			ctx SpecContext,
 		) {
@@ -580,17 +670,58 @@ var _ = Describe("Open", func() {
 			Expect(cfg).ToNot(HaveKey("secrets_dir"))
 		})
 
+		It("Should give the Driver the host and port of an IPv6 address", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{
+				ParentDirname: dir,
+				Address:       net.Address{Host: "::1", Port: new(uint16(9091))},
+			})
+			conn := readDriverConnection(dir)
+			Expect(d.Close()).To(Succeed())
+			Expect(conn).To(HaveKeyWithValue("host", "::1"))
+			Expect(conn).To(HaveKeyWithValue("port", BeNumerically("==", 9091)))
+		})
+
+		It("Should reject an address with no port", func(ctx SpecContext) {
+			logger, _ := newTestLogger()
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				Address: net.Address{Host: "localhost"},
+			})).Error().To(MatchError(ContainSubstring("address.port")))
+		})
+
 		It("Should give the Driver an API key for its rack", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			dir := GinkgoT().TempDir()
 			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
 			conn := readDriverConnection(dir)
+			apiKey := readStateKey(filepath.Join(dir, "driver", "state.json"))
 			Expect(d.Close()).To(Succeed())
 			Expect(conn).ToNot(HaveKey("username"))
 			Expect(conn).ToNot(HaveKey("password"))
-			apiKey, ok := conn["api_key"].(string)
-			Expect(ok).To(BeTrue())
+			Expect(conn).ToNot(HaveKey("api_key"))
 			Expect(authenticate(ctx, apiKey).Subject).To(Equal(rackKey.ResourceID()))
+		})
+
+		It("Should give the Driver a key that lasts the maximum key lifetime", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			apiKey := readStateKey(filepath.Join(dir, "driver", "state.json"))
+			Expect(d.Close()).To(Succeed())
+			id := authenticate(ctx, apiKey)
+			var k apikey.APIKey
+			Expect(keys.NewRetrieve().
+				Where(apikey.MatchKeys(id.Credential)).
+				Entry(&k).
+				Exec(ctx, db)).To(Succeed())
+			Expect(k.Expires).To(Equal(
+				telem.NewTimeStamp(keyClock.Now()).Add(maxKeyLifetime),
+			))
 		})
 
 		It("Should reuse its API key across Core processes", func(ctx SpecContext) {
@@ -626,23 +757,120 @@ var _ = Describe("Open", func() {
 			Expect(authenticate(ctx, second).Subject).To(Equal(rackKey.ResourceID()))
 		})
 
+		It("Should reuse a key that the Driver rotated", func(ctx SpecContext) {
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			cfg := driver.Config{KeyDirname: keyDir}
+			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			var rotated string
+			saved := readSavedKey(keyDir)
+			id := authenticate(ctx, saved)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				_, rotated, err = keys.NewWriter(tx).Rotate(ctx, id.Credential, saved)
+				return err
+			})).To(Succeed())
+			writeStateKey(keptState(keyDir), rotated)
+			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(readSavedKey(keyDir)).To(Equal(rotated))
+			Expect(embeddedKeys(ctx)).To(HaveLen(1))
+		})
+
+		It("Should replace a damaged state with a new key", func(ctx SpecContext) {
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			Expect(os.MkdirAll(filepath.Dir(keptState(keyDir)), 0o700)).To(Succeed())
+			Expect(os.WriteFile(keptState(keyDir), []byte(`{"conn_par`), 0o600)).
+				To(Succeed())
+			Expect(openMockDriver(ctx, logger, driver.Config{KeyDirname: keyDir}).
+				Close()).To(Succeed())
+			Expect(authenticate(ctx, readSavedKey(keyDir)).Subject).
+				To(Equal(rackKey.ResourceID()))
+		})
+
+		It("Should not start when it cannot read the state", func(ctx SpecContext) {
+			if runtime.GOOS == "windows" {
+				Skip("Windows reports another error for a read of a directory")
+			}
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			Expect(os.MkdirAll(keptState(keyDir), 0o700)).To(Succeed())
+			Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+				KeyDirname: keyDir,
+			})).Error().To(MatchError(ContainSubstring("is a directory")))
+		})
+
+		It(
+			"Should delete the new API key when it cannot save it",
+			func(ctx SpecContext) {
+				if runtime.GOOS == "windows" {
+					Skip("Windows reports another error for a write to a directory")
+				}
+				logger, _ := newTestLogger()
+				keyDir := GinkgoT().TempDir()
+				Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+				Expect(driver.Open(ctx, mockConfig(logger), driver.Config{
+					KeyDirname: keyDir,
+				})).Error().To(MatchError(ContainSubstring("is a directory")))
+				Expect(embeddedKeys(ctx)).To(BeEmpty())
+			},
+		)
+
+		It("Should make the state readable by its owner alone", func(ctx SpecContext) {
+			if runtime.GOOS == "windows" {
+				Skip("Windows does not use Unix permission bits")
+			}
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			cfg := driver.Config{KeyDirname: keyDir}
+			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(os.Chmod(keptState(keyDir), 0o640)).To(Succeed())
+			Expect(os.Chmod(filepath.Dir(keptState(keyDir)), 0o750)).To(Succeed())
+			Expect(openMockDriver(ctx, logger, cfg).Close()).To(Succeed())
+			Expect(MustSucceed(os.Stat(keptState(keyDir))).Mode().Perm()).
+				To(Equal(os.FileMode(0o600)))
+			Expect(MustSucceed(os.Stat(filepath.Dir(keptState(keyDir)))).Mode().Perm()).
+				To(Equal(os.FileMode(0o700)))
+		})
+
+		It("Should delete the embedded Driver keys that no Driver logs in with", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			keyDir := GinkgoT().TempDir()
+			Expect(os.WriteFile(
+				filepath.Join(keyDir, "embedded-driver-key"),
+				[]byte("syk_legacy"),
+				0o600,
+			)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := keys.NewWriter(tx).Create(
+					ctx,
+					rackKey.ResourceID(),
+					"Embedded Driver",
+					telem.TimeStampMax,
+				)
+				return err
+			})).To(Succeed())
+			Expect(openMockDriver(ctx, logger, driver.Config{KeyDirname: keyDir}).
+				Close()).To(Succeed())
+			saved := authenticate(ctx, readSavedKey(keyDir))
+			Expect(embeddedKeys(ctx)).To(ConsistOf(
+				HaveField("Key", saved.Credential),
+			))
+			Expect(filepath.Join(keyDir, "embedded-driver-key")).
+				ToNot(BeAnExistingFile())
+		})
+
 		It("Should delete the API key it could not save", func(ctx SpecContext) {
 			logger, _ := newTestLogger()
 			keyDir := GinkgoT().TempDir()
-			Expect(os.Mkdir(filepath.Join(keyDir, "embedded-driver-key.tmp"), 0o700)).
-				To(Succeed())
-			count := func() int {
-				GinkgoHelper()
-				return MustSucceed(keys.NewRetrieve().
-					Where(apikey.MatchSubjects(rackKey.ResourceID())).
-					Count(ctx, db))
-			}
-			before := count()
+			Expect(os.MkdirAll(keptState(keyDir)+".tmp", 0o700)).To(Succeed())
+			before := embeddedKeys(ctx)
 			Expect(driver.Open(ctx, driver.Config{
 				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 				FS:              mockFS,
 				Insecure:        new(true),
-				Address:         "localhost:9090",
+				Address:         coreAddress,
 				ParentDirname:   GinkgoT().TempDir(),
 				BinaryDirname:   GinkgoT().TempDir(),
 				KeyDirname:      keyDir,
@@ -651,7 +879,9 @@ var _ = Describe("Open", func() {
 				License:         licenses,
 				RackKey:         rackKey,
 			})).Error().To(MatchError(syscall.EISDIR))
-			Expect(count()).To(Equal(before))
+			for _, k := range embeddedKeys(ctx) {
+				Expect(before).To(ContainElement(k))
+			}
 		})
 
 		It("Should keep the Driver's state inside its working directory", func(
@@ -762,7 +992,7 @@ var _ = Describe("Open", func() {
 				ParentDirname:   dir,
 				TrustAnchorsPEM: []byte("-----BEGIN CERTIFICATE-----\nanchors\n"),
 			})
-			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("secure", false))
+			Expect(readDriverConnection(dir)).To(HaveKeyWithValue("insecure", true))
 			Expect(filepath.Join(dir, "driver", "trust-anchors.pem")).
 				ToNot(BeAnExistingFile())
 			Expect(os.ReadFile(filepath.Clean(envFile))).
@@ -806,10 +1036,50 @@ func authenticate(ctx context.Context, key string) auth.Identity {
 	}))
 }
 
-// readSavedKey returns the API key the Driver saved in keyDir.
+// readStateKey returns the API key in the persisted state file at path.
+func readStateKey(path string) string {
+	GinkgoHelper()
+	var state map[string]string
+	Expect(json.Unmarshal(MustSucceed(os.ReadFile(filepath.Clean(path))), &state)).
+		To(Succeed())
+	var conn map[string]any
+	Expect(json.Unmarshal([]byte(state["conn_params"]), &conn)).To(Succeed())
+	key, ok := conn["api_key"].(string)
+	Expect(ok).To(BeTrue())
+	return key
+}
+
+// writeStateKey saves key as the API key in the persisted state file at path, as the
+// Driver does after it rotates its key.
+func writeStateKey(path, key string) {
+	GinkgoHelper()
+	conn := MustSucceed(json.Marshal(map[string]any{"api_key": key, "port": 9090}))
+	state := MustSucceed(json.Marshal(map[string]string{"conn_params": string(conn)}))
+	Expect(os.WriteFile(path, state, 0o600)).To(Succeed())
+}
+
+// keptState returns the state file that the Driver keeps in keyDir.
+func keptState(keyDir string) string {
+	return filepath.Join(keyDir, "embedded-driver", "state.json")
+}
+
+// readSavedKey returns the API key that the Driver keeps in keyDir.
 func readSavedKey(keyDir string) string {
 	GinkgoHelper()
-	return string(MustSucceed(fs.ReadFile(os.DirFS(keyDir), "embedded-driver-key")))
+	return readStateKey(keptState(keyDir))
+}
+
+// embeddedKeys returns the embedded Driver keys of the test rack.
+func embeddedKeys(ctx context.Context) []apikey.APIKey {
+	GinkgoHelper()
+	var rackKeys []apikey.APIKey
+	Expect(keys.NewRetrieve().
+		Where(apikey.MatchSubjects(rackKey.ResourceID())).
+		Entries(&rackKeys).
+		Exec(ctx, db)).To(Succeed())
+	return lo.Filter(rackKeys, func(k apikey.APIKey, _ int) bool {
+		return k.Name == "Embedded Driver"
+	})
 }
 
 // readDriverConfig returns the config file the Driver was started with. It must be
@@ -846,6 +1116,32 @@ var _ = Describe("license", func() {
 			Expect(countRestartRequests(buffer)).To(Equal(1))
 			Consistently(countStarts(buffer), 100*time.Millisecond).Should(Equal(2))
 			Expect(buffer.String()).ToNot(ContainSubstring("exited unexpectedly"))
+			Expect(d.Close()).To(Succeed())
+		},
+	)
+
+	It(
+		"Should give a relaunched Driver a new key when its key stopped working",
+		func(ctx SpecContext) {
+			logger, buffer := newTestLogger()
+			dir := GinkgoT().TempDir()
+			statePath := filepath.Join(dir, "driver", "state.json")
+			svc := openUnlicensed(ctx)
+			d := openMockDriver(ctx, logger, driver.Config{
+				License:       svc,
+				ParentDirname: dir,
+			})
+			Eventually(countStarts(buffer)).Should(Equal(1))
+			first := readStateKey(statePath)
+			credential := authenticate(ctx, first).Credential
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return keys.NewWriter(tx).Delete(ctx, credential)
+			})).To(Succeed())
+			activate(ctx, svc)
+			Eventually(countStarts(buffer)).Should(Equal(2))
+			second := readStateKey(statePath)
+			Expect(second).ToNot(Equal(first))
+			Expect(authenticate(ctx, second).Subject).To(Equal(rackKey.ResourceID()))
 			Expect(d.Close()).To(Succeed())
 		},
 	)
@@ -927,7 +1223,7 @@ var _ = Describe("restart", func() {
 			Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 			FS:              mockFS,
 			Insecure:        new(true),
-			Address:         "localhost:9090",
+			Address:         coreAddress,
 			Keys:            keys,
 			DB:              db,
 			License:         licenses,
@@ -1087,3 +1383,8 @@ var _ = Describe("Close", func() {
 		})
 	})
 })
+
+// deniedFS refuses to open any file.
+type deniedFS struct{}
+
+func (deniedFS) Open(string) (fs.File, error) { return nil, fs.ErrPermission }

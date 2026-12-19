@@ -38,6 +38,10 @@
   field. Its box starts at the edge of the label.
 - When flags pick one of a few kinds, show one button selector with an icon per kind,
   never a checkbox per flag. The Create channel dialog uses Data, Index, and Virtual.
+- Flags that depend on each other, such as TLS and CNSA 2.0, are one select of the modes
+  they make, never a checkbox that shows another. The Connect a Core dialog has
+  Security: None, TLS, and TLS (CNSA 2.0). A select of a few modes hides its search, and
+  its trigger fits the longest value, so the row does not move when the value changes.
 - A label is a noun phrase in sentence case. It is never a question, and it never
   changes with state: "Index channel", not "Is index".
 - An error message is a sentence about its field ("Name is required"), never a raw
@@ -57,6 +61,8 @@
   short: a number or a duration. Wide later fields squeeze the first control.
 - A number or a duration field is 144 px (24 rem) wide wherever it sits. A form can set
   another width when its values need one.
+- A port field is as wide as its top value, 65535, and the input padding
+  (`Address.PortInput`). It takes only whole numbers from 1 to 65535.
 - A row of three fits the dialog with no overflow into its padding, so its labels are
   short ("Channel lifetime", not "Secure channel lifetime").
 - Two text fields on one line, such as a username and a password, are equally wide. The

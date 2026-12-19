@@ -20,8 +20,10 @@
 #endif
 #include <curl/curl.h>
 
-#include "x/cpp/base64/base64.h"
+#include "client/cpp/synnax.h"
 
+#include "driver/curl/curl.h"
+#include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 
 namespace driver::http::device {
@@ -34,23 +36,32 @@ static bool is_content_type(const std::string_view name) {
     });
 }
 
-/// @brief builds a full URL from base_url + path + query params.
+/// @brief builds a full URL from base_url + path + query params. A '?' in path starts
+/// a query that goes before query_params, and a '#' starts a fragment that is not
+/// sent. The Core leaves in path a query that it cannot move to query_params.
 static std::string build_url(
     const std::string &base_url,
     const std::string &path,
     const std::map<std::string, std::string> &query_params
 ) {
+    const auto path_end = path.find_first_of("?#");
+    const auto request_path = std::string_view(path).substr(0, path_end);
     CURLU *u = curl_url();
     curl_url_set(u, CURLUPART_URL, base_url.c_str(), 0);
-    if (!path.empty()) {
+    if (!request_path.empty()) {
         char *base_path = nullptr;
         curl_url_get(u, CURLUPART_PATH, &base_path, 0);
         std::string joined = base_path == nullptr ? "" : base_path;
         curl_free(base_path);
         if (joined.ends_with('/')) joined.pop_back();
-        if (!path.starts_with('/')) joined += '/';
-        joined += path;
+        if (!request_path.starts_with('/')) joined += '/';
+        joined += curl::encode_path(request_path);
         curl_url_set(u, CURLUPART_PATH, joined.c_str(), 0);
+    }
+    if (path_end != std::string::npos && path[path_end] == '?') {
+        const auto query_end = path.find('#', path_end);
+        const auto query = path.substr(path_end + 1, query_end - path_end - 1);
+        if (!query.empty()) curl_url_set(u, CURLUPART_QUERY, query.c_str(), 0);
     }
     for (const auto &[k, v]: query_params) {
         const auto param = k + "=" + v;
@@ -63,19 +74,23 @@ static std::string build_url(
     }
     char *url = nullptr;
     curl_url_get(u, CURLUPART_URL, &url, 0);
-    std::string result(url);
+    std::string result = url == nullptr ? "" : url;
     curl_free(url);
     curl_url_cleanup(u);
     return result;
 }
 
 Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
-    std::map<std::string, std::string> query_params = req.query_params;
+    std::map<std::string, std::string> public_params = req.query_params;
+    for (const auto &param: conn.auth_query_params)
+        public_params.erase(param.first);
+    std::map<std::string, std::string> query_params = public_params;
     for (const auto &[k, v]: conn.auth_query_params)
         query_params[k] = v;
 
     Request r;
     r.url = build_url(conn.base_url, req.path, query_params);
+    r.public_url = build_url(conn.base_url, req.path, public_params);
     r.base_url = conn.base_url;
     r.max_concurrent_requests = conn.max_concurrent_requests;
     r.max_response_size = conn.max_response_size;
@@ -97,89 +112,20 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
 
     r.headers.reserve(headers.size());
     for (const auto &[k, v]: headers)
-        r.headers.push_back(k + ": " + v);
+        r.headers.push_back(curl::header(k, v));
 
     return r;
 }
 
 namespace srv = ::synnax::http::server;
 
-namespace {
-std::pair<std::string, x::errors::Error>
-read_secret(const secret::Reader &reader, const synnax::secret::Key &key) {
-    auto [values, err] = reader.read({key});
-    if (err) return {"", err};
-    return {std::move(values.at(key)), x::errors::NIL};
-}
-
-/// @brief reads the credentials of auth into conn.
-x::errors::Error
-read_auth(const srv::Auth &auth, const secret::Reader &reader, ConnectionConfig &conn) {
-    if (const auto *bearer = std::get_if<srv::BearerAuth>(&auth)) {
-        auto [token, err] = read_secret(reader, bearer->token);
-        if (err) return err;
-        conn.auth_headers["Authorization"] = "Bearer " + token;
-    } else if (const auto *basic = std::get_if<srv::BasicAuth>(&auth)) {
-        auto [password, err] = read_secret(reader, basic->password);
-        if (err) return err;
-        conn.auth_headers["Authorization"] = "Basic " +
-                                             x::base64::encode(
-                                                 basic->username + ":" + password
-                                             );
-    } else if (const auto *header = std::get_if<srv::APIKeyHeaderAuth>(&auth)) {
-        auto [key, err] = read_secret(reader, header->key);
-        if (err) return err;
-        conn.auth_headers[header->header] = std::move(key);
-    } else if (const auto *query = std::get_if<srv::APIKeyQueryParamAuth>(&auth)) {
-        auto [key, err] = read_secret(reader, query->key);
-        if (err) return err;
-        conn.auth_query_params[query->parameter] = std::move(key);
-    }
-    return x::errors::NIL;
-}
-
-/// @brief reads the server trust and client certificate of tls into conn.
-x::errors::Error read_tls(
-    const synnax::tls::TLSTransport &tls,
-    const secret::Reader &reader,
-    ConnectionConfig &conn
-) {
-    if (std::holds_alternative<synnax::tls::ValidationDisabledServerTrust>(
-            tls.server_trust
-        ))
-        conn.tls.verification_disabled = true;
-    else if (
-        const auto *ca = std::get_if<synnax::tls::CertificateAuthorityServerTrust>(
-            &tls.server_trust
-        )
-    ) {
-        auto [pem, err] = reader.read_chain(ca->certificate);
-        if (err) return err;
-        conn.tls.certificate_authority = std::move(pem);
-    }
-    if (!tls.client_certificate.has_value()) return x::errors::NIL;
-    auto [cert, err] = reader.read_certificate(*tls.client_certificate);
-    if (err) return err;
-    conn.tls.certificate = std::move(cert.pem);
-    conn.tls.private_key = std::move(cert.private_key);
-    return x::errors::NIL;
-}
-}
-
 std::string base_url(const srv::Server &server) {
     const bool secure = std::holds_alternative<synnax::tls::TLSTransport>(
         server.transport
     );
     std::string url = secure ? "https://" : "http://";
-    const auto &host = server.address.host;
-    // An IPv6 address needs brackets to set it apart from the port.
-    if (host.contains(':') && !host.starts_with('['))
-        url += "[" + host + "]";
-    else
-        url += host;
-    if (server.address.port.has_value())
-        url += ":" + std::to_string(*server.address.port);
-    return url + server.base_path;
+    url += curl::authority(server.address.host, server.address.port);
+    return url + curl::encode_path(server.base_path);
 }
 
 std::pair<ConnectionConfig, x::errors::Error>
@@ -189,11 +135,15 @@ read_connection(const srv::Server &server, const secret::Reader &reader) {
         .timeout = server.timeout,
         .max_concurrent_requests = server.max_concurrent_requests,
     };
-    if (const auto err = read_auth(server.auth, reader, conn))
-        return {ConnectionConfig{}, err};
-    if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport))
-        if (const auto err = read_tls(*tls, reader, conn))
-            return {ConnectionConfig{}, err};
+    auto [creds, auth_err] = curl::read_auth(server.auth, reader);
+    if (auth_err) return {ConnectionConfig{}, auth_err};
+    conn.auth_headers = std::move(creds.headers);
+    conn.auth_query_params = std::move(creds.query_params);
+    if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport)) {
+        auto [cfg, tls_err] = curl::read_tls(*tls, reader);
+        if (tls_err) return {ConnectionConfig{}, tls_err};
+        conn.tls = std::move(cfg);
+    }
     return {std::move(conn), x::errors::NIL};
 }
 

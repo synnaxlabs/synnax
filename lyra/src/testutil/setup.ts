@@ -16,8 +16,9 @@ import { afterAll, beforeAll, vi } from "vitest";
 
 import { installInnerText } from "@/testutil/dom";
 import { installDragEvent } from "@/testutil/drag";
+import { createElementError } from "@/testutil/query";
 
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 5000, getElementError: createElementError() });
 
 failOnConsoleOutput();
 

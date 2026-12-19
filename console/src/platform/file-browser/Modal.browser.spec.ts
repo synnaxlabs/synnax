@@ -127,9 +127,10 @@ const dir = (path: string, name: string) =>
 const openBrowser = async (
   listings: ReturnType<typeof createListing>[],
   path?: string,
+  missing?: (path: string) => string,
 ) => {
   const files = await createFileRack(client);
-  const served = await serveListings(client, files, listings);
+  const served = await serveListings(client, files, listings, missing);
   const handle = await renderModalOpener(
     FileBrowser.useModal,
     [{ rack: files.rack.key, path }],
@@ -1178,6 +1179,12 @@ describe("FileBrowser.useModal", () => {
       listings.push(ETC);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await findEntry("client.crt", true)).toBeDefined();
+    });
+
+    it("should show code in the description of a failed folder as code", async () => {
+      await openBrowser([TOP, ROOT], "/etc/client.crt", (p) => `Check \`${p}\`.`);
+      const code = await screen.findByText("/etc", { selector: "code" });
+      expect(code.parentElement?.textContent).toBe("Check /etc.");
     });
 
     it("should list the places that failed again on Try again", async () => {

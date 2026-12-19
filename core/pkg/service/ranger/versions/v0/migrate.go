@@ -60,8 +60,8 @@ func swapInvalidTimeRanges(
 	ctx context.Context,
 	tx gorp.Tx,
 ) (ranges map[Key]Range, err error) {
-	writer := gorp.WrapWriter[Key, Range](tx)
-	iter, err := gorp.WrapReader[Key, Range](tx).OpenIterator(gorp.IterOptions{})
+	writer := gorp.WrapWriter[Key, *Range](tx)
+	iter, err := gorp.WrapReader[Key, *Range](tx).OpenIterator(gorp.IterOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func swapInvalidTimeRanges(
 		}
 		if !rng.TimeRange.Valid() {
 			rng.TimeRange = rng.TimeRange.MakeValid()
-			if err = writer.Set(ctx, *rng); err != nil {
+			if err := writer.Set(ctx, rng); err != nil {
 				return nil, err
 			}
 		}
@@ -117,14 +117,21 @@ func foldGroups(
 		return err
 	}
 	cfg.L.Debug("converting groups to parent ranges", zap.Int("groups", len(groups)))
-	if err = ontology.DeleteRelationships(ctx, tx, topEdges...); err != nil {
+	if err := ontology.DeleteRelationships(ctx, tx, topEdges...); err != nil {
 		return err
 	}
-	if err = cfg.Group.NewWriter(tx).Delete(ctx, topLevelGroup.Key); err != nil {
+	if err := cfg.Group.NewWriter(tx).Delete(ctx, topLevelGroup.Key); err != nil {
 		return err
 	}
 	for _, g := range groups {
-		if err = foldGroup(ctx, tx, cfg, g, edges[g.ResourceID()], ranges); err != nil {
+		if err := foldGroup(
+			ctx,
+			tx,
+			cfg,
+			g,
+			edges[g.ResourceID()],
+			ranges,
+		); err != nil {
 			return err
 		}
 	}
@@ -219,17 +226,17 @@ func createParentRange(
 		}
 	}
 	parent := Range{Key: uuid.New(), Name: name, TimeRange: tr.MakeValid()}
-	if err := gorp.WrapWriter[Key, Range](tx).Set(ctx, parent); err != nil {
+	if err := gorp.WrapWriter[Key, *Range](tx).Set(ctx, &parent); err != nil {
 		return err
 	}
 	parentID := parent.ResourceID()
 	if err := ontology.DefineResources(ctx, tx, parentID); err != nil {
 		return err
 	}
-	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(
+	return gorp.WrapWriter[string, *ontology.Relationship](tx).Set(
 		ctx,
-		lo.Map(children, func(r Range, _ int) ontology.Relationship {
-			return ontology.Relationship{
+		lo.Map(children, func(r Range, _ int) *ontology.Relationship {
+			return &ontology.Relationship{
 				From: parentID,
 				Type: ontology.RelationshipTypeParentOf,
 				To:   r.ResourceID(),
@@ -265,7 +272,7 @@ func alreadyMigrated(tx gorp.Tx) (bool, error) {
 	if err != nil {
 		return false, errors.Skip(err, query.ErrNotFound)
 	}
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -69,6 +69,8 @@ func valueOf(r log.Record) any {
 		return *v
 	case *log.Intent:
 		return *v
+	case *log.Kept:
+		return *v
 	default:
 		Fail(fmt.Sprintf("decoded a record of unknown type %T", v))
 		return nil
@@ -186,9 +188,10 @@ var _ = Describe("Record", func() {
 			&replace,
 			&log.Drop{Key: 8},
 			&log.Restart{},
-			&log.Check{Segment: 12},
+			&log.Check{Segment: 12, Key: 4, At: -3},
 			&log.Intent{Key: 8},
 			&log.Intent{Key: 8, Cleared: true},
+			&log.Kept{Segment: 13},
 		}
 		Expect(decodeAll(entryOf(records...))).To(Equal([]any{
 			log.Reserve{Segments: 17, Alignments: 1 << 20},
@@ -200,9 +203,10 @@ var _ = Describe("Record", func() {
 			replace,
 			log.Drop{Key: 8},
 			log.Restart{},
-			log.Check{Segment: 12},
+			log.Check{Segment: 12, Key: 4, At: -3},
 			log.Intent{Key: 8},
 			log.Intent{Key: 8, Cleared: true},
+			log.Kept{Segment: 13},
 		}))
 	})
 
@@ -304,8 +308,13 @@ var _ = Describe("Record", func() {
 		),
 		Entry(
 			"check",
-			&log.Check{Segment: 12},
-			concat([]byte{9, 0, 0, 0}, le32(8), le64(12)),
+			&log.Check{Segment: 12, Key: 4, At: 7},
+			concat([]byte{9, 0, 0, 0}, le32(24), le64(12), le32(4, 0), le64(7)),
+		),
+		Entry(
+			"kept",
+			&log.Kept{Segment: 13},
+			concat([]byte{11, 0, 0, 0}, le32(8), le64(13)),
 		),
 	)
 
@@ -390,8 +399,9 @@ var _ = Describe("Record", func() {
 		}),
 		Entry("drop", &log.Drop{Key: 8}, &log.Drop{Key: 9}),
 		Entry("restart", &log.Restart{}, &log.Restart{}),
-		Entry("check", &log.Check{Segment: 12}, &log.Check{Segment: 13}),
+		Entry("check", &log.Check{Segment: 12, Key: 4}, &log.Check{Segment: 13}),
 		Entry("intent", &log.Intent{Key: 8}, &log.Intent{Key: 9, Cleared: true}),
+		Entry("kept", &log.Kept{Segment: 13}, &log.Kept{Segment: 14}),
 	)
 
 	It("Should decode an entry with no record", func() {
@@ -411,6 +421,76 @@ var _ = Describe("Record", func() {
 		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
 	})
 
+	DescribeTable(
+		"Should prepend the records of one entry to another, and empty it",
+		func(own []log.Record, want []any) {
+			var e, o log.Entry
+			o.Add(&log.Drop{Key: 1})
+			o.Add(&log.Seal{Segment: 2})
+			for _, r := range own {
+				e.Add(r)
+			}
+			e.Prepend(&o)
+			Expect(o.Len()).To(BeZero())
+			Expect(e.Len()).To(Equal(len(want)))
+			Expect(decodeAll(e.Bytes())).To(Equal(want))
+		},
+		Entry(
+			"onto an empty entry",
+			nil,
+			[]any{log.Drop{Key: 1}, log.Seal{Segment: 2}},
+		),
+		Entry(
+			"ahead of the records of the entry",
+			[]log.Record{&log.Drop{Key: 3}},
+			[]any{log.Drop{Key: 1}, log.Seal{Segment: 2}, log.Drop{Key: 3}},
+		),
+	)
+
+	It("Should leave an entry as it is when it prepends an empty entry", func() {
+		var e, o log.Entry
+		e.Add(&log.Drop{Key: 3})
+		e.Prepend(&o)
+		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
+	})
+	DescribeTable(
+		"Should fit Tombstones in an entry limit only up to the most of the limit",
+		func(limit int64, extra int, fits bool) {
+			var e log.Entry
+			for range log.Tombstones(limit) + extra {
+				e.Add(&log.Tombstone{Left: new(log.Cut), Right: new(log.Cut)})
+			}
+			Expect(int64(len(e.Bytes())) <= limit).To(Equal(fits))
+		},
+		Entry("at the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 0, true),
+		Entry("past the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 1, false),
+	)
+
+	DescribeTable(
+		"Should fit a Create and a Replace in an entry limit only up to the most "+
+			"Replace pointers of the limit",
+		func(limit int64, extra int, fits bool) {
+			var e log.Entry
+			e.Add(&log.Create{Segment: 9, Key: 1, Clock: 1, Version: 1})
+			e.Add(&log.Replace{
+				Old:      2,
+				New:      9,
+				Pointers: make([]log.Pointer, log.ReplacePointers(limit)+extra),
+			})
+			Expect(int64(len(e.Bytes())) <= limit).To(Equal(fits))
+		},
+		Entry("at the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 0, true),
+		Entry("past the most of the smallest log file",
+			log.EntryLimitAt(log.MinDeleteReserve), 1, false),
+		Entry("at the most of the largest entry",
+			log.EntryLimitAt(log.MaxDeleteReserve), 0, true),
+		Entry("past the most of the largest entry",
+			log.EntryLimitAt(log.MaxDeleteReserve), 1, false),
+	)
+
 	It("Should skip a record of an unknown type that an older binary may skip", func() {
 		b := rawEntry(
 			raw{1<<15 | 40, []byte{1, 2, 3, 4, 5, 6, 7, 8}},
@@ -422,10 +502,10 @@ var _ = Describe("Record", func() {
 	It(
 		"Should refuse a record of an unknown type that an older binary may not skip",
 		func() {
-			Expect(decodeAll(rawEntry(raw{11, make([]byte, 8)}))).Error().
+			Expect(decodeAll(rawEntry(raw{12, make([]byte, 8)}))).Error().
 				To(SatisfyAll(
 					MatchError(log.ErrUnknown),
-					MatchError(ContainSubstring("record type 11")),
+					MatchError(ContainSubstring("record type 12")),
 				))
 		},
 	)

@@ -38,16 +38,21 @@ If your Core runs on this computer on port 9090, skip to [log in](#log-in).
 1. In the **Cores** list, click **Add a Core**.
 2. Enter a name for the Core.
 3. Enter the **Host** and the **Port** of the Core. The default port is 9090.
-4. If the Core uses TLS, turn on **Secure**. For a Core with a self-signed certificate,
-   first [install its certificate](/reference/enterprise/certificates) on this computer.
+4. Set **Security** to the TLS of the Core: **None** for a Core that runs with
+   `--insecure`, **TLS** for a Core with TLS, or **TLS (CNSA 2.0)** in the desktop
+   Console for a Core that runs with `--key-exchange=cnsa2`. For a Core with a
+   self-signed certificate, first
+   [install its certificate](/reference/enterprise/certificates) on this computer.
 5. Click **Connect**.
 
 The Core shows in the list. **Connected** means the Core answered. **Unreachable** means
-it did not answer, and **Unlicensed** means it has no active license. To see the reason,
-hover over the status.
+it did not answer, **Unauthenticated** means it did not accept the login,
+**Incompatible** means its version cannot work with the Console, and **Unlicensed**
+means it has no active license. To see the reason, hover over the status.
 
 To change a Core, right-click it in the list and select **Edit**, **Rename**, **Refresh
-connection**, or **Remove**.
+connection**, or **Remove**. To change the order of the list, drag a Core to a new
+place.
 
 <Video id="console/clusters/connect" label="Add a Core to the Console" />
 
@@ -56,14 +61,23 @@ connection**, or **Remove**.
 ## Log in
 
 1. In the **Cores** list, click the Core.
-2. Enter your **Username** and **Password**.
-3. Click **Log in**.
+2. Enter your **Username** and **Password**, then click **Log in**. When the Core has an
+   [OpenID Connect provider](/reference/enterprise/cli-reference#openid-connect-providers),
+   you can click **Log in with** _provider_ instead, and log in through the provider. A
+   Core that accepts only provider login shows no username or password.
 
-The root user of a new Core is `synnax` with the password `seldon`, unless the Core
-started with other
-[`--username` and `--password`](/reference/enterprise/cli-reference#start) values. Other
-users get their credentials from the person who
+The root user of a new Core is `synnax`. Its password is the
+[`--password`](/reference/enterprise/cli-reference#start) value, or the random password
+in the `root-password` file of the Core's data directory. Other users get their
+credentials or an invite from the person who
 [registered them](/reference/enterprise/users).
+
+To use an invite, click **I have an invite code** and enter the code. An invite link
+opens the browser Console with the code filled in. Then click **Log in with** _provider_
+to log in through the provider. On a Core that accepts passwords, you can instead choose
+a username and password and click **Redeem invite**. An invite works one time and
+expires 24 hours after it is made. A new invite replaces the old one. To make an invite,
+see [invite a user](/reference/enterprise/users#invite-a-user).
 
 The Console uses your password once to log in and does not store it. It keeps the
 session in the operating system keychain, so it connects again without the password
@@ -83,6 +97,9 @@ Core, click <Icon.Arrow.Left /> at the top left.
 1. In a web browser, go to the address of the Core, for example
    `http://synnax.example.com:9090`. For a Core with TLS, use `https://`.
 2. Enter your **Username** and **Password**, then click **Log in**.
+
+The browser Console logs in through a provider only over HTTPS, or on `localhost`. Over
+plain HTTP elsewhere, it cannot log in to a Core that accepts only provider login.
 
 The browser Console keeps its session in a cookie. Browsers send this cookie to every
 port on the host, so give a Core that serves the browser Console a hostname it does not

@@ -67,7 +67,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("log")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
 	return v.Error()
@@ -77,7 +77,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Log]
+	table   *gorp.Table[Key, *Log]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -97,20 +97,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Log]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Log]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		References: append(s.indexes.references(), channelsReference()),
 		Migrations: append(
 			slices.Clone(versions.Migrations),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// A channel or named color delete, or a retarget, rewrites the log outside any
-		// log write, so the service sends it as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, l Log) error {
+		// A named color delete, or a retarget, rewrites the log outside any log write,
+		// so the service sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Log) error {
 			s.state.Dispatcher().
-				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: l}))
+				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: *l}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -129,7 +129,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		}); !ok(err, nil) {
 			return nil, err
 		}
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Log]{
+		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Log]{
 			Changes:     s.table.Changes,
 			Resource:    ResourceID,
 			SetDisabled: new(true),

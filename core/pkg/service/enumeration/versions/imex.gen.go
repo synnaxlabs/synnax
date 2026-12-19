@@ -13,6 +13,7 @@ package versions
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -36,10 +37,11 @@ func decodeEnumeration(
 	ctx context.Context,
 	version imex.Version,
 	data msgpack.EncodedJSON,
+	opts ...json.Options,
 ) (Enumeration, error) {
 	switch version {
 	case v0.Version:
-		return imex.DecodeBlob[Enumeration](data, "enumeration.Enumeration", version)
+		return imex.DecodeBlob[Enumeration](data, "enumeration.Enumeration", version, opts...)
 	}
 	return Enumeration{}, imex.NewErrUnsupportedVersion("enumeration.Enumeration", version, Latest)
 }

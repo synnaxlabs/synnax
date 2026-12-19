@@ -422,14 +422,13 @@ TEST(CodecTests, EncodeTimestampSeriesForInt64Channel) {
     ASSERT_FALSE(encoded.empty());
 }
 
-/// @brief it should return a validation erorr when the frame has a key that was not
+/// @brief it should return a validation error when the frame has a key that was not
 /// provided to the codec.
 TEST(CodecTests, EncodeFrameUnknownKey) {
     const std::vector data_types = {x::telem::FLOAT32_T, x::telem::FLOAT64_T};
     const std::vector<channel::Key> channels = {65537, 65538};
     Codec codec(channels, data_types);
 
-    // Create a frame with an unknown key
     auto frame = x::telem::Frame(1);
     auto series = x::telem::Series(std::vector{7, 8, 9});
     series.time_range = {x::telem::Timestamp(1500), x::telem::Timestamp(2500)};

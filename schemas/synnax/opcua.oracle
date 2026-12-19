@@ -112,7 +112,7 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.PersistConfig {
+WriteConfig struct extends task.StartConfig {
     device   opcua_server.Key? {
         @doc value     "is the key of the OPC UA server the task writes to, if any."
         @ref kind      use

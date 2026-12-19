@@ -9,7 +9,6 @@
 
 import { array, id } from "@synnaxlabs/x";
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/ni/device/actions";
 import {
   type Action,
@@ -30,6 +29,7 @@ import {
   type Status,
   statusZ,
 } from "@/ni/device/types.gen";
+import { LINES } from "@/ni/device/where";
 import {
   compareCursors,
   cursor,
@@ -47,11 +47,7 @@ export const DELETE_CHANNEL_NAME = "sy_ni_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const schemas = statused.createSchemas(
-  keyZ,
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
@@ -63,7 +59,7 @@ export interface ClientConfig extends statused.Config {}
  * create gives each new device a pending status. It throws a ValidationError if a
  * device is invalid, its key exists, or its rack does not exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -71,14 +67,6 @@ export class Client extends statused.Client<
   New,
   "devices"
 > {
-  /**
-   * Builds requests that move devices between groups. The group must sit under
-   * the rack of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "ni_device",
@@ -93,11 +81,10 @@ export class Client extends statused.Client<
       statusZ,
       retrieveResponseZ,
       resourceID,
-      strip: ({ status: _, ...device }: Device): Stored => device,
       request: {
         list: { cursor, compare: compareCursors },
-        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
-        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
+        matches: (d, req) => matches(LINES, d, req.where),
+        serverComputed: (req) => serverComputed(LINES, req.where),
       },
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },

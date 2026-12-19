@@ -72,7 +72,6 @@ class NotificationsClient:
         self.page = page
 
     def _all(self) -> Locator:
-        """All visible notifications. Each notification carries role=status."""
         return self.page.get_by_role("status")
 
     def _read(self) -> object:

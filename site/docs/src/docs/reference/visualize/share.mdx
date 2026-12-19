@@ -78,7 +78,11 @@ Console creates a new project and opens it.
 A script can back up a project on a schedule, or copy it to a different Core. It uses
 the same `.zip` file as the Console.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Copy a project to a file" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -131,8 +135,16 @@ same file two times makes two copies. Files from older versions of the Console a
 import.
 
 <Note.Note variant="warning">
-  A file refers to channels by their keys, not their names. On a different Core, a key
-  can belong to a different channel, so an imported visualization can show the wrong
-  data. After you import a file on a different Core, check each channel of each
-  visualization.
+  A file names each channel by its path, such as `Plant.pt_01`. An import binds each
+  path to the channel at that path on this Core, and fails with a list of each path that
+  names no channel. A file names a channel by its key when the user who exported it
+  could not see that channel, and a file from Synnax 0.62 or older names every channel
+  by its key. On a different Core, a key can belong to a different channel.
 </Note.Note>
+
+When a `.json` file names a channel by its key, the Console opens a dialog before the
+import. The dialog lists each such channel with the channel that the key links to on
+this Core. Check **Remove** on a channel to import without it. The import leaves out
+each key that names no channel on this Core, but a task keeps an empty slot for it. A
+task keeps each linked channel, so edit the task after the import. A `.zip` project file
+imports with no dialog, so check each channel after you import such a file.

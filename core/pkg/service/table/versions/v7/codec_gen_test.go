@@ -97,7 +97,7 @@ var _ = Describe("Codec", func() {
 			Entry("value variant", v7.CellConfig{Variant: v7.ValueCellConfig{
 				Channel:        channel.Key(2),
 				RollingAverage: 3,
-				Precision:      new(int32(4)),
+				Precision:      new(uint8(4)),
 				Notation:       notation.Notation("standard"),
 				Redline: xcolor.Scale{
 					Bands: []xcolor.Band{
@@ -455,7 +455,7 @@ func FuzzDecodeCellConfig(f *testing.F) {
 		seed := v7.CellConfig{Variant: v7.ValueCellConfig{
 			Channel:        channel.Key(2),
 			RollingAverage: 3,
-			Precision:      new(int32(4)),
+			Precision:      new(uint8(4)),
 			Notation:       notation.Notation("standard"),
 			Redline: xcolor.Scale{
 				Bands: []xcolor.Band{

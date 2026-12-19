@@ -200,8 +200,8 @@ class Client:
             task does not exist.
         :raises ValidationError: If the task or a certificate is not on the subject
             rack.
-        :raises AccessDenied: If the caller cannot create devices or cannot retrieve
-            one of the secrets or certificates.
+        :raises AccessDenied: If the caller cannot create devices, or cannot retrieve
+            the task of the command or one of the secrets or certificates.
         """
         command = Command(
             task=task,

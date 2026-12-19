@@ -9,6 +9,7 @@
 
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import {
+  type CrudeSeries,
   DataType,
   id,
   Series,
@@ -380,7 +381,7 @@ describe("Writer", () => {
       expect(granted.end).toEqual(TimeStamp.seconds(6).add(1));
     });
 
-    describe("commitResult after the stream ends", () => {
+    describe("after the stream ends", () => {
       const time = new channel.Channel({
         key: 1,
         name: "time",
@@ -389,15 +390,23 @@ describe("Writer", () => {
       });
       // A transport whose stream the spec can end as the Core would.
       const openEndable = async () => {
-        const state = { ended: false, queued: false, sendClosed: false };
+        const state = {
+          ended: false,
+          queued: false,
+          sendClosed: false,
+          socketClosed: false,
+          error: new EOF() as Error,
+        };
         const stream = {
-          send: () => {},
+          send: () => {
+            if (state.socketClosed) throw new EOF();
+          },
           closeSend: () => {
             state.sendClosed = true;
           },
           received: () => state.queued,
           receive: async () => {
-            if (state.ended || state.queued || state.sendClosed) throw new EOF();
+            if (state.ended || state.queued || state.sendClosed) throw state.error;
             return {
               command: framer.WriterCommand.Open,
               end: TimeStamp.ZERO,
@@ -430,6 +439,33 @@ describe("Writer", () => {
         const { writer } = await openEndable();
         await writer.close();
         await expect(writer.commitResult()).rejects.toThrow(framer.WriterClosedError);
+      });
+
+      test("should throw WriterClosedError from the first write after the Core ended the stream", async () => {
+        const { writer, state } = await openEndable();
+        state.queued = true;
+        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
+          framer.WriterClosedError,
+        );
+        await writer.close();
+      });
+
+      test("should throw WriterClosedError from a write whose send finds the socket closed", async () => {
+        const { writer, state } = await openEndable();
+        state.socketClosed = true;
+        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
+          framer.WriterClosedError,
+        );
+        await writer.close();
+      });
+
+      test("should throw the Core's error from a write whose send finds the socket closed", async () => {
+        const { writer, state } = await openEndable();
+        state.socketClosed = true;
+        state.error = new ValidationError("invalid frame");
+        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
+          ValidationError,
+        );
       });
     });
 
@@ -534,6 +570,50 @@ describe("Writer", () => {
       });
       const f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(2);
+    });
+
+    test("write back bytes samples read from a frame", async () => {
+      const [index, data] = await newIndexedPair(client, DataType.BYTES);
+      const samples = [
+        new Uint8Array([0xff, 0x00, 0xfe]),
+        new Uint8Array([1, 2, 3, 4, 5]),
+      ];
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: samples,
+      });
+      const first = await client.read(TimeRange.MAX, [index.key, data.key]);
+      expect([...first.get(data.key)]).toEqual(samples);
+
+      const [index2, data2] = await newIndexedPair(client, DataType.BYTES);
+      const at = first.at(0, true);
+      const latest = first.latest();
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [index2.key, data2.key],
+      });
+      try {
+        await writer.write({ [index2.key]: at[index.key], [data2.key]: at[data.key] });
+        await writer.write([index2.key, data2.key], [
+          latest[index.key],
+          latest[data.key],
+        ] as CrudeSeries[]);
+        await writer.commit();
+      } finally {
+        await writer.close();
+      }
+      expect([...(await data2.read(TimeRange.MAX))]).toEqual(samples);
+    });
+
+    test("write and read JSON data with its keys unchanged", async () => {
+      const [index, data] = await newIndexedPair(client, DataType.JSON);
+      const samples = [{ sensor_id: 1 }, { sensorId: 2, Unit: "psi" }];
+      await writeAndCommit([index, data], {
+        [index.key]: secondsLinspace(1, 2),
+        [data.key]: new Series({ data: samples, dataType: DataType.JSON }),
+      });
+      const f = await data.read(TimeRange.MAX);
+      expect(Array.from(f as Iterable<unknown>)).toEqual(samples);
     });
 
     test("write mixed fixed and variable channels", async () => {

@@ -70,6 +70,7 @@ func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
 			ctl:     ctl,
 			members: make(map[string]*clockMember),
 			own:     make(map[*clockMember]*cesium.Writer),
+			syncing: make(set.Set[*cesium.Writer]),
 			ins:     cs.ins,
 		}
 	}
@@ -322,6 +323,12 @@ func (g *gates) join(index cesium.Channel, transfers []transfer) ([]transfer, er
 	return transfers, err
 }
 
+// leads reports whether the session leads the control of key, or holds no gate of key.
+func (g *gates) leads(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return !ok || gt.Leads()
+}
+
 // lacks reports whether the session lacks control of key. It takes only the read lock
 // of the channel's region, which no caller holds while it calls Cesium, so Cesium can
 // call it under a claim lock.
@@ -452,7 +459,10 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 		}
 		return auths
 	}
-	explicit := set.New[channel.Key]()
+	var (
+		explicit = set.New[channel.Key]()
+		moved    = set.New[channel.Key]()
+	)
 	for i, key := range cfg.Keys {
 		auth := cfg.Authorities[0]
 		if len(cfg.Authorities) > 1 {
@@ -463,14 +473,15 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 			explicit.Add(key)
 			continue
 		}
-		for _, grp := range g.groups {
+		for index, grp := range g.groups {
 			if _, ok := grp.dataAuth[key]; ok {
 				grp.dataAuth[key] = auth
+				moved.Add(index)
 			}
 		}
 	}
 	for index, grp := range g.groups {
-		if !grp.written || explicit.Contains(index) || len(grp.dataAuth) == 0 {
+		if !grp.written || explicit.Contains(index) || !moved.Contains(index) {
 			continue
 		}
 		var highest control.Authority
@@ -508,18 +519,45 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
-// the refused time range that the call reached, and that part. An open reaches the
-// nanosecond at its start when it persists only, and otherwise its start to the end of
-// time. It names the holder that controls the channel, or else the only holder, and
-// otherwise "a writer". A refused write or commit stays a validation error, and a
-// refused open or delete wraps control.ErrUnauthorized. It returns any other error
-// unchanged.
+// the refused time range that the call reached, and that part. It names the holder
+// that controls the channel, or else the only holder, and otherwise "a writer". The
+// refusal matches control.ErrHeld and keeps the storage refusal as its cause. A
+// refused write or commit stays a validation error, and a refused delete wraps
+// control.ErrUnauthorized. It returns any other error unchanged.
 func (cs *controls) nameHolder(err error) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	if !ok {
 		return err
 	}
 	return cs.name(err, held, held.Reached)
+}
+
+// nameOpenHolder rewrites a cesium.HeldError refusal of the writer open of subject in
+// the words of a control region: subject has no control authority, and the holder
+// that controls the channel, or else the only holder, holds it. The refusal matches
+// control.ErrHeld and keeps the storage refusal as its cause. It returns any other
+// error unchanged.
+func (cs *controls) nameOpenHolder(err error, subject control.Subject) error {
+	held, ok := errors.AsType[cesium.HeldError](err)
+	if !ok {
+		return err
+	}
+	var chErr cesium.ChannelError
+	if !errors.As(err, &chErr) {
+		return err
+	}
+	key := channel.Key(chErr.Key)
+	holder := "another writer"
+	if s, ok := cs.holder(key, held.Holders); ok {
+		holder = s.String()
+	}
+	refusal := errors.Wrapf(
+		control.ErrHeld,
+		"%s has no control authority - it is currently held by %s",
+		subject,
+		holder,
+	)
+	return channel.Error{Key: key, Err: errors.Combine(refusal, err)}
 }
 
 // name names the holder of held, the refusal in err, as the holder of tr.
@@ -532,20 +570,24 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
+	// A refused commit stays a validation error, and a refused open or delete an
+	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
+	// type, and keep the storage refusal as a secondary cause.
+	refusal := errors.Wrapf(
+		control.ErrHeld,
+		"cannot access time range %v because %s holds it",
+		tr,
+		holder,
+	)
 	if errors.Is(err, validate.ErrValidation) {
-		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
+		refusal = errors.Mark(errors.Wrapf(
 			validate.ErrValidation,
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
-		)}
+		), control.ErrHeld)
 	}
-	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
-		control.ErrUnauthorized,
-		"cannot access time range %v because %s holds it",
-		tr,
-		holder,
-	)}
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Combine(refusal, err)}
 }
 
 // holder returns the subject among holders that controls key, or else the only holder.

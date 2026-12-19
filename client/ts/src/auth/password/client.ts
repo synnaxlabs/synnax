@@ -10,7 +10,11 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import * as z from "zod";
 
-import { type Action, dispatchReqZ } from "@/auth/password/actions.gen";
+import {
+  type Action,
+  dispatchReqZ,
+  setUsernamePayloadZ,
+} from "@/auth/password/actions.gen";
 import { type Key, type Password, passwordZ } from "@/auth/password/types.gen";
 import { type Credentials, type Session, sessionZ } from "@/auth/types.gen";
 import { resource } from "@/resource";
@@ -24,9 +28,8 @@ export interface CreateParams {
   password: string;
 }
 
-const createReqZ = z.object({
+const createReqZ = setUsernamePayloadZ.extend({
   subject: resource.idZ.optional(),
-  username: z.string(),
   password: z.string(),
 });
 
@@ -91,6 +94,11 @@ export interface Config {
   credential: () => string | undefined;
   onChange: ChangeHandler;
   onSession: SessionHandler;
+  /**
+   * Ends the session the Core opened for a change whose response came after the
+   * credentials changed, so nobody holds it and a cookie that names it is cleared.
+   */
+  endSession: (token: string, session: Session) => Promise<void>;
 }
 
 export class Client {
@@ -105,11 +113,16 @@ export class Client {
   /**
    * Gives the caller, or another user when the caller may create and update that user,
    * its first password.
-   * @throws {AuthError} when another user holds the username.
+   * @throws {RepeatedUsernameError} when another user or the Core's root user has the
+   * username.
    * @throws {AccessDeniedError} when the caller may not create and update the user.
    * @throws {NotFoundError} when the user does not exist.
-   * @throws {ValidationError} when the username or password is empty, or the user
-   * already has a password.
+   * @throws {PasswordExistsError} when the user already has a password.
+   * @throws {ValidationError} when the password is empty.
+   * @throws {ValidationError} when the username breaks the username rule of the Core.
+   * @throws {Error} when the username is empty, has more than 64 characters, or holds
+   * a space, a control character, or an invisible character. The client checks it
+   * before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -132,7 +145,16 @@ export class Client {
       setReqZ,
       setResZ,
     );
-    if (generation !== this.config.generation()) return;
+    if (generation !== this.config.generation()) {
+      if (res.session == null) return;
+      // the Core already changed the password, so a failed cleanup must not fail set
+      try {
+        await this.config.endSession(res.token, res.session);
+      } catch (err) {
+        console.warn("failed to end the session of a late password change", err);
+      }
+      return;
+    }
     this.config.onChange(params.subject, { password: params.password });
     if (res.session != null) this.config.onSession(res.token, res.session);
   }
@@ -160,7 +182,11 @@ export class Client {
    * @throws {AuthError} when another user holds the username that the actions set.
    * @throws {AccessDeniedError} when the caller may not update the password's user.
    * @throws {NotFoundError} when no password has the key.
-   * @throws {ValidationError} when an action sets an empty username.
+   * @throws {ValidationError} when an action sets a username that breaks the
+   * username rule of the Core.
+   * @throws {Error} when an action sets a username that is empty, has more than 64
+   * characters, or holds a space, a control character, or an invisible character. The
+   * client checks it before it sends the request.
    */
   async dispatch(key: Key, ...actions: Action[]): Promise<void> {
     const generation = this.config.generation();

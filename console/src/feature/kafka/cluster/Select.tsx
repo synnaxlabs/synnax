@@ -11,17 +11,13 @@ import "@/feature/kafka/cluster/Select.css";
 
 import { kafka } from "@synnaxlabs/client";
 import { Location } from "@synnaxlabs/pluto";
-import type { net } from "@synnaxlabs/x";
-import type { FC, ReactElement } from "react";
+import type { FC } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/kafka/cluster/Connect";
 import { use, useMultiple } from "@/feature/kafka/cluster/queries";
 import { Device } from "@/platform/device";
 
 const EMPTY_CONTENT = "No Kafka clusters connected";
-
-const brokerLabel = ({ host, port }: net.Address): string =>
-  port == null ? host : `${host}:${port}`;
 
 const SelectList = Device.createTypedList<
   kafka.cluster.RetrieveRequest,
@@ -35,7 +31,9 @@ const SelectList = Device.createTypedList<
   block: "kafka-cluster-select",
   detail: ({ brokers }) => (
     <Location.Location
-      value={brokers.map(brokerLabel).join(", ")}
+      value={brokers
+        .map(({ host, port }) => Device.formatAddress(host, port))
+        .join(", ")}
       format={NETWORK.location}
     />
   ),
@@ -50,44 +48,17 @@ const SOURCE: Device.SelectSource = {
   },
 };
 
-const useConnect = (): Device.SelectConnect => {
-  const openConnect = useConnectModal();
-  return {
-    title: NETWORK.title,
-    open: () => openConnect(),
-  };
-};
-
-const Any = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
-
-const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
-  retrieve: SOURCE.retrieve,
-  Any,
-};
-
-/** @returns what a task form with no cluster offers. */
-const useNoneSelected = (): Device.NoneSelectedParams => ({
+const select = Device.createSelect({
+  source: SOURCE,
+  integration: NETWORK,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
-  source: NONE_SELECTED_SOURCE,
+  resource: kafka.cluster.TYPE_RESOURCE_ID,
+  useConnectModal,
+  useMultiple,
 });
 
 /** Selects the Kafka cluster of a task form. */
-export const Select = () => {
-  const openConnect = useConnectModal();
-  const connect = useConnect();
-  return (
-    <Device.Select
-      source={SOURCE}
-      onConfigure={(key) => void openConnect({ deviceKey: key })}
-      emptyContent={EMPTY_CONTENT}
-      label="Kafka cluster"
-      icon={NETWORK.icon}
-      connect={connect}
-    />
-  );
-};
+export const { Select } = select;
 
 const useCluster = (query: { key: kafka.cluster.Key }) => ({
   ...use(query),
@@ -105,6 +76,6 @@ export const wrapTaskForm = (
     use: useCluster,
     resourceID: kafka.cluster.resourceID,
     useConfigure: useConnectModal,
-    useNoneSelected,
+    useNoneSelected: select.useNoneSelected,
     Content,
   });

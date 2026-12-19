@@ -44,6 +44,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			guard:     &db.guard,
 		}
 	)
+	if db.engine != nil {
+		it.db, it.deletes = db, db.deletes.Load()
+	}
 	it.clocks = it.clockArr[:0]
 	var timed set.Set[ChannelKey]
 	if len(cfg.Timed) > 0 {
@@ -80,7 +83,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 		uDB, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return nil, channel.Wrap(key, channel.ErrNotFound)
+			return nil, db.noChannelError(key)
 		}
 		u, err := uDB.OpenIterator(ucfg)
 		if err != nil {
@@ -221,10 +224,10 @@ func (c *logClock) release() {
 }
 
 // openLogIterator opens the iterator of key on the pointer log layout, where each range
-// of a key takes its stamps from the clock that its segment names. The keys whose
-// channel names one clock share its view and its indexes in the clocks of iter, so they
-// read one state in each step and share the lookups of cfg.Cache. The caller holds
-// db.mu.
+// of a key takes its stamps from the clock that its segment names. The home clock of
+// key is that of its newest segment, or of its channel when key has none. The keys of
+// one home clock share its view and its indexes in the clocks of iter, so they read one
+// state in each step and share the lookups of cfg.Cache. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
@@ -232,9 +235,12 @@ func (db *DB) openLogIterator(
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
-		return nil, channel.Wrap(key, channel.ErrNotFound)
+		return nil, db.noChannelError(key)
 	}
-	clock := ch.Clock()
+	clock, ok := db.engine.state.Channel(key).NewestClock()
+	if !ok {
+		clock = ch.Clock()
+	}
 	c := iter.clock(clock)
 	if c == nil {
 		if c, ok = db.engine.clocks.Get().(*logClock); !ok {
@@ -248,7 +254,7 @@ func (db *DB) openLogIterator(
 		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
 			DB:              &c.src,
-			Channel:         db.mu.channels[clock].Channel,
+			Channel:         clockChannel(clock),
 		}
 		iter.addClock(c)
 	}

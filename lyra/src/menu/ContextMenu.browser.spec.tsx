@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Menu } from "@/menu";
+import { ChooseMenu } from "@/menu/testutil";
 import { Portal } from "@/portal";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
@@ -131,41 +132,6 @@ const FocusMenu = (): ReactElement => {
     >
       <button onContextMenu={ctx.open}>Opener</button>
       <input id="field" aria-label="field" />
-    </Menu.ContextMenu>
-  );
-};
-
-const ChooseMenu = ({
-  onChoose,
-}: {
-  onChoose: (focused: Element | null) => void;
-}): ReactElement => {
-  const ctx = Menu.useContextMenu();
-  return (
-    <Menu.ContextMenu
-      menu={() => (
-        <Menu.Menu>
-          <Menu.Item itemKey="edit" onClick={() => onChoose(document.activeElement)}>
-            Edit
-          </Menu.Item>
-          <Menu.Sub itemKey="move" textValue="Move">
-            <Menu.SubTrigger>Move</Menu.SubTrigger>
-            <Menu.Dialog aria-label="Move">
-              <Menu.Menu>
-                <Menu.Item
-                  itemKey="up"
-                  onClick={() => onChoose(document.activeElement)}
-                >
-                  Up
-                </Menu.Item>
-              </Menu.Menu>
-            </Menu.Dialog>
-          </Menu.Sub>
-        </Menu.Menu>
-      )}
-      {...ctx}
-    >
-      <button onContextMenu={ctx.open}>Opener</button>
     </Menu.ContextMenu>
   );
 };
@@ -412,7 +378,7 @@ describe("ContextMenu", () => {
     const open = (onChoose: (focused: Element | null) => void): HTMLElement => {
       render(
         <Shortcut.Provider>
-          <ChooseMenu onChoose={onChoose} />
+          <ChooseMenu onChoose={onChoose} sub />
         </Shortcut.Provider>,
       );
       const opener = screen.getByText("Opener");

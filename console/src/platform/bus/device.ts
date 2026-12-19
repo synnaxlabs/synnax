@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, device, rack, Synnax } from "@synnaxlabs/client";
+import type { channel, rack, Synnax } from "@synnaxlabs/client";
 import type { FC } from "react";
 
 import type { Device } from "@/platform/device";
@@ -38,7 +38,7 @@ export interface ChannelStore<D> {
 
 /** The device module of a make whose tasks run on one device. */
 export interface DeviceModule<
-  D extends Pick<device.Device, "key" | "name" | "configured">,
+  D extends { key: string; name: string; configured: boolean },
 > {
   /** Reads and writes the channels that deploys keep on the device. */
   channels: ChannelStore<D>;

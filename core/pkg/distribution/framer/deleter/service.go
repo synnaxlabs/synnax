@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,7 +51,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate validates the ServiceConfig.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("distribution.framer.deleter")
+	v := validate.New()
 	v.NotNil("ts", c.TS)
 	return v.Error()
 }
@@ -85,7 +86,39 @@ func (s *Service) DeleteTimeRange(
 	if err != nil {
 		return err
 	}
-	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), tr)
+	clocks, err := s.unrecordedClocks(ctx, stored, tr)
+	if err != nil {
+		return err
+	}
+	return s.cfg.TS.DeleteTimeRange(ctx, stored.Uint32(), clocks, tr)
+}
+
+// unrecordedClocks returns the clocks of the data of stored in tr that have no channel
+// record. A clock with a record keeps its stamps.
+func (s *Service) unrecordedClocks(
+	ctx context.Context,
+	stored channel.Keys,
+	tr telem.TimeRange,
+) ([]cesium.ChannelKey, error) {
+	clocks, err := s.cfg.TS.Clocks(ctx, stored.Uint32(), tr)
+	if err != nil || len(clocks) == 0 {
+		return nil, err
+	}
+	resolver := *s.resolver.Load()
+	unrecorded := make([]cesium.ChannelKey, 0, len(clocks))
+	// A resolver can fail a call with query.ErrNotFound when one key of it has no
+	// record, so each clock takes its own call.
+	for _, clock := range clocks {
+		key := channel.Key(clock)
+		records, err := resolver.Resolve(ctx, channel.Keys{key})
+		if err != nil && !errors.Is(err, query.ErrNotFound) {
+			return nil, err
+		}
+		if _, ok := records[key]; !ok {
+			unrecorded = append(unrecorded, clock)
+		}
+	}
+	return unrecorded, nil
 }
 
 // stored returns the keys of keys that are neither free nor virtual.

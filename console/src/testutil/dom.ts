@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { Synnax } from "@synnaxlabs/client";
+import { spyOnSend } from "@synnaxlabs/client/testutil";
 import type { xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, onTestFinished } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
 
 /**
  * Adds the #root element index.html carries and the notification feed portals into,
@@ -23,6 +25,60 @@ export const installPortalRoot = (): void => {
     document.body.appendChild(root);
   });
   afterEach(() => document.getElementById("root")?.remove());
+};
+
+/**
+ * Waits until the page lists count options. A list of other tests' records renders many
+ * options while a search runs, and the accessible role query reads the computed style
+ * of each one on every DOM change, which can use most of the wait. So the wait counts
+ * by role alone, and the accessible query runs once on the result.
+ */
+export const awaitOptionCount = async (count: number): Promise<void> => {
+  await waitFor(() =>
+    expect(screen.getAllByRole("option", { hidden: true })).toHaveLength(count),
+  );
+  expect(screen.getAllByRole("option")).toHaveLength(count);
+};
+
+/**
+ * Types term in the search input with the placeholder, and waits until the Core answers
+ * the search that client sends and the page lists count options. The list from before
+ * the search can also hold count options, and it then shows the records that other
+ * tests create.
+ */
+export const searchList = async (
+  client: Synnax,
+  placeholder: string,
+  term: string,
+  count = 1,
+): Promise<void> => {
+  // A spy that the test installed stays in place for the rest of the test.
+  const field = "transport";
+  const installed = vi.isMockFunction(client[field].unary.send);
+  const send = spyOnSend(client);
+  const from = send.mock.calls.length;
+  const searches = (): unknown[] =>
+    send.mock.calls.flatMap(([, req], i) =>
+      i >= from && (req as { searchTerm?: string } | undefined)?.searchTerm === term
+        ? [send.mock.results[i].value]
+        : [],
+    );
+  try {
+    fireEvent.change(await screen.findByPlaceholderText(placeholder), {
+      target: { value: term },
+    });
+    await waitFor(() => expect(searches()).not.toHaveLength(0));
+    await Promise.allSettled(searches());
+  } finally {
+    if (!installed) send.mockRestore();
+  }
+  // The list caches the answer after the send settles, and renders it at the next
+  // animation frame. Until then it shows the list from before the search.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  });
+  await awaitOptionCount(count);
 };
 
 /**

@@ -32,10 +32,10 @@ import (
 var _ = Describe("Composition migrations", func() {
 	openPanelTable := func(
 		ctx context.Context, db *gorp.DB,
-	) *gorp.Table[v0.Key, v0.Panel] {
+	) *gorp.Table[v0.Key, *v0.Panel] {
 		GinkgoHelper()
 		return MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[v0.Key, v0.Panel]{
+			ctx, gorp.TableConfig[v0.Key, *v0.Panel]{
 				DB:         db,
 				Migrations: []gorp.Migration{v0.Migration},
 			},
@@ -56,7 +56,7 @@ var _ = Describe("Composition migrations", func() {
 				ctx context.Context, tx gorp.Tx, project resource.ID, p v0.Panel,
 			) error {
 				projects[p.Key] = project
-				return gorp.WrapWriter[v0.Key, v0.Panel](tx).Set(ctx, p)
+				return gorp.WrapWriter[v0.Key, *v0.Panel](tx).Set(ctx, &p)
 			}),
 		})).To(Succeed())
 	}
@@ -95,7 +95,7 @@ var _ = Describe("Composition migrations", func() {
 	createResources := func(ctx context.Context, db *gorp.DB, ids ...resource.ID) {
 		GinkgoHelper()
 		table := MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[string, ontology.Resource]{DB: db},
+			ctx, gorp.TableConfig[string, *ontology.Resource]{DB: db},
 		))
 		for _, id := range ids {
 			Expect(table.NewCreate().Entry(&ontology.Resource{ID: id}).
@@ -105,12 +105,12 @@ var _ = Describe("Composition migrations", func() {
 	collectPanels := func(ctx context.Context, db *gorp.DB) []v0.Panel {
 		GinkgoHelper()
 		seq, closer := MustSucceed2(
-			gorp.WrapReader[v0.Key, v0.Panel](db).OpenNexter(ctx),
+			gorp.WrapReader[v0.Key, *v0.Panel](db).OpenNexter(ctx),
 		)
 		DeferClose(closer)
 		var out []v0.Panel
 		for p := range seq {
-			out = append(out, p)
+			out = append(out, *p)
 		}
 		return out
 	}
@@ -696,9 +696,8 @@ var _ = Describe("Composition migrations", func() {
 
 			runChain(ctx, db)
 			var got v0.Panel
-			Expect(gorp.NewRetrieve[v0.Key, v0.Panel]().
-				Where(gorp.MatchKeys[v0.Key, v0.Panel](p.Key)).
-				Entry(&got).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v0.Key, *v0.Panel]().
+				Where(gorp.MatchKeys[v0.Key, *v0.Panel](p.Key)), &got).
 				Exec(ctx, db)).To(Succeed())
 			split, ok := got.Root.Variant.(v0.SplitNode)
 			Expect(ok).To(BeTrue())

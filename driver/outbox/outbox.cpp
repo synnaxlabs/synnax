@@ -8,14 +8,20 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <system_error>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -31,6 +37,7 @@
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::outbox {
@@ -99,6 +106,35 @@ std::pair<pb::Call, x::errors::Error> decode(const journal::Record &record) {
     return {call, check_keys(call)};
 }
 
+std::string encode_header(const x::uuid::UUID &cluster) {
+    pb::Header header;
+    header.set_cluster(cluster.data(), x::uuid::UUID::size());
+    return header.SerializeAsString();
+}
+
+/// @returns the cluster of the segment at path, or std::nullopt when its first record
+/// is not a header.
+std::pair<std::optional<x::uuid::UUID>, x::errors::Error>
+read_cluster(const std::filesystem::path &path) {
+    auto [reader, err] = journal::Reader::open(
+        {.path = path, .magic = SEGMENT_MAGIC, .types = {HEADER_TYPE, CALL_TYPE}}
+    );
+    std::optional<journal::Record> record;
+    if (!err) std::tie(record, err) = reader->next();
+    if (err) return {std::nullopt, err};
+    if (!record || record->type != HEADER_TYPE) return {std::nullopt, x::errors::NIL};
+    pb::Header header;
+    std::array<std::uint8_t, x::uuid::UUID::size()> bytes{};
+    if (!header.ParseFromString(record->payload) ||
+        header.cluster().size() != bytes.size())
+        return {
+            std::nullopt,
+            x::errors::Error(CORRUPT, "the header of " + path.string() + " is damaged")
+        };
+    std::memcpy(bytes.data(), header.cluster().data(), bytes.size());
+    return {x::uuid::UUID(bytes), x::errors::NIL};
+}
+
 }
 
 bool rejected(const x::errors::Error &err) {
@@ -123,11 +159,20 @@ std::pair<std::shared_ptr<journal::Writer>, x::errors::Error> Outbox::open_write
         .flags = flags,
         .sync_interval = x::telem::TimeSpan(std::numeric_limits<std::int64_t>::max()),
         .sync_bytes = std::numeric_limits<std::uint64_t>::max(),
-        .max_payload = max_payload.value_or(this->cfg.max_payload),
+        .max_payload = std::max(
+            max_payload.value_or(this->cfg.max_payload),
+            HEADER_PAYLOAD_SIZE
+        ),
         .on_create = this->cfg.on_create,
         .on_sync = this->cfg.on_sync,
     });
-    return {std::move(writer), err};
+    // A failed open or a crash can leave a file with no header.
+    if (!err && writer->pos() == journal::HEADER_SIZE)
+        err = writer->write(
+            {.type = HEADER_TYPE, .payload = encode_header(this->cfg.cluster)}
+        );
+    if (err) return {nullptr, err};
+    return {std::move(writer), x::errors::NIL};
 }
 
 std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
@@ -219,10 +264,12 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
         if (err = x::fs::remove(outbox->segment_path(key)); err) return {nullptr, err};
         seg = outbox->segments.erase(seg);
     }
+    std::set<std::pair<x::uuid::UUID, std::string>> deleted_sets;
     for (const auto &[key, size]: outbox->segments) {
         if (key < offset.segment) continue;
         const auto pos = key == offset.segment ? offset.pos : 0;
-        if (const auto err = outbox->load(key, pos)) return {nullptr, err};
+        if (const auto err = outbox->load(key, pos, deleted_sets))
+            return {nullptr, err};
     }
     for (const auto &[key, size]: outbox->segments)
         outbox->bytes += size;
@@ -241,7 +288,11 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
     return {std::move(outbox), x::errors::NIL};
 }
 
-x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) {
+x::errors::Error Outbox::load(
+    const std::uint64_t key,
+    const std::uint64_t pos,
+    std::set<std::pair<x::uuid::UUID, std::string>> &deleted_sets
+) {
     const auto path = this->segment_path(key);
     {
         // Cuts a call that a crash cut off, and syncs what an earlier process wrote.
@@ -255,6 +306,8 @@ x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) 
         this->segments[key] = writer->pos();
         if (err = writer->close(); err) return err;
     }
+    const auto [cluster, cluster_err] = read_cluster(path);
+    if (cluster_err) return cluster_err;
     // The file bytes before this segment, which push compared to max_bytes too.
     std::uint64_t before = 0;
     for (const auto &[k, size]: this->segments)
@@ -262,17 +315,36 @@ x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) 
     auto [reader, err] = journal::Reader::open({
         .path = path,
         .magic = SEGMENT_MAGIC,
-        .types = {CALL_TYPE},
+        .types = {HEADER_TYPE, CALL_TYPE},
         .pos = pos,
     });
+    std::uint64_t deleted = 0;
     while (!err) {
         auto [record, next_err] = reader->next();
         if (next_err) {
             err = next_err;
             break;
         }
-        if (!record) return x::errors::NIL;
+        if (!record) {
+            this->deleted_count += deleted;
+            if (deleted > 0)
+                LOG(WARNING) << "[outbox] deleting " << deleted << " calls for cluster "
+                             << cluster.value_or(x::uuid::UUID()) << ", not "
+                             << this->cfg.cluster;
+            return x::errors::NIL;
+        }
+        if (record->type == HEADER_TYPE) continue;
+        if (!cluster.has_value())
+            return x::errors::Error(CORRUPT, path.string() + " has no cluster");
         auto [request, decode_err] = decode(*record);
+        if (*cluster != this->cfg.cluster) {
+            // A call that does not decode still counts, as it is deleted too.
+            if (decode_err || !request.has_set_status() ||
+                deleted_sets.emplace(*cluster, request.set_status().key_or_name())
+                    .second)
+                ++deleted;
+            continue;
+        }
         if (decode_err) return decode_err;
         const auto size = journal::RECORD_PREFIX_SIZE + record->payload.size();
         const bool over_cap = request.has_end_range() &&
@@ -345,7 +417,7 @@ bool Outbox::reclaimable() const {
     // A compaction leaves the calls no newer set replaced, in the compacted segment,
     // the tail, and the spare.
     const auto kept = this->queued_bytes - this->replaced_bytes +
-                      3 * journal::HEADER_SIZE;
+                      3 * EMPTY_SEGMENT_SIZE;
     const auto worth = [this](const double freed, const double kept, const double max) {
         return freed > 0 &&
                freed >= std::min(this->cfg.compact_share * max, (max - kept) / 2);
@@ -649,8 +721,9 @@ void Outbox::run() {
         for (const auto &fn: posted)
             fn();
         if (!has_call || skip) continue;
-        const auto err = this->send(call);
-        if (err && !rejected(err)) {
+        const auto check_err = this->cfg.check_cluster();
+        const auto err = check_err ? check_err : this->send(call);
+        if (check_err || (err && !rejected(err))) {
             if (++failures == 1) {
                 failing_since = steady_now();
                 LOG(WARNING) << "[outbox] failed to send a call, retrying: " << err;
@@ -1126,6 +1199,10 @@ std::uint64_t Outbox::dropped() const {
 
 std::uint64_t Outbox::cut() const {
     return this->cut_bytes;
+}
+
+std::uint64_t Outbox::deleted() const {
+    return this->deleted_count;
 }
 
 std::uint64_t Outbox::refused() const {

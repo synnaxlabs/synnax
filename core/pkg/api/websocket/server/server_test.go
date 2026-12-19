@@ -1,0 +1,398 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/testutil"
+	apiserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var (
+	serverType = resource.ID{Type: resource.TypeWebsocketServer}
+	statusType = resource.ID{Type: resource.TypeStatus}
+)
+
+var _ = Describe("Service", func() {
+	var u user.User
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
+
+	newServer := func(overrides ...func(*server.Server)) server.Server {
+		var s server.Server
+		s.SetDefaults()
+		s.Rack = svc.Rack.EmbeddedKey
+		s.Name = "Feed"
+		s.Address = net.Address{Host: "feed.example.com"}
+		for _, override := range overrides {
+			override(&s)
+		}
+		return s
+	}
+	// grantWrites lets u write any WebSocket server, its status, and the rack it sits
+	// on.
+	grantWrites := func(ctx SpecContext, r rack.Key) {
+		GinkgoHelper()
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), serverType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
+	}
+	grantRetrieve := func(ctx SpecContext) {
+		GinkgoHelper()
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			serverType,
+		)
+	}
+	deleteServer := func(ctx SpecContext, key server.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.WebSocket.Servers.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
+	}
+	createServer := func(
+		ctx SpecContext,
+		overrides ...func(*server.Server),
+	) server.Server {
+		GinkgoHelper()
+		s := newServer(overrides...)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.WebSocket.Servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) { deleteServer(ctx, s.Key) })
+		return s
+	}
+	retrieveServer := func(ctx SpecContext, key server.Key) server.Server {
+		GinkgoHelper()
+		var s server.Server
+		Expect(svc.WebSocket.Servers.NewRetrieve().
+			Where(server.MatchKeys(key)).
+			Entry(&s).
+			Exec(ctx, db)).To(Succeed())
+		return s
+	}
+
+	Describe("NewService", func() {
+		DescribeTable(
+			"Should reject a config missing a required field",
+			func(field string, unset func(*apiserver.ServiceConfig)) {
+				cfg := apiserver.ServiceConfig{
+					Server: svc.WebSocket.Servers,
+					Status: svc.Status,
+				}
+				unset(&cfg)
+				Expect(apiserver.NewService(cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry(
+				"server",
+				"server",
+				func(c *apiserver.ServiceConfig) { c.Server = nil },
+			),
+			Entry(
+				"status",
+				"status",
+				func(c *apiserver.ServiceConfig) { c.Status = nil },
+			),
+		)
+
+		It("Should let a later config override an earlier one", func() {
+			base := apiserver.ServiceConfig{Server: svc.WebSocket.Servers}
+			Expect(apiserver.NewService(base, apiserver.ServiceConfig{
+				Status: svc.Status,
+			})).ToNot(BeNil())
+		})
+	})
+
+	Describe("Create", func() {
+		testutil.ItFailsMissingReplay(&db, &apiSvc)
+
+		It(
+			"Should replay a create that carries an idempotency key",
+			func(ctx SpecContext) {
+				grantWrites(ctx, svc.Rack.EmbeddedKey)
+				grantRetrieve(ctx)
+				s := newServer()
+				req := func() apiserver.CreateRequest {
+					return apiserver.CreateRequest{Servers: []server.Server{s}}
+				}
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
+				Expect(again.Servers[0].Key).To(Equal(res.Servers[0].Key))
+				Expect(res.Servers[0].Key).ToNot(Equal(uuid.Nil()))
+				deleteServer(ctx, res.Servers[0].Key)
+			},
+		)
+
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_websocket_server_action_set",
+			)
+			s := newServer()
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{
+					Servers:     []server.Server{s},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.WebSocket.Servers.NewWriter(tx).
+					Delete(ctx, res.Servers[0].Key)
+			})).To(Succeed())
+			Expect(next(res.Servers[0].Key)).To(Equal("dk-create"))
+		})
+
+		It("Should mint a key when writes are granted", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{Servers: []server.Server{newServer()}},
+			))
+			Expect(res.Servers[0].Key).ToNot(Equal(uuid.Nil()))
+			deleteServer(ctx, res.Servers[0].Key)
+		})
+
+		It("Should not echo a status the client sent", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			s := newServer(func(s *server.Server) {
+				s.Status = &server.Status{Message: "Connected"}
+			})
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{Servers: []server.Server{s}},
+			))
+			Expect(res.Servers[0].Status).To(BeNil())
+			deleteServer(ctx, res.Servers[0].Key)
+		})
+
+		It("Should reject an address with port zero", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			s := newServer(func(s *server.Server) { s.Address.Port = new(uint16(0)) })
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{Servers: []server.Server{s}},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should reject a login that names a missing secret", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			s := newServer(func(s *server.Server) {
+				s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}
+			})
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{Servers: []server.Server{s}},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should reject the request when create is not granted", func(
+			ctx SpecContext,
+		) {
+			Expect(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{Servers: []server.Server{newServer()}},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+	})
+
+	Describe("Retrieve", func() {
+		It("Should answer the seq of the commit that the retrieve reads", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{Key: &filter.Set[server.Key]{Eq: &s.Key}},
+				},
+			))
+			Expect(res.Servers).To(HaveLen(1))
+			Expect(res.Seq).To(BeNumerically(">", uint64(0)))
+		})
+
+		It("Should attach the status", func(ctx SpecContext) {
+			s := createServer(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{
+						Key: &filter.Set[server.Key]{Eq: &s.Key},
+					},
+					IncludeStatus: true,
+				},
+			))
+			Expect(res.Servers).To(HaveLen(1))
+			Expect(res.Servers[0].Status.Message).To(Equal("Waiting for the Driver"))
+		})
+
+		It("Should return a path error for a malformed where", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiserver.RetrieveRequest{
+				Where: &server.Where{Name: &filter.String{Regex: new("(a")}},
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(validate.PathError{}),
+				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
+				MatchError(validate.ErrValidation),
+			))
+		})
+
+		It("Should return no servers for a missing key", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			missing := uuid.New()
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{Key: &filter.Set[server.Key]{Eq: &missing}},
+				},
+			))
+			Expect(res.Servers).To(BeEmpty())
+		})
+
+		testutil.DescribeRetrieve(func() testutil.NameOrder[server.Key] {
+			return testutil.NameOrder[server.Key]{
+				Create: func(ctx SpecContext, name string) server.Key {
+					return createServer(
+						ctx,
+						func(s *server.Server) { s.Name = name },
+					).Key
+				},
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[server.Key],
+				) ([]testutil.Named[server.Key], error) {
+					req := apiserver.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &server.Where{Name: &filter.String{In: q.Names}}
+					}
+					if q.Field != "" {
+						req.Order = &apiserver.Order{
+							Field:      apiserver.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apiserver.Cursor{Key: *q.After, Name: q.AfterName}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make([]testutil.Named[server.Key], len(res.Servers))
+					for i, e := range res.Servers {
+						named[i] = testutil.Named[server.Key]{Key: e.Key, Name: e.Name}
+					}
+					return named, nil
+				},
+			}
+		})
+	})
+
+	Describe("Dispatch", func() {
+		set := func(key server.Key, path string, value any) apiserver.DispatchRequest {
+			return apiserver.DispatchRequest{
+				Key: key,
+				Actions: []server.Action{server.NewSetAction(server.SetPayload{
+					Path:  []string{path},
+					Value: value,
+				})},
+			}
+		}
+
+		It("Should apply the actions", func(ctx SpecContext) {
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				set(s.Key, "name", "Renamed"),
+			)).Error().ToNot(HaveOccurred())
+			Expect(retrieveServer(ctx, s.Key).Name).To(Equal("Renamed"))
+		})
+
+		It("Should return not found for a missing server", func(ctx SpecContext) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				set(uuid.New(), "name", "Missing"),
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				set(s.Key, "name", "Renamed"),
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveServer(ctx, s.Key).Name).To(Equal(s.Name))
+		})
+	})
+
+	Describe("Delete", func() {
+		It("Should remove the server when delete is granted", func(ctx SpecContext) {
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(del(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.DeleteRequest{Keys: []server.Key{s.Key}},
+			)).Error().ToNot(HaveOccurred())
+			Expect(svc.WebSocket.Servers.NewRetrieve().
+				Where(server.MatchKeys(s.Key)).
+				Exists(ctx, db)).To(BeFalse())
+		})
+
+		It("Should reject the request when delete is not granted", func(
+			ctx SpecContext,
+		) {
+			s := createServer(ctx)
+			Expect(del(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.DeleteRequest{Keys: []server.Key{s.Key}},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveServer(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+	})
+})

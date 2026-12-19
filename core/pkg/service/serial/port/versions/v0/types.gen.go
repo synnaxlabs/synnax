@@ -149,7 +149,7 @@ func (l *Line) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Line) Validate() error {
-	v := validate.New("Line")
+	v := validate.New()
 	v.Ternaryf("parity", !l.Parity.IsValid(), "invalid parity: %v", l.Parity)
 	v.Ternaryf("stop_bits", !l.StopBits.IsValid(), "invalid stop_bits: %v", l.StopBits)
 	v.Ternaryf("flow_control", !l.FlowControl.IsValid(), "invalid flow_control: %v", l.FlowControl)
@@ -240,7 +240,7 @@ func (p *Port) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Port) Validate() error {
-	v := validate.New("Port")
+	v := validate.New()
 	v.NonZero("rack", p.Rack)
 	v.NotEmptyString("name", p.Name)
 	if p.Name != "" {

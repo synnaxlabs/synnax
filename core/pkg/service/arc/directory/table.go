@@ -54,14 +54,14 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 
 // Validate implements config.Config.
 func (c TableConfig) Validate() error {
-	v := validate.New("arc.directory.table")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
 
 // Table stores Arc directories. Open it before the tables that reference directories.
 type Table struct {
-	table   *gorp.Table[Key, Directory]
+	table   *gorp.Table[Key, *Directory]
 	indexes indexes
 }
 
@@ -72,7 +72,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 		return nil, err
 	}
 	t := &Table{indexes: newIndexes()}
-	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Directory]{
+	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Directory]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         t.indexes.all(),
@@ -95,18 +95,18 @@ func (t *Table) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Changes returns the changes that c made to directories.
-func (t *Table) Changes(c gorp.Commit) gorp.TxReader[Key, Directory] {
+func (t *Table) Changes(c gorp.Commit) gorp.TxReader[Key, *Directory] {
 	return t.table.Changes(c)
 }
 
 // Observe returns an observable of the changes to directories.
-func (t *Table) Observe() observe.Observable[gorp.TxReader[Key, Directory]] {
+func (t *Table) Observe() observe.Observable[gorp.TxReader[Key, *Directory]] {
 	return t.table.Observe()
 }
 
 // Resources returns the resource.Provider of directories.
-func (t *Table) Resources() *resource.TableProvider[Key, Directory] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Directory]{
+func (t *Table) Resources() *resource.TableProvider[Key, *Directory] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Directory]{
 		Table:  t.table,
 		Search: t.indexes.search,
 		ID:     ResourceID,
@@ -122,7 +122,7 @@ func (t *Table) Close() error { return t.table.Close() }
 // the Arcs in a directory.
 type Writer struct {
 	tx    gorp.Tx
-	table *gorp.Table[Key, Directory]
+	table *gorp.Table[Key, *Directory]
 }
 
 // Create creates d, giving d a key when it has none. It returns an error wrapping
@@ -145,15 +145,16 @@ func (w Writer) Update(
 	change func(Directory) (Directory, error),
 ) error {
 	return w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Directory](key)).
-		ChangeErr(func(_ gorp.Context, d Directory) (Directory, error) {
-			d, err := change(d)
+		Where(gorp.MatchKeys[Key, *Directory](key)).
+		ChangeErr(func(_ gorp.Context, d *Directory) (*Directory, error) {
+			next, err := change(*d)
 			if err != nil {
-				return Directory{}, err
+				return nil, err
 			}
-			if err = d.Validate(); err != nil {
-				return Directory{}, err
+			if err = next.Validate(); err != nil {
+				return nil, err
 			}
+			*d = next
 			return d, nil
 		}).
 		Exec(ctx, w.tx)
@@ -163,8 +164,8 @@ func (w Writer) Update(
 // directory is a validation error.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Directory](keys...)).
-		Guard(func(ctx gorp.Context, d Directory) error {
+		Where(gorp.MatchKeys[Key, *Directory](keys...)).
+		Guard(func(ctx gorp.Context, d *Directory) error {
 			deps, err := w.table.Dependents(ctx, ctx.Snapshot, d.Key)
 			if err != nil {
 				return err

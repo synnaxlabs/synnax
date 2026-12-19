@@ -95,7 +95,7 @@ describe("Selector.create", () => {
 
   describe("group logos", () => {
     const renderShop = async () => {
-      const search = await renderSelector([
+      await renderSelector([
         {
           key: "shop",
           groups: [
@@ -114,21 +114,14 @@ describe("Selector.create", () => {
           ],
         },
       ]);
-      const logo = (name: string): string | undefined =>
+      return (name: string): string | undefined =>
         screen.getByText(name).querySelector("svg")?.style.color;
-      return { search, logo };
     };
 
-    it("should draw the logo of a group in its brand color", async () => {
-      const { logo } = await renderShop();
-      expect(logo("NI")).toEqual("rgb(3, 181, 133)");
-    });
-
-    it("should draw the logo of a dimmed group in the text color", async () => {
-      const { search, logo } = await renderShop();
-      fireEvent.change(search, { target: { value: "sparkplug" } });
+    it("should draw the logo of each group in the text color", async () => {
+      const logo = await renderShop();
       expect(logo("NI")).toEqual("");
-      expect(logo("MQTT")).toEqual("rgb(102, 0, 102)");
+      expect(logo("MQTT")).toEqual("");
     });
   });
 

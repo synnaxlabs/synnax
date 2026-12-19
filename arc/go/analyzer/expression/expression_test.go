@@ -25,6 +25,8 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -943,6 +945,15 @@ var _ = Describe("Expressions", func() {
 					result := double(double())
 				}
 			`, "missing required argument"),
+			Entry("named arguments in an expression", `
+				func add(x i32, y i32) i32 {
+					return x + y
+				}
+
+				func testFunc() {
+					result := add(x=1, y=2)
+				}
+			`, "function 'add' cannot take named arguments in an expression"),
 			Entry("calling a variable as a function", `
 				func testFunc() {
 					x i32 := 42
@@ -1020,7 +1031,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(*ctx.CallEdges).To(HaveLen(1))
 				Expect((*ctx.CallEdges)[0].Caller.Name).To(Equal("caller"))
 				Expect((*ctx.CallEdges)[0].Callee.Name).To(Equal("callee"))
@@ -1052,7 +1063,7 @@ var _ = Describe("Expressions", func() {
 				func helper() {
 					ch = 1.0
 				}
-				sequence main {
+				sequence main() {
 					stage start {
 						tick(duration=1s) => next
 					}
@@ -1061,7 +1072,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -1077,7 +1088,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				Expect(fn.Channels.Read).ToNot(BeEmpty())
 			},
@@ -1098,7 +1109,7 @@ var _ = Describe("Expressions", func() {
 				ID:   10,
 			}))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 			Expect(fn.Channels.Read).To(HaveKey(uint32(10)))
 		})
@@ -1116,7 +1127,7 @@ var _ = Describe("Expressions", func() {
 			}`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				calls := make([]string, 0, len(*ctx.CallEdges))
 				for _, edge := range *ctx.CallEdges {
 					calls = append(calls, edge.Caller.Name+"->"+edge.Callee.Name)
@@ -1144,7 +1155,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
 				Expect(fn.Channels.Read).To(HaveKeyWithValue(uint32(10), "alias"))
 			},
@@ -1248,6 +1259,44 @@ var _ = Describe("Expressions", func() {
 				(*ctx.Diagnostics)[0].Message,
 			).To(ContainSubstring("name x conflicts with existing variable"))
 		})
+
+		DescribeTable("Should reject a function or a module read as a value",
+			func(ctx SpecContext, code, message string) {
+				expectFailure(ctx, code, nil, message)
+			},
+			Entry("a function in a declaration", `
+				func g() i64 { return 1 }
+				func f() { x := g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function as a statement", `
+				func g() i64 { return 1 }
+				func f() { g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a comparison", `
+				func g() i64 { return 1 }
+				func f() bool { return g == g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a condition", `
+				func g() i64 { return 1 }
+				func f() { if g { x := 1 } }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a series", `
+				func g() i64 { return 1 }
+				func f() { s := [g] }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a stage", `
+				func g() {}
+				sequence main() { stage s1 { g } }
+			`, "cannot use function 'g' as a value"),
+			Entry("a module function", `
+				import math
+				func f() { x := math.abs }
+			`, "cannot use function 'math.abs' as a value"),
+			Entry("a module", `
+				import math
+				func f() { x := math }
+			`, "cannot use module 'math' as a value"),
+		)
 	})
 
 	Describe("Edge Cases", func() {
@@ -1372,7 +1421,7 @@ var _ = Describe("Expressions", func() {
 				}}
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1421,7 +1470,7 @@ var _ = Describe("Expressions", func() {
 				}}
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil, resolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1725,6 +1774,17 @@ var _ = Describe("Expressions", func() {
 				}
 			`, "incompatible"),
 		)
+
+		DescribeTable("Should reject a numeric literal with an unknown unit",
+			func(ctx SpecContext, code string) {
+				expectFailure(ctx, code, nil, "unknown unit: bogus")
+			},
+			Entry("a returned literal", `func f() f64 { return 5bogus }`),
+			Entry("a declared literal", `func f() { x := 5bogus }`),
+			Entry("a cast literal", `func f() f64 { return f64(5.0bogus) }`),
+			Entry("a literal in a series", `func f() { s := [1.0, 2bogus] }`),
+			Entry("a flow variable", `x := 5bogus`),
+		)
 	})
 
 	Describe("Series Type Operations", func() {
@@ -1811,10 +1871,8 @@ var _ = Describe("Expressions", func() {
 				ast := MustSucceed(parser.Parse(code))
 				aCtx := context.NewRoot(ctx, ast, buildExpressionRoot(nil))
 				analyzer.AnalyzeProgram(aCtx)
-				Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
-				warnings := testutil.Warnings(aCtx.Diagnostics)
-				Expect(warnings).To(HaveLen(warningCount))
-				for _, w := range warnings {
+				Expect(*aCtx.Diagnostics).To(HaveLen(warningCount))
+				for _, w := range *aCtx.Diagnostics {
 					Expect(w.Message).To(ContainSubstring("is experimental"))
 					Expect(w.Code).To(Equal(codes.BoolCast.Code))
 					Expect(w.Fixes).To(HaveLen(1))
@@ -1959,7 +2017,11 @@ var _ = Describe("Expressions", func() {
 
 		DescribeTable(
 			"Should give a math.abs fix that fits the import of math",
-			func(ctx SpecContext, imports, title, fixed string) {
+			func(
+				ctx SpecContext,
+				imports, title, fixed string,
+				warnings ...diagnostics.Kind,
+			) {
 				source := imports + "func f(y f64) {\n    z := bool(y)\n}\n"
 				aCtx := context.NewRoot(
 					ctx,
@@ -1973,7 +2035,7 @@ var _ = Describe("Expressions", func() {
 				Expect(errs[0].Fixes[1].Title).To(Equal("Change to `" + title + "`"))
 				result := testutil.ApplyFix(source, errs[0].Fixes[1])
 				Expect(result).To(Equal(fixed))
-				expectSuccess(ctx, result, nil)
+				expectSuccess(ctx, result, nil, warnings...)
 			},
 			Entry(
 				"no import",
@@ -1992,6 +2054,7 @@ var _ = Describe("Expressions", func() {
 				"import time\n",
 				"math.abs(y - 1) < 0.01",
 				"import (\n    time\n    math\n)\n\nfunc f(y f64) {\n    z := math.abs(y - 1) < 0.01\n}\n",
+				codes.UnusedImport,
 			),
 		)
 
@@ -2029,8 +2092,8 @@ var _ = Describe("Expressions", func() {
 		)
 
 		DescribeTable("accepted bool to numeric casts",
-			func(ctx SpecContext, code string) {
-				expectSuccess(ctx, code, nil)
+			func(ctx SpecContext, code string, warnings ...diagnostics.Kind) {
+				expectSuccess(ctx, code, nil, warnings...)
 			},
 			Entry("bool to u8", `
 				func testFunc() {
@@ -2043,7 +2106,7 @@ var _ = Describe("Expressions", func() {
 					x bool := true
 					y := f64(x)
 				}
-			`),
+			`, codes.BoolCast),
 		)
 
 		It(
@@ -2233,7 +2296,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -2248,7 +2311,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -2263,7 +2326,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -2279,7 +2342,7 @@ var _ = Describe("Expressions", func() {
 			`))
 				ctx := context.NewRoot(specCtx, ast, NewRoot(nil))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -2478,7 +2541,7 @@ var _ = Describe("Expressions", func() {
 				analyzer.AnalyzeProgram(aCtx)
 				diags := aCtx.Diagnostics
 				if message == "" {
-					Expect(diags.Ok()).To(BeTrue(), diags.String())
+					Expect(diags).To(HaveNoDiagnostics())
 					return
 				}
 				Expect(*diags).To(HaveLen(1), diags.String())
@@ -2591,14 +2654,16 @@ var _ = Describe("Expressions", func() {
 
 	Describe("Qualified Identifier Analysis", func() {
 		DescribeTable("valid qualified function calls",
-			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
+			func(ctx SpecContext, code string, warnings ...diagnostics.Kind) {
+				expectSuccess(ctx, code, nil, warnings...)
+			},
 			Entry("time.now()", `
 				import time
 				func testFunc() i64 ns { return time.now() }
 			`),
 			Entry("bare now() (deprecated)", `
 				func testFunc() i64 ns { return now() }
-			`),
+			`, codes.DeprecatedSymbol),
 		)
 
 		DescribeTable("invalid qualified calls",

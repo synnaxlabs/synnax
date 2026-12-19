@@ -105,9 +105,12 @@
   A right-click opens the same menu.
 - Start and Stop of a task or an Arc have no key. They are only in the menu, because a
   wrong key stops a capture or moves hardware.
-- A channel acts by its kind. A stored or calculated channel plots: "Add to plot" when a
-  plot has the focus, else "Plot", and "New plot" on Cmd+Enter. A virtual channel with
-  no expression, or an index, logs the same way.
+- A channel goes to a log when a plot cannot show it: an index, a virtual channel with
+  no expression, or a string, JSON, bytes, or UUID channel. Other channels go to a plot.
+  Enter adds any channel to a focused log that the user can edit: "Add to log". Else
+  Enter adds a plot channel to a focused plot: "Add to plot". Else Enter makes a new
+  plot or log: "Plot" or "Log". Cmd+Enter always makes a new one: "New plot" or "New
+  log".
 - The list takes 48% of the palette, at least 340 px, and the pane takes the rest. A
   palette narrower than 140rem puts the pane under the list, 220 px tall. A short window
   takes results away, never the actions.

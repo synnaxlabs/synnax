@@ -10,50 +10,75 @@
 import type { schematic } from "@synnaxlabs/client";
 
 import type { Names } from "@/schematic/node/builtins";
-import { SYMBOL as CAP } from "@/schematic/node/fittings/Cap";
-import { SYMBOL as FILTER } from "@/schematic/node/fittings/Filter";
-import { SYMBOL as FLOW_STRAIGHTENER } from "@/schematic/node/fittings/FlowStraightener";
-import { SYMBOL as HEATER_ELEMENT } from "@/schematic/node/fittings/HeaterElement";
-import { SYMBOL as ISO_CAP } from "@/schematic/node/fittings/ISOCap";
-import { SYMBOL as ISO_FILTER } from "@/schematic/node/fittings/ISOFilter";
+import { Part } from "@/schematic/node/common/part";
 import { SYMBOL as NOZZLE } from "@/schematic/node/fittings/Nozzle";
-import { SYMBOL as ORIFICE } from "@/schematic/node/fittings/Orifice";
-import { SYMBOL as ORIFICE_PLATE } from "@/schematic/node/fittings/OrificePlate";
-import { SYMBOL as STRAINER } from "@/schematic/node/fittings/Strainer";
-import { SYMBOL as STRAINER_CONE } from "@/schematic/node/fittings/StrainerCone";
-import { SYMBOL as THRUSTER } from "@/schematic/node/fittings/Thruster";
-import { SYMBOL as VENT } from "@/schematic/node/fittings/Vent";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
+/** LINE maps each line part to the kind it draws and its handles. A part keeps the
+ * handle keys it had before it was redrawn, so stored pipes stay on their handles. */
+const LINE = {
+  bell_nozzle: ["bell", Part.END],
+  bellows: ["bellows", Part.INLINE],
+  blind_flange: ["blind", Part.END],
+  cap: ["cap", Part.END],
+  drain: ["drain", Part.END],
+  filter: ["filter", Part.INLINE],
+  flange: ["flange", Part.INLINE],
+  flow_straightener: ["straightener", [...Part.INLINE, ["3", "top"], ["4", "bottom"]]],
+  heater_element: [
+    "heater",
+    [
+      ["3", "left"],
+      ["4", "right"],
+    ],
+  ],
+  instrument_tap: ["tap", [...Part.INLINE, ["3", "top"]]],
+  orifice: ["orifice", Part.INLINE],
+  orifice_plate: ["plate", Part.INLINE],
+  quick_connect: ["quick", Part.INLINE],
+  sight_glass: ["sight", Part.INLINE],
+  spectacle_blind: ["spectacle", Part.INLINE],
+  spectacle_blind_closed: ["spectacleClosed", Part.INLINE],
+  spray_nozzle: ["spray", Part.END],
+  strainer: ["strainer", Part.INLINE],
+  strainer_cone: ["cone", Part.INLINE],
+  thermowell: ["well", Part.INLINE],
+  union: ["union", Part.INLINE],
+  vent: ["vent", Part.INLINE],
+} as const satisfies Part.Line;
+
+/** PARTS maps the name of each line part to the function that draws it for a pipe of a
+ * given outer width. */
+export const PARTS = Part.sized(LINE);
+
+/** BUILTINS maps the name of each built-in fitting symbol to its spec. */
 export const BUILTINS = {
-  cap: CAP,
-  filter: FILTER,
-  flow_straightener: FLOW_STRAIGHTENER,
-  heater_element: HEATER_ELEMENT,
-  iso_cap: ISO_CAP,
-  iso_filter: ISO_FILTER,
+  ...Part.specs(LINE),
   nozzle: NOZZLE,
-  orifice: ORIFICE,
-  orifice_plate: ORIFICE_PLATE,
-  strainer: STRAINER,
-  strainer_cone: STRAINER_CONE,
-  thruster: THRUSTER,
-  vent: VENT,
 } as const satisfies Record<string, schematic.symbol.Spec>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** NAMES maps the name of each built-in fitting symbol to its names. */
 export const NAMES = {
+  bell_nozzle: { name: "Bell", label: "Bell nozzle" },
+  bellows: { name: "Bellows", label: "Bellows" },
+  drain: { name: "Drain", label: "Drain" },
+  instrument_tap: { name: "Tap", label: "Instrument tap" },
+  quick_connect: { name: "Quick connect", label: "Quick connect" },
+  sight_glass: { name: "Sight glass", label: "Sight glass" },
+  spectacle_blind: { name: "Spectacle", label: "Spectacle blind" },
+  spectacle_blind_closed: { name: "Spectacle shut", label: "Spectacle blind (shut)" },
+  spray_nozzle: { name: "Spray", label: "Spray nozzle" },
+  thermowell: { name: "Thermowell", label: "Thermowell" },
+  union: { name: "Union", label: "Union" },
+  blind_flange: { name: "Blind", label: "Blind flange" },
   cap: { name: "Cap", label: "Cap" },
   filter: { name: "Filter", label: "Filter" },
+  flange: { name: "Flange", label: "Flange" },
   flow_straightener: { name: "Flow straightener", label: "Flow straightener" },
   heater_element: { name: "Heater", label: "Heater element" },
-  iso_cap: { name: "ISO cap", label: "ISO cap" },
-  iso_filter: { name: "ISO filter", label: "ISO filter" },
   nozzle: { name: "Nozzle", label: "Nozzle" },
   orifice: { name: "Orifice", label: "Orifice" },
   orifice_plate: { name: "Plate", label: "Orifice plate" },
   strainer: { name: "Strainer", label: "Strainer" },
   strainer_cone: { name: "Cone", label: "Strainer cone" },
-  thruster: { name: "Thruster", label: "Thruster" },
   vent: { name: "Vent", label: "Vent" },
 } as const satisfies Record<keyof typeof BUILTINS, Names>;

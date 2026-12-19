@@ -15,6 +15,7 @@
 #include <limits>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "wasmtime.hh"
@@ -69,8 +70,13 @@ private:
     types::Kind kind;
     Op op;
     int64_t sample_count = 0;
-    /// @brief the running sum of an average, cleared when the count restarts.
+    /// @brief the running sum of a float average, cleared when the count restarts.
     double sum = 0;
+    /// @brief the high and low words of the exact 128-bit running sum of an integer
+    /// average. Each sample is XORed with a bias that maps signed values onto unsigned
+    /// ones in order.
+    uint64_t sum_hi = 0;
+    uint64_t sum_lo = 0;
     x::telem::Timestamp start_time{0};
     x::telem::Timestamp last_reset_time{0};
     size_t input_idx;
@@ -113,6 +119,9 @@ public:
         }
 
         if (should_reset) this->restart();
+        // A pass with no new sample and no true reset folds nothing.
+        else if (this->state.input_stale(this->input_idx))
+            return x::errors::NIL;
 
         const auto &input_data = this->state.input(this->input_idx);
         if (input_data->empty()) return x::errors::NIL;
@@ -260,13 +269,54 @@ private:
         int64_t end,
         bool fresh
     ) {
-        if (fresh) this->sum = 0;
-        for (auto i = first; i < end; i++)
-            this->sum += static_cast<double>(input_data->at<T>(i));
         const auto total = this->sample_count + (end - first);
-        *this->state.output(0) = x::telem::Series(
-            static_cast<T>(this->sum / static_cast<double>(total))
-        );
+        if constexpr (std::is_floating_point_v<T>) {
+            if (fresh) this->sum = 0;
+            for (auto i = first; i < end; i++)
+                this->sum += static_cast<double>(input_data->at<T>(i));
+            *this->state.output(0) = x::telem::Series(
+                static_cast<T>(this->sum / static_cast<double>(total))
+            );
+        } else {
+            constexpr uint64_t bias = std::is_signed_v<T> ? uint64_t{1} << 63 : 0;
+            if (fresh) this->sum_hi = this->sum_lo = 0;
+            for (auto i = first; i < end; i++) {
+                const auto v = static_cast<uint64_t>(input_data->at<T>(i)) ^ bias;
+                this->sum_lo += v;
+                if (this->sum_lo < v) this->sum_hi++;
+            }
+            auto [quo, rem] = div_128(
+                this->sum_hi,
+                this->sum_lo,
+                static_cast<uint64_t>(total)
+            );
+            if constexpr (std::is_signed_v<T>) {
+                // The quotient is the floor of the mean, so a negative mean with a
+                // remainder moves up to truncate toward zero.
+                auto avg = static_cast<int64_t>(quo ^ bias);
+                if (avg < 0 && rem != 0) avg++;
+                *this->state.output(0) = x::telem::Series(static_cast<T>(avg));
+            } else
+                *this->state.output(0) = x::telem::Series(static_cast<T>(quo));
+        }
+    }
+
+    /// @brief divides the 128-bit value hi:lo by d, where hi < d.
+    /// @returns the quotient and the remainder.
+    static std::pair<uint64_t, uint64_t>
+    div_128(const uint64_t hi, const uint64_t lo, const uint64_t d) {
+        uint64_t quo = 0;
+        uint64_t rem = hi;
+        for (int i = 63; i >= 0; i--) {
+            const bool carry = (rem >> 63) != 0;
+            rem = (rem << 1) | ((lo >> i) & 1U);
+            quo <<= 1;
+            if (carry || rem >= d) {
+                rem -= d;
+                quo |= 1U;
+            }
+        }
+        return {quo, rem};
     }
 
     template<typename T>
@@ -656,12 +706,12 @@ public:
         bind_int<int16_t>(linker, "i16");
         bind_int<int32_t>(linker, "i32");
         bind_int<int64_t>(linker, "i64");
-        bind_signed_unary<int8_t>(linker, "i8");
-        bind_signed_unary<int16_t>(linker, "i16");
-        bind_signed_unary<int32_t>(linker, "i32");
-        bind_signed_unary<int64_t>(linker, "i64");
-        bind_float_unary<float>(linker, "f32");
-        bind_float_unary<double>(linker, "f64");
+        bind_neg<int8_t>(linker, "i8");
+        bind_neg<int16_t>(linker, "i16");
+        bind_neg<int32_t>(linker, "i32");
+        bind_neg<int64_t>(linker, "i64");
+        bind_neg<float>(linker, "f32");
+        bind_neg<double>(linker, "f64");
     }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
@@ -795,19 +845,7 @@ private:
     }
 
     template<typename T>
-    static void bind_signed_unary(wasmtime::Linker &linker, const std::string &suffix) {
-        using W = WasmType<T>::type;
-        linker
-            .func_wrap(
-                MODULE_NAME,
-                "neg_" + suffix,
-                [](W a) -> W { return static_cast<W>(-static_cast<T>(a)); }
-            )
-            .unwrap();
-    }
-
-    template<typename T>
-    static void bind_float_unary(wasmtime::Linker &linker, const std::string &suffix) {
+    static void bind_neg(wasmtime::Linker &linker, const std::string &suffix) {
         using W = WasmType<T>::type;
         linker
             .func_wrap(

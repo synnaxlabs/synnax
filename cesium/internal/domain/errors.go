@@ -37,15 +37,19 @@ var (
 	// ErrTorn marks an error of Config.ErrorHandler: Open dropped the domains that a
 	// crash left torn, with their data.
 	ErrTorn = errors.New("torn domains")
+	// ErrFileMissing marks an error of Config.ErrorHandler: a write of the index went
+	// on without data files that do not exist. The error names each file and the time
+	// ranges in it. It comes once for each Open, and again when the files change.
+	ErrFileMissing = errors.New("missing data file")
 	// ErrDeletedDuringRead is returned by Iterator.OpenReader when a delete changed the
 	// domain after the iterator loaded it, and GC rewrote its file, so the old bytes
 	// are gone. A new seek reads the data as it is after the delete.
 	ErrDeletedDuringRead = errors.New("data deleted during the read")
 )
 
-// NewRangeWriteConflictError creates a new error returned when existing data in the
+// newRangeWriteConflictError creates a new error returned when existing data in the
 // database overlaps with a callers attempt to write new data.
-func NewRangeWriteConflictError(newTR, existingTR telem.TimeRange) error {
+func newRangeWriteConflictError(newTR, existingTR telem.TimeRange) error {
 	if newTR.Span().IsZero() {
 		return NewPointWriteConflictError(newTR.Start, existingTR)
 	}

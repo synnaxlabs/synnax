@@ -9,6 +9,7 @@
 
 import socket
 import threading
+from collections.abc import Callable
 
 
 def _shutdown(s: socket.socket) -> None:
@@ -45,7 +46,22 @@ class SeverableProxy:
         self._listener: socket.socket | None = None
         self._severed = False
         self._stalled = False
+        self._replaced: tuple[bytes, bytes] | None = None
+        self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
+
+    def _spawn(self, target: Callable[..., None], *args: object) -> None:
+        thread = threading.Thread(
+            target=target, args=args, name=target.__name__, daemon=True
+        )
+        with self._lock:
+            # Drop dead threads, so a long-lived proxy does not keep them. Only close
+            # drops a thread it has not seen exit, after it joins it.
+            self._threads = {t for t in self._threads if t.is_alive()}
+            # Start under the lock, so the set never holds a thread that did not
+            # start.
+            thread.start()
+            self._threads.add(thread)
 
     def _listen(self, port: int) -> int:
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -55,9 +71,7 @@ class SeverableProxy:
         with self._lock:
             self._severed = False
         self._listener = listener
-        threading.Thread(
-            target=self._accept_loop, args=(listener,), daemon=True
-        ).start()
+        self._spawn(self._accept_loop, listener)
         return int(listener.getsockname()[1])
 
     def _accept_loop(self, listener: socket.socket) -> None:
@@ -70,14 +84,12 @@ class SeverableProxy:
                 live = not self._severed
                 if live:
                     self._sockets.add(downstream)
-            # A sever took its snapshot before this socket was registered, so
-            # nothing else will ever close it.
+            # A sever took its snapshot before this socket was registered, so nothing
+            # else will ever close it.
             if not live:
                 self._drop(downstream)
                 continue
-            threading.Thread(
-                target=self._bridge, args=(downstream,), daemon=True
-            ).start()
+            self._spawn(self._bridge, downstream)
 
     def _bridge(self, downstream: socket.socket) -> None:
         # A stalled network carries no connect to the Core either.
@@ -99,17 +111,19 @@ class SeverableProxy:
         if not live:
             self._drop(downstream, upstream)
             return
-        threading.Thread(
-            target=self._pump, args=(downstream, upstream), daemon=True
-        ).start()
-        threading.Thread(
-            target=self._pump, args=(upstream, downstream), daemon=True
-        ).start()
+        self._spawn(self._pump, downstream, upstream)
+        self._spawn(self._pump, upstream, downstream, True)
 
-    def _pump(self, src: socket.socket, dst: socket.socket) -> None:
+    def _pump(
+        self, src: socket.socket, dst: socket.socket, replies: bool = False
+    ) -> None:
         try:
             while data := src.recv(65536):
                 self._hold()
+                with self._lock:
+                    replaced = self._replaced
+                if replies and replaced is not None:
+                    data = data.replace(*replaced)
                 dst.sendall(data)
         except OSError:
             pass
@@ -143,6 +157,22 @@ class SeverableProxy:
             self._stalled = False
             self._resumed.notify_all()
 
+    def replace(self, old: bytes, new: bytes) -> None:
+        """Send new in place of each old in the bytes from the target, until keep. The
+        link must not use TLS. An old that arrives in two chunks stays as it is.
+
+        :raises ValueError: If the lengths differ, which would break the framing.
+        """
+        if len(old) != len(new):
+            raise ValueError(f"{old!r} and {new!r} differ in length")
+        with self._lock:
+            self._replaced = (old, new)
+
+    def keep(self) -> None:
+        """Pass the bytes from the target as they are, which ends a replace."""
+        with self._lock:
+            self._replaced = None
+
     def sever(self) -> None:
         """Drop every live connection and refuse new ones, as if the Core died. Ends a
         stall."""
@@ -167,5 +197,17 @@ class SeverableProxy:
         self._listen(self.port)
 
     def close(self) -> None:
-        """Shut the proxy down for good."""
+        """Shut the proxy down for good. Returns once every thread of the proxy has
+        exited."""
         self.sever()
+        # A thread spawns its children before it exits, so the set is empty only
+        # when no thread is left to spawn another.
+        while True:
+            with self._lock:
+                threads = list(self._threads)
+            if not threads:
+                return
+            for t in threads:
+                t.join()
+            with self._lock:
+                self._threads.difference_update(threads)

@@ -32,12 +32,13 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. A free index that the move deletes, as channel.Service.Displaced
-// reports, is an entry with the effect delete, and offers no choice. Each Arc and
-// calculation whose text names a moved channel by its path, or by a bare name when the
-// move puts the channel in a folder, is an entry, as PlanRenameGroup lists it. A pick
-// that no entry of its record offers, or a folder that is not a channel folder, fails
-// with a validation error. pass is what PrepareMove prepared, or nil.
+// counts in Plan.Kept when opts.Allowed accepts it. A free index that the move deletes,
+// as channel.Service.Displaced reports, is an entry with the effect delete, and offers
+// no choice. Each Arc and calculation whose text names a moved channel by its path, or
+// by a bare name when the move puts the channel in a folder, is an entry, as
+// PlanRenameGroup lists it. A pick that no entry of its record offers, or a folder that
+// is not a channel folder, fails with a validation error. pass is what PrepareMove
+// prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -50,7 +51,7 @@ func (s *Service) PlanMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen)
+	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen, opts.Allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -80,7 +81,7 @@ func (s *Service) ApplyMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, t, err := s.planMove(ctx, tx, keys, to, pass, chosen)
+	p, h, t, err := s.planMove(ctx, tx, keys, to, pass, chosen, opts.Allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -237,7 +238,8 @@ func sameGroup(a, b *group.Key) bool {
 
 // planMove returns the plan of the move of keys to to with chosen, as PlanMove
 // describes, with no token, the heals that applying it makes, and its text part,
-// checked against pass.
+// checked against pass. Plan.Kept counts only the records that allowed accepts, or
+// each record when allowed is nil.
 func (s *Service) planMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -245,6 +247,7 @@ func (s *Service) planMove(
 	to *group.Key,
 	pass *TextPass,
 	chosen impact.Picks,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, healing, texting, error) {
 	records := channel.ResourceIDsFromKeys(keys)
 	if to != nil {
@@ -258,7 +261,7 @@ func (s *Service) planMove(
 	for _, k := range keys {
 		moves[k] = to
 	}
-	h, err := s.planHeals(ctx, snap, moves, nil, &chosen)
+	h, err := s.planHeals(ctx, snap, moves, nil, &chosen, allowed)
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}
@@ -286,7 +289,7 @@ type healing struct {
 	// sorted by record.
 	entries []impact.Entry
 	// kept is the number of records that hold a deleted channel only through links that
-	// a heal leaves.
+	// a heal leaves, and that the caller can retrieve.
 	kept uint32
 	// keep holds the records whose entries take keep.
 	keep set.Set[resource.ID]
@@ -296,13 +299,15 @@ type healing struct {
 // maps to, and renaming each channel of renames to the name that it maps to, make, as
 // snap sees them, with their entries and an entry with the effect delete for each free
 // index that the move deletes. A holder's entry takes the pick of chosen, or offers no
-// choice when chosen is nil.
+// choice when chosen is nil. kept counts only the records that allowed accepts, or each
+// record when allowed is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[channel.Key]*group.Key,
 	renames map[channel.Key]string,
 	chosen *impact.Picks,
+	allowed func(resource.ID) (bool, error),
 ) (healing, error) {
 	displaced, err := s.cfg.Channel.Displaced(ctx, snap, moves)
 	if err != nil {
@@ -346,9 +351,20 @@ func (s *Service) planHeals(
 	kept := make(set.Set[resource.ID])
 	for _, heal := range h.heals {
 		for _, holder := range heal.Kept {
-			if record := s.cfg.RecordOf(holder); !listed.Contains(record) {
-				kept.Add(record)
+			record := s.cfg.RecordOf(holder)
+			if listed.Contains(record) || kept.Contains(record) {
+				continue
 			}
+			if allowed != nil {
+				ok, err := allowed(record)
+				if err != nil {
+					return healing{}, err
+				}
+				if !ok {
+					continue
+				}
+			}
+			kept.Add(record)
 		}
 	}
 	h.kept = uint32(len(kept))

@@ -54,7 +54,7 @@ var _ = Describe("Actions", func() {
 		s = DeferClose(openStack(ctx, db, rack.ServiceConfig{}))
 		rec = &Recorder[rack.Key, rack.Action]{}
 		DeferCleanup(s.rack.Actions().OnChange(rec.Record))
-		r = rack.Rack{Name: "Rack", Integrations: []string{"ni"}}
+		r = rack.Rack{Name: "Rack", Integrations: []rack.Integration{"ni"}}
 		Expect(write(ctx, func(w rack.Writer) error {
 			return w.Create(ctx, &r)
 		})).To(Succeed())
@@ -116,8 +116,12 @@ var _ = Describe("Actions", func() {
 		Entry("integrations", "integrations", []string{"ni", "opc"}, func(
 			r *rack.Rack,
 		) {
-			r.Integrations = []string{"ni", "opc"}
+			r.Integrations = []rack.Integration{"ni", "opc"}
 		}),
+		Entry("integrations with one this Core does not know", "integrations",
+			[]string{"ni", "future"}, func(r *rack.Rack) {
+				r.Integrations = []rack.Integration{"ni"}
+			}),
 		Entry("version", "version", "0.50.0", func(r *rack.Rack) {
 			r.Version = new("0.50.0")
 		}),
@@ -130,7 +134,7 @@ var _ = Describe("Actions", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("integrations")),
 		))
-		Expect(retrieve(ctx).Integrations).To(Equal([]string{"ni"}))
+		Expect(retrieve(ctx).Integrations).To(Equal([]rack.Integration{"ni"}))
 	})
 
 	DescribeTable("Should refuse a path outside the editable fields", func(
@@ -141,7 +145,7 @@ var _ = Describe("Actions", func() {
 		Expect(write(ctx, func(w rack.Writer) error {
 			return w.Apply(ctx, r.Key, set(path, value))
 		})).To(MatchError(validate.ErrValidation))
-		Expect(retrieve(ctx).Integrations).To(Equal([]string{"ni"}))
+		Expect(retrieve(ctx).Integrations).To(Equal([]rack.Integration{"ni"}))
 		Expect(rec.Snapshot()).To(HaveLen(1))
 	},
 		Entry("key", "key", 7),

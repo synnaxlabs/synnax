@@ -94,6 +94,20 @@ the **Sign-in** dialog, then click **Create password**.
 Under **Password** in the **Sign-in** dialog, enter the new **Username** and click **Set
 username**.
 
+### Username rules
+
+A username follows the `UsernameCaseMapped` profile of
+[RFC 8265](https://www.rfc-editor.org/rfc/rfc8265):
+
+- It cannot contain spaces, control characters, or invisible characters.
+- It can have at most 64 characters.
+- Letter case does not count. `Alice` and `alice` are the same username, so the Core
+  refuses one when a different user has the other. You can log in with any case.
+
+The Core keeps the case that you type. It checks the rules when you create or change a
+username. A username from before these rules that breaks them still logs in, but only
+when you type it exactly.
+
 ### Set a password
 
 1. In the **Sign-in** dialog, under **Password**, enter the **New password**. For your
@@ -103,6 +117,82 @@ username**.
 A new password ends every session that the old password opened. A password cannot be
 empty, and it has no maximum length. To reset a forgotten password, an Owner sets a new
 one.
+
+### Invite a user
+
+An invite lets a person log in as a user for the first time, through a provider or with
+a new password. The Core makes invites when it accepts provider login, or when it
+accepts passwords and the user has no password yet.
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. In the **Sign-in** dialog, under **Invite**, click **Create invite**.
+2. Click **Copy invite link** or **Copy code**. The Console does not show the invite
+   again.
+3. Send the link or the code to the person. The desktop Console needs the code.
+
+The dialog shows when the invite expires. Click **Replace invite** to make a new invite,
+or click **Revoke** to end it. The Console gives only a code, with no link, when the
+Core has a loopback address, uses CNSA 2.0, or has no TLS and does not accept passwords.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+# The search ranks users by the closest match, so check the result.
+found = client.users.retrieve(search_term="Jane Doe", limit=1)
+if len(found) == 0 or found[0].name != "Jane Doe":
+    raise ValueError("no user Jane Doe")
+jane = found[0]
+token, invite = client.auth.oidc.invites.create(jane.key)
+print(f"Send this code to Jane: {token}")
+print(f"The invite expires at {invite.expiry}")
+
+# To see the live invite of the user:
+live = client.auth.oidc.invites.retrieve([sy.user.resource_id(jane.key)])
+
+# To revoke the invite:
+client.auth.oidc.invites.delete(invite.key)
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { user } from "@synnaxlabs/client";
+
+// The search ranks users by the closest match, so check the result.
+const [jane] = await client.users.retrieve({ searchTerm: "Jane Doe", limit: 1 });
+if (jane == null || jane.name !== "Jane Doe") throw new Error("no user Jane Doe");
+const { token, invite } = await client.auth.oidc.invites.create(jane.key);
+console.log(`Send this code to Jane: ${token}`);
+console.log(`The invite expires at ${invite.expiry.toString()}`);
+
+// To see the live invite of the user:
+const [live] = await client.auth.oidc.invites.retrieve([user.resourceID(jane.key)]);
+
+// To revoke the invite:
+await client.auth.oidc.invites.delete(invite.key);
+```
+
+The token is the invite code, and `create` returns the only copy. A retrieved invite
+holds no token.
+
+  </Fragment>
+
+</Client.Tabs>
+
+An invite works one time and expires 24 hours after it is made. A new invite of a user
+ends the old one.
 
 ### Create an API key
 
@@ -123,20 +213,36 @@ The key table shows when each key expires. The key acts as its user, with the sa
 To use it, see [connect a client](/reference/client/connect). Deleting a key ends its
 sessions. To delete one, right-click it, select **Delete**, and confirm.
 
+A client that logged in with a key can rotate it: `client.auth.rotate_api_key()` in
+Python or `client.auth.rotateAPIKey()` in TypeScript. The Core gives the key a new
+secret. The session and its streams stay open, and the client uses the new token for
+later logins. The old token works until the first login with the new token, so a client
+that loses the response can rotate again. The returned token is the only copy of the new
+secret, so save it where the old key was stored. The key that `sy login` saves does not
+change, so run `sy login` again.
+
 <Divider.Divider x />
 
 ## Manage users from code
 
 Create a user with a role, then give it a password:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'See "Register a user" and "Set a password" for the Console steps.',
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
 engineer = next(r for r in client.access.roles.retrieve() if r.name == "Engineer")
 user = client.users.create(name="Jane Doe", role=engineer.key)
-client.auth.passwords.create("jdoe", "secret", subject=sy.user.resource_id(user.key))
+client.auth.passwords.create(
+    "jdoe",
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
 ```
 
   </Fragment>
@@ -151,7 +257,7 @@ const jane = await client.users.create({ name: "Jane Doe", role: engineer.key })
 await client.auth.passwords.create({
   subject: user.resourceID(jane.key),
   username: "jdoe",
-  password: "secret",
+  password: "their-new-password",
 });
 ```
 
@@ -166,14 +272,103 @@ user. To change a username, call `client.users.change_username(key, username)` i
 or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
 `client.users.delete` with their keys.
 
-To set a password in TypeScript, call
-`client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
-`currentPassword` to set your own. To create an API key, call
-`client.auth.api_keys.create(name, subject)` in Python or
+Set the password of another user, or your own with your current password:
+
+<Client.Tabs unavailable={{ console: 'See "Set a password" for the Console steps.' }}>
+
+  <Fragment slot="python">
+
+```python
+client.auth.passwords.set(
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
+client.auth.passwords.set("your-new-password", current_password="your-password")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.auth.passwords.set({
+  subject: user.resourceID(jane.key),
+  password: "their-new-password",
+});
+await client.auth.passwords.set({
+  password: "your-new-password",
+  currentPassword: "your-password",
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+When you set your own password, the client goes on in a new session.
+
+To create an API key, call `client.auth.api_keys.create(name, subject)` in Python or
 `client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
 the Core allows unless you pass an expiry: a lifetime, such as
 `expiry=sy.TimeSpan.DAY * 30` in Python or `expiry: TimeSpan.days(30)` in TypeScript, or
 a time, as a `Timestamp` in Python or a `TimeStamp` in TypeScript.
+
+Invite a user to link a provider account or to set a first password. On a Core that
+accepts only passwords, the Core refuses an invite for a user that has a password, so
+the example invites a new user. On a Core that accepts provider accounts, you can also
+list and remove links. An invite works once, for 24 hours. The token is the only copy of
+its secret, so keep it private:
+
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+To invite a user, see [invite a user](#invite-a-user). In the **Sign-in** dialog of a
+user, **Provider accounts** lists the linked accounts. Click <Icon.Delete /> (**Unlink
+account**) next to an account to remove its link, then click **Unlink**.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+sam = client.users.create(name="Sam Roe", role=engineer.key)
+subjects = [sy.user.resource_id(sam.key)]
+
+token, invite = client.auth.oidc.invites.create(sam.key)
+pending = client.auth.oidc.invites.retrieve(subjects)
+client.auth.oidc.invites.delete(*(i.key for i in pending))
+
+links = client.auth.oidc.retrieve(subjects)
+client.auth.oidc.unlink(*(link.key for link in links))
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sam = await client.users.create({ name: "Sam Roe", role: engineer.key });
+const subjects = [user.resourceID(sam.key)];
+
+const { token, invite } = await client.auth.oidc.invites.create(sam.key);
+const pending = await client.auth.oidc.invites.retrieve(subjects);
+await client.auth.oidc.invites.delete(...pending.map((i) => i.key));
+
+const links = await client.auth.oidc.retrieve(subjects);
+await client.auth.oidc.unlink(...links.map((l) => l.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Removing a link ends its sessions. Leave out the subjects to list your own invites or
+links. A person usually links an account in a browser. A program that has the
+authorization code from the provider can call `client.auth.oidc.link(credentials)` in
+Python or TypeScript. It raises `ProviderLinked` in Python, or `ProviderLinkedError` in
+TypeScript, when you already have an account of the provider linked, and
+`AccountLinked`, or `AccountLinkedError`, when the account is linked to another user.
 
 You cannot delete a role that a user holds. First give its users a different role.
 
@@ -181,13 +376,19 @@ You cannot delete a role that a user holds. First give its users a different rol
 
 ## The root user
 
-A Core starts with one root user, `synnax` with the password `seldon` by default. The
-root user always has the **Owner** role. At each start, the Core:
+A Core starts with one root user, `synnax` by default. The root user always has the
+**Owner** role. At each start, the Core:
 
 - Creates the root user from `--username` and `--password` if no user has that username.
   If a user has it, the Core makes that user the root user with the **Owner** role.
-- Sets the root password back to `--password`. A changed root password lasts only until
-  the next start.
+- Without `--password`, gives a new root user a random password. The Core writes it to
+  the `root-password` file in its data directory, which only the user that runs the Core
+  can read, and logs the path of the file. Log in with it, change the root password,
+  then delete the file. The file is not updated when the password changes. A Core with
+  `--mem` prints the password to standard error and writes no file.
+- With `--password`, sets the root password back to that value. A changed root password
+  then lasts only until the next start.
+- Logs a warning when the root password is `seldon`, the default of earlier versions.
 
 When you start the Core with a different `--username`, the previous root user stops
 being root but keeps the **Owner** role and its password. To remove it, delete it.
@@ -197,9 +398,10 @@ being root but keeps the **Owner** role and its password. To remove it, delete i
   root user, and the renamed user keeps the **Owner** role.
 </Note.Note>
 
-To change the root password for good, or to recover a forgotten one, restart the Core
-with a new `--password`. See the
-[CLI reference](/reference/enterprise/cli-reference#start).
+Without `--password`, a root password that you [set](#set-a-password) lasts. With
+`--password`, change that setting instead, because each start sets the root password
+back to it. To recover a forgotten root password, restart the Core with a new
+`--password`. See the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Divider.Divider x />
 

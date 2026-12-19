@@ -146,7 +146,7 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.NewCreate[v10.Key, v10.LinePlot]().Entry(&in).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v10.Key, *v10.LinePlot]().Entry(&in).Exec(ctx, db)).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -154,9 +154,9 @@ var _ = Describe("NameMigration", func() {
 			Migrations: []gorp.Migration{v10.NameMigration},
 		})).To(Succeed())
 		var out v10.LinePlot
-		Expect(gorp.NewRetrieve[v10.Key, v10.LinePlot]().
-			Where(gorp.MatchKeys[v10.Key, v10.LinePlot](in.Key)).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v10.Key, *v10.LinePlot]().
+			Where(gorp.MatchKeys[v10.Key, *v10.LinePlot](in.Key)),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	key := uuid.MustParse("1a2b3c4d-0000-0000-0000-000000000000")

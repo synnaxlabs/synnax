@@ -35,7 +35,7 @@ type Label struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Label) Validate() error {
-	v := validate.New("Label")
+	v := validate.New()
 	v.NotEmptyString("name", l.Name)
 	return v.Error()
 }

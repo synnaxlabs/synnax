@@ -321,7 +321,6 @@ const useDataReader = <K extends record.Key>(
   };
 };
 
-// Returns the key of the mounted item that holds the focus, or null.
 const focusedKey = (elements: Map<record.Key, HTMLElement>): record.Key | null => {
   const { activeElement } = document;
   if (activeElement == null) return null;

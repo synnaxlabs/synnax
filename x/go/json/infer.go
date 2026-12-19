@@ -41,6 +41,25 @@ const (
 	maxFieldSets = 256
 	// maxSampleLength is the longest Sample, in bytes, of an InferredField.
 	maxSampleLength = 64
+	// maxInferDepth is the most objects that a value of an inferred document nests in.
+	maxInferDepth = 64
+	// maxInferValues is the most scalars and containers of an inferred document.
+	maxInferValues = 4096
+	// maxInferPointerBytes is the most bytes of pointer text that inference builds for
+	// one document.
+	maxInferPointerBytes = 4 << 20
+)
+
+var (
+	errTooDeep = errors.Newf(
+		"document nests deeper than %d objects", maxInferDepth,
+	)
+	errTooManyValues = errors.Newf(
+		"document holds more than %d scalars and containers", maxInferValues,
+	)
+	errPointersTooLong = errors.Newf(
+		"pointers of document are longer than %d bytes", maxInferPointerBytes,
+	)
 )
 
 // Document is one sampled JSON document.
@@ -83,7 +102,9 @@ type Document struct {
 //   - The index is the timestamp nearest the document time that rises in each source.
 //
 // A document that is not JSON gives no fields, and a source with no JSON document gives
-// no shape.
+// no shape. A document whose objects nest deeper than 64, that holds more than 4096
+// scalars and containers, or whose pointers are longer than 4 MiB in total counts as
+// not JSON.
 func Infer(docs []Document) ([]Shape, []bool) {
 	now := telem.Now()
 	var (
@@ -247,8 +268,8 @@ func NewInferrer() *Inferrer {
 	return &Inferrer{src: newInferSource("", maxInferredFields)}
 }
 
-// Add adds data, written at t, and returns true if data is one JSON value. Data that
-// is not adds nothing.
+// Add adds data, written at t, and returns true if data is one JSON value within the
+// bounds of Infer. Data that is not adds nothing.
 func (i *Inferrer) Add(data []byte, t telem.TimeStamp) bool {
 	doc, err := parseDocument(data)
 	if err != nil {
@@ -311,7 +332,7 @@ type fieldSet struct {
 
 // containerKey returns the member of a fieldSet for the container at pointer, which is
 // not the member of a field at pointer.
-func containerKey(pointer Pointer) string { return "[]" + pointer.String() }
+func containerKey(pointer string) string { return "[]" + pointer }
 
 func newFieldSet(fields set.Set[string]) fieldSet {
 	sorted := fields.Slice()
@@ -490,8 +511,9 @@ func (src *inferSource) joins() []int {
 }
 
 type parsedDocument struct {
-	leaves     []leaf
-	containers []Pointer
+	leaves []leaf
+	// containers holds the text form of the pointer of each container.
+	containers []string
 	time       telem.TimeStamp
 	// number is the position of the document in its source, from 1.
 	number int
@@ -499,69 +521,106 @@ type parsedDocument struct {
 
 // leaf is one scalar of a document.
 type leaf struct {
-	pointer Pointer
-	// key is the text form of pointer.
+	// key is the text form of the pointer of the scalar.
 	key  string
 	kind jsontext.Kind
 	raw  []byte
 }
 
 // parseDocument returns the scalars and containers of data in document order. It
-// returns an error when data is not one JSON value.
+// returns an error when data is not one JSON value, or when data passes the bounds of
+// maxInferDepth, maxInferValues, or maxInferPointerBytes.
 func parseDocument(data []byte) (parsedDocument, error) {
-	var doc parsedDocument
-	dec := jsontext.NewDecoder(bytes.NewReader(data))
-	if err := walk(dec, nil, &doc); err != nil {
+	w := walker{dec: jsontext.NewDecoder(bytes.NewReader(data))}
+	if err := w.walk("", 0); err != nil {
 		return parsedDocument{}, err
 	}
-	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+	if _, err := w.dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return parsedDocument{}, errors.New("trailing data after the JSON value")
 	}
-	return doc, nil
+	return w.doc, nil
 }
 
-func walk(dec *jsontext.Decoder, pointer Pointer, doc *parsedDocument) error {
-	switch dec.PeekKind() {
+// walker reads the scalars and containers of one document. It keeps only the pointer
+// text of each value, so its memory grows with the pointers it returns, not with the
+// depth of each value.
+type walker struct {
+	dec *jsontext.Decoder
+	doc parsedDocument
+	// pointerBytes is the bytes of pointer text built so far.
+	pointerBytes int
+}
+
+func (w *walker) values() int { return len(w.doc.leaves) + len(w.doc.containers) }
+
+func (w *walker) addContainer(pointer string) error {
+	if w.values() == maxInferValues {
+		return errTooManyValues
+	}
+	w.doc.containers = append(w.doc.containers, pointer)
+	return nil
+}
+
+// walk reads the value at pointer, which depth objects hold.
+func (w *walker) walk(pointer string, depth int) error {
+	switch w.dec.PeekKind() {
 	case '{':
-		if _, err := dec.ReadToken(); err != nil {
-			return err
-		}
-		held := len(doc.leaves) + len(doc.containers)
-		for dec.PeekKind() != '}' {
-			name, err := dec.ReadToken()
-			if err != nil {
-				return err
-			}
-			child := append(slices.Clip(pointer), name.String())
-			if err = walk(dec, child, doc); err != nil {
-				return err
-			}
-		}
-		if len(pointer) > 0 && len(doc.leaves)+len(doc.containers) == held {
-			doc.containers = append(doc.containers, pointer)
-		}
-		_, err := dec.ReadToken()
-		return err
+		return w.walkObject(pointer, depth)
 	case '"', '0', 't', 'f':
-		value, err := dec.ReadValue()
+		if w.values() == maxInferValues {
+			return errTooManyValues
+		}
+		value, err := w.dec.ReadValue()
 		if err != nil {
 			return err
 		}
-		doc.leaves = append(doc.leaves, leaf{
-			pointer: pointer,
-			key:     pointer.String(),
-			kind:    value.Kind(),
-			raw:     bytes.Clone(value),
+		w.doc.leaves = append(w.doc.leaves, leaf{
+			key:  pointer,
+			kind: value.Kind(),
+			raw:  bytes.Clone(value),
 		})
 		return nil
 	case '[':
-		if len(pointer) > 0 {
-			doc.containers = append(doc.containers, pointer)
+		if depth > 0 {
+			if err := w.addContainer(pointer); err != nil {
+				return err
+			}
 		}
-		return dec.SkipValue()
+		return w.dec.SkipValue()
 	default:
-		return dec.SkipValue()
+		return w.dec.SkipValue()
 	}
+}
+
+// walkObject reads the object at pointer, which depth objects hold.
+func (w *walker) walkObject(pointer string, depth int) error {
+	if depth == maxInferDepth {
+		return errTooDeep
+	}
+	if _, err := w.dec.ReadToken(); err != nil {
+		return err
+	}
+	held := w.values()
+	for w.dec.PeekKind() != '}' {
+		name, err := w.dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		child := pointer + Pointer{name.String()}.String()
+		if w.pointerBytes += len(child); w.pointerBytes > maxInferPointerBytes {
+			return errPointersTooLong
+		}
+		if err = w.walk(child, depth+1); err != nil {
+			return err
+		}
+	}
+	if depth > 0 && w.values() == held {
+		if err := w.addContainer(pointer); err != nil {
+			return err
+		}
+	}
+	_, err := w.dec.ReadToken()
+	return err
 }
 
 type inferGroup struct {
@@ -590,7 +649,7 @@ func (g *inferGroup) members() set.Set[string] {
 		members.Add(key)
 	}
 	for _, c := range g.containerOrder {
-		members.Add(containerKey(c.pointer))
+		members.Add(containerKey(c.pointer.String()))
 	}
 	return members
 }
@@ -667,12 +726,12 @@ func (g *inferGroup) merge(src *inferSource, sets []int) {
 		from := src.sets[k].group
 		g.count += from.count
 		for _, o := range from.order {
-			if s := g.stats(o.pointer.String(), o.pointer); s != nil {
+			if s := g.stats(o.pointer.String()); s != nil {
 				s.merge(o)
 			}
 		}
 		for _, o := range from.containerOrder {
-			if c := g.container(o.pointer); c != nil {
+			if c := g.container(o.pointer.String()); c != nil {
 				c.count += o.count
 			}
 		}
@@ -695,7 +754,7 @@ func (g *inferGroup) merge(src *inferSource, sets []int) {
 func (g *inferGroup) addDocument(source string, doc parsedDocument) {
 	g.count++
 	for _, l := range doc.leaves {
-		if s := g.stats(l.key, l.pointer); s != nil {
+		if s := g.stats(l.key); s != nil {
 			s.add(source, l, doc.time, doc.number)
 		}
 	}
@@ -711,35 +770,43 @@ func (g *inferGroup) full() bool {
 	return len(g.order)+len(g.containerOrder) == maxInferredFields
 }
 
-// stats returns the stats of the field at pointer, whose text is key. It adds them when
-// g is not full, and returns nil when it is.
-func (g *inferGroup) stats(key string, pointer Pointer) *fieldStats {
+// stats returns the stats of the field whose pointer text is key. It adds them when g
+// is not full, and returns nil when it is.
+func (g *inferGroup) stats(key string) *fieldStats {
 	if s, ok := g.fields[key]; ok {
 		return s
 	}
 	if g.full() {
 		return nil
 	}
-	s := newFieldStats(pointer)
+	s := newFieldStats(mustParsePointer(key))
 	g.fields[key] = s
 	g.order = append(g.order, s)
 	return s
 }
 
-// container returns the stats of the container at pointer. It adds them when g is not
-// full, and returns nil when it is.
-func (g *inferGroup) container(pointer Pointer) *containerStats {
-	key := pointer.String()
+// container returns the stats of the container whose pointer text is key. It adds them
+// when g is not full, and returns nil when it is.
+func (g *inferGroup) container(key string) *containerStats {
 	if c, ok := g.containers[key]; ok {
 		return c
 	}
 	if g.full() {
 		return nil
 	}
-	c := &containerStats{pointer: pointer}
+	c := &containerStats{pointer: mustParsePointer(key)}
 	g.containers[key] = c
 	g.containerOrder = append(g.containerOrder, c)
 	return c
+}
+
+// mustParsePointer parses text that Pointer.String built.
+func mustParsePointer(text string) Pointer {
+	p, err := ParsePointer(text)
+	if err != nil {
+		panic(err)
+	}
+	return p
 }
 
 func (g *inferGroup) shape() Shape {

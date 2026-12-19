@@ -19,7 +19,7 @@ Before running this example:
 2. Start the mock HTTP server:
    uv run python examples/http_sim/server.py
 
-3. Login to Synnax (if not already logged in):
+3. Log in to Synnax (if not already logged in):
    uv run sy login
 
 4. Run this script:

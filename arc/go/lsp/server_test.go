@@ -380,6 +380,78 @@ var _ = Describe("Debounced Diagnostics", func() {
 	})
 })
 
+// heldRefreshClient closes asked at its first semantic tokens refresh, and replies to
+// none until the ctx of the request ends.
+type heldRefreshClient struct {
+	*MockClient
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (c *heldRefreshClient) SemanticTokensRefresh(ctx context.Context) error {
+	c.once.Do(func() { close(c.asked) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+var _ = Describe("Run", func() {
+	const invalid = "func test() {\n\tx := undefined\n}"
+	var (
+		server *lsp.Server
+		docURI = uri.URI("file:///test.arc")
+		client *MockClient
+	)
+
+	BeforeEach(func(ctx SpecContext) {
+		server = MustSucceed(lsp.New(lsp.Config{
+			NewRoot:          func() *symbol.Symbol { return NewModuleRoot(nil) },
+			DebounceDelay:    time.Millisecond,
+			MaxDebounceDelay: 10 * time.Millisecond,
+		}))
+		client = &MockClient{}
+		server.SetClient(client)
+		OpenArcDocument(server, ctx, docURI, "func test() {}")
+		Expect(client.Diagnostics()).To(BeEmpty())
+	})
+
+	It("Should analyze a change from before Run once Run starts",
+		func(ctx SpecContext) {
+			ChangeDocument(server, ctx, docURI, invalid, 2)
+			Expect(client.Diagnostics()).To(BeEmpty())
+			StartRun(server.Run)
+			Eventually(client.Diagnostics).Should(HaveLen(1))
+		})
+
+	It("Should accept a change after Run returns, and not analyze it",
+		func(ctx SpecContext) {
+			stop := GoRun(ctx, server.Run)
+			Expect(stop()).To(Succeed())
+			baseline := client.PublishCount()
+			ChangeDocument(server, ctx, docURI, invalid, 2)
+			Consistently(client.PublishCount, 50*time.Millisecond).
+				Should(Equal(baseline))
+		})
+
+	It("Should analyze a document while the client holds the refresh of another",
+		func(ctx SpecContext) {
+			held := &heldRefreshClient{MockClient: client, asked: make(chan struct{})}
+			server.SetClient(held)
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			StartRun(server.Run)
+			ChangeDocument(server, ctx, docURI, "func dog() {}", 2)
+			Eventually(held.asked).Should(BeClosed())
+			other := uri.URI("file:///other.arc")
+			OpenArcDocument(server, ctx, other, "func test() {}")
+			ChangeDocument(server, ctx, other, invalid, 2)
+			Eventually(client.Diagnostics).Should(HaveLen(1))
+		})
+
+	It("Should fail a second Run", func(ctx SpecContext) {
+		StartRun(server.Run)
+		Expect(server.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+	})
+})
+
 var _ = Describe("Incremental Sync", func() {
 	var (
 		server *lsp.Server
@@ -466,7 +538,7 @@ var _ = Describe("Incremental Sync", func() {
 	It(
 		"Should not break when selecting and replacing the first line",
 		func(ctx SpecContext) {
-			program := "sequence main {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
+			program := "sequence main() {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
 			OpenArcDocument(server, ctx, docURI, program)
 			baseline := client.PublishCount()
 

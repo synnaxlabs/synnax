@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -66,15 +67,15 @@ func (h *dirHolder) DecodeOrc(r *orc.Reader) (err error) {
 }
 
 var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
-	var holders *gorp.Table[string, dirHolder]
+	var holders *gorp.Table[string, *dirHolder]
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, dirHolder]{
+		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *dirHolder]{
 			DB:   db,
 			Name: "signals_test_dir_holder",
-			References: []gorp.Reference[string, dirHolder]{
+			References: []gorp.Reference[string, *dirHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "reads",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
@@ -84,7 +85,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 					},
 				),
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, dirHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *dirHolder, channel.Key]{
 						Name:     "writes",
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
@@ -187,7 +188,9 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 		for i, k := range keys {
 			hs[i] = dirHolder{Key: k, Reads: []channel.Key{c.Key()}}
 		}
-		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
+		Expect(
+			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+		).To(Succeed())
 		Expect(receiveSamples(responses)).
 			To(Equal([][]byte{[]byte(c.ResourceID().String())}))
 	})

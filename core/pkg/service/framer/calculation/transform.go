@@ -33,7 +33,9 @@ var _ confluence.Segment[framer.StreamerResponse, framer.WriterRequest] = (*tran
 )
 
 func (g *transform) Flow(sCtx signal.Context, opts ...confluence.Option) {
-	opts = append(opts, confluence.DeferErr(g.calculators.Close))
+	opts = append(opts, confluence.DeferErr(func() error {
+		return g.calculators.Close(sCtx)
+	}))
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(g.Out)
 	writeTo := set.New(g.calculators.WriteTo()...)

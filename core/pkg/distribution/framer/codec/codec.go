@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/bit"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -192,9 +193,15 @@ type Codec struct {
 	all      channel.Keys
 	// named holds the clocks that the requested series of the frame being encoded
 	// name, and ownClocks the raw indices of its unrequested own-clock series.
+	// namedSet holds named once named is longer than namedSetSize.
 	named     []uint32
+	namedSet  set.Set[uint32]
 	ownClocks []int
 }
+
+// namedSetSize is the count of named clocks past which the codec finds them in a set. A
+// scan of a few clocks costs less than a hash.
+const namedSetSize = 8
 
 // Option configures a Codec.
 type Option func(*Codec)
@@ -730,6 +737,9 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		ag   = &currState.enc
 		diff frameDiff
 	)
+	if len(c.named) > namedSetSize {
+		clear(c.namedSet)
+	}
 	c.named, c.ownClocks = c.named[:0], c.ownClocks[:0]
 	for rawI, s := range src.RawSeries() {
 		if src.ShouldExcludeRaw(rawI) {
@@ -741,22 +751,43 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
-			if s.Clock != 0 && !slices.Contains(c.named, s.Clock) {
+			if s.Clock == 0 {
+				continue
+			}
+			if len(c.named) <= namedSetSize {
+				if !slices.Contains(c.named, s.Clock) {
+					c.named = append(c.named, s.Clock)
+					if len(c.named) > namedSetSize {
+						c.indexNamed()
+					}
+				}
+			} else if !c.namedSet.Contains(s.Clock) {
 				c.named = append(c.named, s.Clock)
+				c.namedSet.Add(s.Clock)
 			}
 		} else if isOwnClock(key, s) {
 			c.ownClocks = append(c.ownClocks, rawI)
 		}
 	}
+	indexed := len(c.named) > namedSetSize
 	for _, rawI := range c.ownClocks {
 		key := src.RawKeyAt(rawI)
-		if slices.Contains(c.named, uint32(key)) {
+		if indexed && c.namedSet.Contains(uint32(key)) ||
+			!indexed && slices.Contains(c.named, uint32(key)) {
 			c.encodeSorter.insert(key, rawI, -1)
 			diff.declared = true
 		}
 	}
 	c.encodeSorter.sort()
 	return diff
+}
+
+// indexNamed adds named to namedSet.
+func (c *Codec) indexNamed() {
+	if c.namedSet == nil {
+		c.namedSet = make(set.Set[uint32], len(c.named))
+	}
+	c.namedSet.Add(c.named...)
 }
 
 // checkLength returns an error when the length field of s, a sample count or a byte
@@ -940,7 +971,9 @@ type decodeHeader struct {
 // drops its state, so every later frame of the state fails.
 func (c *Codec) DecodeStream(reader io.Reader) (framer.Frame, error) {
 	c.processUpdates()
-	c.panicIfNotUpdated("Decode")
+	if c.mu.seqNum < 1 {
+		return framer.Frame{}, invalidf("remote sent a frame before the codec had keys")
+	}
 	c.reader.Reset(reader)
 	var h decodeHeader
 	if err := c.readHeader(&h); err != nil {

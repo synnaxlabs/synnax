@@ -51,6 +51,17 @@
         flex-shrink: 0;
     }
 
+    /* The set picks which groups the tabs show, so a divider through the row's full
+       height sets it apart from them, as it sets the search apart. */
+    .console-schematic__symbols-set {
+        align-self: stretch;
+        align-items: center;
+        margin: -1rem 0;
+        padding: 0 1rem;
+        border-right: var(--pluto-border);
+        flex-shrink: 0;
+    }
+
     .console-schematic__symbols-group-list {
         padding: 1rem 1rem 1rem 0;
         border-bottom: var(--pluto-border);

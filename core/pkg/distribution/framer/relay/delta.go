@@ -132,7 +132,7 @@ func (s *subscriber) takeMissed(
 // subscriber alone, so a slow streamer does not delay the relay or other streamers.
 // Each drop notifies the subscriber's missed channel.
 type delta struct {
-	confluence.UnarySink[Response]
+	confluence.AbstractUnarySink[Response]
 	ins            alamos.Instrumentation
 	connections    chan *subscriber
 	disconnections chan *subscriber

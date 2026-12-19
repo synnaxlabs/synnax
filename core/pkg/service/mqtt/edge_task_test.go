@@ -264,6 +264,55 @@ var _ = Describe("Edge task", func() {
 		SpecTimeout(30*time.Second),
 	)
 
+	It("Should stop its session when the context of Factory.Run ends",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			stopRun := StartRun(f.Run)
+			factory = f
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			connected := broker.clientCount()
+			stopRun()
+			Eventually(broker.clientCount).Should(Equal(connected - 1))
+		},
+	)
+
+	It("Should connect a task that starts before Factory.Run once Run starts",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+				dev,
+				edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+			))
+			configured := configure(ctx, f, t)
+			started := make(chan error, 1)
+			go func() {
+				started <- configured.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(host.births()).To(BeEmpty())
+			StartRun(f.Run)
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(host.births).Should(HaveLen(1))
+		},
+	)
+
+	It("Should fail to start after Factory.Run returns", func(ctx SpecContext) {
+		f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+		StartRun(f.Run)()
+		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+			dev,
+			edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+		))
+		configured := configure(ctx, f, t)
+		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+			To(Succeed())
+		stat := taskStatus(ctx, t)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Failed to start task"))
+		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+	})
+
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
 			func(ctx SpecContext) {
@@ -460,6 +509,29 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It(
+			"Should publish no NDATA when no sample fits its tag",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				stream(
+					ctx,
+					channel.Channel{},
+					ch,
+					telem.NewSeriesV(1.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 1.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(host.data()).To(BeEmpty())
+			},
+		)
+
 		DescribeTable("Should encode a sample as the Sparkplug B data type of its tag",
 			func(
 				ctx SpecContext,
@@ -548,7 +620,7 @@ var _ = Describe("Edge task", func() {
 		// commandTag returns the config of a setpoint tag that takes commands on cmd.
 		commandTag := func(ch, cmd channel.Channel) map[string]any {
 			tag := edgeTag("setpoint", ch, "double")
-			tag["command_channel"] = cmd.Key()
+			tag["command"] = map[string]any{"type": "channel", "channel": cmd.Key()}
 			return tag
 		}
 
@@ -574,7 +646,7 @@ var _ = Describe("Edge task", func() {
 		It("Should write each command that arrives within one step of the clock",
 			func(ctx SpecContext) {
 				stamp := telem.Now()
-				factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+				factory = runFactory(mqtt.FactoryConfig{
 					Brokers:     mqttSvc.Brokers,
 					Secret:      secretSvc,
 					Certificate: certSvc,
@@ -584,7 +656,7 @@ var _ = Describe("Edge task", func() {
 					Status:      statusSvc,
 					ICD:         icdSvc,
 					Now:         func() telem.TimeStamp { return stamp },
-				}))
+				})
 				_, cmdData := createIndexed(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
@@ -863,7 +935,7 @@ var _ = Describe("Edge task", func() {
 					ctx,
 					edgeConfig(dev, edgeTag("temp", ch, "double")),
 				)
-				Expect(configured.Stop()).To(Succeed())
+				Expect(configured.Stop(ctx)).To(Succeed())
 				Eventually(host.deaths).Should(HaveLen(1))
 				death := host.deaths()[0]
 				Expect(death.topic).To(Equal("spBv1.0/plant/NDEATH/line1"))
@@ -956,6 +1028,34 @@ var _ = Describe("Edge task", func() {
 				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
 				Expect(movedHost.births()[0].bdSeq()).To(Equal(uint64(1)))
 				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		It("Should start when an edit of the broker lands while its session starts",
+			func(ctx SpecContext) {
+				stall := &subscribeStall{}
+				factory = stall.factory()
+				moved := startBroker()
+				movedHost := startHost(moved)
+				t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+					dev,
+					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+				))
+				configured := configure(ctx, factory, t)
+				started := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					started <- configured.Exec(
+						ctx, task.Command{Type: "start", Key: "start"},
+					)
+				}()
+				Eventually(stall.stalled.Load).Should(BeTrue())
+				movePort(ctx, dev, moved.port)
+				Eventually(started, 10*time.Second).Should(Receive(Succeed()))
+				stat := taskStatus(ctx, t)
+				Expect(stat.Variant).ToNot(Equal(status.VariantError), stat.Description)
+				Expect(stat.Details.Running).To(BeTrue())
+				Eventually(movedHost.births, 10*time.Second).Should(HaveLen(1))
 			},
 		)
 
@@ -1241,9 +1341,15 @@ var _ = Describe("Edge task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					cmd := createVirtual(ctx, telem.Float64T)
 					temp := edgeTag("temp", ch, "double")
-					temp["command_channel"] = cmd.Key()
+					temp["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					flow := edgeTag("flow", ch, "double")
-					flow["command_channel"] = cmd.Key()
+					flow["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
 						"tag temp and tag flow write to the same command "+
 							"channel %d",
@@ -1254,16 +1360,34 @@ var _ = Describe("Edge task", func() {
 			Entry("a command channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = 999999
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": 999999,
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel 999999 does not exist"
+				},
+			),
+			Entry("a command channel that is named but not created",
+				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
+					tag["command"] = map[string]any{
+						"type": "create",
+						"name": "temp_cmd",
+					}
+					return edgeConfig(dev, tag),
+						"tag temp: command channel temp_cmd does not exist. " +
+							"Create it, then set its key"
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cmd := createVirtual(ctx, telem.StringT)
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = cmd.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + cmd.Name +
 							" of type string cannot take values of Double"
@@ -1285,7 +1409,10 @@ var _ = Describe("Edge task", func() {
 						createVirtual(ctx, telem.TimestampT),
 						"date_time",
 					)
-					tag["command_channel"] = idx.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": idx.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + idx.Name + " is an index channel"
 				},

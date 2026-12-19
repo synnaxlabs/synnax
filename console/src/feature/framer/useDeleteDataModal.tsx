@@ -23,7 +23,13 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Synnax } from "@synnaxlabs/pluto";
-import { deep, numericTimeRangeZ, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  deep,
+  stringTimeRangeZ,
+  type StringTimeStamp,
+  TimeRange,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import * as z from "zod";
 
@@ -34,11 +40,15 @@ const path = deep.path<z.infer<typeof formSchema>>();
 
 const formSchema = z.object({
   channels: channel.keyZ.array().min(1, "Select at least one channel"),
-  timeRange: numericTimeRangeZ.refine(({ start, end }) => start < end, {
+  timeRange: stringTimeRangeZ.refine(({ start, end }) => BigInt(start) < BigInt(end), {
     error: "End time must be after start time",
     path: ["end"],
   }),
 });
+
+const ALL_TIME = TimeRange.MAX.string;
+
+const nowString = (): StringTimeStamp => String(TimeStamp.now().valueOf());
 
 const CHANNEL_SELECT_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to delete",
@@ -50,7 +60,7 @@ const DeleteModal = ({
   const [step, setStep] = useState<"form" | "confirm">("form");
   const methods = Form.use({
     schema: formSchema,
-    values: { channels: [], timeRange: TimeRange.MAX.numeric },
+    values: { channels: [], timeRange: ALL_TIME },
   });
   return (
     <Form.Form<typeof formSchema> {...methods}>
@@ -77,8 +87,8 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
   const channelKeys = Form.useFieldValue(path.channels);
   const start = Form.useFieldValue(path.timeRange.start);
   const end = Form.useFieldValue(path.timeRange.end);
-  const isFromBeginning = start === TimeRange.MAX.numeric.start;
-  const isToEnd = end === TimeRange.MAX.numeric.end;
+  const isFromBeginning = start === ALL_TIME.start;
+  const isToEnd = end === ALL_TIME.end;
   const handleNext = () => {
     if (validate()) onNext();
   };
@@ -113,10 +123,7 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
                 <Input.Checkbox
                   value={isFromBeginning}
                   onChange={(v) =>
-                    set(
-                      path.timeRange.start,
-                      v ? TimeRange.MAX.numeric.start : TimeStamp.now().nanoseconds,
-                    )
+                    set(path.timeRange.start, v ? ALL_TIME.start : nowString())
                   }
                 />
                 <Text.Text weight={450}>From beginning of time</Text.Text>
@@ -145,10 +152,7 @@ const FormStep = ({ onNext }: FormStepProps): ReactElement => {
                 <Input.Checkbox
                   value={isToEnd}
                   onChange={(v) =>
-                    set(
-                      path.timeRange.end,
-                      v ? TimeRange.MAX.numeric.end : TimeStamp.now().nanoseconds,
-                    )
+                    set(path.timeRange.end, v ? ALL_TIME.end : nowString())
                   }
                 />
                 <Text.Text weight={450}>To end of time</Text.Text>
@@ -181,15 +185,15 @@ const SelectChannels = (p: Channel.SelectMultipleProps) => (
 
 const channelSelectRenderProp = Component.renderProp(SelectChannels);
 
-const formatTimeRange = (start: number, end: number): string => {
+const formatTimeRange = (start: StringTimeStamp, end: StringTimeStamp): string => {
   const startStr =
-    start === TimeRange.MAX.start.nanoseconds
+    start === ALL_TIME.start
       ? "beginning of time"
-      : new TimeStamp(start).toString("dateTime", "local");
+      : new TimeStamp(BigInt(start)).toString("dateTime", "local");
   const endStr =
-    end === TimeRange.MAX.end.nanoseconds
+    end === ALL_TIME.end
       ? "end of time"
-      : new TimeStamp(end).toString("dateTime", "local");
+      : new TimeStamp(BigInt(end)).toString("dateTime", "local");
   return `${startStr} to ${endStr}`;
 };
 
@@ -202,7 +206,6 @@ const newChannelStr = (channelKeys: channel.Key[]): string =>
   channelKeys.length === 1 ? "one channel" : `${channelKeys.length} channels`;
 
 const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
-  const { get } = Form.useContext();
   const channelKeys = Form.useFieldValue(path.channels);
   const start = Form.useFieldValue(path.timeRange.start);
   const end = Form.useFieldValue(path.timeRange.end);
@@ -210,15 +213,14 @@ const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const handleDelete = () => {
-    const keys = get(path.channels).value;
-    const tr = get(path.timeRange).value;
+    const tr = new TimeRange(BigInt(start), BigInt(end));
     onClose();
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      await client.delete(keys, tr);
+      await client.delete(channelKeys, tr);
       addStatus({
         variant: "success",
-        message: `Deleted data from ${newChannelStr(keys)}`,
+        message: `Deleted data from ${newChannelStr(channelKeys)}`,
       });
     }, "Failed to delete data");
   };

@@ -23,6 +23,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/frame.h"
 #include "driver/bus/sender.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
@@ -68,13 +69,17 @@ std::pair<Sender, x::errors::Error> Sender::create(
             enumerations
         );
         if (err) return {Sender{}, err};
-        Delivery d{.writer = std::move(writer), .period = target.period};
+        const auto msg = std::ranges::find(
+            ic->messages,
+            target.message.message,
+            &synnax::icd::Message::key
+        );
+        Delivery d{
+            .writer = std::move(writer),
+            .kind = frame_kind(*ic, *msg),
+            .period = target.period,
+        };
         if (header != nullptr) {
-            const auto msg = std::ranges::find(
-                ic->messages,
-                target.message.message,
-                &synnax::icd::Message::key
-            );
             auto [encode, header_err] = header(*ic, *msg);
             if (header_err) return {Sender{}, header_err};
             d.encode = std::move(encode);
@@ -123,7 +128,7 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
                 if (closed) return closed;
                 const auto [bytes, err] = this->frame(d, payload);
                 if (err) return err;
-                return transport->write(bytes, transport::WRITE_TIMEOUT);
+                return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
             });
         if (!refused) refused = res.refused;
         if (transport::closes(res.error))
@@ -150,7 +155,7 @@ std::pair<x::telem::TimeSpan, x::errors::Error> Sender::send(transport::Transpor
                 const auto err = d.writer.encode([&](const auto payload) {
                     const auto [bytes, frame_err] = this->frame(d, payload);
                     if (frame_err) return frame_err;
-                    return t.write(bytes, transport::WRITE_TIMEOUT);
+                    return t.write(bytes, d.kind, transport::WRITE_TIMEOUT);
                 });
                 if (transport::closes(err))
                     transport_err = err;

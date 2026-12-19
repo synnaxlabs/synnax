@@ -60,9 +60,6 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
   return result;
 };
 
-/** @returns whether a calculation writes the channel. */
-export const isCalculated = ({ calculated }: Payload): boolean => calculated;
-
 /**
  * @returns whether the caller can retrieve the calculation that writes the channel. The
  * Core sends the key of the calculation only to such a caller.

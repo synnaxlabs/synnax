@@ -10,6 +10,7 @@
 package v4_test
 
 import (
+	"encoding/json"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -69,8 +70,13 @@ var _ = Describe("Server keys", func() {
 		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 		Expect(cfg.Key).To(Equal(old.Key))
 		Expect(cfg.AutoStart).To(BeTrue())
-		Expect(cfg.DataSavingDisabled).To(BeTrue())
 		Expect(cfg.Channels).To(Equal(old.Channels))
+	})
+
+	It("Should drop the data saving setting of a write task", func(ctx SpecContext) {
+		cfg := MustSucceed(v4.MigrateWriteConfig(ctx, writeConfig(legacyKey)))
+		Expect(string(MustSucceed(json.Marshal(cfg)))).
+			ToNot(ContainSubstring("data_saving_disabled"))
 	})
 
 	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
@@ -85,12 +91,12 @@ var _ = Describe("Server keys", func() {
 		StartRun(db.Run)
 		read, write := readConfig(legacyKey), writeConfig(legacyKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+			if err := gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().
 				Entry(&read).
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			return gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+			return gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().
 				Entry(&write).
 				Exec(ctx, tx)
 		})).To(Succeed())
@@ -105,14 +111,14 @@ var _ = Describe("Server keys", func() {
 			Migrations: []gorp.Migration{v4.WriteMigration},
 		})).To(Succeed())
 		var gotRead v4.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.ReadConfig](read.Key)).
-			Entry(&gotRead).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.ReadConfig](read.Key)),
+			&gotRead).Exec(ctx, db)).To(Succeed())
 		Expect(gotRead.Device).To(HaveValue(Equal(typed)))
 		var gotWrite v4.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.WriteConfig](write.Key)).
-			Entry(&gotWrite).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.WriteConfig](write.Key)),
+			&gotWrite).Exec(ctx, db)).To(Succeed())
 		Expect(gotWrite.Device).To(HaveValue(Equal(typed)))
 	})
 })

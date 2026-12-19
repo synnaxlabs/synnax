@@ -26,7 +26,7 @@ const tableName = "view"
 // Retrieve is used to retrieve View records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[Key, View]
+	gorp    gorp.Retrieve[Key, *View]
 	indexes indexes
 }
 
@@ -35,8 +35,8 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, View, string]
-	search *gorp.SearchIndex[Key, View]
+	name   *gorp.SortedIndex[Key, *View, string]
+	search *gorp.SearchIndex[Key, *View]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -44,11 +44,11 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		name: gorp.NewSortedIndex[Key, View, string](
+		name: gorp.NewSortedIndex[Key, *View, string](
 			"name",
 			func(e *View) string { return compare.TextKey(string(e.Base().Name)) },
 		),
-		search: gorp.NewSearchIndex[Key, View](
+		search: gorp.NewSearchIndex[Key, *View](
 			"search",
 			func(e *View) []string {
 				return []string{e.Base().Name}
@@ -59,8 +59,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[Key, View] {
-	return []gorp.Index[Key, View]{
+func (i indexes) all() []gorp.Index[Key, *View] {
+	return []gorp.Index[Key, *View]{
 		i.name,
 		i.search,
 	}
@@ -69,13 +69,13 @@ func (i indexes) all() []gorp.Index[Key, View] {
 // MatchSearch matches the views whose text matches term.
 // The closest match comes first.
 func MatchSearch(term string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, View] {
+	return func(r Retrieve) gorp.Filter[Key, *View] {
 		return r.indexes.search.Filter(term)
 	}
 }
 
 // Order is a sort that OrderBy applies. An OrderBy function builds one.
-type Order func(r Retrieve) gorp.OrderQuery[Key, View]
+type Order func(r Retrieve) gorp.OrderQuery[Key, *View]
 
 // OrderBy walks the views in the order o defines.
 func (r Retrieve) OrderBy(o Order) Retrieve {
@@ -85,7 +85,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 
 // OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, View] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *View] {
 		return r.indexes.name.Ordered(dir)
 	}
 }
@@ -97,7 +97,7 @@ func OrderByNameAfter(
 	value string,
 	key Key,
 ) Order {
-	return func(r Retrieve) gorp.OrderQuery[Key, View] {
+	return func(r Retrieve) gorp.OrderQuery[Key, *View] {
 		return r.indexes.name.Ordered(dir).After(
 			compare.TextKey(string(value)),
 			key,
@@ -114,27 +114,27 @@ func OrderByNameAfter(
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, Key, View]
+type Filter = gorp.BoundFilter[Retrieve, Key, *View]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *View) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, Key, View](f)
+	return gorp.MatchBound[Retrieve, Key, *View](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, Key, View](fs...)
+	return gorp.AndBound[Retrieve, Key, *View](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, Key, View](fs...)
+	return gorp.OrBound[Retrieve, Key, *View](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, Key, View](f)
+	return gorp.NotBound[Retrieve, Key, *View](f)
 }
 
 // Search filters the views to those whose text matches
@@ -152,8 +152,8 @@ func (r Retrieve) Search(term string) Retrieve {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, View] {
-		return gorp.MatchKeys[Key, View](keys...)
+	return func(Retrieve) gorp.Filter[Key, *View] {
+		return gorp.MatchKeys[Key, *View](keys...)
 	}
 }
 
@@ -161,7 +161,7 @@ func MatchKeys(keys ...Key) Filter {
 // views whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[Key, View] {
+	return func(r Retrieve) gorp.Filter[Key, *View] {
 		keys := make([]string, len(vals))
 		for i, v := range vals {
 			keys[i] = compare.TextKey(string(v))
@@ -180,7 +180,7 @@ func MatchNames(vals ...string) Filter {
 // views whose Type matches any of the
 // provided values.
 func MatchTypes(vals ...Type) Filter {
-	return func(Retrieve) gorp.Filter[Key, View] {
+	return func(Retrieve) gorp.Filter[Key, *View] {
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *View) (bool, error) {
 			return want.Contains(e.Type()), nil
@@ -201,14 +201,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple views match, the first one is
 // used.
 func (r Retrieve) Entry(e *View) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of views as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]View) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

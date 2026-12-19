@@ -37,16 +37,10 @@ export type Next = (ctx: Context) => Promise<Context>;
  */
 export type Middleware = (ctx: Context, next: Next) => Promise<Context>;
 
-/**
- * Finalizer is a middleware that is executed as the last step in the chain. Finalizer
- * middleware should be used to execute the request. It throws if the request fails.
- */
+/** The last step of the chain, which sends the request. It throws if it fails. */
 type Finalizer = (ctx: Context) => Promise<Context>;
 
-/**
- * MiddlewareCollector is a class that can be used to collect and execute middleware in
- * order to implement the Transport interface.
- */
+/** MiddlewareCollector holds the middleware of a Transport and runs it in order. */
 export class MiddlewareCollector {
   middleware: Middleware[] = [];
 
@@ -65,8 +59,9 @@ export class MiddlewareCollector {
     const next =
       (i: number): Next =>
       async (md: Context): Promise<Context> => {
-        if (i === this.middleware.length) return await finalizer(md);
-        return await this.middleware[i](md, next(i + 1));
+        const middleware = this.middleware[i];
+        if (middleware == null) return await finalizer(md);
+        return await middleware(md, next(i + 1));
       };
     return await next(0)(ctx);
   }

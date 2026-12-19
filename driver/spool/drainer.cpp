@@ -1,0 +1,519 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <algorithm>
+#include <map>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <utility>
+
+#include "absl/log/log.h"
+
+#include "client/cpp/auth/auth.h"
+#include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
+#include "x/cpp/control/control.h"
+#include "x/cpp/thread/thread.h"
+
+#include "driver/spool/drainer.h"
+
+namespace driver::spool {
+namespace {
+std::uint64_t byte_size(const x::telem::Frame &fr) {
+    std::uint64_t size = 0;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        size += fr.series->at(i).byte_size();
+    return size;
+}
+
+/// @brief the authority of a drain writer. Any live writer takes control from it.
+constexpr x::control::Authority DRAIN_AUTHORITY = 0;
+
+/// @returns false when the Core refuses the frames for good, so the drainer drops
+/// them. A refusal for control that an old live writer still holds, a login or access
+/// refusal that an operator can fix, and every error that is not a refusal, send the
+/// frames again later.
+bool retries(const x::errors::Error &err) {
+    return synnax::errors::classify(err) != synnax::errors::Kind::REJECTED ||
+           err.matches(x::errors::UNAUTHORIZED) || err.matches(synnax::auth::ERR);
+}
+
+/// @returns the earliest next frame time of the segments in heads other than key that
+/// share a channel with key.
+template<typename Heads>
+std::optional<x::telem::Timestamp>
+earliest_other(const Heads &heads, const std::uint64_t key) {
+    std::optional<x::telem::Timestamp> earliest;
+    const auto self = heads.find(key);
+    if (self == heads.end()) return earliest;
+    for (const auto &[other, head]: heads) {
+        if (other == key || !head.next) continue;
+        if (earliest && !(*head.next < *earliest)) continue;
+        const bool shared = std::ranges::any_of(head.channels, [&](const auto ch) {
+            return std::ranges::find(self->second.channels, ch) !=
+                   self->second.channels.end();
+        });
+        if (shared) earliest = head.next;
+    }
+    return earliest;
+}
+
+/// @brief removes from fr the series of the channels that prune removed from header.
+/// @returns the samples it removed.
+std::uint64_t
+keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
+    if (header.channels.size() == reader.header.channels.size()) return 0;
+    const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
+    x::telem::Frame out(fr.size());
+    std::uint64_t removed = 0;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (kept.contains(fr.channels->at(i)))
+            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
+        else
+            removed += fr.series->at(i).size();
+    fr = std::move(out);
+    return removed;
+}
+}
+
+Drainer::Removed &Drainer::Removed::operator+=(const Removed &other) {
+    this->deleted += other.deleted;
+    this->uncontrolled += other.uncontrolled;
+    return *this;
+}
+
+Drainer::Drainer(DrainerConfig cfg): cfg(std::move(cfg)) {
+    this->thread = std::thread([this] { this->run(); });
+}
+
+Drainer::~Drainer() {
+    {
+        std::lock_guard lock(this->mu);
+        this->stopped = true;
+    }
+    this->cv.notify_all();
+    this->canceler->cancel();
+    this->thread.join();
+}
+
+Losses Drainer::lost() {
+    std::lock_guard lock(this->mu);
+    return this->losses;
+}
+
+void Drainer::count(std::uint64_t Losses::*cause, const std::uint64_t n) {
+    std::lock_guard lock(this->mu);
+    this->losses.*cause += n;
+}
+
+void Drainer::count(const Removed &removed) {
+    std::lock_guard lock(this->mu);
+    this->losses.deleted_samples += removed.deleted;
+    this->losses.uncontrolled_samples += removed.uncontrolled;
+}
+
+bool Drainer::wait(const x::telem::TimeSpan span) {
+    std::unique_lock lock(this->mu);
+    return !this->cv.wait_for(lock, span.chrono(), [this] { return this->stopped; });
+}
+
+void Drainer::run() {
+    x::thread::set_name("spool.drainer");
+    std::size_t failures = 0;
+    Losses reported;
+    std::size_t reported_bad = 0;
+    // The rack reports the cut that the spool found at its open.
+    auto reported_cut = this->cfg.spool->cut();
+    while (true) {
+        x::errors::Error err;
+        const auto keys = this->cfg.spool->segments();
+        std::map<std::uint64_t, Head> heads;
+        auto &order = this->cfg.spool->order();
+        // One segment needs its head only to compare it with the marks of forwarders.
+        bool peeked = keys.size() < 2 && order.empty();
+        std::set<std::uint64_t> done;
+        bool moved = true;
+        bool stop = false;
+        while (moved && !stop) {
+            moved = false;
+            for (const auto key: keys) {
+                if (done.contains(key)) continue;
+                auto seg_err = this->check_cluster();
+                // The heads wait for a reachable Core, so an outage reads no files.
+                if (!seg_err && !peeked) {
+                    heads = this->heads(keys);
+                    peeked = true;
+                }
+                auto bound = earliest_other(heads, key);
+                const auto head = heads.find(key);
+                // A forwarder with an earlier mark on these channels goes first.
+                if (head != heads.end())
+                    if (const auto fwd = order.first_forwarder(head->second.channels);
+                        fwd && (!bound || *fwd < *bound))
+                        bound = fwd;
+                if (!seg_err && bound && head != heads.end() && head->second.next &&
+                    *bound < *head->second.next)
+                    continue;
+                std::optional<x::telem::Timestamp> paused;
+                if (!seg_err) seg_err = this->drain(key, bound, paused);
+                if (!seg_err && paused) {
+                    head->second.next = paused;
+                    moved = true;
+                    continue;
+                }
+                done.insert(key);
+                if (!seg_err) {
+                    heads.erase(key);
+                    moved = true;
+                    continue;
+                }
+                err = seg_err;
+                // A live writer that holds the channels of one segment leaves the
+                // segments of other tasks free to drain. Its head still bounds the
+                // segments that share a channel with it.
+                if (!seg_err.matches(x::errors::UNAUTHORIZED)) {
+                    stop = true;
+                    break;
+                }
+            }
+        }
+        const auto lost = this->lost();
+        const auto bad = this->cfg.spool->bad_segments();
+        const auto cut = this->cfg.spool->cut();
+        if (lost != reported || bad.size() != reported_bad || cut != reported_cut) {
+            reported = lost;
+            reported_bad = bad.size();
+            reported_cut = cut;
+            this->cfg.on_loss(lost, bad);
+        }
+        if (!err)
+            failures = 0;
+        else if (
+            !this->canceler->is_cancelled() && !err.matches(x::errors::CANCELLED)
+        ) {
+            failures++;
+            LOG(WARNING) << "[spool.drainer] retry " << failures << " in "
+                         << this->cfg.retry.interval(failures).seconds()
+                         << " s: " << err;
+        }
+        const auto interval = err ? this->cfg.retry.interval(failures)
+                                  : this->cfg.poll_interval;
+        if (!this->wait(interval)) return;
+    }
+}
+
+std::map<std::uint64_t, Drainer::Head>
+Drainer::heads(const std::vector<std::uint64_t> &keys) const {
+    std::map<std::uint64_t, Head> heads;
+    for (const auto key: keys) {
+        auto [reader, err] = this->cfg.spool->open_peek_reader(key);
+        if (err) continue;
+        this->cfg.on_peek(key);
+        Head head{.channels = reader->header.channels};
+        if (auto [fr, read_err] = reader->read(); !read_err && fr)
+            head.next = first_timestamp(reader->header, *fr);
+        heads.emplace(key, std::move(head));
+    }
+    return heads;
+}
+
+x::errors::Error Drainer::check_cluster() const {
+    const auto state = this->cfg.client->connectivity->check();
+    if (state.error) return state.error;
+    auto [cluster, err] = x::uuid::UUID::parse(state.cluster_key);
+    if (err) return err;
+    if (cluster == this->cfg.cluster) return x::errors::NIL;
+    std::ostringstream msg;
+    msg << "the Core is cluster " << cluster << ", not " << this->cfg.cluster;
+    return x::errors::Error(BASE_ERROR, msg.str());
+}
+
+std::pair<synnax::framer::Writer, x::errors::Error>
+Drainer::open(Header &header, const x::telem::Timestamp start) const {
+    auto res = this->open_writer(header, start);
+    if (!res.second.matches(x::errors::NOT_FOUND) || !this->prune(header)) return res;
+    return this->open_writer(header, start);
+}
+
+bool Drainer::prune(Header &header) const {
+    const auto [found, err] = this->cfg.client->channels.retrieve(
+        synnax::channel::Where{.key = header.channels},
+        {},
+        this->canceler
+    );
+    if (err) return false;
+    std::set<std::uint32_t> missing(header.channels.begin(), header.channels.end());
+    for (const auto &ch: found)
+        missing.erase(ch.key);
+    if (missing.empty()) return false;
+    Header kept = header;
+    kept.channels.clear();
+    kept.indexes.clear();
+    kept.data_types.clear();
+    for (std::size_t i = 0; i < header.channels.size(); i++) {
+        if (missing.contains(header.channels[i]) || missing.contains(header.indexes[i]))
+            continue;
+        kept.channels.push_back(header.channels[i]);
+        kept.indexes.push_back(header.indexes[i]);
+        kept.data_types.push_back(header.data_types[i]);
+    }
+    if (kept.channels.empty()) return false;
+    LOG(WARNING) << "[spool.drainer] dropping the samples of "
+                 << header.channels.size() - kept.channels.size()
+                 << " deleted channels of " << header.subject.name;
+    header = std::move(kept);
+    return true;
+}
+
+std::pair<synnax::framer::Writer, x::errors::Error>
+Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
+    return this->cfg.client->telem.open_writer(
+        {
+            .channels = header.channels,
+            .start = start,
+            .authorities = {DRAIN_AUTHORITY},
+            .subject =
+                {
+                    .key = x::uuid::create().to_string(),
+                    .name = header.subject.name + " (spool)",
+                    .group = header.subject.group,
+                },
+            .mode = synnax::framer::PersistOnly,
+            .enable_auto_commit = false,
+            .err_on_unauthorized = true,
+        },
+        this->canceler
+    );
+}
+
+x::errors::Error Drainer::flush_each(
+    Header &header,
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    Reader &reader,
+    const std::vector<Removed> &pruned
+) {
+    for (std::size_t i = 0; i < frames.size(); i++) {
+        auto &fr = frames[i];
+        Removed removed = i < pruned.size() ? pruned[i] : Removed{};
+        if (fr.empty()) {
+            if (const auto commit_err = reader.commit(ends[i])) return commit_err;
+            this->count(removed);
+            continue;
+        }
+        const auto start = first_timestamp(header, fr);
+        x::errors::Error err;
+        if (start) {
+            auto [writer, open_err] = this->open(header, *start);
+            err = open_err;
+            if (!err) {
+                removed.deleted += keep_channels(header, reader, fr);
+                err = writer.write(fr);
+                if (!err) err = writer.commit().second;
+                if (const auto close_err = writer.close(); !err) err = close_err;
+            }
+        }
+        if (!start)
+            this->count(&Losses::frames, 1);
+        else if (err) {
+            if (retries(err)) return err;
+            // A live writer sent the frame before a Core error, so the Core holds it.
+            const bool stored = err.matches(x::errors::OVERLAP) && reader.sent(ends[i]);
+            if (!stored) {
+                LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                             << header.subject.name << ": " << err;
+                this->count(&Losses::frames, 1);
+            }
+        }
+        // A retry starts after the frames that are done.
+        if (const auto commit_err = reader.commit(ends[i])) return commit_err;
+        // A refused frame counts in frames, and a stored one lost nothing here.
+        if (start && !err) this->count(removed);
+    }
+    frames.clear();
+    return x::errors::NIL;
+}
+
+x::errors::Error Drainer::flush(
+    Header &header,
+    std::optional<synnax::framer::Writer> &writer,
+    std::vector<x::telem::Frame> &frames,
+    const std::vector<std::uint64_t> &ends,
+    const std::vector<std::uint64_t> &stripped,
+    Reader &reader,
+    Removed &pruned
+) {
+    if (frames.empty()) return x::errors::NIL;
+    // A retry reads the frames again, so the samples count only once their read offset
+    // moves.
+    std::vector<Removed> removed(frames.size());
+    for (std::size_t i = 0; i < frames.size(); i++)
+        removed[i].uncontrolled = stripped[i];
+    const auto first = std::ranges::find_if(frames, [](const auto &fr) {
+        return !fr.empty();
+    });
+    if (first == frames.end()) {
+        for (const auto &r: removed)
+            pruned += r;
+        frames.clear();
+        return x::errors::NIL;
+    }
+    if (!writer) {
+        const auto start = first_timestamp(header, *first);
+        if (!start) return this->flush_each(header, frames, ends, reader, removed);
+        auto [opened, open_err] = this->open(header, *start);
+        if (open_err) {
+            if (retries(open_err)) return open_err;
+            return this->flush_each(header, frames, ends, reader, removed);
+        }
+        writer = std::move(opened);
+    }
+    auto &w = writer.value();
+    x::errors::Error err;
+    for (std::size_t i = 0; !err && i < frames.size(); i++) {
+        if (frames[i].empty()) continue;
+        removed[i].deleted = keep_channels(header, reader, frames[i]);
+        err = w.write(frames[i]);
+    }
+    if (!err) err = w.commit().second;
+    if (!err) {
+        for (const auto &r: removed)
+            pruned += r;
+        frames.clear();
+        return x::errors::NIL;
+    }
+    static_cast<void>(w.close());
+    writer.reset();
+    if (retries(err)) return err;
+    return this->flush_each(header, frames, ends, reader, removed);
+}
+
+x::errors::Error Drainer::drain(
+    const std::uint64_t key,
+    const std::optional<x::telem::Timestamp> bound,
+    std::optional<x::telem::Timestamp> &paused
+) {
+    auto [reader, err] = this->cfg.spool->open_shared_reader(key);
+    // A running task claimed or removed the segment after the drainer listed it.
+    if (err.matches({HELD, NOT_FOUND})) return x::errors::NIL;
+    if (err) {
+        if (!is_bad(err)) return err;
+        return this->cfg.spool->set_aside(key, err);
+    }
+    if (reader->header.cluster.is_nil()) {
+        reader.reset();
+        return this->cfg.spool->set_aside(
+            key,
+            x::errors::Error(CORRUPT, "segment has no cluster")
+        );
+    }
+    if (reader->header.cluster != this->cfg.cluster) {
+        LOG(WARNING) << "[spool.drainer] deleting a segment of "
+                     << reader->header.subject.name << " for cluster "
+                     << reader->header.cluster << ", not " << this->cfg.cluster;
+        reader.reset();
+        const auto rm_err = this->cfg.spool->remove(key);
+        if (rm_err && this->cfg.spool->is_closed(key)) return rm_err;
+        this->count(&Losses::segments, 1);
+        return rm_err;
+    }
+    // The channels that the authority filter dropped from the frames since the
+    // writer opened. A change closes the writer, so the Core gets whole groups.
+    std::vector<std::uint32_t> dropped;
+    std::set<std::uint32_t> orphaned;
+    auto header = reader->header;
+    std::optional<synnax::framer::Writer> writer;
+    std::vector<x::telem::Frame> frames;
+    std::vector<std::uint64_t> ends;
+    std::vector<std::uint64_t> stripped;
+    std::uint64_t bytes = 0;
+    // Sends the frames read so far and commits end as the read offset.
+    const auto send = [&](const std::uint64_t end) -> x::errors::Error {
+        Removed pruned;
+        if (const auto flush_err = this->flush(
+                header,
+                writer,
+                frames,
+                ends,
+                stripped,
+                *reader,
+                pruned
+            ))
+            return flush_err;
+        ends.clear();
+        stripped.clear();
+        bytes = 0;
+        if (const auto commit_err = reader->commit(end)) return commit_err;
+        this->count(pruned);
+        return x::errors::NIL;
+    };
+    const auto commit = [&] { return send(reader->offset()); };
+    // Sends the frames before the last one read, and closes the writer.
+    const auto settle = [&]() -> x::errors::Error {
+        if (!ends.empty())
+            if (const auto send_err = send(ends.back())) return send_err;
+        if (!writer) return x::errors::NIL;
+        const auto close_err = writer->close();
+        writer.reset();
+        return close_err;
+    };
+    const auto finish = [&](const x::errors::Error &cause) {
+        if (writer) {
+            if (const auto close_err = writer->close(); !cause && close_err)
+                return close_err;
+        }
+        return cause;
+    };
+    while (true) {
+        {
+            std::lock_guard lock(this->mu);
+            if (this->stopped) return finish(x::errors::CANCELLED);
+        }
+        auto [fr, read_err] = reader->read();
+        if (read_err) {
+            if (!is_bad(read_err)) return finish(read_err);
+            if (const auto commit_err = commit()) return finish(commit_err);
+            if (const auto close_err = finish(x::errors::NIL)) return close_err;
+            writer.reset();
+            reader.reset();
+            return this->cfg.spool->set_aside(key, read_err);
+        }
+        if (!fr) break;
+        if (auto next = reader->dropped(); !(next.empty() && dropped.empty())) {
+            std::ranges::sort(next);
+            if (next != dropped) {
+                if (const auto settle_err = settle()) return finish(settle_err);
+                dropped = std::move(next);
+                header = present(reader->header, dropped);
+                orphaned = orphans(reader->header, dropped);
+            }
+        }
+        if (const auto time = bound ? first_timestamp(header, *fr) : std::nullopt;
+            time && *bound < *time) {
+            if (const auto settle_err = settle()) return finish(settle_err);
+            this->cfg.spool->order().advance(key, *time);
+            paused = time;
+            return x::errors::NIL;
+        }
+        stripped.push_back(strip(orphaned, *fr));
+        bytes += byte_size(*fr);
+        frames.push_back(std::move(*fr));
+        ends.push_back(reader->offset());
+        if (bytes < this->cfg.commit_bytes) continue;
+        if (const auto commit_err = commit()) return finish(commit_err);
+    }
+    if (const auto commit_err = commit()) return finish(commit_err);
+    if (const auto close_err = finish(x::errors::NIL)) return close_err;
+    writer.reset();
+    reader.reset();
+    return this->cfg.spool->remove(key);
+}
+}

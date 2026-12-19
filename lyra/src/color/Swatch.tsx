@@ -125,6 +125,12 @@ export const Swatch = ({
   const named = pending == null ? library?.named : undefined;
   const linked =
     library == null || named == null ? undefined : findNamed(library.palettes, named);
+  // Made apart from the library, so it keeps its identity when a color changes.
+  const onNamedChange = library?.onNamedChange;
+  const handleNamedChange = (key: string): void => {
+    setPending(null);
+    onNamedChange?.(key);
+  };
   const shownMixed = mixed && pending == null;
   const auto = !custom && !shownMixed && shownValue == null;
   let tooltipText = "Click to change color";
@@ -194,14 +200,7 @@ export const Swatch = ({
             library={
               library == null
                 ? undefined
-                : {
-                    ...library,
-                    named,
-                    onNamedChange: (key) => {
-                      setPending(null);
-                      library.onNamedChange(key);
-                    },
-                  }
+                : { ...library, named, onNamedChange: handleNamedChange }
             }
             onChange={(c) =>
               onlyChangeOnBlur ? setPending({ value: c }) : onChange(c)

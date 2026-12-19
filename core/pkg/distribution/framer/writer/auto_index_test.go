@@ -56,6 +56,16 @@ var _ = Describe("Writer AutoIndex", func() {
 		return host.Framer.OpenWriter(ctx, cfg)
 	}
 
+	// openAuto opens a sync writer of keys that stamps their missing indexes.
+	openAuto := func(ctx SpecContext, keys ...channel.Key) *writer.Writer {
+		GinkgoHelper()
+		return MustOpen(openWriter(ctx, writer.Config{
+			Keys:           keys,
+			AutoIndex:      new(true),
+			ControlSubject: testSubject,
+		}))
+	}
+
 	// readStamps returns the stamps of the first series of idx in tr.
 	readStamps := func(
 		ctx SpecContext,
@@ -74,11 +84,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "auto_idx_1")
 				data := createData(ctx, "auto_data_1", idx)
 				before := telem.Now()
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data.Key()},
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, data.Key())
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -100,11 +106,7 @@ var _ = Describe("Writer AutoIndex", func() {
 			func(ctx SpecContext) {
 				idx := createIndex(ctx, "auto_idx_2")
 				data := createData(ctx, "auto_data_2", idx)
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data.Key()},
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, data.Key())
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -189,11 +191,7 @@ var _ = Describe("Writer AutoIndex", func() {
 			func(ctx SpecContext) {
 				idx := createIndex(ctx, "mix_idx_3")
 				data := createData(ctx, "mix_data_3", idx)
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data.Key()},
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, data.Key())
 				explicit := telem.Now() + 10*telem.MillisecondTS
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{idx.Key(), data.Key()},
@@ -202,7 +200,7 @@ var _ = Describe("Writer AutoIndex", func() {
 						telem.NewSeriesV[float64](1),
 					},
 				))).To(BeTrue())
-				Eventually(telem.Now).Should(BeNumerically(">", explicit))
+				Eventually(ctx, telem.Now).Should(BeNumerically(">", explicit))
 				afterExplicit := telem.Now()
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -229,11 +227,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				}))[0]
 				keys := channel.Keys{data.Key(), virtual.Key()}
 				before := telem.Now()
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           keys,
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, keys...)
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
 					telem.NewSeriesV[int64](10, 20, 30),
@@ -256,11 +250,7 @@ var _ = Describe("Writer AutoIndex", func() {
 					createData(ctx, "shared_data_1", idx).Key(),
 					createData(ctx, "shared_data_2", idx).Key(),
 				}
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           keys,
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, keys...)
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
 					telem.NewSeriesV[float64](4, 5, 6),
@@ -282,11 +272,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				data2 := createData(ctx, "multi_data_b", idx2)
 				keys := channel.Keys{data1.Key(), data2.Key()}
 				before := telem.Now()
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           keys,
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, keys...)
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
 					telem.NewSeriesV[float64](10, 20, 30, 40),
@@ -311,11 +297,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx2 := createIndex(ctx, "coalign_idx_b")
 				data2 := createData(ctx, "coalign_data_b", idx2)
 				keys := channel.Keys{data1.Key(), data2.Key()}
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           keys,
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, keys...)
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
 					telem.NewSeriesV[float64](4, 5, 6),
@@ -374,11 +356,7 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "default_start_idx")
 				data := createData(ctx, "default_start_data", idx)
 				before := telem.Now()
-				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data.Key()},
-					AutoIndex:      new(true),
-					ControlSubject: testSubject,
-				}))
+				w := openAuto(ctx, data.Key())
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -777,12 +755,12 @@ var _ = Describe("Writer AutoIndex", func() {
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float32](1, 2, 3),
 				))).To(BeTrue())
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				idxSeries := res.Frame.Get(idx.Key()).Series[0]
 				expected := telem.TimeRange{
 					Start: idxSeries.ValueAt[telem.TimeStamp](0),
@@ -818,12 +796,12 @@ var _ = Describe("Writer AutoIndex", func() {
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
 				var res framer.StreamerResponse
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
 					telem.NewSeriesV[float64](1, 2, 3),
 				))).To(BeTrue())
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Frame.Get(idx.Key()).Series[0].Clock).
 					To(Equal(uint32(idx.Key())))
 				Expect(closer.Close()).To(Succeed())

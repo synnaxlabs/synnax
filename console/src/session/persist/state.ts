@@ -484,14 +484,16 @@ class Engine<S extends object> {
     for (const partition of partitions)
       entries.push(...((await partition.stage(state)) ?? []));
     const closed = this.closedWindows(context, state);
-    if (entries.length === 0 && closed.length === 0) return;
+    const stale = closed.flatMap((base) => this.partitions.get(base)?.occupied() ?? []);
+    if (entries.length === 0 && stale.length === 0) return;
     try {
       if (entries.length > 0) await this.db.setMany(entries);
-      if (closed.length > 0) await this.db.deleteMany(closed);
+      if (stale.length > 0) await this.db.deleteMany(stale);
     } catch (err) {
       throw new Error("failed to write the session state", { cause: err });
     }
     partitions.forEach((partition) => partition.commit());
+    closed.forEach((base) => this.partitions.delete(base));
   }
 
   /**
@@ -645,7 +647,7 @@ class Engine<S extends object> {
   }
 
   /**
-   * The keys of window partitions this engine wrote whose windows are gone. Window
+   * The bases of window partitions this engine holds whose windows are gone. Window
    * keys are minted fresh per open, so a partition left behind is one the store
    * carries forever.
    */
@@ -654,13 +656,9 @@ class Engine<S extends object> {
     if (core == null || project == null) return [];
     const prefix = `window.${core}.${project}.`;
     const live = new Set(this.getWindows(state).map((key) => `${prefix}${key}`));
-    const stale: string[] = [];
-    for (const [base, partition] of this.partitions)
-      if (base.startsWith(prefix) && !live.has(base)) {
-        stale.push(...partition.occupied());
-        this.partitions.delete(base);
-      }
-    return stale;
+    return [...this.partitions.keys()].filter(
+      (base) => base.startsWith(prefix) && !live.has(base),
+    );
   }
 
   /** One partition per window the session is running, under the given context. */

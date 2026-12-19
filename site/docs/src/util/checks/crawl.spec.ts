@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import fs from "fs";
 import { describe, expect, it } from "vitest";
 
-import { docFiles, enumerateRoutes } from "@/util/checks/crawl";
+import { docFiles, enumerateRoutes, locate, locateSource } from "@/util/checks/crawl";
 
 describe("crawl", () => {
   describe("docFiles", () => {
@@ -27,6 +28,26 @@ describe("crawl", () => {
         expect(f).toMatch(/\.mdx$/);
         expect(f).not.toMatch(/(^|\/)_/);
       }
+    });
+  });
+
+  describe("locateSource", () => {
+    const ROUTE = "/reference/channels/create";
+    const NEEDLE = "<Client.Tabs";
+
+    it("should point at the n-th match after skipping the ones before it", () => {
+      const first = locateSource(ROUTE, NEEDLE);
+      const second = locateSource(ROUTE, NEEDLE, 1);
+      if (first == null || second == null) throw new Error("no Client.Tabs found");
+      expect(second.line).toBeGreaterThan(first.line);
+      const lines = fs.readFileSync(second.file, "utf8").split("\n");
+      expect(lines[first.line - 1]).toContain(NEEDLE);
+      expect(lines[second.line - 1]).toContain(NEEDLE);
+    });
+
+    it("should return null when it skips every match", () => {
+      expect(locateSource(ROUTE, NEEDLE, 1000)).toBeNull();
+      expect(locate(ROUTE, NEEDLE, 1000)).toBe(ROUTE);
     });
   });
 

@@ -16,7 +16,7 @@ data arrives, and every caller's choice is wrong for some input.
 
 With this RFC, Cesium starts each index at that index's first timestamp. `Start` keeps
 the three jobs that need a time before data arrives. When a caller leaves `Start` out,
-the claim starts at the time the writer opens on the Core.
+the claim starts at the first sample that the writer stores.
 
 For callers, `start` becomes optional in every client, and almost every caller drops it.
 
@@ -71,6 +71,8 @@ of each index, so Cesium makes the choice.
 - **Control claim**: The time range of a writer's control region (RFC 0014). It runs
   from its start to the end of time, and moves back to a domain that starts before it.
   Writers with overlapping claims on one channel compete by authority.
+- **Storage claim**: The time range that a writer holds in Cesium. It keeps late data
+  and deletes out, and holds no authority.
 - **Open check**: When a writer opens, Cesium fails it if stored data on one of its
   channels holds the start.
 - **Open time**: The time on the Core when the writer opens.
@@ -82,18 +84,22 @@ of each index, so Cesium makes the choice.
 | Job                           | Today, from | After, from                                    |
 | ----------------------------- | ----------- | ---------------------------------------------- |
 | Domain start of each index    | `Start`     | The first timestamp written to the index (NEW) |
-| Control claim start           | `Start`     | `Start`, or the open time when zero (NEW)      |
+| Storage claim start           | `Start`     | `Start`, or the first sample when zero (NEW)   |
 | Open check                    | `Start`     | `Start`, only when it is not zero              |
 | Position of a data-only group | `Start`     | `Start`, which must not be zero (NEW)          |
 
 Only the domain start needs the data, so only the domain start moves. The other three
 jobs need a time before data arrives, so they stay on `Start`.
 
+The control claim of a writer with no `Start` still starts at the open time, in the
+Core. Every control claim runs to the end of time, so two of them always overlap, and
+their starts decide nothing.
+
 ### 3.1 The example, after
 
 The MQTT task opens its writer when the task starts, with no `Start`. The Core opens it
-at 12:00:03, so the claim starts at 12:00:03. On frame 1, the `arrival_time` group gets
-its first index sample and starts its domain at 12:00:05. The `sensor_time` group has no
+at 12:00:03, and it claims no time yet. On frame 1, the `arrival_time` group gets its
+first index sample and starts its domain at 12:00:05. The `sensor_time` group has no
 data yet, so it has no start yet. On frame 2, the `sensor_time` group starts its domain
 at 12:00:04. The two groups do not wait for each other.
 
@@ -101,15 +107,15 @@ at 12:00:04. The two groups do not wait for each other.
 
 The write path, from top to bottom:
 
-| Layer         | Code                                      | Role after this RFC                                                      |
-| ------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
-| Clients       | Python, TypeScript, C++                   | Leave `start` out, except for a data-only write                          |
-| API           | `api/framer.WriterConfig.Start`           | Passes the value through, zero included                                  |
-| Distribution  | `distribution/framer/writer.Config.Start` | Passes the value to each Core that leases a channel                      |
-| Cesium writer | `cesium.WriterConfig.Start`               | Fails at open on a data-only group with no `Start` (NEW)                 |
-| Index group   | `idxWriter`                               | Gives its first index timestamp to its channels (NEW)                    |
-| Unary writer  | `unary.Writer`                            | Claims from `Start` or the open time, moves the claim back to its domain |
-| Domain writer | `domain.Writer`                           | Opens with no start and takes one before it writes (NEW)                 |
+| Layer         | Code                                      | Role after this RFC                                                    |
+| ------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
+| Clients       | Python, TypeScript, C++                   | Leave `start` out, except for a data-only write                        |
+| API           | `api/framer.WriterConfig.Start`           | Passes the value through, zero included                                |
+| Distribution  | `distribution/framer/writer.Config.Start` | Passes the value to each Core that leases a channel                    |
+| Cesium writer | `cesium.WriterConfig.Start`               | Fails at open on a data-only group with no `Start` (NEW)               |
+| Index group   | `idxWriter`                               | Gives its first index timestamp to its channels (NEW)                  |
+| Unary writer  | `unary.Writer`                            | Claims from `Start` or its first sample, moves the claim to its domain |
+| Domain writer | `domain.Writer`                           | Opens with no start and takes one before it writes (NEW)               |
 
 Cesium makes every choice about where a domain starts. The layers above it carry a value
 and do not read it. A new caller gets the right behavior without new code.
@@ -166,7 +172,7 @@ a missing start changes:
 
 ```typescript
 // A bare channel list. Before: start was TimeStamp.now() on the client's clock.
-// After: no start. The claim starts when the writer opens on the Core.
+// After: no start. The claim starts at the first sample that the writer stores.
 const writer = await client.openWriter(["time", "temperature"]);
 
 // The object form with no start. Before: start was the Unix epoch. On an empty
@@ -201,11 +207,11 @@ framer.WriterConfig{ControlSubject: subject, Keys: writeKeys}
 full contract, and the layers above it keep a shorter doc:
 
 ```go
-// Start marks the start of the writer's control region. When Start is zero, the
-// region starts at the time the writer opens. If a sample exists for any channel at
-// a non-zero Start, the writer fails to open. The domains of each index start at
-// the first timestamp written to that index, not at Start. The region moves back to
-// a domain that starts before it.
+// Start marks the start of the writer's claim. When Start is zero, the writer claims
+// no time until its first write. If a sample exists for any channel at a non-zero
+// Start, the writer fails to open. The domains of each index start at the first
+// timestamp written to that index, not at Start. The claim moves back to a domain
+// that starts before it.
 //
 // A writer that writes data channels without their index needs a Start that is a
 // sample of that index.
@@ -330,6 +336,9 @@ its first write instead, as a writer error. In Python and TypeScript, the next `
 or `close` raises it. In a read task, the task status shows it. A caller that wants the
 error at open passes a `Start`.
 
+A writer that closes before any commit gives its storage claim back, also when another
+writer with no `Start` shares the claim. Late data for that time then stores.
+
 ### 6.2 Read tasks claim control at task start
 
 Read tasks now open their writer when the task starts, not at the first frame. A read
@@ -367,11 +376,10 @@ anchor used to be `Start`. A zero `Start` is not an index sample, so the anchor 
 the start of the writer's first domain (`sessionStart`,
 `cesium/internal/unary/writer.go:152`).
 
-### 7.3 The open time comes from the Core that leases the channel
+### 7.3 No clock sets a claim
 
-Each unary writer reads the time when it opens (`cesium/internal/unary/writer.go:215`).
-In a cluster, that is the clock of the Core that leases the channel. All gates on one
-channel live on that Core, so they compare times from one clock.
+A writer with no `Start` reads no clock for its claim. The claim comes from the stamps
+that the writer stores, so a Core whose clock is behind or ahead holds the same time.
 
 ### 7.4 A data-only group fails at open without a `Start`
 
@@ -418,13 +426,16 @@ and removes the `AutoIndex` default. Phase 3 fixes SY-5057 in the Core. Phase 6 
    InfluxDB, TimescaleDB, ClickHouse, AVEVA PI, IoTDB, TDengine, ArcticDB) keeps order
    per series or table, never per writer session. One writer per index in each caller
    was rejected: each caller repeats the fix, and each new caller must repeat it again.
-2. **`Start` narrows instead of going away**: SY-4209 proposed to remove it. A gate
-   needs a claim when it opens, and a data-only group needs a position in its index. A
-   new field for the same jobs adds nothing. The trade is real: `Start` means a claim
-   for most writers and an index position for one rare case.
+2. **`Start` narrows instead of going away**: SY-4209 proposed to remove it. A caller
+   can hold time before its data arrives, and a data-only group needs a position in its
+   index. A new field for the same jobs adds nothing. The trade is real: `Start` means a
+   claim for most writers and an index position for one rare case.
 3. **Zero means the Core decides, not the client's clock**: SY-4189 proposed a default
    of the client's current time. A client clock that is behind the Core's opens a claim
-   in the past. The open time on the Core and the first timestamp are both exact.
+   in the past. The claim first started at the open time on the Core, as a control gate
+   needed a time when it opened. Control has left Cesium since, and that claim refused
+   late data while the writer was idle, so the claim now starts at the first timestamp
+   (RFC 0095 §4.2).
 4. **A given `Start` is checked at open**: A writer that states where it begins learns
    about a conflict before it sends data, and shipped clients get the error where they
    get it today. The trade is real: a writer whose first timestamp is before its `Start`

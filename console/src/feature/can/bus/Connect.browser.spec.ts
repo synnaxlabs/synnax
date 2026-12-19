@@ -22,8 +22,7 @@ import { commitFieldInput } from "@/platform/task/testutil";
 const client = createTestClient();
 
 const SETTINGS = {
-  backend: "socketcan",
-  interface: "can1",
+  adapter: { backend: "socketcan", interface: "can1" },
   bitrate: 250000,
   fd: { dataBitrate: 4000000 },
   listenOnly: true,
@@ -153,7 +152,10 @@ describe("CAN.Bus.useConnectModal", () => {
     pressSubmit();
     expect(await result()).toBe(bus.key);
     const stored = await client.can.buses.retrieve({ key: bus.key });
-    expect(stored).toMatchObject({ name: renamed, interface: "can2" });
+    expect(stored).toMatchObject({
+      name: renamed,
+      adapter: { backend: "socketcan", interface: "can2" },
+    });
   });
 
   it("should show the schema error of a blank interface at its input", async () => {

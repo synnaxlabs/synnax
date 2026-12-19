@@ -73,12 +73,15 @@ class _Pair:
 
 class Proxy:
     """A TCP proxy in front of the live Core that can silently kill connections
-    without touching the Core. Point a client at `port`.
+    without touching the Core. Point a client at `host` and `port`.
 
     :param stall_after_open: Blackholes every WebSocket connection right after the
     Core's first message.
     """
 
+    # Windows takes about 2 s to refuse a connection, so a client that tried ::1
+    # before an IPv4-only proxy would start each connection late.
+    host = "127.0.0.1"
     port: int
 
     def __init__(
@@ -89,7 +92,7 @@ class Proxy:
     ) -> None:
         self._target = (host, port)
         self._stalled_after_open = stall_after_open
-        self._server = socket.create_server(("localhost", 0))
+        self._server = socket.create_server((self.host, 0))
         self._server.settimeout(0.05)
         self.port = self._server.getsockname()[1]
         self._pairs: set[_Pair] = set()

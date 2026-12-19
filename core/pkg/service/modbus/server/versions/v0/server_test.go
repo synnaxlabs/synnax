@@ -114,6 +114,7 @@ var _ = Describe("Server", func() {
 		s := server()
 		s.Connection = v0.Connection{Variant: rtu()}
 		s.Reads = []v0.Read{{
+			Key: "4",
 			Location: holding(5, v0.WholeValue{
 				DataType:     telem.NumericDataTypeFloat32,
 				WordsSwapped: new(true),
@@ -121,6 +122,7 @@ var _ = Describe("Server", func() {
 			Index:   3,
 			Channel: 4,
 		}, {
+			Key: "5",
 			Location: v0.Location{Variant: v0.InputRegisterLocation{
 				BaseLocation: v0.BaseLocation{Address: 6},
 				Value:        v0.Value{Variant: v0.BitValue{Bit: 3}},
@@ -128,11 +130,12 @@ var _ = Describe("Server", func() {
 			Index:   3,
 			Channel: 5,
 		}, {
+			Key:      "6",
 			Location: holding(7, v0.StringValue{Length: 8}),
 			Index:    3,
 			Channel:  6,
 		}}
-		s.Writes = []v0.Write{{Location: writeCoil(1), Channel: 7}}
+		s.Writes = []v0.Write{{Key: "7", Location: writeCoil(1), Channel: 7}}
 		var decoded v0.Server
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(s)), &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(s))
@@ -247,22 +250,42 @@ var _ = Describe("Server", func() {
 		Entry("a negative delay", func(s *v0.Server) {
 			s.RequestPolicy.Delay = -1
 		}, "delay"),
+		Entry("a read with no key", func(s *v0.Server) {
+			s.Reads = []v0.Read{{Location: coil(0), Index: 1, Channel: 2}}
+		}, "reads.0.key"),
+		Entry("two reads with one key", func(s *v0.Server) {
+			s.Reads = []v0.Read{
+				{Key: "2", Location: coil(0), Index: 1, Channel: 2},
+				{Key: "2", Location: coil(1), Index: 1, Channel: 3},
+			}
+		}, "reads.1.key"),
+		Entry("a write with no key", func(s *v0.Server) {
+			s.Writes = []v0.Write{{Location: writeCoil(0), Channel: 1}}
+		}, "writes.0.key"),
+		Entry("two writes with one key", func(s *v0.Server) {
+			s.Writes = []v0.Write{
+				{Key: "1", Location: writeCoil(0), Channel: 1},
+				{Key: "1", Location: writeCoil(1), Channel: 2},
+			}
+		}, "writes.1.key"),
 		Entry("a read with no index", func(s *v0.Server) {
 			s.Reads = []v0.Read{{
+				Key:      "2",
 				Location: coil(0),
 				Channel:  1,
 			}}
 		}, "reads.0.index"),
 		Entry("a read with no channel", func(s *v0.Server) {
 			s.Reads = []v0.Read{
-				{Location: coil(0), Index: 1},
+				{Key: "2", Location: coil(0), Index: 1},
 			}
 		}, "reads.0.channel"),
 		Entry("a read with no table", func(s *v0.Server) {
-			s.Reads = []v0.Read{{Index: 1, Channel: 2}}
+			s.Reads = []v0.Read{{Key: "2", Index: 1, Channel: 2}}
 		}, "reads.0.location.table"),
 		Entry("a read with no value type", func(s *v0.Server) {
 			s.Reads = []v0.Read{{
+				Key:      "2",
 				Location: holding(0, nil),
 				Index:    1,
 				Channel:  2,
@@ -270,6 +293,7 @@ var _ = Describe("Server", func() {
 		}, "reads.0.location.value.type"),
 		Entry("a read of bit 16", func(s *v0.Server) {
 			s.Reads = []v0.Read{{
+				Key:      "2",
 				Location: holding(0, v0.BitValue{Bit: 16}),
 				Index:    1,
 				Channel:  2,
@@ -277,6 +301,7 @@ var _ = Describe("Server", func() {
 		}, "reads.0.location.value.bit"),
 		Entry("a read of an empty string", func(s *v0.Server) {
 			s.Reads = []v0.Read{{
+				Key:      "2",
 				Location: holding(0, v0.StringValue{}),
 				Index:    1,
 				Channel:  2,
@@ -284,6 +309,7 @@ var _ = Describe("Server", func() {
 		}, "reads.0.location.value.length"),
 		Entry("a read of a string of 251 characters", func(s *v0.Server) {
 			s.Reads = []v0.Read{{
+				Key:      "2",
 				Location: holding(0, v0.StringValue{Length: 251}),
 				Index:    1,
 				Channel:  2,
@@ -291,6 +317,7 @@ var _ = Describe("Server", func() {
 		}, "reads.0.location.value.length"),
 		Entry("a write of an unknown data type", func(s *v0.Server) {
 			s.Writes = []v0.Write{{
+				Key: "1",
 				Location: v0.WriteLocation{
 					Variant: v0.HoldingRegisterWriteLocation{
 						Value: v0.WriteValue{
@@ -304,7 +331,7 @@ var _ = Describe("Server", func() {
 			}}
 		}, "writes.0.location.value.data_type"),
 		Entry("a write with no channel", func(s *v0.Server) {
-			s.Writes = []v0.Write{{Location: writeCoil(0)}}
+			s.Writes = []v0.Write{{Key: "1", Location: writeCoil(0)}}
 		}, "writes.0.channel"),
 	)
 })

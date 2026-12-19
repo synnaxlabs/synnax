@@ -66,8 +66,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         x::json::Parser &cfg
     ):
         BaseReadTaskConfig(cfg) {
-        if (this->sample_rate > x::telem::Rate(0) &&
-            this->stream_rate > x::telem::Rate(0)) {
+        if (!cfg.field_has_err("sample_rate") && !cfg.field_has_err("stream_rate")) {
             const auto ratio = telem::whole_ratio(this->sample_rate, this->stream_rate);
             if (!ratio) {
                 cfg.field_err(
@@ -126,6 +125,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.field_err("channels", "task must have at least one enabled channel");
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, this->channels.size());
+        if (cfg.error()) return;
 
         channel::sort_by_position(this->channels);
 
@@ -309,8 +310,10 @@ public:
         for (auto &ser: *fr.series)
             ser.clear();
         this->times.clear();
-        if (res.error = this->reader->read(breaker, fr, this->times); res.error)
+        if (res.error = this->reader->read(breaker, fr, this->times); res.error) {
+            fr.clear();
             return res;
+        }
         if (!breaker.running()) {
             fr.clear();
             return res;
@@ -326,8 +329,12 @@ public:
             fr.clear();
             return res;
         }
-        if (res.error = this->calibrations.transform(fr); res.error) return res;
-        if (res.error = this->cfg.scales.transform(fr); res.error) return res;
+        if (res.error = this->calibrations.transform(fr); !res.error)
+            res.error = this->cfg.scales.transform(fr);
+        if (res.error) {
+            fr.clear();
+            return res;
+        }
         for (size_t i = this->cfg.channels.size(); i < fr.series->size(); ++i)
             fr.series->at(i).write(this->times);
         return res;

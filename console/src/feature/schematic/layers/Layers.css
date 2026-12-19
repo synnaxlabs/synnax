@@ -132,10 +132,6 @@
     box-shadow: inset 0 -2px 0 var(--pluto-primary-z);
 }
 
-.console-schematic-layers__item--drop-inside {
-    box-shadow: inset 0 0 0 2px var(--pluto-primary-z);
-}
-
 .console-schematic-layers__glyph {
     flex: 0 0 2.5rem;
     width: 2.5rem;

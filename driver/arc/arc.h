@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/task/task.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
@@ -27,7 +28,7 @@
 
 namespace driver::arc {
 /// @brief integration name for arc runtime.
-const std::string INTEGRATION_NAME = "arc";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_ARC;
 /// @brief task type for arc runtime tasks.
 const std::string TASK_TYPE = "arc";
 
@@ -39,19 +40,16 @@ struct Config {
 
     template<typename Parser>
     void override(Parser &p) {
-        const auto delay_s = p.field(
+        const auto delay = x::telem::span_field(
+            p,
             "calculation_reload_delay",
-            this->calculation_reload_delay.seconds()
+            this->calculation_reload_delay,
+            x::telem::SECOND
         );
-        // The cast is undefined for NaN or a value out of range, so check first.
-        const auto delay_ns = delay_s * 1e9;
-        if (!(delay_ns >= 0 &&
-              delay_ns < static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+        if (delay < x::telem::TimeSpan::ZERO())
             p.field_err("calculation_reload_delay", "must be zero or more seconds");
         else
-            this->calculation_reload_delay = x::telem::TimeSpan(
-                static_cast<int64_t>(delay_ns)
-            );
+            this->calculation_reload_delay = delay;
     }
 };
 
@@ -59,8 +57,6 @@ struct Config {
 class Factory final : public task::Factory {
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     Config config;
-    /// @brief the keys of resolved status sets, or the error that kept them from
-    /// loading, whose data tells the user what to do.
     std::pair<std::shared_ptr<status::Keys>, x::errors::Error> keys;
 
     /// @brief configures an arc runtime task.

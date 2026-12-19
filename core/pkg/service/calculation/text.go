@@ -51,7 +51,8 @@ func (s *Service) TextWritten(
 	}
 	now := s.written.Now()
 	var calcs []Calculation
-	if err := s.table.NewRetrieve().Entries(&calcs).Exec(ctx, snap); err != nil {
+	if err := gorp.BindValues(s.table.NewRetrieve(), &calcs).
+		Exec(ctx, snap); err != nil {
 		return nil, 0, err
 	}
 	keys := make([]Key, len(calcs))
@@ -123,6 +124,7 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			symbols,
+			nil,
 			c.Reads,
 			nil,
 		)
@@ -158,9 +160,8 @@ func (s *Service) read(
 	key Key,
 ) (Calculation, error) {
 	var c Calculation
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Calculation](key)).
-		Entry(&c).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Calculation](key)), &c).
 		Exec(ctx, snap)
 	return c, err
 }
@@ -181,7 +182,7 @@ func (s *Service) moveStamps(tx gorp.Tx, keys ...Key) {
 // a cascade, such as the delete of its output, which runs no code of the service.
 func (s *Service) moveCascadeStamps(
 	_ context.Context,
-	changes gorp.TxReader[Key, Calculation],
+	changes gorp.TxReader[Key, *Calculation],
 ) {
 	for c := range changes {
 		if c.Kind == gorp.ChangeDelete && c.Derived {

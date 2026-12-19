@@ -41,7 +41,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.access.policy")
+	v := validate.New()
 	v.NotNil("rbac", c.RBAC)
 	return v.Error()
 }

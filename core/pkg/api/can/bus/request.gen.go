@@ -57,7 +57,7 @@ func ApplyRetrieve(r RetrieveRequest, q canbus.Retrieve) (canbus.Retrieve, error
 		q = q.Where(canbus.MatchSearch(r.SearchTerm))
 	}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return canbus.Retrieve{}, err
 		}
@@ -75,9 +75,9 @@ func ApplyRetrieve(r RetrieveRequest, q canbus.Retrieve) (canbus.Retrieve, error
 	return q, nil
 }
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() (canbus.Order, error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) (canbus.Order, error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc

@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 func TestAPIArc(t *testing.T) {
@@ -53,10 +54,13 @@ func TestAPIArc(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	node       testutil.Node
-	svc        *service.Layer
-	binder     *bind.Service
-	db         *gorp.DB
+	node   testutil.Node
+	svc    *service.Layer
+	binder *bind.Service
+	db     *gorp.DB
+	// stopClock ends the stops of deletes. It never moves, so a delete waits for each
+	// stop until the task reports it.
+	stopClock  *timetestutil.Clock
 	rbacSvc    *rbac.Service
 	userSvc    *user.Service
 	arcSvc     *arc.Service
@@ -106,6 +110,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpenContext(layer.Open(ctx, node))
+	stopClock = &timetestutil.Clock{}
+	StartRun(svc.Arc.Run)
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	rackSvc = svc.Rack
@@ -122,7 +128,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		RBAC:        rbacSvc,
 		Channel:     channelSvc,
-		Status:      svc.Status,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,
@@ -142,12 +147,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Calculation: svc.Calculation,
 		RBAC:        rbacSvc,
-		DispatchChannel: bind.WritePreparedRetrievable(
+		DispatchChannel: bind.WritePrepared(
 			binder,
 			apiChannelSvc.PrepareDispatch,
 			apiChannelSvc.DispatchPrepared,
 		),
-		Stopper: svc.TaskStopper,
+		Stopper: MustSucceed(task.NewStopper(task.StopperConfig{
+			DB:     db,
+			Task:   svc.Task,
+			Status: svc.Status,
+			Framer: svc.Framer,
+			Clock:  stopClock,
+		})),
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	del = bind.WritePrepared(binder, apiSvc.PrepareDelete, apiSvc.Delete)

@@ -80,6 +80,12 @@ func (f *holdReadFile) ReadAt(p []byte, off int64) (int, error) {
 var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 	for fsName, makeFS := range FileSystems {
 		Context("FS: "+fsName, func() {
+			untimed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
+				return cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: channels,
+				}
+			}
 			timed := func(channels []cesium.ChannelKey) cesium.IteratorConfig {
 				return cesium.IteratorConfig{
 					Bounds:   telem.TimeRangeMax,
@@ -94,12 +100,13 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					ctx SpecContext,
 					config func(channels []cesium.ChannelKey) cesium.IteratorConfig,
 					holdClock bool,
+					opts ...cesium.Option,
 				) {
 					h := &readHold{
 						entered: make(chan struct{}),
 						release: make(chan struct{}),
 					}
-					db := mustOpenDBOnFS(ctx, &holdReadFS{FS: makeFS(), h: h})
+					db := mustOpenDBOnFS(ctx, &holdReadFS{FS: makeFS(), h: h}, opts...)
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a, b}
@@ -138,12 +145,12 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values(n, 2*base)),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(telem.Second, 10, 0)
 					cfg := config([]cesium.ChannelKey{a, b})
 					iter := MustSucceed(db.OpenIterator(cfg))
-					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					next, done := make(chan bool, 1), make(chan struct{})
 					DeferCleanup(func() {
 						select {
@@ -163,7 +170,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					h.mu.Unlock()
 					go func() {
 						defer close(done)
-						next <- iter.Next(telem.TimeSpanMax)
+						next <- iter.Next(ctx, telem.TimeSpanMax)
 					}()
 					By(
 						"Holding the read inside its first file read of the held channel",
@@ -172,6 +179,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(500*telem.Millisecond, 21, 1000)
@@ -268,20 +276,32 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(stored.Get(b).Series[0].Unmarshal[int64]()).
 						To(Equal(values(21, 2000)))
 				},
-				Entry("a read with no clock", func(
-					channels []cesium.ChannelKey,
-				) cesium.IteratorConfig {
-					return cesium.IteratorConfig{
-						Bounds:   telem.TimeRangeMax,
-						Channels: channels,
-					}
-				}, false),
+				Entry("a read with no clock", untimed, false),
 				Entry("a read that holds the stamps of each channel", timed, false),
 				Entry(
 					"a read that holds the stamps of each channel, held in its first "+
 						"read of the clock",
 					timed,
 					true,
+				),
+				Entry(
+					"a read on the pointer log with no clock",
+					untimed,
+					false,
+					cesium.WithPointerLog(),
+				),
+				Entry(
+					"a read on the pointer log that holds the stamps of each channel",
+					timed,
+					false,
+					cesium.WithPointerLog(),
+				),
+				Entry(
+					"a read on the pointer log that holds the stamps of each channel, "+
+						"held in its first read of the clock",
+					timed,
+					true,
+					cesium.WithPointerLog(),
 				),
 			)
 
@@ -293,15 +313,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -323,7 +335,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					// span returns the values from first to last, one more at each
 					// step.
@@ -341,9 +353,9 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
 					move := func(forward bool) bool {
 						if forward {
-							return iter.Next(step)
+							return iter.Next(ctx, step)
 						}
-						return iter.Prev(step)
+						return iter.Prev(ctx, step)
 					}
 					read := func() []int64 {
 						series := iter.Value().Get(a)
@@ -370,17 +382,18 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					old, ahead, behind := 10, span(110, 119), span(100, 109)
 					if forward {
 						write(10, 19, 0)
-						Expect(iter.SeekFirst()).To(BeTrue())
+						Expect(iter.SeekFirst(ctx)).To(BeTrue())
 					} else {
 						old, ahead, behind = 20, behind, ahead
 						write(20, 29, 0)
-						Expect(iter.SeekLast()).To(BeTrue())
+						Expect(iter.SeekLast(ctx)).To(BeTrue())
 					}
 					Expect(move(forward)).To(BeTrue())
 					Expect(read()).To(Equal(span(0, 9)))
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						telem.NewRangeSeconds(old, old+10),
 					)).To(Succeed())
 					write(10, 29, 100)
@@ -451,22 +464,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 			}
 			ms := func(m int64) telem.TimeStamp { return telem.TimeStamp(m) * telem.MillisecondTS }
 			DescribeTable(
-				"Should give the rest of the old domain, then the data past its end, "+
-					"each instant once and in time order, with no error, when a delete "+
-					"and a rewrite replace the domain that a chunk read stopped inside",
+				"Should give the data that a delete and a rewrite leave past the "+
+					"position of a chunk read, each instant once and in time order, with "+
+					"no error, when they replace the domain that the read stopped inside",
 				func(ctx SpecContext, writes []rewrite, want []int64) {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, a, telem.Int64T)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -487,7 +492,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(rewrite{first: 10_000, last: 19_000, step: 1_000})
 					for _, r := range writes {
@@ -509,14 +514,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						}
 						return out
 					}
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(
 						read(),
 					).To(Equal([]int64{10_000, 11_000, 12_000, 13_000, 14_000}))
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					for _, r := range writes {
@@ -526,7 +532,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}
 					// The bound makes a read that does not end fail instead of hang.
 					var after []int64
-					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 						after = append(after, read()...)
 					}
 					Expect(iter.Error()).To(Succeed())
@@ -536,15 +542,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					"when the rewrite has fewer stamps before the position of the read",
 					[]rewrite{{version: 1, first: 10_000, last: 28_000, step: 2_000}},
 					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
-						1_020_000, 1_022_000, 1_024_000, 1_026_000, 1_028_000,
+						1_016_000, 1_018_000, 1_020_000, 1_022_000, 1_024_000,
+						1_026_000, 1_028_000,
 					},
 				),
 				Entry(
 					"when the rewrite starts after the domain started",
 					[]rewrite{{version: 1, first: 12_000, last: 29_000, step: 1_000}},
 					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
+						1_015_000, 1_016_000, 1_017_000, 1_018_000, 1_019_000,
 						1_020_000, 1_021_000, 1_022_000, 1_023_000, 1_024_000,
 						1_025_000, 1_026_000, 1_027_000, 1_028_000, 1_029_000,
 					},
@@ -552,29 +558,19 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 				Entry(
 					"when the delete has no rewrite, and a later domain follows",
 					[]rewrite{{first: 30_000, last: 34_000, step: 1_000}},
-					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
-						30_000, 31_000, 32_000, 33_000, 34_000,
-					},
+					[]int64{30_000, 31_000, 32_000, 33_000, 34_000},
 				),
 			)
 
-			It("Should give the rest of the old domain once, in time order, with no "+
-				"error, when a delete and a rewrite with the same stamps and shorter "+
-				"strings replace the domain that a chunk read stopped inside",
+			It("Should give the rewritten data past the position of the read once, in "+
+				"time order, with no error, when a delete and a rewrite with the same "+
+				"stamps and shorter strings replace the domain that a chunk read "+
+				"stopped inside",
 				func(ctx SpecContext) {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
-					)).To(Succeed())
+					createWithIndex(ctx, db, idx, str, telem.StringT)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.
@@ -599,7 +595,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							telem.NewSeries(values),
 						}), nil))
 						MustSucceed2(w.Commit(ctx, nil))
-						Expect(w.Close()).To(Succeed())
+						Expect(w.Close(ctx)).To(Succeed())
 					}
 					write(0, 12)
 					iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
@@ -617,26 +613,27 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 						}
 						return out
 					}
-					Expect(iter.SeekFirst()).To(BeTrue())
-					Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(read()).To(Equal([]string{
 						"v0@10000", "v0@11000", "v0@12000", "v0@13000",
 					}))
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(1, 0)
 					// The bound makes a read that does not end fail instead of hang.
 					var after []string
-					for n := 0; n < 20 && iter.Next(cesium.AutoSpan); n++ {
+					for n := 0; n < 20 && iter.Next(ctx, cesium.AutoSpan); n++ {
 						after = append(after, read()...)
 					}
 					Expect(iter.Error()).To(Succeed())
 					Expect(after).To(Equal([]string{
-						"v0@14000", "v0@15000", "v0@16000",
-						"v0@17000", "v0@18000", "v0@19000",
+						"v1@14000", "v1@15000", "v1@16000",
+						"v1@17000", "v1@18000", "v1@19000",
 					}))
 				},
 			)

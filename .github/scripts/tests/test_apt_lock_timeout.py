@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "apt_lock_timeout.sh"
 SETTING = 'DPkg::Lock::Timeout "600";\n'
@@ -27,18 +27,12 @@ class Harness:
     """A stub sudo first on PATH, and an apt config file in a temporary directory."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "sudo").write_text(SUDO)
-        (bin_dir / "sudo").chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"sudo": SUDO})
         self.conf = path / "90-lock-timeout"
         self.sudo_log = path / "sudo.log"
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "SUDO_LOG": str(self.sudo_log),
-            "APT_CONF_FILE": str(self.conf),
-        }
+        self.env = stub_env(
+            bin_dir, SUDO_LOG=str(self.sudo_log), APT_CONF_FILE=str(self.conf)
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

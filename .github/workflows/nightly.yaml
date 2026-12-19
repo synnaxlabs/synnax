@@ -68,13 +68,36 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
-      - name: Check the oldest supported TypeScript
+      - name: Check the supported TypeScript minors
         run: scripts/check_declarations_ts.sh --window
 
-  # Outside CI, so a new Deno or Bun release fails neither PRs nor a Release that reuses
-  # this run.
+  # Not in PR CI, so a Node.js end of life or a new LTS line never fails every open PR.
+  node-lines:
+    name: Check the Node.js lines against the release schedule
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            alamos/ts
+            client/ts
+            freighter/ts
+            x/ts
+          persist-credentials: false
+
+      - name: Check the Node.js lines
+        run: python3 .github/scripts/check_node_lines.py
+
+  # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release
+  # that reuses this run.
   latest-runtimes:
-    name: Smoke-test the client on the latest Deno and Bun
+    name: Smoke-test the client on the latest Deno, Bun, and Electron
     needs: ci
     if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
     permissions:
@@ -92,6 +115,53 @@ jobs:
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # Pull requests check the minimum browsers only with static analysis. No download of
+  # Safari 17.4 runs on our runners, so it has no test here.
+  oldest-browsers:
+    name: Smoke-test the client on the oldest Chrome and Firefox
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Start Core
+        uses: ./.github/actions/start-service
+        env:
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ needs.ci.outputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY SYNNAX_PASSWORD
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
+
+      # Playwright's list of packages for Firefox and Chromium covers the old ones too.
+      - name: Install the packages that the browsers need
+        timeout-minutes: 10
+        run: |
+          .github/scripts/apt_lock_timeout.sh
+          .github/scripts/apt_drop_microsoft.sh
+          pnpm --filter @synnaxlabs/client exec playwright install-deps chromium firefox
+
+      - name: Smoke-test the packed client
+        timeout-minutes: 10
+        run: pnpm --filter @synnaxlabs/client smoke:oldest
 
   # Outside CI, so a new major or pre-release of a dependency fails neither PRs nor a
   # Release that reuses this run. The published packages set no upper bound on their
@@ -113,6 +183,7 @@ jobs:
     with:
       directory: ${{ matrix.directory }}
       newest: true
+      windows: true
 
   newest-python-freighter:
     name: Test Freighter on the newest dependencies
@@ -126,6 +197,7 @@ jobs:
       directory: freighter/py
       freighter_image: ${{ needs.ci.outputs.freighter_image }}
       newest: true
+      windows: true
 
   newest-python-client:
     name: Test the Python client on the newest dependencies
@@ -140,8 +212,134 @@ jobs:
       directory: client/py
       newest: true
       type_check_dir: ./synnax ./examples ./tests
+      windows: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+
+  # Outside CI, so a wheel that piwheels lacks, or an outage there, fails neither PRs nor
+  # a Release that reuses this run.
+  raspberry-pi:
+    name: Test the Python client for 32-bit Raspberry Pi OS
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.py.packages.yaml
+    with:
+      raspberry_pi: true
+
+  # The published TypeScript packages set caret ranges on their runtime dependencies, so
+  # these jobs test the newest version in each range before users install it.
+  newest-ts:
+    name: Test ${{ matrix.name }} (TypeScript) on the newest dependencies
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Alamos
+            directory: alamos/ts
+            package: alamos
+          - name: X
+            directory: x/ts
+            package: x
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: ${{ matrix.directory }}
+      lint: false
+      newest: true
+      package: ${{ matrix.package }}
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  newest-ts-freighter:
+    name: Test Freighter (TypeScript) on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.freighter_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      directory: freighter/ts
+      freighter_image: ${{ needs.ci.outputs.freighter_image }}
+      lint: false
+      newest: true
+      package: freighter
+    secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  newest-ts-client:
+    name: Test the TypeScript client on the newest dependencies
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.core_image != '' }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/test.ts.yaml
+    with:
+      browsers: true
+      core_image: ${{ needs.ci.outputs.core_image }}
+      directory: client/ts
+      lint: false
+      newest: true
+      package: client
+      runtimes: true
+    secrets:
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  # The pull request gate leaves out the Gorp benchmarks, so this run compares them on
+  # main against the head of the last scheduled run whose bench compared, whatever it
+  # found. A regression fails one run, and the relay reports it. The next run compares
+  # against the regressed commit, so an accepted slowdown needs no action. When a base
+  # build or run fails, the next run keeps the base once, then moves it with a warning.
+  # With no new commit since the base, the bench does not run.
+  go-bench-base:
+    name: Find the Go benchmark base
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    outputs:
+      sha: ${{ steps.base.outputs.sha }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Find the base
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(python3 .github/scripts/go_bench_base.py "$GITHUB_REPOSITORY" \
+            "$GITHUB_RUN_ID" "$GITHUB_SHA" "$RUNNER_TEMP/state.json")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Save the base state
+        if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-bench-base
+          path: ${{ runner.temp }}/state.json
+          retention-days: 90
+
+  go-bench:
+    name: Go benchmarks
+    needs: go-bench-base
+    if: needs.go-bench-base.outputs.sha != ''
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.go.yaml
+    with:
+      base: ${{ needs.go-bench-base.outputs.sha }}
+      manifest: .github/bench-go-nightly.json
 
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
@@ -150,6 +348,7 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       actions: write
+      contents: read
     uses: ./.github/workflows/prune.caches.yaml
 
   triage-prompt:
@@ -213,11 +412,38 @@ jobs:
     needs: triage
     if: always() && needs.triage.result != 'skipped'
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     timeout-minutes: 10
     steps:
-      - name: Post the triage to Slack
+      - name: Checkout the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
+
+      - name: Post the triage to Slack
+        if: steps.last.outputs.last == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ needs.triage.outputs.pr-url }}
           RESULT: ${{ needs.triage.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
@@ -226,6 +452,10 @@ jobs:
             REPORT="Opened <$PR_URL|a fix> for the failed run."
           else
             REPORT="Opened no fix ($RESULT)."
+            if [ "$RESULT" != success ]; then
+              REPORT+=" $(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID")" ||
+                true
+            fi
           fi
           printf '*Nightly triage*\n%s\n<%s|Run>\n' "$REPORT" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |
@@ -238,11 +468,19 @@ jobs:
     name: Relay the failure
     needs:
       - ci
+      - go-bench-base
+      - go-bench
       - typescript-window
+      - node-lines
+      - oldest-browsers
       - latest-runtimes
       - newest-python
       - newest-python-freighter
       - newest-python-client
+      - raspberry-pi
+      - newest-ts
+      - newest-ts-freighter
+      - newest-ts-client
       - prune
       - triage-prompt
       - triage
@@ -253,4 +491,3 @@ jobs:
     uses: ./.github/workflows/relay.failure.yaml
     with:
       requeue: true
-      report: true

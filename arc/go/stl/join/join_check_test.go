@@ -432,6 +432,89 @@ var _ = Describe("Check: the join node", func() {
 		Expect(g.emitted).To(ConsistOf(0, 1))
 	})
 
+	It("Should give a history read the same outputs from samples loaded before From "+
+		"as from the same samples pushed, and load each input other than the primary "+
+		"once", func() {
+		until := telem.TimeStampMax
+		var loads []int
+		loaded := MustSucceed(newCheckGraph(
+			MustSucceed(join.NewHost(join.Config{
+				From:  ms(17),
+				Until: func() telem.TimeStamp { return until },
+				Load: func(
+					_ context.Context,
+					input int,
+				) (telem.Series, telem.Series, error) {
+					loads = append(loads, input)
+					return valuesOf([]int{15, 16}), stampsAt(0, 15, 16), nil
+				},
+			})),
+			twoFloats(),
+			[]bool{false, false},
+			0,
+		))
+		pushed := MustSucceed(newCheckGraph(
+			MustSucceed(join.NewHost(join.Config{
+				From:  ms(17),
+				Until: func() telem.TimeStamp { return until },
+			})),
+			twoFloats(),
+			[]bool{false, false},
+			0,
+		))
+		loaded.push(0, valuesOf([]int{17, 18}), stampsAt(0, 17, 18))
+		loaded.push(1, valuesOf([]int{19}), stampsAt(2, 19))
+		pushed.push(0, valuesOf([]int{17, 18}), stampsAt(0, 17, 18))
+		pushed.push(1, valuesOf([]int{15, 16, 19}), stampsAt(0, 15, 16, 19))
+		loaded.next()
+		pushed.next()
+		Expect(loads).To(Equal([]int{1}))
+		Expect(loaded.errs).To(BeEmpty())
+		Expect(pushed.errs).To(BeEmpty())
+		Expect(loaded.emitted).To(ConsistOf(0, 1))
+		for i := range 2 {
+			gotValues, gotStamps := loaded.output(i)
+			wantValues, wantStamps := pushed.output(i)
+			Expect(gotValues.Unmarshal[float64]()).
+				To(Equal(wantValues.Unmarshal[float64]()), "values of out_%d", i)
+			Expect(gotStamps.Unmarshal[telem.TimeStamp]()).
+				To(Equal(wantStamps.Unmarshal[telem.TimeStamp]()), "stamps of out_%d", i)
+		}
+		heldValues, heldStamps := loaded.output(1)
+		Expect(heldValues.Unmarshal[float64]()).To(Equal([]float64{16, 16}))
+		Expect(heldStamps.Unmarshal[telem.TimeStamp]()).
+			To(Equal([]telem.TimeStamp{ms(17), ms(18)}))
+		loaded.push(0, valuesOf([]int{20}), stampsAt(2, 20))
+		loaded.push(1, valuesOf([]int{21}), stampsAt(3, 21))
+		loaded.next()
+		Expect(loads).To(Equal([]int{1}))
+		Expect(loaded.errs).To(BeEmpty())
+	})
+
+	It("Should report a failed load of a history read, and still join the inputs",
+		func() {
+			until := telem.TimeStampMax
+			g := MustSucceed(newCheckGraph(
+				MustSucceed(join.NewHost(join.Config{
+					From:  ms(1),
+					Until: func() telem.TimeStamp { return until },
+					Load: func(context.Context, int) (telem.Series, telem.Series, error) {
+						return telem.Series{}, telem.Series{}, query.ErrNotFound
+					},
+				})),
+				twoFloats(),
+				[]bool{false, false},
+				0,
+			))
+			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
+			g.push(1, valuesOf(span(1, 4, 1)), stampsAt(0, 1, 2, 3, 4))
+			g.next()
+			Expect(g.errs).To(HaveLen(1))
+			Expect(g.errs[0]).To(MatchError(query.ErrNotFound))
+			Expect(g.emitted).To(ConsistOf(0, 1))
+		},
+	)
+
 	Describe("Stale inputs", func() {
 		It("Should give the stale hook each input past its hold limit once per pass, "+
 			"with the limit", func() {
@@ -748,12 +831,6 @@ var _ = Describe("Check: the join node", func() {
 		},
 		Entry("a live host with no clock", join.Config{Live: true}),
 		Entry("a history host with no pacing", join.Config{}),
-		Entry("a history host that loads samples", join.Config{
-			Until: func() telem.TimeStamp { return 0 },
-			Load: func(context.Context, int) (telem.Series, telem.Series, error) {
-				return telem.Series{}, telem.Series{}, nil
-			},
-		}),
 	)
 
 	It("Should name the node with a character that no channel name or Arc identifier "+

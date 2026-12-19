@@ -16,17 +16,22 @@ import { user } from "@/user";
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Invite lets one provider account link to a user without a session. A user holds at
- * most one invite, and it works once.
- */
-export const inviteZ = z.object({
+const inviteZSchema = z.object({
   /** key is the unique identifier for this invite. */
   key: keyZ.default(uuid.create),
-  /** user is the user a provider account links to when it redeems the invite. */
+  /**
+   * user is the user that redeeming the invite links a provider account or sets a first
+   * password for.
+   */
   user: user.keyZ,
   /** expiry is when the invite stops working. */
   expiry: telem.timeStampZ,
 });
+type InviteZSchema = typeof inviteZSchema;
+export interface InviteZ extends InviteZSchema {}
+/**
+ * Invite lets a user without a session link one provider account or set a first
+ * password. A user holds at most one invite, and it works once.
+ */
+export const inviteZ: InviteZ = inviteZSchema;
 export interface Invite extends z.infer<typeof inviteZ> {}

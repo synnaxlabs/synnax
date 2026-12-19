@@ -35,9 +35,11 @@ import type { ReactNode } from "react";
 import { Command } from "@/app/command";
 import { item, mockMenus } from "@/app/menu/testutil";
 import { Panel } from "@/app/panel";
+import { Settings } from "@/app/settings";
 import { Window } from "@/app/window";
 import { Session } from "@/session";
 import {
+  clickAndSettle,
   type ConsolePreloadedState,
   createConsoleWrapper,
   installPortalRoot,
@@ -45,6 +47,9 @@ import {
   renderWithConsole,
   type TestStore,
 } from "@/testutil";
+
+// A cold import of the Settings tab can outlast the wait of a find query.
+await Settings.TABS.settings.Content.preload();
 
 const client: Synnax = createTestClient();
 
@@ -250,7 +255,7 @@ describe("Window in the main window", () => {
       await waitFor(() => expect(enabled("Import components")).toBe(true));
       expect(enabled("Open settings")).toBe(true);
       expect(enabled("Change color theme")).toBe(true);
-      act(() => item(created(), "Open settings").click?.());
+      await act(async () => item(created(), "Open settings").click?.());
       expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
       act(() => press("U"));
       expect(await screen.findByText("Color theme")).toBeTruthy();
@@ -293,7 +298,7 @@ describe("Window in the main window", () => {
       );
       expect(await screen.findByText("No panels open")).toBeTruthy();
       act(toggleSheet);
-      fireEvent.click(await screen.findByText("Change keys"));
+      await clickAndSettle("Change keys");
       expect(
         await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
       ).toBeTruthy();

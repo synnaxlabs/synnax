@@ -143,17 +143,17 @@ var _ = Describe("Migrate", func() {
 			}}},
 		}
 		MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v3.ReadConfig]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v3.ReadConfig]{DB: db}),
 		)
-		Expect(gorp.NewCreate[uuid.UUID, v3.ReadConfig]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *v3.ReadConfig]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v4.ReadConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v4.ReadConfig]{
 			DB: db, Migrations: []gorp.Migration{v4.ReadMigration},
 		}))
 		var got v4.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.ReadConfig](key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.ReadConfig](key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		entry, ok := got.Channels[0].Variant.(v4.EntryReadChannel)
 		Expect(ok).To(BeTrue())
 		Expect(entry.DataType).To(BeNil())
@@ -172,17 +172,17 @@ var _ = Describe("Migrate", func() {
 			}}},
 		}
 		MustOpen(
-			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v3.WriteConfig]{DB: db}),
+			gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v3.WriteConfig]{DB: db}),
 		)
-		Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().Entry(&old).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *v3.WriteConfig]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v4.WriteConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v4.WriteConfig]{
 			DB: db, Migrations: []gorp.Migration{v4.WriteMigration},
 		}))
 		var got v4.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v4.WriteConfig](key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v4.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v4.WriteConfig](key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal([]v4.WriteChannel{{
 			Variant: v4.EntryWriteChannel{
 				BaseWriteChannel: typedWriteBase, Index: 0x7000, StopValue: 1,

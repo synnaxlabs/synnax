@@ -139,10 +139,12 @@ class Activation(BaseModel):
         on: Is the dataflow handle whose output activates the scope.
         kind: Is conditional when only a truthy output activates the scope (`=>`), and
             continuous when every output does (`->`).
+        path: Contains the key of each member down to the one that starts.
     """
 
     on: Handle
     kind: EdgeKind
+    path: list[str] = Field(default_factory=list)
 
 
 class Function(BaseModel):
@@ -223,6 +225,7 @@ class Scope(BaseModel):
             holds only exits.
         label: Is the text that a status shows for the scope. A scope with no label is
             not shown.
+        start: Contains the key of each member down to the one the scope starts at.
     """
 
     key: str
@@ -233,6 +236,7 @@ class Scope(BaseModel):
     steps: Members = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
     label: str
+    start: list[str] = Field(default_factory=list)
 
 
 class IR(BaseModel):

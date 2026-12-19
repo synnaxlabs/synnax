@@ -147,7 +147,7 @@ func (r *ReadField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadField) Validate() error {
-	v := validate.New("ReadField")
+	v := validate.New()
 	if r.TimeFormat != nil {
 		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
 	}
@@ -205,7 +205,7 @@ func (p *PlainReadEntry) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainReadEntry) Validate() error {
-	v := validate.New("PlainReadEntry")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	for i := range p.Fields {
 		v.Exec(func() error { return validate.PathedError(p.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -329,7 +329,7 @@ func (u ReadEntry) Type() ReadEntryType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u ReadEntry) Validate() error {
-	v := validate.New("ReadEntry")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainReadEntry:
@@ -376,7 +376,7 @@ type ReadConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	for i := range r.Entries {
 		v.Exec(func() error { return validate.PathedError(r.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}
@@ -433,7 +433,7 @@ func (c *ChannelField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ChannelField) Validate() error {
-	v := validate.New("ChannelField")
+	v := validate.New()
 	v.Ternaryf("json_type", !c.JSONType.IsValid(), "invalid json_type: %v", c.JSONType)
 	if c.TimeFormat != nil {
 		v.Ternaryf("time_format", !c.TimeFormat.IsValid(), "invalid time_format: %v", *c.TimeFormat)
@@ -453,7 +453,7 @@ type BaseWriteField struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BaseWriteField) Validate() error {
-	v := validate.New("BaseWriteField")
+	v := validate.New()
 	v.Ternary("pointer", !validatePattern0.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
@@ -493,7 +493,7 @@ func (s *StaticWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticWriteField) Validate() error {
-	v := validate.New("StaticWriteField")
+	v := validate.New()
 	v.Ternaryf("json_type", !s.JSONType.IsValid(), "invalid json_type: %v", s.JSONType)
 	v.Exec(s.BaseWriteField.Validate)
 	return v.Error()
@@ -518,7 +518,7 @@ func (g *GeneratedWriteField) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GeneratedWriteField) Validate() error {
-	v := validate.New("GeneratedWriteField")
+	v := validate.New()
 	v.Ternaryf("generator", !g.Generator.IsValid(), "invalid generator: %v", g.Generator)
 	if g.TimeFormat != nil {
 		v.Ternaryf("time_format", !g.TimeFormat.IsValid(), "invalid time_format: %v", *g.TimeFormat)
@@ -617,7 +617,7 @@ func (u WriteField) Type() WriteFieldType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteField) Validate() error {
-	v := validate.New("WriteField")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StaticWriteField:
@@ -702,7 +702,7 @@ func (p *PlainWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PlainWriteTarget) Validate() error {
-	v := validate.New("PlainWriteTarget")
+	v := validate.New()
 	v.Ternaryf("qos", !p.Qos.IsValid(), "invalid qos: %v", p.Qos)
 	v.Exec(func() error { return validate.PathedError(p.Channel.Validate(), "channel") })
 	for i := range p.Fields {
@@ -740,7 +740,7 @@ func (s *SparkplugWriteTarget) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SparkplugWriteTarget) Validate() error {
-	v := validate.New("SparkplugWriteTarget")
+	v := validate.New()
 	v.Ternaryf("tag_type", !s.TagType.IsValid(), "invalid tag_type: %v", s.TagType)
 	return v.Error()
 }
@@ -835,7 +835,7 @@ func (u WriteTarget) Type() WriteTargetType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u WriteTarget) Validate() error {
-	v := validate.New("WriteTarget")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PlainWriteTarget:
@@ -884,7 +884,7 @@ type WriteConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
-	v := validate.New("WriteConfig")
+	v := validate.New()
 	for i := range w.Targets {
 		v.Exec(func() error { return validate.PathedError(w.Targets[i].Validate(), "targets", strconv.Itoa(i)) })
 	}
@@ -923,7 +923,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }
@@ -975,7 +975,7 @@ func (e *EdgeTag) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeTag) Validate() error {
-	v := validate.New("EdgeTag")
+	v := validate.New()
 	v.Ternaryf("tag_type", !e.TagType.IsValid(), "invalid tag_type: %v", e.TagType)
 	return v.Error()
 }
@@ -1000,7 +1000,7 @@ type EdgeConfig struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EdgeConfig) Validate() error {
-	v := validate.New("EdgeConfig")
+	v := validate.New()
 	for i := range e.Tags {
 		v.Exec(func() error { return validate.PathedError(e.Tags[i].Validate(), "tags", strconv.Itoa(i)) })
 	}

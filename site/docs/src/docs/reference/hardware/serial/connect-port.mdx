@@ -98,18 +98,17 @@ The client does not open the port. The Driver opens it when a task starts.
 
 ## Line settings
 
-| Console label | Client field        | Default | Notes                                                           |
-| ------------- | ------------------- | ------- | --------------------------------------------------------------- |
-| Port          | `path`              |         | The path of the port, such as `/dev/ttyUSB0` or `COM3`.         |
-| Baud rate     | `line.baud_rate`    | `9600`  | The speed of the port, in bits per second.                      |
-| Connect from  | `rack`              |         | The Driver that opens the port.                                 |
-| Data bits     | `line.data_bits`    | `8`     | From 5 to 8.                                                    |
-| Parity        | `line.parity`       | None    | `none`, `even`, `odd`, `mark`, or `space`.                      |
-| Stop bits     | `line.stop_bits`    | `1`     | `1`, `1.5`, or `2`.                                             |
-| Flow control  | `line.flow_control` | None    | `none`, `hardware` (**RTS/CTS**), or `software` (**XON/XOFF**). |
+| Field               | Default  | Notes                                                                            |
+| ------------------- | -------- | -------------------------------------------------------------------------------- |
+| `path`              |          | **Port** in the Console. The path of the port, such as `/dev/ttyUSB0` or `COM3`. |
+| `line.baud_rate`    | `9600`   | The speed of the port, in bits per second.                                       |
+| `rack`              |          | **Connect from** in the Console. The Driver that opens the port.                 |
+| `line.data_bits`    | `8`      | From 5 to 8.                                                                     |
+| `line.parity`       | `"none"` | `"none"`, `"even"`, `"odd"`, `"mark"`, or `"space"`.                             |
+| `line.stop_bits`    | `"1"`    | `"1"`, `"1.5"`, or `"2"`.                                                        |
+| `line.flow_control` | `"none"` | `"none"`, `"hardware"` (**RTS/CTS**), or `"software"` (**XON/XOFF**).            |
 
-The client needs `line`. `Line()` in Python or `{}` in TypeScript takes the defaults. In
-TypeScript, the fields are in camel case, such as `baudRate` and `flowControl`.
+The client needs `line`. `Line()` in Python or `{}` in TypeScript takes the defaults.
 
 Some operating systems do not support all settings. A task that uses one of them fails
 to start:
@@ -126,7 +125,16 @@ device use its line settings.
 
 ## Find and delete ports
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each port shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete ports, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python

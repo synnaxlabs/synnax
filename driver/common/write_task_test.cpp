@@ -552,10 +552,7 @@ TEST(TestCommonWriteTask, MissedCommandsWarningHolds) {
         std::chrono::milliseconds(10)
     );
     streamer_factory->config.on_missed();
-    const auto last = [&] {
-        const auto statuses = ctx->snapshot();
-        return statuses.empty() ? std::string() : statuses.back().message;
-    };
+    const auto last = [&] { return ctx->last_status().message; };
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         last,
         std::string("Missed commands"),
@@ -686,10 +683,7 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
         std::lock_guard lock(streamer_factory->mu);
         streamer_factory->config.on_missed();
     }
-    const auto last = [&] {
-        const auto statuses = ctx->snapshot();
-        return statuses.empty() ? std::string() : statuses.back().message;
-    };
+    const auto last = [&] { return ctx->last_status().message; };
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         last,
         std::string("Missed commands"),
@@ -991,44 +985,32 @@ TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
 /// sink that claims hardware on start does not hold it while the task is stopped.
 TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     x::breaker::Breaker cancel;
-    auto mock_writer_factory = std::make_shared<pipeline::testutil::WriterFactory>();
-    const auto cmd_reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_streamer_factory = pipeline::testutil::simple_streamer_factory(
-        std::vector<synnax::channel::Key>{1},
-        cmd_reads
-    );
-    auto sink = std::make_unique<MockSink>(
-        x::telem::Rate(0),
-        std::vector<Sink::Output>{{1, std::nullopt, x::telem::UINT8_T, "cmd"}},
-        false
-    );
-    auto *raw_sink = sink.get();
-    const synnax::task::Task task{.key = x::uuid::create()};
     auto ctx = create_context();
-    WriteTask write_task(
-        task,
+    MockSink *raw_sink = nullptr;
+    auto write_task = create_write_task(
         ctx,
-        x::breaker::default_config("cat"),
-        std::move(sink),
-        mock_writer_factory,
-        mock_streamer_factory
+        pipeline::testutil::simple_streamer_factory(
+            std::vector<synnax::channel::Key>{1},
+            std::make_shared<std::vector<x::telem::Frame>>()
+        ),
+        raw_sink
     );
 
-    ASSERT_TRUE(write_task.start("start_cmd", cancel));
-    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(raw_sink->start_count, 1);
     EXPECT_EQ(raw_sink->stop_count, 0);
 
-    ASSERT_TRUE(write_task.stop("stop_cmd", true));
+    ASSERT_TRUE(write_task->stop("stop_cmd", true));
     EXPECT_EQ(raw_sink->stop_count, 1);
 
-    ASSERT_FALSE(write_task.stop("stop_cmd_2", true));
+    ASSERT_FALSE(write_task->stop("stop_cmd_2", true));
     EXPECT_EQ(raw_sink->stop_count, 1);
 
-    ASSERT_TRUE(write_task.start("start_cmd_2", cancel));
+    ASSERT_TRUE(write_task->start("start_cmd_2", cancel));
     EXPECT_EQ(raw_sink->start_count, 2);
-    ASSERT_TRUE(write_task.stop("stop_cmd_3", true));
+    ASSERT_TRUE(write_task->stop("stop_cmd_3", true));
     EXPECT_EQ(raw_sink->stop_count, 2);
 }
 
@@ -1145,10 +1127,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
         std::chrono::milliseconds(5)
     );
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
-        [&] {
-            const auto statuses = ctx->snapshot();
-            return statuses.empty() ? "" : statuses.back().message;
-        },
+        [&] { return ctx->last_status().message; },
         std::string("Task running"),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
@@ -1305,10 +1284,7 @@ TEST(TestCommonWriteTask, TemporaryErrorTakesPrecedenceOverWarning) {
     ASSERT_TRUE(w.task->start("start", cancel));
     x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F(
-        [&] {
-            const auto statuses = w.ctx->snapshot();
-            return statuses.empty() ? "" : statuses.back().variant;
-        },
+        [&] { return w.ctx->last_status().variant; },
         synnax::status::VARIANT_WARNING
     );
     const auto status = w.ctx->snapshot().back();
@@ -1326,6 +1302,53 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(log.count("0 is not valid"), 2);
     EXPECT_EQ(w.writes->size(), 1);
+    ASSERT_TRUE(w.task->stop("stop", true));
+}
+
+/// @brief it should log each command that the task sends, after the name of its
+/// channel, with the result of the write.
+TEST(TestCommonWriteTask, LogsEachCommandWithItsResult) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(1, x::telem::Series(std::uint8_t{1}, x::telem::UINT8_T));
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = "heater";
+    const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    WriteTask write_task(
+        t,
+        create_context(),
+        x::breaker::Config{.name = "test"},
+        std::make_unique<MockSink>(
+            x::telem::Rate(0),
+            std::vector<Sink::Output>{
+                {.command = 1, .data_type = x::telem::UINT8_T, .name = "valve"},
+            },
+            false,
+            writes
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(
+        log.count("heater (" + t.key.to_string() + "): sent valve=1: ok"),
+        1
+    );
+    ASSERT_TRUE(write_task.stop("stop", true));
+}
+
+/// @brief it should log a command whose write failed, with the error.
+TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    SkippingWrite w({2});
+    ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    const x::errors::Error err(errors::TEMPORARY_HARDWARE_ERROR, "device unreachable");
+    ASSERT_EVENTUALLY_GE(log.count("sent channel 1=2: failed: " + err.message()), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
 }
 
@@ -1426,14 +1449,12 @@ struct HoldingWrite {
 
     /// @brief returns the message of the latest status.
     [[nodiscard]] std::string message() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? "" : statuses.back().message;
+        return this->ctx->last_status().message;
     }
 
     /// @brief returns the description of the latest status.
     [[nodiscard]] std::string description() const {
-        const auto statuses = this->ctx->snapshot();
-        return statuses.empty() ? "" : statuses.back().description;
+        return this->ctx->last_status().description;
     }
 };
 
@@ -1585,35 +1606,6 @@ TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     );
     EXPECT_EQ(w.sink->stopped_reads, 0);
     ASSERT_TRUE(w.task->stop("stop", true));
-}
-
-/// @brief it should parse a device key from the config.
-TEST(BaseWriteTaskConfigTest, testParse) {
-    const x::json::json j{{"device", "abc123"}, {"auto_start", true}};
-
-    auto p = x::json::Parser(j);
-    const auto cfg = BaseWriteTaskConfig(p);
-    ASSERT_NIL(p.error());
-    EXPECT_EQ(cfg.device, "abc123");
-    EXPECT_TRUE(cfg.auto_start);
-}
-
-/// @brief it should return a validation error when device is missing.
-TEST(BaseWriteTaskConfigTest, testMissingDevice) {
-    const x::json::json j = x::json::json::object();
-
-    auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
-    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
-}
-
-/// @brief it should return a validation error when device is empty.
-TEST(BaseWriteTaskConfigTest, testEmptyDevice) {
-    const x::json::json j{{"device", ""}};
-
-    auto p = x::json::Parser(j);
-    [[maybe_unused]] auto _ = BaseWriteTaskConfig(p);
-    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should show a license warning while its state writer waits for a license,

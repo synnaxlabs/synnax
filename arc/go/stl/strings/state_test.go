@@ -289,4 +289,40 @@ var _ = Describe("ProgramState", func() {
 			Expect(MustBeOk(s.Get(ch))).To(Equal("stable"))
 		})
 	})
+
+	Describe("Release", func() {
+		It("Should delete each transient handle made since the mark", func() {
+			kept := s.Create("kept")
+			literal := s.CreateLiteral("literal")
+			m := s.Mark()
+			made := s.Create("made")
+			view := s.CreateView("view")
+			s.Release(m)
+			Expect(MustBeOk(s.Get(kept))).To(Equal("kept"))
+			Expect(MustBeOk(s.Get(literal))).To(Equal("literal"))
+			_, ok := s.Get(made)
+			Expect(ok).To(BeFalse())
+			_, ok = s.Get(view)
+			Expect(ok).To(BeFalse())
+		})
+
+		It("Should reuse the first handle made after the mark", func() {
+			s.Create("before")
+			m := s.Mark()
+			first := s.Create("a")
+			s.Create("b")
+			s.Release(m)
+			Expect(s.Create("c")).To(Equal(first))
+		})
+
+		It("Should return the bytes of the freed handles to MaxBytes", func() {
+			s.Create(strings.Repeat("a", stlstrings.MaxBytes/2))
+			m := s.Mark()
+			rest := strings.Repeat("a", stlstrings.MaxBytes/2-2*stlstrings.HandleBytes)
+			s.Create(rest)
+			s.Release(m)
+			s.Create(rest)
+			Expect(func() { s.Create("a") }).To(PanicWith(stlstrings.ErrLimit))
+		})
+	})
 })

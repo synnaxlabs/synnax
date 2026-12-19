@@ -50,12 +50,11 @@ func (s *Service) TextWritten(
 	}
 	now := s.written.Now()
 	var arcs []Arc
-	if err := s.table.NewRetrieve().
+	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Match(func(_ gorp.Context, a *Arc) (bool, error) {
 			_, ok := a.Base().Source.Variant.(TextSource)
 			return ok, nil
-		})).
-		Entries(&arcs).
+		})), &arcs).
 		Exec(ctx, snap); err != nil {
 		return nil, 0, err
 	}
@@ -74,9 +73,8 @@ func (s *Service) ReadText(
 	key Key,
 ) (string, bool, error) {
 	var a Arc
-	err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap)
 	if errors.Is(err, query.ErrNotFound) {
 		return "", false, nil
@@ -106,9 +104,8 @@ func (s *Service) AnalyzeText(
 	src string,
 ) (func(line, column int) *symbol.Symbol, bool, error) {
 	var a Arc
-	if err := s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
@@ -123,6 +120,7 @@ func (s *Service) AnalyzeText(
 			snap,
 			lookups,
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
+			nil,
 			kept,
 			nil,
 		)
@@ -163,9 +161,8 @@ func (s *Service) AnalyzeText(
 // query.ErrNotFound when no Arc has key.
 func (w Writer) EditText(ctx context.Context, key Key, edits []arctext.Edit) error {
 	var a Arc
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

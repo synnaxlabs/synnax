@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,9 +60,12 @@ var _ = Describe("Update", func() {
 		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
 	})
 
-	run := func(args ...string) (string, error) {
+	// runIn runs the command with args and the answers in input, and returns its
+	// output.
+	runIn := func(input string, args ...string) (string, error) {
 		var out bytes.Buffer
 		cmd := update.NewCmd(release.DefaultConfig)
+		cmd.SetIn(strings.NewReader(input))
 		cmd.SetOut(&out)
 		cmd.SetErr(io.Discard)
 		cmd.SetArgs(append(
@@ -72,6 +76,26 @@ var _ = Describe("Update", func() {
 		err := cmd.Execute()
 		return out.String(), err
 	}
+	run := func(args ...string) (string, error) { return runIn("", args...) }
+
+	DescribeTable("Should fail when it cannot create the folder of the log file",
+		func(sub string) {
+			file := filepath.Join(dir, "logs")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			cmd := update.NewCmd(release.DefaultConfig)
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs([]string{
+				sub,
+				"--data", dir,
+				"--log-file-path", filepath.Join(file, "synnax.log"),
+			})
+			Expect(cmd.Execute()).To(MatchError(os.ErrExist))
+		},
+		Entry("history", "history"),
+		Entry("retry", "retry"),
+		Entry("undo", "undo"),
+	)
 
 	Describe("History", func() {
 		It("Should say when there are no backups", func() {
@@ -126,10 +150,25 @@ var _ = Describe("Update", func() {
 			if runtime.GOOS == "windows" {
 				Skip("Windows has no permission bits for other users")
 			}
-			createBackup(dir, "0000000001-0.59.0", "kv/MANIFEST")
+			createBackup(dir, "0000000001-0.59.0", "kv/MANIFEST-000001")
 			MustSucceed(run("undo"))
-			info := MustSucceed(os.Stat(filepath.Join(dir, "kv", "MANIFEST")))
+			info := MustSucceed(os.Stat(filepath.Join(dir, "kv", "MANIFEST-000001")))
 			Expect(info.Mode().Perm() & 0o007).To(BeZero())
+		})
+
+		It("Should put back only the key-value store of a backup that holds other "+
+			"files of its disk", func() {
+			createBackup(
+				dir,
+				"0000000001-0.59.0",
+				"kv/MANIFEST-000001",
+				"kv/notes.txt",
+				"kv/cesium/1/0.domain",
+			)
+			MustSucceed(run("undo"))
+			restored := MustSucceed(os.ReadDir(filepath.Join(dir, "kv")))
+			Expect(restored).To(HaveLen(1))
+			Expect(restored[0].Name()).To(Equal("MANIFEST-000001"))
 		})
 
 		It("Should restore the named backup", func() {
@@ -146,7 +185,7 @@ var _ = Describe("Update", func() {
 			Expect(os.MkdirAll(filepath.Join(dir, "cesium", "7"), 0o700)).To(Succeed())
 			Expect(MustSucceed(run("undo"))).To(ContainSubstring(
 				"Moved the telemetry of channels created after the backup to " +
-					filepath.Join(dir, "backups", "orphaned-"),
+					filepath.Join(dir, "cesium", "orphaned-"),
 			))
 		})
 
@@ -167,6 +206,94 @@ var _ = Describe("Update", func() {
 		It("Should return an error when there is no backup", func() {
 			Expect(run("undo")).Error().
 				To(MatchError(ContainSubstring("there is no update to undo")))
+		})
+
+		Context("When the undo goes back to before the conversion", func() {
+			BeforeEach(func() {
+				createBackup(dir, "0000000001-0.62.0", "cesium/1/meta.json")
+				// A head in the Cesium directory marks the pointer log.
+				Expect(os.MkdirAll(filepath.Join(dir, "cesium"), 0o700)).To(Succeed())
+				Expect(os.WriteFile(
+					filepath.Join(dir, "cesium", "0000000000000001.head"),
+					nil,
+					0o600,
+				)).To(Succeed())
+			})
+
+			DescribeTable("Should warn, and stop when the answer is not yes",
+				func(input string) {
+					out, err := runIn(input, "undo")
+					Expect(err).To(MatchError("stopped the undo. To undo anyway, " +
+						"run the command again with --yes"))
+					Expect(out).To(ContainSubstring(
+						"The telemetry written after that update is lost",
+					))
+					Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
+						To(BeEquivalentTo("0.60.0"))
+				},
+				Entry("no answer", ""),
+				Entry("no", "n\n"),
+			)
+
+			It("Should undo after a yes", func() {
+				Expect(MustSucceed(runIn("y\n", "undo"))).To(SatisfyAll(
+					ContainSubstring("Undo anyway? [y/N] "),
+					ContainSubstring("Restored backup 0000000001-0.62.0."),
+				))
+				Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
+					To(BeEquivalentTo("0.62.0"))
+			})
+
+			It("Should warn and undo with no question with --yes", func() {
+				Expect(MustSucceed(run("undo", "--yes"))).To(SatisfyAll(
+					ContainSubstring("The telemetry written after that update is lost"),
+					Not(ContainSubstring("[y/N]")),
+					ContainSubstring("Restored backup 0000000001-0.62.0."),
+				))
+			})
+
+			It("Should stop with no question when the input is a file, not a "+
+				"terminal", func() {
+				in := filepath.Join(dir, "answers")
+				Expect(os.WriteFile(in, []byte("y\n"), 0o600)).To(Succeed())
+				f := MustSucceed(os.Open(filepath.Clean(in)))
+				DeferCleanup(func() { Expect(f.Close()).To(Succeed()) })
+				var out bytes.Buffer
+				cmd := update.NewCmd(release.DefaultConfig)
+				cmd.SetIn(f)
+				cmd.SetOut(&out)
+				cmd.SetErr(io.Discard)
+				cmd.SetArgs([]string{
+					"undo",
+					"--data", dir,
+					"--log-file-path", filepath.Join(dir, "logs", "synnax.log"),
+				})
+				Expect(
+					cmd.Execute(),
+				).To(MatchError(ContainSubstring("again with --yes")))
+				Expect(out.String()).To(SatisfyAll(
+					ContainSubstring("The telemetry written after that update is lost"),
+					Not(ContainSubstring("[y/N]")),
+				))
+				Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
+					To(BeEquivalentTo("0.60.0"))
+			})
+
+			It("Should ask before the restore of a named backup", func() {
+				out, err := runIn("n\n", "undo", "0000000001-0.62.0")
+				Expect(out).To(ContainSubstring("Undo anyway? [y/N] "))
+				Expect(err).To(MatchError(ContainSubstring("again with --yes")))
+				Expect(fs.ReadFile(os.DirFS(dir), "VERSION")).
+					To(BeEquivalentTo("0.60.0"))
+			})
+		})
+
+		It("Should not ask when the data holds no head of the pointer log", func() {
+			createBackup(dir, "0000000001-0.63.0")
+			Expect(MustSucceed(runIn("", "undo"))).To(SatisfyAll(
+				Not(ContainSubstring("[y/N]")),
+				ContainSubstring("Restored backup 0000000001-0.63.0."),
+			))
 		})
 
 		It("Should return an error for a missing backup", func() {

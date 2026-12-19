@@ -17,11 +17,12 @@ import { resource } from "@/resource";
 import { secret } from "@/secret";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Details describes the leaf certificate of a chain. */
-export const detailsZ = z.object({
+const detailsZSchema = z.object({
   /** subject is the distinguished name of the certificate's subject. */
   subject: z.string(),
   /** issuer is the distinguished name of the certificate's issuer. */
@@ -35,17 +36,21 @@ export const detailsZ = z.object({
   /** sha256 is the SHA-256 hash of the DER bytes as hex. */
   sha256: z.string(),
 });
+type DetailsZSchema = typeof detailsZSchema;
+export interface DetailsZ extends DetailsZSchema {}
+/** Details describes the leaf certificate of a chain. */
+export const detailsZ: DetailsZ = detailsZSchema;
 export interface Details extends z.infer<typeof detailsZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of certificates. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** Base carries the fields shared by every certificate. */
-export const baseZ = z.object({
+const baseZSchema = z.object({
   /** key is the unique identifier for this certificate. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the certificate. */
@@ -56,6 +61,10 @@ export const baseZ = z.object({
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
 });
+type BaseZSchema = typeof baseZSchema;
+export interface BaseZ extends BaseZSchema {}
+/** Base carries the fields shared by every certificate. */
+export const baseZ: BaseZ = baseZSchema;
 export interface Base extends z.infer<typeof baseZ> {}
 
 /** Where is a filter that selects certificates. */
@@ -84,12 +93,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of certificates: the sort value and the key of a
- * certificate.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the certificate at the position. */
   key: keyZ,
   /**
@@ -97,10 +101,16 @@ export const cursorZ = z.object({
    */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of certificates: the sort value and the key of a
+ * certificate.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** StoredCertificate is a certificate whose contents the Core stores. */
-export const storedCertificateZ = baseZ.extend({
+const storedCertificateZSchema = baseZ.extend({
   source: z.literal("stored"),
   /** pem is the certificate chain as PEM, leaf first. */
   pem: z.string(),
@@ -109,10 +119,13 @@ export const storedCertificateZ = baseZ.extend({
   /** details describes the leaf, as the Core read it from the PEM. */
   details: detailsZ,
 });
+type StoredCertificateZSchema = typeof storedCertificateZSchema;
+export interface StoredCertificateZ extends StoredCertificateZSchema {}
+/** StoredCertificate is a certificate whose contents the Core stores. */
+export const storedCertificateZ: StoredCertificateZ = storedCertificateZSchema;
 export interface StoredCertificate extends z.infer<typeof storedCertificateZ> {}
 
-/** FileCertificate is a certificate in files on the computer that uses it. */
-export const fileCertificateZ = baseZ.extend({
+const fileCertificateZSchema = baseZ.extend({
   source: z.literal("file"),
   /**
    * privateKeyFile is the name of the private key file in the secrets folder of the
@@ -126,16 +139,23 @@ export const fileCertificateZ = baseZ.extend({
   /** path is the path of the certificate on the computer that uses it. */
   path: z.string(),
 });
+type FileCertificateZSchema = typeof fileCertificateZSchema;
+export interface FileCertificateZ extends FileCertificateZSchema {}
+/** FileCertificate is a certificate in files on the computer that uses it. */
+export const fileCertificateZ: FileCertificateZ = fileCertificateZSchema;
 export interface FileCertificate extends z.infer<typeof fileCertificateZ> {}
 
+const certificateZSchema = z.discriminatedUnion("source", [
+  storedCertificateZ,
+  fileCertificateZ,
+]);
+type CertificateZSchema = typeof certificateZSchema;
+export interface CertificateZ extends CertificateZSchema {}
 /**
  * Certificate is a public certificate that a device uses to secure a connection, with
  * the private key that proves it when there is one.
  */
-export const certificateZ = z.discriminatedUnion("source", [
-  storedCertificateZ,
-  fileCertificateZ,
-]);
+export const certificateZ: CertificateZ = certificateZSchema;
 export type Certificate = StoredCertificate | FileCertificate;
 
 export const CERTIFICATE_SCHEMAS: {
@@ -144,9 +164,7 @@ export const CERTIFICATE_SCHEMAS: {
   stored: storedCertificateZ,
   file: fileCertificateZ,
 };
-
-/** RetrieveRequest is a request to retrieve certificates. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the certificates that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the certificates. An absent order returns them in no set order. */
@@ -156,13 +174,19 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve certificates. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** RetrieveResponse holds the certificates a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** certificates are the certificates the request selects. */
   certificates: certificateZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the certificates a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("certificate");

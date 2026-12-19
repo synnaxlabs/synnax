@@ -39,31 +39,31 @@ func (c *decodeCountingCodec) Decode(data []byte, value any) error {
 }
 
 func idLT(v int32) gorp.Filter[int32, *entry] {
-	return gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-		return (*e).ID < v, nil
+	return gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+		return e.ID < v, nil
 	})
 }
 
 func idGT(v int32) gorp.Filter[int32, *entry] {
-	return gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-		return (*e).ID > v, nil
+	return gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+		return e.ID > v, nil
 	})
 }
 
 func idEQ(v int32) gorp.Filter[int32, *entry] {
-	return gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-		return (*e).ID == v, nil
+	return gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+		return e.ID == v, nil
 	})
 }
 
 func dataEQ(v string) gorp.Filter[int32, *entry] {
-	return gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-		return (*e).Data == v, nil
+	return gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+		return e.Data == v, nil
 	})
 }
 
 func errFilterFn() gorp.Filter[int32, *entry] {
-	return gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+	return gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 		return false, errFilter
 	})
 }
@@ -74,24 +74,24 @@ func errFilterFn() gorp.Filter[int32, *entry] {
 type bindCtx struct{ threshold int32 }
 
 func boundIDLT(v int32) gorp.BoundFilter[bindCtx, int32, *entry] {
-	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e **entry) (bool, error) {
-		return (*e).ID < (b.threshold + v), nil
+	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e *entry) (bool, error) {
+		return e.ID < (b.threshold + v), nil
 	})
 }
 
 func boundIDGT(v int32) gorp.BoundFilter[bindCtx, int32, *entry] {
-	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e **entry) (bool, error) {
-		return (*e).ID > (b.threshold + v), nil
+	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e *entry) (bool, error) {
+		return e.ID > (b.threshold + v), nil
 	})
 }
 
 func boundIDEQ(v int32) gorp.BoundFilter[bindCtx, int32, *entry] {
-	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e **entry) (bool, error) {
-		return (*e).ID == (b.threshold + v), nil
+	return gorp.MatchBound(func(_ gorp.Context, b bindCtx, e *entry) (bool, error) {
+		return e.ID == (b.threshold + v), nil
 	})
 }
 
-var neverMatch = gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+var neverMatch = gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 	return false, nil
 })
 
@@ -114,8 +114,8 @@ var _ = Describe("Filter Combinators", func() {
 	Describe("MatchBound", func() {
 		It("Should thread the bind value into the closure", func(ctx SpecContext) {
 			f := gorp.MatchBound(
-				func(_ gorp.Context, b bindCtx, e **entry) (bool, error) {
-					return (*e).ID == b.threshold, nil
+				func(_ gorp.Context, b bindCtx, e *entry) (bool, error) {
+					return e.ID == b.threshold, nil
 				},
 			)
 			var res []*entry
@@ -130,8 +130,8 @@ var _ = Describe("Filter Combinators", func() {
 			"Should re-evaluate against a different bind on each call",
 			func(ctx SpecContext) {
 				f := gorp.MatchBound(
-					func(_ gorp.Context, b bindCtx, e **entry) (bool, error) {
-						return (*e).ID < b.threshold, nil
+					func(_ gorp.Context, b bindCtx, e *entry) (bool, error) {
+						return e.ID < b.threshold, nil
 					},
 				)
 				var lo, hi []*entry
@@ -146,7 +146,7 @@ var _ = Describe("Filter Combinators", func() {
 
 		It("Should propagate errors from the closure", func(ctx SpecContext) {
 			f := gorp.MatchBound(
-				func(_ gorp.Context, _ bindCtx, _ **entry) (bool, error) {
+				func(_ gorp.Context, _ bindCtx, _ *entry) (bool, error) {
 					return false, errFilter
 				},
 			)
@@ -334,7 +334,7 @@ var _ = Describe("Filter Combinators", func() {
 		It("Should short-circuit on error", func(ctx SpecContext) {
 			var res []*entry
 			callCount := 0
-			second := gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+			second := gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 				callCount++
 				return true, nil
 			})
@@ -428,11 +428,11 @@ var _ = Describe("Filter Combinators", func() {
 
 		It("Should short-circuit on first match", func(ctx SpecContext) {
 			callCount := 0
-			second := gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+			second := gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 				callCount++
 				return true, nil
 			})
-			alwaysTrue := gorp.Match(func(_ gorp.Context, _ **entry) (bool, error) {
+			alwaysTrue := gorp.Match(func(_ gorp.Context, _ *entry) (bool, error) {
 				return true, nil
 			})
 			var res []*entry
@@ -840,8 +840,8 @@ var _ = Describe("Filter Combinators", func() {
 		// decode time, with neither stage masking the other.
 		matchEvalAndRaw := func(idBelow int32, sub []byte) gorp.Filter[int32, *entry] {
 			return gorp.And(
-				gorp.Match(func(_ gorp.Context, e **entry) (bool, error) {
-					return (*e).ID < idBelow, nil
+				gorp.Match(func(_ gorp.Context, e *entry) (bool, error) {
+					return e.ID < idBelow, nil
 				}),
 				gorp.MatchRaw[int32, *entry](func(_, data []byte) (bool, error) {
 					return bytes.Contains(data, sub), nil

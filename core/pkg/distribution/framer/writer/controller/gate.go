@@ -36,7 +36,6 @@ type Gate struct {
 	ended   chan struct{}
 }
 
-// state returns the current control State of the gate.
 func (g *Gate) state() *State {
 	return &State{
 		Subject:   g.subject,
@@ -51,6 +50,14 @@ func (g *Gate) Authorized() bool {
 	g.region.RLock()
 	defer g.region.RUnlock()
 	return g.unsafeAuthorized()
+}
+
+// Leads reports whether the gate leads the control of its channel. Under shared
+// concurrency, several gates can have control, and one of them leads.
+func (g *Gate) Leads() bool {
+	g.region.RLock()
+	defer g.region.RUnlock()
+	return g.region.curr == g
 }
 
 // Enter reports whether the gate has control of its channel, as Authorized does. When

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -96,9 +97,10 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				Group: groups,
 			}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-				DB:    moveDB,
-				ImEx:  imex.NewService(),
-				Color: colors,
+				DB:      moveDB,
+				ImEx:    imex.NewService(),
+				Color:   colors,
+				Channel: channelSvc,
 				Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 					DB:    moveDB,
 					Group: groups,
@@ -168,29 +170,29 @@ var _ = Describe("Writer in concurrent transactions", func() {
 	)
 })
 
-// moves returns the parts of svc that the shared move specs use.
-func moves() svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer] {
-	return svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action, lineplot.Writer]{
+func moves() svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action, lineplot.Writer] {
+	return svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action, lineplot.Writer]{
 		DB:        db,
 		Groups:    groupSvc,
 		Projects:  projectSvc,
 		Project:   proj.Key,
 		NewWriter: svc.NewWriter,
-		New: func(name string, p project.Key) lineplot.LinePlot {
-			return defaults.Fill(lineplot.LinePlot{Name: name, Project: &p})
+		New: func(name string, p project.Key) *lineplot.LinePlot {
+			return new(defaults.Fill(lineplot.LinePlot{Name: name, Project: &p}))
 		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key lineplot.Key,
-		) (e lineplot.LinePlot, err error) {
+		) (e *lineplot.LinePlot, err error) {
+			e = new(lineplot.LinePlot)
 			err = svc.NewRetrieve().
 				Where(lineplot.MatchKeys(key)).
-				Entry(&e).
+				Entry(e).
 				Exec(ctx, snap)
 			return e, err
 		},
-		Location: func(e lineplot.LinePlot) (*group.Key, *project.Key) {
+		Location: func(e *lineplot.LinePlot) (*group.Key, *project.Key) {
 			return e.Group, e.Project
 		},
 		SetGroup:   setGroup,
@@ -206,13 +208,14 @@ func moves() svctestutil.Moves[lineplot.Key, lineplot.LinePlot, lineplot.Action,
 			snap gorp.Snapshot,
 			keys []lineplot.Key,
 			grouped bool,
-		) (es []lineplot.LinePlot, err error) {
-			err = svc.NewRetrieve().
+		) ([]*lineplot.LinePlot, error) {
+			var es []lineplot.LinePlot
+			err := svc.NewRetrieve().
 				Where(lineplot.MatchKeys(keys...)).
 				Where(lineplot.MatchHasGroup(grouped)).
 				Entries(&es).
 				Exec(ctx, snap)
-			return es, err
+			return lo.ToSlicePtr(es), err
 		},
 		OnAction:      svc.OnAction,
 		MoveGroups:    svc.MoveGroups,

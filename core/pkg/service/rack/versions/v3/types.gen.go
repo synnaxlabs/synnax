@@ -33,6 +33,83 @@ type StatusDetails struct {
 // Status is rack-specific status information including operational state.
 type Status = status.Status[StatusDetails]
 
+// Integration is a hardware integration that a rack can run. A reader drops a value it
+// does not know, so a newer Driver can report an integration that an older Core does
+// not have.
+type Integration string
+
+const (
+	// IntegrationArc runs Arc programs.
+	IntegrationArc Integration = "arc"
+	// IntegrationCAN reads and writes CAN buses.
+	IntegrationCAN Integration = "can"
+	// IntegrationEtherCAT reads and writes EtherCAT networks.
+	IntegrationEtherCAT Integration = "ethercat"
+	// IntegrationFile reads and writes files.
+	IntegrationFile Integration = "file"
+	// IntegrationHTTP reads and writes HTTP servers.
+	IntegrationHTTP Integration = "http"
+	// IntegrationKafka reads and writes Kafka clusters.
+	IntegrationKafka Integration = "kafka"
+	// IntegrationLabjack reads and writes LabJack devices.
+	IntegrationLabjack Integration = "labjack"
+	// IntegrationModbus reads and writes Modbus devices.
+	IntegrationModbus Integration = "modbus"
+	// IntegrationMqtt reads and writes MQTT brokers.
+	IntegrationMqtt Integration = "mqtt"
+	// IntegrationNI reads and writes National Instruments hardware.
+	IntegrationNI Integration = "ni"
+	// IntegrationOpc reads and writes OPC UA servers.
+	IntegrationOpc Integration = "opc"
+	// IntegrationPagerduty sends alerts to PagerDuty.
+	IntegrationPagerduty Integration = "pagerduty"
+	// IntegrationSerial reads and writes serial ports.
+	IntegrationSerial Integration = "serial"
+	// IntegrationSift uploads data to Sift.
+	IntegrationSift Integration = "sift"
+	// IntegrationTCP reads and writes TCP servers.
+	IntegrationTCP Integration = "tcp"
+	// IntegrationUDP reads and writes UDP sockets.
+	IntegrationUDP Integration = "udp"
+	// IntegrationWebsocket reads and writes WebSocket servers.
+	IntegrationWebsocket Integration = "websocket"
+)
+
+// IsValid reports whether i is one of the defined Integration
+// values.
+func (i Integration) IsValid() bool {
+	switch i {
+	case IntegrationArc, IntegrationCAN, IntegrationEtherCAT, IntegrationFile, IntegrationHTTP, IntegrationKafka, IntegrationLabjack, IntegrationModbus, IntegrationMqtt, IntegrationNI, IntegrationOpc, IntegrationPagerduty, IntegrationSerial, IntegrationSift, IntegrationTCP, IntegrationUDP, IntegrationWebsocket:
+		return true
+	default:
+		return false
+	}
+}
+
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration {
+	return []Integration{
+		IntegrationArc,
+		IntegrationCAN,
+		IntegrationEtherCAT,
+		IntegrationFile,
+		IntegrationHTTP,
+		IntegrationKafka,
+		IntegrationLabjack,
+		IntegrationModbus,
+		IntegrationMqtt,
+		IntegrationNI,
+		IntegrationOpc,
+		IntegrationPagerduty,
+		IntegrationSerial,
+		IntegrationSift,
+		IntegrationTCP,
+		IntegrationUDP,
+		IntegrationWebsocket,
+	}
+}
+
 // Rack is a collection container for hardware devices and tasks running on a specific
 // Core. Racks are the integration point between the Core and physical hardware through
 // the Driver.
@@ -45,9 +122,9 @@ type Rack struct {
 	Embedded bool `json:"embedded" msgpack:"embedded"`
 	// Status is the current operational status of the rack.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
-	// Integrations is the list of hardware integrations this rack supports (e.g., "ni",
-	// "opc", "labjack"). An empty or nil list means the rack supports no integrations.
-	Integrations []string `json:"integrations" msgpack:"integrations"`
+	// Integrations is the list of hardware integrations this rack supports. An empty
+	// list means the rack supports no integrations.
+	Integrations []Integration `json:"integrations" msgpack:"integrations"`
 	// Version is the version of the Driver that runs the rack, written at each connect.
 	// Absent until a Driver reports it.
 	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
@@ -60,7 +137,7 @@ type Rack struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r Rack) Validate() error {
-	v := validate.New("Rack")
+	v := validate.New()
 	v.NonZero("key", r.Key)
 	v.NotEmptyString("name", r.Name)
 	return v.Error()

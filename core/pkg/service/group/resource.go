@@ -19,8 +19,8 @@ import (
 )
 
 // Resources returns the resource.Provider of groups.
-func (s *Service) Resources() *resource.TableProvider[Key, Group] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Group]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Group] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Group]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -42,11 +42,6 @@ func ResourceIDs(keys []Key) []resource.ID {
 // ResourceIDsFromGroups returns the resource ID of each group.
 func ResourceIDsFromGroups(groups []Group) []resource.ID {
 	return lo.Map(groups, func(g Group, _ int) resource.ID { return g.ResourceID() })
-}
-
-// KeysFromGroups returns the key of each group.
-func KeysFromGroups(groups []Group) []Key {
-	return lo.Map(groups, func(g Group, _ int) Key { return g.Key })
 }
 
 // KeyFromResourceID converts id to the Key of the group it identifies. It returns an

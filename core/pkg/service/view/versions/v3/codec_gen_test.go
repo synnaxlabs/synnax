@@ -17,6 +17,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -193,6 +195,96 @@ var _ = Describe("Codec", func() {
 					Labels: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
 					Owners: []resource.ID{{Type: resource.Type("arc"), Key: "test_35"}},
 				}),
+			}}),
+			Entry("channel variant", v3.View{Variant: v3.ChannelView{
+				Base: fullyPopulatedBase,
+				Where: new(channel.Where{
+					And: []channel.Where{
+						{
+							And:         []channel.Where{{}},
+							Or:          []channel.Where{{}},
+							Not:         new(channel.Where{}),
+							Key:         new(filter.Set[channel.Key]{}),
+							Name:        new(filter.String{}),
+							Leaseholder: new(filter.Set[node.Key]{}),
+							DataType:    new(filter.Set[telem.DataType]{}),
+							IsIndex:     new(filter.Bool{}),
+							Builtin:     new(filter.Bool{}),
+							Virtual:     new(bool(false)),
+							Path:        new(filter.Set[string]{}),
+							Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e")},
+							Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+							Grouped:     new(bool(false)),
+							Calculated:  new(bool(true)),
+							Used:        new(filter.Bool{}),
+						},
+					},
+					Or: []channel.Where{
+						{
+							And:         []channel.Where{{}},
+							Or:          []channel.Where{{}},
+							Not:         new(channel.Where{}),
+							Key:         new(filter.Set[channel.Key]{}),
+							Name:        new(filter.String{}),
+							Leaseholder: new(filter.Set[node.Key]{}),
+							DataType:    new(filter.Set[telem.DataType]{}),
+							IsIndex:     new(filter.Bool{}),
+							Builtin:     new(filter.Bool{}),
+							Virtual:     new(bool(true)),
+							Path:        new(filter.Set[string]{}),
+							Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f")},
+							Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
+							Grouped:     new(bool(true)),
+							Calculated:  new(bool(false)),
+							Used:        new(filter.Bool{}),
+						},
+					},
+					Not: new(channel.Where{
+						And:         []channel.Where{{}},
+						Or:          []channel.Where{{}},
+						Not:         new(channel.Where{}),
+						Key:         new(filter.Set[channel.Key]{}),
+						Name:        new(filter.String{}),
+						Leaseholder: new(filter.Set[node.Key]{}),
+						DataType:    new(filter.Set[telem.DataType]{}),
+						IsIndex:     new(filter.Bool{}),
+						Builtin:     new(filter.Bool{}),
+						Virtual:     new(bool(false)),
+						Path:        new(filter.Set[string]{}),
+						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567830")},
+						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831")},
+						Grouped:     new(bool(false)),
+						Calculated:  new(bool(true)),
+						Used:        new(filter.Bool{}),
+					}),
+					Key: new(filter.Set[channel.Key]{
+						Eq: new(channel.Key(55)),
+						In: []channel.Key{channel.Key(56)},
+					}),
+					Name: new(filter.String{
+						Eq:              new(string("test_57")),
+						In:              []string{"test_58"},
+						Contains:        new(string("test_59")),
+						StartsWith:      new(string("test_60")),
+						Regex:           new(string("test_61")),
+						CaseInsensitive: false,
+					}),
+					Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(65)), In: []node.Key{node.Key(66)}}),
+					DataType: new(filter.Set[telem.DataType]{
+						Eq: new(telem.DataType("test_67")),
+						In: []telem.DataType{telem.DataType("test_68")},
+					}),
+					IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+					Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+					Virtual:    new(bool(true)),
+					Path:       new(filter.Set[string]{Eq: new(string("test_75")), In: []string{"test_76"}}),
+					Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784d")},
+					Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784e")},
+					Grouped:    new(bool(true)),
+					Calculated: new(bool(false)),
+					Used:       new(filter.Bool{Eq: new(bool(false))}),
+				}),
+				Layout: v3.ChannelLayout("tree"),
 			}}),
 		)
 		It("should keep the stored name", func() {
@@ -482,6 +574,103 @@ func FuzzDecodeView(f *testing.F) {
 				Labels: []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
 				Owners: []resource.ID{{Type: resource.Type("arc"), Key: "test_35"}},
 			}),
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.View{Variant: v3.ChannelView{
+			Base: fullyPopulatedBase,
+			Where: new(channel.Where{
+				And: []channel.Where{
+					{
+						And:         []channel.Where{{}},
+						Or:          []channel.Where{{}},
+						Not:         new(channel.Where{}),
+						Key:         new(filter.Set[channel.Key]{}),
+						Name:        new(filter.String{}),
+						Leaseholder: new(filter.Set[node.Key]{}),
+						DataType:    new(filter.Set[telem.DataType]{}),
+						IsIndex:     new(filter.Bool{}),
+						Builtin:     new(filter.Bool{}),
+						Virtual:     new(bool(false)),
+						Path:        new(filter.Set[string]{}),
+						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e")},
+						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+						Grouped:     new(bool(false)),
+						Calculated:  new(bool(true)),
+						Used:        new(filter.Bool{}),
+					},
+				},
+				Or: []channel.Where{
+					{
+						And:         []channel.Where{{}},
+						Or:          []channel.Where{{}},
+						Not:         new(channel.Where{}),
+						Key:         new(filter.Set[channel.Key]{}),
+						Name:        new(filter.String{}),
+						Leaseholder: new(filter.Set[node.Key]{}),
+						DataType:    new(filter.Set[telem.DataType]{}),
+						IsIndex:     new(filter.Bool{}),
+						Builtin:     new(filter.Bool{}),
+						Virtual:     new(bool(true)),
+						Path:        new(filter.Set[string]{}),
+						Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f")},
+						Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820")},
+						Grouped:     new(bool(true)),
+						Calculated:  new(bool(false)),
+						Used:        new(filter.Bool{}),
+					},
+				},
+				Not: new(channel.Where{
+					And:         []channel.Where{{}},
+					Or:          []channel.Where{{}},
+					Not:         new(channel.Where{}),
+					Key:         new(filter.Set[channel.Key]{}),
+					Name:        new(filter.String{}),
+					Leaseholder: new(filter.Set[node.Key]{}),
+					DataType:    new(filter.Set[telem.DataType]{}),
+					IsIndex:     new(filter.Bool{}),
+					Builtin:     new(filter.Bool{}),
+					Virtual:     new(bool(false)),
+					Path:        new(filter.Set[string]{}),
+					Groups:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567830")},
+					Within:      []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567831")},
+					Grouped:     new(bool(false)),
+					Calculated:  new(bool(true)),
+					Used:        new(filter.Bool{}),
+				}),
+				Key: new(filter.Set[channel.Key]{
+					Eq: new(channel.Key(55)),
+					In: []channel.Key{channel.Key(56)},
+				}),
+				Name: new(filter.String{
+					Eq:              new(string("test_57")),
+					In:              []string{"test_58"},
+					Contains:        new(string("test_59")),
+					StartsWith:      new(string("test_60")),
+					Regex:           new(string("test_61")),
+					CaseInsensitive: false,
+				}),
+				Leaseholder: new(filter.Set[node.Key]{Eq: new(node.Key(65)), In: []node.Key{node.Key(66)}}),
+				DataType: new(filter.Set[telem.DataType]{
+					Eq: new(telem.DataType("test_67")),
+					In: []telem.DataType{telem.DataType("test_68")},
+				}),
+				IsIndex:    new(filter.Bool{Eq: new(bool(false))}),
+				Builtin:    new(filter.Bool{Eq: new(bool(false))}),
+				Virtual:    new(bool(true)),
+				Path:       new(filter.Set[string]{Eq: new(string("test_75")), In: []string{"test_76"}}),
+				Groups:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784d")},
+				Within:     []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456784e")},
+				Grouped:    new(bool(true)),
+				Calculated: new(bool(false)),
+				Used:       new(filter.Bool{Eq: new(bool(false))}),
+			}),
+			Layout: v3.ChannelLayout("tree"),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

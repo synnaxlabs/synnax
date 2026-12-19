@@ -43,8 +43,7 @@ type DB struct {
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
 	// carry a zero cache; variable-length channels carry a per-domain offset cache.
 	resolver *offsetResolver
-	// cfg is the validated configuration of the DB.
-	cfg Config
+	cfg      Config
 }
 
 // ErrDBClosed is returned when an operation is attempted on a closed unary database.
@@ -93,7 +92,8 @@ func (db *DB) NewAlignment() (telem.Alignment, error) {
 
 // OpenHold holds tr so that writers that open on it wait until the caller calls
 // release. It returns whether db has data in tr, or true if a writer claims part of tr.
-// Close refuses until release.
+// It returns an error if samples that the next open can show again need the timestamps
+// in tr, as domain.DB.CheckUnplaced does. Close refuses until release.
 func (db *DB) OpenHold(
 	ctx context.Context,
 	tr telem.TimeRange,
@@ -104,7 +104,10 @@ func (db *DB) OpenHold(
 		}
 		return false, nil, err
 	}
-	if hasData, err = db.domain.HasDataFor(ctx, tr); err != nil {
+	if hasData, err = db.domain.HasDataFor(ctx, tr); err == nil && !hasData {
+		err = db.domain.CheckUnplaced(ctx, tr, db.locate)
+	}
+	if err != nil {
 		release()
 		return false, nil, db.wrapError(err)
 	}

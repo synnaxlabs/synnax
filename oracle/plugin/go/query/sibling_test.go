@@ -81,8 +81,8 @@ var _ = Describe("@group namespaced", func() {
 			ToBeValidGoSource().
 			ToContain(
 				`"github.com/synnaxlabs/synnax/core/pkg/service/group"`,
-				"sibling *gorp.UniqueIndex[Key, Channel, group.Sibling]",
-				"sibling: group.NewMemberIndex[Key, Channel](",
+				"sibling *gorp.UniqueIndex[Key, *Channel, group.Sibling]",
+				"sibling: group.NewMemberIndex[Key, *Channel](",
 				"resource.TypeChannel,",
 				"func(e *Channel) group.Sibling {",
 				"var s group.Sibling",
@@ -191,7 +191,7 @@ var _ = Describe("@group namespaced", func() {
 		resp := MustGenerateMulti(loader, p)
 		ExpectContent(resp, "retrieve.gen.go").
 			ToBeValidGoSource().
-			ToContain("sibling: NewMemberIndex[uint32, Channel](", "TypeChannel,").
+			ToContain("sibling: NewMemberIndex[uint32, *Channel](", "TypeChannel,").
 			ToNotContain(`"github.com/synnaxlabs/synnax/core/pkg/service/group"`)
 	})
 

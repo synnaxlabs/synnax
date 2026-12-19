@@ -18,7 +18,14 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type NumericTimeRange, type text, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type StringTimeRange,
+  type StringTimeStamp,
+  type text,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
@@ -48,16 +55,11 @@ const resolutionFor = (span: TimeSpan): TimeSpan => {
  * The resolution for the labels of `range`. An open range is measured to `now`, and
  * never reads finer than the second its elapsed clock ticks by.
  */
-const rangeResolution = (
-  { start, end }: NumericTimeRange,
-  now: TimeStamp,
-): TimeSpan => {
-  const open = end >= UNSET;
-  const far = open ? now.nanoseconds : end;
-  const near = start < UNSET ? start : far;
-  const resolution = resolutionFor(
-    new TimeSpan(BigInt(Math.abs(Math.trunc(far - near)))),
-  );
+const rangeResolution = ({ start, end }: TimeRange, now: TimeStamp): TimeSpan => {
+  const open = end.equals(TimeStamp.MAX);
+  const far = open ? now : end;
+  const near = start.equals(TimeStamp.MAX) ? far : start;
+  const resolution = resolutionFor(far.span(near));
   return open && resolution.lessThan(TimeSpan.SECOND) ? TimeSpan.SECOND : resolution;
 };
 
@@ -87,14 +89,17 @@ const TRANSITIONS: Record<ranger.Stage, Transition[]> = {
 const StageMenu = ({
   value,
   onChange,
-}: Input.Control<NumericTimeRange>): ReactElement => {
+}: Input.Control<StringTimeRange>): ReactElement => {
   const [hovered, setHovered] = useState<ranger.Stage | null>(null);
   const [openedAt] = useState(() => TimeStamp.now());
+  const range = new TimeRange(value);
   return (
     <>
       <Flex.Box y gap="tiny" className={CSS.BE("stage-button", "items")}>
-        <Menu.Menu onChange={(to) => onChange(moveToStage(value, to as ranger.Stage))}>
-          {TRANSITIONS[getStage(value, openedAt)].map(({ to, name }) => {
+        <Menu.Menu
+          onChange={(to) => onChange(moveToStage(range, to as ranger.Stage).string)}
+        >
+          {TRANSITIONS[getStage(range, openedAt)].map(({ to, name }) => {
             const ToIcon = STAGE_ICONS[to];
             return (
               <Menu.Item
@@ -115,8 +120,8 @@ const StageMenu = ({
       <Input.Effect className={CSS.BE("stage-button", "effect")}>
         {hovered == null ? null : (
           <TimelineEffect
-            changes={describeChanges(value, moveToStage(value, hovered, openedAt))}
-            resolution={rangeResolution(value, openedAt)}
+            changes={describeChanges(range, moveToStage(range, hovered, openedAt))}
+            resolution={rangeResolution(range, openedAt)}
           />
         )}
       </Input.Effect>
@@ -124,7 +129,7 @@ const StageMenu = ({
   );
 };
 
-interface StageButtonProps extends Input.Control<NumericTimeRange> {
+interface StageButtonProps extends Input.Control<StringTimeRange> {
   variant?: Button.Variant;
   level?: text.Level;
   size?: Component.Size;
@@ -148,8 +153,9 @@ const StageButton = ({
   preview,
 }: StageButtonProps): ReactElement => {
   const [open, setOpen] = useState(false);
-  const now = useClock(value);
-  const stage = getStage(value, now);
+  const range = new TimeRange(value);
+  const now = useClock(range);
+  const stage = getStage(range, now);
   const I = STAGE_ICONS[stage];
   return (
     <Dialog.Frame
@@ -189,9 +195,9 @@ const Dot = ({ level }: { level?: text.Level }): ReactElement => (
   </Text.Text>
 );
 
-export interface TimelineProps extends Input.Control<NumericTimeRange> {
+export interface TimelineProps extends Input.Control<StringTimeRange> {
   /** The parent range, which enables `T+` expressions and actions. */
-  parent?: NumericTimeRange;
+  parent?: StringTimeRange;
   variant?: Input.Variant;
   level?: text.Level;
   size?: Component.Size;
@@ -221,29 +227,37 @@ export const Timeline = ({
   preview,
   className,
 }: TimelineProps): ReactElement => {
-  const now = useClock(value);
+  const range = new TimeRange(value);
+  const now = useClock(range);
   const { start, end } = value;
-  const stage = getStage(value, now);
-  const scheduled = start < UNSET;
-  const ended = end < UNSET;
-  const resolution = rangeResolution(value, now);
+  const stage = getStage(range, now);
+  const scheduled = !range.start.equals(TimeStamp.MAX);
+  const ended = !range.end.equals(TimeStamp.MAX);
+  const resolution = rangeResolution(range, now);
 
-  const handleStart = (next: number): void => onChange(moveStart(value, next));
-  const handleEnd = (next: number): void => onChange(moveEnd(value, next));
-  const handleSpan = (span: number): void => onChange({ start, end: start + span });
+  const handleStart = (next: StringTimeStamp): void =>
+    onChange(moveStart(range, new TimeStamp(next)).string);
+  const handleEnd = (next: StringTimeStamp): void =>
+    onChange(moveEnd(range, new TimeStamp(next)).string);
+  const handleSpan = (span: number): void =>
+    onChange({ start, end: String(range.start.add(span).valueOf()) });
 
-  const effectOf = (
-    next: NumericTimeRange,
-    editing: Input.Bound,
-  ): ReactElement | null => {
-    const changes = describeChanges(value, next, editing);
+  const effectOf = (next: TimeRange, editing: Input.Bound): ReactElement | null => {
+    const changes = describeChanges(range, next, editing);
     if (changes.length === 0) return null;
     return <TimelineEffect changes={changes} resolution={resolution} />;
   };
-  const startEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveStart(value, candidate), "start");
-  const endEffect = ({ candidate }: { candidate: number }): ReactElement | null =>
-    effectOf(moveEnd(value, candidate), "end");
+  const startEffect = ({
+    candidate,
+  }: {
+    candidate: StringTimeStamp;
+  }): ReactElement | null =>
+    effectOf(moveStart(range, new TimeStamp(candidate)), "start");
+  const endEffect = ({
+    candidate,
+  }: {
+    candidate: StringTimeStamp;
+  }): ReactElement | null => effectOf(moveEnd(range, new TimeStamp(candidate)), "end");
 
   const startAnchors = { end: ended ? end : undefined, parent };
   const endAnchors = { start, parent };
@@ -251,12 +265,12 @@ export const Timeline = ({
   const cell = { variant, level, size, disabled, preview, resolution };
 
   // A cell's content is its value alone, so its name says which end it holds.
-  const cellName = (bound: string, instant: number): string =>
-    instant >= UNSET
+  const cellName = (bound: string, instant: TimeStamp): string =>
+    instant.equals(TimeStamp.MAX)
       ? `${bound}, not set`
       : `${bound}, ${Input.formatInstant(instant, now, resolution)}`;
-  const startName = cellName("Start", start);
-  const endName = cellName("End", end);
+  const startName = cellName("Start", range.start);
+  const endName = cellName("End", range.end);
 
   const endCell = (
     <Flex.Box x align="center" gap="small">
@@ -352,7 +366,7 @@ export const Timeline = ({
             <Input.TimeSpan
               value={0}
               onChange={handleSpan}
-              elapsedSince={start}
+              elapsedSince={range.start.nanoseconds}
               {...cell}
             />
           </Flex.Box>
@@ -400,7 +414,11 @@ export const Timeline = ({
           </Flex.Box>
           <Flex.Box x align="center" gap="small">
             <Dot level={level} />
-            <Input.TimeSpan value={end - start} onChange={handleSpan} {...cell} />
+            <Input.TimeSpan
+              value={range.span.nanoseconds}
+              onChange={handleSpan}
+              {...cell}
+            />
           </Flex.Box>
         </>
       )}

@@ -15,13 +15,14 @@ import "schemas/x/telem"
 
 @go output "core/pkg/service/calculation"
 @py output "client/py/synnax/calculation"
+@ts output "client/ts/src/calculation"
 
 Key = uuid {
     @doc value "is the key of a calculation."
 }
 
 Window struct {
-    reset    channel.Key?   {
+    reset    channel.Key?    {
         @doc value     """
             is the channel whose samples reset the window. When absent, only the
             duration resets it.
@@ -30,9 +31,9 @@ Window struct {
         @ref kind      use
         @ref on_delete weak
     }
-    duration telem.TimeSpan = 0 {
+    duration telem.TimeSpan? {
         @doc value """
-            is the interval at which the window resets. Zero resets it on no timer.
+            is the interval at which the window resets. Absent when no timer resets it.
         """
     }
 
@@ -79,7 +80,6 @@ Calculation struct {
     }
     expression string        {
         @doc value           "is the Arc expression that computes each output sample."
-        @patch
         @validate min_length 1
     }
     operations Operation[] = [] {
@@ -127,6 +127,15 @@ Calculation struct {
     action Insert = patch.Insert
 
     action Move = patch.Move
+
+    action SetExpression {
+        expression string {
+            @doc value           "is the new expression."
+            @validate min_length 1
+        }
+
+        @doc value "sets the expression of the calculation."
+    }
 
     @create
     @doc value     """

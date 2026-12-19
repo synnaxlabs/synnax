@@ -22,6 +22,7 @@
 
 #include "x/cpp/caseconv/caseconv.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/strings/strings.h"
 
 namespace x::args {
 /// @brief Parser provides a simple command-line argument parsing utility that
@@ -204,9 +205,12 @@ class Parser {
                 return read_float<T>(value);
             else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
                 return parse_integer<T>(value, name, error_msg).first;
-            else if constexpr (std::is_same_v<T, bool>)
-                return value == "true" || value == "1";
-            else if constexpr (std::is_same_v<T, const char *>)
+            else if constexpr (std::is_same_v<T, bool>) {
+                const auto parsed = strings::parse_bool(value);
+                if (!parsed)
+                    this->field_err(name, "must be true, false, yes, no, 1, or 0");
+                return parsed.value_or(false);
+            } else if constexpr (std::is_same_v<T, const char *>)
                 return value.c_str();
             else if constexpr (std::is_same_v<T, std::vector<int>>) {
                 const auto strings = split_by_comma(value);

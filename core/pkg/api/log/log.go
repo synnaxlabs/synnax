@@ -42,7 +42,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.log")
+	v := validate.New()
 	v.NotNil("log", c.Log)
 	return v.Error()
 }
@@ -121,9 +121,7 @@ func (s *Service) Create(
 	return CreateResponse{Logs: req.Logs}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single log. DispatchKey
-// identifies the originating client's batch so cluster broadcasts can be deduplicated
-// against the local optimistic update.
+// DispatchRequest carries an action sequence to apply to a single log.
 type DispatchRequest = actions.DispatchRequest[log.Key, log.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

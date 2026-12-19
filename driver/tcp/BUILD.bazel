@@ -56,6 +56,7 @@ cc_library(
     deps = [
         ":tcp",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/tcp",
         "//client/cpp/tcp/server",
@@ -84,6 +85,7 @@ cc_test(
         "//client/cpp/resource",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/bus:factory",
         "//driver/bus:holders",
         "//driver/bus:receiver",
@@ -110,7 +112,10 @@ cc_test(
 cc_test(
     name = "configure_test",
     srcs = ["configure_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":tasks",
         "//client/cpp/bus",

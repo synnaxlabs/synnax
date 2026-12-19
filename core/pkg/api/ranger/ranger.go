@@ -50,7 +50,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.ranger")
+	v := validate.New()
 	v.NotNil("ranger", c.Ranger)
 	return v.Error()
 }
@@ -141,9 +141,7 @@ func (s *Service) Create(
 	return CreateResponse{Ranges: req.Ranges}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single range. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single range.
 type DispatchRequest = actions.DispatchRequest[ranger.Key, ranger.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

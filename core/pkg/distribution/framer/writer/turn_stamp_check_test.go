@@ -30,17 +30,7 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 		)
 		BeforeEach(func(ctx SpecContext) {
 			host = testutil.NewNode(ctx)
-			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:     "turn_time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}))[0]
-			index = idx.Key()
-			data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:       "turn_data",
-				DataType:   telem.Int64T,
-				LocalIndex: idx.LocalKey,
-			}}))[0].Key()
+			index, data = createClock(ctx, host, "turn")
 		})
 		subject := func(name string) control.Subject {
 			return control.Subject{Key: name, Name: name}

@@ -28,7 +28,7 @@ var _ = Describe("Migration", func() {
 		GinkgoHelper()
 		legacyDB := gorp.Wrap(db.DB, gorp.WithCodec(msgpack.Codec))
 		t := MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[string, v0.SecureCredentials]{DB: legacyDB},
+			ctx, gorp.TableConfig[string, *v0.SecureCredentials]{DB: legacyDB},
 		))
 		Expect(t.NewCreate().Entry(&sc).Exec(ctx, legacyDB)).To(Succeed())
 	}
@@ -42,15 +42,15 @@ var _ = Describe("Migration", func() {
 	) v1.SecureCredentials {
 		GinkgoHelper()
 		t := MustOpen(gorp.OpenTable(
-			ctx, gorp.TableConfig[string, v1.SecureCredentials]{
+			ctx, gorp.TableConfig[string, *v1.SecureCredentials]{
 				DB:         db,
 				Migrations: []gorp.Migration{v1.Migration},
 			},
 		))
 		var got v1.SecureCredentials
-		Expect(t.NewRetrieve().
-			Where(gorp.MatchKeys[string, v1.SecureCredentials](username)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(t.NewRetrieve().
+			Where(gorp.MatchKeys[string, *v1.SecureCredentials](username)),
+			&got).Exec(ctx, db)).To(Succeed())
 		return got
 	}
 
@@ -77,15 +77,15 @@ var _ = Describe("Migration", func() {
 			retrieveMigrated(ctx, db, "root")
 			orcDB := gorp.Wrap(kvDB, gorp.WithCodec(orc.Codec))
 			t := MustOpen(gorp.OpenTable(
-				ctx, gorp.TableConfig[string, v1.SecureCredentials]{
+				ctx, gorp.TableConfig[string, *v1.SecureCredentials]{
 					DB:         orcDB,
 					Migrations: []gorp.Migration{v1.Migration},
 				},
 			))
 			var got v1.SecureCredentials
-			Expect(t.NewRetrieve().
-				Where(gorp.MatchKeys[string, v1.SecureCredentials]("root")).
-				Entry(&got).Exec(ctx, orcDB)).To(Succeed())
+			Expect(gorp.BindValue(t.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v1.SecureCredentials]("root")),
+				&got).Exec(ctx, orcDB)).To(Succeed())
 			Expect(got.Password).To(Equal([]byte("bcrypt-hash")))
 		})
 })

@@ -155,23 +155,23 @@ Tare sets the current value of a channel to zero. The task must be running.
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                                    |
-| ------------- | ---------------------- | ------- | ------------------------------------------------------------------------ |
-| Sample rate   | `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
-| Stream rate   | `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).                |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.                             |
+| Field                  | Default | Notes                                                                    |
+| ---------------------- | ------- | ------------------------------------------------------------------------ |
+| `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
+| `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                             |
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Every channel has a `channel`, the Synnax channel that records the value, a `device`,
-the key of the device (**Device**), and a `port`, the counter number (**Port**).
+the key of the device, and a `port`, the counter number.
 
-Each table shows the Console label of a setting, with its Python field under it. The
-**Notes** column lists the values that code uses. The Console shows the same values in
-plain words. Every type except edge count also has **Custom scaling**.
+The **Notes** column lists the values that code uses. The Console shows the same values
+in plain words. Every type except edge count also has a
+[`custom_scale`](#custom-scaling).
 
 <Channel.Types>
 
@@ -186,15 +186,15 @@ plain words. Every type except edge count also has **Custom scaling**.
 
 Measures the frequency of a digital signal.
 
-| Setting                                         | Default      | Notes                                                                         |
-| ----------------------------------------------- | ------------ | ----------------------------------------------------------------------------- |
-| Range <small>`range`</small>                    | `2` to `100` | In **Units**.                                                                 |
-| Starting edge <small>`edge`</small>             | `Rising`     | `Rising`, `Falling`.                                                          |
-| Units <small>`units`</small>                    | `Hz`         | `Hz`, `Ticks`.                                                                |
-| Input terminal <small>`terminal`</small>        |              | A PFI terminal of the device. Empty uses the default terminal of the counter. |
-| Measurement method <small>`meas_method`</small> | `DynamicAvg` | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| Measurement time <small>`meas_time`</small>     | `6µs`        | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
-| Divisor <small>`divisor`</small>                | `4`          | Shows for `LargeRng2Ctr`.                                                     |
+| Field         | Default        | Notes                                                                         |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| `range`       | `2` to `100`   | In `units`.                                                                   |
+| `edge`        | `"Rising"`     | `Rising`, `Falling`.                                                          |
+| `units`       | `"Hz"`         | `Hz`, `Ticks`.                                                                |
+| `terminal`    | `""`           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `meas_method` | `"DynamicAvg"` | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
+| `meas_time`   | `6µs`          | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
+| `divisor`     | `4`            | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>
 
@@ -209,12 +209,12 @@ Measures the frequency of a digital signal.
 
 Counts the edges of a digital signal.
 
-| Setting                                          | Default   | Notes                                                                         |
-| ------------------------------------------------ | --------- | ----------------------------------------------------------------------------- |
-| Active edge <small>`active_edge`</small>         | `Rising`  | `Rising`, `Falling`.                                                          |
-| Count direction <small>`count_direction`</small> | `CountUp` | `CountUp`, `CountDown`, `ExternallyControlled`.                               |
-| Input terminal <small>`terminal`</small>         |           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
-| Initial count <small>`initial_count`</small>     | `0`       | The count when the task starts.                                               |
+| Field             | Default     | Notes                                                                         |
+| ----------------- | ----------- | ----------------------------------------------------------------------------- |
+| `active_edge`     | `"Rising"`  | `Rising`, `Falling`.                                                          |
+| `count_direction` | `"CountUp"` | `CountUp`, `CountDown`, `ExternallyControlled`.                               |
+| `terminal`        | `""`        | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `initial_count`   | `0`         | The count when the task starts.                                               |
 
 </Channel.Type>
 
@@ -229,15 +229,15 @@ Counts the edges of a digital signal.
 
 Measures the period of a digital signal.
 
-| Setting                                         | Default             | Notes                                                                         |
-| ----------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`range`</small>                    | `0.000001` to `0.1` | In **Units**.                                                                 |
-| Starting edge <small>`starting_edge`</small>    | `Rising`            | `Rising`, `Falling`.                                                          |
-| Units <small>`units`</small>                    | `Seconds`           | `Seconds`, `Ticks`.                                                           |
-| Input terminal <small>`terminal`</small>        |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
-| Measurement method <small>`meas_method`</small> | `DynamicAvg`        | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| Measurement time <small>`meas_time`</small>     | `1ms`               | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
-| Divisor <small>`divisor`</small>                | `4`                 | Shows for `LargeRng2Ctr`.                                                     |
+| Field           | Default             | Notes                                                                         |
+| --------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`         | `0.000001` to `0.1` | In `units`.                                                                   |
+| `starting_edge` | `"Rising"`          | `Rising`, `Falling`.                                                          |
+| `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| `meas_method`   | `"DynamicAvg"`      | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
+| `meas_time`     | `1ms`               | A duration, such as `500ms`. A `TimeSpan` in code. Shows for `HighFreq2Ctr`.  |
+| `divisor`       | `4`                 | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>
 
@@ -252,12 +252,12 @@ Measures the period of a digital signal.
 
 Measures the width of a pulse.
 
-| Setting                                      | Default             | Notes                                                                         |
-| -------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`range`</small>                 | `0.000001` to `0.1` | In **Scaled units**.                                                          |
-| Starting edge <small>`starting_edge`</small> | `Rising`            | `Rising`, `Falling`.                                                          |
-| Scaled units <small>`units`</small>          | `Seconds`           | `Seconds`, `Ticks`.                                                           |
-| Input terminal <small>`terminal`</small>     |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| Field           | Default             | Notes                                                                         |
+| --------------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`         | `0.000001` to `0.1` | In the scaled units.                                                          |
+| `starting_edge` | `"Rising"`          | `Rising`, `Falling`.                                                          |
+| `units`         | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal`      | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
 </Channel.Type>
 
@@ -272,11 +272,11 @@ Measures the width of a pulse.
 
 Measures the time between each edge of a digital signal and the next edge.
 
-| Setting                             | Default             | Notes                                                                         |
-| ----------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`range`</small>        | `0.000001` to `0.1` | In **Scaled units**.                                                          |
-| Scaled units <small>`units`</small> | `Seconds`           | `Seconds`, `Ticks`.                                                           |
-| <small>`terminal`</small>           |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| Field      | Default             | Notes                                                                         |
+| ---------- | ------------------- | ----------------------------------------------------------------------------- |
+| `range`    | `0.000001` to `0.1` | In the scaled units.                                                          |
+| `units`    | `"Seconds"`         | `Seconds`, `Ticks`.                                                           |
+| `terminal` | `""`                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
 </Channel.Type>
 
@@ -291,14 +291,14 @@ Measures the time between each edge of a digital signal and the next edge.
 
 Measures the time from an edge on one input to an edge on a second input.
 
-| Setting                             | Default           | Notes                             |
-| ----------------------------------- | ----------------- | --------------------------------- |
-| Range <small>`range`</small>        | `0.000001` to `1` | In **Scaled units**.              |
-| Scaled units <small>`units`</small> | `Seconds`         | `Seconds`, `Ticks`.               |
-| Edge 1 <small>`first_edge`</small>  | `Rising`          | `Rising`, `Falling`.              |
-| Edge 2 <small>`second_edge`</small> | `Falling`         | `Rising`, `Falling`.              |
-| <small>`first_terminal`</small>     |                   | The terminal of the first input.  |
-| <small>`second_terminal`</small>    |                   | The terminal of the second input. |
+| Field             | Default           | Notes                             |
+| ----------------- | ----------------- | --------------------------------- |
+| `range`           | `0.000001` to `1` | In the scaled units.              |
+| `units`           | `"Seconds"`       | `Seconds`, `Ticks`.               |
+| `first_edge`      | `"Rising"`        | `Rising`, `Falling`.              |
+| `second_edge`     | `"Falling"`       | `Rising`, `Falling`.              |
+| `first_terminal`  | `""`              | The terminal of the first input.  |
+| `second_terminal` | `""`              | The terminal of the second input. |
 
 </Channel.Type>
 
@@ -313,11 +313,11 @@ Measures the time from an edge on one input to an edge on a second input.
 
 Measures the duty cycle of a digital signal.
 
-| Setting                                  | Default        | Notes                                                                         |
-| ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
-| Range <small>`range`</small>             | `2` to `10000` | The frequency of the signal, in hertz.                                        |
-| Active edge <small>`active_edge`</small> | `Rising`       | `Rising`, `Falling`.                                                          |
-| Input terminal <small>`terminal`</small> |                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| Field         | Default        | Notes                                                                         |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| `range`       | `2` to `10000` | The frequency of the signal, in hertz.                                        |
+| `active_edge` | `"Rising"`     | `Rising`, `Falling`.                                                          |
+| `terminal`    | `""`           | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
 </Channel.Type>
 
@@ -332,18 +332,18 @@ Measures the duty cycle of a digital signal.
 
 Measures linear position from an encoder.
 
-| Setting                                          | Default      | Notes                                               |
-| ------------------------------------------------ | ------------ | --------------------------------------------------- |
-| Initial position <small>`initial_pos`</small>    | `0`          | The position when the task starts.                  |
-| Distance / pulse <small>`dist_per_pulse`</small> | `0.000001`   | The distance for each encoder pulse.                |
-| Units <small>`units`</small>                     | `Meters`     | `Meters`, `Inches`, `Ticks`.                        |
-| Input terminal A <small>`terminal_a`</small>     |              | The terminal of the A signal.                       |
-| Input terminal B <small>`terminal_b`</small>     |              | The terminal of the B signal.                       |
-| Decoding type <small>`decoding_type`</small>     | `X4`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
-| Z index enable <small>`z_index_enabled`</small>  | `false`      | Resets the position at each Z index pulse.          |
-| Z index value <small>`z_index_val`</small>       | `0`          | The position at a Z index pulse.                    |
-| Z index phase <small>`z_index_phase`</small>     | `AHighBHigh` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
-| Input terminal Z <small>`terminal_z`</small>     |              | The terminal of the Z index signal.                 |
+| Field             | Default        | Notes                                               |
+| ----------------- | -------------- | --------------------------------------------------- |
+| `initial_pos`     | `0`            | The position when the task starts.                  |
+| `dist_per_pulse`  | `0.000001`     | The distance for each encoder pulse.                |
+| `units`           | `"Meters"`     | `Meters`, `Inches`, `Ticks`.                        |
+| `terminal_a`      | `""`           | The terminal of the A signal.                       |
+| `terminal_b`      | `""`           | The terminal of the B signal.                       |
+| `decoding_type`   | `"X4"`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
+| `z_index_enabled` | `false`        | Resets the position at each Z index pulse.          |
+| `z_index_val`     | `0`            | The position at a Z index pulse.                    |
+| `z_index_phase`   | `"AHighBHigh"` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
+| `terminal_z`      | `""`           | The terminal of the Z index signal.                 |
 
 </Channel.Type>
 
@@ -358,18 +358,18 @@ Measures linear position from an encoder.
 
 Measures angular position from an encoder.
 
-| Setting                                         | Default      | Notes                                               |
-| ----------------------------------------------- | ------------ | --------------------------------------------------- |
-| Pulses / rev <small>`pulses_per_rev`</small>    | `24`         | Encoder pulses for each revolution.                 |
-| Initial angle <small>`initial_angle`</small>    | `0`          | The angle when the task starts.                     |
-| Units <small>`units`</small>                    | `Degrees`    | `Degrees`, `Radians`, `Ticks`.                      |
-| Input terminal A <small>`terminal_a`</small>    |              | The terminal of the A signal.                       |
-| Input terminal B <small>`terminal_b`</small>    |              | The terminal of the B signal.                       |
-| Decoding type <small>`decoding_type`</small>    | `X4`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
-| Z index enable <small>`z_index_enabled`</small> | `false`      | Resets the angle at each Z index pulse.             |
-| Z index value <small>`z_index_val`</small>      | `0`          | The angle at a Z index pulse.                       |
-| Z index phase <small>`z_index_phase`</small>    | `AHighBHigh` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
-| Input terminal Z <small>`terminal_z`</small>    |              | The terminal of the Z index signal.                 |
+| Field             | Default        | Notes                                               |
+| ----------------- | -------------- | --------------------------------------------------- |
+| `pulses_per_rev`  | `24`           | Encoder pulses for each revolution.                 |
+| `initial_angle`   | `0`            | The angle when the task starts.                     |
+| `units`           | `"Degrees"`    | `Degrees`, `Radians`, `Ticks`.                      |
+| `terminal_a`      | `""`           | The terminal of the A signal.                       |
+| `terminal_b`      | `""`           | The terminal of the B signal.                       |
+| `decoding_type`   | `"X4"`         | `X1`, `X2`, `X4`, `TwoPulse`.                       |
+| `z_index_enabled` | `false`        | Resets the angle at each Z index pulse.             |
+| `z_index_val`     | `0`            | The angle at a Z index pulse.                       |
+| `z_index_phase`   | `"AHighBHigh"` | `AHighBHigh`, `AHighBLow`, `ALowBHigh`, `ALowBLow`. |
+| `terminal_z`      | `""`           | The terminal of the Z index signal.                 |
 
 </Channel.Type>
 
@@ -384,14 +384,14 @@ Measures angular position from an encoder.
 
 Measures linear velocity from an encoder.
 
-| Setting                                          | Default    | Notes                                |
-| ------------------------------------------------ | ---------- | ------------------------------------ |
-| Range <small>`range`</small>                     | `0` to `1` | In **Scaled units**.                 |
-| Scaled units <small>`units`</small>              | `m/s`      | `m/s`, `in/s`.                       |
-| Distance / pulse <small>`dist_per_pulse`</small> | `0.001`    | The distance for each encoder pulse. |
-| Decoding type <small>`decoding_type`</small>     | `X4`       | `X1`, `X2`, `X4`, `TwoPulse`.        |
-| Input terminal A <small>`terminal_a`</small>     |            | The terminal of the A signal.        |
-| Input terminal B <small>`terminal_b`</small>     |            | The terminal of the B signal.        |
+| Field            | Default    | Notes                                |
+| ---------------- | ---------- | ------------------------------------ |
+| `range`          | `0` to `1` | In the scaled units.                 |
+| `units`          | `"m/s"`    | `m/s`, `in/s`.                       |
+| `dist_per_pulse` | `0.001`    | The distance for each encoder pulse. |
+| `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.        |
+| `terminal_a`     | `""`       | The terminal of the A signal.        |
+| `terminal_b`     | `""`       | The terminal of the B signal.        |
 
 </Channel.Type>
 
@@ -406,14 +406,14 @@ Measures linear velocity from an encoder.
 
 Measures angular velocity from an encoder.
 
-| Setting                                      | Default    | Notes                               |
-| -------------------------------------------- | ---------- | ----------------------------------- |
-| Range <small>`range`</small>                 | `0` to `1` | In **Scaled units**.                |
-| Scaled units <small>`units`</small>          | `RPM`      | `RPM`, `Radians/s`, `Degrees/s`.    |
-| Pulses / rev <small>`pulses_per_rev`</small> | `24`       | Encoder pulses for each revolution. |
-| Decoding type <small>`decoding_type`</small> | `X4`       | `X1`, `X2`, `X4`, `TwoPulse`.       |
-| Input terminal A <small>`terminal_a`</small> |            | The terminal of the A signal.       |
-| Input terminal B <small>`terminal_b`</small> |            | The terminal of the B signal.       |
+| Field            | Default    | Notes                               |
+| ---------------- | ---------- | ----------------------------------- |
+| `range`          | `0` to `1` | In the scaled units.                |
+| `units`          | `"RPM"`    | `RPM`, `Radians/s`, `Degrees/s`.    |
+| `pulses_per_rev` | `24`       | Encoder pulses for each revolution. |
+| `decoding_type`  | `"X4"`     | `X1`, `X2`, `X4`, `TwoPulse`.       |
+| `terminal_a`     | `""`       | The terminal of the A signal.       |
+| `terminal_b`     | `""`       | The terminal of the B signal.       |
 
 </Channel.Type>
 
@@ -425,16 +425,16 @@ Channels with **Custom scaling** convert the raw value before the Driver writes 
 the Console, the options are in the **Scale** section of the channel. In code, set
 `custom_scale` to one of these scales:
 
-| Console option | Python class      | Fields                                                                                                                         |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| None           | `NoneScale`       | No scaling. This is the default.                                                                                               |
-| Linear         | `LinearScale`     | **Slope** (`slope`, 1) and **Y-intercept** (`y_intercept`, 0).                                                                 |
-| Map            | `MapScale`        | **Pre-scaled min** and **max** to **Scaled min** and **max** (`pre_scaled_min`, `pre_scaled_max`, `scaled_min`, `scaled_max`). |
-| Polynomial     | `PolynomialScale` | **Forward coefficients** (`forward_coeffs`) and **Reverse coefficients** (`reverse_coeffs`), from c0 up.                       |
-| Table          | `TableScale`      | **Pre-scaled** and **Scaled** pairs (`pre_scaled_vals`, `scaled_vals`). A CSV file can fill them.                              |
+| Type           | Python class      | Fields                                                                                                                |
+| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"none"`       | `NoneScale`       | No scaling. This is the default.                                                                                      |
+| `"linear"`     | `LinearScale`     | `slope` (default `1`) and `y_intercept` (default `0`).                                                                |
+| `"map"`        | `MapScale`        | `pre_scaled_min` and `pre_scaled_max` (defaults `0` and `1`) to `scaled_min` and `scaled_max` (defaults `0` and `1`). |
+| `"polynomial"` | `PolynomialScale` | `forward_coeffs` and `reverse_coeffs` (default `[]`), from c0 up.                                                     |
+| `"table"`      | `TableScale`      | `pre_scaled_vals` and `scaled_vals` pairs (default `[]`). In the Console, a CSV file can fill them.                   |
 
-Every scale except **None** also has **Prescaled units** (`pre_scaled_units`, `Volts`)
-and **Scaled units** (`scaled_units`).
+Every scale except `"none"` also has `pre_scaled_units` and `scaled_units`, both with
+the default `"Volts"`.
 
 <Divider.Divider x />
 

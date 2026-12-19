@@ -18,7 +18,9 @@ import {
 
 import { capture, fixtures } from "@/index";
 
-import { isolateTab, mosaicTab } from "./common/panels";
+import { startSequence } from "./common/coldflow";
+import { favorite } from "./common/explorer";
+import { openBare } from "./common/table";
 
 export const viewport = { width: 1280, height: 800 };
 
@@ -261,32 +263,14 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.logIn(session, world.project);
     await favorite(
       session,
+      "Open status explorer",
       ALARMS.map((a) => a.name),
     );
-    await session.click(page.getByText("Operations", { exact: true }).first());
-    await session.waitFor(page.locator(".pluto-diagram:visible").first());
-    await session.settle(1500);
-    await capture.searchPalette(session, NAME);
-    await session.waitFor(mosaicTab(session, NAME));
-    await isolateTab(session, NAME);
-    const surface = page.locator(".console-mosaic .console-table:visible").first();
-    // Indicators show while editing, so editing goes off before they hide.
-    for (const option of ["Disable editing", "Hide indicators"]) {
-      await capture.contextMenu(session, surface, option);
-      session.endZoom();
-      await session.settle(300);
-    }
+    await openBare(session, NAME);
     // Opened before the coldflow, so the table settles at its final size.
     await capture.openToolbar(session, "status");
 
-    // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
-    const writer = await client.openWriter({
-      start: TimeStamp.now(),
-      channels: ["start_sim_cmd_time", "start_sim_cmd"],
-    });
-    await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
-    await writer.close();
-    await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
+    await startSequence(session, world, client);
     // The stand runs on wall time once the capture falls behind it.
     await session.settleWall(3000);
 
@@ -301,30 +285,4 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await client.close();
     await world.stop();
   }
-};
-
-/**
- * favorite opens the status explorer from the palette, favorites each named status in
- * it, and closes the explorer's tab.
- */
-const favorite = async (
-  session: capture.CaptureSession,
-  names: readonly string[],
-): Promise<void> => {
-  const { page } = session;
-  await capture.commandPalette(session, "Open status explorer");
-  for (const name of names) {
-    const item = page.locator(".lyra-list__item").filter({ hasText: name }).first();
-    await session.waitFor(item);
-    await capture.contextMenu(
-      session,
-      item.getByText(name, { exact: true }).first(),
-      "Favorite",
-    );
-    session.endZoom();
-    await session.settle(300);
-  }
-  const tab = page.locator(".console-mosaic .lyra-tabs__tab.lyra--selected").first();
-  await session.click(tab.locator(".lyra-tabs__close").first(), { zoom: false });
-  await session.settle(500);
 };

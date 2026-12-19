@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import dataclasses
-import socket
 
 import synnax as sy
 from framework import cores, drivers
@@ -23,7 +21,7 @@ VENTED = "core_restart_vented"
 ARC_SOURCE = f"""
 import time
 
-sequence main {{
+sequence main() {{
     stage hold {{
         1 -> {HELD}
         time.interval(100ms) -> ({PRESSURE} < 0.003) => next
@@ -32,7 +30,7 @@ sequence main {{
         1 -> {VENTED}
     }}
 }}
-{START} => main
+{START} => main()
 """
 
 HIGH = 1.0
@@ -40,12 +38,6 @@ LOW = 0.0
 CORE_UP_TIMEOUT = 60 * sy.TimeSpan.SECOND
 STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 VENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return int(s.getsockname()[1])
 
 
 class CoreRestart(TestCase):
@@ -65,22 +57,12 @@ class CoreRestart(TestCase):
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
         self.set_manual_timeout(240)
-        connection = dataclasses.replace(
-            self.synnax_connection,
-            server_address="localhost",
-            port=_free_port(),
-            secure=False,
-            ca_cert=None,
-        )
-        self._core = cores.Process(
+        self._core = cores.start_isolated(
             binary=core_binary,
-            core=cores.Core(
-                connection=connection, log_path=self.results_dir / "core.log"
-            ),
-            persisted=True,
-            driver_disabled=True,
+            login=self.synnax_connection,
+            log_path=self.results_dir / "core.log",
         )
-        self._core.wait_ready()
+        connection = self._core.core.connection
         self._driver = drivers.Process(
             binary=driver_binary,
             connection=connection,

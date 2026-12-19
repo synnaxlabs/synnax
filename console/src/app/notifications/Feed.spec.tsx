@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can, labjack, type rack, serial, task, udp } from "@synnaxlabs/client";
+import { can, labjack, type rack, serial, task, tcp, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,6 +24,7 @@ import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
+import { createServer as createTCPServer } from "@/feature/tcp/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -186,27 +187,6 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(scannerMessage)).toBeNull();
   });
 
-  it("should never notify a status of a legacy device", async () => {
-    await renderForward();
-    const dev = await client.devices.create({
-      key: uniqueName("device"),
-      name: uniqueName("device"),
-      rack: (await client.racks.create({ name: uniqueName("rack") })).key,
-      location: "dev1",
-      make: "make",
-      model: "model",
-      properties: {},
-    });
-    const message = await writeStatus(
-      client,
-      { type: "device", key: dev.key },
-      "error",
-    );
-    await settleWrites(client);
-    expect(screen.queryByText(message)).toBeNull();
-    expect(screen.queryByText("Device status unknown")).toBeNull();
-  });
-
   // The Core writes "Calculation running" when a calculation recovers.
   it("should notify a calculation status only when it is a problem", async () => {
     const owner = await createCalculation(client);
@@ -240,6 +220,22 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
+  it("should notify a TCP server warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await createTCPServer(client, r.key);
+    await settleWrites(client);
+    const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
   it("should notify a CAN bus warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
@@ -250,7 +246,7 @@ describe("Notifications.useForward", () => {
     const b = await client.can.buses.create({
       rack: r.key,
       name: uniqueName("bus"),
-      interface: "can0",
+      adapter: { backend: "socketcan", interface: "can0" },
     });
     await settleWrites(client);
     const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");

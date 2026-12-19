@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -67,14 +68,17 @@ var _ = Describe("RangeMigration", func() {
 			{Key: inArc, Name: "Arc Task"},
 			{Key: onRack, Name: "Rack Task"},
 		}
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entries(&stored).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v2.Key, *v2.Task]().Entries(new(lo.ToSlicePtr(stored))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		storedV2 := rangerv2.Range{
 			Key:   rng,
 			Name:  "Range",
 			Color: &colorv0.Color{R: 1, A: 0.5},
 		}
-		Expect(gorp.NewCreate[rangerv2.Key, rangerv2.Range]().
+		Expect(gorp.NewCreate[rangerv2.Key, *rangerv2.Range]().
 			Entry(&storedV2).
 			Exec(ctx, db)).To(Succeed())
 		storedCur := ranger.Range{
@@ -84,7 +88,7 @@ var _ = Describe("RangeMigration", func() {
 				Variant: servicecolor.FixedRef{Value: color.Color{R: 1, A: 128}},
 			},
 		}
-		Expect(gorp.NewCreate[ranger.Key, ranger.Range]().
+		Expect(gorp.NewCreate[ranger.Key, *ranger.Range]().
 			Entry(&storedCur).
 			Exec(ctx, db)).To(Succeed())
 		toRack = parentOf(rackID, onRack)
@@ -99,8 +103,8 @@ var _ = Describe("RangeMigration", func() {
 			),
 			toRack,
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
-			Entries(&edges).
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
+			Entries(new(lo.ToSlicePtr(edges))).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -108,16 +112,19 @@ var _ = Describe("RangeMigration", func() {
 			Migrations: []gorp.Migration{v3.Migration, v3.RangeMigration},
 		})).To(Succeed())
 		var out []v3.Task
-		Expect(gorp.NewRetrieve[v3.Key, v3.Task]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v3.Key, *v3.Task](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		tasks = make(map[v3.Key]v3.Task, len(out))
 		for _, t := range out {
 			tasks[t.Key] = t
 		}
 		retained = nil
-		Expect(gorp.NewRetrieve[string, ontology.Relationship]().
-			Entries(&retained).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[string, *ontology.Relationship](), &retained).
+				Exec(ctx, db),
+		).To(Succeed())
 	})
 
 	It("Should keep every task", func() {
@@ -151,14 +158,14 @@ var _ = Describe("RangeMigration with a corrupt range key", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		t := v2.Task{Key: uuid.New(), Name: "Snapshot", Snapshot: true}
-		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v2.Key, *v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
 		edge := ontology.Relationship{
 			From: resource.ID{Type: resource.TypeRange, Key: "not-a-range"},
 			Type: ontology.RelationshipTypeParentOf,
 			To:   resource.ID{Type: resource.TypeTask, Key: t.Key.String()},
 		}
-		Expect(gorp.NewCreate[string, ontology.Relationship]().
+		Expect(gorp.NewCreate[string, *ontology.Relationship]().
 			Entry(&edge).
 			Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{

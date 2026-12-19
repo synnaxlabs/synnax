@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -47,10 +48,7 @@ var _ = Describe("Cutover", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        node.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
+		groups = channeltestutil.OpenGroups(ctx, node.DB)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -67,7 +65,6 @@ var _ = Describe("Cutover", func() {
 		devices = MustOpen(legacy.OpenService(ctx, legacy.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
-			Rack:   rackSvc,
 		}))
 	})
 
@@ -106,7 +103,7 @@ var _ = Describe("Cutover", func() {
 			d.Name = "T7-0001"
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &d)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		return d
 	}
@@ -366,7 +363,8 @@ var _ = Describe("Cutover", func() {
 			return groups.NewWriter(tx).Create(ctx, &g)
 		})
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, d.Key)
+			d.Group = &g.Key
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &d)
 		})
 		Expect(retrieve(ctx, openLabJack(ctx), d.Key).Group).To(Equal(&g.Key))
 	})
@@ -433,7 +431,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should carry the status of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
-		s := legacy.Status{
+		s := legacydevicev2.Status{
 			Owner:   new(d.ResourceID()),
 			Name:    d.Name,
 			Time:    telem.TimeStamp(42),
@@ -441,7 +439,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Device present",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return stat.NewWriter(tx).Set(ctx, &s)
+			return stat.NewMigrationWriter(tx).Set(ctx, new(s.ToAny()))
 		})
 		typed := retrieve(ctx, openLabJack(ctx), d.Key)
 		var got device.Status
@@ -490,11 +488,11 @@ var _ = Describe("Cutover", func() {
 			Model:    "NI 9205",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
-			return devices.NewWriter(tx).Create(ctx, &ni)
+			return gorp.WrapWriter[legacy.Key, *legacy.Device](tx).Set(ctx, &ni)
 		})
 		openLabJack(ctx)
 		Expect(devices.NewRetrieve().
-			Where(legacy.MatchKeys(ni.Key)).
+			Where(gorp.MatchKeys[legacy.Key, *legacy.Device](ni.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
 	})
 

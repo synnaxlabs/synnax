@@ -35,7 +35,7 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -43,7 +43,7 @@ func breakOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	stop := StartRun(db.Run)
 	return db, func() {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	}
 }
 
@@ -64,7 +64,7 @@ func breakWrite(ctx context.Context, db *cesium.DB, seconds ...telem.TimeStamp) 
 		telem.NewSeries(values),
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 func breakValues(ctx context.Context, db *cesium.DB) []int64 {
@@ -110,6 +110,7 @@ var _ = Describe("Delete on the pointer log, broken by a crash", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(0 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			// The unlink waits for the log to cover the Tombstone, after its ack.

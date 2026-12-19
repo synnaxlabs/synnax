@@ -40,6 +40,12 @@ func (p MovePayload) Handle(c Calculation) (Calculation, error) {
 	return apply(c, patch.Move(p))
 }
 
+// Handle sets the expression of the calculation.
+func (p SetExpressionPayload) Handle(c Calculation) (Calculation, error) {
+	c.Expression = p.Expression
+	return c, nil
+}
+
 func apply[A patch.Action](c Calculation, a A) (Calculation, error) {
 	ch, err := patch.Begin(a)
 	if err == nil {

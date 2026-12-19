@@ -288,6 +288,7 @@ func (nv *Number) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rv Read) EncodeOrc(w *orc.Writer) error {
+	w.String(rv.Key)
 	if err := rv.Location.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -299,6 +300,9 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (rv *Read) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if rv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = rv.Location.DecodeOrc(r); err != nil {
 		return err
 	}
@@ -571,6 +575,7 @@ func (vv *Value) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (wv Write) EncodeOrc(w *orc.Writer) error {
+	w.String(wv.Key)
 	if err := wv.Location.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -581,6 +586,9 @@ func (wv Write) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wv *Write) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if wv.Key, err = r.String(); err != nil {
+		return err
+	}
 	if err = wv.Location.DecodeOrc(r); err != nil {
 		return err
 	}

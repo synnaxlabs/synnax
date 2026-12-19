@@ -35,7 +35,10 @@ export type OS = (typeof OPERATING_SYSTEMS)[number];
  */
 export const getOS = (): OS | undefined => {
   if (typeof window === "undefined") return undefined;
-  const userAgent = window.navigator.userAgent.toLowerCase();
+  // React Native has a window and a navigator, but no user agent.
+  const agent: unknown = Reflect.get(window.navigator, "userAgent");
+  if (typeof agent !== "string") return undefined;
+  const userAgent = agent.toLowerCase();
   if (userAgent.includes("mac")) return "macOS";
   if (userAgent.includes("win")) return "Windows";
   if (userAgent.includes("linux")) return "Linux";

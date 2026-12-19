@@ -249,12 +249,6 @@
         border-radius: var(--pluto-border-radius-medium);
         background: var(--pluto-gray-l1);
         transition: var(--pluto-btn-transition);
-
-        .console-file-drop.console--dragging-over & {
-            border-style: solid;
-            border-color: var(--pluto-primary-z);
-            background: var(--pluto-primary-z-15);
-        }
     }
 
     .console-preview {
@@ -408,8 +402,9 @@
         border: none;
         border-radius: 0;
 
-        &.console--dragging-over:not(.console--enabled) {
-            box-shadow: inset 0 0 0 1px var(--pluto-primary-z);
+        /* The canvas and the empty card are opaque, so the highlight draws over them. */
+        &[data-droppable]::before {
+            z-index: 1;
         }
     }
 
@@ -466,24 +461,23 @@
     .console-symbol-editor__paint {
         width: 100%;
     }
+}
 
-    .console-symbol-editor__swatch {
-        flex: none;
-        width: 2rem;
-        height: 2rem;
-        border-radius: var(--pluto-border-radius-tiny);
-        border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+/* The paint button and the list of theme grays in its dialog share the swatch. The
+   dialog sits outside the editor, so the swatch does too. */
+.console-symbol-editor__swatch {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--pluto-border-radius-tiny);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
 
-        /* A swatch with no color shows a checkerboard. */
-        background: var(
-            --console-symbol-editor-swatch,
-            repeating-conic-gradient(
-                    var(--pluto-gray-l3) 0 25%,
-                    var(--pluto-gray-l6) 0 50%
-                )
-                50% / 1rem 1rem
-        );
-    }
+    /* A swatch with no color shows a checkerboard. */
+    background: var(
+        --console-symbol-editor-swatch,
+        repeating-conic-gradient(var(--pluto-gray-l3) 0 25%, var(--pluto-gray-l6) 0 50%)
+            50% / 1rem 1rem
+    );
 }
 
 /* The dialog takes the height the window leaves, so only the color library scrolls. A
@@ -509,6 +503,13 @@
 .console-symbol-editor__paint-picker {
     width: auto;
     min-height: 0;
+    border-top: var(--pluto-border);
+}
+
+/* The grays of the theme list under the kinds, each with its swatch. */
+.console-symbol-editor__paint-roles {
+    flex: none;
+    padding: 1rem 1.5rem;
     border-top: var(--pluto-border);
 }
 

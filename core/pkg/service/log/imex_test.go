@@ -67,6 +67,10 @@ var _ = Describe("ImEx", func() {
 		Entry("table markers", map[string]any{"layout": nil, "cells": nil}, false),
 	)
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	Describe("Export", func() {
 		It(
 			"Should export a created log as a versioned envelope",

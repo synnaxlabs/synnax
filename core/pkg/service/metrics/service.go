@@ -29,10 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -126,7 +124,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("service.metrics")
+	v := validate.New()
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("framer", c.Framer)
@@ -158,12 +156,7 @@ type Service struct {
 	}
 }
 
-const (
-	writerAddr        address.Address = "writer"
-	collectorAddr     address.Address = "collector"
-	loggerAddr        address.Address = "logger"
-	channelBufferSize                 = 10
-)
+const channelBufferSize = 10
 
 // folderName is the name of the top-level channel folder that holds the metrics
 // channels.
@@ -176,7 +169,7 @@ func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
 		return g, err
 	}
-	if err = yieldName(ctx, cfg); err != nil {
+	if err := yieldName(ctx, cfg); err != nil {
 		return group.Group{}, err
 	}
 	return cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
@@ -240,7 +233,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
 	s.metrics, s.channels, err = s.createChannels(ctx, namePrefix)
 	if errors.Is(err, license.ErrTooMany) {
-		if err = s.reportLimit(ctx, err); err != nil {
+		if err := s.reportLimit(ctx, err); err != nil {
 			return nil, err
 		}
 		return s, nil
@@ -248,12 +241,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.reportLimit(ctx, nil); err != nil {
+	if err := s.reportLimit(ctx, nil); err != nil {
 		return nil, err
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
 	// calculated channel expressions.
-	if err = s.createCalculatedChannels(ctx, namePrefix); err != nil {
+	if err := s.createCalculatedChannels(ctx, namePrefix); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -386,34 +379,45 @@ func (s *Service) findOrCreate(
 // On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
 // Run drops them. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) (err error) {
-	runCtx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	s.mu.Lock()
-	if s.mu.closed {
-		s.mu.Unlock()
-		return errors.New("run called after close")
-	}
-	if err = s.guard.Begin(); err != nil {
-		s.mu.Unlock()
-		return err
-	}
-	s.mu.stop = stop
-	s.mu.running.Add(1)
-	s.mu.Unlock()
-	defer s.mu.running.Done()
-	defer s.guard.End()
 	pprof.Do(ctx, pprof.Labels("routine", "metrics"), func(ctx context.Context) {
-		err = s.run(ctx, runCtx)
+		err = s.run(ctx)
 	})
 	return err
 }
 
-// run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
-// last metrics while ctx is live.
-func (s *Service) run(ctx, runCtx context.Context) error {
+// begin marks the Service running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (s *Service) begin(stop context.CancelCauseFunc) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	s.mu.stop = stop
+	s.mu.running.Add(1)
+	return nil
+}
+
+func (s *Service) end() {
+	s.guard.End()
+	s.mu.running.Done()
+}
+
+// run runs the writer on ctx and the collector on a child of ctx that Close ends, so
+// that the writer writes the last metrics while ctx is live.
+func (s *Service) run(ctx context.Context) error {
+	collectCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := s.begin(stop); err != nil {
+		return err
+	}
+	defer s.end()
 	// The channel limit refused the metrics channels, so there is nothing to record.
 	if len(s.channels) == 0 {
-		<-runCtx.Done()
+		<-collectCtx.Done()
 		return nil
 	}
 	sCtx, cancel := signal.WithCancel(
@@ -421,6 +425,34 @@ func (s *Service) run(ctx, runCtx context.Context) error {
 		signal.WithInstrumentation(s.cfg.Instrumentation),
 	)
 	defer cancel()
+	requests, err := s.openWriter(sCtx)
+	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	c := &collector{
+		ins:       s.cfg.Child("collector"),
+		interval:  s.cfg.CollectionInterval,
+		newTicker: s.cfg.NewTicker,
+		metrics:   s.metrics,
+		out:       requests,
+		stopped:   sCtx.Stopped(),
+	}
+	c.run(collectCtx)
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+// openWriter starts a writer on sCtx that runs until the returned inlet closes. The
+// writer then writes the frames it holds. When sCtx ends first, it drops them.
+func (s *Service) openWriter(
+	sCtx signal.Context,
+) (confluence.Inlet[framer.WriterRequest], error) {
 	w, err := s.cfg.Framer.NewStreamWriter(
 		sCtx,
 		framer.WriterConfig{
@@ -433,33 +465,22 @@ func (s *Service) run(ctx, runCtx context.Context) error {
 		},
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c := &collector{
-		ins:       s.cfg.Child("collector"),
-		interval:  s.cfg.CollectionInterval,
-		newTicker: s.cfg.NewTicker,
-		metrics:   s.metrics,
-		stop:      runCtx.Done(),
-	}
-	p := plumber.New()
-	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, w)
-	p.SetSource[framer.WriterRequest](collectorAddr, c)
+	requests := confluence.NewStream[framer.WriterRequest](channelBufferSize)
+	responses := confluence.NewStream[framer.WriterResponse](channelBufferSize)
+	w.InFrom(requests)
+	w.OutTo(responses)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
 	o.OnChange(func(_ context.Context, response framer.WriterResponse) {
 		if response.Err != nil {
 			s.cfg.L.Error("failed to write metrics to node", zap.Error(response.Err))
 		}
 	})
-	p.SetSink[framer.WriterResponse](loggerAddr, o)
-	p.MustConnect[framer.WriterRequest](collectorAddr, writerAddr, channelBufferSize)
-	p.MustConnect[framer.WriterResponse](writerAddr, loggerAddr, channelBufferSize)
-	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	err = sCtx.Wait()
-	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		return nil
-	}
-	return err
+	o.InFrom(responses)
+	w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	o.Flow(sCtx)
+	return requests, nil
 }
 
 // Close makes a running Run flush the metrics it collected and return, and waits for

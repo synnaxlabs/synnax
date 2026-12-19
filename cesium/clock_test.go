@@ -23,11 +23,11 @@ import (
 )
 
 var _ = Describe("Clock", func() {
-	It("Should start a writer that opens with no start at the time of the clock", func(
+	It("Should hold no time from the clock for a writer that opens with no start", func(
 		ctx SpecContext,
 	) {
 		clock := timetestutil.NewClock(time.Unix(500, 0))
-		db := DeferClose(MustSucceed(cesium.Open(
+		db := DeferCloseContext(MustSucceed(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),
@@ -50,10 +50,8 @@ var _ = Describe("Clock", func() {
 			Bounded:  true,
 		}))
 		mustWrite(ctx, fill, telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(400, 550)))
-		// The live writer holds the time from the clock's reading, 500 s, on.
-		claimed := matchHeld(idx, (500 * telem.SecondTS).Range(550*telem.SecondTS+1))
-		Expect(fill.Commit(ctx, nil)).Error().To(claimed)
-		Expect(fill.Close()).To(claimed)
-		Expect(live.Close()).To(Succeed())
+		Expect(mustCommit(ctx, fill)).To(Equal(550*telem.SecondTS + 1))
+		Expect(fill.Close(ctx)).To(Succeed())
+		Expect(live.Close(ctx)).To(Succeed())
 	})
 })

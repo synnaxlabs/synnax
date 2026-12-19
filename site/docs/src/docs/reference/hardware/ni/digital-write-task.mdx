@@ -133,12 +133,12 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                                 |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------------------- |
-| State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.                         |
-| Execution rate    | `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
+| Field                  | Default | Notes                                                                 |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `state_rate`           | 10 Hz   | How often the task writes the state channels.                         |
+| `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                          |
 
 ### Execution rate
 
@@ -154,20 +154,19 @@ outputs.
 
 Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
 this mode, so the task fails to start with a rate above 0. With a rate, the task writes
-all its outputs as one DAQmx task.
+all its outputs as one NI-DAQmx task.
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Each channel has a `cmd_channel` and a `state_channel`. The table shows the Console
-label of each setting, with its Python field under it.
+Each channel has a `cmd_channel` and a `state_channel`.
 
-| Setting                        | Default | Notes                     |
-| ------------------------------ | ------- | ------------------------- |
-| Device <small>`device`</small> |         | The key of the NI device. |
-| Port <small>`port`</small>     | `0`     | The port.                 |
-| Line <small>`line`</small>     | `0`     | The line in the port.     |
+| Field    | Default | Notes                     |
+| -------- | ------- | ------------------------- |
+| `device` |         | The key of the NI device. |
+| `port`   | `0`     | The port.                 |
+| `line`   | `0`     | The line in the port.     |
 
 <Divider.Divider x />
 

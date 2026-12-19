@@ -19,7 +19,11 @@ import type {
 import type { channel } from "@/channel";
 import type { status } from "@/status";
 
-/** Draws a channel across a window with about count points. */
+/**
+ * Draws a channel across a window with about count points. Under a view, it also draws
+ * the stored sample in the bound nearest each side of its tiles, so a line crosses a
+ * view that holds no sample.
+ */
 export interface PointsLimit {
   variant: "points";
   /** About how many points to draw across the view. Finite and not negative. */

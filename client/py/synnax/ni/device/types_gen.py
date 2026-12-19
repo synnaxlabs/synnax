@@ -374,6 +374,8 @@ class Where(BaseModel):
         alias: Selects by alias.
         model: Selects by model.
         rack: Selects by rack.
+        chassis: Selects by chassis.
+        nested: Matches the devices in a chassis, or standalone devices when false.
         groups: Matches the devices in any of the given groups.
         grouped: Matches the devices in a group, or in no group when false.
     """
@@ -390,6 +392,8 @@ class Where(BaseModel):
     alias: filter.String | None = None
     model: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
+    chassis: filter.Set[chassis_.Key] | None = None
+    nested: bool | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
 
@@ -414,6 +418,8 @@ WhereInput = TypedDict(
         "alias": filter.StringInput,
         "model": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
+        "chassis": filter.SetInput[chassis_.Key],
+        "nested": bool,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },

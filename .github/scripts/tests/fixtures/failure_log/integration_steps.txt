@@ -1,0 +1,209 @@
+2026-12-13T10:13:58.5104473Z ##[group]Run read -ra args <<< "$TC_ARGS"
+2026-12-13T10:13:58.5104883Z [36;1mread -ra args <<< "$TC_ARGS"[0m
+2026-12-13T10:13:58.5105239Z [36;1muv run test-conductor --name tc_unix \[0m
+2026-12-13T10:14:49.7314051Z 10:14:49.73 | tc_unix > [6/15] console/schematic/schematic_lifecycle
+2026-12-13T10:15:32.4258345Z 10:15:32.42 | tc_unix > console/log/log_lifecycle waited 48.4s for browser
+2026-12-13T10:15:32.4259865Z 10:15:32.42 | tc_unix > [7/15] console/schematic/multi_edit
+2026-12-13T10:16:11.5146140Z 10:16:11.51 | tc_unix > console/schematic/schematic_lifecycle waited 81.8s for browser
+2026-12-13T10:16:11.5154829Z 10:16:11.51 | tc_unix > [8/15] console/schematic/change_symbol
+2026-12-13T10:16:56.2286285Z 10:16:56.22 | tc_unix > console/schematic/multi_edit waited 83.8s for browser
+2026-12-13T10:16:56.2287957Z 10:16:56.22 | tc_unix > [9/15] console/schematic/select_state_indicator_enumeration
+2026-12-13T10:17:26.7189564Z 10:16:56.26 | multi_edit > Opening browser in headless mode
+2026-12-13T10:17:26.7190167Z 10:16:56.59 | multi_edit > Randomly selected browser: chromium
+2026-12-13T10:17:26.7190980Z 10:16:57.40 | multi_edit > Console found on port 9090
+2026-12-13T10:17:26.7194870Z 10:16:58.06 | multi_edit > Test project: TestSpace-dcafd7fcad
+2026-12-13T10:17:26.7195691Z 10:16:59.32 | multi_edit > setup took 3s 57ms 986us 142ns
+2026-12-13T10:17:26.7196332Z 10:17:13.77 | multi_edit > Testing that groups follow the selection
+2026-12-13T10:17:26.7197061Z 10:17:16.72 | multi_edit > Testing one color set on the selection
+2026-12-13T10:17:26.7198153Z 10:17:23.14 | multi_edit > EXCEPTION: Locator expected to have attribute 're.compile('stroke:\\s*rgb\\(255,\\s*0,\\s*0\\)')'
+2026-12-13T10:17:26.7199185Z Actual value: stroke: rgb(158, 162, 167); 
+2026-12-13T10:17:26.7199778Z Call log:
+2026-12-13T10:17:26.7200633Z   - Expect "to_have_attribute" get_by_test_id("rf__node-hfQ5hploB1W").locator(".pluto-symbol__drawing [style*='stroke']").first with timeout 5000ms
+2026-12-13T10:17:26.7202092Z   - waiting for get_by_test_id("rf__node-hfQ5hploB1W").locator(".pluto-symbol__drawing [style*='stroke']").first
+2026-12-13T10:17:26.7204400Z     14 × locator resolved to <path fill-opacity="0.4" data-original-fill="" class="pluto-valve__body" vector-effect="non-scaling-stroke" d="M0 0L-37.13 18.79C-39.53 20 -41.5 18.8 -41.5 16.1L-41.5 -16.1C-41.5 -18.8 -39.53 -20 -37.13 -18.79Z"></path>
+2026-12-13T10:17:26.7205485Z        - unexpected value "stroke: rgb(158, 162, 167);"
+2026-12-13T10:17:26.7205927Z 
+2026-12-13T10:17:26.7206144Z Traceback (most recent call last):
+2026-12-13T10:17:26.7216177Z   File "/home/runner/work/synnax/synnax/integration/framework/test_case.py", line 662, in execute
+2026-12-13T10:17:26.7216887Z     self.run()
+2026-12-13T10:17:26.7217211Z     ~~~~~~~~^^
+2026-12-13T10:17:26.7218051Z   File "/home/runner/work/synnax/synnax/integration/framework/../tests/console/schematic/multi_edit.py", line 96, in run
+2026-12-13T10:17:26.7218841Z     self.test_color_applies_to_selection(
+2026-12-13T10:17:26.7219261Z     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+2026-12-13T10:17:26.7219864Z         schematic, valves=[valve_a, valve_b], value=value_a
+2026-12-13T10:17:26.7220468Z         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-13T10:17:26.7220798Z     )
+2026-12-13T10:17:26.7221122Z     ^
+2026-12-13T10:17:26.7221786Z   File "/home/runner/work/synnax/synnax/integration/framework/../tests/console/schematic/multi_edit.py", line 149, in test_color_applies_to_selection
+2026-12-13T10:17:26.7222479Z     expect_color(valve, RED)
+2026-12-13T10:17:26.7222757Z     ~~~~~~~~~~~~^^^^^^^^^^^^
+2026-12-13T10:17:26.7223375Z   File "/home/runner/work/synnax/synnax/integration/framework/../tests/console/schematic/multi_edit.py", line 39, in expect_color
+2026-12-13T10:17:26.7224063Z     expect(symbol.stroked).to_have_attribute("style", pattern)
+2026-12-13T10:17:26.7224475Z     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+2026-12-13T10:17:26.7225204Z   File "/home/runner/work/synnax/synnax/.venv/lib/python3.15/site-packages/playwright/sync_api/_generated.py", line 15155, in to_have_attribute
+2026-12-13T10:17:26.7225876Z     self._sync(
+2026-12-13T10:17:26.7226111Z     ~~~~~~~~~~^
+2026-12-13T10:17:26.7226365Z         self._impl_obj.to_have_attribute(
+2026-12-13T10:17:26.7226671Z         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-13T10:17:26.7226959Z     ...<4 lines>...
+2026-12-13T10:17:26.7227484Z         )
+2026-12-13T10:17:26.7227715Z         ^
+2026-12-13T10:17:26.7227922Z     )
+2026-12-13T10:17:26.7228136Z     ^
+2026-12-13T10:17:26.7228686Z   File "/home/runner/work/synnax/synnax/.venv/lib/python3.15/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+2026-12-13T10:17:26.7229703Z     return task.result()
+2026-12-13T10:17:26.7229973Z            ~~~~~~~~~~~^^
+2026-12-13T10:17:26.7230606Z   File "/home/runner/work/synnax/synnax/.venv/lib/python3.15/site-packages/playwright/_impl/assertions.py", line 357, in to_have_attribute
+2026-12-13T10:17:26.7231258Z     await self._expect_impl(
+2026-12-13T10:17:26.7231529Z     ...<7 lines>...
+2026-12-13T10:17:26.7231759Z     )
+2026-12-13T10:17:26.7232313Z   File "/home/runner/work/synnax/synnax/.venv/lib/python3.15/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+2026-12-13T10:17:26.7232937Z     _record_soft_or_raise(
+2026-12-13T10:17:26.7233200Z     ~~~~~~~~~~~~~~~~~~~~~^
+2026-12-13T10:17:26.7233469Z         AssertionError(
+2026-12-13T10:17:26.7233739Z         ^^^^^^^^^^^^^^^
+2026-12-13T10:17:26.7233991Z     ...<2 lines>...
+2026-12-13T10:17:26.7234242Z         self._is_soft,
+2026-12-13T10:17:26.7234619Z         ^^^^^^^^^^^^^^
+2026-12-13T10:17:26.7235069Z     )
+2026-12-13T10:17:26.7235465Z     ^
+2026-12-13T10:17:26.7236521Z   File "/home/runner/work/synnax/synnax/.venv/lib/python3.15/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+2026-12-13T10:17:26.7237606Z     raise error
+2026-12-13T10:17:26.7238315Z AssertionError: Locator expected to have attribute 're.compile('stroke:\\s*rgb\\(255,\\s*0,\\s*0\\)')'
+2026-12-13T10:17:26.7239477Z Actual value: stroke: rgb(158, 162, 167); 
+2026-12-13T10:17:26.7240062Z Call log:
+2026-12-13T10:17:26.7241339Z   - Expect "to_have_attribute" get_by_test_id("rf__node-hfQ5hploB1W").locator(".pluto-symbol__drawing [style*='stroke']").first with timeout 5000ms
+2026-12-13T10:17:26.7243334Z   - waiting for get_by_test_id("rf__node-hfQ5hploB1W").locator(".pluto-symbol__drawing [style*='stroke']").first
+2026-12-13T10:17:26.7246523Z     14 × locator resolved to <path fill-opacity="0.4" data-original-fill="" class="pluto-valve__body" vector-effect="non-scaling-stroke" d="M0 0L-37.13 18.79C-39.53 20 -41.5 18.8 -41.5 16.1L-41.5 -16.1C-41.5 -18.8 -39.53 -20 -37.13 -18.79Z"></path>
+2026-12-13T10:17:26.7248772Z        - unexpected value "stroke: rgb(158, 162, 167);"
+2026-12-13T10:17:26.7249285Z 
+2026-12-13T10:17:26.7249449Z 
+2026-12-13T10:17:26.7249821Z 10:17:24.82 | multi_edit > teardown took 1s 678ms 439us 883ns
+2026-12-13T10:17:26.7250727Z 10:17:24.82 | multi_edit > FAILED (❌)
+2026-12-13T10:17:26.7251399Z 10:17:24.82 | multi_edit > Uptime: 24.5 s
+2026-12-13T10:17:26.7253025Z 10:17:26.60 | multi_edit > Trace saved: /home/runner/work/synnax/synnax/integration/tests/results/run-20261213T101359Z-tc_unix/tests/console/schematic/multi_edit/trace.zip
+2026-12-13T10:17:26.7254392Z 
+2026-12-13T10:17:26.7254837Z 10:17:26.72 | tc_unix > console/schematic/change_symbol waited 75.2s for browser
+2026-12-13T10:17:41.2430746Z 10:17:26.77 | change_symbol > Opening browser in headless mode
+2026-12-13T10:17:41.2431679Z 10:17:27.10 | change_symbol > Randomly selected browser: chromium
+2026-12-13T10:17:41.2432490Z 10:17:27.88 | change_symbol > Console found on port 9090
+2026-12-13T10:17:41.2433260Z 10:17:28.51 | change_symbol > Test project: TestSpace-0aa8c71dd8
+2026-12-13T10:17:41.2434029Z 10:17:29.70 | change_symbol > setup took 2s 924ms 319us 663ns
+2026-12-13T10:17:41.2434960Z 10:17:38.57 | change_symbol > EXCEPTION: Expected one edge between the valves
+2026-12-13T10:17:41.2435534Z Traceback (most recent call last):
+2026-12-13T10:17:41.2436582Z   File "/home/runner/work/synnax/synnax/integration/framework/test_case.py", line 662, in execute
+2026-12-13T10:17:41.2437481Z     self.run()
+2026-12-13T10:17:41.2437910Z     ~~~~~~~~^^
+2026-12-13T10:17:41.2441230Z   File "/home/runner/work/synnax/synnax/integration/framework/../tests/console/schematic/change_symbol.py", line 60, in run
+2026-12-13T10:17:41.2442955Z     assert schematic.get_edge_count() == 1, "Expected one edge between the valves"
+2026-12-13T10:17:41.2443761Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-13T10:17:41.2444405Z AssertionError: Expected one edge between the valves
+2026-12-13T10:17:41.2445165Z 
+2026-12-13T10:17:41.2445381Z 10:17:40.08 | change_symbol > teardown took 1s 502ms 765us 941ns
+2026-12-13T10:17:41.2446455Z 10:17:40.08 | change_symbol > FAILED (❌)
+2026-12-13T10:17:41.2447022Z 10:17:40.08 | change_symbol > Uptime: 9.5 s
+2026-12-13T10:17:41.2447924Z 10:17:41.13 | change_symbol > Trace saved: /home/runner/work/synnax/synnax/integration/tests/results/run-20261213T101359Z-tc_unix/tests/console/schematic/change_symbol/trace.zip
+2026-12-13T10:17:41.2448576Z 
+2026-12-13T10:17:41.2448881Z 10:17:41.24 | tc_unix > console/schematic/select_state_indicator_enumeration waited 45.0s for browser
+2026-12-13T10:18:02.4360611Z 10:18:02.43 | tc_unix > Completed sequence 'pages'
+2026-12-13T10:20:11.4740372Z 10:20:11.47 | tc_unix > Completed sequence 'pages'
+2026-12-13T10:20:11.4740845Z 
+2026-12-13T10:20:12.2690442Z 
+2026-12-13T10:20:12.2691027Z ============================================================
+2026-12-13T10:20:12.2693478Z ✅ rack/rack_lifecycle (8.2s)
+2026-12-13T10:20:12.2695917Z ✅ schematic/custom_symbols (32.6s)
+2026-12-13T10:20:12.2697506Z ✅ arc/graph_toolbar (5.7s)
+2026-12-13T10:20:12.2700049Z ✅ pages/rename_synchronization (42.7s)
+2026-12-13T10:20:12.2702007Z ✅ log/log_lifecycle (39.1s)
+2026-12-13T10:20:12.2703938Z ✅ schematic/schematic_lifecycle (44.7s)
+2026-12-13T10:20:12.2706095Z ✅ schematic/select_state_indicator_enumeration (21.2s)
+2026-12-13T10:20:12.2708035Z ✅ channel/rename_synchronization (34.6s)
+2026-12-13T10:20:12.2715865Z ✅ channel/calc_type_cascade (13.3s)
+2026-12-13T10:20:12.2716677Z ✅ channel/calc_channel_stress (calc_channel_stress_10) (9.2s)
+2026-12-13T10:20:12.2717319Z ✅ channel/calc_channel_stress (calc_channel_stress_100) (9.2s)
+2026-12-13T10:20:12.2718151Z ✅ channel/calc_channel_stress (calc_channel_stress_1000) (10.1s)
+2026-12-13T10:20:12.2718954Z ✅ layout/keyboard_shortcuts (8.1s)
+2026-12-13T10:20:12.2719940Z ❌ schematic/multi_edit (30.1s)
+2026-12-13T10:20:12.2722509Z 10:20:12.27 | tc_unix > ERROR: Locator expected to have attribute 're.compile('stroke:\\s*rgb\\(255,\\s*0,\\s*0\\)')'
+2026-12-13T10:20:12.2723469Z Actual value: stroke: rgb(158, 162, 167); 
+2026-12-13T10:20:12.2724089Z Call log:
+2026-12-13T10:20:12.2724678Z   - Expect "to_have_attribute" get_by_test_id("rf__node-KWj16zG6xBq").locator(".pluto-symbol__drawing [style*='stroke']").first with timeout 5000ms
+2026-12-13T10:20:12.2726027Z   - waiting for get_by_test_id("rf__node-KWj16zG6xBq").locator(".pluto-symbol__drawing [style*='stroke']").first
+2026-12-13T10:20:12.2728044Z     14 × locator resolved to <path fill-opacity="0.4" data-original-fill="" class="pluto-valve__body" vector-effect="non-scaling-stroke" d="M0 0L-37.13 18.79C-39.53 20 -41.5 18.8 -41.5 16.1L-41.5 -16.1C-41.5 -18.8 -39.53 -20 -37.13 -18.79Z"></path>
+2026-12-13T10:20:12.2729866Z        - unexpected value "stroke: rgb(158, 162, 167);"
+2026-12-13T10:20:12.2730283Z 
+2026-12-13T10:20:12.2730575Z ❌ schematic/change_symbol (14.3s)
+2026-12-13T10:20:12.2731300Z 10:20:12.27 | tc_unix > ERROR: Expected one edge between the valves
+2026-12-13T10:20:12.2731963Z ============================================================
+2026-12-13T10:20:12.2732523Z TEST EXECUTION SUMMARY
+2026-12-13T10:20:12.2733009Z ============================================================
+2026-12-13T10:20:12.2734532Z Total tests: 15
+2026-12-13T10:20:12.2736794Z Total time: 6m 12s
+2026-12-13T10:20:12.2738167Z Passed: 13
+2026-12-13T10:20:12.2740576Z Failed: 2 (includes 2 failed, 0 killed, 0 timeout)
+2026-12-13T10:20:12.2742194Z ============================================================
+2026-12-13T10:20:12.2744030Z 
+2026-12-13T10:20:12.2744041Z 
+2026-12-13T10:20:12.5936343Z 10:20:12.59 | tc_unix > → failure report: /home/runner/work/synnax/synnax/integration/tests/results/run-20261213T101359Z-tc_unix/all-failures.md
+2026-12-13T10:20:12.5937662Z 10:20:12.59 | tc_unix > Fin.
+2026-12-13T10:20:12.5938195Z 10:20:12.59 | tc_unix > 
+2026-12-13T10:20:12.5938784Z Exiting with failure code due to 2/15 failed tests
+2026-12-13T10:20:12.5941826Z 10:20:12.59 | tc_unix > → bundle: /home/runner/work/synnax/synnax/integration/tests/results/run-20261213T101359Z-tc_unix
+2026-12-13T10:20:12.6110077Z ##[error]Process completed with exit code 1.
+2026-12-13T10:20:12.6171169Z ##[group]Run log="$HOME/synnax-data/synnax-core.log"
+2026-12-13T10:20:12.6171645Z [36;1mlog="$HOME/synnax-data/synnax-core.log"[0m
+2026-12-13T10:20:12.6172071Z [36;1mbundled="integration/tests/results/run-*/server.log"[0m
+2026-12-13T10:20:12.6172539Z [36;1mif [ -f "$log" ] && ! compgen -G "$bundled" > /dev/null; then[0m
+2026-12-13T10:20:12.6172963Z [36;1m  mkdir -p integration/tests/results[0m
+2026-12-13T10:20:12.6173334Z [36;1m  cp "$log" integration/tests/results/[0m
+2026-12-13T10:20:12.6173658Z [36;1mfi[0m
+2026-12-13T10:20:12.6215388Z shell: /usr/bin/bash -e {0}
+2026-12-13T10:20:12.6215688Z env:
+2026-12-13T10:20:12.6216046Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-13T10:20:12.6216495Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-13T10:20:12.6216844Z ##[endgroup]
+2026-12-13T10:20:12.6331330Z ##[group]Run uv run python ../.github/scripts/sample_resources.py report /home/runner/work/_temp/resources.csv
+2026-12-13T10:20:12.6332769Z [36;1muv run python ../.github/scripts/sample_resources.py report /home/runner/work/_temp/resources.csv[0m
+2026-12-13T10:20:12.6374185Z shell: /usr/bin/bash -e {0}
+2026-12-13T10:20:12.6374484Z env:
+2026-12-13T10:20:12.6374814Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-13T10:20:12.6375257Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-13T10:20:12.6375609Z ##[endgroup]
+2026-12-13T10:20:12.7183728Z ### Resource use on 4 CPUs and 16 GB
+2026-12-13T10:20:12.7184146Z 
+2026-12-13T10:20:12.7184330Z 74 samples over 6.1 minutes.
+2026-12-13T10:20:12.7184612Z 
+2026-12-13T10:20:12.7184801Z | Metric | Mean | p50 | p95 | Max |
+2026-12-13T10:20:12.7185349Z | --- | --- | --- | --- | --- |
+2026-12-13T10:20:12.7185844Z | CPU % | 43 | 43 | 62 | 75 |
+2026-12-13T10:20:12.7186306Z | Memory GB | 1.9 | 1.9 | 2.1 | 2.1 |
+2026-12-13T10:20:12.7346064Z ##[group]Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+2026-12-13T10:20:12.7346550Z with:
+2026-12-13T10:20:12.7346836Z   name: test-results-ubuntu-test-bot-console-4
+2026-12-13T10:20:12.7347202Z   path: integration/tests/results/*
+2026-12-13T10:20:12.7347523Z   retention-days: 7
+2026-12-13T10:20:12.7347797Z   if-no-files-found: warn
+2026-12-13T10:20:12.7348078Z   compression-level: 6
+2026-12-13T10:20:12.7348345Z   overwrite: false
+2026-12-13T10:20:12.7348614Z   include-hidden-files: false
+2026-12-13T10:20:12.7348904Z   archive: true
+2026-12-13T10:20:12.7349142Z env:
+2026-12-13T10:20:12.7349760Z   UV_PYTHON_INSTALL_DIR: /home/runner/work/_temp/uv-python-dir
+2026-12-13T10:20:12.7350226Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-13T10:20:12.7350574Z ##[endgroup]
+2026-12-13T10:20:12.9246563Z With the provided path, there will be 33 files uploaded
+2026-12-13T10:20:12.9252484Z Artifact name is valid!
+2026-12-13T10:20:12.9253307Z Root directory input is valid!
+2026-12-13T10:20:13.1155062Z Uploading artifact: test-results-ubuntu-test-bot-console-4.zip
+2026-12-13T10:20:13.1194697Z Beginning upload of artifact content to blob storage
+2026-12-13T10:20:13.6965018Z Uploaded bytes 8388608
+2026-12-13T10:20:13.8463367Z Uploaded bytes 16777216
+2026-12-13T10:20:14.1122487Z Uploaded bytes 25165824
+2026-12-13T10:20:14.3331141Z Uploaded bytes 33554432
+2026-12-13T10:20:14.6089244Z Uploaded bytes 41943040
+2026-12-13T10:20:14.8682214Z Uploaded bytes 50331648
+2026-12-13T10:20:15.0938807Z Uploaded bytes 58720256
+2026-12-13T10:20:15.2733921Z Uploaded bytes 67108864
+2026-12-13T10:20:15.5380934Z Uploaded bytes 75497472
+2026-12-13T10:20:15.7437226Z Uploaded bytes 83886080
+2026-12-13T10:20:16.0233415Z Uploaded bytes 92274688

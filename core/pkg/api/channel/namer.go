@@ -57,7 +57,7 @@ func (c NamerConfig) Override(other NamerConfig) NamerConfig {
 
 // Validate implements config.Config.
 func (c NamerConfig) Validate() error {
-	v := validate.New("api.channel.namer")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)

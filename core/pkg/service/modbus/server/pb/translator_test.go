@@ -49,6 +49,7 @@ var _ = Describe("Translator", func() {
 			},
 			Reads: []server.Read{
 				{
+					Key: "2",
 					Location: server.Location{Variant: server.HoldingRegisterLocation{
 						BaseLocation: server.BaseLocation{Address: 40},
 						Value: server.Value{Variant: server.WholeValue{
@@ -61,6 +62,7 @@ var _ = Describe("Translator", func() {
 					Channel: 2,
 				},
 				{
+					Key: "3",
 					Location: server.Location{Variant: server.InputRegisterLocation{
 						Value: server.Value{
 							Variant: server.StringValue{Length: 8},
@@ -70,6 +72,7 @@ var _ = Describe("Translator", func() {
 					Channel: 3,
 				},
 				{
+					Key: "4",
 					Location: server.Location{Variant: server.DiscreteInputLocation{
 						BaseLocation: server.BaseLocation{Address: 7},
 					}},
@@ -78,6 +81,7 @@ var _ = Describe("Translator", func() {
 				},
 			},
 			Writes: []server.Write{{
+				Key: "5",
 				Location: server.WriteLocation{
 					Variant: server.HoldingRegisterWriteLocation{
 						Value: server.WriteValue{Variant: server.BitWriteValue{

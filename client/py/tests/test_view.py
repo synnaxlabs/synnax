@@ -12,8 +12,8 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import ranger, status, view
-from synnax.view import RangeView, StatusView
+from synnax import channel, ranger, status, view
+from synnax.view import ChannelView, RangeView, StatusView
 from x.testutil import assert_eventually
 
 
@@ -86,6 +86,18 @@ class TestView:
         assert isinstance(updated, RangeView)
         assert updated.sort == "name"
         assert updated.icon == "star"
+
+    def test_channel_view(self, client: sy.Synnax) -> None:
+        """Should store the where and the layout of a channel view."""
+        group = client.groups.create(str(uuid4()), scope="channel")
+        where = channel.Where(within=[group.key])
+        v = client.views.create(
+            ChannelView(name="Channels", where=where, layout="list")
+        )
+        retrieved = client.views.retrieve(key=v.key)
+        assert isinstance(retrieved, ChannelView)
+        assert retrieved.where == where
+        assert retrieved.layout == "list"
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple views of different types."""

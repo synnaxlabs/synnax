@@ -17,7 +17,7 @@ export type Channel = Pick<channel.Channel, "key" | "name" | "dataType" | "isInd
 
 const COMMAND = "_cmd";
 const STATE = "_state";
-const VALVE = "valve";
+const VALVE = "gate_valve";
 
 // The slots of each variant that read or write text. Every other slot takes numbers.
 const TEXT_SLOTS: Partial<Record<Node.Variant, readonly Node.Slot[]>> = {

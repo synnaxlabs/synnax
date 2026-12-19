@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { direction, location, patch } from "@synnaxlabs/x";
+import { type direction, type location, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
+import * as z from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
 import {
   type Action,
   createReduceAll,
@@ -27,18 +29,21 @@ import {
   ROOT_NODE_KEY,
   tabLeafPath,
 } from "@/panel/tree";
-import {
-  type LeafNode,
-  type Node,
-  type Panel,
-  panelZ,
-  type Tab,
-} from "@/panel/types.gen";
+import type { LeafNode, Node, Panel, Tab } from "@/panel/types.gen";
+import { project } from "@/project";
 
 const NO_OP: HandlerResult = { inverse: [], targets: [] };
 
+// The fields that path actions edit, as the Core's document holds them. The Core
+// sends a cleared group or project as null.
+const documentZ = z.object({
+  name: z.string(),
+  group: zod.nullToUndefined(group.keyZ),
+  project: zod.nullToUndefined(project.keyZ),
+});
+
 const applyPath = (state: Draft<Panel>, action: patch.Action): HandlerResult =>
-  actions.applyPath(state, action, panelZ);
+  actions.applyField(state, action, documentZ);
 
 const walkLeaf = (root: Draft<Node>, pathKey: number): Draft<LeafNode> | null => {
   const n = findNode(root, pathKey);
@@ -80,8 +85,8 @@ const isEmptyLeaf = (n: Draft<Node>): boolean =>
   n.variant === "leaf" && n.tabs.length === 0;
 
 // collapseEmptyLeaves mirrors collapseEmptyLeaves in core/pkg/service/panel/tree.go,
-// rewriting the tree bottom-up: every split with exactly one empty-leaf side is
-// replaced by its surviving sibling subtree.
+// rewriting the tree bottom-up: every split with an empty-leaf side is replaced by its
+// other side.
 const collapseEmptyLeaves = (state: Draft<Panel>): void => {
   state.root = collapseNode(state.root);
 };
@@ -90,10 +95,8 @@ const collapseNode = (n: Draft<Node>): Draft<Node> => {
   if (n.variant !== "split") return n;
   n.first = collapseNode(n.first);
   n.last = collapseNode(n.last);
-  const firstEmpty = isEmptyLeaf(n.first);
-  const lastEmpty = isEmptyLeaf(n.last);
-  if (firstEmpty && !lastEmpty) return n.last;
-  if (lastEmpty && !firstEmpty) return n.first;
+  if (isEmptyLeaf(n.first)) return n.last;
+  if (isEmptyLeaf(n.last)) return n.first;
   return n;
 };
 

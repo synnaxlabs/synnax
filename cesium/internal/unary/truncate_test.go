@@ -68,25 +68,42 @@ var _ = Describe("TruncateToIndex", func() {
 				for i := range stamps {
 					stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 				}
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					10*telem.SecondTS,
 					telem.NewSeriesV(stamps...),
 				)).To(Succeed())
-				Expect(unary.Write(ctx, db, 10*telem.SecondTS, data)).To(Succeed())
+				Expect(WriteUnary(ctx, db, 10*telem.SecondTS, data)).To(Succeed())
 				return db
+			}
+			// cutName names the files of the samples that openCut cuts.
+			cutName := fmt.Sprintf("%d-%d", 14*telem.SecondTS, 15*telem.SecondTS+1)
+			// openCut opens a data channel with data and cuts its index at 14 s.
+			openCut := func(ctx SpecContext, data telem.Series) *unary.DB {
+				GinkgoHelper()
+				db := openData(ctx, data)
+				Expect(deleteRange(
+					ctx,
+					indexDB,
+					(14 * telem.SecondTS).Range(20*telem.SecondTS),
+				)).To(Succeed())
+				return db
+			}
+			writeData := func(name string, b []byte) {
+				GinkgoHelper()
+				f := MustSucceed(MustSucceed(fs.Sub("data")).Open(
+					name,
+					os.O_CREATE|os.O_WRONLY,
+				))
+				Expect(f.Write(b)).To(Equal(len(b)))
+				Expect(f.Close()).To(Succeed())
 			}
 
 			DescribeTable(
 				"Should truncate a domain that holds more samples than its index",
 				func(ctx SpecContext, data, expected telem.Series) {
-					dataDB := openData(ctx, data)
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
+					dataDB := openCut(ctx, data)
 					Expect(ReadUnary(ctx, dataDB, tr)).Error().
 						To(MatchError(index.ErrDiscontinuous))
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
@@ -122,14 +139,9 @@ var _ = Describe("TruncateToIndex", func() {
 
 			DescribeTable("Should copy the samples it cuts to a file",
 				func(ctx SpecContext, data, cut telem.Series) {
-					dataDB := openData(ctx, data)
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
+					dataDB := openCut(ctx, data)
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(quarantined(14*telem.SecondTS, 15*telem.SecondTS+1)).
+					Expect(readData(cutName + ".truncated")).
 						To(Equal(cut.Data))
 				},
 				Entry("fixed-density data",
@@ -150,103 +162,42 @@ var _ = Describe("TruncateToIndex", func() {
 					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 			})
 
-			It("Should not overwrite an earlier file for the same cut",
-				func(ctx SpecContext) {
-					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
-					name := fmt.Sprintf(
-						"%d-%d",
-						14*telem.SecondTS,
-						15*telem.SecondTS+1,
-					)
-					f := MustSucceed(MustSucceed(fs.Sub("data")).Open(
-						name+".truncated",
-						os.O_CREATE|os.O_WRONLY,
-					))
-					Expect(f.Write([]byte("earlier"))).To(Equal(7))
-					Expect(f.Close()).To(Succeed())
+			DescribeTable("Should not overwrite an earlier file for the same cut",
+				func(ctx SpecContext, earlier []byte) {
+					dataDB := openCut(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
+					writeData(cutName+".truncated", earlier)
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(readData(name + ".truncated")).To(Equal([]byte("earlier")))
-					Expect(readData(name + ".1.truncated")).
+					Expect(readData(cutName + ".truncated")).To(Equal(earlier))
+					Expect(readData(cutName + ".1.truncated")).
 						To(Equal(telem.NewSeriesV[int64](5, 6).Data))
 				},
-			)
-
-			It("Should copy to a new file when an earlier one of the same size differs",
-				func(ctx SpecContext) {
-					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
-					name := fmt.Sprintf(
-						"%d-%d",
-						14*telem.SecondTS,
-						15*telem.SecondTS+1,
-					)
-					earlier := telem.NewSeriesV[int64](7, 8).Data
-					f := MustSucceed(MustSucceed(fs.Sub("data")).Open(
-						name+".truncated",
-						os.O_CREATE|os.O_WRONLY,
-					))
-					Expect(f.Write(earlier)).To(Equal(len(earlier)))
-					Expect(f.Close()).To(Succeed())
-					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(readData(name + ".truncated")).To(Equal(earlier))
-					Expect(readData(name + ".1.truncated")).
-						To(Equal(telem.NewSeriesV[int64](5, 6).Data))
-				},
+				Entry("of a different size", []byte("earlier")),
+				Entry("of the same size", telem.NewSeriesV[int64](7, 8).Data),
 			)
 
 			It(
 				"Should reuse the file of a truncation that failed",
 				func(ctx SpecContext) {
-					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
+					dataDB := openCut(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
 					fs.SetOptions(WithFailWriteAt())
 					Expect(dataDB.TruncateToIndex(ctx)).To(MatchError(ErrFault))
 					fs.SetOptions()
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(quarantined(14*telem.SecondTS, 15*telem.SecondTS+1)).
+					Expect(readData(cutName + ".truncated")).
 						To(Equal(telem.NewSeriesV[int64](5, 6).Data))
-					Expect(MustSucceed(fs.Sub("data")).Exists(fmt.Sprintf(
-						"%d-%d.1.truncated",
-						14*telem.SecondTS,
-						15*telem.SecondTS+1,
-					))).To(BeFalse())
+					Expect(
+						MustSucceed(fs.Sub("data")).Exists(cutName + ".1.truncated"),
+					).To(BeFalse())
 				},
 			)
 
 			It("Should replace a temporary file that an earlier copy left",
 				func(ctx SpecContext) {
-					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
-					tmp := fmt.Sprintf(
-						"%d-%d.truncated.tmp",
-						14*telem.SecondTS,
-						15*telem.SecondTS+1,
-					)
-					f := MustSucceed(MustSucceed(fs.Sub("data")).Open(
-						tmp,
-						os.O_CREATE|os.O_WRONLY,
-					))
-					Expect(f.Write([]byte("a partial copy that is long"))).To(Equal(27))
-					Expect(f.Close()).To(Succeed())
+					dataDB := openCut(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
+					tmp := cutName + ".truncated.tmp"
+					writeData(tmp, []byte("a partial copy that is long"))
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(quarantined(14*telem.SecondTS, 15*telem.SecondTS+1)).
+					Expect(readData(cutName + ".truncated")).
 						To(Equal(telem.NewSeriesV[int64](5, 6).Data))
 					Expect(MustSucceed(fs.Sub("data")).Exists(tmp)).To(BeFalse())
 				},
@@ -254,41 +205,20 @@ var _ = Describe("TruncateToIndex", func() {
 
 			DescribeTable("Should not truncate when the copy fails",
 				func(ctx SpecContext, fault FaultyFSOption) {
-					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
-					Expect(deleteRange(
-						ctx,
-						indexDB,
-						(14 * telem.SecondTS).Range(20*telem.SecondTS),
-					)).To(Succeed())
+					dataDB := openCut(ctx, telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6))
 					fs.SetOptions(fault)
 					Expect(dataDB.TruncateToIndex(ctx)).To(MatchError(ErrFault))
 					fs.SetOptions()
 					Expect(ReadUnary(ctx, dataDB, tr)).Error().
 						To(MatchError(index.ErrDiscontinuous))
-					name := fmt.Sprintf(
-						"%d-%d.truncated",
-						14*telem.SecondTS,
-						15*telem.SecondTS+1,
-					)
+					name := cutName + ".truncated"
 					data := MustSucceed(fs.Sub("data"))
 					Expect(data.Exists(name)).To(BeFalse())
 					Expect(data.Exists(name + ".tmp")).To(BeFalse())
 				},
-				Entry("on open", WithFailOpen(fmt.Sprintf(
-					"%d-%d.truncated.tmp",
-					14*telem.SecondTS,
-					15*telem.SecondTS+1,
-				))),
-				Entry("on rename", WithFailRename(fmt.Sprintf(
-					"%d-%d.truncated.tmp",
-					14*telem.SecondTS,
-					15*telem.SecondTS+1,
-				))),
-				Entry("on stat", WithFailStat(fmt.Sprintf(
-					"%d-%d.truncated",
-					14*telem.SecondTS,
-					15*telem.SecondTS+1,
-				))),
+				Entry("on open", WithFailOpen(cutName+".truncated.tmp")),
+				Entry("on rename", WithFailRename(cutName+".truncated.tmp")),
+				Entry("on stat", WithFailStat(cutName+".truncated")),
 				Entry("on write", WithFailWrite()),
 			)
 
@@ -360,6 +290,7 @@ var _ = Describe("TruncateToIndex", func() {
 				)))
 				Expect(quarantined(12*telem.SecondTS, 13*telem.SecondTS+1)).
 					To(Equal(telem.NewSeriesV[int64](3, 4).Data))
+				fs.SetOptions()
 			})
 
 			It("Should name the domain when reading the index fails",
@@ -374,13 +305,13 @@ var _ = Describe("TruncateToIndex", func() {
 						Instrumentation: PanicLogger(),
 					}))
 					dataDB.SetIndex(indexDB.Index())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						indexDB,
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 					)).To(Succeed())
-					Expect(unary.Write(
+					Expect(WriteUnary(
 						ctx,
 						dataDB,
 						12*telem.SecondTS,
@@ -422,7 +353,7 @@ var _ = Describe("TruncateToIndex", func() {
 			})
 
 			It("Should keep the samples of an index channel", func(ctx SpecContext) {
-				Expect(unary.Write(
+				Expect(WriteUnary(
 					ctx,
 					indexDB,
 					10*telem.SecondTS,
@@ -469,13 +400,13 @@ var _ = Describe("TruncateToIndex", func() {
 				Instrumentation: PanicLogger(),
 			}))
 			dataDB.SetIndex(indexDB.Index())
-			Expect(unary.Write(
+			Expect(WriteUnary(
 				ctx,
 				indexDB,
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
 			)).To(Succeed())
-			Expect(unary.Write(
+			Expect(WriteUnary(
 				ctx,
 				dataDB,
 				10*telem.SecondTS,

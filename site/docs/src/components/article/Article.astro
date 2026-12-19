@@ -110,7 +110,9 @@ const publishedLabel =
             width: fit-content;
         }
 
+        /* Held to the column, so a segment longer than the column fades at its end. */
         & .lyra-breadcrumb {
+            max-width: 100%;
             flex-wrap: wrap;
             row-gap: 0.5rem;
 

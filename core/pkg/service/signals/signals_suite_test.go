@@ -11,7 +11,9 @@ package signals_test
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"os"
 	"sync/atomic"
 	"testing"
 	"uuid"
@@ -37,6 +39,15 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// TestMain records every allocation for the feed memory specs. It sets the rate once,
+// before any spec runs, as the runtime package asks.
+func TestMain(m *testing.M) {
+	if err := flag.Set("test.memprofilerate", "1"); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 func TestSignals(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -122,9 +133,9 @@ var (
 	labelSvc    *label.Service
 	framerSvc   *framer.Service
 	nodeFramer  *distframer.Service
-	uuidTable   *gorp.Table[uuid.UUID, testUUIDEntry]
-	numTable    *gorp.Table[uint32, testNumericEntry]
-	stringTable *gorp.Table[string, testStringEntry]
+	uuidTable   *gorp.Table[uuid.UUID, *testUUIDEntry]
+	numTable    *gorp.Table[uint32, *testNumericEntry]
+	stringTable *gorp.Table[string, *testStringEntry]
 	nameCounter atomic.Uint64
 )
 
@@ -197,6 +208,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
@@ -212,15 +224,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
-	uuidTable = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, testUUIDEntry]{
-		DB:   db,
-		Name: uuidTableName,
-	}))
+	uuidTable = MustOpen(
+		gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{
+			DB:   db,
+			Name: uuidTableName,
+		}),
+	)
 	numTable = MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[uint32, testNumericEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[uint32, *testNumericEntry]{DB: db}),
 	)
 	stringTable = MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[string, testStringEntry]{DB: db}),
+		gorp.OpenTable(ctx, gorp.TableConfig[string, *testStringEntry]{DB: db}),
 	)
 })
 

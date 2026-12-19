@@ -10,7 +10,7 @@
 import json
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import freighter
 from x.exceptions import Error, ExceptionPayload, Provider, Registry
@@ -76,6 +76,14 @@ class AccessDenied(AuthError):
     """Raised when a user does not have permission to perform an action."""
 
     TYPE = AuthError.TYPE + ".access_denied"
+
+
+class Busy(AuthError):
+    """Raised when the Core runs too many password checks at once to check another.
+    The credentials are not rejected, so the caller can try again later.
+    """
+
+    TYPE = AuthError.TYPE + ".busy"
 
 
 class LicenseError(Error):
@@ -163,6 +171,34 @@ class RouteError(Error):
         self.path = path
 
 
+class TooLargeError(ValidationError):
+    """Raised when a request is larger than the Core takes: by the client before it
+    sends the request, or for an HTTP 413 from the Core or a proxy on the way.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
+
+
+class ProviderLinked(ValidationError):
+    """Raised when a user already has an account of a provider linked."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.provider_linked"
+
+
+class AccountLinked(ValidationError):
+    """Raised when a provider account is linked to another user."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
+
+
+def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+    if e.size is None or e.limit is None:
+        return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "change":
+        return "the change is larger than the Core takes in one request"
+    return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
+
+
 @dataclass
 class PathError(ValidationError):
     """Raised when a validation error occurs on a specific path."""
@@ -197,6 +233,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):
             return AccessDenied(encoded.data)
+        if encoded.type.startswith(Busy.TYPE):
+            return Busy(encoded.data)
         return AuthError(encoded.data)
 
     if encoded.type.startswith(UnexpectedError.TYPE):
@@ -217,6 +255,12 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
+        if encoded.type.startswith(TooLargeError.TYPE):
+            return TooLargeError(encoded.data)
+        if encoded.type.startswith(ProviderLinked.TYPE):
+            return ProviderLinked(encoded.data)
+        if encoded.type.startswith(AccountLinked.TYPE):
+            return AccountLinked(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

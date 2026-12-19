@@ -54,6 +54,9 @@ type File struct {
 	LivePaths []string
 	// Order holds the file's declaration names in source order.
 	Order []string
+	// GoOutput is the file's `@go output` path. Only a tombstone reads it: it names the
+	// Go root of a chain whose live schema is gone.
+	GoOutput string
 }
 
 // Alias is one `Name = vK.Name` line: the type is unchanged at this version
@@ -187,22 +190,9 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		)
 	}
 
-	b := &tableBuilder{
-		r:       r,
-		table:   resolution.NewTable(),
-		done:    set.New[string](),
-		claimed: set.New[string](),
-	}
-
-	// Sibling versions seed the table with their defined declarations. A name a sibling
-	// aliases redirects to its definer.
-	for _, k := range chain.Numbers {
-		if k >= n {
-			break
-		}
-		if err := b.seedSibling(livePath, k); err != nil {
-			return nil, err
-		}
+	b, err := r.seededBuilder(livePath, chain, n)
+	if err != nil {
+		return nil, err
 	}
 	imports, err := b.addImports(ast)
 	if err != nil {
@@ -226,6 +216,7 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		Live:      imports.live,
 		LivePaths: imports.livePaths,
 		Order:     declarationOrder(ast),
+		GoOutput:  fileGoOutput(ast),
 	}
 	for _, t := range b.table.TypesInNamespace(ns) {
 		if _, ok := f.Aliases[t.Name]; ok {
@@ -237,6 +228,31 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// seededBuilder returns a table builder for version n of livePath's chain. The versions
+// before n seed its table with their defined declarations. A name that such a version
+// aliases redirects to its definer.
+func (r *Resolver) seededBuilder(
+	livePath string,
+	chain Chain,
+	n int,
+) (*tableBuilder, error) {
+	b := &tableBuilder{
+		r:       r,
+		table:   resolution.NewTable(),
+		done:    set.New[string](),
+		claimed: set.New[string](),
+	}
+	for _, k := range chain.Numbers {
+		if k >= n {
+			break
+		}
+		if err := b.seedSibling(livePath, k); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 // checkTombstone fails when f is a tombstone that is not the last of several versions
@@ -344,6 +360,26 @@ func (r *Resolver) Ended(livePath string) (bool, error) {
 		return false, err
 	}
 	return f.Tombstone(), nil
+}
+
+// fileGoOutput returns the path of the file's `@go output` line, or "" when it has
+// none.
+func fileGoOutput(ast parser.ISchemaContext) string {
+	for _, fd := range ast.AllFileDomain() {
+		content := fd.DomainContent()
+		if fd.IDENT().GetText() != "go" || content == nil ||
+			content.Expression() == nil {
+			continue
+		}
+		expr := content.Expression()
+		values := expr.AllExpressionValue()
+		if expr.IDENT().GetText() != "output" || len(values) != 1 ||
+			values[0].STRING_LIT() == nil {
+			continue
+		}
+		return strings.Trim(values[0].STRING_LIT().GetText(), `"`)
+	}
+	return ""
 }
 
 // declarationOrder lists the file's top-level declaration names in source

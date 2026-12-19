@@ -1272,7 +1272,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
@@ -1323,7 +1323,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					base := DeferClose(storagetestutil.OpenLayer(ctx))
 					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
-					tsDB := DeferClose(
+					tsDB := DeferCloseContext(
 						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
 					)
 					StartRun(tsDB.Run)
@@ -1332,6 +1332,7 @@ var _ = Describe("Writer", func() {
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
+					StartRun(faultySvc.Run)
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
 						DataType:    telem.TimestampT,
@@ -1346,7 +1347,7 @@ var _ = Describe("Writer", func() {
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,
-						gorp.TxReader[channel.Key, channel.Channel],
+						gorp.TxReader[channel.Key, *channel.Channel],
 					) {
 					})
 					DeferCleanup(disconnect)
@@ -1419,7 +1420,7 @@ var _ = Describe("Writer", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close()).To(Succeed())
+					Expect(tw.Close(ctx)).To(Succeed())
 					w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{open},
 						Start:          20 * telem.SecondTS,
@@ -1477,7 +1478,7 @@ var _ = Describe("Writer", func() {
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
-					Expect(tw.Close()).To(Succeed())
+					Expect(tw.Close(ctx)).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: []cesium.ChannelKey{uint32(ch.Key())},
@@ -1488,8 +1489,8 @@ var _ = Describe("Writer", func() {
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchKeys(ch.Key())).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(i.SeekFirst()).To(BeTrue())
-					Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
 					Expect(i.Close()).To(Succeed())
 				},
@@ -2387,13 +2388,13 @@ var _ = Describe("Writer", func() {
 					freshSvc := MustOpen(channel.OpenService(ctx, cfg))
 					holders := MustOpen(gorp.OpenTable(
 						ctx,
-						gorp.TableConfig[string, taggedHolder]{
+						gorp.TableConfig[string, *taggedHolder]{
 							DB:   freshDB,
 							Name: "restricting_holder",
-							References: []gorp.Reference[string, taggedHolder]{
+							References: []gorp.Reference[string, *taggedHolder]{
 								gorp.NewKeyReference(gorp.KeyReferenceConfig[
 									string,
-									taggedHolder,
+									*taggedHolder,
 									channel.Key,
 								]{
 									Name:     "channel",
@@ -2462,6 +2463,75 @@ var _ = Describe("Writer", func() {
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			Expect(res.Name).To(Equal(name))
+		})
+	})
+
+	Describe("DataTypeChanged", Ordered, func() {
+		var (
+			db      *gorp.DB
+			svc     *channel.Service
+			seen    []telem.DataType
+			hookErr error
+		)
+		BeforeAll(func(ctx SpecContext) {
+			ShouldNotLeakGoroutines()
+			dist := testutil.NewNode(ctx)
+			db = dist.DB
+			svc = openService(ctx, dist, channel.ServiceConfig{
+				DataTypeChanged: func(
+					ctx context.Context,
+					tx gorp.Tx,
+					key channel.Key,
+					dt telem.DataType,
+				) error {
+					var ch channel.Channel
+					if err := svc.NewRetrieve().
+						Where(channel.MatchKeys(key)).
+						Entry(&ch).
+						Exec(ctx, tx); err != nil {
+						return err
+					}
+					seen = append(seen, dt, ch.DataType)
+					return hookErr
+				},
+			})
+		})
+		BeforeEach(func() { seen, hookErr = nil, nil })
+		createVirtual := func(ctx SpecContext) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+
+		It("Should run in the transaction after the data type changes", func(
+			ctx SpecContext,
+		) {
+			ch := createVirtual(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(Succeed())
+			Expect(seen).To(Equal([]telem.DataType{telem.Float32T, telem.Float32T}))
+		})
+
+		It("Should fail the change when the hook fails", func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			hookErr = errors.New("hook failed")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).ChangeDataType(ctx, ch.Key(), telem.Float32T)
+			})).To(MatchError(hookErr))
+			var res channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.DataType).To(Equal(telem.Int64T))
 		})
 	})
 
@@ -2590,7 +2660,7 @@ var _ = Describe("Writer", func() {
 					LocalKey:    9002,
 					Virtual:     true,
 				}
-				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&untyped).
 					Exec(ctx, db)).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2614,7 +2684,7 @@ var _ = Describe("Writer", func() {
 					LocalKey:    9003,
 					Virtual:     true,
 				}
-				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&untyped).
 					Exec(ctx, db)).To(Succeed())
 				name := UniqueChannelName()

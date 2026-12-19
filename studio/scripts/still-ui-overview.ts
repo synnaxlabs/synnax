@@ -13,6 +13,7 @@ import { capture, fixtures } from "@/index";
 
 import { startColdflow } from "./common/coldflow";
 import { openProject } from "./common/desktop";
+import { favorite } from "./common/explorer";
 
 export const viewport = { width: 1440, height: 900 };
 
@@ -173,31 +174,4 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await client.close();
     await world.stop();
   }
-};
-
-/**
- * favorite opens an explorer from the palette, favorites each named item in it, and
- * closes the explorer's tab.
- */
-const favorite = async (
-  session: capture.CaptureSession,
-  command: string,
-  names: readonly string[],
-): Promise<void> => {
-  const { page } = session;
-  await capture.commandPalette(session, command);
-  for (const name of names) {
-    const item = page.locator(".lyra-list__item").filter({ hasText: name }).first();
-    await session.waitFor(item);
-    await capture.contextMenu(
-      session,
-      item.getByText(name, { exact: true }).first(),
-      "Favorite",
-    );
-    session.endZoom();
-    await session.settle(300);
-  }
-  const tab = page.locator(".console-mosaic .lyra-tabs__tab.lyra--selected").first();
-  await session.click(tab.locator(".lyra-tabs__close").first(), { zoom: false });
-  await session.settle(500);
 };

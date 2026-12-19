@@ -23,7 +23,7 @@ import (
 // Writer is used to create ranges within the DB.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Range]
+	table      *gorp.Table[Key, *Range]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -102,19 +102,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 	return w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, Range](key)).
-		ChangeErr(func(_ gorp.Context, r Range) (Range, error) {
-			next, err := Reduce(r, acts...)
+		Where(gorp.MatchKeys[Key, *Range](key)).
+		ChangeErr(func(_ gorp.Context, r *Range) (*Range, error) {
+			next, err := Reduce(*r, acts...)
 			if err != nil {
-				return Range{}, err
+				return nil, err
 			}
-			if err = next.Validate(); err != nil {
-				return Range{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			if err = w.validate(next); err != nil {
-				return Range{}, err
+			if err := w.validate(next); err != nil {
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx)
 }
@@ -127,12 +127,12 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	}
 	return w.table.
 		NewDelete().
-		Where(gorp.MatchKeys[Key, Range](keys...)).
+		Where(gorp.MatchKeys[Key, *Range](keys...)).
 		Exec(ctx, w.tx)
 }
 
 func (w Writer) validate(r Range) error {
-	v := validate.New("ranger.range")
+	v := validate.New()
 	v.NotNil("key", r.Key)
 	v.NonZero("time_range.start", r.TimeRange.Start)
 	v.NonZero("time_range.end", r.TimeRange.End)

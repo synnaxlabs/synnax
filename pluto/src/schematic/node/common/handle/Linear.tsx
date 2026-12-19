@@ -15,19 +15,23 @@ import { Handle } from "@/schematic/node/common/handle/Handle";
 
 export interface LinearProps {
   orientation: location.Outer;
-  /// left is the horizontal position (%) of the left handle (id "1").
+  /** left is the horizontal position (%) of the left handle (id "1"). */
   left: number;
-  /// right is the horizontal position (%) of the right handle (id "2").
+  /** right is the horizontal position (%) of the right handle (id "2"). */
   right: number;
-  /// top is the shared vertical position (%) of both handles. Defaults to 50
-  /// (vertically centered); set it for symbols whose pass-through line is offset.
+  /**
+   * top is the shared vertical position (%) of both handles. Defaults to 50
+   * (vertically centered); set it for symbols whose pass-through line is offset.
+   */
   top?: number;
 }
 
-/// Linear renders the two opposing edge handles common to in-line, pass-through
-/// symbols: one on the left edge and one on the right, sharing a vertical position.
-/// Handle ids are fixed by side — left "1", right "2" — so connections stay consistent
-/// across every symbol that uses it.
+/**
+ * Linear renders the two opposing edge handles common to in-line, pass-through
+ * symbols: one on the left edge and one on the right, sharing a vertical position.
+ * Handle ids are fixed by side — left "1", right "2" — so connections stay consistent
+ * across every symbol that uses it.
+ */
 export const Linear = ({
   orientation,
   left,

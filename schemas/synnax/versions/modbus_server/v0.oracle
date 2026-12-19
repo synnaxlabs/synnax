@@ -289,6 +289,9 @@ WriteLocation union on table extends BaseLocation {
 }
 
 Read struct {
+    key      string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     location Location    {
         @doc value "is the value that the channel holds."
     }
@@ -304,6 +307,9 @@ Read struct {
 }
 
 Write struct {
+    key      string = create {
+        @doc value "uniquely identifies the binding within the server."
+    }
     location WriteLocation {
         @doc value "is the value that the channel commands."
     }
@@ -383,12 +389,14 @@ Server struct {
     reads          Read[] = [] {
         @doc value       "bind the values that read tasks read to their channels."
         @validate unique channel
+        @validate unique key
     }
     writes         Write[] = [] {
         @doc value       """
             bind the values that write tasks write to their command channels.
         """
         @validate unique channel
+        @validate unique key
     }
     status         Status?       {
         @doc value  "is the current connection status of the server."

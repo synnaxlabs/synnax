@@ -12,91 +12,193 @@ package ingest
 import (
 	"context"
 	"io"
-	"time"
+	"maps"
+	"slices"
 
 	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// sender sends requests on an ingest stream that it opens on the first send after
-// each confirm. A sender is not safe for concurrent use.
+// errNotConfirmed is the cause of a confirm that Sift did not answer in time.
+var errNotConfirmed = status.Error(
+	codes.DeadlineExceeded,
+	"Sift did not confirm the data sent",
+)
+
+// sender sends the batches of one attempt, and saves in progress what Sift confirms. It
+// opens an ingest stream on the first request after each confirm. A sender is not safe
+// for concurrent use.
 type sender struct {
-	client ingestv1.IngestServiceClient
-	// ctx is the context of the attempt.
-	ctx context.Context
-	// timeout bounds a confirm.
-	timeout time.Duration
-	// stopTimeout bounds a stream after ctx ends, and the confirm of a stop.
-	stopTimeout time.Duration
-	stream      ingestv1.IngestService_IngestWithConfigDataStreamClient
-	cancel      context.CancelFunc
-	release     func() bool
+	*progress
+	engine *Engine
+	stream ingestv1.IngestService_IngestWithConfigDataStreamClient
+	// cancel ends the ctx of stream. It is nil when no stream is open.
+	cancel context.CancelCauseFunc
+	// sent holds the position of each index after the last batch sent.
+	sent Positions
+	// values holds, for each data channel, the time after the last value sent.
+	values map[channel.Key]telem.TimeStamp
+	// pending counts the values sent since the last checkpoint.
+	pending uint64
+	// live is set once the reader sends live samples.
+	live bool
+	// idle is the idle of the last checkpoint.
+	idle telem.TimeStamp
 }
 
-func (s *sender) send(req *ingestv1.IngestWithConfigDataStreamRequest) error {
-	if s.stream == nil {
-		// The stream outlives ctx so that a stopping task can still confirm what it
-		// sent. A Sift that stops reading would then block the stop, so the stream
-		// ends one stopTimeout after ctx does.
-		streamCtx, cancel := context.WithCancel(context.WithoutCancel(s.ctx))
-		stream, err := s.client.IngestWithConfigDataStream(streamCtx)
-		if err != nil {
-			cancel()
+// newSender returns a sender that starts from p.
+func newSender(e *Engine, p *progress) *sender {
+	return &sender{
+		progress: p,
+		engine:   e,
+		sent:     maps.Clone(p.confirmed),
+		values:   maps.Clone(p.confirmedValues),
+	}
+}
+
+// send sends each batch from in until in closes, then waits for Sift to confirm them.
+// When ctx ends first, it ends the stream and returns the cause of ctx.
+func (s *sender) send(ctx context.Context, in <-chan batch) (err error) {
+	defer func() { s.abort(err) }()
+	for {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case b, ok := <-in:
+			if !ok {
+				return s.confirm(ctx, checkpoint{idle: s.idle})
+			}
+			if err := s.sendBatch(ctx, b); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func (s *sender) sendBatch(ctx context.Context, b batch) error {
+	// Marking first keeps the marks of a batch that fails to send.
+	s.merge(b.marked)
+	for _, req := range b.requests {
+		if err := s.sendRequest(ctx, req); err != nil {
 			return err
 		}
-		s.release = context.AfterFunc(s.ctx, func() {
-			t := time.NewTimer(s.stopTimeout)
-			defer t.Stop()
-			select {
-			case <-t.C:
-				cancel()
-			case <-streamCtx.Done():
-			}
-		})
-		s.stream, s.cancel = stream, cancel
 	}
-	if err := s.stream.Send(req); err != nil {
-		if errors.Is(err, io.EOF) {
-			// Sift ended the stream; its status is the real error.
-			_, err = s.stream.CloseAndRecv()
-		}
-		s.abort()
+	if b.index != 0 {
+		s.sent[b.index] = b.next
+	}
+	b.advance(s.values)
+	s.pending += b.samples
+	s.live = b.live
+	if err := s.engine.report(ctx, s.progress); err != nil {
 		return err
 	}
-	return nil
-}
-
-// confirm half-closes the stream and waits for Sift to confirm every request sent on
-// it.
-func (s *sender) confirm() error {
-	if s.stream == nil {
+	if b.checkpoint == nil {
 		return nil
 	}
-	stream := s.stream
-	done := make(chan error, 1)
-	go func() {
-		_, err := stream.CloseAndRecv()
-		done <- err
-	}()
-	var err error
-	select {
-	case err = <-done:
-	case <-time.After(s.timeout):
-		err = status.Error(codes.DeadlineExceeded, "Sift did not confirm the data sent")
+	return s.confirm(ctx, *b.checkpoint)
+}
+
+// sendRequest sends req, and first opens a stream on ctx when none is open.
+func (s *sender) sendRequest(
+	ctx context.Context,
+	req *ingestv1.IngestWithConfigDataStreamRequest,
+) error {
+	if s.stream == nil {
+		streamCtx, cancel := context.WithCancelCause(ctx)
+		stream, err := s.engine.ingest.IngestWithConfigDataStream(streamCtx)
+		if err != nil {
+			cancel(err)
+			return err
+		}
+		s.stream, s.cancel = stream, cancel
 	}
-	s.abort()
+	err := s.stream.Send(req)
+	if errors.Is(err, io.EOF) {
+		// Sift ended the stream; its status is the real error.
+		_, err = s.stream.CloseAndRecv()
+	}
+	if err != nil && ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	return err
 }
 
-// abort drops the stream without waiting for Sift.
-func (s *sender) abort() {
-	if s.cancel != nil {
-		s.release()
-		s.cancel()
+// confirm waits up to ConfirmTimeout for Sift to confirm every batch sent, then reports
+// the new positions. Unless cp.always is set, it reports nothing when nothing changed.
+func (s *sender) confirm(ctx context.Context, cp checkpoint) error {
+	if err := s.closeStream(ctx); err != nil {
+		return err
 	}
-	s.stream, s.cancel, s.release = nil, nil, nil
+	s.idle = cp.idle
+	maps.Copy(s.confirmedValues, s.values)
+	for index, keys := range cp.cleared {
+		for key := range keys {
+			s.unindexed[index].Remove(key)
+		}
+	}
+	through := s.through()
+	if !cp.always && s.pending == 0 && maps.Equal(s.sent, s.confirmed) &&
+		through == s.reported {
+		return s.engine.report(ctx, s.progress)
+	}
+	maps.Copy(s.confirmed, s.sent)
+	s.confirms++
+	samples := s.pending
+	s.pending = 0
+	s.reported = through
+	if err := s.engine.cfg.OnCheckpoint(ctx, Checkpoint{
+		Positions: maps.Clone(s.confirmed),
+		Through:   through,
+		Samples:   samples,
+		Behind:    s.behind(),
+	}); err != nil {
+		return err
+	}
+	s.unreported = false
+	return nil
+}
+
+func (s *sender) through() telem.TimeStamp {
+	positions := slices.Collect(maps.Values(s.sent))
+	if s.live {
+		return max(slices.Max(positions), s.idle)
+	}
+	return slices.Min(positions)
+}
+
+// closeStream half-closes the stream, if one is open, and waits for Sift to confirm
+// every request sent on it.
+func (s *sender) closeStream(ctx context.Context) error {
+	if s.stream == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeoutCause(
+		ctx,
+		s.engine.cfg.ConfirmTimeout.Duration(),
+		errNotConfirmed,
+	)
+	defer cancel()
+	endStream := s.cancel
+	release := context.AfterFunc(ctx, func() { endStream(context.Cause(ctx)) })
+	_, err := s.stream.CloseAndRecv()
+	release()
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx)
+	}
+	s.abort(err)
+	return err
+}
+
+// abort ends the stream with cause, without waiting for Sift.
+func (s *sender) abort(cause error) {
+	if s.cancel != nil {
+		s.cancel(cause)
+	}
+	s.stream, s.cancel = nil, nil
 }
 
 // permanentCodes are the gRPC codes that retrying cannot fix.

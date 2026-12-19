@@ -87,7 +87,7 @@ var _ = Describe("CodeAction", func() {
 
 		It("should move every late declaration with one action", func(ctx SpecContext) {
 			content := "import time\n\n" +
-				"sequence main {\n" +
+				"sequence main() {\n" +
 				"    base := 1\n" +
 				"    stage a {\n" +
 				"        true => next\n" +
@@ -103,7 +103,7 @@ var _ = Describe("CodeAction", func() {
 				"        time.wait(1s)\n" +
 				"    }\n" +
 				"}\n\n" +
-				"true => main\n"
+				"true => main()\n"
 			OpenArcDocument(server, ctx, uri, content)
 			diags := client.Diagnostics()
 			Expect(diags).To(HaveLen(3))
@@ -122,7 +122,7 @@ var _ = Describe("CodeAction", func() {
 			Expect(action.Diagnostics).To(ConsistOf(diags))
 			Expect(applyEdits(content, action.Edit.Changes[uri])).To(Equal(
 				"import time\n\n" +
-					"sequence main {\n" +
+					"sequence main() {\n" +
 					"    base := 1\n" +
 					"    t0 := time.now()\n" +
 					"    count $= 0\n" +
@@ -138,13 +138,13 @@ var _ = Describe("CodeAction", func() {
 					"        time.wait(1s)\n" +
 					"    }\n" +
 					"}\n\n" +
-					"true => main\n",
+					"true => main()\n",
 			))
 		})
 
 		It("should move a trailing block comment too", func(ctx SpecContext) {
 			content := "import time\n\n" +
-				"sequence main {\n" +
+				"sequence main() {\n" +
 				"    stage a {\n" +
 				"        true => next\n" +
 				"    }\n" +
@@ -155,7 +155,7 @@ var _ = Describe("CodeAction", func() {
 				"        time.wait(1s)\n" +
 				"    }\n" +
 				"}\n\n" +
-				"true => main\n"
+				"true => main()\n"
 			OpenArcDocument(server, ctx, uri, content)
 			diags := client.Diagnostics()
 			Expect(diags).To(HaveLen(1))
@@ -165,7 +165,7 @@ var _ = Describe("CodeAction", func() {
 			Expect(actions).To(HaveLen(1))
 			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
 				"import time\n\n" +
-					"sequence main {\n" +
+					"sequence main() {\n" +
 					"    t0 := time.now() /* when\n" +
 					"       the valve\n" +
 					"       opened */\n" +
@@ -176,16 +176,48 @@ var _ = Describe("CodeAction", func() {
 					"        time.wait(1s)\n" +
 					"    }\n" +
 					"}\n\n" +
-					"true => main\n",
+					"true => main()\n",
 			))
 		})
+
+		It(
+			"should delete the blank line above a declaration at the end",
+			func(ctx SpecContext) {
+				content := "import time\n\n" +
+					"sequence main() {\n" +
+					"    stage a {\n" +
+					"        time.wait(1s)\n" +
+					"    }\n" +
+					"\n" +
+					"    t0 := time.now()\n" +
+					"}\n\n" +
+					"true => main()\n"
+				OpenArcDocument(server, ctx, uri, content)
+				diags := client.Diagnostics()
+				Expect(diags).To(HaveLen(1))
+				actions := asCodeActions(
+					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+				)
+				Expect(actions).To(HaveLen(1))
+				Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+					"import time\n\n" +
+						"sequence main() {\n" +
+						"    t0 := time.now()\n" +
+						"    stage a {\n" +
+						"        time.wait(1s)\n" +
+						"    }\n" +
+						"}\n\n" +
+						"true => main()\n",
+				))
+			},
+		)
 
 		It("should move a dashed-name declaration", func(ctx SpecContext) {
 			server, uri, client = SetupTestServerWithClient(
 				lsp.Config{AllowDashedNames: true},
 			)
 			content := "import time\n\n" +
-				"sequence main {\n" +
+				"sequence main() {\n" +
 				"    stage a {\n" +
 				"        true => next\n" +
 				"    }\n" +
@@ -194,7 +226,7 @@ var _ = Describe("CodeAction", func() {
 				"        time.wait(1s)\n" +
 				"    }\n" +
 				"}\n\n" +
-				"true => main\n"
+				"true => main()\n"
 			OpenArcDocument(server, ctx, uri, content)
 			diags := client.Diagnostics()
 			Expect(diags).To(HaveLen(1))
@@ -207,7 +239,7 @@ var _ = Describe("CodeAction", func() {
 			Expect(actions).To(HaveLen(1))
 			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
 				"import time\n\n" +
-					"sequence main {\n" +
+					"sequence main() {\n" +
 					"    valve-2a := 1\n" +
 					"    stage a {\n" +
 					"        true => next\n" +
@@ -216,14 +248,37 @@ var _ = Describe("CodeAction", func() {
 					"        time.wait(1s)\n" +
 					"    }\n" +
 					"}\n\n" +
-					"true => main\n",
+					"true => main()\n",
 			))
+		})
+	})
+
+	Describe("Space before a paren quick fix", func() {
+		BeforeEach(func() { server, uri, client = SetupTestServerWithClient() })
+
+		It("should remove the space", func(ctx SpecContext) {
+			content := "func greet (text str) str {\n    return text\n}\n"
+			OpenArcDocument(server, ctx, uri, content)
+			actions := asCodeActions(MustSucceed(
+				server.CodeAction(ctx, codeActionParams(client.Diagnostics())),
+			))
+			Expect(actions).To(HaveLen(1))
+			Expect(actions[0].Title).To(Equal("Remove the space before `(`"))
+			edits := actions[0].Edit.Changes[uri]
+			Expect(edits).To(HaveLen(1))
+			Expect(xlsp.ApplyIncrementalChange(
+				content,
+				&protocol.TextDocumentContentChangePartial{
+					Range: edits[0].Range,
+					Text:  edits[0].NewText,
+				},
+			)).To(Equal("func greet(text str) str {\n    return text\n}\n"))
 		})
 	})
 
 	Describe("Numeric condition quick fix", func() {
 		const (
-			transition = "sequence main {\n    stage a { %s => next }\n    stage b {}\n}\n"
+			transition = "sequence main() {\n    stage a { %s => next }\n    stage b {}\n}\n"
 			ifStmt     = "func f(x i64) i64 {\n    if %s { return 1 }\n    return 0\n}\n"
 			elseIfStmt = "func f(x i64) i64 {\n    if false { return 1 } " +
 				"else if %s { return 2 }\n    return 0\n}\n"
@@ -361,7 +416,7 @@ var _ = Describe("CodeAction", func() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n    stage a { 1 => next }\n    stage b {}\n}\n",
+					"sequence main() {\n    stage a { 1 => next }\n    stage b {}\n}\n",
 				)
 				diags := client.Diagnostics()
 				Expect(diags).To(HaveLen(1))
@@ -372,7 +427,7 @@ var _ = Describe("CodeAction", func() {
 					},
 					ContentChanges: []protocol.TextDocumentContentChangeEvent{
 						&protocol.TextDocumentContentChangeWholeDocument{
-							Text: "sequence main {\n    stage a { 12 => next }\n" +
+							Text: "sequence main() {\n    stage a { 12 => next }\n" +
 								"    stage b {}\n}\n",
 						},
 					},
@@ -675,7 +730,7 @@ var _ = Describe("CodeAction", func() {
 		It(
 			"should add an import when a qualified call references an unimported ambient module",
 			func(ctx SpecContext) {
-				content := "sequence main {\n    math.avg()\n}\n"
+				content := "sequence main() {\n    math.avg()\n}\n"
 				OpenArcDocument(server, ctx, uri, content)
 
 				diags := client.Diagnostics()
@@ -717,7 +772,7 @@ var _ = Describe("CodeAction", func() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n    math.avg()\n}\n",
+					"sequence main() {\n    math.avg()\n}\n",
 				)
 				diags := client.Diagnostics()
 				Expect(diags).ToNot(BeEmpty())
@@ -731,7 +786,7 @@ var _ = Describe("CodeAction", func() {
 		It(
 			"should not offer the fix when the module is already imported",
 			func(ctx SpecContext) {
-				content := "import math\n\nsequence main {\n    math.avg()\n}\n"
+				content := "import math\n\nsequence main() {\n    math.avg()\n}\n"
 				OpenArcDocument(server, ctx, uri, content)
 
 				diags := client.Diagnostics()
@@ -890,7 +945,7 @@ var _ = Describe("CodeAction", func() {
 					server,
 					ctx,
 					uri,
-					"sequence main {\n    math.avg()\n}\n",
+					"sequence main() {\n    math.avg()\n}\n",
 				)
 
 				actions := asCodeActions(

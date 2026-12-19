@@ -11,7 +11,10 @@ package surface_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -221,6 +224,25 @@ func main() {}
 		write(head, "other/other.go", "package other\n\nvar x = 1\n")
 		Expect(affected(ctx, "other/other.go")).To(Equal("other/other.go"))
 	})
+
+	It("Should skip the standard library when GOROOT is behind a junction",
+		func(ctx SpecContext) {
+			if runtime.GOOS != "windows" {
+				Skip("junctions exist only on Windows")
+			}
+			goroot := strings.TrimSpace(string(MustSucceed(
+				exec.CommandContext(ctx, "go", "env", "GOROOT").Output(),
+			)))
+			link := filepath.Join(GinkgoT().TempDir(), "goroot")
+			Expect(
+				exec.CommandContext(ctx, "cmd", "/c", "mklink", "/J", link, goroot).
+					Run(),
+			).To(Succeed())
+			// Remove only the junction, before the temporary directory goes.
+			DeferCleanup(os.Remove, link)
+			GinkgoT().Setenv("GOROOT", link)
+			Expect(affected(ctx, "lib/data.txt")).To(Equal("lib/data.txt"))
+		})
 
 	It("Should fail when a checkout does not build the package", func(ctx SpecContext) {
 		Expect(os.RemoveAll(filepath.Join(base, "app"))).To(Succeed())

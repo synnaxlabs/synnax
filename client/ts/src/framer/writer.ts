@@ -8,20 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
-import {
-  control,
-  type CrudeSeries,
-  disposable,
-  errors,
-  TimeSpan,
-  TimeStamp,
-  zod,
-} from "@synnaxlabs/x";
+import { control, disposable, errors, TimeSpan, TimeStamp, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
 import { SynnaxError } from "@/errors";
-import { type ChannelRetriever, WriteAdapter } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  type CrudeSamples,
+  WriteAdapter,
+} from "@/framer/adapter";
 import { WSWriterCodec } from "@/framer/codec";
 import { type CrudeFrame, frameZ } from "@/framer/frame";
 import { WriterCommand } from "@/framer/types.gen";
@@ -62,9 +58,10 @@ export type CrudeWriterMode = z.input<typeof writerModeZ>;
 
 const baseWriterConfigZ = z.object({
   /**
-   * start sets where the writer's control region begins. It defaults to the time the
-   * writer opens on the Core. A writer that writes data channels without their index
-   * needs a start, and it must be a sample of that index.
+   * start sets where the time range that the writer claims begins. The claim keeps late
+   * data and deletes of other callers out. With no start, the writer claims no time
+   * until its first write, in every mode. A writer that writes data channels without
+   * their index needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
   /**
@@ -240,18 +237,18 @@ export class Writer {
     return writer;
   }
 
-  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
+  async write(channel: channel.Key | channel.Name, data: CrudeSamples): Promise<void>;
   async write(
     channel: channel.Key[] | channel.Name[],
-    data: CrudeSeries[],
+    data: CrudeSamples[],
   ): Promise<void>;
   async write(
-    frame: CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>,
+    frame: CrudeFrame | Record<channel.Key | channel.Name, CrudeSamples>,
   ): Promise<void>;
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSeries> | CrudeFrame,
-    series?: CrudeSeries | CrudeSeries[],
+      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+    series?: CrudeSamples | CrudeSamples[],
   ): Promise<void>;
 
   /**
@@ -268,18 +265,30 @@ export class Writer {
    *       channels, unless autoIndex is on.
    *    3. The values of an index channel increase monotonically.
    *
+   * An array holds many samples, one for each item. A Uint8Array for a bytes channel
+   * and an object for a json channel are each one sample. To write one json sample that
+   * is an array, wrap it in a list: `[[1, 2]]`. A json value that `at` or `latest`
+   * returns can be an array, so write it back as `[value]`.
+   *
    * @param series - The data of the channels in channelsOrData, when it holds channels.
+   * @throws {ValidationError} if the data of a channel is a frame, or an object for a
+   * channel that is not json.
+   * @throws {WriterClosedError} if the writer was closed, by the caller or the Core,
+   * before the write.
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
    * calls to write and commit will also throw, and the writer must be closed and
    * re-opened to continue writing.
    */
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSeries> | CrudeFrame,
-    series?: CrudeSeries | CrudeSeries[],
+      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+    series?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     if (this.closeErr != null) throw this.closeErr;
-    if (this.stream.received()) return await this.close();
+    if (this.stream.received()) {
+      await this.closeInternal(null);
+      throw new WriterClosedError();
+    }
     const frame = await this.adapter.adapt(channelsOrData, series);
     try {
       await this.stream.send({
@@ -288,6 +297,9 @@ export class Writer {
       });
     } catch (err) {
       if (!EOF.matches(err)) throw errors.fromUnknown(err);
+      // An EOF means the Core closed the stream, and receive reports why.
+      await this.closeInternal(null);
+      throw new WriterClosedError();
     }
   }
 

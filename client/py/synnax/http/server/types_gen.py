@@ -21,10 +21,10 @@ from synnax import (
     group as group_,
     icd,
     rack as rack_,
-    secret,
     status as status_,
     tls,
 )
+from synnax.http import auth as auth_
 from synnax.resource import ID
 from x import filter, http, net, payload, telem, validate
 from x.filter import shorthand
@@ -85,50 +85,6 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
-
-
-class NoneAuth(BaseModel):
-    """Sends no credentials."""
-
-    type: Literal["none"] = "none"
-
-
-class BearerAuth(BaseModel):
-    """Sends a bearer token in the Authorization header."""
-
-    type: Literal["bearer"] = "bearer"
-    token: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class BasicAuth(BaseModel):
-    """Sends a user name and password with HTTP basic authentication."""
-
-    type: Literal["basic"] = "basic"
-    username: str = Field(min_length=1)
-    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class APIKeyHeaderAuth(BaseModel):
-    """Sends an API key in a request header."""
-
-    type: Literal["api_key_header"] = "api_key_header"
-    key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-    header: str = Field(min_length=1)
-
-
-class APIKeyQueryParamAuth(BaseModel):
-    """Sends an API key in a URL query parameter."""
-
-    type: Literal["api_key_query_param"] = "api_key_query_param"
-    key: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-    parameter: str = Field(min_length=1)
-
-
-# Holds the credentials that the Driver sends with each request.
-Auth = Annotated[
-    NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth,
-    Field(discriminator="type"),
-]
 
 
 class StatusDetails(BaseModel):
@@ -354,7 +310,7 @@ class Server(BaseModel):
         default=telem.TimeSpan(1000000000), ge=10000000, le=3600000000000
     )
     max_concurrent_requests: int = Field(default=6, ge=1, le=64)
-    auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
+    auth: auth_.Auth = Field(default_factory=lambda: auth_.NoneAuth(type="none"))
     health_check: HealthCheck = Field(default_factory=lambda: HealthCheck())
     reads: Annotated[
         list[Read],

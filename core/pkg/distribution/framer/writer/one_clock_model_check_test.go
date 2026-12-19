@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -67,15 +68,6 @@ var _ = Describe("One clock model check", func() {
 		)).To(Succeed())
 		all = []cesium.ChannelKey{i1, d1, i2, d2}
 	})
-	open := func(ctx SpecContext, cfg storageConfig) *storageWriter {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		// A writer that a spec fails closes with its validation error.
-		DeferCleanup(func() {
-			Expect(w.Close()).To(Or(Succeed(), MatchError(validate.ErrValidation)))
-		})
-		return w
-	}
 	ts := func(s ...int64) telem.Series {
 		out := make([]telem.TimeStamp, len(s))
 		for i, v := range s {
@@ -96,7 +88,7 @@ var _ = Describe("One clock model check", func() {
 	It(
 		"Should thread a frame of two clocks through both writers",
 		func(ctx SpecContext) {
-			s := open(
+			s := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,
@@ -124,7 +116,7 @@ var _ = Describe("One clock model check", func() {
 	)
 
 	It("Should write a frame that leaves one clock out", func(ctx SpecContext) {
-		s := open(
+		s := db.mustOpenWriter(
 			ctx,
 			storageConfig{
 				ControlSubject: testSubject,
@@ -150,8 +142,8 @@ var _ = Describe("One clock model check", func() {
 			Expect(s.Write(frameOf(both(
 				[]int64{10, 11}, []int64{10, 11, 12}, []int64{1, 2}, []int64{5, 6, 7},
 			)))).To(BeTrue())
-			<-db.writes.Outlet()
-			open(ctx, storageConfig{
+			Eventually(db.writes.Outlet()).Should(Receive())
+			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "h", Name: "h"},
 				Channels:       []cesium.ChannelKey{i1, d1},
 				Start:          10 * telem.SecondTS,
@@ -168,7 +160,7 @@ var _ = Describe("One clock model check", func() {
 	It(
 		"Should write one clock when the other is refused at write",
 		func(ctx SpecContext) {
-			open(ctx, storageConfig{
+			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "h", Name: "h"},
 				Channels:       []cesium.ChannelKey{i1, d1},
 				Start:          10 * telem.SecondTS,
@@ -179,7 +171,8 @@ var _ = Describe("One clock model check", func() {
 			Expect(s.Write(frameOf(both(
 				[]int64{10, 11}, []int64{10, 11, 12}, []int64{1, 2}, []int64{5, 6, 7},
 			)))).To(BeFalse())
-			res := <-db.writes.Outlet()
+			var res relay.Response
+			Eventually(db.writes.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.ToStorage().KeysSlice()).To(ConsistOf(i2, d2))
 			end, authorized := MustSucceed2(s.Commit())
 			Expect(authorized).To(BeFalse())
@@ -189,7 +182,7 @@ var _ = Describe("One clock model check", func() {
 	)
 
 	It("Should end the session on the error of one clock", func(ctx SpecContext) {
-		s := open(
+		s := db.mustOpenWriter(
 			ctx,
 			storageConfig{
 				ControlSubject: testSubject,
@@ -205,7 +198,7 @@ var _ = Describe("One clock model check", func() {
 	})
 
 	It("Should end the domain of one clock of two", func(ctx SpecContext) {
-		s := open(
+		s := db.mustOpenWriter(
 			ctx,
 			storageConfig{
 				ControlSubject: testSubject,
@@ -234,14 +227,14 @@ var _ = Describe("One clock model check", func() {
 		write := func(a1, a2, v1, v2 []int64) bool {
 			GinkgoHelper()
 			ok := MustSucceed(s.Write(frameOf(both(a1, a2, v1, v2))))
-			<-db.writes.Outlet()
+			Eventually(db.writes.Outlet()).Should(Receive())
 			return ok
 		}
 		Expect(write([]int64{10}, []int64{10}, []int64{1}, []int64{1})).To(BeTrue())
 		end, authorized := MustSucceed2(s.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(10*telem.SecondTS + 1))
-		h := open(ctx, storageConfig{
+		h := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "h", Name: "h"},
 			Channels:       []cesium.ChannelKey{i1, d1},
 			Start:          11 * telem.SecondTS,
@@ -269,7 +262,7 @@ var _ = Describe("One clock model check", func() {
 	It(
 		"Should release the clocks it opened when another clock fails to open",
 		func(ctx SpecContext) {
-			h := open(
+			h := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,
@@ -295,7 +288,7 @@ var _ = Describe("One clock model check", func() {
 					Start:          11 * telem.SecondTS,
 				},
 			)).Error().To(MatchError(validate.ErrValidation))
-			fill := open(ctx, storageConfig{
+			fill := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: testSubject,
 				Channels:       []cesium.ChannelKey{i1, d1},
 				Start:          11 * telem.SecondTS,
@@ -316,7 +309,7 @@ var _ = Describe("One clock model check", func() {
 	It(
 		"Should write data whose index the session lacks beside another clock",
 		func(ctx SpecContext) {
-			h := open(
+			h := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,
@@ -328,7 +321,7 @@ var _ = Describe("One clock model check", func() {
 			MustSucceed(h.Commit(ctx))
 			Expect(h.Close()).To(Succeed())
 			keys := []cesium.ChannelKey{d1, i2, d2}
-			s := open(
+			s := db.mustOpenWriter(
 				ctx,
 				storageConfig{
 					ControlSubject: testSubject,

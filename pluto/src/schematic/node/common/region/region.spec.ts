@@ -424,6 +424,27 @@ describe("Region.measure", () => {
   });
 });
 
+describe("Region.origin", () => {
+  const originOf = (attributes: string) => {
+    const root = Region.parseTrusted(
+      `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}/>`,
+    );
+    if (root == null) throw new Error("markup did not parse");
+    return Region.origin(root);
+  };
+
+  it("should return the top left corner of the view box", () => {
+    expect(originOf('viewBox="-5,10 40 20"')).toEqual({ x: -5, y: 10 });
+  });
+
+  it.each([
+    ["no view box", 'width="40" height="20"'],
+    ["a view box with no size", 'viewBox="5 5 0 0"'],
+  ])("should return the origin for %s", (_, attributes) => {
+    expect(originOf(attributes)).toEqual({ x: 0, y: 0 });
+  });
+});
+
 const parse = (markup: string): SVGSVGElement => {
   const doc = new DOMParser().parseFromString(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${markup}</svg>`,

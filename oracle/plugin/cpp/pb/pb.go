@@ -502,7 +502,8 @@ func (p *Plugin) processUnionForTranslation(
 			continue
 		}
 		variantName := naming.VariantTypeName(cppName, v.Name)
-		messageNamespace, _ := naming.VariantPBNamespace(u, v, payload)
+		messageNamespace, header := naming.VariantPBNamespace(u, v, payload)
+		data.AddInternal(header)
 		translator := translatorData{
 			CppName:     variantName,
 			PBName:      naming.PBName(payload),
@@ -1682,8 +1683,27 @@ func (p *Plugin) elementConversion(
 	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
 		return nil, nil, false
 	}
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
 	toPB, fromPB = enumElementConversion(resolved, data)
 	return toPB, fromPB, true
+}
+
+// dropUnknownElementConversion returns the per-item statements that translate an
+// element of an enum with @unknown drop, which proto holds as a string. The backward
+// statement drops a value that no member has.
+func dropUnknownElementConversion(
+	resolved resolution.Type,
+	data *templateData,
+) (toPB, fromPB func(string) string) {
+	is := enumFuncNamespace(resolved, data) + naming.EnumIs(resolved.Name)
+	toPB = func(add string) string { return add + "(item);" }
+	fromPB = func(dst string) string {
+		return fmt.Sprintf("if (%s(item)) %spush_back(item);", is, dst)
+	}
+	return toPB, fromPB
 }
 
 // enumElementConversion returns the per-item statements that translate an enum array
@@ -2091,7 +2111,7 @@ func (p *Plugin) processEnumForTranslation(
 	data *templateData,
 ) *enumTranslatorData {
 	form, ok := e.Form.(resolution.EnumForm)
-	if !ok {
+	if !ok || resolution.DropsUnknown(e) {
 		return nil
 	}
 

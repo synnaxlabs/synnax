@@ -16,6 +16,7 @@ import { render } from "vitest-browser-react";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Pumps } from "@/schematic/node/pumps";
 
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -111,6 +112,59 @@ describe("Custom.Drawing motion", () => {
     await commands.emulateReducedMotion(false);
   });
 
+  describe("built-in cycles", () => {
+    const spec = Pumps.BUILTINS.pump;
+    const readings = { active: reading(1) };
+    it("should keep the pivot while turning and hold the angle through stale data", async () => {
+      const { frame, attr, pending, rerender, unmount } = await setup({
+        spec,
+        readings,
+        builtin: true,
+      });
+      const position = () => attr(".pluto-pump__rotor", "transform");
+      const rest = position();
+      frame(0);
+      frame(100);
+      const moving = position();
+      expect(moving).toBe(`${rest} rotate(9)`);
+      await rerender({ readings: { active: reading(1, true) } });
+      expect(pending()).toBe(0);
+      expect(position()).toBe(moving);
+      await rerender({ readings });
+      frame(2000);
+      expect(position()).toBe(moving);
+      frame(2100);
+      expect(position()).toBe(`${rest} rotate(18)`);
+      await unmount();
+      expect(pending()).toBe(0);
+    });
+    it("should ease down to rest, then stop asking for frames", async () => {
+      const { frame, attr, pending, rerender } = await setup({
+        spec,
+        readings,
+        builtin: true,
+      });
+      frame(0);
+      await rerender({ readings: { active: reading(0) } });
+      frame(100);
+      expect(attr(".pluto-pump__rotor", "transform")).toContain("rotate(7.");
+      for (let now = 200; now <= 4000; now += 100) frame(now);
+      expect(pending()).toBe(0);
+    });
+    it("should respect disabled motion and the system setting", async () => {
+      const { pending, rerender } = await setup({
+        spec,
+        readings,
+        builtin: true,
+        motionDisabled: true,
+      });
+      expect(pending()).toBe(0);
+      await commands.emulateReducedMotion(true);
+      await rerender({ motionDisabled: false });
+      expect(pending()).toBe(0);
+    });
+  });
+
   describe("provider", () => {
     it("should throw for a spec whose looks move outside a MotionProvider", () => {
       expect(() =>
@@ -182,6 +236,50 @@ describe("Custom.Drawing motion", () => {
       frame(500);
       const drawing = container.querySelector(".rotor")?.parentElement;
       expect(drawing?.getAttribute("transform")).toBe("rotate(90 5 5)");
+    });
+
+    describe("view box that does not start at zero", () => {
+      const markup =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 10 10">' +
+        '<rect class="rotor" x="11" y="11" width="4" height="4"/></svg>';
+      const createShifted = (
+        look: schematic.symbol.Look,
+        parts: schematic.symbol.Part[] = PARTS,
+      ): schematic.symbol.Spec => ({
+        ...createSpec([look], parts),
+        drawing: { type: "svg", markup },
+      });
+
+      it("should turn a part around its pivot", async () => {
+        const parts = PARTS.map((p) =>
+          p.key === "rotor" ? { ...p, pivot: { x: 0.2, y: 0.4 } } : p,
+        );
+        const { frame, attr } = await setup({ spec: createShifted(SPIN, parts) });
+        frame(0);
+        frame(500);
+        expect(attr(".rotor", "transform")).toBe("rotate(90 12 14)");
+      });
+
+      it("should turn a part around the center of its own box", async () => {
+        const { frame, attr } = await setup({ spec: createShifted(SPIN) });
+        frame(0);
+        frame(500);
+        expect(attr(".rotor", "transform")).toBe("rotate(90 13 13)");
+      });
+
+      it("should turn the whole drawing around the center of its shapes", async () => {
+        const look: schematic.symbol.Look = {
+          key: "spin",
+          motion: { type: "spin", rate: 0.5 },
+        };
+        const { frame, container } = await setup({ spec: createShifted(look) });
+        frame(0);
+        frame(500);
+        const drawing = container.querySelector(".rotor")?.parentElement;
+        expect(drawing?.getAttribute("transform")).toBe(
+          "rotate(90 3 3) translate(-10 -10)",
+        );
+      });
     });
 
     it("should turn a part in a turning group around its own center", async () => {
@@ -364,6 +462,31 @@ describe("Custom.Drawing motion", () => {
     it("should leave the loop while a later look hides the part", async () => {
       const hide: schematic.symbol.Look = { key: "hide", part: "rotor", hidden: true };
       const { pending } = await setup({ spec: createSpec([SPIN, hide]) });
+      expect(pending()).toBe(0);
+    });
+
+    it("should read a valve whose channel has no data as shut", async () => {
+      const valve: schematic.symbol.State = {
+        type: "enumeration",
+        key: "valve",
+        name: "Valve",
+        enumeration: "18dd0627-e014-4c38-9fc8-cd077bdf3888",
+        match: { type: "exact" },
+        default: 0,
+      };
+      const hide: schematic.symbol.Look = {
+        key: "hide",
+        part: "rotor",
+        hidden: true,
+        when: { type: "equals", state: "valve", values: [1] },
+      };
+      const spec = { ...createSpec([SPIN, hide]), states: [...STATES, valve] };
+      const { pending, rerender } = await setup({
+        spec,
+        readings: { valve: reading(0) },
+      });
+      expect(pending()).toBe(1);
+      await rerender({ readings: { valve: reading(NaN) } });
       expect(pending()).toBe(0);
     });
 

@@ -187,9 +187,7 @@ func generateBuf(
 
 	// buf generate emits .pb.go and _grpc.pb.go files alongside their .proto sources
 	// without a license header. Run them through the same formatter chain the Oracle
-	// plugin outputs use so the header is added and gofmt is applied. Idempotent on
-	// cached / unchanged files because the license formatter no-ops when a header is
-	// already present and gofmt is stable.
+	// plugin outputs use so the header is added and gofmt is applied.
 	if bufResult.Cached {
 		return nil
 	}
@@ -403,9 +401,8 @@ type syncResult struct {
 	Skipped   []string
 }
 
-// expandGlobs is preserved for `oracle fmt` which still accepts arbitrary user-provided
-// patterns (e.g. `oracle fmt schemas/rack.oracle`). The canonical schema-discovery path
-// is pipeline.DiscoverSchemas.
+// expandGlobs returns the files that match the patterns `oracle fmt` accepts, such as
+// `oracle fmt schemas/rack.oracle`. Relative patterns resolve against baseDir.
 func expandGlobs(patterns []string, baseDir string) ([]string, error) {
 	var files []string
 	for _, pattern := range patterns {

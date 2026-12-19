@@ -66,7 +66,7 @@ var _ = Describe("Join", func() {
 		})
 
 		It("Should fail a history push that puts an input past 65,536 samples after "+
-			"its held one, and name the input", func() {
+			"its held one, with an error that names the input", func() {
 			const most = 1 << 16
 			ss := make([]float64, most+1)
 			for i := range ss {
@@ -75,8 +75,11 @@ var _ = Describe("Join", func() {
 			history := newJoin(2, 0, 0)
 			full := values(make([]float64, most)...)
 			Expect(history.Push(1, full, stamps(0, ss[:most]...))).To(Succeed())
-			Expect(history.Push(1, values(0), stamps(0, ss[most]))).
-				To(MatchError(ContainSubstring("input 1")))
+			Expect(history.Push(1, values(0), stamps(0, ss[most]))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(join.BacklogError{Input: 1, Limit: most}),
+				MatchError(ContainSubstring("input 1 ")),
+			))
 			var now telem.TimeStamp
 			live := MustSucceed(join.New(join.Config{
 				Inputs: floatInputs(2),

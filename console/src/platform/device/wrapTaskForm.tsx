@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, resource } from "@synnaxlabs/client";
+import type { resource } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
@@ -19,17 +19,17 @@ import {
   Unconfigured,
 } from "@/platform/device/Empty";
 
-const path = deep.path<{ config: { device: device.Key } }>();
+const path = deep.path<{ config: { device: string } }>();
 
 export interface TaskFormContentProps<D> {
   device: D;
 }
 
 export interface WrapTaskFormParams<D> {
-  use: (query: { key: device.Key }) => D;
+  use: (query: { key: string }) => D;
   /** Returns the resource ID that update access to the device is checked against. */
-  resourceID: (key: device.Key) => resource.ID;
-  useConfigure: () => (params: { deviceKey: device.Key }) => void;
+  resourceID: (key: string) => resource.ID;
+  useConfigure: () => (params: { deviceKey: string }) => void;
   /** Returns what the body offers while the task has no device. */
   useNoneSelected: () => NoneSelectedParams;
   Content: FC<TaskFormContentProps<D>>;
@@ -41,7 +41,7 @@ export interface WrapTaskFormParams<D> {
  * reports itself configured, the wrapper renders a prompt in place of the body.
  */
 export const wrapTaskForm = <
-  D extends Pick<device.Device, "key" | "name" | "configured">,
+  D extends { key: string; name: string; configured: boolean },
 >({
   use,
   resourceID,
@@ -49,7 +49,7 @@ export const wrapTaskForm = <
   useNoneSelected,
   Content,
 }: WrapTaskFormParams<D>): FC<{}> => {
-  const Configured = ({ deviceKey }: { deviceKey: device.Key }) => {
+  const Configured = ({ deviceKey }: { deviceKey: string }) => {
     const canUpdate = Access.useUpdateGranted(resourceID(deviceKey));
     const configure = useConfigure();
     const dev = use({ key: deviceKey });

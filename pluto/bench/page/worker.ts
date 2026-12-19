@@ -16,37 +16,22 @@ import { aether } from "@/aether/aether";
 import { LogFactory } from "@/log/aether";
 import { pluto } from "@/pluto/aether";
 import { telem } from "@/telem/aether";
+import { canvas } from "@/vis/canvas/aether";
 
 import { isLive, parseCase } from "./cases";
-import { BROADCAST, coreProps, type RendererInfo, TICK } from "./protocol";
-
-const readRenderer = (): RendererInfo => {
-  const info: RendererInfo = {
-    type: "renderer",
-    renderer: "none",
-    timer: false,
-    origin: performance.timeOrigin,
-  };
-  const gl = new OffscreenCanvas(1, 1).getContext("webgl2");
-  if (gl == null) return info;
-  const debug = gl.getExtension("WEBGL_debug_renderer_info");
-  info.renderer = String(
-    gl.getParameter(debug == null ? gl.RENDERER : debug.UNMASKED_RENDERER_WEBGL),
-  );
-  info.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2") != null;
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
-  return info;
-};
+import { BROADCAST, coreProps, TICK } from "./protocol";
+import { createCanvas } from "./renderer";
 
 const c = parseCase(self.location.search);
 const core = new SyntheticCore(coreProps(c));
 const client = { feed: core.openFeed(), channels: core.channels, now: core.now };
 
-new BroadcastChannel(BROADCAST).postMessage(readRenderer());
+const renderer = new BroadcastChannel(BROADCAST);
 
 aether.render({
   registry: {
     ...pluto.createRegistry(),
+    [canvas.Canvas.TYPE]: createCanvas((info) => renderer.postMessage(info)),
     // The provider has no Synnax client, so it serves the synthetic Core instead.
     [telem.PROVIDER_TYPE]: telem.createProvider(() =>
       telem.createFactory(client, [new LogFactory(client)]),

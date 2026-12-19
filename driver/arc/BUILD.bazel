@@ -34,6 +34,7 @@ cc_library(
         "//client/cpp/arc",
         "//client/cpp/arc/task",
         "//client/cpp/errors",
+        "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/arc/program",
         "//driver/arc/ranges",
@@ -67,10 +68,14 @@ cc_test(
 cc_test(
     name = "arc_test",
     srcs = ["arc_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/arc/task",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
@@ -87,7 +92,6 @@ cc_test(
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
         "//x/cpp/uuid",
-        "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest_main",
     ],
 )
@@ -95,7 +99,10 @@ cc_test(
 cc_test(
     name = "calculator_test",
     srcs = ["calculator_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/arc",

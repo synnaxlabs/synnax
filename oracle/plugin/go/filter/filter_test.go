@@ -276,6 +276,19 @@ var _ = Describe("Go Filter Plugin", func() {
 				)
 		})
 
+		It("Should match an enum list through any with no enum check", func() {
+			resp := MustGenerate(strings.Replace(thing, "tags   string[]",
+				"tags   Kind[]", 1)+`
+				Where filter Thing {
+					tags
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain("anyOf[i] = MatchTag(v)").
+				ToNotContain("IsValid", `"github.com/synnaxlabs/x/errors"`)
+		})
+
 		It("Should compare ordered members in closures", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -530,7 +543,7 @@ var _ = Describe("Go Filter Plugin", func() {
 					`"a search cannot resume after a position",`,
 					"q = q.After(r.After.Key)",
 				).
-				ToNotContain("r.Order", "func (r RetrieveRequest) order()", "errors.New(").
+				ToNotContain("r.Order", "retrieveOrder(", "errors.New(").
 				ToPreserveOrder("r.Where", "r.SearchTerm", "r.After", "r.Limit")
 		})
 
@@ -564,10 +577,10 @@ var _ = Describe("Go Filter Plugin", func() {
 					ToBeValidGoSource().
 					ToContain(
 						`errors.Wrap(validate.ErrValidation, "a search sorts by relevance")`,
-						"o, err := r.order()",
+						"o, err := retrieveOrder(r)",
 						"q = q.OrderBy(o)",
 						"} else if r.After != nil {",
-						"func (r RetrieveRequest) order() (Order, error) {",
+						"func retrieveOrder(r RetrieveRequest) (Order, error) {",
 						"case OrderFieldName:",
 						"return OrderByName(dir), nil",
 						"if r.After.Name == nil {",
@@ -578,7 +591,7 @@ var _ = Describe("Go Filter Plugin", func() {
 						"return OrderBySpanStartAfter(",
 						`"%q is not a field to sort by",`,
 					).
-					ToNotContain("errors.New(")
+					ToNotContain("errors.New(", ") order(")
 			},
 		)
 
@@ -593,7 +606,7 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToContain(
 					"\treturn q, nil\n}\n\n// UnmarshalJSONFrom decodes the request",
 				).
-				ToNotContain("func (r RetrieveRequest) order()")
+				ToNotContain("func retrieveOrder(")
 		})
 
 		It("Should take no cursor for a target with no key", func() {

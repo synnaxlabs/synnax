@@ -40,15 +40,24 @@ const isResourceOf =
     tab.variant === "resource" && tab.resource.type === type;
 
 describe("Open.opensInLog", () => {
-  it("should open a calculated channel in a plot when its expression is hidden", () => {
-    const hidden = { virtual: true, calculated: true, expression: "", isIndex: false };
-    expect(Open.opensInLog(hidden)).toBe(false);
+  it("should open a calculated channel in a plot", () => {
+    const calculated = {
+      virtual: true,
+      calculated: true,
+      isIndex: false,
+      dataType: DataType.FLOAT32,
+    };
+    expect(Open.opensInLog(calculated)).toBe(false);
   });
 
   it("should open a virtual channel that no calculation writes in a log", () => {
-    expect(Open.opensInLog({ virtual: true, calculated: false, isIndex: false })).toBe(
-      true,
-    );
+    const unwritten = {
+      virtual: true,
+      calculated: false,
+      isIndex: false,
+      dataType: DataType.FLOAT32,
+    };
+    expect(Open.opensInLog(unwritten)).toBe(true);
   });
 });
 

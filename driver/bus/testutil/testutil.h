@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +29,14 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
+#include "driver/bus/tasks.h"
+#include "driver/common/common.h"
+#include "driver/common/read_task.h"
+#include "driver/common/write_task.h"
+#include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 
 namespace driver::bus::testutil {
@@ -137,6 +146,128 @@ create_setpoints(const synnax::Synnax &client, const synnax::channel::Key key) {
     );
     EXPECT_NIL(client.icds.create(ic));
     return write_target(ic, v, key);
+}
+
+/// @returns a write task named name that sends commands, the frames of channel, through
+/// sender to the device that acquire opens.
+inline std::unique_ptr<common::WriteTask> write_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const std::string &name,
+    Acquire acquire,
+    Sender sender,
+    const synnax::channel::Channel &channel,
+    std::vector<x::telem::Frame> commands
+) {
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = name;
+    return std::make_unique<common::WriteTask>(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        std::make_unique<Sink>(
+            std::move(acquire),
+            std::move(sender),
+            std::vector{channel}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory(
+            {channel.key},
+            std::make_shared<std::vector<x::telem::Frame>>(std::move(commands))
+        )
+    );
+}
+
+/// @brief Lines is an ICD of lines such as "T,12.5" whose second item reads into
+/// channel 2.
+struct Lines {
+    /// @brief the ICD of the lines.
+    synnax::icd::ICD ic;
+    /// @brief the entry that reads the second item of each line into channel 2.
+    synnax::bus::ReadEntry entry;
+
+    Lines() {
+        const auto v = text_field("v", 1);
+        this->ic = text_icd(v, {.prefix = "T"});
+        this->entry = read_entry(this->ic, v, 2);
+    }
+};
+
+/// @returns a read task named name that reads entry on ic into float64 channel 2, on
+/// index channel 1, from device, which acquire opens, and writes the frames to writes.
+/// @param claims holds the claim of the task on device.
+/// @param datagram is true when each read of the device holds whole messages.
+inline std::unique_ptr<common::ReadTask> read_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const std::string &name,
+    Acquire acquire,
+    ReadClaims &claims,
+    const std::string &device,
+    const synnax::bus::ReadEntry &entry,
+    const synnax::icd::ICD &ic,
+    const bool datagram,
+    const std::shared_ptr<pipeline::testutil::WriterFactory> &writes
+) {
+    const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
+        {1, channel(1, x::telem::TIMESTAMP_T, 1)},
+        {2, channel(2, x::telem::FLOAT64_T, 1)},
+    };
+    auto receiver = ASSERT_NIL_P(
+        Receiver::create({entry}, {ic}, channels, {}, datagram)
+    );
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = name;
+    return std::make_unique<common::ReadTask>(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        std::make_unique<Source>(
+            std::move(acquire),
+            ASSERT_NIL_P(claims.claim(device, t)),
+            std::move(receiver),
+            std::vector{channels.at(2)},
+            true
+        ),
+        writes
+    );
+}
+
+/// @returns a write task named name that sends the command 4.5 of virtual float64
+/// channel 2 to the device that acquire opens, as a line of one text field on an ICD
+/// with framing.
+/// @param datagram is true when each write to the device holds whole messages.
+inline std::unique_ptr<common::WriteTask> setpoint_task(
+    const std::shared_ptr<task::Context> &ctx,
+    const std::string &name,
+    Acquire acquire,
+    const bool datagram,
+    std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{}
+) {
+    const auto v = text_field("v");
+    const auto ic = text_icd(
+        v,
+        {.icd = "valve", .message = "setpoint", .framing = std::move(framing)}
+    );
+    auto sender = ASSERT_NIL_P(
+        Sender::create(
+            {write_target(ic, v, 2)},
+            {ic},
+            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
+            {},
+            datagram
+        )
+    );
+    std::vector<x::telem::Frame> commands;
+    commands.emplace_back(2, x::telem::Series(4.5));
+    return write_task(
+        ctx,
+        name,
+        std::move(acquire),
+        std::move(sender),
+        channel(2, x::telem::FLOAT64_T, 0),
+        std::move(commands)
+    );
 }
 
 /// @returns the task that factory configures from t for the command with cmd_key, or

@@ -32,7 +32,7 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 					createWithIndex(ctx, db, index, data, telem.Int64T)
 					open := func(unstored bool) *cesium.Writer {
 						GinkgoHelper()
-						return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+						return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{index, data},
 							Clock:    index,
 							Start:    10 * telem.SecondTS,
@@ -68,8 +68,8 @@ var _ = Describe("Check: commits of a stored writer behind the end of a commit o
 					half := 11*telem.SecondTS + 500*telem.MillisecondTS
 					write(s, half, 3)
 					Expect(commit(s)).To(Equal(half + 1))
-					Expect(s.Close()).To(Succeed())
-					Expect(u.Close()).To(Succeed())
+					Expect(s.Close(ctx)).To(Succeed())
+					Expect(u.Close(ctx)).To(Succeed())
 					stored := func(key cesium.ChannelKey) []telem.Series {
 						GinkgoHelper()
 						return MustSucceed(

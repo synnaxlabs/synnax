@@ -58,7 +58,11 @@ var _ = Describe("MQTT cut", func() {
 	It("Should point the policies on a legacy MQTT device at its broker", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-mqtt"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-mqtt"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

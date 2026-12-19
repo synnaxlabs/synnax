@@ -17,25 +17,28 @@ import { label } from "@/label";
 import { resource } from "@/resource";
 
 export const STAGES = ["to_do", "in_progress", "completed"] as const;
-export const stageZ = z.enum(STAGES);
+const stageZSchema = z.enum(STAGES);
+type StageZSchema = typeof stageZSchema;
+export interface StageZ extends StageZSchema {}
+export const stageZ: StageZ = stageZSchema;
 export type Stage = z.infer<typeof stageZ>;
 
 export const ORDER_FIELDS = ["name", "time_range_start", "time_range_end"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of ranges. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Payload is a user-defined region of time in the Synnax cluster. Ranges act as a
- * method for labeling and categorizing telemetry data within specific time periods.
- */
-export const payloadZ = z.object({
+const payloadZSchema = z.object({
   /** key is the unique identifier for this range. */
   key: keyZ,
   /** name is a human-readable name for the range. */
@@ -61,8 +64,15 @@ export const payloadZ = z.object({
    * parent is the key of the range this range is nested in. Empty for a top-level
    * range.
    */
-  parent: keyZ.optional(),
+  parent: zod.nullToUndefined(keyZ),
 });
+type PayloadZSchema = typeof payloadZSchema;
+export interface PayloadZ extends PayloadZSchema {}
+/**
+ * Payload is a user-defined region of time in the Synnax cluster. Ranges act as a
+ * method for labeling and categorizing telemetry data within specific time periods.
+ */
+export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
 
 /** Where is a filter that selects ranges. */
@@ -109,11 +119,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of ranges: the sort value and the key of a range.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the range at the position. */
   key: keyZ,
   /** name is the name of the range at the position, when the order sorts by it. */
@@ -129,10 +135,15 @@ export const cursorZ = z.object({
    */
   timeRangeEnd: telem.timeStampZ.optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of ranges: the sort value and the key of a range.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** KeyRef is a range saved in the Core. */
-export const keyRefZ = z.object({
+const keyRefZSchema = z.object({
   variant: z.literal("key"),
   /** key is the key of a range saved in the Core. */
   key: keyZ,
@@ -145,10 +156,13 @@ export const keyRefZ = z.object({
    */
   color: zod.nullToUndefined(color.refZ),
 });
+type KeyRefZSchema = typeof keyRefZSchema;
+export interface KeyRefZ extends KeyRefZSchema {}
+/** KeyRef is a range saved in the Core. */
+export const keyRefZ: KeyRefZ = keyRefZSchema;
 export interface KeyRef extends z.infer<typeof keyRefZ> {}
 
-/** WindowRef is a window carried inline: rolling or fixed. */
-export const windowRefZ = z.object({
+const windowRefZSchema = z.object({
   variant: z.literal("window"),
   /** window is the window the reference resolves to. */
   window: telem.windowZ,
@@ -158,17 +172,27 @@ export const windowRefZ = z.object({
    */
   color: zod.nullToUndefined(color.refZ),
 });
+type WindowRefZSchema = typeof windowRefZSchema;
+export interface WindowRefZ extends WindowRefZSchema {}
+/** WindowRef is a window carried inline: rolling or fixed. */
+export const windowRefZ: WindowRefZ = windowRefZSchema;
 export interface WindowRef extends z.infer<typeof windowRefZ> {}
 
 export const REF_TYPES = ["key", "window"] as const;
-export const refTypeZ = z.enum(REF_TYPES);
+const refTypeZSchema = z.enum(REF_TYPES);
+type RefTypeZSchema = typeof refTypeZSchema;
+export interface RefTypeZ extends RefTypeZSchema {}
+export const refTypeZ: RefTypeZ = refTypeZSchema;
 export type RefType = z.infer<typeof refTypeZ>;
 
+const refZSchema = z.discriminatedUnion("variant", [keyRefZ, windowRefZ]);
+type RefZSchema = typeof refZSchema;
+export interface RefZ extends RefZSchema {}
 /**
  * Ref is the range a visualization shows: a range saved in the Core, or an inline
  * window.
  */
-export const refZ = z.discriminatedUnion("variant", [keyRefZ, windowRefZ]);
+export const refZ: RefZ = refZSchema;
 export type Ref = KeyRef | WindowRef;
 
 export const REF_SCHEMAS: {
@@ -178,18 +202,21 @@ export const REF_SCHEMAS: {
   window: windowRefZ,
 };
 
-export const newZ = payloadZ.omit({ hasChildren: true }).partial({ key: true });
+const newZSchema = payloadZ.omit({ hasChildren: true }).partial({ key: true });
+type NewZSchema = typeof newZSchema;
+export interface NewZ extends NewZSchema {}
+export const newZ: NewZ = newZSchema;
 export interface New extends z.input<typeof newZ> {}
-
-/** RetrieveResponse holds the ranges a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** ranges are the ranges the request selects. */
   ranges: payloadZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the ranges a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve ranges. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the ranges that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the ranges. An absent order returns them in no set order. */
@@ -197,6 +224,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the ranges strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve ranges. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("range");

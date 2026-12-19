@@ -24,8 +24,7 @@ import (
 )
 
 var (
-	apiLayer *api.Layer
-	// rootToken is the session token of the root user.
+	apiLayer  *api.Layer
 	rootToken string
 )
 

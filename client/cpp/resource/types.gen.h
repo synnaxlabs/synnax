@@ -58,4 +58,5 @@ constexpr const char *TYPE_UDP_SOCKET = "udp_socket";
 constexpr const char *TYPE_SERIAL_PORT = "serial_port";
 constexpr const char *TYPE_CAN_BUS = "can_bus";
 constexpr const char *TYPE_CALCULATION = "calculation";
+constexpr const char *TYPE_WEBSOCKET_SERVER = "websocket_server";
 }

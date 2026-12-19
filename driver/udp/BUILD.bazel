@@ -55,6 +55,7 @@ cc_library(
     deps = [
         ":udp",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/udp",
         "//client/cpp/udp/socket",
         "//driver/bus:device",
@@ -102,7 +103,10 @@ cc_test(
 cc_test(
     name = "configure_test",
     srcs = ["configure_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":tasks",
         "//client/cpp/bus",

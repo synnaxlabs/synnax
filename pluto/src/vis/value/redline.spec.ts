@@ -34,6 +34,12 @@ describe("backgroundTelem", () => {
     );
   });
 
+  it("should accept the background as a hex string", () => {
+    expect(
+      Value.backgroundTelem(SOURCE, { bands: [], smooth: false }, "#ff0000"),
+    ).toEqual(telem.fixedColor("#ff0000"));
+  });
+
   it("should fall back to the background below every band", () => {
     const spec = Value.backgroundTelem(
       SOURCE,

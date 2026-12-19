@@ -33,7 +33,7 @@ func (e *Environment) Patch(c patch.Cursor) error {
 		}
 		return e.Transport.Patch(c)
 	case "api_key":
-		return patch.Value(&e.APIKey, c.Next())
+		return patch.OptionalValue(&e.APIKey, c.Next())
 	case "group":
 		return patch.OptionalValue(&e.Group, c.Next())
 	default:

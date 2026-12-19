@@ -97,7 +97,7 @@ func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	db := MustSucceed(cesium.Open(
 		ctx,
 		"",
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -105,7 +105,7 @@ func waitCheckOpen(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
 	stop := StartRun(db.Run)
 	closeDB := sync.OnceFunc(func() {
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 	DeferCleanup(closeDB)
 	return db, closeDB
@@ -131,7 +131,7 @@ func waitCheckWrite(
 		values,
 	}), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 // waitCheckDelete deletes the seconds from start to end from keys on a goroutine of its
@@ -144,7 +144,7 @@ func waitCheckDelete(
 ) <-chan error {
 	done := make(chan error, 1)
 	tr := telem.TimeRange{Start: start * telem.SecondTS, End: end * telem.SecondTS}
-	go func() { done <- db.DeleteTimeRange(ctx, keys, tr) }()
+	go func() { done <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
 	return done
 }
 
@@ -180,6 +180,10 @@ var _ = Describe("Check: a delete in flight on a key", func() {
 		hold    *segReadHold
 		db      *cesium.DB
 		closeDB func()
+	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(
+		func() { DeferCleanup(func() { fs, hold, db, closeDB = nil, nil, nil, nil }) },
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs, hold = xfs.NewMem(), newSegReadHold()

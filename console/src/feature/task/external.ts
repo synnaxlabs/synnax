@@ -31,6 +31,7 @@ import {
 } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
@@ -67,6 +68,7 @@ export const COMMANDS: Command.Command[] = [
   ...Serial.Task.COMMANDS,
   ...TCP.Task.COMMANDS,
   ...UDP.Task.COMMANDS,
+  ...WebSocket.Task.COMMANDS,
   ...CAN.Task.COMMANDS,
 ];
 

@@ -16,6 +16,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <stdexcept>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -591,6 +593,165 @@ TEST(AcquisitionPipeline, EmptyReadResetsRetries) {
     ASSERT_NIL(source->stopped_err);
 }
 
+/// @brief a source that returns a frame with each read, together with the error of the
+/// read in a script.
+class ErrorFrameSource final : public Source {
+    /// @brief the error of each scripted read, in order.
+    std::vector<x::errors::Error> script;
+    /// @brief the error of each read after the script.
+    x::errors::Error after;
+    /// @brief the authorities the first read returns.
+    Authorities auth;
+    /// @brief the number of reads so far.
+    size_t reads = 0;
+
+public:
+    /// @brief the error the pipeline stopped with, or nil.
+    x::errors::Error stopped_err = x::errors::NIL;
+
+    ErrorFrameSource(
+        std::vector<x::errors::Error> script,
+        const x::errors::Error &after,
+        Authorities auth = {}
+    ):
+        script(std::move(script)), after(after), auth(std::move(auth)) {}
+
+    x::errors::Error read(
+        x::breaker::Breaker &,
+        x::telem::Frame &fr,
+        Authorities &authorities
+    ) override {
+        fr.emplace(1, x::telem::Series(x::telem::Timestamp::now()));
+        if (this->reads == 0) authorities = this->auth;
+        const auto i = this->reads++;
+        return i < this->script.size() ? this->script[i] : this->after;
+    }
+
+    void stopped_with_err(const x::errors::Error &err) override {
+        this->stopped_err = err;
+    }
+};
+
+/// @brief it should write a frame that comes with a temporary read error, and back off
+/// without a reset of the retry count.
+TEST(AcquisitionPipeline, WritesFrameOfTemporaryReadErrorThenBacksOff) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        TEMPORARY
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(writes->size(), 3);
+}
+
+/// @brief it should back off after it writes a frame that came with a temporary read
+/// error on a reopened writer, without a reset of the retry count.
+TEST(AcquisitionPipeline, BacksOffAfterRewriteOfTemporaryReadErrorFrame) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(
+        writes,
+        std::vector<x::errors::Error>{},
+        std::vector{freighter::UNREACHABLE},
+        std::vector{1}
+    );
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        TEMPORARY
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::TEMPORARY_HARDWARE_ERROR);
+    ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EQ(writes->size(), 3);
+}
+
+/// @brief it should set the authorities that come with a temporary read error before
+/// it writes the frame.
+TEST(AcquisitionPipeline, SetsAuthoritiesOfTemporaryReadError) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector{TEMPORARY},
+        x::errors::NIL,
+        Authorities{.keys = {1}, .authorities = {100}}
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(writes->size(), 2);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_EQ(factory->authority_changes->size(), 1);
+    ASSERT_EQ(factory->ops->at(0), testutil::OpType::SetAuthority);
+    ASSERT_EQ(factory->ops->at(1), testutil::OpType::Write);
+    ASSERT_NIL(source->stopped_err);
+}
+
+/// @brief it should write nothing when a frame comes with a critical read error.
+TEST(AcquisitionPipeline, DropsFrameOfCriticalReadError) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto critical = x::errors::Error(errors::CRITICAL_HARDWARE_ERROR);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector<x::errors::Error>{},
+        critical
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(2)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_MATCHES(source->stopped_err, errors::CRITICAL_HARDWARE_ERROR);
+    ASSERT_EQ(writes->size(), 0);
+}
+
+/// @brief a frame with no read error should reset the retry count after a frame that
+/// came with a temporary read error.
+TEST(AcquisitionPipeline, FrameWithoutErrorResetsRetries) {
+    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
+    const auto factory = std::make_shared<testutil::WriterFactory>(writes);
+    const auto source = std::make_shared<ErrorFrameSource>(
+        std::vector{TEMPORARY, x::errors::NIL, TEMPORARY, x::errors::NIL, TEMPORARY},
+        x::errors::NIL
+    );
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(writes->size(), 6);
+    ASSERT_TRUE(pipeline.stop());
+    ASSERT_NIL(source->stopped_err);
+}
+
 /// @brief it should not stop the pipeline if it was never started.
 TEST(AcquisitionPipeline, DoesNotStopUnstartedPipeline) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
@@ -715,6 +876,93 @@ TEST(AcquisitionPipeline, StopSkipsInterruptAfterPipelineStopsItself) {
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     ASSERT_FALSE(pipeline.stop());
     EXPECT_EQ(source->interrupts.load(), 0);
+}
+
+/// @brief a source whose first read throws.
+class ThrowingSource final : public Source {
+public:
+    std::atomic<int> reads{0};
+
+    x::errors::Error
+    read(x::breaker::Breaker &breaker, x::telem::Frame &, Authorities &) override {
+        if (this->reads++ == 0) throw std::runtime_error("read failed");
+        breaker.wait();
+        return x::errors::Error(errors::NOMINAL_SHUTDOWN_ERROR);
+    }
+
+    void stopped_with_err(const x::errors::Error &) override {}
+};
+
+/// @brief opens a writer that records an interrupt after its destruction, then
+/// opens that wait until a stop cancels them.
+class DanglingFactory final : public WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::set<const void *> live;
+
+    class Writer final : public pipeline::Writer {
+        DanglingFactory &factory;
+
+    public:
+        explicit Writer(DanglingFactory &factory): factory(factory) {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.live.insert(this);
+        }
+
+        ~Writer() override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.live.erase(this);
+        }
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            return x::errors::NIL;
+        }
+
+        void interrupt() override {
+            std::lock_guard lock(this->factory.mu);
+            if (!this->factory.live.contains(this)) this->factory.dangling++;
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::atomic<int> opens{0};
+    /// @brief the interrupts of a writer after its destruction.
+    std::atomic<int> dangling{0};
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        if (this->opens++ == 0)
+            return {std::make_unique<Writer>(*this), x::errors::NIL};
+        auto ended = std::make_shared<std::atomic<bool>>(false);
+        const auto hold = canceler->hold([this, ended] {
+            *ended = true;
+            { std::lock_guard lock(this->mu); }
+            this->cv.notify_all();
+        });
+        if (!hold) return {nullptr, x::errors::CANCELLED};
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [&ended] { return ended->load(); });
+        return {nullptr, x::errors::CANCELLED};
+    }
+};
+
+/// @brief it should not reach a writer that an exception freed, when a stop comes
+/// during the next open.
+TEST(AcquisitionPipeline, ForgetsAWriterThatAnExceptionFreed) {
+    const auto factory = std::make_shared<DanglingFactory>();
+    const auto source = std::make_shared<ThrowingSource>();
+    auto pipeline = create_acquisition(factory, source);
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_EQ(factory->opens.load(), 2);
+    ASSERT_TRUE(pipeline.stop());
+    EXPECT_EQ(factory->dangling.load(), 0);
 }
 
 class AuthoritySource final : public Source {
@@ -1718,5 +1966,68 @@ TEST(AcquisitionPipeline, ReportsEachWaitForTheCore) {
     ASSERT_EQ(source->waits.size(), 2);
     for (const auto &err: source->waits)
         ASSERT_MATCHES(err, freighter::UNREACHABLE);
+}
+
+namespace {
+/// @brief opens writers whose writes wait until interrupted, as a write to a full
+/// local queue does.
+class WaitingWriterFactory final : public WriterFactory {
+    class Writer final : public pipeline::Writer {
+        WaitingWriterFactory &factory;
+
+    public:
+        explicit Writer(WaitingWriterFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            std::unique_lock lock(this->factory.mu);
+            this->factory.waiting = true;
+            this->factory.cv.wait(lock, [this] { return this->factory.interrupted; });
+            this->factory.written++;
+            return x::errors::NIL;
+        }
+
+        void interrupt() override {
+            {
+                std::lock_guard lock(this->factory.mu);
+                this->factory.interrupted = true;
+            }
+            this->factory.cv.notify_all();
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+    };
+
+public:
+    std::mutex mu;
+    std::condition_variable cv;
+    std::atomic<bool> waiting = false;
+    bool interrupted = false;
+    size_t written = 0;
+
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+}
+
+/// @brief it should interrupt a write that waits when it stops, and keep its frame.
+TEST(AcquisitionPipeline, StopInterruptsAWaitingWrite) {
+    const auto factory = std::make_shared<WaitingWriterFactory>();
+    const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_TRUE(factory->waiting.load());
+    ASSERT_TRUE(pipeline.stop());
+    std::lock_guard lock(factory->mu);
+    ASSERT_EQ(factory->written, 1);
+    ASSERT_NIL(source->stopped_err);
 }
 }

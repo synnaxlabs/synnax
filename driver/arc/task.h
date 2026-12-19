@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <thread>
@@ -112,7 +113,8 @@ struct Compiled {
     std::vector<synnax::arc::Calculation> calculations;
 };
 
-/// @brief retrieves and compiles the automation with the given key.
+/// @brief retrieves and compiles the automation with the given key, and the calculated
+/// channels that its program reads.
 inline std::pair<Compiled, x::errors::Error>
 retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
     auto [arc_data, err] = client.arcs.retrieve(
@@ -135,10 +137,17 @@ retrieve_automation(const synnax::Synnax &client, const x::uuid::UUID &key) {
             {},
             x::errors::Error(x::errors::INTERNAL, "The Arc program is not compiled.")
         };
+    std::set<synnax::channel::Key> reads;
+    for (const auto &n: automation->program->nodes) {
+        const auto keys = std::views::keys(n.channels.read);
+        reads.insert(keys.begin(), keys.end());
+    }
+    auto [calcs, calcs_err] = client.arcs.calculations({reads.begin(), reads.end()});
+    if (calcs_err) return {{}, calcs_err};
     return {
         Compiled{
             .program = std::move(*automation->program),
-            .calculations = std::move(automation->calculations),
+            .calculations = std::move(calcs.calculations),
         },
         x::errors::NIL,
     };
@@ -193,6 +202,11 @@ struct TaskConfig : ::synnax::task::PersistConfig {
 
 /// @brief arc runtime task that manages both read and write pipelines.
 class Task final : public task::Task {
+    /// @brief guards state, opening, and pending_starts, which the command, pipeline,
+    /// runtime, and outbox threads all touch. Declared first, so it outlives the
+    /// threads that report to it.
+    std::mutex state_mu;
+    common::StatusHandler state;
     /// @brief allocates the RT core of each run. Null for a loop that runs unpinned.
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     x::thread::rt::Config rt_config;
@@ -212,10 +226,6 @@ class Task final : public task::Task {
     /// @brief the calculator that a swap replaced, which the reload thread destroys
     /// so that the control thread does not.
     std::unique_ptr<Calculator> retired;
-    /// @brief guards state, opening, and pending_starts, which the command, pipeline,
-    /// runtime, and outbox threads all touch.
-    std::mutex state_mu;
-    common::StatusHandler state;
     /// @brief true from a start until the command streamer opens or fails to open.
     bool opening = false;
     /// @brief the start commands to answer once the command streamer opens.
@@ -353,7 +363,11 @@ class Task final : public task::Task {
             auto data = std::exchange(this->pending_scopes, std::nullopt);
             auto blocked = std::exchange(this->pending_blocked, std::nullopt);
             lock.unlock();
-            if (blocked.has_value()) this->state.set_background_warning(*blocked);
+            if (blocked.has_value())
+                this->state.set_background_warning(
+                    common::Background::CoreWait,
+                    *blocked
+                );
             if (data.has_value()) {
                 std::lock_guard state_lock(this->state_mu);
                 this->scopes = std::move(*data);
@@ -486,6 +500,9 @@ class Task final : public task::Task {
         /// open of the control pipeline retries it.
         bool failed = false;
         bool requested = false;
+        /// @brief true once a reload found a deleted calculated channel that the Arc
+        /// reads, until a reload finds them all. Used only on the reload thread.
+        bool deferred = false;
         bool running = false;
         std::thread thread;
         /// @brief the calculations last loaded.
@@ -528,12 +545,28 @@ class Task final : public task::Task {
             }
         }
 
+        /// @returns an error if the channel key, which the running Arc reads, was
+        /// deleted. The Core compiles the Arc before its calculations, so a delete
+        /// between the two, or a new channel with the same name, can leave the
+        /// calculation out of a program that still compiles.
+        [[nodiscard]] x::errors::Error
+        check_read(const ::arc::types::ChannelKey key) const {
+            const auto err = this->client->channels.retrieve(key).second;
+            if (err.matches(x::errors::NOT_FOUND))
+                return x::errors::Error(
+                    x::errors::VALIDATION,
+                    "The Arc reads a deleted channel. Deploy the Arc again."
+                );
+            return err;
+        }
+
         /// @returns an error if the Arc, or a calculation in next, still needs a
         /// calculation that the Core left out, as the Core keeps computing its last
         /// good version. A calculation whose channel, or a channel it reads, was
-        /// deleted can go.
+        /// deleted can go, unless the Arc reads its deleted channel.
         [[nodiscard]] x::errors::Error check_dropped(const Calculator &next) const {
             const auto &arc_reads = this->task.runtime->read_channels;
+            const std::set arc_reads_set(arc_reads.begin(), arc_reads.end());
             std::set needed(arc_reads.begin(), arc_reads.end());
             std::set<::arc::types::ChannelKey> kept;
             for (const auto &[key, reads]: next.dependencies()) {
@@ -543,17 +576,24 @@ class Task final : public task::Task {
             std::set<::arc::types::ChannelKey> gone;
             for (const auto &[key, reads]: this->dependencies) {
                 if (kept.contains(key)) continue;
+                const auto drop = [&]() -> x::errors::Error {
+                    if (arc_reads_set.contains(key))
+                        if (const auto read_err = this->check_read(key))
+                            return read_err;
+                    gone.insert(key);
+                    return x::errors::NIL;
+                };
                 if (std::ranges::any_of(reads, [&](const auto k) {
                         return gone.contains(k);
                     })) {
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 std::vector keys(reads.begin(), reads.end());
                 keys.push_back(key);
                 const auto [channels, err] = this->client->channels.retrieve(keys);
                 if (err.matches(x::errors::NOT_FOUND)) {
-                    gone.insert(key);
+                    if (const auto drop_err = drop()) return drop_err;
                     continue;
                 }
                 if (err) return err;
@@ -589,11 +629,37 @@ class Task final : public task::Task {
             );
         }
 
+        /// @returns a NOT_FOUND error if a calculated channel that the Arc reads was
+        /// deleted.
+        [[nodiscard]] x::errors::Error check_reads() const {
+            std::vector<synnax::channel::Key> keys;
+            for (const auto key: this->task.runtime->read_channels)
+                if (std::ranges::any_of(this->dependencies, [&](const auto &dep) {
+                        return dep.first == key;
+                    }))
+                    keys.push_back(key);
+            if (keys.empty()) return x::errors::NIL;
+            return this->client->channels.retrieve(keys).second;
+        }
+
         x::errors::Error reload() {
             auto [compiled, err] = retrieve_automation(*this->client, this->arc_key);
             if (err) return err;
             auto loaded = x::json::to_array(compiled.calculations);
             if (loaded == this->loaded) return x::errors::NIL;
+            const auto reads_err = this->check_reads();
+            if (!reads_err.matches(x::errors::NOT_FOUND))
+                this->deferred = false;
+            else if (!this->deferred) {
+                // The Core compiled the Arc before the delete of a channel that it
+                // reads, so its calculations leave that channel out. The next reload
+                // finds the Core's answer once it settles.
+                this->deferred = true;
+                std::lock_guard lock(this->mu);
+                this->requested = true;
+                return x::errors::NIL;
+            }
+            if (reads_err) return reads_err;
             auto [calc, load_err] = Calculator::load(
                 compiled.calculations,
                 this->cfg,
@@ -983,7 +1049,19 @@ public:
         });
 
         if (!writer_factory)
-            writer_factory = bypass::pipeline::create_writer_factory(ctx);
+            writer_factory = bypass::pipeline::create_writer_factory(
+                ctx,
+                task_meta.key,
+                [task_ptr = task.get()](
+                    const std::string &message,
+                    const std::string &description
+                ) {
+                    task_ptr->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            );
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
                 ctx,

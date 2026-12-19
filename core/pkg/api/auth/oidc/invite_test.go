@@ -24,6 +24,7 @@ import (
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
@@ -45,6 +46,20 @@ func redeem(
 	)
 }
 
+func redeemWithPassword(
+	ctx context.Context,
+	token string,
+	username string,
+) (session.CreateResponse, error) {
+	return apiSvc.RedeemInviteWithPassword(
+		requestCtx(ctx),
+		apioidc.RedeemInviteWithPasswordRequest{
+			Token:       token,
+			Credentials: auth.Credentials{Username: username, Password: "invited"},
+		},
+	)
+}
+
 func oidcProof(creds auth.OIDCCredentials) auth.Proof {
 	return auth.Proof{Variant: auth.OIDCProof{OIDCCredentials: creds}}
 }
@@ -59,18 +74,84 @@ var _ = Describe("Disabled OIDC method for invites", func() {
 			Authenticators: auth.Authenticators{Password: passwordSvc},
 		})))
 	})
-	It("Should refuse to create an invite", func(ctx SpecContext) {
-		Expect(disabled.CreateInvite(
-			requestCtx(ctx),
-			nil,
-			apioidc.CreateInviteRequest{},
-		)).Error().To(MatchError(validate.ErrValidation))
+	It("Should create an invite for a password to redeem", func(ctx SpecContext) {
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "dora-" + uuid.New().String()},
+		))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			res := MustSucceed(disabled.CreateInvite(
+				requestCtx(ctx),
+				tx,
+				apioidc.CreateInviteRequest{User: u.Key},
+			))
+			Expect(res.Token).To(HavePrefix("syi_"))
+			Expect(res.Invite.User).To(Equal(u.Key))
+			return nil
+		})).To(Succeed())
+		Expect(MustSucceed(inviteSvc.NewRetrieve().
+			Where(invite.MatchUsers(u.Key)).
+			Count(ctx, db))).To(Equal(1))
+	})
+	It("Should refuse an invite for a user that has a password", func(ctx SpecContext) {
+		u := createUser(ctx, "erin-"+uuid.New().String())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(disabled.CreateInvite(
+				requestCtx(ctx),
+				tx,
+				apioidc.CreateInviteRequest{User: u.Key},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already has a password")),
+			))
+			return nil
+		})).To(Succeed())
 	})
 	It("Should refuse to redeem an invite", func(ctx SpecContext) {
 		Expect(disabled.RedeemInvite(
 			requestCtx(ctx),
 			apioidc.RedeemInviteRequest{},
 		)).Error().To(MatchError(validate.ErrValidation))
+	})
+})
+
+var _ = Describe("Disabled oidc and password methods for invites", func() {
+	It("Should refuse to create an invite", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB: other,
+			Authenticators: auth.Authenticators{
+				APIKey: apiKeySvc,
+			},
+		})))
+		Expect(disabled.CreateInvite(
+			requestCtx(ctx),
+			nil,
+			apioidc.CreateInviteRequest{},
+		)).Error().To(MatchError(ContainSubstring("needs the oidc or password method")))
+	})
+})
+
+var _ = Describe("Disabled password method for invites", func() {
+	It("Should refuse to redeem an invite with a password", func(ctx SpecContext) {
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
+		disabled := newService(MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+			DB: other,
+			Authenticators: auth.Authenticators{
+				OIDC: oidcSvc,
+			},
+		})))
+		Expect(disabled.RedeemInviteWithPassword(
+			requestCtx(ctx),
+			apioidc.RedeemInviteWithPasswordRequest{
+				Credentials: auth.Credentials{Username: "u", Password: "p"},
+			},
+		)).Error().To(MatchError(ContainSubstring("method password is not accepted")))
 	})
 })
 
@@ -326,6 +407,106 @@ var _ = Describe("OIDC invites", func() {
 			)
 			Expect(redeem(ctx, create(ctx).Token, grantAccount(uuid.New().String()))).
 				Error().To(MatchError(ContainSubstring("already has an account")))
+		})
+	})
+
+	Describe("RedeemInviteWithPassword", func() {
+		var dave user.User
+		inviteDave := func(ctx SpecContext) string {
+			GinkgoHelper()
+			return MustSucceed(createInvite(
+				authed(ctx, rootToken),
+				apioidc.CreateInviteRequest{User: dave.Key},
+			)).Token
+		}
+		BeforeEach(func(ctx SpecContext) {
+			dave = MustSucceed(rbactestutil.CreateUser(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				user.User{Name: "dave-" + uuid.New().String()},
+			))
+		})
+		It("Should set the user's password and open a session", func(ctx SpecContext) {
+			username := "dave-" + uuid.New().String()
+			res := MustSucceed(redeemWithPassword(ctx, inviteDave(ctx), username))
+			Expect(res.Session.Subject).To(Equal(dave.ResourceID()))
+			Expect(res.User.Key).To(Equal(dave.Key))
+			Expect(MustSucceed(authSvc.Authenticate(ctx, res.Token)).Subject).
+				To(Equal(dave.ResourceID()))
+			next := logIn(ctx, auth.Proof{Variant: auth.PasswordProof{
+				Username: username,
+				Password: "invited",
+			}})
+			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
+				To(Equal(dave.ResourceID()))
+		})
+		It("Should work once", func(ctx SpecContext) {
+			token := inviteDave(ctx)
+			MustSucceed(redeemWithPassword(ctx, token, "dave-"+uuid.New().String()))
+			Expect(redeemWithPassword(ctx, token, "dave-"+uuid.New().String())).
+				Error().To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should give one error for wrong and expired tokens", func(ctx SpecContext) {
+			expired := inviteDave(ctx)
+			clock.Advance(24 * time.Hour)
+			Expect(redeemWithPassword(ctx, expired, "dave-"+uuid.New().String())).
+				Error().To(MatchError(auth.ErrInvalidCredentials))
+			Expect(redeemWithPassword(ctx, "syi_wrong", "dave-"+uuid.New().String())).
+				Error().To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a taken username and keep the invite", func(ctx SpecContext) {
+			token := inviteDave(ctx)
+			Expect(redeemWithPassword(ctx, token, bob.Name)).Error().
+				To(MatchError(auth.ErrRepeatedUsername))
+			MustSucceed(redeemWithPassword(ctx, token, "dave-"+uuid.New().String()))
+		})
+		It("Should refuse the root username and keep the invite", func(
+			ctx SpecContext,
+		) {
+			token := inviteDave(ctx)
+			Expect(redeemWithPassword(ctx, token, configuredRoot)).Error().
+				To(MatchError(auth.ErrRepeatedUsername))
+			Expect(redeemWithPassword(ctx, token, "Configured-Root")).Error().
+				To(MatchError(auth.ErrRepeatedUsername))
+			MustSucceed(redeemWithPassword(ctx, token, "dave-"+uuid.New().String()))
+		})
+		It("Should not reveal the root username to a wrong token", func(
+			ctx SpecContext,
+		) {
+			Expect(redeemWithPassword(ctx, "syi_wrong", configuredRoot)).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a user that has a password", func(ctx SpecContext) {
+			Expect(
+				redeemWithPassword(
+					ctx,
+					create(ctx).Token,
+					"carol-"+uuid.New().String(),
+				),
+			).
+				Error().
+				To(MatchError(auth.ErrPasswordExists))
+			Expect(retrieve(ctx)).To(HaveLen(1))
+			logIn(ctx, passwordProof(carol.Name, "p"))
+		})
+		It("Should report an existing password before the root username", func(
+			ctx SpecContext,
+		) {
+			Expect(redeemWithPassword(ctx, create(ctx).Token, configuredRoot)).Error().
+				To(MatchError(auth.ErrPasswordExists))
+		})
+		It("Should refuse an empty password", func(
+			ctx SpecContext,
+		) {
+			Expect(apiSvc.RedeemInviteWithPassword(
+				requestCtx(ctx),
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token:       inviteDave(ctx),
+					Credentials: auth.Credentials{Username: "dave"},
+				},
+			)).Error().To(MatchError(validate.ErrValidation))
 		})
 	})
 })

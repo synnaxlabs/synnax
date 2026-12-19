@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, write_stubs
 
 from agent import pr_board
-from agent.pr_board import Cache, RateLimited, Transient
+from agent.pr_board import Cache, RateLimited, Transient, Unreachable
 
 # A fetch of PRs 10746, 10731, 4335, and 10758 recorded from GitHub: the first page of
 # each PR, the second page of each rollup, then a second read of mergeable. The
@@ -114,6 +114,29 @@ class TestFetch:
         gh = FakeGitHub([{"repository": {"p1": None}}])
         assert pr_board.fetch([1], gh, sleep=no_sleep) == {}
 
+    def test_a_rollup_gone_on_a_later_page_raises(self) -> None:
+        # A push between the reads leaves the new head with no rollup.
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"][0]["commit"][
+            "statusCheckRollup"
+        ] = None
+        with pytest.raises(RuntimeError, match="#10746 lost its contexts"):
+            pr_board.fetch(
+                [10746, 10731, 4335, 10758], FakeGitHub(pages), sleep=no_sleep
+            )
+
+    def test_a_board_gives_error_rows_for_a_rollup_gone_on_a_later_page(
+        self, tmp_path: Path
+    ) -> None:
+        pages = recorded()
+        pages[1]["repository"]["p10746_contexts"]["commits"]["nodes"] = []
+        rows = pr_board.board(
+            [10746, 10731], query=FakeGitHub(pages), cache=Cache(tmp_path)
+        )
+        assert [r["error"] for r in rows] == [
+            "could not read: #10746 lost its contexts while paging"
+        ] * 2
+
     def test_it_batches_pull_requests_into_one_query_per_batch(self) -> None:
         numbers = list(range(1, 2 * pr_board.BATCH + 1))
         gh = FakeGitHub([{"repository": {f"p{n}": None for n in numbers}}])
@@ -163,6 +186,21 @@ class TestSummarize:
         s = pr_board.summarize(pr)
         assert s["screenshots"] is False
         assert s["blockers"] == ["screenshots"]
+
+    @pytest.mark.parametrize(
+        ("path", "ui"),
+        [
+            ("pluto/src/telem/aether/remote.bench.ts", False),
+            ("console/src/schematic/Schematic.spec.tsx", False),
+            ("lyra/src/testutil/render.tsx", False),
+            ("console/src/app/settings/testutil.tsx", False),
+            ("pluto/src/button/Button.tsx", True),
+        ],
+    )
+    def test_only_a_file_that_ships_to_a_user_is_ui(self, path: str, ui: bool) -> None:
+        pr = raw()[4335]
+        pr["files"]["nodes"] = [{"path": path}]
+        assert pr_board.summarize(pr)["ui"] is ui
 
     def test_a_score_of_an_older_commit_is_not_on_the_head(self) -> None:
         pr = raw()[10758]
@@ -390,6 +428,28 @@ class TestBoard:
             "error": "could not read: API rate limit exceeded",
         }
 
+    def test_a_failed_cache_write_keeps_the_row_and_is_logged(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        class Full(Cache):
+            def put(self, summary: dict[str, Any]) -> None:
+                raise OSError(28, "No space left on device")
+
+        rows = pr_board.board(
+            [10746, 10731, 4335, 10758],
+            query=FakeGitHub(recorded()),
+            cache=Full(tmp_path),
+            sleep=no_sleep,
+        )
+        assert [r["number"] for r in rows if "error" not in r] == [
+            4335,
+            10731,
+            10746,
+            10758,
+        ]
+        err = capsys.readouterr().err
+        assert "could not cache #4335: [Errno 28] No space left on device" in err
+
     def test_more_prs_than_one_batch_keep_every_row(self, tmp_path: Path) -> None:
         template = recorded()[0]["repository"]["p10758"]
         _rollup(template)["pageInfo"]["hasNextPage"] = False
@@ -494,6 +554,36 @@ class TestBackoff:
         assert len(rows) == len(numbers)
         assert waits == [1.0]
 
+    def test_one_retry_covers_a_short_network_failure(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def waking(q: str) -> dict[str, Any]:
+            calls.append(q)
+            if len(calls) == 1:
+                raise Unreachable("connection reset by peer")
+            return {"ok": True}
+
+        run = pr_board.with_backoff(waking, sleep=waits.append, delays=(1.0, 2.0))
+        assert run("q") == {"ok": True}
+        assert waits == [1.0]
+
+    def test_a_network_outage_fails_after_one_retry_and_then_at_once(self) -> None:
+        calls: list[str] = []
+        waits: list[float] = []
+
+        def down(q: str) -> dict[str, Any]:
+            calls.append(q)
+            raise Unreachable("connection reset by peer")
+
+        run = pr_board.with_backoff(down, sleep=waits.append, delays=(1.0, 2.0))
+        with pytest.raises(Unreachable):
+            run("batch 1")
+        with pytest.raises(Unreachable):
+            run("batch 2")
+        assert calls == ["batch 1"] * 2
+        assert waits == [1.0]
+
     def test_a_server_error_fails_only_its_own_call(self) -> None:
         calls: list[str] = []
 
@@ -585,6 +675,15 @@ class TestGhQuery:
         with pytest.raises(Transient):
             pr_board.gh_query("{}")
 
+    def test_a_reset_connection_is_unreachable(self, gh: FakeGH) -> None:
+        gh.fail(
+            "api graphql",
+            'Post "https://api.github.com/graphql": read tcp 10.0.0.1:5->1.2.3.4:443: '
+            "read: connection reset by peer",
+        )
+        with pytest.raises(Unreachable):
+            pr_board.gh_query("{}")
+
     def test_a_rate_limit_is_rate_limited(self, gh: FakeGH) -> None:
         gh.fail("api graphql", "gh: API rate limit exceeded for user")
         with pytest.raises(RateLimited):
@@ -613,15 +712,12 @@ class TestGhQuery:
     def test_a_hint_on_stderr_of_a_passed_call_is_ignored(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        bin_dir = tmp_path / "hint"
-        bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(
+        gh = (
             "#!/bin/sh\n"
             "echo 'hint: rate limit? use gh event listen; HTTP 502 too' >&2\n"
             'echo \'{"data": {"ok": true}}\'\n'
         )
-        gh.chmod(0o755)
+        bin_dir = write_stubs(tmp_path / "hint", {"gh": gh})
         monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
         assert pr_board.gh_query("{}") == {"ok": True}
 
@@ -639,38 +735,28 @@ class TestGhQuery:
 class TestMain:
     """Tests for the command line."""
 
-    def test_it_prints_the_board_as_json(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
+    @pytest.fixture(autouse=True)
+    def cache(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Caches #10758 in a cache of its own."""
         monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
         Cache().put(pr_board.summarize(raw()[10758]))
+
+    def test_it_prints_the_board_as_json(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         assert pr_board.main(["10758", "--format", "json"]) == 0
         [s] = json.loads(capsys.readouterr().out)
         assert s["ready"] is True
 
     def test_it_prints_the_markdown_board(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         pr_board.main(["10758", "--format", "markdown"])
         assert "[#10758]" in capsys.readouterr().out
 
     def test_a_failed_search_still_prints_the_given_pull_requests(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
-
         def down(_: Any) -> list[int]:
             raise Transient("API rate limit exceeded")
 
@@ -685,21 +771,13 @@ class TestMain:
             pr_board.main([])
 
     def test_it_reads_the_prs_of_a_fleet(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
-        Cache().put(pr_board.summarize(raw()[10758]))
         (tmp_path / "fleet").mkdir()
         (tmp_path / "fleet" / "s1.json").write_text('{"prs": [10758]}')
         pr_board.main(["--fleet", "s1", "--format", "json"])
         assert json.loads(capsys.readouterr().out)[0]["number"] == 10758
 
-    def test_a_missing_fleet_fails(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("SYNNAX_AGENT_CACHE", str(tmp_path))
+    def test_a_missing_fleet_fails(self) -> None:
         with pytest.raises(SystemExit):
             pr_board.main(["--fleet", "nope"])

@@ -64,7 +64,7 @@ func (RangeView) isViewVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RangeView) Validate() error {
-	v := validate.New("RangeView")
+	v := validate.New()
 	v.Exec(r.Base.Validate)
 	return v.Error()
 }
@@ -81,7 +81,7 @@ func (StatusView) isViewVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StatusView) Validate() error {
-	v := validate.New("StatusView")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	if s.Where != nil {
 		v.Exec(func() error { return validate.PathedError(s.Where.Validate(), "where") })
@@ -177,7 +177,7 @@ func (u View) Type() Type {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u View) Validate() error {
-	v := validate.New("View")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case RangeView:

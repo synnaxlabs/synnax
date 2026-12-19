@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel } from "@synnaxlabs/client";
+import { channel, impact } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Impact } from "@/platform/impact";
 import {
   isMissing,
   Message,
@@ -32,6 +33,13 @@ export interface ChannelNameFieldProps {
    * channel takes the default name, which the field shows read only.
    */
   namePath?: deep.Target<string | undefined>;
+  /**
+   * Holds the name in place of namePath, for a name that no one form path holds. An
+   * empty name is the default name.
+   */
+  name?: string;
+  /** Sets the name that name holds. */
+  onNameChange?: (name: string) => void;
   /** The name deploying falls back to; shown as the placeholder. */
   defaultName?: string;
   /**
@@ -61,16 +69,36 @@ export const ChannelNameField = ({
   );
 
 interface StoredProps extends Required<
-  Omit<ChannelNameFieldProps, "channel" | "namePath" | "plannedName">
+  Omit<
+    ChannelNameFieldProps,
+    "channel" | "namePath" | "name" | "onNameChange" | "plannedName"
+  >
 > {
   namePath?: deep.Target<string | undefined>;
+  name?: string;
+  onNameChange?: (name: string) => void;
   plannedName?: string;
   startContent?: ReactNode;
   helpText?: string;
 }
 
-const Stored = ({ namePath, defaultName, startContent, helpText }: StoredProps) =>
-  namePath == null ? (
+const Stored = ({
+  namePath,
+  name,
+  onNameChange,
+  defaultName,
+  startContent,
+  helpText,
+}: StoredProps) =>
+  onNameChange != null ? (
+    <Named
+      name={name ?? ""}
+      onNameChange={onNameChange}
+      defaultName={defaultName}
+      startContent={startContent}
+      helpText={helpText}
+    />
+  ) : namePath == null ? (
     <Input.Item label="Channel" padHelpText={false}>
       <Input.Text
         value={defaultName}
@@ -92,6 +120,36 @@ const Stored = ({ namePath, defaultName, startContent, helpText }: StoredProps) 
     />
   );
 
+interface NamedProps {
+  name: string;
+  onNameChange: (name: string) => void;
+  defaultName: string;
+  startContent?: ReactNode;
+  helpText?: string;
+}
+
+const Named = ({
+  name,
+  onNameChange,
+  defaultName,
+  startContent,
+  helpText,
+}: NamedProps) => (
+  <Input.Item
+    label="Channel"
+    padHelpText={false}
+    {...(helpText != null && { helpText })}
+  >
+    <Input.Text
+      value={name}
+      onChange={onNameChange}
+      placeholder={defaultName === "" ? "Channel name" : defaultName}
+      startContent={startContent}
+      disabled={useIsPreview()}
+    />
+  </Input.Item>
+);
+
 const NO_CHANGE = () => {};
 
 const NEW_ICON = (
@@ -100,17 +158,24 @@ const NEW_ICON = (
   </Message>
 );
 
-const Unbound = (props: StoredProps) =>
-  props.namePath == null ? (
-    <Stored {...props} startContent={props.skipped ? undefined : NEW_ICON} />
-  ) : (
-    <UnboundStored {...props} namePath={props.namePath} />
-  );
+const Unbound = (props: StoredProps) => {
+  if (props.onNameChange != null) return <UnboundStored {...props} />;
+  if (props.namePath == null)
+    return <Stored {...props} startContent={props.skipped ? undefined : NEW_ICON} />;
+  return <UnboundAtPath {...props} namePath={props.namePath} />;
+};
 
-const UnboundStored = (
+const UnboundAtPath = (
   props: StoredProps & { namePath: deep.Target<string | undefined> },
-) => {
-  const name = Form.useFieldValue(props.namePath, { optional: true });
+) => (
+  <UnboundStored
+    {...props}
+    name={Form.useFieldValue(props.namePath, { optional: true }) ?? undefined}
+  />
+);
+
+const UnboundStored = (props: StoredProps) => {
+  const { name } = props;
   const named = props.defaultName !== "" || primitive.isNonZero(name);
   if (props.skipped || !named) return <Stored {...props} />;
   const { plannedName } = props;
@@ -131,7 +196,7 @@ interface BoundProps extends StoredProps {
 
 const Bound = ({ channel: key, ...rest }: BoundProps) => {
   const result = Channel.useResultName({ key });
-  const { update } = Channel.useRename();
+  const plan = Impact.useDialog();
   const canRename = Access.useUpdateGranted(channel.TYPE_RESOURCE_ID);
   const isPreview = useIsPreview();
   if (isMissing(result))
@@ -151,7 +216,8 @@ const Bound = ({ channel: key, ...rest }: BoundProps) => {
     );
   const name = result.data ?? "";
   const handleChange = (next: string) => {
-    if (next.length > 0 && next !== name) update({ key, name: next });
+    if (next.length > 0 && next !== name)
+      void plan({ change: impact.renameChannel(key, next), names: [name] });
   };
   return (
     <Input.Item label="Channel" padHelpText={false}>

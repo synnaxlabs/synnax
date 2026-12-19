@@ -85,7 +85,6 @@ type change struct {
 	rebind map[string]set.Set[channel.Key]
 }
 
-// equal reports whether c and o make the same change.
 func (c change) equal(o change) bool {
 	return maps.Equal(c.channels, o.channels) &&
 		maps.Equal(c.prefixes, o.prefixes) &&
@@ -155,26 +154,34 @@ func (c change) to(ref text.Reference, ch *symbol.Symbol) (string, bool) {
 	return to, ok
 }
 
-// touches reports whether a holder whose text holds the reference texts refs can take
-// an entry from c.
-func (c change) touches(refs []string) bool {
-	for _, r := range refs {
-		if _, ok := c.rebind[r]; ok {
-			return true
+// touches returns a function that reports whether a holder whose text holds the
+// reference texts refs can take an entry from c. It reads each ref in constant time in
+// the count of channels that c moves.
+func (c change) touches() func(refs []string) bool {
+	moved := make(set.Set[string], len(c.channels))
+	for _, m := range c.channels {
+		moved.Add(m.from)
+		if m.bare != "" {
+			moved.Add(lastSegment(m.from))
 		}
-		if _, ok := c.tombstones[r]; ok {
-			return true
-		}
-		if _, ok := c.prefixed(r); ok {
-			return true
-		}
-		for _, m := range c.channels {
-			if r == m.from || (m.bare != "" && r == lastSegment(m.from)) {
+	}
+	return func(refs []string) bool {
+		for _, r := range refs {
+			if _, ok := c.rebind[r]; ok {
+				return true
+			}
+			if _, ok := c.tombstones[r]; ok {
+				return true
+			}
+			if moved.Contains(r) {
+				return true
+			}
+			if _, ok := c.prefixed(r); ok {
 				return true
 			}
 		}
+		return false
 	}
-	return false
 }
 
 // lastSegment returns the name of the channel at path.
@@ -345,7 +352,7 @@ func (s *Service) prepare(
 		return p, nil
 	}
 	var ids []resource.ID
-	ids, p.stamps = s.index.touched(p.change.touches)
+	ids, p.stamps = s.index.touched(p.change.touches())
 	var err error
 	if p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids); err != nil {
 		return nil, err
@@ -484,7 +491,7 @@ func (s *Service) startTexts(
 	if p != nil && p.change.equal(c) {
 		return maps.Clone(p.holders), p.stamps, nil
 	}
-	ids, stamps := s.index.touched(c.touches)
+	ids, stamps := s.index.touched(c.touches())
 	return make(map[resource.ID]holderText), stamps, ids
 }
 
@@ -498,6 +505,7 @@ func (s *Service) planWritten(
 	stamps map[resource.Type]uint64,
 ) (set.Set[resource.ID], error) {
 	cfg := s.textConfig()
+	touches := c.touches()
 	written := make(set.Set[resource.ID])
 	for t, h := range s.cfg.TextHolders {
 		ids, _, err := h.Written(ctx, tx, stamps[t])
@@ -511,7 +519,7 @@ func (s *Service) planWritten(
 			if err != nil {
 				return nil, err
 			}
-			if !ok || !c.touches(referenceTexts(src, cfg)) {
+			if !ok || !touches(referenceTexts(src, cfg)) {
 				continue
 			}
 			if holders[id], _, err = s.planSource(ctx, tx, c, id, src); err != nil {

@@ -18,11 +18,28 @@ import { group } from "@/group";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-/** Handle is a connection point on a symbol for linking to other diagram elements. */
-export const handleZ = z.object({
+export const GRAY_ROLES = [
+  "ground",
+  "box",
+  "wall",
+  "quiet",
+  "line",
+  "rest",
+  "text",
+  "key",
+] as const;
+const grayRoleZSchema = z.enum(GRAY_ROLES);
+type GrayRoleZSchema = typeof grayRoleZSchema;
+export interface GrayRoleZ extends GrayRoleZSchema {}
+export const grayRoleZ: GrayRoleZ = grayRoleZSchema;
+export type GrayRole = z.infer<typeof grayRoleZ>;
+const handleZSchema = z.object({
   /** key is the handle identifier. */
   key: z.string(),
   /** position is the (x, y) coordinate within the symbol's local space. */
@@ -30,10 +47,12 @@ export const handleZ = z.object({
   /** orientation is the direction the handle faces (top, right, bottom, left). */
   orientation: spatial.outerLocationZ,
 });
+type HandleZSchema = typeof handleZSchema;
+export interface HandleZ extends HandleZSchema {}
+/** Handle is a connection point on a symbol for linking to other diagram elements. */
+export const handleZ: HandleZ = handleZSchema;
 export interface Handle extends z.infer<typeof handleZ> {}
-
-/** Part is a named set of shapes in the drawing that looks can change. */
-export const partZ = z.object({
+const partZSchema = z.object({
   /** key is the part identifier. */
   key: z.string(),
   /** name is a human-readable name for the part. */
@@ -46,54 +65,75 @@ export const partZ = z.object({
   /** pivot is the point that the part turns around, as fractions of the symbol box. */
   pivot: spatial.xyZ.optional(),
 });
+type PartZSchema = typeof partZSchema;
+export interface PartZ extends PartZSchema {}
+/** Part is a named set of shapes in the drawing that looks can change. */
+export const partZ: PartZ = partZSchema;
 export interface Part extends z.infer<typeof partZ> {}
-
-/** BaseState carries the fields that every state shares. */
-export const baseStateZ = z.object({
+const baseStateZSchema = z.object({
   /** key is the state identifier. */
   key: z.string(),
   /** name is a human-readable name for the state. */
   name: z.string(),
 });
+type BaseStateZSchema = typeof baseStateZSchema;
+export interface BaseStateZ extends BaseStateZSchema {}
+/** BaseState carries the fields that every state shares. */
+export const baseStateZ: BaseStateZ = baseStateZSchema;
 export interface BaseState extends z.infer<typeof baseStateZ> {}
-
-/** Blink makes a part flash. */
-export const blinkZ = z.object({
+const blinkZSchema = z.object({
   /** period is the time of one flash. */
   period: telem.numericTimeSpanZ.default(1000000000),
 });
+type BlinkZSchema = typeof blinkZSchema;
+export interface BlinkZ extends BlinkZSchema {}
+/** Blink makes a part flash. */
+export const blinkZ: BlinkZ = blinkZSchema;
 export interface Blink extends z.infer<typeof blinkZ> {}
-
-/** BaseInteraction carries the fields that every interaction shares. */
-export const baseInteractionZ = z.object({
+const baseInteractionZSchema = z.object({
   /** key is the interaction identifier. */
   key: z.string(),
   /** part is the key of the part that takes the gesture, or the whole drawing. */
   part: z.string().optional(),
 });
+type BaseInteractionZSchema = typeof baseInteractionZSchema;
+export interface BaseInteractionZ extends BaseInteractionZSchema {}
+/** BaseInteraction carries the fields that every interaction shares. */
+export const baseInteractionZ: BaseInteractionZ = baseInteractionZSchema;
 export interface BaseInteraction extends z.infer<typeof baseInteractionZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of symbols. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** SVGDrawing is a drawing stored as SVG markup. */
-export const svgDrawingZ = z.object({
+const svgDrawingZSchema = z.object({
   type: z.literal("svg"),
   /** markup is the SVG markup of the drawing. */
   markup: z.string().min(1, "Markup is required"),
 });
+type SVGDrawingZSchema = typeof svgDrawingZSchema;
+export interface SVGDrawingZ extends SVGDrawingZSchema {}
+/** SVGDrawing is a drawing stored as SVG markup. */
+export const svgDrawingZ: SVGDrawingZ = svgDrawingZSchema;
 export interface SVGDrawing extends z.infer<typeof svgDrawingZ> {}
 
 export const DRAWING_TYPES = ["svg"] as const;
-export const drawingTypeZ = z.enum(DRAWING_TYPES);
+const drawingTypeZSchema = z.enum(DRAWING_TYPES);
+type DrawingTypeZSchema = typeof drawingTypeZSchema;
+export interface DrawingTypeZ extends DrawingTypeZSchema {}
+export const drawingTypeZ: DrawingTypeZ = drawingTypeZSchema;
 export type DrawingType = z.infer<typeof drawingTypeZ>;
 
+const drawingZSchema = z.discriminatedUnion("type", [svgDrawingZ]);
+type DrawingZSchema = typeof drawingZSchema;
+export interface DrawingZ extends DrawingZSchema {}
 /** Drawing is the picture of a symbol. */
-export const drawingZ = z.discriminatedUnion("type", [svgDrawingZ]);
+export const drawingZ: DrawingZ = drawingZSchema;
 export type Drawing = SVGDrawing;
 
 export const DRAWING_SCHEMAS: {
@@ -102,29 +142,41 @@ export const DRAWING_SCHEMAS: {
   svg: svgDrawingZ,
 };
 
-/** ExactMatcher reads each value as it is. */
-export const exactMatcherZ = z.object({
+const exactMatcherZSchema = z.object({
   type: z.literal("exact"),
 });
+type ExactMatcherZSchema = typeof exactMatcherZSchema;
+export interface ExactMatcherZ extends ExactMatcherZSchema {}
+/** ExactMatcher reads each value as it is. */
+export const exactMatcherZ: ExactMatcherZ = exactMatcherZSchema;
 export interface ExactMatcher extends z.infer<typeof exactMatcherZ> {}
 
-/**
- * WithinMatcher reads a value from lower up to, but not including, upper as 1, and each
- * other value as 0.
- */
-export const withinMatcherZ = z.object({
+const withinMatcherZSchema = z.object({
   type: z.literal("within"),
   /** bounds is the range of values that read as 1. */
   bounds: spatial.boundsZ(),
 });
+type WithinMatcherZSchema = typeof withinMatcherZSchema;
+export interface WithinMatcherZ extends WithinMatcherZSchema {}
+/**
+ * WithinMatcher reads a value from lower up to, but not including, upper as 1, and each
+ * other value as 0.
+ */
+export const withinMatcherZ: WithinMatcherZ = withinMatcherZSchema;
 export interface WithinMatcher extends z.infer<typeof withinMatcherZ> {}
 
 export const MATCHER_TYPES = ["exact", "within"] as const;
-export const matcherTypeZ = z.enum(MATCHER_TYPES);
+const matcherTypeZSchema = z.enum(MATCHER_TYPES);
+type MatcherTypeZSchema = typeof matcherTypeZSchema;
+export interface MatcherTypeZ extends MatcherTypeZSchema {}
+export const matcherTypeZ: MatcherTypeZ = matcherTypeZSchema;
 export type MatcherType = z.infer<typeof matcherTypeZ>;
 
+const matcherZSchema = z.discriminatedUnion("type", [exactMatcherZ, withinMatcherZ]);
+type MatcherZSchema = typeof matcherZSchema;
+export interface MatcherZ extends MatcherZSchema {}
 /** Matcher is how a state reads a value before it finds an entry. */
-export const matcherZ = z.discriminatedUnion("type", [exactMatcherZ, withinMatcherZ]);
+export const matcherZ: MatcherZ = matcherZSchema;
 export type Matcher = ExactMatcher | WithinMatcher;
 
 export const MATCHER_SCHEMAS: {
@@ -134,29 +186,41 @@ export const MATCHER_SCHEMAS: {
   within: withinMatcherZ,
 };
 
-/** FixedCommandValue writes one value. */
-export const fixedCommandValueZ = z.object({
+const fixedCommandValueZSchema = z.object({
   type: z.literal("fixed"),
   /** value is the value that the command writes. */
   value: z.number(),
 });
+type FixedCommandValueZSchema = typeof fixedCommandValueZSchema;
+export interface FixedCommandValueZ extends FixedCommandValueZSchema {}
+/** FixedCommandValue writes one value. */
+export const fixedCommandValueZ: FixedCommandValueZ = fixedCommandValueZSchema;
 export interface FixedCommandValue extends z.infer<typeof fixedCommandValueZ> {}
 
-/** AskCommandValue asks the user for the value to write. */
-export const askCommandValueZ = z.object({
+const askCommandValueZSchema = z.object({
   type: z.literal("ask"),
 });
+type AskCommandValueZSchema = typeof askCommandValueZSchema;
+export interface AskCommandValueZ extends AskCommandValueZSchema {}
+/** AskCommandValue asks the user for the value to write. */
+export const askCommandValueZ: AskCommandValueZ = askCommandValueZSchema;
 export interface AskCommandValue extends z.infer<typeof askCommandValueZ> {}
 
 export const COMMAND_VALUE_TYPES = ["fixed", "ask"] as const;
-export const commandValueTypeZ = z.enum(COMMAND_VALUE_TYPES);
+const commandValueTypeZSchema = z.enum(COMMAND_VALUE_TYPES);
+type CommandValueTypeZSchema = typeof commandValueTypeZSchema;
+export interface CommandValueTypeZ extends CommandValueTypeZSchema {}
+export const commandValueTypeZ: CommandValueTypeZ = commandValueTypeZSchema;
 export type CommandValueType = z.infer<typeof commandValueTypeZ>;
 
-/** CommandValue is the value that a command writes. */
-export const commandValueZ = z.discriminatedUnion("type", [
+const commandValueZSchema = z.discriminatedUnion("type", [
   fixedCommandValueZ,
   askCommandValueZ,
 ]);
+type CommandValueZSchema = typeof commandValueZSchema;
+export interface CommandValueZ extends CommandValueZSchema {}
+/** CommandValue is the value that a command writes. */
+export const commandValueZ: CommandValueZ = commandValueZSchema;
 export type CommandValue = FixedCommandValue | AskCommandValue;
 
 export const COMMAND_VALUE_SCHEMAS: {
@@ -166,8 +230,7 @@ export const COMMAND_VALUE_SCHEMAS: {
   ask: askCommandValueZ,
 };
 
-/** EqualsCondition holds while a state has one of the values. */
-export const equalsConditionZ = z.object({
+const equalsConditionZSchema = z.object({
   type: z.literal("equals"),
   /** state is the key of the state that the condition reads. */
   state: z.string(),
@@ -177,14 +240,24 @@ export const equalsConditionZ = z.object({
     .array()
     .default(() => []),
 });
+type EqualsConditionZSchema = typeof equalsConditionZSchema;
+export interface EqualsConditionZ extends EqualsConditionZSchema {}
+/** EqualsCondition holds while a state has one of the values. */
+export const equalsConditionZ: EqualsConditionZ = equalsConditionZSchema;
 export interface EqualsCondition extends z.infer<typeof equalsConditionZ> {}
 
 export const CONDITION_TYPES = ["equals"] as const;
-export const conditionTypeZ = z.enum(CONDITION_TYPES);
+const conditionTypeZSchema = z.enum(CONDITION_TYPES);
+type ConditionTypeZSchema = typeof conditionTypeZSchema;
+export interface ConditionTypeZ extends ConditionTypeZSchema {}
+export const conditionTypeZ: ConditionTypeZ = conditionTypeZSchema;
 export type ConditionType = z.infer<typeof conditionTypeZ>;
 
+const conditionZSchema = z.discriminatedUnion("type", [equalsConditionZ]);
+type ConditionZSchema = typeof conditionZSchema;
+export interface ConditionZ extends ConditionZSchema {}
 /** Condition is when a look applies. */
-export const conditionZ = z.discriminatedUnion("type", [equalsConditionZ]);
+export const conditionZ: ConditionZ = conditionZSchema;
 export type Condition = EqualsCondition;
 
 export const CONDITION_SCHEMAS: {
@@ -193,48 +266,78 @@ export const CONDITION_SCHEMAS: {
   equals: equalsConditionZ,
 };
 
-/** EntryPaint is the color of the current entry of a state. */
-export const entryPaintZ = z.object({
+const entryPaintZSchema = z.object({
   type: z.literal("entry"),
   /** state is the key of the state whose current entry sets the color. */
   state: z.string(),
 });
+type EntryPaintZSchema = typeof entryPaintZSchema;
+export interface EntryPaintZ extends EntryPaintZSchema {}
+/** EntryPaint is the color of the current entry of a state. */
+export const entryPaintZ: EntryPaintZ = entryPaintZSchema;
 export interface EntryPaint extends z.infer<typeof entryPaintZ> {}
 
-/** ContrastPaint is black or white, whichever reads on the entry color of a state. */
-export const contrastPaintZ = z.object({
+const contrastPaintZSchema = z.object({
   type: z.literal("contrast"),
   /** state is the key of the state whose current entry color the paint reads on. */
   state: z.string(),
 });
+type ContrastPaintZSchema = typeof contrastPaintZSchema;
+export interface ContrastPaintZ extends ContrastPaintZSchema {}
+/** ContrastPaint is black or white, whichever reads on the entry color of a state. */
+export const contrastPaintZ: ContrastPaintZ = contrastPaintZSchema;
 export interface ContrastPaint extends z.infer<typeof contrastPaintZ> {}
 
-/** NodePaint is the color that the node sets. */
-export const nodePaintZ = z.object({
+const nodePaintZSchema = z.object({
   type: z.literal("node"),
 });
+type NodePaintZSchema = typeof nodePaintZSchema;
+export interface NodePaintZ extends NodePaintZSchema {}
+/** NodePaint is the color that the node sets. */
+export const nodePaintZ: NodePaintZ = nodePaintZSchema;
 export interface NodePaint extends z.infer<typeof nodePaintZ> {}
 
-/** ColorPaint is one color. */
-export const colorPaintZ = z.object({
+const colorPaintZSchema = z.object({
   type: z.literal("color"),
   /** value is the color. */
   value: color.refZ,
 });
+type ColorPaintZSchema = typeof colorPaintZSchema;
+export interface ColorPaintZ extends ColorPaintZSchema {}
+/** ColorPaint is one color. */
+export const colorPaintZ: ColorPaintZ = colorPaintZSchema;
 export interface ColorPaint extends z.infer<typeof colorPaintZ> {}
 
-export const PAINT_TYPES = ["entry", "contrast", "node", "color"] as const;
-export const paintTypeZ = z.enum(PAINT_TYPES);
+const themePaintZSchema = z.object({
+  type: z.literal("theme"),
+  /** role is the gray of the theme, named by its use. */
+  role: grayRoleZ,
+});
+type ThemePaintZSchema = typeof themePaintZSchema;
+export interface ThemePaintZ extends ThemePaintZSchema {}
+/** ThemePaint is a gray of the theme, so the paint follows the theme. */
+export const themePaintZ: ThemePaintZ = themePaintZSchema;
+export interface ThemePaint extends z.infer<typeof themePaintZ> {}
+
+export const PAINT_TYPES = ["entry", "contrast", "node", "color", "theme"] as const;
+const paintTypeZSchema = z.enum(PAINT_TYPES);
+type PaintTypeZSchema = typeof paintTypeZSchema;
+export interface PaintTypeZ extends PaintTypeZSchema {}
+export const paintTypeZ: PaintTypeZ = paintTypeZSchema;
 export type PaintType = z.infer<typeof paintTypeZ>;
 
-/** Paint is the color of a fill or stroke. */
-export const paintZ = z.discriminatedUnion("type", [
+const paintZSchema = z.discriminatedUnion("type", [
   entryPaintZ,
   contrastPaintZ,
   nodePaintZ,
   colorPaintZ,
+  themePaintZ,
 ]);
-export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint;
+type PaintZSchema = typeof paintZSchema;
+export interface PaintZ extends PaintZSchema {}
+/** Paint is the color of a fill or stroke. */
+export const paintZ: PaintZ = paintZSchema;
+export type Paint = EntryPaint | ContrastPaint | NodePaint | ColorPaint | ThemePaint;
 
 export const PAINT_SCHEMAS: {
   [K in PaintType]: z.ZodType<Extract<Paint, { type: K }>>;
@@ -243,10 +346,10 @@ export const PAINT_SCHEMAS: {
   contrast: contrastPaintZ,
   node: nodePaintZ,
   color: colorPaintZ,
+  theme: themePaintZ,
 };
 
-/** SpinMotion turns a part around its pivot. */
-export const spinMotionZ = z.object({
+const spinMotionZSchema = z.object({
   type: z.literal("spin"),
   /**
    * rate is the turns each second at the upper bound of the state. A negative rate
@@ -256,10 +359,13 @@ export const spinMotionZ = z.object({
   /** state is the key of the number state that sets the speed. */
   state: z.string().optional(),
 });
+type SpinMotionZSchema = typeof spinMotionZSchema;
+export interface SpinMotionZ extends SpinMotionZSchema {}
+/** SpinMotion turns a part around its pivot. */
+export const spinMotionZ: SpinMotionZ = spinMotionZSchema;
 export interface SpinMotion extends z.infer<typeof spinMotionZ> {}
 
-/** FlowMotion moves the dashes of a stroke along it. */
-export const flowMotionZ = z.object({
+const flowMotionZSchema = z.object({
   type: z.literal("flow"),
   /**
    * rate is the cycles each second at the upper bound of the state. A negative rate
@@ -269,20 +375,26 @@ export const flowMotionZ = z.object({
   /** state is the key of the number state that sets the speed. */
   state: z.string().optional(),
 });
+type FlowMotionZSchema = typeof flowMotionZSchema;
+export interface FlowMotionZ extends FlowMotionZSchema {}
+/** FlowMotion moves the dashes of a stroke along it. */
+export const flowMotionZ: FlowMotionZ = flowMotionZSchema;
 export interface FlowMotion extends z.infer<typeof flowMotionZ> {}
 
-/** LevelMotion fills a part to a level. */
-export const levelMotionZ = z.object({
+const levelMotionZSchema = z.object({
   type: z.literal("level"),
   /** state is the key of the number state that sets the level. */
   state: z.string(),
   /** side is the side that the level fills from. */
   side: spatial.outerLocationZ.default("bottom"),
 });
+type LevelMotionZSchema = typeof levelMotionZSchema;
+export interface LevelMotionZ extends LevelMotionZSchema {}
+/** LevelMotion fills a part to a level. */
+export const levelMotionZ: LevelMotionZ = levelMotionZSchema;
 export interface LevelMotion extends z.infer<typeof levelMotionZ> {}
 
-/** RotateMotion turns a part to an angle. */
-export const rotateMotionZ = z.object({
+const rotateMotionZSchema = z.object({
   type: z.literal("rotate"),
   /** state is the key of the number state that sets the angle. */
   state: z.string(),
@@ -291,10 +403,13 @@ export const rotateMotionZ = z.object({
   /** to is the angle at the upper bound, in degrees. */
   to: z.number(),
 });
+type RotateMotionZSchema = typeof rotateMotionZSchema;
+export interface RotateMotionZ extends RotateMotionZSchema {}
+/** RotateMotion turns a part to an angle. */
+export const rotateMotionZ: RotateMotionZ = rotateMotionZSchema;
 export interface RotateMotion extends z.infer<typeof rotateMotionZ> {}
 
-/** MoveMotion moves a part between two offsets. */
-export const moveMotionZ = z.object({
+const moveMotionZSchema = z.object({
   type: z.literal("move"),
   /** state is the key of the number state that sets the position. */
   state: z.string(),
@@ -303,20 +418,30 @@ export const moveMotionZ = z.object({
   /** to is the offset at the upper bound, as fractions of the box. */
   to: spatial.xyZ,
 });
+type MoveMotionZSchema = typeof moveMotionZSchema;
+export interface MoveMotionZ extends MoveMotionZSchema {}
+/** MoveMotion moves a part between two offsets. */
+export const moveMotionZ: MoveMotionZ = moveMotionZSchema;
 export interface MoveMotion extends z.infer<typeof moveMotionZ> {}
 
 export const MOTION_TYPES = ["spin", "flow", "level", "rotate", "move"] as const;
-export const motionTypeZ = z.enum(MOTION_TYPES);
+const motionTypeZSchema = z.enum(MOTION_TYPES);
+type MotionTypeZSchema = typeof motionTypeZSchema;
+export interface MotionTypeZ extends MotionTypeZSchema {}
+export const motionTypeZ: MotionTypeZ = motionTypeZSchema;
 export type MotionType = z.infer<typeof motionTypeZ>;
 
-/** Motion is motion on a part. */
-export const motionZ = z.discriminatedUnion("type", [
+const motionZSchema = z.discriminatedUnion("type", [
   spinMotionZ,
   flowMotionZ,
   levelMotionZ,
   rotateMotionZ,
   moveMotionZ,
 ]);
+type MotionZSchema = typeof motionZSchema;
+export interface MotionZ extends MotionZSchema {}
+/** Motion is motion on a part. */
+export const motionZ: MotionZ = motionZSchema;
 export type Motion = SpinMotion | FlowMotion | LevelMotion | RotateMotion | MoveMotion;
 
 export const MOTION_SCHEMAS: {
@@ -329,19 +454,18 @@ export const MOTION_SCHEMAS: {
   move: moveMotionZ,
 };
 
-/** FireInteraction sends one command on a click. */
-export const fireInteractionZ = baseInteractionZ.extend({
+const fireInteractionZSchema = baseInteractionZ.extend({
   type: z.literal("fire"),
   /** command is the key of the command that a click sends. */
   command: z.string(),
 });
+type FireInteractionZSchema = typeof fireInteractionZSchema;
+export interface FireInteractionZ extends FireInteractionZSchema {}
+/** FireInteraction sends one command on a click. */
+export const fireInteractionZ: FireInteractionZ = fireInteractionZSchema;
 export interface FireInteraction extends z.infer<typeof fireInteractionZ> {}
 
-/**
- * NextInteraction sends the command whose value differs from the state, or opens a menu
- * of the commands.
- */
-export const nextInteractionZ = baseInteractionZ.extend({
+const nextInteractionZSchema = baseInteractionZ.extend({
   type: z.literal("next"),
   /** commands are the keys of the two commands that a click picks between. */
   commands: z
@@ -349,17 +473,30 @@ export const nextInteractionZ = baseInteractionZ.extend({
     .array()
     .default(() => []),
 });
+type NextInteractionZSchema = typeof nextInteractionZSchema;
+export interface NextInteractionZ extends NextInteractionZSchema {}
+/**
+ * NextInteraction sends the command whose value differs from the state, or opens a menu
+ * of the commands.
+ */
+export const nextInteractionZ: NextInteractionZ = nextInteractionZSchema;
 export interface NextInteraction extends z.infer<typeof nextInteractionZ> {}
 
 export const INTERACTION_TYPES = ["fire", "next"] as const;
-export const interactionTypeZ = z.enum(INTERACTION_TYPES);
+const interactionTypeZSchema = z.enum(INTERACTION_TYPES);
+type InteractionTypeZSchema = typeof interactionTypeZSchema;
+export interface InteractionTypeZ extends InteractionTypeZSchema {}
+export const interactionTypeZ: InteractionTypeZ = interactionTypeZSchema;
 export type InteractionType = z.infer<typeof interactionTypeZ>;
 
-/** Interaction is what a pointer gesture on a part does. */
-export const interactionZ = z.discriminatedUnion("type", [
+const interactionZSchema = z.discriminatedUnion("type", [
   fireInteractionZ,
   nextInteractionZ,
 ]);
+type InteractionZSchema = typeof interactionZSchema;
+export interface InteractionZ extends InteractionZSchema {}
+/** Interaction is what a pointer gesture on a part does. */
+export const interactionZ: InteractionZ = interactionZSchema;
 export type Interaction = FireInteraction | NextInteraction;
 
 export const INTERACTION_SCHEMAS: {
@@ -389,52 +526,65 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of symbols: the sort value and the key of a symbol.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the symbol at the position. */
   key: keyZ,
   /** name is the name of the symbol at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of symbols: the sort value and the key of a symbol.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** BuiltinRef is a symbol that the Core ships. */
-export const builtinRefZ = z.object({
+const builtinRefZSchema = z.object({
   type: z.literal("builtin"),
   /** name is the shipped name of the built-in. */
   name: z.string(),
 });
+type BuiltinRefZSchema = typeof builtinRefZSchema;
+export interface BuiltinRefZ extends BuiltinRefZSchema {}
+/** BuiltinRef is a symbol that the Core ships. */
+export const builtinRefZ: BuiltinRefZ = builtinRefZSchema;
 export interface BuiltinRef extends z.infer<typeof builtinRefZ> {}
 
-/** CustomRef is a symbol that a user made. */
-export const customRefZ = z.object({
+const customRefZSchema = z.object({
   type: z.literal("custom"),
   /** key is the key of the symbol. */
   key: keyZ,
 });
+type CustomRefZSchema = typeof customRefZSchema;
+export interface CustomRefZ extends CustomRefZSchema {}
+/** CustomRef is a symbol that a user made. */
+export const customRefZ: CustomRefZ = customRefZSchema;
 export interface CustomRef extends z.infer<typeof customRefZ> {}
 
-/** MissingRef is a custom symbol that the Core does not have. */
-export const missingRefZ = z.object({
+const missingRefZSchema = z.object({
   type: z.literal("missing"),
   /** key is the key of the custom symbol that the Core does not have. */
   key: z.string(),
 });
+type MissingRefZSchema = typeof missingRefZSchema;
+export interface MissingRefZ extends MissingRefZSchema {}
+/** MissingRef is a custom symbol that the Core does not have. */
+export const missingRefZ: MissingRefZ = missingRefZSchema;
 export interface MissingRef extends z.infer<typeof missingRefZ> {}
 
 export const REF_TYPES = ["builtin", "custom", "missing"] as const;
-export const refTypeZ = z.enum(REF_TYPES);
+const refTypeZSchema = z.enum(REF_TYPES);
+type RefTypeZSchema = typeof refTypeZSchema;
+export interface RefTypeZ extends RefTypeZSchema {}
+export const refTypeZ: RefTypeZ = refTypeZSchema;
 export type RefType = z.infer<typeof refTypeZ>;
 
+const refZSchema = z.discriminatedUnion("type", [builtinRefZ, customRefZ, missingRefZ]);
+type RefZSchema = typeof refZSchema;
+export interface RefZ extends RefZSchema {}
 /** Ref is the symbol that a node draws. */
-export const refZ = z.discriminatedUnion("type", [
-  builtinRefZ,
-  customRefZ,
-  missingRefZ,
-]);
+export const refZ: RefZ = refZSchema;
 export type Ref = BuiltinRef | CustomRef | MissingRef;
 
 export const REF_SCHEMAS: {
@@ -445,8 +595,7 @@ export const REF_SCHEMAS: {
   missing: missingRefZ,
 };
 
-/** EnumerationState is a state that shows the entries of an enumeration. */
-export const enumerationStateZ = baseStateZ.extend({
+const enumerationStateZSchema = baseStateZ.extend({
   type: z.literal("enumeration"),
   /** enumeration is the default enumeration of the state, which a node can replace. */
   enumeration: enumeration.keyZ.optional(),
@@ -455,22 +604,35 @@ export const enumerationStateZ = baseStateZ.extend({
   /** default is the value of the entry that the state draws while it has no entry. */
   default: z.number().default(0),
 });
+type EnumerationStateZSchema = typeof enumerationStateZSchema;
+export interface EnumerationStateZ extends EnumerationStateZSchema {}
+/** EnumerationState is a state that shows the entries of an enumeration. */
+export const enumerationStateZ: EnumerationStateZ = enumerationStateZSchema;
 export interface EnumerationState extends z.infer<typeof enumerationStateZ> {}
 
-/** NumberState is a state that shows a number. */
-export const numberStateZ = baseStateZ.extend({
+const numberStateZSchema = baseStateZ.extend({
   type: z.literal("number"),
   /** bounds is the range of values that motion reads as 0 to 1. */
   bounds: spatial.closedBoundsZ().prefault({ lower: 0, upper: 100 }),
 });
+type NumberStateZSchema = typeof numberStateZSchema;
+export interface NumberStateZ extends NumberStateZSchema {}
+/** NumberState is a state that shows a number. */
+export const numberStateZ: NumberStateZ = numberStateZSchema;
 export interface NumberState extends z.infer<typeof numberStateZ> {}
 
 export const STATE_TYPES = ["enumeration", "number"] as const;
-export const stateTypeZ = z.enum(STATE_TYPES);
+const stateTypeZSchema = z.enum(STATE_TYPES);
+type StateTypeZSchema = typeof stateTypeZSchema;
+export interface StateTypeZ extends StateTypeZSchema {}
+export const stateTypeZ: StateTypeZ = stateTypeZSchema;
 export type StateType = z.infer<typeof stateTypeZ>;
 
+const stateZSchema = z.discriminatedUnion("type", [enumerationStateZ, numberStateZ]);
+type StateZSchema = typeof stateZSchema;
+export interface StateZ extends StateZSchema {}
 /** State is what a symbol shows. */
-export const stateZ = z.discriminatedUnion("type", [enumerationStateZ, numberStateZ]);
+export const stateZ: StateZ = stateZSchema;
 export type State = EnumerationState | NumberState;
 
 export const STATE_SCHEMAS: {
@@ -479,9 +641,7 @@ export const STATE_SCHEMAS: {
   enumeration: enumerationStateZ,
   number: numberStateZ,
 };
-
-/** Command is a named request that writes one value to one channel. */
-export const commandZ = z.object({
+const commandZSchema = z.object({
   /** key is the command identifier. */
   key: z.string(),
   /** name is a human-readable name for the command. */
@@ -491,13 +651,12 @@ export const commandZ = z.object({
   /** value is the value that the command writes. */
   value: commandValueZ,
 });
+type CommandZSchema = typeof commandZSchema;
+export interface CommandZ extends CommandZSchema {}
+/** Command is a named request that writes one value to one channel. */
+export const commandZ: CommandZ = commandZSchema;
 export interface Command extends z.infer<typeof commandZ> {}
-
-/**
- * Look is paint, visibility, or motion on a part. A later look wins on each field that
- * it sets. On motion, it replaces only an earlier motion of the same kind.
- */
-export const lookZ = z.object({
+const lookZSchema = z.object({
   /** key is the look identifier. */
   key: z.string(),
   /** part is the key of the part that the look changes, or the whole drawing. */
@@ -515,10 +674,15 @@ export const lookZ = z.object({
   /** blink is the blink that the look sets. */
   blink: blinkZ.optional(),
 });
+type LookZSchema = typeof lookZSchema;
+export interface LookZ extends LookZSchema {}
+/**
+ * Look is paint, visibility, or motion on a part. A later look wins on each field that
+ * it sets. On motion, it replaces only an earlier motion of the same kind.
+ */
+export const lookZ: LookZ = lookZSchema;
 export interface Look extends z.infer<typeof lookZ> {}
-
-/** RetrieveRequest is a request to retrieve symbols. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the symbols that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the symbols. An absent order returns them in no set order. */
@@ -528,10 +692,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve symbols. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Builtin is a symbol that the Core ships. Pluto holds its drawing. */
-export const builtinZ = z.object({
+const builtinZSchema = z.object({
   /** name is the shipped name of the built-in, which never changes. */
   name: z.string(),
   /** states are what the built-in shows. */
@@ -539,13 +705,12 @@ export const builtinZ = z.object({
   /** commands are the requests that the built-in sends. */
   commands: commandZ.array().default(() => []),
 });
+type BuiltinZSchema = typeof builtinZSchema;
+export interface BuiltinZ extends BuiltinZSchema {}
+/** Builtin is a symbol that the Core ships. Pluto holds its drawing. */
+export const builtinZ: BuiltinZ = builtinZSchema;
 export interface Builtin extends z.infer<typeof builtinZ> {}
-
-/**
- * Spec is the complete symbol definition: its drawing, parts, states, commands, looks,
- * interactions, and handles.
- */
-export const specZ = z.object({
+const specZSchema = z.object({
   /** drawing is the picture of the symbol. */
   drawing: drawingZ,
   /** parts are the named sets of shapes that looks change. */
@@ -569,13 +734,15 @@ export const specZ = z.object({
    */
   previewViewport: spatial.viewportZ.optional(),
 });
-export interface Spec extends z.infer<typeof specZ> {}
-
+type SpecZSchema = typeof specZSchema;
+export interface SpecZ extends SpecZSchema {}
 /**
- * Symbol is a persisted schematic symbol defining reusable visual components for
- * diagrams.
+ * Spec is the complete symbol definition: its drawing, parts, states, commands, looks,
+ * interactions, and handles.
  */
-export const symbolZ = z.object({
+export const specZ: SpecZ = specZSchema;
+export interface Spec extends z.infer<typeof specZ> {}
+const symbolZSchema = z.object({
   /** key is the unique identifier for this symbol. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the symbol. */
@@ -590,14 +757,23 @@ export const symbolZ = z.object({
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
 });
+type SymbolZSchema = typeof symbolZSchema;
+export interface SymbolZ extends SymbolZSchema {}
+/**
+ * Symbol is a persisted schematic symbol defining reusable visual components for
+ * diagrams.
+ */
+export const symbolZ: SymbolZ = symbolZSchema;
 export interface Symbol extends z.infer<typeof symbolZ> {}
 export interface New extends z.input<typeof symbolZ> {}
-
-/** RetrieveResponse holds the symbols a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** symbols are the symbols the request selects. */
   symbols: symbolZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the symbols a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("schematic_symbol");

@@ -360,6 +360,29 @@ var _ = Describe("AST Utilities", func() {
 		)
 	})
 
+	Describe("ExpressionCall", func() {
+		DescribeTable("returns the name and the call of one call of a name",
+			func(code, head, tail, call string) {
+				name, suffix := parser.ExpressionCall(parseExpr(code))
+				Expect(name).To(And(HaveField("Head", head), HaveField("Tail", tail)))
+				if call == "" {
+					Expect(suffix).To(BeNil())
+					return
+				}
+				Expect(suffix.GetText()).To(Equal(call))
+			},
+			Entry("call", "foo()", "foo", "", "()"),
+			Entry("call with arguments", "fill(tank, 300)", "fill", "", "(tank,300)"),
+			Entry("qualified call", "m.f(1)", "m", "f", "(1)"),
+			Entry("bare name", "x", "", "", ""),
+			Entry("operator", "f(1) + 1", "", "", ""),
+			Entry("two calls", "f(1)(2)", "", "", ""),
+			Entry("index", "f(1)[0]", "", "", ""),
+			Entry("call of a parenthesized name", "(f)(1)", "", "", ""),
+			Entry("literal", "42", "", "", ""),
+		)
+	})
+
 	Describe("CollectNamedPrimaries", func() {
 		DescribeTable("collects the names an expression reads",
 			func(code string, expected []string) {
@@ -603,7 +626,7 @@ var _ = Describe("AST Utilities", func() {
 	Describe("BodyItems", func() {
 		It("Should return the items of a stage and of a sequence", func() {
 			prog := MustSucceed(parser.Parse(`
-			sequence main {
+			sequence main() {
 				stage first {
 					1 -> a
 					stage {}
@@ -626,7 +649,7 @@ var _ = Describe("AST Utilities", func() {
 		// items returns the items of the stage that source declares.
 		items := func(source string) []parser.IBodyItemContext {
 			GinkgoHelper()
-			prog := MustSucceed(parser.Parse("stage main {\n" + source + "\n}"))
+			prog := MustSucceed(parser.Parse("stage main() {\n" + source + "\n}"))
 			return parser.BodyItems(prog.TopLevelItem(0).StageDeclaration().Body())
 		}
 
@@ -690,6 +713,95 @@ var _ = Describe("AST Utilities", func() {
 				Entry("for a stage after inline", "inline stage {}"),
 			)
 		})
+	})
+
+	Describe("A stage or sequence that a variable declares", func() {
+		declaration := func(source string) parser.IVariableDeclarationContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse(source))
+			return prog.TopLevelItem(0).VariableDeclaration()
+		}
+		firstItem := func(source string) parser.IBodyItemContext {
+			GinkgoHelper()
+			prog := MustSucceed(parser.Parse("stage main() {\n" + source + "\n}"))
+			return parser.BodyItems(prog.TopLevelItem(0).StageDeclaration().Body())[0]
+		}
+
+		Describe("VariableBody", func() {
+			DescribeTable("Should return the stage or sequence after the name",
+				func(source, text string) {
+					body := parser.VariableBody(declaration(source))
+					Expect(body.GetText()).To(Equal(text))
+				},
+				Entry("a sequence", "main := sequence {}", "sequence{}"),
+				Entry("a stage", "hold := stage {}", "stage{}"),
+			)
+
+			DescribeTable("Should return nil",
+				func(source string) {
+					Expect(parser.VariableBody(declaration(source))).To(BeNil())
+				},
+				Entry("for a value", "x := 5"),
+				Entry("for a call", "a := fill()"),
+			)
+
+			It("Should return nil for no declaration", func() {
+				Expect(parser.VariableBody(nil)).To(BeNil())
+			})
+		})
+
+		Describe("BodyVariable", func() {
+			DescribeTable("Should return the variable that declares the body",
+				func(source, name string) {
+					body := parser.VariableBody(declaration(source))
+					variable := parser.BodyVariable(body)
+					Expect(variable.IDENTIFIER().GetText()).To(Equal(name))
+				},
+				Entry("a sequence", "main := sequence {}", "main"),
+				Entry("a stage", "hold := stage {}", "hold"),
+			)
+
+			DescribeTable("Should return nil for a body with no variable",
+				func(source string) {
+					decl, _ := parser.DeclarationOf(firstItem(source))
+					Expect(decl).ToNot(BeNil())
+					Expect(parser.BodyVariable(decl)).To(BeNil())
+				},
+				Entry("a stage with a name", "stage watch {}"),
+				Entry("an anonymous sequence", "sequence {}"),
+				Entry("a stage after inline", "inline stage {}"),
+			)
+
+			It("Should return nil for a top-level stage", func() {
+				prog := MustSucceed(parser.Parse("stage main() {}"))
+				stage := prog.TopLevelItem(0).StageDeclaration()
+				Expect(parser.BodyVariable(stage)).To(BeNil())
+			})
+
+			It("Should return nil for a stage in a flow", func() {
+				node := firstItem("a => inline stage {}").FlowStatement().FlowNode(1)
+				decl, _ := parser.DeclarationOf(node)
+				Expect(decl).ToNot(BeNil())
+				Expect(parser.BodyVariable(decl)).To(BeNil())
+			})
+
+			It("Should return nil for no declaration", func() {
+				Expect(parser.BodyVariable(nil)).To(BeNil())
+			})
+		})
+	})
+
+	Describe("MemberPathName", func() {
+		DescribeTable("Should return the members that follow a call",
+			func(source, name string) {
+				prog := MustSucceed(parser.Parse(source))
+				node := prog.TopLevelItem(0).FlowStatement().FlowNode(1)
+				Expect(parser.MemberPathName(node.MemberPath())).To(Equal(name))
+			},
+			Entry("one member", "a => tour().three", "three"),
+			Entry("two members", "a => tour().fill.close", "fill.close"),
+			Entry("no member", "a => tour()", ""),
+		)
 	})
 
 	Describe("AssignmentName", func() {

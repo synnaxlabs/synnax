@@ -10,12 +10,14 @@
 package start
 
 import (
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
+	"github.com/synnaxlabs/synnax/pkg/driver"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/idempotency"
@@ -39,7 +41,11 @@ const (
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
 	// optional user-creation-disabled.
-	FlagOIDCProviders                = "oidc-providers"
+	FlagOIDCProviders = "oidc-providers"
+	// FlagConfigVersion is read from the config file only. It is the format of a
+	// service config file. A file with no version comes from an install that wrote
+	// every setting, also one that nobody set.
+	FlagConfigVersion                = "config-version"
 	FlagEnableIntegrations           = "enable-integrations"
 	FlagDisableIntegrations          = "disable-integrations"
 	FlagTaskOpTimeout                = "task-op-timeout"
@@ -52,9 +58,13 @@ const (
 	FlagSecretsKeyFile               = "secrets-key-file"
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
+	FlagCheckReads                   = "check-reads"
 )
 
 const defaultStreamPartSize = 1 << 20
+
+// ServiceConfigVersion is the FlagConfigVersion that synnax service install writes.
+const ServiceConfigVersion = 2
 
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
@@ -63,14 +73,16 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice(
 		FlagEnableIntegrations,
 		nil,
-		"Integrations to enable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to enable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
-		"Integrations to disable on the embedded Driver (arc, can, ethercat, file, "+
-			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
+		"Integrations to disable on the embedded Driver ("+
+			strings.Join(driver.Integrations(), ", ")+"). It ignores, with a warning, "+
+			"one that it does not run on this platform",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")
@@ -83,16 +95,23 @@ func AddFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool(
 		FlagFIPS,
 		false,
-		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
+		"Refuse password hashes that NIST does not approve: bcrypt and Argon2id",
 	)
 	cmd.Flags().String(
 		flagKeyExchange,
 		string(security.KeyExchangeAny),
 		"TLS key exchange groups the Core accepts: any (Go defaults), hybrid "+
-			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups only)",
+			"(ML-KEM groups only), or cnsa2 (ML-KEM-1024 groups and "+
+			"TLS_AES_256_GCM_SHA384 only)",
 	)
 	cmd.Flags().String(FlagUsername, "synnax", "Username for the admin user")
-	cmd.Flags().String(FlagPassword, "seldon", "Password for the admin user")
+	cmd.Flags().String(
+		FlagPassword,
+		"",
+		"Password for the admin user. Without it, a new Core writes a random "+
+			"password to "+rootPasswordFilename+" in the data directory, or prints "+
+			"it to standard error with --mem",
+	)
 	cmd.Flags().Bool(
 		cert.FlagAutoCert,
 		false,
@@ -104,6 +123,13 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Skip the backup before a new version first opens the data, so a failed "+
 			"update cannot be undone",
+	)
+	cmd.Flags().Bool(
+		FlagCheckReads,
+		false,
+		"Check each block of stored samples that a read reads against its checksum, "+
+			"and fail the read of a damaged block. Without it, a read of a damaged "+
+			"block returns wrong data with no error",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,

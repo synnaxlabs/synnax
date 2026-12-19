@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <optional>
 
 #include "gtest/gtest.h"
 
@@ -96,11 +97,19 @@ std::shared_ptr<Runtime> create_runtime(
     );
 }
 
+/// @brief runs runtime until loop has waited n times, and stops it.
+void run_until_waits(Runtime &runtime, const testutil::MockLoop &loop, const int n) {
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    ASSERT_EVENTUALLY_GE(loop.wait_count.load(), n);
+    ASSERT_TRUE(runtime.stop());
+}
+
 /// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
-/// @param loop Unique pointer to the MockLoop (ownership transferred).
+/// @param loop the loop of the runtime, a new MockLoop by default.
 /// @returns Pair of (runtime, raw pointer to loop for inspection).
 std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
-    std::unique_ptr<testutil::MockLoop> loop,
+    std::unique_ptr<testutil::MockLoop> loop = std::make_unique<testutil::MockLoop>(),
     std::function<bool()> exited = nullptr
 ) {
     auto *loop_ptr = loop.get();
@@ -192,9 +201,7 @@ TEST(RuntimeTest, WriteSucceedsWithCapacity) {
 
 /// @brief Test that start() returns false if already running.
 TEST(RuntimeLifecycleTest, StartReturnsFalseIfAlreadyRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     EXPECT_FALSE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -202,17 +209,13 @@ TEST(RuntimeLifecycleTest, StartReturnsFalseIfAlreadyRunning) {
 
 /// @brief Test that stop() returns false if not running.
 TEST(RuntimeLifecycleTest, StopReturnsFalseIfNotRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     EXPECT_FALSE(runtime->stop());
 }
 
 /// @brief Test that stop() returns true when running and calls wake().
 TEST(RuntimeLifecycleTest, StopReturnsTrueWhenRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
     EXPECT_EQ(loop->wake_count, 1);
@@ -220,9 +223,7 @@ TEST(RuntimeLifecycleTest, StopReturnsTrueWhenRunning) {
 
 /// @brief it should report running from a start until the stop that follows it.
 TEST(RuntimeLifecycleTest, RunningFollowsStartAndStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     EXPECT_FALSE(runtime->running());
     ASSERT_TRUE(runtime->start());
     EXPECT_TRUE(runtime->running());
@@ -232,9 +233,7 @@ TEST(RuntimeLifecycleTest, RunningFollowsStartAndStop) {
 
 /// @brief Test that runtime can be restarted after stop.
 TEST(RuntimeLifecycleTest, RestartSameInstanceSucceeds) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -247,9 +246,7 @@ TEST(RuntimeLifecycleTest, RestartSameInstanceSucceeds) {
 
 /// @brief Test that write() returns closed error after stop.
 TEST(RuntimeLifecycleTest, WriteReturnsClosedErrorAfterStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
 
@@ -261,9 +258,7 @@ TEST(RuntimeLifecycleTest, WriteReturnsClosedErrorAfterStop) {
 
 /// @brief Test that rapid start/stop cycles work without issues.
 TEST(RuntimeLifecycleTest, RapidStartStopCycles) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     for (int i = 0; i < 10; i++) {
         ASSERT_TRUE(runtime->start()) << "Cycle " << i << " start failed";
@@ -276,9 +271,7 @@ TEST(RuntimeLifecycleTest, RapidStartStopCycles) {
 
 /// @brief Test that write succeeds after restart (verifies queue reopened).
 TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
 
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
@@ -300,9 +293,7 @@ TEST(RuntimeLifecycleTest, WriteSucceedsAfterRestart) {
 
 /// @brief Test that loop's watch() is called during run.
 TEST(RuntimeLifecycleTest, LoopWatchCalled) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->watch_count.load(), 1);
@@ -311,20 +302,13 @@ TEST(RuntimeLifecycleTest, LoopWatchCalled) {
 
 /// @brief Test that loop's wait() is called during run.
 TEST(RuntimeLifecycleTest, LoopWaitCalled) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 1);
-    ASSERT_TRUE(runtime->stop());
+    auto [runtime, loop] = create_lifecycle_runtime();
+    run_until_waits(*runtime, *loop, 1);
 }
 
 /// @brief Test that write works while runtime is running.
 TEST(RuntimeLifecycleTest, WriteSucceedsWhileRunning) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
 
     auto series = x::telem::Series(x::telem::FLOAT32_T, 1);
@@ -336,9 +320,7 @@ TEST(RuntimeLifecycleTest, WriteSucceedsWhileRunning) {
 
 /// @brief Test that read() returns false after stop (output queue closed).
 TEST(RuntimeLifecycleTest, ReadReturnsFalseAfterStop) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
 
@@ -368,9 +350,7 @@ TEST(RuntimeLifecycleTest, ExitedClosesQueuesWithoutStop) {
 
 /// @brief Test that double stop returns false on second call.
 TEST(RuntimeLifecycleTest, DoubleStopReturnsFalse) {
-    auto [runtime, loop] = create_lifecycle_runtime(
-        std::make_unique<testutil::MockLoop>()
-    );
+    auto [runtime, loop] = create_lifecycle_runtime();
     ASSERT_TRUE(runtime->start());
     ASSERT_TRUE(runtime->stop());
     EXPECT_FALSE(runtime->stop()) << "Second stop should return false";
@@ -592,10 +572,7 @@ TEST(RuntimeDeadlineTest, NoDeadlineInputWakeIsNotATimerTick) {
         x::telem::TimeSpan::max()
     );
     loop->wake_reason = loop::WakeReason::Input;
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 5);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 5);
     EXPECT_EQ(node->timer_ticks.load(), 1);
 }
 
@@ -605,10 +582,7 @@ TEST(RuntimeDeadlineTest, NoDeadlinePassesZeroTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(
         x::telem::TimeSpan::max()
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);
@@ -625,10 +599,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesItsSpan) {
         x::telem::TimeSpan(0),
         x::telem::SECOND * 3
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto spans = loop->get_spans();
     ASSERT_GE(spans.size(), 3);
@@ -644,10 +615,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
         x::telem::SECOND * 10,
         work
     );
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 2);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 2);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 2);
@@ -659,10 +627,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
 /// wait, so the first wait already holds the deadline.
 TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::SECOND * 10);
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);
@@ -676,10 +641,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
 /// every cycle.
 TEST(RuntimeDeadlineTest, PastDeadlinePassesMinimalTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(1));
-    ASSERT_TRUE(runtime->start());
-    x::defer::defer stop([&] { runtime->stop(); });
-    ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
-    ASSERT_TRUE(runtime->stop());
+    run_until_waits(*runtime, *loop, 3);
 
     const auto timeouts = loop->get_max_timeouts();
     ASSERT_GE(timeouts.size(), 3);
@@ -745,6 +707,90 @@ struct WriteNode final : public node::Node {
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 };
+
+/// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
+/// its next run one at late.
+struct StampNode final : public node::Node {
+    state::Node state;
+    std::optional<x::telem::Timestamp> late;
+    int runs = 0;
+
+    StampNode(state::Node &&state, const std::optional<x::telem::Timestamp> late):
+        state(std::move(state)), late(late) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        this->runs++;
+        if (this->runs == 1) return this->write(ctx.reserve_stamps(1));
+        if (this->runs == 2 && this->late.has_value())
+            return this->write(this->late.value());
+        return x::errors::NIL;
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+private:
+    [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
+        return this->state.write_series(
+            1,
+            x::mem::make_local_shared<x::telem::Series>(1.0),
+            x::mem::make_local_shared<x::telem::Series>(stamp)
+        );
+    }
+};
+
+/// @brief it should move a late stamp past two that the clock gave in one cycle.
+TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
+    auto prog = arc::ir::testutil::Builder()
+                    .node("first")
+                    .node("second")
+                    .strata({{"first", "second"}})
+                    .build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+                    {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["first"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("first")),
+        std::nullopt
+    );
+    node_impls["second"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("second")),
+        start - x::telem::SECOND
+    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    const auto runtime = std::make_shared<Runtime>(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{},
+        std::vector<arc::types::ChannelKey>{1}
+    );
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
+    Output first;
+    ASSERT_TRUE(runtime->read(first));
+    EXPECT_EQ(first.frame.at<int64_t>(2, 0), start.nanoseconds());
+    EXPECT_EQ(first.frame.at<int64_t>(2, 1), start.nanoseconds() + 1);
+    Output second;
+    ASSERT_TRUE(runtime->read(second));
+    EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
+}
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.
 struct ComputeFixture {

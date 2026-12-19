@@ -11,6 +11,7 @@ import type { Action, UnknownAction } from "@reduxjs/toolkit";
 import { NoopRuntime, type Runtime, type StoreState } from "@synnaxlabs/drift";
 import { TauriRuntime, type TauriRuntimeProps } from "@synnaxlabs/drift/tauri";
 import { isTauri } from "@tauri-apps/api/core";
+import * as z from "zod";
 
 export type Engine = "tauri" | "web";
 
@@ -47,3 +48,49 @@ export const CORE_EMBEDDED = DESKTOP;
  * dev server. A page that a Core serves talks to that Core alone.
  */
 export const CORE_SELECTABLE = ENGINE === "tauri" || IS_DEV;
+
+// The desktop shell sets one of these globals in each page before the page runs.
+const TLS_PROXY_GLOBAL = "__SYNNAX_TLS_PROXY__";
+const TLS_PROXY_ERROR_GLOBAL = "__SYNNAX_TLS_PROXY_ERROR__";
+
+const readTLSProxy = (): string | undefined => {
+  const url: unknown = Reflect.get(globalThis, TLS_PROXY_GLOBAL);
+  return typeof url === "string" ? url : undefined;
+};
+
+/**
+ * The base URL of the loopback proxy of the desktop Console, which opens TLS to a CNSA
+ * 2.0 Core. Undefined in a browser, and when the proxy did not start.
+ */
+export const TLS_PROXY = readTLSProxy();
+
+/**
+ * Why the loopback proxy of the desktop Console did not start, as the desktop shell
+ * sets it. `kind` is `missing`, `unreadable`, or `no_certificate` for a bad CA file,
+ * with its `path` and the `variable` that names it, else `other`. `error` holds the
+ * text of the cause.
+ */
+const tlsProxyErrorZ = z.object({
+  kind: z.enum(["missing", "unreadable", "no_certificate", "other"]),
+  path: z.string().optional(),
+  variable: z.string().optional(),
+  error: z.string().optional(),
+});
+export interface TLSProxyError extends z.infer<typeof tlsProxyErrorZ> {}
+
+const readTLSProxyError = (): TLSProxyError | undefined => {
+  const value: unknown = Reflect.get(globalThis, TLS_PROXY_ERROR_GLOBAL);
+  if (value == null) return undefined;
+  const parsed = tlsProxyErrorZ.safeParse(value);
+  if (parsed.success) return parsed.data;
+  return {
+    kind: "other",
+    error: typeof value === "string" ? value : JSON.stringify(value),
+  };
+};
+
+/**
+ * Why the loopback proxy of the desktop Console did not start, such as a bad CA file.
+ * Undefined in a browser, and when the proxy runs.
+ */
+export const TLS_PROXY_ERROR = readTLSProxyError();

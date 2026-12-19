@@ -12,19 +12,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TypeAlias
 
-from synnax import resource
 from synnax.channel.types_gen import (
     Key as Key,
-    Operation as Operation,
     Payload as Payload,
 )
-
-_RESOURCE_TYPE = resource.ID(type="channel")
-
-
-def _resource_id(key: Key) -> resource.ID:
-    return resource.ID(type=_RESOURCE_TYPE.type, key=str(key))
-
 
 Params: TypeAlias = Key | str | Payload | Sequence[Key | str | Payload]
 """One channel or a list of channels, each named by a key, a path, or a payload."""

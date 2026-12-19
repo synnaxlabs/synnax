@@ -1294,6 +1294,21 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
       expect(findButton("Switch to Synnax")).toBeTruthy();
     });
 
+    it("should show code in the description of a device status as code", async () => {
+      const slave = await setup({
+        settings: createDewesoftXSettings(true),
+        inputs: [STRAIN_ENTRY],
+        switchedAt: SWITCHED_AT,
+      });
+      await createWarningStatus(
+        client,
+        slave,
+        "Waiting for a power restart",
+        "Set `0x8020:09` to 3 in Configure.",
+      );
+      expect((await screen.findByText("0x8020:09")).tagName).toBe("CODE");
+    });
+
     it("should not offer the switch for a disconnected card that left Synnax mode", async () => {
       const slave = await setup({
         settings: {

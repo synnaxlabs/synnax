@@ -7,14 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import bus, task
+from synnax.bus import task as bus_task
 from synnax.serial import port
 from synnax.serial.types_gen import ReadConfig, WriteConfig
 
 
-class ReadTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[ReadConfig], task.Protocol
-):
+class ReadTask(bus_task.ReadTask[ReadConfig, port.Key]):
     """A read task that reads the frames of a serial port as ICD messages and writes
     their fields to Synnax channels.
 
@@ -27,34 +25,10 @@ class ReadTask(
     """
 
     TYPE = "serial_read"
-    _internal: task.Task
-
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: port.Key | None = None,
-        name: str = "",
-        data_saving_disabled: bool = False,
-        auto_start: bool = False,
-        entries: list[bus.ReadEntry] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
-            return
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = ReadConfig(
-            device=device,
-            data_saving_disabled=data_saving_disabled,
-            auto_start=auto_start,
-            entries=entries if entries is not None else [],
-        )
+    _config_t = ReadConfig
 
 
-class WriteTask(
-    task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
-):
+class WriteTask(bus_task.WriteTask[WriteConfig, port.Key]):
     """A write task that sends ICD messages on a serial port from the values written to
     the command channels of its targets.
 
@@ -65,24 +39,4 @@ class WriteTask(
     """
 
     TYPE = "serial_write"
-    _internal: task.Task
-
-    def __init__(
-        self,
-        internal: task.Task | None = None,
-        *,
-        device: port.Key | None = None,
-        name: str = "",
-        auto_start: bool = False,
-        targets: list[bus.WriteTarget] | None = None,
-    ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
-            return
-        self._internal = task.Task(name=name, type=self.TYPE)
-        self.config = WriteConfig(
-            device=device,
-            auto_start=auto_start,
-            targets=targets if targets is not None else [],
-        )
+    _config_t = WriteConfig

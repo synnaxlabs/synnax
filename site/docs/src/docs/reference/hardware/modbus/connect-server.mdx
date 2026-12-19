@@ -160,25 +160,28 @@ address, the unit ID, the byte order, and **Connect from**. **Timing** holds the
 timeout, the retries, and the request delay. **Requests** holds the other options. The
 **Timeout** and **Request delay** fields take a duration, such as `500ms` or `2s`.
 
-| Console label     | Python field                                           | Default               | Notes                                                                                |
-| ----------------- | ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
-| Transport         | `connection.transport`                                 | `tcp`                 | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
-| Host              | `connection.address.host`                              |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
-| Port              | `connection.address.port`                              | `502`                 | TCP only.                                                                            |
-| Serial port       | `connection.serial_port`                               |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
-| Baud rate         | `connection.baud_rate`                                 | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
-| Parity            | `connection.parity`                                    | `even`                | RTU only. `none`, `even`, or `odd`.                                                  |
-| Stop bits         | `connection.stop_bits`                                 | `1`                   | RTU only. `1` or `2`.                                                                |
-| Connect from      | `rack`                                                 |                       | The Driver that connects to the server.                                              |
-| Unit ID           | `connection.unit_id`                                   | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
-| Byte order        | `connection.bytes_swapped`, `connection.words_swapped` | Word swap             | See the table below.                                                                 |
-| Timeout           | `connection.timeout`                                   | `1s`                  | The time to connect, and to wait for each reply, from 1 ms to 60 s.                  |
-| Retries           | `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
-| Request delay     | `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
-| Max registers     | `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
-| Max gap           | `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
-| Write codes       | `request_policy.write_function`                        | `multiple`            | `multiple` writes with function codes 15 and 16. `single` uses 05 and 06.            |
-| Mask write (FC22) | `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
+| Field                                                  | Default               | Notes                                                                                |
+| ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
+| `connection.transport`                                 |                       | `tcp` for Modbus TCP, or `rtu` for Modbus RTU on a serial port.                      |
+| `connection.address.host`                              |                       | TCP only. An IPv4 address, an IPv6 address, or a hostname.                           |
+| `connection.address.port`                              |                       | TCP only. Absent uses 502.                                                           |
+| `connection.serial_port`                               |                       | RTU only. Such as `/dev/ttyUSB0` or `COM3`.                                          |
+| `connection.baud_rate`                                 | `19200`               | RTU only. See [serial devices](#serial-devices).                                     |
+| `connection.parity`                                    | `"even"`              | RTU only. `none`, `even`, or `odd`.                                                  |
+| `connection.stop_bits`                                 | `1`                   | RTU only. `1` or `2`.                                                                |
+| `rack`                                                 |                       | **Connect from** in the Console. The Driver that connects to the server.             |
+| `connection.unit_id`                                   | `255`, or `1` for RTU | The unit that requests go to: 0 to 255 for TCP, and 1 to 247 for RTU.                |
+| `connection.bytes_swapped`, `connection.words_swapped` | `false`, `false`      | **Byte order** in the Console. Word swap (CDAB). See the table below.                |
+| `connection.timeout`                                   | 1 s                   | The time to connect, and to wait for each reply, from 1 ms to 60 s.                  |
+| `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
+| `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
+| `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
+| `request_policy.max_write_registers`                   | `123`                 | Not in the Console. The most registers in one write, from 1 to 123.                  |
+| `request_policy.max_read_bits`                         | `2000`                | Not in the Console. The most coils or discrete inputs in one read, from 1 to 2000.   |
+| `request_policy.max_write_bits`                        | `1968`                | Not in the Console. The most coils in one write, from 1 to 1968.                     |
+| `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
+| `request_policy.write_function`                        | `"multiple"`          | `"multiple"` writes with function codes 15 and 16. `"single"` uses 05 and 06.        |
+| `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
 
 **Byte order** sets the order of every register channel of the server. A channel can
 override it. The letters show the bytes of a 32-bit value in the order the device sends

@@ -33,7 +33,7 @@ type Directory struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d Directory) Validate() error {
-	v := validate.New("Directory")
+	v := validate.New()
 	v.NotEmptyString("name", d.Name)
 	return v.Error()
 }

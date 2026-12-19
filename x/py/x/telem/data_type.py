@@ -207,13 +207,15 @@ class DataType(StrEnum):
         """
         return _DENSITIES.get(self, Density.UNKNOWN)
 
-    def widen(self, other: DataType) -> DataType:
+    def widen(self, other: CrudeDataType) -> DataType:
         """:returns: the one data type that holds samples of both this type and other,
         by the NumPy rule for numbers: int64 with float64 gives float64, which loses
         integers above 2^53. A boolean widens to any number type, and int64 with
         timestamp gives int64.
         :raises TypeError: When no type holds both, such as text against numbers.
+        :raises ValueError: When other names no data type.
         """
+        other = DataType(other)
         if self == other:
             return self
         if {self, other} == {DataType.INT64, DataType.TIMESTAMP}:

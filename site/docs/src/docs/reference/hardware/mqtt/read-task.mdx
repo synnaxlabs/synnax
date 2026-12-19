@@ -61,13 +61,13 @@ into a new ICD named after the task, with one message for each topic.
 
 ## Create an MQTT read task
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. In the devices toolbar, right-click the broker and select **Create read task**. You
    can also run the "Create MQTT read task" command.
-2. Click **Add data**. The dialog listens to the broker for 3 seconds and lists the
-   topics that it saw.
+2. Click **Add data**. The dialog listens to the broker for up to 3 seconds and lists
+   the topics that it saw. It stops early when the list is full.
 3. Select a topic to see the last value and the type of each field, then select the
    values to read. For a topic that publishes rarely, click **Add a topic by name**,
    enter the topic, and click **Add**.
@@ -158,6 +158,77 @@ task.start()
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { icd, mqtt } from "@synnaxlabs/client";
+
+const [broker] = await client.mqtt.brokers.retrieve({
+  where: { name: { eq: "Plant broker" } },
+});
+const time = await client.channels.create({
+  name: "line1_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const temperature = await client.channels.create({
+  name: "line1_temperature",
+  index: time.key,
+  dataType: "float64",
+});
+const pressure = await client.channels.create({
+  name: "line1_pressure",
+  index: time.key,
+  dataType: "float64",
+});
+
+// The payload of plant/line1/sensors is {"temperature": 23.5, "pressure": 101.3}
+const temperatureField = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "temperature",
+  pointer: "/temperature",
+});
+const pressureField = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "pressure",
+  pointer: "/pressure",
+});
+const sensors = icd.messageZ.parse({
+  name: "plant/line1/sensors",
+  payload: { format: "json", fields: [temperatureField, pressureField] },
+});
+const line1 = await client.icds.create({ name: "Line 1", messages: [sensors] });
+
+const task = await client.tasks.create({
+  name: "Line 1 sensors",
+  rack: broker.rack,
+  type: "mqtt_read",
+  config: mqtt.readConfigZ.parse({
+    device: broker.key,
+    entries: [
+      {
+        type: "plain",
+        topic: "plant/line1/sensors",
+        icd: line1.key,
+        messages: [
+          {
+            message: sensors.key,
+            bindings: [
+              { field: temperatureField.key, channel: temperature.key },
+              { field: pressureField.key, channel: pressure.key },
+            ],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -181,7 +252,7 @@ The options of a field read values that its type alone cannot:
 
 Number, string, and boolean fields have options.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. Select the field.
@@ -222,6 +293,38 @@ level = sy.icd.FloatJSONField(
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+// The payload is {"state": "running", "level": 0.8}
+const runState = await client.enumerations.create({
+  name: "Run State",
+  entries: [
+    { key: "idle", value: 0, name: "Idle" },
+    { key: "running", value: 1, name: "Running" },
+  ],
+});
+const state = icd.unsignedJSONFieldZ.parse({
+  type: "unsigned",
+  name: "state",
+  pointer: "/state",
+  states: {
+    enumeration: runState.key,
+    words: [
+      { text: "idle", entry: "idle" },
+      { text: "running", entry: "running" },
+    ],
+  },
+});
+const level = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "level",
+  pointer: "/level",
+  default: 0,
+});
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Divider.Divider x />
@@ -250,6 +353,13 @@ quality of service 1.
 In code, bind the timestamp field to the index channel, and put the key of the field in
 `index` on the message:
 
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps start at "To read the time from the payload".',
+  }}
+>
+  <Fragment slot="python">
+
 ```python
 # The payload is {"value": 0.42, "ts": 1705312200000}
 stamp = sy.icd.TimestampJSONField(
@@ -269,6 +379,39 @@ read = sy.icd.ReadMessage(
 )
 ```
 
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+// The payload is {"value": 0.42, "ts": 1705312200000}
+const stamp = icd.timestampJSONFieldZ.parse({
+  type: "timestamp",
+  name: "ts",
+  pointer: "/ts",
+  timeFormat: "unix_ms",
+});
+const value = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "value",
+  pointer: "/value",
+});
+const sample = icd.messageZ.parse({
+  name: "sample",
+  payload: { format: "json", fields: [stamp, value] },
+});
+const read = icd.readMessageZ.parse({
+  message: sample.key,
+  index: stamp.key,
+  bindings: [
+    { field: stamp.key, channel: sampleTime.key },
+    { field: value.key, channel: sampleValue.key },
+  ],
+});
+```
+
+  </Fragment>
+</Client.Tabs>
+
 <Divider.Divider x />
 
 ## Read several messages from one topic
@@ -277,7 +420,7 @@ A device can publish more than one kind of payload on one topic, such as reading
 events, and mark each kind with a value such as `"type"`. Give each kind its own message
 in the ICD, with a match rule that tells the task which message a payload is.
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. Select the topic. Next to **Subscription**, click **Add message**. You can also
@@ -340,6 +483,61 @@ entry = mqtt.PlainReadEntry(
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+// Readings are {"type": "reading", "temp": 21.4}.
+// Events are {"type": "event", "code": 7}.
+const temp = icd.floatJSONFieldZ.parse({
+  type: "float",
+  name: "temp",
+  pointer: "/temp",
+});
+const reading = icd.messageZ.parse({
+  name: "reading",
+  payload: {
+    format: "json",
+    match: { type: "string", pointer: "/type", value: "reading" },
+    fields: [temp],
+  },
+});
+const code = icd.unsignedJSONFieldZ.parse({
+  type: "unsigned",
+  name: "code",
+  pointer: "/code",
+});
+const event = icd.messageZ.parse({
+  name: "event",
+  payload: {
+    format: "json",
+    match: { type: "string", pointer: "/type", value: "event" },
+    fields: [code],
+  },
+});
+const line1 = await client.icds.create({
+  name: "Line 1",
+  messages: [reading, event],
+});
+
+// temperature and eventCode are on different index channels.
+const entry = mqtt.plainReadEntryZ.parse({
+  type: "plain",
+  topic: "plant/line1/all",
+  icd: line1.key,
+  messages: [
+    {
+      message: reading.key,
+      bindings: [{ field: temp.key, channel: temperature.key }],
+    },
+    {
+      message: event.key,
+      bindings: [{ field: code.key, channel: eventCode.key }],
+    },
+  ],
+});
+```
+
+  </Fragment>
 </Client.Tabs>
 
 <Rule.List>
@@ -399,7 +597,7 @@ only while the task is open. After you reload the Console or open the task again
 empty message stays, like one that you made in the ICD editor. **Message format** shows
 only on a topic that reads one message.
 
-In code, set the `icd` of the topic and the `message` of its `ReadMessage`.
+In code, set the `icd` of the topic, and the `message` of each item in its `messages`.
 
 <Divider.Divider x />
 
@@ -409,12 +607,14 @@ The message format belongs to the ICD, not to the task. An edit to it, in the ta
 or in the ICD editor, saves at once. A running task keeps the format that it started
 with, and its task tab shows **Redeploy**. To read with the new format,
 [redeploy the task](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
-In Python, call `task.start()` again.
+In Python and TypeScript, call `task.start()` again.
 
 An edit can give a field a type that its channel cannot hold. On **Redeploy** in the
-task tab, the Console gives the field a new channel. In Python, `client.tasks.configure`
-raises a validation error, and `task.start()` fails with **Failed to configure task**.
-See [troubleshooting](#troubleshooting).
+task tab, the Console gives the field a new channel. In code, bind the field to a
+channel that fits. Until then, a start fails with **Failed to configure task**. In
+Python, `task.start()` raises that error. In TypeScript, `task.start()` does not wait
+for the result, so read the error from the status of the task. See
+[troubleshooting](#troubleshooting).
 
 <Divider.Divider x />
 
@@ -429,10 +629,10 @@ it.
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Core starts.                |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Core starts.                |
 
 The task has no sample rate. It writes each payload when it arrives.
 
@@ -442,18 +642,21 @@ The task has no sample rate. It writes each payload when it arrives.
 
 A topic has these settings:
 
-| Setting                                           | Default      | Notes                                                     |
-| ------------------------------------------------- | ------------ | --------------------------------------------------------- |
-| Topic <small>`topic`</small>                      |              | The topic to subscribe to, such as `plant/line1/sensors`. |
-| Quality of service <small>`qos`</small>           | At most once | At most once (0), at least once (1), or exactly once (2). |
-| Ignore retained <small>`retained_ignored`</small> | Off          | Skips the retained message of the topic.                  |
-| Source <small>`index`</small>                     | Arrival time | The key of the timestamp field, on each `ReadMessage`.    |
-| Message format <small>`icd`</small>               |              | The key of the ICD that holds the messages of the topic.  |
+| Field              | Default          | Notes                                                                                                    |
+| ------------------ | ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                                |
+| `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2).         |
+| `retained_ignored` | `false`          | Skips the retained message of the topic.                                                                 |
+| `index`            |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
+| `icd`              |                  | The key of the ICD that holds the messages of the topic.                                                 |
 
-In code, a topic is `PlainReadEntry`, of type `"plain"`. The `qos` values are
-`"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Its `messages` are each an
-`sy.icd.ReadMessage`, with the key of the `message`, its `index`, and its `bindings`. An
-`sy.icd.ReadBinding` gives the key of a `field` and the `channel` that records it.
+The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
+its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding
+gives the key of a `field` and the `channel` that records it.
+
+In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
+In TypeScript, they are plain objects, and only the topic has a `type`, which is
+`"plain"`.
 
 The [ICD reference](/reference/hardware/icds/reference) lists the properties of a
 message and its fields, and the data types that each field type can write to.
@@ -530,7 +733,7 @@ saves at once, but the task uses it only after a redeploy.
 </Problem.Cause>
 <Problem.Fix>
 
-Click **Redeploy** in the task tab. In Python, call `task.start()` again.
+Click **Redeploy** in the task tab. In Python and TypeScript, call `task.start()` again.
 
 </Problem.Fix>
 </Problem.Item>

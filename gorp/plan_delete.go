@@ -32,7 +32,7 @@ type DeleteEffect struct {
 func newDeleteEffect(ref registeredReference, holder, target Target) DeleteEffect {
 	return DeleteEffect{
 		Holder:    holder,
-		Reference: ref.referenceName(),
+		Reference: ref.referenceID().Name,
 		Kind:      ref.linkKind(),
 		Tag:       ref.referenceTag(),
 		Target:    target,
@@ -266,7 +266,7 @@ func (e DeleteEffects) Drop(drop func(holder Target) bool) (DeleteEffects, error
 				rs.target.Key,
 				rs.dependent.Table,
 				rs.dependent.Key,
-				rs.ref.referenceName(),
+				rs.ref.referenceID().Name,
 			)
 		}
 		drops = append(drops, newDeleteEffect(rs.ref, rs.dependent, rs.target))

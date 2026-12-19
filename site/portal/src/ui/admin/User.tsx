@@ -215,7 +215,7 @@ const BanDialog = ({ account, reload }: BanProps): ReactElement => (
       }}
     >
       They cannot log in to Synnax Desktop, and their machines log out at their next
-      renewal. Nothing tells them: the log-in fails as an outage does. A machine that
+      renewal. Nothing tells them: the login fails as an outage does. A machine that
       stays offline keeps its license key until it expires. Unban lets them log in
       again.
     </Modal.Confirm>

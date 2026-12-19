@@ -31,9 +31,29 @@ import (
 )
 
 // MigrateWriteTarget lifts a v2 write target to v3. A plain target has no ICD until
-// MigrateWriteConfig stages it.
+// MigrateWriteConfig stages it. A Sparkplug B target holds its command channel in one
+// union: a channel key wins over a name, as the Core read it, and a name with no key
+// is a command channel the Console creates at configure.
 func MigrateWriteTarget(ctx context.Context, old v2.WriteTarget) (WriteTarget, error) {
-	return autoMigrateWriteTarget(ctx, old)
+	t, err := autoMigrateWriteTarget(ctx, old)
+	if err != nil {
+		return WriteTarget{}, err
+	}
+	oldSp, wasSp := old.Variant.(v2.SparkplugWriteTarget)
+	sp, isSp := t.Variant.(SparkplugWriteTarget)
+	if !wasSp || !isSp {
+		return t, nil
+	}
+	switch {
+	case oldSp.Channel != 0:
+		sp.Command.Variant = ChannelWriteCommand{Channel: oldSp.Channel}
+	case oldSp.Name != "":
+		sp.Command.Variant = CreateWriteCommand{Name: oldSp.Name}
+	default:
+		sp.Command.Variant = NoneWriteCommand{}
+	}
+	t.Variant = sp
+	return t, nil
 }
 
 // MigrateWriteConfig lifts a v2 write config to v3. It moves each plain target into
@@ -163,9 +183,9 @@ var WriteMigration = migrate.New(
 	"v63_mqtt_write_icd",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 		var olds []v2.WriteConfig
-		if err := gorp.NewRetrieve[uuid.UUID, v2.WriteConfig]().
-			Entries(&olds).
-			Exec(ctx, tx); err != nil || len(olds) == 0 {
+		if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *v2.WriteConfig](), &olds).
+			Exec(ctx, tx); err != nil ||
+			len(olds) == 0 {
 			return err
 		}
 		news := make([]WriteConfig, len(olds))
@@ -179,14 +199,16 @@ var WriteMigration = migrate.New(
 				if err != nil {
 					return errors.Wrapf(err, "config %s", old.Key)
 				}
-				if err = tx.Set(ctx, StagedTargetsKVKey(cfg.Key), b); err != nil {
+				if err := tx.Set(ctx, StagedTargetsKVKey(cfg.Key), b); err != nil {
 					return err
 				}
 				cfg.Inline = nil
 			}
 			news[i] = cfg
 		}
-		return gorp.WrapWriter[uuid.UUID, WriteConfig](tx).Set(ctx, news...)
+		return gorp.WrapWriter[uuid.UUID, *WriteConfig](
+			tx,
+		).Set(ctx, lo.ToSlicePtr(news)...)
 	},
 )
 

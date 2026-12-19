@@ -64,10 +64,11 @@ var _ = Describe("Calculation breaker d3", func() {
 		})).To(Succeed())
 		rec := &Recorder[calculation.Key, calculation.Action]{}
 		DeferCleanup(svc.Calculation.Actions().OnChange(rec.Record))
-		sent := []calculation.Action{calculation.NewSetAction(calculation.SetPayload{
-			Path:  []string{"expression"},
-			Value: "return " + second.Name,
-		})}
+		sent := []calculation.Action{
+			calculation.NewSetExpressionAction(
+				calculation.SetExpressionPayload{Expression: "return " + second.Name},
+			),
+		}
 		dispatchKey := uuid.New().String()
 		res := MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key:         c.Key,

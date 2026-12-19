@@ -10,6 +10,7 @@
 import type { xy } from "@synnaxlabs/x";
 import { createEvent, fireEvent } from "@testing-library/react";
 import { type Mock, vi } from "vitest";
+import type { Locator } from "vitest/browser";
 
 /** Fires a drag event of the given type at the given cursor position on target. */
 export const fireDragEvent = (
@@ -23,6 +24,44 @@ export const fireDragEvent = (
     screenX: cursor.x,
     screenY: cursor.y,
   });
+};
+
+/**
+ * Clicks the target once it is in the document. The click runs in the page. A
+ * Playwright click waits on the Vitest server, which a busy machine can hold for the
+ * whole spec timeout. Use it in a browser spec that checks what a click does, not how a
+ * real pointer reaches the element.
+ */
+export const clickInPage = async (target: Locator | Element): Promise<void> => {
+  fireEvent.click(target instanceof Element ? target : await target.findElement());
+};
+
+/**
+ * Focuses the input once it is in the document and sets its value, in the page as
+ * {@link clickInPage} clicks.
+ */
+export const fillInPage = async (
+  target: Locator | HTMLElement,
+  value: string,
+): Promise<void> => {
+  const el = target instanceof HTMLElement ? target : await target.findElement();
+  el.focus();
+  fireEvent.change(el, { target: { value } });
+};
+
+/**
+ * Focuses the target once it is in the document and presses the key on it, in the page
+ * as {@link clickInPage} clicks.
+ * @param key - The key as `KeyboardEvent.key` names it, such as "Enter".
+ */
+export const pressInPage = async (
+  target: Locator | HTMLElement,
+  key: string,
+): Promise<void> => {
+  const el = target instanceof HTMLElement ? target : await target.findElement();
+  el.focus();
+  fireEvent.keyDown(el, { key });
+  fireEvent.keyUp(el, { key });
 };
 
 /**

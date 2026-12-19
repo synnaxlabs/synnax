@@ -30,6 +30,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/task/task.h"
 #include "driver/udp/udp.h"
@@ -39,23 +40,22 @@ namespace {
 using bus::testutil::create_lines;
 
 /// @brief UDPConfigure configures UDP tasks on a socket of a live Core.
-class UDPConfigure : public ::testing::Test {
+class UDPConfigure
+    : public bus::testutil::
+          ConfigureFixture<synnax::udp::ReadConfig, synnax::udp::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
-    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::rack::Key rack = 0;
     synnax::udp::socket::Socket socket;
+
+    UDPConfigure():
+        ConfigureFixture("udp", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
 
     void SetUp() override {
         this->rack = ASSERT_NIL_P(this->client->racks.create("udp_configure")).key;
         this->socket = this->create_socket(std::nullopt);
     }
+
+    [[nodiscard]] x::uuid::UUID device() const override { return this->socket.key; }
 
     /// @returns a socket bound to 127.0.0.1:5031 that sends to remote, which it
     /// creates.
@@ -71,85 +71,18 @@ protected:
         EXPECT_NIL(this->client->udp.sockets.create(s));
         return s;
     }
-
-    /// @returns the task of a commanded configure of a read task named name with
-    /// entries, or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const std::vector<synnax::bus::ReadEntry> &entries,
-        const std::string &name = "udp read"
-    ) {
-        synnax::udp::ReadConfig cfg;
-        cfg.device = this->socket.key;
-        cfg.entries = entries;
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const synnax::bus::ReadEntry &entry,
-        const std::string &name = "udp read"
-    ) {
-        return this->configure_task(std::vector{entry}, name);
-    }
-
-    /// @returns the status of a commanded configure of a read task with entry that
-    /// fails.
-    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
-        EXPECT_EQ(this->configure_task(entry), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
-
-    /// @returns the task of a commanded configure of a write task with cfg, or nullptr
-    /// when the configure fails.
-    std::unique_ptr<task::Task> configure_write(const synnax::udp::WriteConfig &cfg) {
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "udp write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("udp_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
-    }
 };
 }
 
 /// @brief it should refuse a write task on a socket with no remote, and name the
 /// socket.
 TEST_F(UDPConfigure, RefusesWriteTaskOnSocketWithNoRemote) {
-    synnax::udp::WriteConfig cfg;
-    cfg.device = this->socket.key;
-    cfg.targets = {
-        {.icd = x::uuid::create(), .message = {.message = x::uuid::create()}}
-    };
-    ASSERT_EQ(this->configure_write(cfg), nullptr);
+    ASSERT_EQ(
+        this->configure_write_task(
+            {.icd = x::uuid::create(), .message = {.message = x::uuid::create()}}
+        ),
+        nullptr
+    );
     const auto statuses = this->ctx->snapshot();
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
@@ -236,10 +169,12 @@ TEST_F(UDPConfigure, ConfiguresWriteTaskOfUnframedICD) {
     const auto v = bus::testutil::text_field("v");
     auto ic = bus::testutil::text_icd(v, {.framing = std::nullopt});
     ASSERT_NIL(this->client->icds.create(ic));
-    synnax::udp::WriteConfig cfg;
-    cfg.device = this->socket.key;
-    cfg.targets = {bus::testutil::write_target(ic, v, this->channel().key)};
-    EXPECT_NE(this->configure_write(cfg), nullptr);
+    EXPECT_NE(
+        this->configure_write_task(
+            bus::testutil::write_target(ic, v, this->channel().key)
+        ),
+        nullptr
+    );
 }
 
 /// @brief it should leave the status of the socket alone while its read task reads,

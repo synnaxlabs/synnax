@@ -12,46 +12,27 @@ package service_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var _ = Describe("NI cut", func() {
 	var node testutil.Node
 	BeforeEach(func(ctx SpecContext) {
-		probe := testutil.NewNode(ctx)
-		rackKey := MustOpenContext(svclayer.Open(ctx, probe)).Rack.EmbeddedKey
-		node = testutil.NewNode(ctx)
-		markApplied(
-			ctx,
-			node.DB,
-			types.Name[device.Device](),
-			lo.Map(
-				deviceversions.NewMigrations(deviceversions.MigrationsConfig{}),
-				func(m gorp.Migration, _ int) string { return m.Key() },
-			)...,
-		)
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
-			ctx,
-			device.Device{
-				Key:        "01BB4F2A",
-				Rack:       rackKey,
-				Location:   "Dev1",
-				Make:       "NI",
-				Model:      "NI 9205",
-				Name:       "Module",
-				Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
-			},
-		)).To(Succeed())
+		node, _ = newLegacyDeviceNode(ctx, device.Device{
+			Key:        "01BB4F2A",
+			Location:   "Dev1",
+			Make:       "NI",
+			Model:      "NI 9205",
+			Name:       "Module",
+			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
+		})
 	})
 
 	It("Should move a legacy NI device into the typed device table", func(
@@ -67,14 +48,18 @@ var _ = Describe("NI cut", func() {
 		Expect(d.Name).To(Equal("Module"))
 		Expect(d.ResourceName).To(Equal("Dev1"))
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("01BB4F2A")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("01BB4F2A")).
 			Exists(ctx, node.DB)).To(BeFalse())
 	})
 
 	It("Should point the policies on a legacy NI device at the moved device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("01BB4F2A"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "01BB4F2A"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

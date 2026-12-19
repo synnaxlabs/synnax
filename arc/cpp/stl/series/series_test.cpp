@@ -1333,6 +1333,114 @@ TEST(SeriesModule, OrScalarBoolNullHandleReturnsZero) {
     EXPECT_EQ(result[0].i32(), 0);
 }
 
+const std::string_view BOOL_EQUALITY_WAT = R"wat(
+(module
+  (import "series" "create_empty_bool" (func $create_empty_bool (param i32) (result i32)))
+  (import "series" "set_element_bool" (func $set_element_bool (param i32 i32 i32) (result i32)))
+  (import "series" "index_bool" (func $index_bool (param i32 i32) (result i32)))
+  (import "series" "compare_eq_bool" (func $eq (param i32 i32) (result i32)))
+  (import "series" "compare_ne_bool" (func $ne (param i32 i32) (result i32)))
+  (import "series" "compare_eq_scalar_bool" (func $eq_scalar (param i32 i32) (result i32)))
+  (import "series" "compare_ne_scalar_bool" (func $ne_scalar (param i32 i32) (result i32)))
+
+  (func (export "create_empty_bool") (param i32) (result i32)
+    (call $create_empty_bool (local.get 0)))
+  (func (export "set_element_bool") (param i32 i32 i32) (result i32)
+    (call $set_element_bool (local.get 0) (local.get 1) (local.get 2)))
+  (func (export "index_bool") (param i32 i32) (result i32)
+    (call $index_bool (local.get 0) (local.get 1)))
+  (func (export "compare_eq_bool") (param i32 i32) (result i32)
+    (call $eq (local.get 0) (local.get 1)))
+  (func (export "compare_ne_bool") (param i32 i32) (result i32)
+    (call $ne (local.get 0) (local.get 1)))
+  (func (export "compare_eq_scalar_bool") (param i32 i32) (result i32)
+    (call $eq_scalar (local.get 0) (local.get 1)))
+  (func (export "compare_ne_scalar_bool") (param i32 i32) (result i32)
+    (call $ne_scalar (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief checks that the handle holds a bool series equal to expected.
+void expect_bool_series(
+    Fixture &f,
+    const int32_t handle,
+    const std::vector<int32_t> &expected
+) {
+    ASSERT_GT(handle, 0);
+    EXPECT_EQ(f.state->get(handle)->data_type(), x::telem::BOOLEAN_T);
+    ASSERT_EQ(f.state->get(handle)->size(), expected.size());
+    for (size_t i = 0; i < expected.size(); i++)
+        EXPECT_EQ(index_bool(f, handle, static_cast<int32_t>(i)), expected[i]);
+}
+
+/// @brief it should compare two bool series element by element for equality.
+TEST(SeriesModule, CompareEqBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {0, 0, 1, 1});
+    auto hb = make_bool_series(f, {0, 1, 0, 1});
+    auto result = f.get("compare_eq_bool")
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
+                      .unwrap();
+    expect_bool_series(f, result[0].i32(), {1, 0, 0, 1});
+}
+
+/// @brief it should compare two bool series element by element for inequality.
+TEST(SeriesModule, CompareNeBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {0, 0, 1, 1});
+    auto hb = make_bool_series(f, {0, 1, 0, 1});
+    auto result = f.get("compare_ne_bool")
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})
+                      .unwrap();
+    expect_bool_series(f, result[0].i32(), {0, 1, 1, 0});
+}
+
+/// @brief it should trap for an equality of two bool series of different lengths.
+TEST(SeriesModule, CompareEqBoolLengthMismatchTraps) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto ha = make_bool_series(f, {1, 0, 1});
+    auto hb = make_bool_series(f, {1, 0});
+    expect_failure(
+        f.get("compare_eq_bool").call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)}),
+        "arc panic: series length mismatch in comparison"
+    );
+}
+
+/// @brief it should compare each element of a bool series with a bool scalar.
+TEST(SeriesModule, CompareScalarBool) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    auto h = make_bool_series(f, {0, 1});
+    const auto call = [&](const std::string &fn, const int32_t scalar) {
+        return f.get(fn)
+            .call(f.store, {wasmtime::Val(h), wasmtime::Val(scalar)})
+            .unwrap()[0]
+            .i32();
+    };
+    expect_bool_series(f, call("compare_eq_scalar_bool", 1), {0, 1});
+    expect_bool_series(f, call("compare_eq_scalar_bool", 0), {1, 0});
+    expect_bool_series(f, call("compare_eq_scalar_bool", 42), {0, 1});
+    expect_bool_series(f, call("compare_ne_scalar_bool", 1), {1, 0});
+    expect_bool_series(f, call("compare_ne_scalar_bool", 0), {0, 1});
+}
+
+/// @brief it should return 0 for a bool equality on a handle that does not exist.
+TEST(SeriesModule, CompareBoolNullHandleReturnsZero) {
+    Fixture f{std::string(BOOL_EQUALITY_WAT)};
+    for (const auto *fn:
+         {"compare_eq_bool",
+          "compare_ne_bool",
+          "compare_eq_scalar_bool",
+          "compare_ne_scalar_bool"}) {
+        auto result = f.get(fn)
+                          .call(
+                              f.store,
+                              {wasmtime::Val(int32_t{999}), wasmtime::Val(int32_t{998})}
+                          )
+                          .unwrap();
+        EXPECT_EQ(result[0].i32(), 0) << fn;
+    }
+}
+
 TEST(SeriesModule, LenReturnsSeriesLength) {
     Fixture f{std::string(MISC_WAT)};
     auto h_r = f.get("create_empty_u8")

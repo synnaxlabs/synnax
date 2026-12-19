@@ -50,6 +50,20 @@ describe("MQTT.Broker.Select", async () => {
     expect(item?.textContent).toContain("8883");
   });
 
+  it("should bracket an IPv6 broker host before the port", async () => {
+    const broker = await createTypedBroker(client, rack.key, {
+      address: { host: "fe80::1", port: 1883 },
+    });
+    await renderWithDeviceForm(<MQTT.Broker.Select />, { deviceKey: "", client });
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.change(await screen.findByPlaceholderText(/Search/), {
+      target: { value: broker.name },
+    });
+    const name = await screen.findByText(broker.name);
+    const item = name.closest("[class*='mqtt-broker-select__item']");
+    expect(item?.textContent).toContain("[fe80::1]:1883");
+  });
+
   it("should open the connect form from the footer", async () => {
     await renderWithDeviceForm(
       <>

@@ -10,12 +10,19 @@
 package mqtt_test
 
 import (
+	"context"
+	"sync/atomic"
 	"time"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -123,4 +130,242 @@ var _ = Describe("Factory", func() {
 			Expect(f.Close()).To(Succeed())
 		})
 	})
+
+	Describe("Run", func() {
+		var (
+			broker       *testBroker
+			rackKey      rack.Key
+			factory      *mqtt.Factory
+			disconnected atomic.Int32
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			broker = startBroker()
+			rackKey = createRack(ctx)
+			disconnected.Store(0)
+			factory = MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+				Brokers:     mqttSvc.Brokers,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				DB:          db, Status: statusSvc, ICD: icdSvc,
+				ReconnectInterval: testReconnectInterval,
+				NewClient: func(opts *paho.ClientOptions) paho.Client {
+					return &countingClient{
+						Client:       paho.NewClient(opts),
+						disconnected: &disconnected,
+					}
+				},
+			}))
+		})
+
+		// configureRead configures a read task on dev.
+		configureRead := func(ctx context.Context, dev mqttbroker.Broker) driver.Task {
+			GinkgoHelper()
+			ch := createVirtual(ctx, telem.Float64T)
+			return configure(ctx, factory, newTask(
+				ctx, rackKey, mqtt.ReadTaskType,
+				readConfig(ctx, dev, plainEntry("plant/run", field("v", ch, ""))),
+			))
+		}
+
+		// startRead starts read in a goroutine, and returns the channel of its error.
+		startRead := func(ctx context.Context, read driver.Task) <-chan error {
+			started := make(chan error, 1)
+			go func() {
+				started <- read.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			return started
+		}
+
+		It("Should connect a task that starts before Run once Run starts",
+			func(ctx SpecContext) {
+				dev := createBroker(ctx, rackKey, broker.port)
+				started := startRead(ctx, configureRead(ctx, dev))
+				Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+				Expect(broker.clientCount()).To(BeZero())
+				StartRun(factory.Run)
+				Eventually(started).Should(Receive(BeNil()))
+				Eventually(broker.subscriptions).Should(Equal(1))
+			},
+		)
+
+		It("Should connect a task that starts while Run runs", func(ctx SpecContext) {
+			StartRun(factory.Run)
+			dev := createBroker(ctx, rackKey, broker.port)
+			started := startRead(ctx, configureRead(ctx, dev))
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(broker.subscriptions).Should(Equal(1))
+		})
+
+		It(
+			"Should apply an edit made before Run when Run starts",
+			func(ctx SpecContext) {
+				dev := createBroker(ctx, rackKey, broker.port)
+				started := startRead(ctx, configureRead(ctx, dev))
+				Consistently(started, 100*time.Millisecond).ShouldNot(Receive())
+				editBroker(ctx, dev, "client_id", "line-9")
+				StartRun(factory.Run)
+				Eventually(started).Should(Receive(BeNil()))
+				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
+				Eventually(broker.clientCount).Should(Equal(1))
+				Consistently(broker.clientCount, 200*time.Millisecond).Should(Equal(1))
+				// The old settings may connect for a moment before Run applies the
+				// edit.
+				ids := broker.connectedIDs()
+				Expect(len(ids)).To(BeNumerically("<=", 2))
+				Expect(ids[len(ids)-1]).To(Equal("line-9"))
+			},
+		)
+
+		It("Should move the connection to the new settings of an edit while Run runs",
+			func(ctx SpecContext) {
+				StartRun(factory.Run)
+				moved := startBroker()
+				dev := createBroker(ctx, rackKey, broker.port)
+				Eventually(startRead(ctx, configureRead(ctx, dev))).
+					Should(Receive(BeNil()))
+				Eventually(broker.clientCount).Should(Equal(1))
+				movePort(ctx, dev, moved.port)
+				Eventually(moved.subscriptions).Should(Equal(1))
+				Eventually(broker.clientCount).Should(BeZero())
+			},
+		)
+
+		// startPrimary starts a read task on a broker with Synnax as its primary host,
+		// and waits for the online STATE.
+		startPrimary := func(ctx context.Context) driver.Task {
+			GinkgoHelper()
+			dev := createBroker(ctx, rackKey, broker.port, func(b *mqttbroker.Broker) {
+				b.Sparkplug.Mode.Variant = mqttbroker.PrimarySparkplugMode{
+					HostID: "synnax",
+				}
+			})
+			read := configureRead(ctx, dev)
+			Eventually(startRead(ctx, read)).Should(Receive(BeNil()))
+			Eventually(func(g Gomega) {
+				g.Expect(broker.retained(stateTopic)).To(HaveLen(1))
+				g.Expect(parseHostState(broker.retained(stateTopic)[0]).Online).
+					To(BeTrue())
+			}).Should(Succeed())
+			return read
+		}
+
+		// expectOffline checks that the client published the offline STATE and left.
+		expectOffline := func() {
+			GinkgoHelper()
+			Expect(disconnected.Load()).To(BeEquivalentTo(1))
+			retained := broker.retained(stateTopic)
+			Expect(retained).To(HaveLen(1))
+			Expect(parseHostState(retained[0]).Online).To(BeFalse())
+			Eventually(broker.clientCount).Should(BeZero())
+		}
+
+		It("Should publish the offline STATE and wait for the disconnect on a release",
+			func(ctx SpecContext) {
+				StartRun(factory.Run)
+				read := startPrimary(ctx)
+				Expect(read.Stop(ctx)).To(Succeed())
+				expectOffline()
+			},
+		)
+
+		It("Should publish the offline STATE when Run ends before the task stops",
+			func(ctx SpecContext) {
+				stop := StartRun(factory.Run)
+				startPrimary(ctx)
+				stop()
+				expectOffline()
+			},
+		)
+
+		It("Should release a connection that Run never started", func(ctx SpecContext) {
+			dev := createBroker(ctx, rackKey, broker.port)
+			startCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+			ch := createVirtual(ctx, telem.Float64T)
+			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+				ctx, dev, plainEntry("plant/run", field("v", ch, "")),
+			))
+			Eventually(startRead(startCtx, configure(ctx, factory, t))).
+				Should(Receive(BeNil()))
+			Expect(taskStatus(ctx, t).Message).To(Equal("Failed to start task"))
+			StartRun(factory.Run)
+			Consistently(broker.clientCount, 200*time.Millisecond).Should(BeZero())
+			Expect(disconnected.Load()).To(BeZero())
+		})
+
+		It("Should let a task start when Close ends a factory that never ran",
+			func(ctx SpecContext) {
+				dev := createBroker(ctx, rackKey, broker.port)
+				started := startRead(ctx, configureRead(ctx, dev))
+				Consistently(started, 100*time.Millisecond).ShouldNot(Receive())
+				Expect(factory.Close()).To(Succeed())
+				Eventually(started).Should(Receive(BeNil()))
+				Consistently(broker.clientCount, 100*time.Millisecond).Should(BeZero())
+			},
+		)
+
+		It("Should end on Close and wait for each connection", func(ctx SpecContext) {
+			errs := make(chan error, 1)
+			go func() { errs <- factory.Run(ctx) }()
+			dev := createBroker(ctx, rackKey, broker.port)
+			Eventually(startRead(ctx, configureRead(ctx, dev))).Should(Receive(BeNil()))
+			Eventually(broker.clientCount).Should(Equal(1))
+			Expect(factory.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(disconnected.Load()).To(BeEquivalentTo(1))
+		})
+
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			Expect(factory.Close()).To(Succeed())
+			Expect(factory.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		})
+
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			StartRun(factory.Run)
+			Expect(factory.Run(ctx)).To(MatchError(ContainSubstring("twice")))
+		})
+
+		It(
+			"Should stop a connect that the broker never answers",
+			func(ctx SpecContext) {
+				stop := StartRun(factory.Run)
+				dev := createBroker(ctx, rackKey, startSilentServer())
+				started := startRead(ctx, configureRead(ctx, dev))
+				Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+				stopped := make(chan struct{})
+				go func() {
+					defer close(stopped)
+					stop()
+				}()
+				// The connect waits up to the 10 s operation timeout unless the stop
+				// closes its network connection.
+				Eventually(stopped, 2*time.Second).Should(BeClosed())
+				Eventually(started).Should(Receive())
+			},
+		)
+
+		It("Should stop each connection when its ctx ends", func(ctx SpecContext) {
+			stop := StartRun(factory.Run)
+			dev := createBroker(ctx, rackKey, broker.port)
+			Eventually(startRead(ctx, configureRead(ctx, dev))).Should(Receive(BeNil()))
+			Eventually(broker.clientCount).Should(Equal(1))
+			stop()
+			Expect(disconnected.Load()).To(BeEquivalentTo(1))
+			Eventually(broker.clientCount).Should(BeZero())
+		})
+	})
 })
+
+// countingClient counts the disconnects of its client.
+type countingClient struct {
+	paho.Client
+	disconnected *atomic.Int32
+}
+
+func (c *countingClient) Disconnect(quiesce uint) {
+	c.Client.Disconnect(quiesce)
+	c.disconnected.Add(1)
+}

@@ -32,8 +32,44 @@
 #include "x/cpp/telem/types.gen.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/modbus/server/pb/modbus_server.pb.h"
-#include "core/pkg/service/modbus/server/pb/modbus_server.pb.h"
+namespace api::modbus_server::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::modbus_server::pb {
+class BaseConnection;
+class BaseLocation;
+class Connection;
+class ConnectionRtuPayload;
+class ConnectionTcpPayload;
+class Location;
+class LocationCoilPayload;
+class LocationDiscreteInputPayload;
+class LocationHoldingRegisterPayload;
+class LocationInputRegisterPayload;
+class Number;
+class Read;
+class RegisterBit;
+class RequestPolicy;
+class Server;
+class Stats;
+class StatusDetails;
+class Value;
+class ValueBitPayload;
+class ValueStringPayload;
+class ValueWholePayload;
+class Where;
+class Write;
+class WriteLocation;
+class WriteLocationCoilPayload;
+class WriteLocationHoldingRegisterPayload;
+class WriteValue;
+class WriteValueBitPayload;
+class WriteValueWholePayload;
+}
 
 namespace synnax::modbus::server {
 
@@ -679,6 +715,8 @@ struct RetrieveRequest {
 
 /// @brief Read binds a value that read tasks read to its channel.
 struct Read {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief location is the value that the channel holds.
     Location location;
     /// @brief index is the index channel of the channel.
@@ -698,6 +736,8 @@ struct Read {
 
 /// @brief Write binds a value that write tasks write to its command channel.
 struct Write {
+    /// @brief key uniquely identifies the binding within the server.
+    std::string key;
     /// @brief location is the value that the channel commands.
     WriteLocation location;
     /// @brief channel is the channel whose commands write tasks send to the value.

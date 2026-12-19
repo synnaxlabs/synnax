@@ -27,7 +27,7 @@ const TreeItem = Device.createStatusTreeItem({
   taskItems: TASK_ITEMS,
   linkable: true,
   location: {
-    value: ({ interface: iface }) => iface,
+    value: ({ adapter }) => adapter.interface,
     format: Bus.NETWORK.location,
   },
 });

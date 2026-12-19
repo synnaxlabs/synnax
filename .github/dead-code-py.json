@@ -13,15 +13,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/synnax/device/client.py": [
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'"
-  ],
   "client/py/synnax/lineplot/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
@@ -75,6 +66,7 @@
   "freighter/py/freighter/websocket.py": ["unused variable 'req_t'"],
   "scripts/runners/cost.py": [
     "unused variable 'EndTime'",
+    "unused variable 'EndTime'",
     "unused variable 'Granularity'",
     "unused variable 'Granularity'",
     "unused variable 'GroupBy'",
@@ -82,24 +74,24 @@
     "unused variable 'MetricDataQueries'",
     "unused variable 'NextPageToken'",
     "unused variable 'NextToken'",
+    "unused variable 'ProductDescriptions'",
     "unused variable 'ServiceCode'",
-    "unused variable 'StartTime'",
     "unused variable 'TimePeriod'",
     "unused variable 'TimePeriod'"
   ],
   "scripts/runners/logins.py": ["unused variable 'operation_name'"],
-  "scripts/runners/tests/test_agent.py": ["unused variable 'attrs'"],
   "scripts/runners/tests/test_cost.py": [
+    "unused variable 'EndTime'",
     "unused variable 'Granularity'",
     "unused variable 'Granularity'",
     "unused variable 'GroupBy'",
     "unused variable 'MaxResults'",
     "unused variable 'MaxResults'",
     "unused variable 'NextPageToken'",
+    "unused variable 'ProductDescriptions'",
     "unused variable 'ServiceCode'",
     "unused variable 'ServiceCode'",
     "unused variable 'TimePeriod'",
     "unused variable 'TimePeriod'"
-  ],
-  "scripts/runners/tests/test_gh_runner.py": ["unused variable 'attrs'"]
+  ]
 }

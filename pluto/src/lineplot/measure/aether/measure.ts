@@ -21,9 +21,9 @@ import {
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
-import { card } from "@/lineplot/card/aether";
 import { theming } from "@/theming/aether";
 import { axis } from "@/vis/axis";
+import { card } from "@/vis/card/aether";
 import type { draw2d } from "@/vis/draw2d";
 import type { line } from "@/vis/line/aether";
 import { render } from "@/vis/render";
@@ -571,7 +571,6 @@ export class Measure
     return basePos;
   }
 
-  // findHover returns the value nearest the pointer, or null.
   private findHover({
     pointer,
     region,

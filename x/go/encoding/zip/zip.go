@@ -153,8 +153,8 @@ func junk(name string) bool {
 }
 
 // stripSharedRoot trims directory prefixes shared by every name in place: while all
-// names sit under one top-level directory, that directory is dropped. Desktop
-// archivers produce this shape by zipping a folder rather than its contents.
+// names sit under one top-level directory, that directory is dropped. Desktop archivers
+// produce this shape by zipping a folder rather than its contents.
 func stripSharedRoot(names []string) {
 	for len(names) > 0 {
 		i := strings.IndexByte(names[0], '/')

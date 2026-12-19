@@ -80,7 +80,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("group")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	for _, scope := range slices.Sorted(maps.Keys(memberRules)) {
 		if memberRules[scope].namespaced {
@@ -93,7 +93,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	signals io.Closer
-	table   *gorp.Table[Key, Group]
+	table   *gorp.Table[Key, *Group]
 	indexes indexes
 	// siblings holds the index of the names of the groups of each namespaced scope.
 	siblings map[resource.Type]siblingIndex
@@ -115,7 +115,7 @@ func OpenService(ctx context.Context, configs ...ServiceConfig) (*Service, error
 	for _, scope := range slices.Sorted(maps.Keys(s.siblings)) {
 		indexes = append(indexes, s.siblings[scope])
 	}
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Group]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Group]{
 		DB:              cfg.DB,
 		Name:            tableName,
 		Indexes:         indexes,
@@ -197,7 +197,7 @@ func (s *Service) retrieveTop(
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to groups.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Group] {
 	return s.table.Changes(c)
 }
 
@@ -247,7 +247,7 @@ func (s *Service) Close() error {
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Group]
+	table      *gorp.Table[Key, *Group]
 	onMove     MoveMembers
 	rules      map[resource.Type]NameRule
 	onDelete   map[resource.Type]DeleteMembers
@@ -312,40 +312,40 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		stored string
 	)
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Group](key)).
-		ChangeErr(func(ctx gorp.Context, g Group) (Group, error) {
-			next, err := Reduce(g, acts...)
+		Where(gorp.MatchKeys[Key, *Group](key)).
+		ChangeErr(func(ctx gorp.Context, g *Group) (*Group, error) {
+			next, err := Reduce(*g, acts...)
 			if err != nil {
-				return Group{}, err
+				return nil, err
 			}
 			// A name that the upgrade kept stays writable while it does not change.
 			if next.Name != g.Name {
 				if err = w.checkName(&next); err != nil {
-					return Group{}, err
+					return nil, err
 				}
 			}
 			stored = next.Name
 			if err = next.Validate(); err != nil {
-				return Group{}, err
+				return nil, err
 			}
 			if sameID(g.Parent, next.Parent) {
-				return next, nil
+				return &next, nil
 			}
 			var scope resource.Type
 			if next.Parent != nil {
 				if scope, err = w.parentScope(ctx, *next.Parent); err != nil {
-					return Group{}, err
+					return nil, err
 				}
 			}
-			if top, moved, err = w.checkMove(ctx, g, next.Parent); err != nil {
-				return Group{}, err
+			if top, moved, err = w.checkMove(ctx, *g, next.Parent); err != nil {
+				return nil, err
 			}
 			if next.Parent != nil {
 				if err = checkScope(next, scope); err != nil {
-					return Group{}, err
+					return nil, err
 				}
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return SiblingError(err)
@@ -425,9 +425,8 @@ func (w Writer) parentScope(
 			return "", validate.PathedError(err, "parent")
 		}
 		var p Group
-		if err = w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, Group](key)).
-			Entry(&p).
+		if err = gorp.BindValue(w.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Group](key)), &p).
 			Exec(ctx, w.tx); err != nil {
 			if errors.Is(err, query.ErrNotFound) {
 				return "", validate.PathedError(errors.Wrapf(
@@ -455,6 +454,7 @@ func (w Writer) parentScope(
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
+		resource.TypeWebsocketServer,
 		resource.TypeCalculation:
 		fallthrough
 	default:
@@ -490,8 +490,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		lo.Map(keys, func(k Key, _ int) string { return gorp.FormatKey(k) })...,
 	)
 	if err := w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Group](keys...)).
-		Guard(func(ctx gorp.Context, g Group) error {
+		Where(gorp.MatchKeys[Key, *Group](keys...)).
+		Guard(func(ctx gorp.Context, g *Group) error {
 			deps, err := w.table.Dependents(ctx, ctx.Snapshot, g.Key)
 			if err != nil {
 				return err
@@ -523,10 +523,9 @@ func (w Writer) deleteMembers(ctx context.Context, keys []Key) error {
 		return nil
 	}
 	var groups []Group
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Group](keys...)).
-		SkipMissingKeys().
-		Entries(&groups).
+	if err := gorp.BindValues(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Group](keys...)).
+		SkipMissingKeys(), &groups).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}

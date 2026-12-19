@@ -11,6 +11,7 @@ import "zod/compile";
 
 import { ResizeObserver } from "@juggle/resize-observer";
 import {
+  createElementError,
   installDragEvent,
   installInnerText,
   preloadTimeLanguage,
@@ -23,7 +24,7 @@ import { installTestWebSocket } from "@/testutil/websocket";
 
 // Live-Core round-trips share the single test Core with the rest of the suite, so allow
 // more than the 1s waitFor default.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 5000, getElementError: createElementError() });
 
 failOnConsoleOutput();
 
@@ -41,26 +42,36 @@ preloadTimeLanguage();
 
 installDragEvent();
 
+// install puts a global that jsdom lacks on the window, as a property and not a stub,
+// so a spec that stubs it and then unstubs every global gets it back.
+const install = (name: string, value: unknown): void => {
+  Object.defineProperty(globalThis, name, {
+    value,
+    configurable: true,
+    writable: true,
+  });
+};
+
+install("ResizeObserver", ResizeObserver);
+install("OffscreenCanvas", {});
+install("IntersectionObserver", MockIntersectionObserver);
+// jsdom does not implement matchMedia. Every query reports no match and never changes.
+install("matchMedia", (media: string): MediaQueryList =>
+  Object.assign(new EventTarget(), {
+    media,
+    matches: false,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+  }),
+);
+
 beforeAll(() => {
-  vi.stubGlobal("ResizeObserver", ResizeObserver);
-  vi.stubGlobal("OffscreenCanvas", {});
-  vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
   Element.prototype.setPointerCapture = () => {};
   Element.prototype.releasePointerCapture = () => {};
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.scrollIntoView = () => {};
   installInnerText();
-  // jsdom does not implement matchMedia. Every query reports no match and never
-  // changes.
-  vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-    Object.assign(new EventTarget(), {
-      media,
-      matches: false,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-    }),
-  );
   // jsdom has no font set. Fonts never load, so no load event fires.
   Object.defineProperty(document, "fonts", {
     value: new EventTarget(),

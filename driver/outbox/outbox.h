@@ -39,6 +39,10 @@
 #include "driver/journal/journal.h"
 #include "driver/outbox/pb/call.pb.h"
 
+namespace grpc::status {
+class SetByKeyOrNameRequest;
+}
+
 namespace driver::outbox {
 /// @brief the magic of an outbox segment file.
 constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'S', 'G'};
@@ -46,6 +50,14 @@ constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'S', 'G'
 constexpr journal::Magic OFFSET_MAGIC = {'S', 'Y', 'O', 'U', 'T', 'B', 'O', 'F'};
 /// @brief the record type of a call in a segment file.
 constexpr std::uint8_t CALL_TYPE = 1;
+/// @brief the record type of the header, the first record of a segment file.
+constexpr std::uint8_t HEADER_TYPE = 2;
+/// @brief the byte size of the encoded header of a segment file.
+constexpr std::uint32_t HEADER_PAYLOAD_SIZE = 18;
+/// @brief the byte size of a segment file that holds no calls.
+constexpr std::uint64_t EMPTY_SEGMENT_SIZE = journal::HEADER_SIZE +
+                                             journal::RECORD_PREFIX_SIZE +
+                                             HEADER_PAYLOAD_SIZE;
 /// @brief the segment flag of a segment that a compaction wrote. It holds copies of the
 /// calls of the segments before it.
 constexpr std::uint16_t COMPACTED_FLAG = 0x0001;
@@ -56,7 +68,8 @@ inline const x::errors::Error FULL = BASE_ERROR.sub("full");
 /// @brief the outbox has no room for a call because it holds max_unwritten_bytes of
 /// calls that it has not written to the disk.
 inline const x::errors::Error BEHIND = FULL.sub("behind");
-/// @brief a call in a segment file passes its checksum but does not decode.
+/// @brief a record in a segment file passes its checksum but does not decode, or a
+/// segment file with calls has no cluster.
 inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a segment file has a call kind this Driver cannot send.
 inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
@@ -65,6 +78,14 @@ inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version"
 struct Config {
     /// @brief the directory that holds only the files of the outbox.
     std::filesystem::path dir;
+    /// @brief the cluster that the calls are for. open deletes the calls of any other
+    /// cluster.
+    x::uuid::UUID cluster;
+    /// @brief called on the send thread before each send. An error keeps the call, and
+    /// the outbox tries again after the retry wait. The destructor waits for it, as for
+    /// a send.
+    /// @returns an error when the Core is not reachable or is not of cluster.
+    std::function<x::errors::Error()> check_cluster = [] { return x::errors::NIL; };
     /// @brief the client that sends status sets to the Core.
     synnax::status::Client statuses;
     /// @brief the client that creates and ends ranges on the Core.
@@ -292,6 +313,7 @@ class Outbox {
     std::atomic<std::uint64_t> dropped_count = 0;
     std::atomic<std::uint64_t> refused_count = 0;
     std::uint64_t cut_bytes = 0;
+    std::uint64_t deleted_count = 0;
     std::thread sender;
     std::thread syncer;
     std::thread write_thread;
@@ -303,7 +325,15 @@ class Outbox {
         std::uint16_t flags = 0,
         std::optional<std::uint32_t> max_payload = std::nullopt
     ) const;
-    x::errors::Error load(std::uint64_t key, std::uint64_t pos);
+    /// @brief queues the calls of a segment from pos on, or counts them as deleted when
+    /// they are for another cluster.
+    /// @param deleted_sets the statuses whose deleted sets are counted, so that a set
+    /// that a newer one replaced does not count.
+    x::errors::Error load(
+        std::uint64_t key,
+        std::uint64_t pos,
+        std::set<std::pair<x::uuid::UUID, std::string>> &deleted_sets
+    );
     /// @brief queues a call that is on the disk, and tracks its range. Requires mu.
     void enqueue(Call call);
     void open_range(const std::string &key);
@@ -374,12 +404,14 @@ public:
     /// starts the send and sync threads. When a crash or a power loss cut off the last
     /// call of a segment, the outbox keeps the calls before it, cuts the bytes from it
     /// on from the segment, and counts them in cut(). It removes a segment that a crash
-    /// left during a compaction after the saved offset.
+    /// left during a compaction after the saved offset. It deletes the segments of
+    /// another cluster, and counts their calls that were not sent in deleted().
     /// @returns UNKNOWN_VERSION when a segment has a call kind this Driver cannot send.
-    /// CORRUPT when a call does not decode. x::fs::LOCKED when another outbox has the
-    /// directory. journal::CORRUPT when the saved offset is past the end of its
-    /// segment. The errors of journal::Writer::open and journal::Reader::next when a
-    /// segment or the offset is not valid.
+    /// CORRUPT when a record does not decode, or when a segment with calls to send has
+    /// no cluster. x::fs::LOCKED when another outbox has the directory.
+    /// journal::CORRUPT when the saved offset is past the end of its segment. The
+    /// errors of journal::Writer::open and journal::Reader::next when a segment or the
+    /// offset is not valid.
     static std::pair<std::unique_ptr<Outbox>, x::errors::Error> open(Config cfg);
 
     /// @brief stops the threads, waits for a send in progress, and writes and syncs the
@@ -433,6 +465,10 @@ public:
     /// @returns the number of bytes open lost at the ends of segments, which a crash, a
     /// power loss, or a damaged disk left. Not 0 means the outbox lost calls.
     [[nodiscard]] std::uint64_t cut() const;
+
+    /// @returns the number of calls of another cluster that open deleted. The sets of
+    /// one status count as one call, as only the last would have been sent.
+    [[nodiscard]] std::uint64_t deleted() const;
 
     /// @returns the number of calls the outbox holds.
     [[nodiscard]] std::size_t size() const;

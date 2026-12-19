@@ -11,18 +11,33 @@ package impact_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,6 +51,7 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Tree:     layer.Tree,
 		Channel:  layer.Channel,
 		Resource: layer.Resource,
+		ImEx:     layer.ImEx,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
@@ -100,6 +116,115 @@ func movePlanOf[RQ freighter.Payload](
 		Expect(ok).To(BeTrue())
 		return moved.Plan, nil
 	}
+}
+
+// deleteOf returns a change that deletes ch.
+func deleteOf(ch channel.Channel) apiimpact.Change {
+	return apiimpact.Change{Variant: apiimpact.DeleteChange{
+		Records: []resource.ID{channel.ResourceID(ch.Key())},
+	}}
+}
+
+// moveTo returns a change that moves live into the folder g.
+func moveTo(g group.Group, live channel.Channel) apiimpact.Change {
+	return apiimpact.Change{Variant: apiimpact.MoveChannelsChange{
+		Channels: []channel.Key{live.Key()},
+		Group:    &g.Key,
+	}}
+}
+
+// refused matches the denial of a record that the subject cannot retrieve, which holds
+// none of hidden.
+func refused(hidden ...string) types.GomegaMatcher {
+	matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
+	matchers = append(
+		matchers,
+		MatchError(access.ErrDenied),
+		MatchError(ContainSubstring("a record that it cannot retrieve")),
+	)
+	for _, h := range hidden {
+		matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
+	}
+	return SatisfyAll(matchers...)
+}
+
+// createRunningTask creates a Modbus read task that reads ch and reports that it runs,
+// on a new rack, because the rack monitor marks the tasks of a silent rack as not
+// running.
+func createRunningTask(
+	ctx context.Context,
+	db *gorp.DB,
+	layer *service.Layer,
+	ch channel.Key,
+) task.Task {
+	GinkgoHelper()
+	r := rack.Rack{Name: "Driver"}
+	dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+			return err
+		}
+		return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
+	})).To(Succeed())
+	t := task.Task{
+		Name: "modbus_read",
+		Type: "modbus_read",
+		Rack: r.Key,
+		Config: msgpack.EncodedJSON{
+			"device": dev.Key,
+			"channels": []any{map[string]any{
+				"type":    "coil",
+				"key":     "coil-1",
+				"channel": ch,
+			}},
+		},
+		Status: &task.Status{
+			Variant: status.VariantSuccess,
+			Message: "Task is running",
+			Time:    telem.Now(),
+			Details: task.StatusDetails{Running: true},
+		},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return layer.Task.NewWriter(tx).Create(ctx, &t)
+	})).To(Succeed())
+	return t
+}
+
+// streamCommands sends each command written to the task command channel of layer on
+// the returned channel. It returns once the stream is live.
+func streamCommands(ctx context.Context, layer *service.Layer) <-chan task.Command {
+	GinkgoHelper()
+	streamer := MustSucceed(layer.Framer.NewStreamer(ctx, framer.StreamerConfig{
+		Keys:        channel.Keys{layer.Task.CommandChannelKey()},
+		SendOpenAck: true,
+	}))
+	requests, responses := confluencetestutil.Attach(streamer, 2)
+	sCtx, cancel := signal.Isolated()
+	shutdown := signal.NewHardShutdown(sCtx, cancel)
+	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	Eventually(responses.Outlet()).Should(Receive())
+	commands := make(chan task.Command, 16)
+	done := make(chan struct{})
+	go func() {
+		defer GinkgoRecover()
+		defer close(done)
+		for res := range responses.Outlet() {
+			for series := range res.Frame.Series() {
+				for sample := range series.Samples() {
+					var cmd task.Command
+					Expect(json.Unmarshal(sample, &cmd)).To(Succeed())
+					commands <- cmd
+				}
+			}
+		}
+	}()
+	DeferCleanup(func() {
+		requests.Close()
+		Eventually(done).Should(BeClosed())
+		Expect(shutdown.Close()).To(Succeed())
+	})
+	return commands
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

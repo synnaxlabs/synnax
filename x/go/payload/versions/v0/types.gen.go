@@ -210,7 +210,7 @@ type TimestampRead struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TimestampRead) Validate() error {
-	v := validate.New("TimestampRead")
+	v := validate.New()
 	v.Ternaryf("time_format", !t.TimeFormat.IsValid(), "invalid time_format: %v", t.TimeFormat)
 	return v.Error()
 }

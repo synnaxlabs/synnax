@@ -12,6 +12,7 @@ package gorp_test
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +25,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -94,7 +94,7 @@ var _ = Describe("DB", func() {
 		BeforeEach(func() {
 			runDB = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 			nameIdx = gorp.NewLookupIndex(
-				"name", func(e **indexedEntry) string { return (*e).Name },
+				"name", func(e *indexedEntry) string { return e.Name },
 			)
 		})
 		openTable := func(ctx context.Context) (*gorp.Table[int32, *indexedEntry], error) {
@@ -270,7 +270,7 @@ var _ = Describe("DB", func() {
 			"Should commit the transaction if the callback returns nil",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 1, Data: "One"})).
+					return gorp.NewCreate[int32, *entry]().Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, tx)
 				})).To(Succeed())
 				var res *entry
@@ -286,7 +286,7 @@ var _ = Describe("DB", func() {
 			"Should not commit the transaction if the callback returns an error",
 			func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[int32, *entry]().Entry(new(&entry{ID: 1, Data: "One"})).
+					return gorp.NewCreate[int32, *entry]().Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, tx)
 				})).To(Succeed())
 				Expect(
@@ -331,7 +331,7 @@ var _ = Describe("DB", func() {
 			func(ctx SpecContext) {
 				first := lockDB.OpenTx()
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "One"})).
+					Entry(&entry{ID: 1, Data: "One"}).
 					Exec(ctx, first)).To(Succeed())
 				opened := openAsync()
 				Consistently(opened, 50*time.Millisecond).ShouldNot(Receive())
@@ -366,7 +366,7 @@ var _ = Describe("DB", func() {
 				written := make(chan error, 1)
 				go func() {
 					written <- gorp.NewCreate[int32, *entry]().
-						Entry(new(&entry{ID: 1, Data: "One"})).
+						Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, lockDB)
 				}()
 				Consistently(written, 50*time.Millisecond).ShouldNot(Receive())
@@ -387,7 +387,7 @@ var _ = Describe("DB", func() {
 				)
 				defer disconnect()
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "One"})).
+					Entry(&entry{ID: 1, Data: "One"}).
 					Exec(ctx, lockDB)).To(Succeed())
 				Eventually(observed).Should(Receive(Succeed()))
 			},
@@ -406,7 +406,7 @@ var _ = Describe("DB", func() {
 					pebblekv.Wrap(MustSucceed(pebble.Open("", &pebble.Options{
 						FS:     fs,
 						Logger: logger,
-					})), logger),
+					})), pebblekv.Config{Logger: logger}),
 					gorp.WithCodec(msgpack.Codec),
 				))
 				release := sync.OnceFunc(func() { close(fs.release) })
@@ -417,7 +417,7 @@ var _ = Describe("DB", func() {
 				))
 				first := syncDB.OpenTx()
 				Expect(gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "One"})).
+					Entry(&entry{ID: 1, Data: "One"}).
 					Exec(ctx, first)).To(Succeed())
 				fs.armed.Store(true)
 				committed := make(chan error, 1)
@@ -473,7 +473,7 @@ var _ = Describe("DB", func() {
 				committed := make(chan error, 1)
 				go func() {
 					committed <- gorp.NewCreate[int32, *entry]().
-						Entry(new(&entry{ID: 1, Data: "One"})).
+						Entry(&entry{ID: 1, Data: "One"}).
 						Exec(ctx, lockDB)
 				}()
 				Consistently(committed, 2*waitWarning).ShouldNot(Receive())
@@ -523,10 +523,10 @@ var _ = Describe("DB", func() {
 			)
 			BeforeEach(func(ctx SpecContext) {
 				nameIdx = gorp.NewLookupIndex(
-					"name", func(e **indexedEntry) string { return (*e).Name },
+					"name", func(e *indexedEntry) string { return e.Name },
 				)
 				scoreIdx = gorp.NewSortedIndex(
-					"score", func(e **indexedEntry) int64 { return (*e).Score },
+					"score", func(e *indexedEntry) int64 { return e.Score },
 				)
 				textIdx = newTextIndex()
 				table = DeferClose(
@@ -598,8 +598,8 @@ var _ = Describe("DB", func() {
 				}),
 				Entry("by a scan", func() gorp.Filter[int32, *indexedEntry] {
 					return gorp.Match(
-						func(_ gorp.Context, e **indexedEntry) (bool, error) {
-							return (*e).Name == "beta", nil
+						func(_ gorp.Context, e *indexedEntry) (bool, error) {
+							return e.Name == "beta", nil
 						},
 					)
 				}),
@@ -716,7 +716,7 @@ var _ = Describe("DB", func() {
 				It("Should see the writes of a transaction", func(ctx SpecContext) {
 					tx := DeferClose(lockDB.OpenTx())
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 3, Name: "gamma"})).
+						Entry(&indexedEntry{ID: 3, Name: "gamma"}).
 						Exec(ctx, tx)).To(Succeed())
 					var res []*indexedEntry
 					Expect(table.NewRetrieve().
@@ -753,7 +753,7 @@ var _ = Describe("DB", func() {
 				func(ctx SpecContext) {
 					tx := lockDB.OpenTx()
 					Expect(table.NewCreate().
-						Entry(new(&indexedEntry{ID: 3, Name: "gamma"})).
+						Entry(&indexedEntry{ID: 3, Name: "gamma"}).
 						Exec(ctx, tx)).To(Succeed())
 					read := readAsync(ctx)
 					Consistently(read, 50*time.Millisecond).ShouldNot(Receive())
@@ -806,7 +806,7 @@ var _ = Describe("DB", func() {
 			}
 			create = func(ctx context.Context, tx gorp.Tx) error {
 				return gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "One"})).
+					Entry(&entry{ID: 1, Data: "One"}).
 					Exec(ctx, tx)
 			}
 			exists = func(ctx context.Context) bool {
@@ -893,14 +893,22 @@ var _ = Describe("DB", func() {
 			}
 			create = func(ctx context.Context, tx gorp.Tx) error {
 				return gorp.NewCreate[int32, *entry]().
-					Entry(new(&entry{ID: 1, Data: "One"})).
+					Entry(&entry{ID: 1, Data: "One"}).
 					Exec(ctx, tx)
 			}
 		)
 		BeforeEach(func() {
 			events = nil
 			hookDB = DeferClose(gorp.Wrap(
-				storeCommits{DB: memkv.New(), events: &events},
+				memkv.NewHooked(pebblekv.Config{OnCommit: func(
+					_ context.Context,
+					_ iter.Seq[[]byte],
+					commit func() error,
+				) error {
+					err := commit()
+					events = append(events, "store commit")
+					return err
+				}}),
 				gorp.WithCodec(msgpack.Codec),
 			))
 		})
@@ -948,8 +956,9 @@ var _ = Describe("DB", func() {
 		It(
 			"Should run hooks with committed false when the store commit fails",
 			func(ctx SpecContext) {
+				failed := true
 				failing := DeferClose(gorp.Wrap(
-					&failingKV{DB: memkv.New(), failed: true},
+					openFailingKV(&failed),
 					gorp.WithCodec(msgpack.Codec),
 				))
 				Expect(failing.WithTx(ctx, func(tx gorp.Tx) error {
@@ -988,24 +997,3 @@ var _ = Describe("DB", func() {
 		})
 	})
 })
-
-// storeCommits records in events each time a commit of the store returns.
-type storeCommits struct {
-	kv.DB
-	events *[]string
-}
-
-func (s storeCommits) OpenTx() kv.Tx {
-	return storeCommit{Tx: s.DB.OpenTx(), events: s.events}
-}
-
-type storeCommit struct {
-	kv.Tx
-	events *[]string
-}
-
-func (c storeCommit) Commit(ctx context.Context, opts ...any) error {
-	err := c.Tx.Commit(ctx, opts...)
-	*c.events = append(*c.events, "store commit")
-	return err
-}

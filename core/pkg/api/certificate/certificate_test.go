@@ -21,12 +21,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -434,36 +433,44 @@ var _ = Describe("Service", func() {
 			var (
 				u   user.User
 				c   certificate.Certificate
-				dev device.Device
+				srv opcua.Server
 			)
 			BeforeEach(func(ctx SpecContext) {
 				u = createUser(ctx)
 				grant(ctx, u.ResourceID(), retrieves, certificateType)
 				c = createCertificate(ctx, "Plant")
-				dev = device.Device{
-					Key:      uuid.New().String(),
-					Rack:     svc.Rack.EmbeddedKey,
-					Location: "opc.tcp://plc:4840",
-					Make:     "opc",
-					Model:    "OPC UA",
-					Name:     "PLC",
-					Properties: msgpack.EncodedJSON{"connection": map[string]any{
-						"server_certificate": c.Base().Key.String(),
-					}},
+				var ch opcua.SecuredChannel
+				ch.SetDefaults()
+				ch.Policy = opcua.SecurityPolicyBasic256Sha256
+				ch.ServerTrust = opcua.Trust{
+					Variant: opcua.PinnedTrust{Certificate: c.Base().Key},
+				}
+				var conn opcua.Connection
+				conn.SetDefaults()
+				conn.Endpoint = "opc.tcp://plc:4840"
+				conn.Auth = opcua.Auth{Variant: opcua.AnonymousAuth{}}
+				conn.Security = opcua.Security{
+					Variant: opcua.SignSecurity{SecuredChannel: ch},
+				}
+				srv = opcua.Server{
+					Key:        uuid.New(),
+					Rack:       svc.Rack.EmbeddedKey,
+					Name:       "PLC",
+					Connection: conn,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Device.NewWriter(tx).Create(ctx, &dev)
+					return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &srv)
 				})).To(Succeed())
 			})
 			It("Should return the resources that use each certificate",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(ctx, u.ResourceID(), retrieves, opcua.ResourceID(srv.Key))
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeysWithUses(c.Base().Key)),
 					)
 					Expect(res.Certificates).To(HaveLen(1))
 					Expect(res.Certificates[0].Base().Uses).
-						To(Equal([]resource.ID{device.ResourceID(dev.Key)}))
+						To(Equal([]resource.ID{opcua.ResourceID(srv.Key)}))
 				},
 			)
 			It("Should leave out the uses that the caller cannot read",
@@ -477,7 +484,7 @@ var _ = Describe("Service", func() {
 			)
 			It("Should leave uses nil when the request does not ask for them",
 				func(ctx SpecContext) {
-					grant(ctx, u.ResourceID(), retrieves, device.ResourceID(dev.Key))
+					grant(ctx, u.ResourceID(), retrieves, opcua.ResourceID(srv.Key))
 					res := MustSucceed(
 						retrieve(AuthedCtx(ctx, u), whereKeys(c.Base().Key)),
 					)

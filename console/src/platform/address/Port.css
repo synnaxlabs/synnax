@@ -1,0 +1,25 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The width fits the five digits of the top port, the padding of the input, and 1rem
+   of slack. The input sets it, because ch takes the font of the element it is on. */
+.console-port-input {
+    flex-grow: 0;
+
+    & input {
+        width: calc(5ch + 4rem);
+    }
+}
+
+/* A form section sets a numeric to the control width of the container around it. */
+:has(> .console-port-input) {
+    --pluto-control-width: fit-content;
+}

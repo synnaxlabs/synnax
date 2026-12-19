@@ -9,11 +9,11 @@
 
 import ast
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+from scripts_common import git, init_repo
 
 from reliability import (
     JOB_NAME,
@@ -70,31 +70,15 @@ FILES = {
 Repo = tuple[Path, str]
 
 
-def git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Repo:
     root = tmp_path_factory.mktemp("repo")
-    git(root, "init", "-q", "-b", "main")
+    init_repo(root)
     for path, text in FILES.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
     git(root, "add", ".")
-    git(
-        root,
-        "-c",
-        "user.email=ci@synnaxlabs.com",
-        "-c",
-        "user.name=ci",
-        "commit",
-        "-q",
-        "-m",
-        "tests",
-    )
+    git(root, "commit", "-q", "-m", "tests")
     return root, git(root, "rev-parse", "HEAD")
 
 
@@ -377,24 +361,14 @@ class TestShippedChanges:
     def test_should_list_every_change_outside_unshipped_folders(
         self, tmp_path: Path
     ) -> None:
-        git(tmp_path, "init", "-q", "-b", "main")
+        init_repo(tmp_path)
 
         def commit(files: dict[str, str]) -> str:
             for path, text in files.items():
                 (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
                 (tmp_path / path).write_text(text)
             git(tmp_path, "add", ".")
-            git(
-                tmp_path,
-                "-c",
-                "user.email=ci@synnaxlabs.com",
-                "-c",
-                "user.name=ci",
-                "commit",
-                "-q",
-                "-m",
-                "change",
-            )
+            git(tmp_path, "commit", "-q", "-m", "change")
             return git(tmp_path, "rev-parse", "HEAD")
 
         files = [

@@ -80,13 +80,15 @@ CellConfig union on variant {
             @ref kind      use
             @ref on_delete weak
         }
-        rolling_average   int32 = 1 {
-            @doc value "is the sample window for rolling-average smoothing."
-        }
-        precision         int32?            {
+        rolling_average   uint16 = 1 {
             @doc value """
-                is the number of decimal places shown. When absent the formatter picks
-                the precision; zero shows whole numbers.
+                is the number of samples in the rolling average. 1 shows each sample as
+                it arrives.
+            """
+        }
+        precision         uint8?            {
+            @doc value """
+                is the number of decimal places shown, from 0 to 17. Absent shows 2.
             """
         }
         notation          notation.Notation = notation.NotationStandard {

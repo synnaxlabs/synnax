@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/crdt"
@@ -490,14 +489,14 @@ var _ = Describe("Change propagation", Ordered, func() {
 			move(ctx, b, l2.Key)
 			a := createArc(ctx, arc.TypeModule, "pt_a", "import pt_l1.pt_l2.pt_b\n\n"+
 				"export func value() {t u8} i64 { return pt_b.value() + 1 }\n\n"+
-				"export stage relay { pt_b.doubled + 1 -> pt_out }")
+				"export stage relay() { pt_b.doubled + 1 -> pt_out }")
 			move(ctx, a, l1.Key)
 			auto := createArc(
 				ctx,
 				arc.TypeAutomation,
 				"pt_auto",
 				"import pt_l1.pt_a\n\npt_trig -> pt_a.value() -> pt_out\n"+
-					"pt_trig == 1 => pt_a.relay",
+					"pt_trig == 1 => pt_a.relay()",
 			)
 			key := deploy(ctx, auto)
 			before := configHash(ctx, key)()
@@ -771,7 +770,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			record(ctx, a)
 			Expect(write(ctx, func(w arc.Writer) error {
 				tsk, err := w.UpdateTask(
-					ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key)},
+					ctx,
+					a.Base().Key,
+					arc.TaskUpdate{Unbind: true},
 				)
 				Expect(tsk).To(BeNil())
 				return err

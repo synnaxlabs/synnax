@@ -32,8 +32,30 @@
 #include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
-#include "core/pkg/service/ni/device/pb/ni_device.pb.h"
+namespace api::ni_device::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ni_device::pb {
+class AnalogInputPort;
+class AnalogInputPorts;
+class AnalogOutputChannels;
+class AnalogOutputPort;
+class Configuration;
+class CounterInputChannels;
+class CounterPort;
+class Device;
+class DigitalInputChannels;
+class DigitalOutputChannels;
+class DigitalPort;
+class Hardware;
+class Identity;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ni::device {
 
@@ -260,6 +282,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> model;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+    /// @brief chassis selects by chassis.
+    ::x::filter::Field<::x::filter::Set<::synnax::ni::chassis::Key>> chassis;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {

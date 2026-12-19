@@ -125,7 +125,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 }
 
 func (c FactoryConfig) Validate() error {
-	v := validate.New("arc.task.factory")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)

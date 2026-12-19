@@ -11,57 +11,9 @@ package confluence
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/signal"
 )
-
-// ObservableTransformPublisher is a Source that subscribes to an ObservableSubscriber,
-// transforms the value through a provided transform function, and publishes the
-// transformed value to its outlets.
-type ObservableTransformPublisher[V Value, T Value] struct {
-	alamos.Instrumentation
-	AbstractUnarySource[T]
-	Transform TransformFunc[V, T]
-	observe.Observable[V]
-}
-
-// Flow implements the Flow interface.
-func (ts *ObservableTransformPublisher[V, T]) Flow(ctx signal.Context, opts ...Option) {
-	o := NewOptions(opts)
-	o.AttachClosables(ts.Out)
-	// Registering before Flow returns lets a value notified right after Flow reach the
-	// outlet.
-	remove := ts.OnChange(func(_ context.Context, v V) {
-		t, ok, err := ts.Transform(ctx, v)
-		if err != nil {
-			ts.L.Error(
-				fmt.Sprintf("observable transform publisher: transform error: %s", err),
-			)
-			return
-		}
-		if !ok {
-			return
-		}
-		if err = signal.SendUnderContext(
-			ctx,
-			ts.Out.Inlet(),
-			t,
-		); err != nil &&
-			ctx.Err() == nil {
-			ts.L.Error(
-				fmt.Sprintf("observable transform publisher: send error: %s", err),
-			)
-		}
-	})
-	ctx.Go(func(ctx context.Context) error {
-		<-ctx.Done()
-		remove()
-		return ctx.Err()
-	}, o.Signal...)
-}
 
 // ObservableSubscriber is a Sink that allows callers to subscribe to values passed to
 // it.

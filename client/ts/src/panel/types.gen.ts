@@ -19,21 +19,28 @@ import { resource } from "@/resource";
 import { user } from "@/user";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const viewZSchema = z.object({
+  /** type is the type identifier used to select a renderer. */
+  type: z.string(),
+});
+type ViewZSchema = typeof viewZSchema;
+export interface ViewZ extends ViewZSchema {}
 /**
  * View is an inline, self-describing view with no backing Core document. Used for
  * app-views and tools (docs, explorers, task forms, and the selector pickers).
  */
-export const viewZ = z.object({
-  /** type is the type identifier used to select a renderer. */
-  type: z.string(),
-});
+export const viewZ: ViewZ = viewZSchema;
 export interface View extends z.infer<typeof viewZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of panels. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const tabKeyZ = z.uuid();
@@ -41,9 +48,7 @@ export type TabKey = z.infer<typeof tabKeyZ>;
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** TabBase carries the identity shared by every tab variant. */
-export const tabBaseZ = z.object({
+const tabBaseZSchema = z.object({
   /**
    * key is the stable unique identifier of this tab within the panel. It is independent
    * of the tab's content, so a tab's content may be swapped without changing the tab's
@@ -51,6 +56,10 @@ export const tabBaseZ = z.object({
    */
   key: tabKeyZ.default(uuid.create),
 });
+type TabBaseZSchema = typeof tabBaseZSchema;
+export interface TabBaseZ extends TabBaseZSchema {}
+/** TabBase carries the identity shared by every tab variant. */
+export const tabBaseZ: TabBaseZ = tabBaseZSchema;
 export interface TabBase extends z.infer<typeof tabBaseZ> {}
 
 /** Where is a filter that selects panels. */
@@ -82,20 +91,21 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of panels: the sort value and the key of a panel.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the panel at the position. */
   key: keyZ,
   /** name is the name of the panel at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of panels: the sort value and the key of a panel.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** ResourceTab is a tab displaying a backing Core document. */
-export const resourceTabZ = tabBaseZ.extend({
+const resourceTabZSchema = tabBaseZ.extend({
   variant: z.literal("resource"),
   /**
    * resource is the visualization resource displayed by this tab, set via
@@ -103,22 +113,35 @@ export const resourceTabZ = tabBaseZ.extend({
    */
   resource: resource.idZ,
 });
+type ResourceTabZSchema = typeof resourceTabZSchema;
+export interface ResourceTabZ extends ResourceTabZSchema {}
+/** ResourceTab is a tab displaying a backing Core document. */
+export const resourceTabZ: ResourceTabZ = resourceTabZSchema;
 export interface ResourceTab extends z.infer<typeof resourceTabZ> {}
 
+const viewTabZSchema = tabBaseZ.extend(viewZ.shape).extend({
+  variant: z.literal("view"),
+});
+type ViewTabZSchema = typeof viewTabZSchema;
+export interface ViewTabZ extends ViewTabZSchema {}
 /**
  * ViewTab is a tab displaying an inline, self-describing view. Unlike a resource, a
  * view has no backing Core document: its type alone selects the renderer. Used for
  * app-views and tools (docs, explorers, task forms, and the selector pickers).
  */
-export const viewTabZ = tabBaseZ.extend(viewZ.shape).extend({
-  variant: z.literal("view"),
-});
+export const viewTabZ: ViewTabZ = viewTabZSchema;
 export interface ViewTab extends z.infer<typeof viewTabZ> {}
 
 export const TAB_TYPES = ["resource", "view"] as const;
-export const tabTypeZ = z.enum(TAB_TYPES);
+const tabTypeZSchema = z.enum(TAB_TYPES);
+type TabTypeZSchema = typeof tabTypeZSchema;
+export interface TabTypeZ extends TabTypeZSchema {}
+export const tabTypeZ: TabTypeZ = tabTypeZSchema;
 export type TabType = z.infer<typeof tabTypeZ>;
 
+const tabZSchema = z.discriminatedUnion("variant", [resourceTabZ, viewTabZ]);
+type TabZSchema = typeof tabZSchema;
+export interface TabZ extends TabZSchema {}
 /**
  * Tab is a single tab in a leaf. Tab content is a discriminated union: a resource (a
  * backing Core document, e.g. a line plot) or a view (an inline, self-describing
@@ -127,7 +150,7 @@ export type TabType = z.infer<typeof tabTypeZ>;
  * (name, icon, closability) are resolved at render time from the content. A resource
  * may back at most one tab per panel; views may repeat.
  */
-export const tabZ = z.discriminatedUnion("variant", [resourceTabZ, viewTabZ]);
+export const tabZ: TabZ = tabZSchema;
 export type Tab = ResourceTab | ViewTab;
 
 export const TAB_SCHEMAS: {
@@ -136,9 +159,7 @@ export const TAB_SCHEMAS: {
   resource: resourceTabZ,
   view: viewTabZ,
 };
-
-/** RetrieveRequest is a request to retrieve panels. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the panels that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the panels. An absent order returns them in no set order. */
@@ -146,15 +167,22 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the panels strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve panels. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type NewTab = z.input<typeof tabZ>;
 
-/** LeafNode is a leaf node in the panel tree displaying a tab strip. */
-export const leafNodeZ = z.object({
+const leafNodeZSchema = z.object({
   variant: z.literal("leaf"),
   /** tabs is the ordered list of tabs in this leaf. */
   tabs: tabZ.array().default(() => []),
 });
+type LeafNodeZSchema = typeof leafNodeZSchema;
+export interface LeafNodeZ extends LeafNodeZSchema {}
+/** LeafNode is a leaf node in the panel tree displaying a tab strip. */
+export const leafNodeZ: LeafNodeZ = leafNodeZSchema;
 export interface LeafNode extends z.infer<typeof leafNodeZ> {}
 
 /** SplitNode is an interior split node dividing its area between two children. */
@@ -179,15 +207,21 @@ export const splitNodeZ = z.object({
 export interface SplitNode extends z.infer<typeof splitNodeZ> {}
 
 export const NODE_TYPES = ["leaf", "split"] as const;
-export const nodeTypeZ = z.enum(NODE_TYPES);
+const nodeTypeZSchema = z.enum(NODE_TYPES);
+type NodeTypeZSchema = typeof nodeTypeZSchema;
+export interface NodeTypeZ extends NodeTypeZSchema {}
+export const nodeTypeZ: NodeTypeZ = nodeTypeZSchema;
 export type NodeType = z.infer<typeof nodeTypeZ>;
 
+const nodeZSchema = z.discriminatedUnion("variant", [leafNodeZ, splitNodeZ]);
+type NodeZSchema = typeof nodeZSchema;
+export interface NodeZ extends NodeZSchema {}
 /**
  * Node is a node in the panel tree: either a leaf displaying a tab strip or an interior
  * split. Nodes are identified by path-derived numeric keys during traversal (1 = root,
  * 2k = first child, 2k+1 = last child).
  */
-export const nodeZ = z.discriminatedUnion("variant", [leafNodeZ, splitNodeZ]);
+export const nodeZ: NodeZ = nodeZSchema;
 export type Node = LeafNode | SplitNode;
 
 export const NODE_SCHEMAS: {
@@ -196,9 +230,7 @@ export const NODE_SCHEMAS: {
   leaf: leafNodeZ,
   split: splitNodeZ,
 };
-
-/** Panel is a tree of visualization tabs in a project. */
-export const panelZ = z.object({
+const panelZSchema = z.object({
   /** key is the unique identifier for this panel. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the panel. */
@@ -222,14 +254,20 @@ export const panelZ = z.object({
   /** owner is the user whose draft the panel is. Nil for a shared panel. */
   owner: user.keyZ.optional(),
 });
+type PanelZSchema = typeof panelZSchema;
+export interface PanelZ extends PanelZSchema {}
+/** Panel is a tree of visualization tabs in a project. */
+export const panelZ: PanelZ = panelZSchema;
 export interface Panel extends z.infer<typeof panelZ> {}
 export interface New extends z.input<typeof panelZ> {}
-
-/** RetrieveResponse holds the panels a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** panels are the panels the request selects. */
   panels: panelZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the panels a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("panel");

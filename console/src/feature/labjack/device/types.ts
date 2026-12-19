@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
+import { type channel, rack } from "@synnaxlabs/client";
 import { bounds, type record } from "@synnaxlabs/x";
 
 import type { Device } from "@/platform/device";
@@ -15,7 +15,7 @@ import type { Device } from "@/platform/device";
 export const MAKE = "LabJack";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
-export const INTEGRATION_KEY = "labjack";
+export const INTEGRATION_KEY = rack.integrationZ.enum.labjack;
 
 export const SCAN_TYPE = "labjack_scan";
 

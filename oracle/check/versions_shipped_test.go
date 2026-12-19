@@ -52,7 +52,7 @@ Channel struct {
 	)
 	var root, releaseRoot string
 
-	messages := func() []string {
+	findings := func() []check.Finding {
 		GinkgoHelper()
 		chains := MustSucceed(versions.Discover(root))
 		report := check.NewVersionsGate().Run(
@@ -69,8 +69,14 @@ Channel struct {
 				Shipped:  &check.Release{Tag: "core/v0.60.1", Root: releaseRoot},
 			},
 		)
-		msgs := make([]string, len(report.Findings))
-		for i, f := range report.Findings {
+		return report.Findings
+	}
+
+	messages := func() []string {
+		GinkgoHelper()
+		fs := findings()
+		msgs := make([]string, len(fs))
+		for i, f := range fs {
 			msgs[i] = f.Message
 		}
 		return msgs
@@ -494,6 +500,118 @@ Channel struct {
 		})
 	})
 
+	Describe("Renamed chains", func() {
+		const (
+			marker    = "schemas/synnax/versions/channel/renamed"
+			renamedV0 = "schemas/synnax/versions/signal/v0.oracle"
+			renamedV1 = "schemas/synnax/versions/signal/v1.oracle"
+		)
+
+		BeforeEach(func() {
+			write(root, marker, "schemas/synnax/signal\n")
+		})
+
+		It("Should pass a shipped chain whose shape holds at its new path", func() {
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should pass a renamed chain that adds a version", func() {
+			write(root, renamedV0, shippedV0)
+			write(root, renamedV1, `
+Status = v0.Status
+
+Channel struct extends v0.Channel {
+    rate float64
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(BeEmpty())
+		})
+
+		It("Should fail a renamed chain that changes the stored shape", func() {
+			write(root, renamedV0, `
+Status struct {
+    message string
+}
+
+Channel struct {
+    key    uuid @key
+    name   string = "b"
+    status Status? {
+        @go marshal omit
+    }
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(ContainElement(
+				shapeChange("Channel.name", "changes its default"),
+			))
+		})
+
+		It("Should fail a renamed chain that removes a stored type", func() {
+			write(root, renamedV0, `
+Other struct {
+    key uuid @key
+
+    @go marshal
+}
+`)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel v0 removes Channel, which core/v0.60.1 shipped",
+			))
+		})
+
+		It("Should name the file at the new path in a renamed chain's finding", func() {
+			write(root, renamedV0, `
+Other struct {
+    key uuid @key
+
+    @go marshal
+}
+`)
+			fs := findings()
+			Expect(fs).To(HaveLen(1))
+			Expect(fs[0].Path).To(Equal(renamedV0))
+			Expect(fs[0].FixHint).To(Equal(
+				"restore schemas/synnax/versions/channel/v0.oracle from core/v0.60.1 as " +
+					renamedV0 + " and change the shape in a new version",
+			))
+		})
+
+		It("Should fail a renamed chain that drops a shipped version", func() {
+			write(releaseRoot, v1Path, `
+import "schemas/synnax/versions/channel/v0"
+
+Status = v0.Status
+Channel = v0.Channel
+`)
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(ConsistOf(
+				"schemas/synnax/channel v1 is gone, which core/v0.60.1 shipped",
+			))
+		})
+
+		It("Should fail a rename to a chain that the release also shipped", func() {
+			write(releaseRoot, renamedV0, shippedV0)
+			write(root, renamedV0, shippedV0)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel is renamed to schemas/synnax/signal, which " +
+					"core/v0.60.1 also shipped",
+			))
+		})
+
+		It("Should fail a rename to a path with no version chain", func() {
+			write(root, "schemas/synnax/versions/other/v0.oracle", shippedV0)
+			Expect(messages()).To(ContainElement(
+				"schemas/synnax/channel is renamed to schemas/synnax/signal, which has " +
+					"no version chain",
+			))
+		})
+	})
+
 	Describe("Rejected changes", func() {
 		It("Should fail a changed default in a shipped version file", func() {
 			write(releaseRoot, v0Path, `
@@ -750,6 +868,39 @@ Channel struct {
 				shapeChange("Channel.mode", "member write changes its value"),
 			))
 		})
+
+		DescribeTable("Should check a string list typed as an enum",
+			func(domain, reason string) {
+				write(releaseRoot, v0Path, `
+Channel struct {
+    key  uuid @key
+    tags string[] = []
+
+    @go marshal
+}
+`)
+				write(root, v0Path, `
+Tag enum {
+    a = "a"
+`+domain+`
+}
+
+Channel struct {
+    key  uuid @key
+    tags Tag[] = []
+
+    @go marshal
+}
+`)
+				if reason == "" {
+					Expect(messages()).To(BeEmpty())
+					return
+				}
+				Expect(messages()).To(ConsistOf(shapeChange("Channel.tags", reason)))
+			},
+			Entry("pass an enum that drops unknown values", "    @unknown drop", ""),
+			Entry("fail an enum that keeps them", "", "changes from string to an enum"),
+		)
 
 		It("Should fail a changed field type", func() {
 			write(releaseRoot, v0Path, `

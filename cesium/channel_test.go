@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -100,7 +99,7 @@ var _ = Describe("Channel", Ordered, func() {
 					),
 					Entry(
 						"ChannelKey has index - LocalIndex does not exist",
-						"index: channel <9994>: does not exist",
+						"index: channel <9994>: channel not found",
 						cesium.Channel{
 							Key:      9997,
 							Index:    9994,
@@ -140,7 +139,7 @@ var _ = Describe("Channel", Ordered, func() {
 						sub := MustSucceed(fs.Sub("closed-fs"))
 						key := cesium.ChannelKey(1)
 						subDB := openDBOnFS(ctx, sub)
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 						Expect(subDB.CreateChannel(
 							ctx,
 							cesium.Channel{
@@ -161,7 +160,7 @@ var _ = Describe("Channel", Ordered, func() {
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
+						Expect(subDB.Close(ctx)).To(Succeed())
 
 						Expect(subDB.RetrieveChannel(ctx, key)).Error().
 							To(MatchError(cesium.ErrDBClosed))
@@ -466,29 +465,6 @@ func (h *syncHold) wait() {
 	<-h.release
 }
 
-// holdSyncFS holds the file syncs of the file system that it wraps with h, except the
-// syncs of the delete intents, so a Delete does not wait for the hold.
-type holdSyncFS struct {
-	fs.FS
-	h *syncHold
-}
-
-func (f holdSyncFS) Sub(name string) (fs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	return holdSyncFS{FS: sub, h: f.h}, err
-}
-
-func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil {
-		return nil, err
-	}
-	if name == "delete-intents" {
-		return file, nil
-	}
-	return holdSyncFile{File: file, h: f.h}, nil
-}
-
 type holdSyncFile struct {
 	fs.File
 	h *syncHold
@@ -497,6 +473,26 @@ type holdSyncFile struct {
 func (f holdSyncFile) Sync() error {
 	f.h.wait()
 	return f.File.Sync()
+}
+
+// holdChannelSyncFS holds the syncs of the channel files of the file system that it
+// wraps with h, so a call that syncs the pointer log does not wait for the hold.
+type holdChannelSyncFS struct {
+	fs.FS
+	h *syncHold
+}
+
+func (f holdChannelSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return holdChannelSyncFS{FS: sub, h: f.h}, err
+}
+
+func (f holdChannelSyncFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || path.Base(name) != "channel" {
+		return file, err
+	}
+	return holdSyncFile{File: file, h: f.h}, nil
 }
 
 var _ = Describe("Channel create", func() {
@@ -515,7 +511,7 @@ var _ = Describe("Channel create", func() {
 	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		db := mustOpenDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 		// Cleanups run last first, so a failed spec releases the hold before it closes
 		// db, which waits for the held create.
 		release := sync.OnceFunc(func() { close(h.release) })
@@ -548,7 +544,7 @@ var _ = Describe("Channel create", func() {
 	It("Should fail a create whose index goes while it syncs", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))
-		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		db := mustOpenDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 		// Cleanups run last first, so a failed spec releases the hold before it closes
 		// db, which waits for the held create.
 		release := sync.OnceFunc(func() { close(h.release) })
@@ -566,10 +562,7 @@ var _ = Describe("Channel create", func() {
 		Eventually(h.held).Should(BeClosed())
 		Expect(db.Delete([]cesium.ChannelKey{index.Key})).To(Succeed())
 		release()
-		Eventually(created).Should(Receive(SatisfyAll(
-			MatchError(query.ErrNotFound),
-			MatchError(ContainSubstring("does not exist")),
-		)))
+		Eventually(created).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
 		Expect(disk.Exists("2")).To(BeFalse())
 		// An empty directory of the deleted index would stop this Open.
 		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
@@ -582,7 +575,7 @@ var _ = Describe("Channel create", func() {
 		func(ctx SpecContext) {
 			h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 			disk := MustSucceed(fault.New(fault.Config{}))
-			db := openDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+			db := openDBOnFS(ctx, holdChannelSyncFS{FS: disk, h: h})
 			release := sync.OnceFunc(func() { close(h.release) })
 			DeferCleanup(release)
 			h.armed.Store(true)
@@ -595,7 +588,7 @@ var _ = Describe("Channel create", func() {
 			}()
 			Eventually(h.held).Should(BeClosed())
 			closed := make(chan error, 1)
-			go func() { closed <- db.Close() }()
+			go func() { closed <- db.Close(ctx) }()
 			Consistently(closed, 100*time.Millisecond).ShouldNot(Receive())
 			release()
 			Eventually(created).Should(Receive(MatchError(cesium.ErrDBClosed)))

@@ -68,6 +68,7 @@ func newStreamCore[RQ, RS freighter.Payload](
 ) streamCore[RQ, RS] {
 	c := streamCore[RQ, RS]{
 		peerMu:             &sync.Mutex{},
+		readMu:             &sync.Mutex{},
 		serverShutdownSig:  serverShutdownSig,
 		normalShutdownSig:  make(chan struct{}),
 		successfulShutdown: make(chan struct{}),
@@ -92,8 +93,12 @@ type streamCoreConfig struct {
 type streamCore[I, O freighter.Payload] struct {
 	// peerMu guards peerCloseErr, which Send and Receive can touch from different
 	// goroutines.
-	peerMu             *sync.Mutex
-	peerCloseErr       error
+	peerMu       *sync.Mutex
+	peerCloseErr error
+	// readMu lets one goroutine read the connection at a time. A handler can return
+	// while a Receive that it started still reads, and the close then drains the
+	// connection.
+	readMu             *sync.Mutex
 	serverShutdownSig  <-chan struct{}
 	normalShutdownSig  chan struct{}
 	successfulShutdown chan struct{}
@@ -140,10 +145,13 @@ func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
 		return WSMessage[I]{}, err
 	}
 	var msg WSMessage[I]
-	return msg, c.codec.DecodeStream(r, &msg)
+	err = c.codec.DecodeStream(r, &msg)
+	return msg, err
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
 	if err := c.peerError(); err != nil {
 		var i I
 		return i, err

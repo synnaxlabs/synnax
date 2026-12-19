@@ -228,9 +228,8 @@ func addBareImportNames(shown []indexedToken, vi int, out set.Set[int]) int {
 func Placeholders(tokens []antlr.Token, cfg parser.Config) [][]antlr.Token {
 	var out [][]antlr.Token
 	for _, t := range tokens {
-		switch t.GetTokenType() {
-		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
-		default:
+		tt := t.GetTokenType()
+		if tt != parser.ArcLexerSTR_LITERAL && tt != parser.ArcLexerSTR_LITERAL_MULTI {
 			continue
 		}
 		lit := t.GetText()

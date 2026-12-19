@@ -517,11 +517,9 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   succeeds. Arc text is a replicated log of edits
   (`core/pkg/service/arc/actions.go:103-113`), so a rename edits it through that log,
   and an open editor merges the edit as it merges another editor's keystrokes. A
-  calculation's text is one string, so its save carries the hash of the stored text that
-  it edits, and the Core refuses a save on a stale hash: a calculation editor opened
-  before a rename never writes the old path back. The save response carries the new
-  hash, and the editor shows the stored text after a refusal. Phase 29 ships both, since
-  its text edits bring the hazard.
+  calculation's text is one string, and the last save wins. An editor opened before a
+  rename and saved after it sends the old path, so its compile fails and the save fails,
+  unless another channel took that path.
 - **Start order**: Migrations, `Declare`, the heals of what `Declare` changed, the first
   compiles, then the API.
 - **The flip**: Phase 31 ships one migration step with a durable done marker. Before the
@@ -787,32 +785,32 @@ or without the flag.
   caller keeps the plain writers, as on `main`. The channel dispatch route heals with
   the defaults and edits the Arc and calculation text that names each path it changes.
   It prepares the text pass before the write lock, as the delete route does. The LSP
-  rename calls that route, so it gives no edits to an editor of a stored Arc's text,
-  whose URI has a `stored` query: the route edits that text. It gives every other
-  document, such as a calculated channel form before its save, the edits of the same
-  helper and Form (§4.5). So a channel rename or move from the Console's channel rename
-  and form, from a client, or from the LSP edits stored text once. The group dispatch
-  route edits text too. Creates stay on the plain writers: a create changes no path that
-  stored text names, text that names its path binds at its next compile (§4.5), and the
-  channel writer heals at every create (§4.12). Migrations keep their own writers.
-  Today's rename, delete, and folder routes call apply with no picks. That runs the
-  action with the defaults and returns no entries; a plan is made only when picks come.
-  The group delete route stays `main`'s one `Delete`: the group writer runs each scope's
-  delete hook in its transaction first, and `channel/tree`'s hook for scope `channel`
-  deletes the folder's tombstones (Folders, below), so every caller passes the group
-  guard. Phase 17 builds the hook with the tombstones, in a new `channel/tree` that
-  holds only it until Phase 40 moves the folder edits there. Until then an ungroup is
-  the client's moves and one folder delete, so the hook deletes the folder's tombstones,
-  as a folder delete does. The channel delete route looks up its keys and paths and
-  deletes in one transaction: one apply over its keys, then one over the keys of its
-  paths, in `main`'s order, so no request changes `main`'s answer. `Declare`, inside
-  `channel`, creates the built-ins that a service makes at open, such as the task
-  command channel or a signals channel. It runs before the text holders open, so it
-  reports the channels that it creates; before the API serves, `channel/tree` applies
-  their heals with the defaults. A migration that moves a channel onto a tombstone's
-  path runs the same heal. No migration of this RFC meets one, since `core/v0.62.0`
-  holds no tombstones. The first free suffix of `Declare` and of the Phase 7 migration
-  skips tombstone paths.
+  rename calls that route, so it gives no edits to an editor of a stored Arc's or
+  calculation's text, whose URI has a `stored` query: the route edits that text. It
+  gives every other document, such as a calculated channel form that creates its
+  channel, the edits of the same helper and Form (§4.5). So a channel rename or move
+  from the Console's channel rename and form, from a client, or from the LSP edits
+  stored text once. The group dispatch route edits text too. Creates stay on the plain
+  writers: a create changes no path that stored text names, text that names its path
+  binds at its next compile (§4.5), and the channel writer heals at every create
+  (§4.12). Migrations keep their own writers. Today's rename, delete, and folder routes
+  call apply with no picks. That runs the action with the defaults and returns no
+  entries; a plan is made only when picks come. The group delete route stays `main`'s
+  one `Delete`: the group writer runs each scope's delete hook in its transaction first,
+  and `channel/tree`'s hook for scope `channel` deletes the folder's tombstones
+  (Folders, below), so every caller passes the group guard. Phase 17 builds the hook
+  with the tombstones, in a new `channel/tree` that holds only it until Phase 40 moves
+  the folder edits there. Until then an ungroup is the client's moves and one folder
+  delete, so the hook deletes the folder's tombstones, as a folder delete does. The
+  channel delete route looks up its keys and paths and deletes in one transaction: one
+  apply over its keys, then one over the keys of its paths, in `main`'s order, so no
+  request changes `main`'s answer. `Declare`, inside `channel`, creates the built-ins
+  that a service makes at open, such as the task command channel or a signals channel.
+  It runs before the text holders open, so it reports the channels that it creates;
+  before the API serves, `channel/tree` applies their heals with the defaults. A
+  migration that moves a channel onto a tombstone's path runs the same heal. No
+  migration of this RFC meets one, since `core/v0.62.0` holds no tombstones. The first
+  free suffix of `Declare` and of the Phase 7 migration skips tombstone paths.
 - **Access**: The plan and apply routes refuse a request that names a record the caller
   cannot retrieve, before any plan, so an apply never acts on effects that the caller
   could not see. The refusal names the key that the caller sent. The API layer checks
@@ -951,8 +949,9 @@ to every lookup.
 - **Phase 22: Uses.** The inspector builds on the shared used-by list
   (`console/src/platform/settings/UsedBy.tsx`), which learns to group uses by direction,
   with no copy.
-- **Phase 21: A view version.** The `channel` view type mints view v4 from v3, which
-  `core/v0.62.0` shipped.
+- **Phase 21: A view variant.** The `channel` view type adds a variant to view v3 in
+  place, with no new version and no migration, because no stored view changes its bytes.
+  The shipped check lets a union gain members.
 - **Phase 27: Used by nothing.** The explorer's "used by nothing" filter reads Phase
   20's Core filter. It lands with the explorer, after Phase 26 fills the Arc's lists,
   since before that a channel that only an Arc reads looks unused.
@@ -975,7 +974,6 @@ the issues of these phases take their blockers from this table too.
 | 3     | Phase 7, so no Core holds calculation records without its text pass, and RFC 0120 Phase 1, which carries code moves that it needs |
 | 25    | RFC 0120 Phase 1, which carries code moves that it needs                                                                          |
 | 29    | Phase 40, which moves the folder edits to `channel/tree`                                                                          |
-| 39    | RFC 0120 Phases 20 to 28 and 52                                                                                                   |
 | 44    | Phase 29's first PR (SY-6541), the rename plan with its heals, whose hidden entries it takes out                                  |
 
 Other RFCs wait on this one: RFC 0120 Phases 21 and 24 on Phase 3, the calculation

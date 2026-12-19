@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
+
 import pytest
 import synnax as sy
 from mypy_boto3_ec2.type_defs import TagTypeDef
@@ -54,6 +56,11 @@ def seat(
     if rejected is not None:
         tags["login-broken"] = seconds(rejected)
     return {"state": state, "region": "us-east-1", "launched": launched, "tags": tags}
+
+
+def pair(first: dict) -> dict[str, dict]:
+    """The seat first, and a second agent seat that is stopped."""
+    return {CLAUDE: first, CLAUDE_2: seat("stopped", name="host-agent-2")}
 
 
 class Instances:
@@ -111,6 +118,13 @@ def seats(client: Client, aws: Instances, store: Secrets | None = None) -> Seats
     return Seats(aws=aws, logins=logins, log=log)
 
 
+def started(client: Client, **step: Any) -> list[str]:
+    """Steps new seats once and returns the instances it started."""
+    aws = Instances()
+    seats(client, aws).step(**step)
+    return aws.started
+
+
 class TestSeatLabels:
     """Tests for mapping instance tags to the labels of a seat's runners."""
 
@@ -118,11 +132,12 @@ class TestSeatLabels:
         labels = seat_labels(seat("stopped")["tags"])
         assert labels == {"agent", "agent-claude", "seat-host-agent-1"}
 
-    def test_should_map_a_review_seat_to_its_runner_labels(self) -> None:
-        labels = seat_labels(
-            seat("stopped", name="host-review-1", pool="review")["tags"]
-        )
-        assert labels == {"review", "seat-host-review-1"}
+    @pytest.mark.parametrize("pool", ["review", "issue"])
+    def test_should_give_the_seats_of_other_pools_no_agent_label(
+        self, pool: str
+    ) -> None:
+        labels = seat_labels(seat("stopped", name=f"host-{pool}-1", pool=pool)["tags"])
+        assert labels == {pool, f"seat-host-{pool}-1"}
 
     def test_should_map_other_instances_to_no_labels(self) -> None:
         assert seat_labels(seat("stopped", pool="other")["tags"]) == set()
@@ -148,35 +163,22 @@ class TestSeats:
     def test_should_start_one_seat_for_several_queued_jobs(
         self, client: Client
     ) -> None:
-        aws = Instances()
-        found = {
-            CLAUDE: seat("stopped"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
-        seats(client, aws).step(queued=[JOB, {"self-hosted", "agent"}], found=found)
-        assert aws.started == [CLAUDE]
+        queued = [JOB, {"self-hosted", "agent"}]
+        assert started(client, queued=queued, found=pair(seat("stopped"))) == [CLAUDE]
 
     def test_should_start_only_the_seat_of_the_agent_a_job_asks_for(
         self, client: Client
     ) -> None:
-        aws = Instances()
         found = {
             CLAUDE: seat("stopped"),
             CODEX: seat("stopped", name="host-agent-4", agent="codex"),
         }
-        seats(client, aws).step(queued=[{"self-hosted", "agent-codex"}], found=found)
-        assert aws.started == [CODEX]
+        queued = [{"self-hosted", "agent-codex"}]
+        assert started(client, queued=queued, found=found) == [CODEX]
 
     def test_should_start_the_seat_a_job_names(self, client: Client) -> None:
-        aws = Instances()
-        found = {
-            CLAUDE: seat("stopped"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
-        seats(client, aws).step(
-            queued=[{"self-hosted", "Linux", "seat-host-agent-2"}], found=found
-        )
-        assert aws.started == [CLAUDE_2]
+        queued = [{"self-hosted", "Linux", "seat-host-agent-2"}]
+        assert started(client, queued=queued, found=pair(seat("stopped"))) == [CLAUDE_2]
 
     def test_should_start_a_stopped_review_seat_for_a_queued_review(
         self, client: Client
@@ -195,82 +197,57 @@ class TestSeats:
     def test_should_not_start_a_review_seat_for_an_agent_job(
         self, client: Client
     ) -> None:
-        aws = Instances()
-        seats(client, aws).step(
-            queued=[JOB, {"self-hosted", "agent"}],
-            found={REVIEW: seat("stopped", name="host-review-1", pool="review")},
-        )
-        assert aws.started == []
+        found = {REVIEW: seat("stopped", name="host-review-1", pool="review")}
+        assert not started(client, queued=[JOB, {"self-hosted", "agent"}], found=found)
 
     def test_should_not_start_a_seat_for_jobs_of_other_pools(
         self, client: Client
     ) -> None:
-        aws = Instances()
         found = {
             CLAUDE: seat("stopped"),
             REVIEW: seat("stopped", name="host-review-1", pool="review"),
         }
-        seats(client, aws).step(
-            queued=[
-                {"self-hosted", "ubuntu-build-bot"},
-                {"self-hosted", "linux"},
-                {"ubuntu-latest"},
-            ],
-            found=found,
-        )
-        assert aws.started == []
+        queued = [
+            {"self-hosted", "ubuntu-build-bot"},
+            {"self-hosted", "linux"},
+            {"ubuntu-latest"},
+        ]
+        assert not started(client, queued=queued, found=found)
 
     def test_should_not_start_a_seat_while_one_is_up(self, client: Client) -> None:
         aws = Instances()
         s = seats(client, aws)
         for state in ("pending", "running"):
-            found = {
-                CLAUDE: seat(state),
-                CLAUDE_2: seat("stopped", name="host-agent-2"),
-            }
+            found = pair(seat(state))
             s.step(queued=[JOB], found=found)
         assert aws.started == []
 
     def test_should_start_another_seat_for_a_job_stuck_beside_a_busy_one(
         self, client: Client
     ) -> None:
-        aws = Instances()
-        found = {
-            CLAUDE: seat("running"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
-        seats(client, aws).step(queued=[JOB], found=found, stuck=[JOB])
-        assert aws.started == [CLAUDE_2]
+        found = pair(seat("running"))
+        assert started(client, queued=[JOB], found=found, stuck=[JOB]) == [CLAUDE_2]
 
     def test_should_not_start_a_seat_for_a_stuck_job_while_disconnected(
         self, client: Client
     ) -> None:
-        aws = Instances()
-        found = {
-            CLAUDE: seat("running"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
-        seats(client, aws).step(queued=[JOB], found=found, stuck=[JOB], connected=False)
-        assert aws.started == []
+        found = pair(seat("running"))
+        assert not started(
+            client, queued=[JOB], found=found, stuck=[JOB], connected=False
+        )
 
     def test_should_not_start_another_seat_for_a_stuck_job_while_one_boots(
         self, client: Client
     ) -> None:
-        aws = Instances()
-        found = {
-            CLAUDE: seat("pending"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
-        seats(client, aws).step(queued=[JOB], found=found, stuck=[JOB])
-        assert aws.started == []
+        found = pair(seat("pending"))
+        assert not started(client, queued=[JOB], found=found, stuck=[JOB])
 
     def test_should_give_a_seat_that_just_launched_time_to_take_a_stuck_job(
         self, client: Client
     ) -> None:
         aws = Instances()
         s = seats(client, aws)
-        up = seat("running", launched=sy.TimeStamp.now())
-        found = {CLAUDE: up, CLAUDE_2: seat("stopped", name="host-agent-2")}
+        found = pair(seat("running", launched=sy.TimeStamp.now()))
         s.step(queued=[JOB], found=found, stuck=[JOB])
         assert aws.started == []
         client.elapsed += FULL_AFTER
@@ -278,14 +255,13 @@ class TestSeats:
         assert aws.started == [CLAUDE_2]
 
     def test_should_start_one_seat_for_several_stuck_jobs(self, client: Client) -> None:
-        aws = Instances()
         found = {
-            CLAUDE: seat("running"),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
+            **pair(seat("running")),
             CLAUDE_3: seat("stopped", name="host-agent-3"),
         }
-        seats(client, aws).step(queued=[JOB, JOB], found=found, stuck=[JOB, JOB])
-        assert aws.started == [CLAUDE_2]
+        assert started(client, queued=[JOB, JOB], found=found, stuck=[JOB, JOB]) == [
+            CLAUDE_2
+        ]
 
     def test_should_start_a_stopping_seat_once_it_has_stopped(
         self, client: Client
@@ -770,10 +746,7 @@ class TestSeats:
     ) -> None:
         aws = Instances()
         until = sy.TimeStamp.now() + sy.TimeSpan.HOUR
-        found = {
-            CLAUDE: seat("running", login="login-ada", until=until),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
+        found = pair(seat("running", login="login-ada", until=until))
         seats(client, aws).step(queued=[JOB], found=found)
         assert aws.started == [CLAUDE_2]
         assert aws.tags[CLAUDE_2] == {"login": "login-bo"}
@@ -810,10 +783,7 @@ class TestSeats:
         store = secrets("login-ada")
         store.tags[f"{PREFIX}login-ada"]["holders"] = f"{ROLE}:{CLAUDE}"
         until = sy.TimeStamp.now() + sy.TimeSpan.HOUR
-        found = {
-            CLAUDE: seat("stopped", login="login-ada", until=until),
-            CLAUDE_2: seat("stopped", name="host-agent-2"),
-        }
+        found = pair(seat("stopped", login="login-ada", until=until))
         seats(client, aws, store).step(
             queued=[{"seat-host-agent-2"}], found=found, enabled=False
         )

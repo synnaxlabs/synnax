@@ -33,25 +33,91 @@ import (
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
 // intent for each key in one entry, and returns once the entry is durable. Run then
 // removes their files. A key that already has a live intent gets no new intent, and Run
-// tries its removal again. The caller holds db.mu.
-func (db *DB) deleteLog(keys []ChannelKey) error {
-	asked := lo.Uniq(keys)
-	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
+// tries its removal again. A clock with no channel gets an intent only when no key
+// outside keys stays on it. It takes db.mu only for the entry: the wait for a delete in
+// flight on a clock of keys, and the load of the users of each clock in parts, come
+// before it. It returns ErrDBClosed after Close, or when the stop of Run closed the log
+// first.
+func (db *DB) deleteLog(asked []ChannelKey) error {
+	asked = lo.Uniq(asked)
+	for {
+		db.mu.Lock()
+		if db.closed.Load() {
+			db.mu.Unlock()
+			return ErrDBClosed
+		}
+		keys, clocks := db.splitDelete(asked)
+		db.mu.Unlock()
+		var (
+			d   *state.Delete
+			err error
+		)
+		if len(clocks) > 0 {
+			if d, err = db.engine.beginIntents(keys, clocks); err != nil {
+				return err
+			}
+		}
+		db.mu.Lock()
+		err = db.logDelete(asked, keys, clocks, d)
+		db.mu.Unlock()
+		if !errors.Is(err, state.ErrStale) {
+			return err
+		}
+	}
+}
+
+// splitDelete returns the keys of asked that Delete gives an intent, and apart from
+// them the clocks of asked with no channel. The caller holds db.mu.
+func (db *DB) splitDelete(asked []ChannelKey) (keys, clocks []ChannelKey) {
+	for _, key := range asked {
 		_, ok := db.mu.channels[key]
-		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
-	})
+		if ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) {
+			keys = append(keys, key)
+		} else if db.hiddenClock(key) {
+			clocks = append(clocks, key)
+		}
+	}
+	return keys, clocks
+}
+
+// logDelete logs the entry of deleteLog for keys and clocks, which splitDelete gave for
+// asked, through d, the delete that the engine began for clocks, or nil when clocks is
+// empty. It returns an error that wraps state.ErrStale, and logs nothing, when keys or
+// clocks changed since the split, or when d must begin again. The caller holds db.mu.
+func (db *DB) logDelete(asked, keys, clocks []ChannelKey, d *state.Delete) error {
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	if now, nowClocks := db.splitDelete(asked); !slices.Equal(now, keys) ||
+		!slices.Equal(nowClocks, clocks) {
+		return errors.Wrap(state.ErrStale, "the keys of a delete changed")
+	}
+	if d != nil {
+		ended, err := db.engine.logIntents(d)
+		if err != nil {
+			return err
+		}
+		keys = append(keys, ended...)
+	} else if len(keys) > 0 {
+		var entry log.Entry
+		for _, key := range keys {
+			entry.Add(&log.Intent{Key: key})
+		}
+		if _, err := db.engine.log.Append(&entry).Wait(); err != nil {
+			return closedError(err)
+		}
+	}
 	if len(keys) == 0 {
-		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
+		retried := lo.Filter(asked, func(key ChannelKey, _ int) bool {
+			return db.mu.deleting.Contains(key)
+		})
+		for _, key := range retried {
+			delete(db.mu.removeFailed, key)
+		}
+		if len(retried) > 0 {
 			db.engine.askDelete()
 		}
 		return nil
-	}
-	var entry log.Entry
-	for _, key := range keys {
-		entry.Add(&log.Intent{Key: key})
-	}
-	if _, err := db.engine.log.Append(&entry).Wait(); err != nil {
-		return err
 	}
 	for _, key := range keys {
 		delete(db.mu.channels, key)
@@ -59,8 +125,48 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
 	}
+	// The delete asks again for the removal of each key of asked that a failed removal
+	// left, as well as of keys.
+	for _, key := range asked {
+		if db.mu.deleting.Contains(key) {
+			delete(db.mu.removeFailed, key)
+		}
+	}
+	db.deletes.Add(1)
 	db.engine.askDelete()
 	return nil
+}
+
+// closedError joins ErrDBClosed to err when the log closed before it took an entry.
+func closedError(err error) error {
+	if errors.Is(err, log.ErrClosed) {
+		return errors.Join(err, ErrDBClosed)
+	}
+	return err
+}
+
+// beginIntents begins the delete of keys and clocks through their delete intents, as
+// state.BeginIntents does. It returns ErrDBClosed once the engine starts to close.
+func (e *engine) beginIntents(keys, clocks []ChannelKey) (*state.Delete, error) {
+	if !e.appends.enter() {
+		return nil, ErrDBClosed
+	}
+	defer e.appends.exit()
+	d, err := e.state.BeginIntents(keys, clocks)
+	return d, closedError(err)
+}
+
+// logIntents logs the entry of d, a delete of beginIntents, and returns the clocks
+// that the entry ends. It returns ErrDBClosed once the engine starts to close.
+func (e *engine) logIntents(d *state.Delete) ([]ChannelKey, error) {
+	if !e.appends.enter() {
+		return nil, ErrDBClosed
+	}
+	defer e.appends.exit()
+	if err := d.LogIntents(); err != nil {
+		return nil, closedError(err)
+	}
+	return d.EndedClocks, nil
 }
 
 // removeDeleted removes the files of each key with a live delete intent that no open
@@ -88,6 +194,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 	}
 	pending := set.New(snapshot.Intents...)
 	users := clockUsers(snapshot)
+	kills := lo.GroupBy(
+		snapshot.Kills,
+		func(k state.Kill) ChannelKey { return k.Key },
+	)
 	for progress := true; progress; {
 		progress = false
 		for _, key := range slices.Sorted(maps.Keys(pending)) {
@@ -95,6 +205,15 @@ func (db *DB) removeDeleted(ctx context.Context) {
 				return
 			}
 			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
+				continue
+			}
+			used, err := db.usedInParts(key, kills)
+			if err != nil {
+				pending.Remove(key)
+				db.failRemoval(key, err)
+				continue
+			}
+			if used {
 				continue
 			}
 			pending.Remove(key)
@@ -119,25 +238,143 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 	sequence, err := db.dropKey(key)
 	if dropped = err == nil; dropped {
 		err = db.removeDropped(ctx, key, sequence)
-		db.mu.Lock()
+	}
+	stopped := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+	db.mu.Lock()
+	if dropped {
 		db.mu.deleting.Remove(key)
 		if err != nil && !errors.Is(err, errUnsynced) {
 			db.mu.torn.Add(key)
 		}
-		db.mu.Unlock()
 	}
+	if err == nil {
+		delete(db.mu.removeFailed, key)
+	} else if !stopped {
+		err = removeFailedError(key, err)
+		db.mu.removeFailed[key] = err
+	}
+	db.signalRemoved()
+	db.mu.Unlock()
 	switch {
 	case err == nil:
-	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+	case stopped:
 		db.L.Debug(
 			"removal of a deleted channel stopped with Run; the next Open removes its "+
 				"directory",
 			zap.Uint32("key", key),
 		)
 	default:
-		db.errorHandler(removeFailedError(key, err))
+		db.errorHandler(err)
 	}
 	return dropped
+}
+
+// failRemoval keeps the failed removal err of key for WaitRemoved, and sends it to the
+// error handler.
+func (db *DB) failRemoval(key ChannelKey, err error) {
+	err = removeFailedError(key, err)
+	db.mu.Lock()
+	db.mu.removeFailed[key] = err
+	db.signalRemoved()
+	db.mu.Unlock()
+	db.errorHandler(err)
+}
+
+// signalRemoved wakes each WaitRemoved. The caller holds db.mu.
+func (db *DB) signalRemoved() {
+	close(db.mu.removed)
+	db.mu.removed = make(chan struct{})
+}
+
+// WaitRemoved returns nil once the removal by Run ended for each key of keys. It
+// returns at once for a key with no pending removal, and a key whose directory a
+// removal left after its Drop counts as done. A read that still uses the files of a key
+// keeps its directory until the read ends, and a failure of that later removal goes
+// only to the error handler. It returns the failed removal of a key of keys, marked
+// with ErrRemoveFailed, until a later delete of the key asks for its removal again. A
+// failed removal of another key does not end the wait. It returns an error when Run
+// returns before the removals end, and ctx.Err() when ctx ends. On the old layout it
+// returns nil.
+func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
+	if db.engine == nil {
+		return nil
+	}
+	for {
+		db.mu.RLock()
+		done, err := db.removalsDone(keys)
+		changed := db.mu.removed
+		db.mu.RUnlock()
+		if done {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// removalsDone reports whether the removals of keys ended, and returns the failed
+// removal of a key, or an error when Run returned first. The caller holds db.mu.
+func (db *DB) removalsDone(keys []ChannelKey) (bool, error) {
+	var pending []ChannelKey
+	for _, key := range keys {
+		if err, failed := db.mu.removeFailed[key]; failed {
+			return true, err
+		}
+		if db.mu.deleting.Contains(key) {
+			pending = append(pending, key)
+		}
+	}
+	if len(pending) == 0 {
+		return true, nil
+	}
+	if db.mu.runEnded {
+		return true, errors.Newf(
+			"run returned before the removal of the files of channels %v",
+			pending,
+		)
+	}
+	return false, nil
+}
+
+// usedInParts reports whether a part holds a live record of another key on the deleted
+// key. It reads no part when the channel file of key names a data channel: an index
+// keeps its files while a part holds a record on it, so no record names a later data
+// channel of the same key.
+func (db *DB) usedInParts(
+	key ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	ch, ok, err := db.readChannel(key)
+	if err != nil {
+		return false, err
+	}
+	if ok && !ch.IsIndex {
+		return false, nil
+	}
+	return db.engine.usedInParts(key, kills)
+}
+
+// usedInParts reports whether a part holds a live record of another key on clock. kills
+// are those of each key in a state that holds the intent of clock, after which clock
+// gains no user.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], e.state.Channel(key) != nil
+		},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.
@@ -241,6 +478,17 @@ func (db *DB) removeDropped(
 	return db.engine.dropDir(key)
 }
 
+// restartError returns the error that refuses the stored writes of db while its
+// recovery entry is pending, which is ErrDBClosed after Close. It returns nil when none
+// is.
+func (db *DB) restartError() error {
+	err := db.engine.restartError()
+	if err != nil && db.closed.Load() {
+		return ErrDBClosed
+	}
+	return err
+}
+
 // deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
 // claims tr in every key at once, builds the cuts of each key with data in tr, and logs
 // their Tombstones in one entry, the data keys first, so the delete is all or nothing.
@@ -251,6 +499,7 @@ func (db *DB) deleteTimeRangeLog(
 	ctx context.Context,
 	keys []ChannelKey,
 	tr telem.TimeRange,
+	clocks []ChannelKey,
 ) ([]HistoryChange, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -263,12 +512,15 @@ func (db *DB) deleteTimeRangeLog(
 			tr.End,
 		)
 	}
+	if err := db.restartError(); err != nil {
+		return nil, err
+	}
 	select {
 	case <-db.engine.ready:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	chs, drops, end, err := db.readRangeDelete(keys)
+	chs, clocks, drops, end, err := db.readRangeDelete(keys, clocks)
 	if err != nil {
 		return nil, err
 	}
@@ -276,9 +528,12 @@ func (db *DB) deleteTimeRangeLog(
 	if tr.Start == tr.End {
 		return nil, nil
 	}
-	deleted, err := db.engine.deleteRange(chs, drops, tr)
+	deleted, ended, err := db.engine.deleteRange(chs, clocks, drops, tr)
 	if err != nil {
 		return nil, err
+	}
+	if len(ended) > 0 {
+		db.endClocks(ended)
 	}
 	changes := make([]HistoryChange, len(deleted))
 	for i, key := range deleted {
@@ -287,17 +542,140 @@ func (db *DB) deleteTimeRangeLog(
 	return changes, nil
 }
 
-// readRangeDelete returns the channels of keys, the data channels first, and the count
-// of Drops that the state applied, both under db.mu. It records the indexes among them
-// until end runs, so that CreateChannel waits to add a channel on one of them. It
-// returns ErrDBClosed after Close.
-func (db *DB) readRangeDelete(
+// clocksLog returns the clocks of Clocks on the pointer log layout.
+func (db *DB) clocksLog(
+	ctx context.Context,
 	keys []ChannelKey,
-) (chs []Channel, drops uint64, end func(), err error) {
+	tr telem.TimeRange,
+) ([]ChannelKey, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !tr.Valid() {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"time range start %d cannot be after time range end %d",
+			tr.Start,
+			tr.End,
+		)
+	}
+	select {
+	case <-db.engine.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if db.closed.Load() {
+		return nil, ErrDBClosed
+	}
+	// The registered count keeps each part that the reads of parts use.
+	count := db.engine.register()
+	defer db.engine.unregister(count)
+	snap, err := db.engine.state.Snapshot()
+	if err != nil {
+		return nil, closedError(err)
+	}
+	gone := set.New(keys...)
+	gone.Add(snap.Intents...)
+	candidates, err := db.engine.clocksOf(keys, tr)
+	if err != nil {
+		return nil, err
+	}
+	db.mu.RLock()
+	clocks := slices.DeleteFunc(
+		slices.Sorted(maps.Keys(candidates)),
+		func(c ChannelKey) bool {
+			return gone.Contains(c) || !db.hiddenClock(c)
+		},
+	)
+	db.mu.RUnlock()
+	if !tr.IsZero() {
+		return clocks, nil
+	}
+	return db.engine.unused(snap, clocks, gone)
+}
+
+// unused returns each of clocks that no key outside gone uses in snap or in the parts
+// of the state. The caller holds a registered count.
+func (e *engine) unused(
+	snap *state.Snapshot,
+	clocks []ChannelKey,
+	gone set.Set[ChannelKey],
+) ([]ChannelKey, error) {
+	users := clockUsers(snap)
+	kills := lo.GroupBy(snap.Kills, func(k state.Kill) ChannelKey { return k.Key })
+	held := func(key ChannelKey) ([]state.Kill, bool) {
+		return kills[key], !gone.Contains(key) && e.state.Channel(key) != nil
+	}
+	var ended []ChannelKey
+	for _, clock := range clocks {
+		if !users[clock].IsSubsetOf(gone) {
+			continue
+		}
+		// Load waits out a request of the state that drops parts.
+		e.state.Load(nil, nil)
+		used, err := e.ckpt.Cache().Used(clock, e.state.Parts(), held)
+		if err != nil {
+			return nil, err
+		}
+		if !used {
+			ended = append(ended, clock)
+		}
+	}
+	return ended, nil
+}
+
+// clocksOf returns the clocks of the segments of keys, in memory or in parts, that can
+// reach tr, or of each of their segments when tr is zero. A record in a part that is
+// not packed adds each clock of that part.
+func (e *engine) clocksOf(
+	keys []ChannelKey,
+	tr telem.TimeRange,
+) (set.Set[ChannelKey], error) {
+	clocks := set.New[ChannelKey]()
+	for _, key := range lo.Uniq(keys) {
+		// A published Channel holds the part range that a snapshot leaves out.
+		ch := e.state.Channel(key)
+		if ch == nil {
+			continue
+		}
+		for seg := range ch.All() {
+			if seg.Clock != key && (tr.IsZero() || reaches(seg.Pointers, tr)) {
+				clocks.Add(seg.Clock)
+			}
+		}
+		if ch.Oldest == 0 {
+			continue
+		}
+		inParts, err := e.ckpt.Cache().Clocks(ch)
+		if err != nil {
+			return nil, err
+		}
+		clocks.Add(inParts...)
+	}
+	return clocks, nil
+}
+
+// reaches reports whether a pointer of ptrs holds a stamp in tr.
+func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
+	for _, p := range ptrs.All() {
+		if p.First < tr.End && p.Last >= tr.Start {
+			return true
+		}
+	}
+	return false
+}
+
+// readRangeDelete returns the channels of keys, the data channels first, the clocks
+// with no channel among clocks, and the count of Drops that the state applied, all
+// under db.mu. It records the indexes among keys until end runs, so that CreateChannel
+// waits to add a channel on one of them. It returns ErrDBClosed after Close.
+func (db *DB) readRangeDelete(
+	keys, clocks []ChannelKey,
+) (chs []Channel, hidden []ChannelKey, drops uint64, end func(), err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	if db.closed.Load() {
-		return nil, 0, nil, ErrDBClosed
+		return nil, nil, 0, nil, ErrDBClosed
 	}
 	var (
 		data, indexes []Channel
@@ -306,7 +684,7 @@ func (db *DB) readRangeDelete(
 	for _, k := range lo.Uniq(keys) {
 		ch, ok := db.mu.channels[k]
 		if !ok || ch.Virtual {
-			return nil, 0, nil, channel.Wrap(k, channel.ErrNotFound)
+			return nil, nil, 0, nil, db.noChannelError(k)
 		}
 		if ch.IsIndex {
 			indexes = append(indexes, ch.Channel)
@@ -315,22 +693,45 @@ func (db *DB) readRangeDelete(
 			data = append(data, ch.Channel)
 		}
 	}
+	hidden = lo.Filter(lo.Uniq(clocks), func(k ChannelKey, _ int) bool {
+		return !slices.Contains(keys, k) && db.hiddenClock(k)
+	})
 	return append(data, indexes...),
+		hidden,
 		db.engine.state.Drops(),
 		db.recordIndexDelete(indexKeys),
 		nil
 }
 
+// endClocks marks the clocks whose delete intent a range delete logged as deleting,
+// and asks Run to remove their files.
+func (db *DB) endClocks(clocks []ChannelKey) {
+	db.mu.Lock()
+	db.mu.deleting.Add(clocks...)
+	db.mu.Unlock()
+	db.deletes.Add(1)
+	db.engine.askDelete()
+}
+
 // deleteRange logs a durable Tombstone of tr for each of chs with data in tr, in one
-// entry in the order of chs, and returns their keys. drops is the count of Drops when
-// the caller read chs. A claim of the state keeps commits out of tr from the cuts to
-// the end of the delete. It returns an error that wraps channel.ErrNotFound when a Drop
-// after drops took one of chs.
+// entry in the order of chs, and returns their keys. After them, the entry holds the
+// Tombstones of the parts of tr in the stamps of each of clocks that no key outside
+// chs uses, as many as fit in the entry. It ends a clock that no key uses after the
+// entry with a delete intent in place of its Tombstones, and returns it in ended. drops
+// is the count of Drops when the caller read chs. A claim of the state keeps commits
+// out of tr from the cuts to the end of the delete. It returns an error that wraps
+// channel.ErrNotFound when a Drop after drops took one of chs, and ErrDBClosed once the
+// engine starts to close.
 func (e *engine) deleteRange(
 	chs []Channel,
+	clocks []ChannelKey,
 	drops uint64,
 	tr telem.TimeRange,
-) ([]ChannelKey, error) {
+) (deleted, ended []ChannelKey, _ error) {
+	if !e.appends.enter() {
+		return nil, nil, ErrDBClosed
+	}
+	defer e.appends.exit()
 	keys := make([]uint32, len(chs))
 	byKey := make(map[ChannelKey]Channel, len(chs))
 	var buf []byte
@@ -344,32 +745,54 @@ func (e *engine) deleteRange(
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End)
+	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End, clocks...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// A channel Delete of a key that d claims waits for d to end.
 	defer e.askDelete()
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
-	ts := make([]*log.Tombstone, 0, len(d.Ends))
-	deleted := make([]ChannelKey, 0, len(d.Ends))
+	ts := make([]*log.Tombstone, 0, len(d.Ends)+len(d.Free))
+	deleted = make([]ChannelKey, 0, len(d.Ends))
 	for _, ends := range d.Ends {
 		t, err := e.tombstone(rd, buf, byKey[ends.Key], ends, tr)
 		if err != nil {
-			return nil, errors.Join(err, d.Release())
+			return nil, nil, errors.Join(err, d.Release())
 		}
 		if t != nil {
 			ts, deleted = append(ts, t), append(deleted, ends.Key)
 		}
 	}
+	// The parts of a clock that do not fit stay until a later delete takes them. Each
+	// clock keeps room for the intent that ends it.
+	limit := log.Tombstones(e.entryLimit) - len(clocks)
+	for _, f := range d.Free {
+		if len(ts) >= limit {
+			break
+		}
+		clock := Channel{Key: f.Key, DataType: telem.TimestampT}
+		t, err := e.tombstone(rd, nil, clock, f.Ends, telem.TimeRange{
+			Start: f.Start,
+			End:   f.End,
+		})
+		if err != nil {
+			return nil, nil, errors.Join(err, d.Release())
+		}
+		if t != nil {
+			ts = append(ts, t)
+		}
+	}
 	if err = d.Log(ts); err != nil {
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
-			return nil, indexInUse(ce.Clock, ce.Key, tr)
+			return nil, nil, indexInUse(ce.Clock, ce.Key, tr)
 		}
-		return nil, err
+		if fe, ok := errors.AsType[state.FallError](err); ok {
+			return nil, nil, uncheckedFall(fe.Key, tr)
+		}
+		return nil, nil, err
 	}
-	return deleted, nil
+	return deleted, d.EndedClocks, nil
 }
 
 // tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends,
@@ -407,7 +830,9 @@ func (e *engine) tombstone(
 
 // cutPointer returns the cut of the pointer of edge, a pointer of ch, at the first
 // sample whose stamp is at or after at: a left cut, which keeps the samples before it,
-// or a right cut, which keeps it and the samples after it. It reads through rd.
+// or a right cut, which keeps it and the samples after it. The stamp of a left cut is
+// at least the first stamp of the pointer, which an unchecked stamp of a converted
+// clock can fall below. It reads through rd.
 func (e *engine) cutPointer(
 	rd *segment.Reader,
 	buf []byte,
@@ -417,10 +842,13 @@ func (e *engine) cutPointer(
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	c := e.openStamps(rd, ch.Clock(), edge)
+	c := e.openStamps(rd, edge.Segment.Clock, edge)
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
+	}
+	if left {
+		stamp = max(stamp, p.First)
 	}
 	var offset uint32
 	if ch.DataType.IsVariable() {
@@ -457,9 +885,12 @@ type stampReader struct {
 	from    uint32
 	samples int
 	spans   []stampSpan
-	// h is the handle of segment hSeg, or nil.
+	// h is the handle of segment hSeg, whose committed part is com, or nil.
 	h    *segment.Handle
 	hSeg uint64
+	com  segment.Committed
+	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	own *segment.Reader
 }
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
@@ -540,18 +971,39 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	})
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
-		if err := r.close(); err != nil {
+		if err := r.closeHandle(); err != nil {
 			return 0, err
 		}
-		r.h = r.e.budget.Open(r.e.fs, segmentName(r.clock, sp.seg.ID))
-		r.hSeg = sp.seg.ID
+		com, err := r.e.readCommitted(r.clock, sp.seg)
+		if err != nil {
+			return 0, err
+		}
+		r.h = r.e.budget.Open(
+			r.e.dataFS(sp.seg.File),
+			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
+		)
+		r.hSeg, r.com = sp.seg.ID, com
 	}
-	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	rd := r.rd
+	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+		if r.own == nil {
+			r.own = r.e.decoder()
+		}
+		rd = r.own
+	}
+	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
+// close closes the handle of the segment that r reads, and gives back the reader that r
+// took to decode a version 2 segment.
 func (r *stampReader) close() error {
+	r.e.giveSegmentReader(r.own)
+	r.own = nil
+	return r.closeHandle()
+}
+
+func (r *stampReader) closeHandle() error {
 	if r.h == nil {
 		return nil
 	}
@@ -562,7 +1014,8 @@ func (r *stampReader) close() error {
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
-// scratch space. It reads the trailers of a few blocks, not the whole pointer.
+// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
+// which has none, the pointer from its start to the sample.
 func (e *engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,
@@ -571,8 +1024,14 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
-	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
-	com := e.committed(key, edge.Segment)
+	com, err := e.readCommitted(key, edge.Segment)
+	if err != nil {
+		return 0, err
+	}
+	h := e.budget.Open(
+		e.dataFS(edge.Segment.File),
+		dataFileName(key, edge.Segment.ID, edge.Segment.File),
+	)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

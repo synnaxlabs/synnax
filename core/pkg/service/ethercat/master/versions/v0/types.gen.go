@@ -61,7 +61,7 @@ type Master struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m Master) Validate() error {
-	v := validate.New("Master")
+	v := validate.New()
 	v.NotEmptyString("name", m.Name)
 	v.NotEmptyString("interface", m.Interface)
 	if m.Interface != "" {

@@ -16,12 +16,24 @@ import { Orientation } from "@/schematic/node/common/orientation";
 
 const path = deep.path<{ label: Label.Config; orientation?: location.Outer }>();
 
+export interface LabelSectionsProps {
+  /** showOuterCenter offers Center for a symbol that holds its label inside. */
+  showOuterCenter?: boolean;
+}
+
 /** LabelSections edits the label of a symbol and the side it sits on. */
-export const LabelSections = (): ReactElement => (
+export const LabelSections = ({
+  showOuterCenter = false,
+}: LabelSectionsProps): ReactElement => (
   <Form.Sections x>
     <Form.Section title="Label">
       <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
+      <Orientation.Field
+        path={path}
+        hideInner
+        label="Position"
+        showOuterCenter={showOuterCenter}
+      />
     </Form.Section>
   </Form.Sections>
 );

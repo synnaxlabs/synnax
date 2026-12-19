@@ -48,9 +48,9 @@ func noop() {input bool} bool {
     return input
 }
 
-ss_start_cmd => main
+ss_start_cmd => main()
 
-sequence main {
+sequence main() {
     stage on {
         "on" -> ss_stage_str
         1 -> ss_on_tick

@@ -34,8 +34,8 @@ export class Breaker {
   }
 
   /**
-   * Sleeps the current retry interval, then scales it for the next call.
-   * Returns false without sleeping once `maxRetries` is exhausted.
+   * Sleeps the current retry interval, then scales it for the next call. Returns false
+   * without sleeping once `maxRetries` is exhausted.
    * @param exempt - backs off without using or checking the `maxRetries` budget.
    */
   async wait({ exempt = false }: { exempt?: boolean } = {}): Promise<boolean> {
@@ -90,8 +90,8 @@ export interface Config extends z.input<typeof configZ> {
   /** Multiplier applied to the interval after each wait. Defaults to 1. */
   scale?: number;
   /**
-   * Random fraction added to or subtracted from each wait to desynchronize
-   * concurrent retries. Defaults to 0.
+   * Random fraction added to or subtracted from each wait to desynchronize concurrent
+   * retries. Defaults to 0.
    */
   jitter?: number;
   /** Performs the wait. Defaults to a plain sleep. */

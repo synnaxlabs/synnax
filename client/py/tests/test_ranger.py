@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from datetime import timedelta
 from typing import override
 from uuid import uuid4
 
@@ -63,6 +64,12 @@ class TestRangeColor:
 
 
 class TestRangeNotCreated:
+    @pytest.mark.parametrize("crude", [(1, 5), {"start": 1, "end": 5}])
+    def test_crude_time_range(self, crude: sy.telem.CrudeTimeRange) -> None:
+        """Should build a range from a time range given as a tuple or a mapping"""
+        rng = sy.Range(name=random_name(), time_range=crude)
+        assert rng.time_range == sy.TimeRange(1, 5)
+
     def test_metadata(self) -> None:
         """Should raise a ConfigurationError when reading from a range that was
         never created"""
@@ -226,6 +233,17 @@ class TestRangeClient:
         )
         assert child.color is None
         assert client.ranges.retrieve(key=child.key).color is None
+
+    def test_create_crude_time_range(self, client: sy.Synnax) -> None:
+        """Should create a range and a child range from tuples and mappings"""
+        start = sy.Timestamp.now()
+        end = start + 10 * sy.TimeSpan.SECOND
+        rng = client.ranges.create(name=random_name(), time_range=(start, end))
+        assert rng.time_range == sy.TimeRange(start, end)
+        child = rng.create_child_range(
+            name=random_name(), time_range={"start": start, "end": end}
+        )
+        assert client.ranges.retrieve(key=child.key).time_range == rng.time_range
 
     def test_create_existing_key(self, client: sy.Synnax) -> None:
         """Should refuse a range whose key exists and keep the stored range."""
@@ -425,6 +443,17 @@ class TestRangeClient:
         )
         client.ranges.set_time_range(rng.key, tr)
         assert client.ranges.retrieve(key=rng.key).time_range == tr
+
+    def test_set_time_range_crude(self, client: sy.Synnax) -> None:
+        """Should set the time range of a range from a tuple"""
+        rng = client.ranges.create(
+            name=random_name(),
+            time_range=sy.Timestamp.now().span_range(10 * sy.TimeSpan.SECOND),
+        )
+        client.ranges.set_time_range(rng.key, (1_000, 2_000))
+        assert client.ranges.retrieve(key=rng.key).time_range == sy.TimeRange(
+            1_000, 2_000
+        )
 
     def test_set_time_range_rejects_start_after_end(self, client: sy.Synnax) -> None:
         """Should reject a time range whose start is after its end."""
@@ -984,6 +1013,17 @@ class TestRangeRetrieveFilters:
         res = client.ranges.retrieve(overlaps=tr)
         assert {r.key for r in res} == {r.key for r in window_ranges[:2]}
 
+    def test_overlaps_crude(
+        self, client: sy.Synnax, window: sy.TimeRange, window_ranges: list[sy.Range]
+    ) -> None:
+        """Should take overlaps as a tuple and overlaps_with as a mapping"""
+        tr = window.start.span_range(50 * sy.TimeSpan.SECOND)
+        want = {r.key for r in window_ranges[:2]}
+        res = client.ranges.retrieve(overlaps=(tr.start, tr.end))
+        assert {r.key for r in res} == want
+        res = client.ranges.retrieve(overlaps_with={"start": tr.start, "end": tr.end})
+        assert {r.key for r in res} == want
+
     def test_labels(self, client: sy.Synnax, window_ranges: list[sy.Range]) -> None:
         """Should keep the ranges that hold a label given as a plain value"""
         rng = window_ranges[2]
@@ -1200,6 +1240,23 @@ class TestRangeRetrieveFilters:
         res = client.ranges.retrieve(key=keys, recent=-span)
         assert {r.key for r in res} == {running.key, planned.key}
 
+    def test_recent_crude(self, client: sy.Synnax, staged: list[sy.Range]) -> None:
+        """Should keep the ranges that overlap a span given as a timedelta"""
+        done, running, _ = staged
+        keys = [r.key for r in staged]
+        res = client.ranges.retrieve(key=keys, recent=timedelta(minutes=90))
+        assert {r.key for r in res} == {done.key, running.key}
+
+    def test_recent_number(self, client: sy.Synnax, staged: list[sy.Range]) -> None:
+        """Should read a number or a decimal string for recent as nanoseconds"""
+        done, running, _ = staged
+        keys = [r.key for r in staged]
+        nanoseconds = int(90 * sy.TimeSpan.MINUTE)
+        res = client.ranges.retrieve(key=keys, recent=nanoseconds)
+        assert {r.key for r in res} == {done.key, running.key}
+        res = client.ranges.retrieve(key=keys, recent=str(nanoseconds))
+        assert {r.key for r in res} == {done.key, running.key}
+
     def test_order_by_end(
         self,
         client: sy.Synnax,
@@ -1233,6 +1290,16 @@ class TestRangeLabels:
         b = client.labels.create(name=random_name(), color="#00FF00")
         rng.add_label(a.key, b.key)
         assert {lb.key for lb in rng.retrieve_labels()} == {a.key, b.key}
+
+    def test_add_label_order(self, client: sy.Synnax, rng: sy.Range) -> None:
+        """Should keep labels in the order they were added"""
+        a, b, c = (
+            client.labels.create(name=random_name(), color="#FF0000") for _ in range(3)
+        )
+        rng.add_label(a.key)
+        rng.add_label(b.key, c.key)
+        stored = client.ranges.retrieve(key=rng.key).labels
+        assert stored == [a.key, b.key, c.key]
 
     def test_retrieve_labels_empty(self, rng: sy.Range) -> None:
         """Should retrieve no labels for a range without labels"""
@@ -1416,6 +1483,20 @@ class TestOnCreate:
         assert received[0].time_range == sy.TimeRange(
             start, start + sy.TimeSpan.NANOSECOND
         )
+
+    def test_several_samples(self, client: sy.Synnax) -> None:
+        """Should pass each range of a frame that holds several to the callback"""
+        received: list[sy.Range] = []
+        handler = client.ranges.on_create(received.append)
+        start = sy.Timestamp.now()
+        tr = {"start": int(start), "end": int(start + sy.TimeSpan.NANOSECOND)}
+        keys = [uuid4(), uuid4()]
+        samples = [
+            {"key": str(k), "name": f"on_create_{i}", "time_range": tr}
+            for i, k in enumerate(keys)
+        ]
+        handler(self.latest_state(client, sy.Series(samples, data_type="json")))
+        assert [r.key for r in received] == keys
 
     def test_non_object_sample(self, client: sy.Synnax) -> None:
         """Should raise a ValidationError when the sample is not a range"""

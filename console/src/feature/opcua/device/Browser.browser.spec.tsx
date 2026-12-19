@@ -9,7 +9,6 @@
 
 import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { scheduler, TimeStamp } from "@synnaxlabs/x";
@@ -30,39 +29,6 @@ import {
   getIconButtons,
   HaulProvider,
 } from "@/testutil";
-
-const NODE: OPCUA.Device.ScannedNode = {
-  key: "ns=2;s=Demo.Static.Scalar.Float",
-  nodeId: "ns=2;s=Demo.Static.Scalar.Float",
-  name: "Demo Float",
-  nodeClass: "Variable",
-  dataType: "float32",
-  isArray: false,
-  field: "",
-};
-
-const ITEM: Haul.Item = { type: OPCUA.Device.HAUL_TYPE, key: NODE.nodeId, data: NODE };
-
-const OTHER: Haul.Item = { type: "other_type", key: "other" };
-
-describe("opc device haul utilities", () => {
-  describe("canDropHaulItem", () => {
-    it("returns true when at least one item is an opc item", () => {
-      expect(
-        OPCUA.Device.canDropHaulItem({
-          source: OTHER,
-          items: [ITEM, OTHER],
-        }),
-      ).toBe(true);
-    });
-
-    it("returns false when no item is an opc item", () => {
-      expect(OPCUA.Device.canDropHaulItem({ source: OTHER, items: [OTHER] })).toBe(
-        false,
-      );
-    });
-  });
-});
 
 describe("Browser", () => {
   it("should surface a scan task retrieval failure as an error status", async () => {
@@ -130,12 +96,7 @@ describe("Browser structures", () => {
     );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
-    expect(rootArgs).toMatchObject({
-      serverConnection: { endpoint: dev.connection.endpoint },
-      nodeId: "",
-      field: "",
-    });
-    expect(rootArgs).not.toHaveProperty("device");
+    expect(rootArgs).toEqual({ device: dev.key, nodeId: "", field: "" });
     const members = await browse([
       member("Speed", "Speed", "float64"),
       member("Position", "Position", ""),
@@ -259,12 +220,7 @@ describe("Browser search", () => {
     fireEvent.change(input, { target: { value: "ns=2;s=TankPressure" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const { args } = await read.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: dev.connection.endpoint },
-      nodeId: "ns=2;s=TankPressure",
-      field: "",
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: dev.key, nodeId: "ns=2;s=TankPressure", field: "" });
     await screen.findByText("Read, History");
   });
 
@@ -580,5 +536,38 @@ describe("Browser limits", () => {
     await child.answered;
     await screen.findByText("TankLevel");
     expect(statuses).toHaveLength(1);
+  });
+});
+
+describe("Browser shared nodes", () => {
+  it("should open the children of a shared node under the parent that opens it", async () => {
+    const { client, scan, container } = await renderBrowser();
+    const expand = async (name: string, index: number, channels: string[]) => {
+      const browse = await answerNextCommand(client, scan, {
+        type: OPCUA.Device.BROWSE_COMMAND_TYPE,
+        data: { channels: channels.map(variable) },
+      });
+      fireEvent.click((await screen.findAllByText(name))[index]);
+      await browse.answered;
+    };
+    await expand("TankPressure", 0, ["Shared"]);
+    await expand("PumpSpeed", 0, ["Shared"]);
+    await expand("Shared", 0, ["Leaf"]);
+    await expand("Shared", 1, ["Leaf"]);
+    await expand("Leaf", 1, ["Deep"]);
+    await screen.findByText("Deep");
+    const rows = () =>
+      [...container.querySelectorAll("[draggable=true]")].map((r) => r.textContent);
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "TankPressure",
+        "Shared",
+        "Leaf",
+        "PumpSpeed",
+        "Shared",
+        "Leaf",
+        "Deep",
+      ]),
+    );
   });
 });

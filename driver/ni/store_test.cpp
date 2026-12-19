@@ -52,16 +52,48 @@ synnax::ni::device::Device found_device(
         .model = "NI 9205",
     };
 }
+
+/// @returns the chassis that a scan finds on the rack.
+synnax::ni::chassis::Chassis
+found_chassis(const synnax::rack::Key rack, const std::string &serial) {
+    return {
+        .rack = rack,
+        .name = "NI cDAQ-9189",
+        .serial = serial,
+        .resource_name = x::uuid::create().to_string(),
+        .model = "cDAQ-9189",
+    };
+}
+
+/// @returns a sync of the NI devices of the rack.
+common::Sync<synnax::ni::device::Device> device_sync(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+) {
+    return common::Sync<synnax::ni::device::Device>(
+        std::make_unique<DeviceStore>(client),
+        rack,
+        ""
+    );
+}
+
+/// @returns a sync of the NI chassis of the rack.
+common::Sync<synnax::ni::chassis::Chassis> chassis_sync(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+) {
+    return common::Sync<synnax::ni::chassis::Chassis>(
+        std::make_unique<ChassisStore>(client),
+        rack,
+        ""
+    );
+}
 }
 
 /// @brief it should create the device that a scan finds, with a present status.
 TEST(DeviceStore, CreatesFoundDevice) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::device::Device> sync(
-        std::make_unique<DeviceStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = device_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
     ASSERT_NIL(sync.sync({found_device(rack.key, serial)}));
     const auto got = ASSERT_NIL_P(client->ni.devices.retrieve(
@@ -79,11 +111,7 @@ TEST(DeviceStore, CreatesFoundDevice) {
 /// wrote.
 TEST(DeviceStore, KeepsConfigurationOnRescan) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::device::Device> sync(
-        std::make_unique<DeviceStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = device_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
     auto found = found_device(rack.key, serial);
     ASSERT_NIL(sync.sync({found}));
@@ -107,11 +135,7 @@ TEST(DeviceStore, KeepsConfigurationOnRescan) {
 /// @brief it should mark a device that a scan no longer finds as disconnected.
 TEST(DeviceStore, MarksMissingDevice) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::device::Device> sync(
-        std::make_unique<DeviceStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = device_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
     ASSERT_NIL(sync.sync({found_device(rack.key, serial)}));
     ASSERT_NIL(sync.sync({}));
@@ -224,19 +248,9 @@ TEST(DeviceStore, SetsNullForRemovedIdentityField) {
 /// @brief it should create the chassis that a scan finds, with a present status.
 TEST(ChassisStore, CreatesFoundChassis) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::chassis::Chassis> sync(
-        std::make_unique<ChassisStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = chassis_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
-    ASSERT_NIL(sync.sync({{
-        .rack = rack.key,
-        .name = "NI cDAQ-9189",
-        .serial = serial,
-        .resource_name = x::uuid::create().to_string(),
-        .model = "cDAQ-9189",
-    }}));
+    ASSERT_NIL(sync.sync({found_chassis(rack.key, serial)}));
     const auto got = ASSERT_NIL_P(client->ni.chassis.retrieve(
         synnax::ni::chassis::Where{.serial = serial},
         x::filter::one,
@@ -252,11 +266,7 @@ TEST(DeviceStore, MarksMissingDeviceThatAClientCreated) {
     auto [client, rack] = create_env();
     auto dev = found_device(rack.key, x::uuid::create().to_string());
     ASSERT_NIL(client->ni.devices.create(dev));
-    common::Sync<synnax::ni::device::Device> sync(
-        std::make_unique<DeviceStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = device_sync(client, rack.key);
     ASSERT_NIL(sync.sync({}));
     const auto got = ASSERT_NIL_P(
         client->ni.devices.retrieve(dev.key, {.include_status = true})
@@ -264,28 +274,11 @@ TEST(DeviceStore, MarksMissingDeviceThatAClientCreated) {
     ASSERT_EQ(got.status.value().message, "Device disconnected");
 }
 
-namespace {
-synnax::ni::chassis::Chassis
-found_chassis(const synnax::rack::Key rack, const std::string &serial) {
-    return {
-        .rack = rack,
-        .name = "NI cDAQ-9189",
-        .serial = serial,
-        .resource_name = x::uuid::create().to_string(),
-        .model = "cDAQ-9189",
-    };
-}
-}
-
 /// @brief it should write the identity group of a chassis and keep the name that a
 /// user wrote.
 TEST(ChassisStore, KeepsConfigurationOnRescan) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::chassis::Chassis> sync(
-        std::make_unique<ChassisStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = chassis_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
     auto found = found_chassis(rack.key, serial);
     ASSERT_NIL(sync.sync({found}));
@@ -307,11 +300,7 @@ TEST(ChassisStore, KeepsConfigurationOnRescan) {
 /// @brief it should mark a chassis that a scan no longer finds as disconnected.
 TEST(ChassisStore, MarksMissingChassis) {
     auto [client, rack] = create_env();
-    common::Sync<synnax::ni::chassis::Chassis> sync(
-        std::make_unique<ChassisStore>(client),
-        rack.key,
-        ""
-    );
+    auto sync = chassis_sync(client, rack.key);
     const auto serial = x::uuid::create().to_string();
     ASSERT_NIL(sync.sync({found_chassis(rack.key, serial)}));
     ASSERT_NIL(sync.sync({}));

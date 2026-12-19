@@ -54,13 +54,13 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 	expression.AnalyzeCall(
 		ctx,
 		"func",
@@ -163,6 +163,12 @@ func isBody[T antlr.ParserRuleContext](
 	default:
 		return false
 	}
+	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
+		variable != nil {
+		// The rest of the name can be the path of a channel, which is no member.
+		sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		return err == nil && sym.Kind != symbol.KindChannel
+	}
 	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	return err == nil &&
 		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
@@ -201,10 +207,13 @@ func analyzeNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		parseFunction(ctx.Child(fn), prevNode)
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 		return
 	}
 	if body := ctx.AST.InlineBody(); body != nil {
@@ -225,14 +234,14 @@ func parseFunction(
 	if funcType == nil {
 		return
 	}
-	if funcType.Exec == symbol.ExecWASM {
-		analyzeWASMCall(ctx, funcType, name)
+	if isExpressionCall(ctx.AST, funcType) {
+		analyzeExpressionCall(ctx, funcType, name)
 		return
 	}
 
 	freshType := types.Freshen(funcType.Type, freshenKey(ctx.AST, name))
 	args := inputArguments(ctx, ctx.AST, freshType, funcType.Trigger.Target)
-	AnalyzeComputedArgs(ctx, args)
+	AnalyzeComputedArgs(ctx, args, freshType, funcType.Trigger.Target)
 
 	var externallySatisfied []string
 	if prevNode != nil && funcType.Trigger.Target != "" {
@@ -481,6 +490,10 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if d, ok := partialStart(ctx, ctx.AST, parser.IdentifierName(ctx.AST)); ok {
+		ctx.Diagnostics.Add(d)
+		return
+	}
 
 	isValueVarSink := (sym.Kind == symbol.KindVariable ||
 		sym.Kind == symbol.KindStatefulVariable) && sym.Type.Kind != types.KindChan
@@ -489,8 +502,12 @@ func analyzeIdentifier(
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
+	// The flow starts the copy of a body that sym names. It writes no variable.
+	if sym.NamesBodyCopy() && prevNode != nil {
 		return
 	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.
@@ -651,15 +668,16 @@ func resolveFunc[T antlr.ParserRuleContext](
 	if tail != "" {
 		name = head + "." + tail
 	}
+	if reportMemberCall(ctx, ctx.AST, parser.Name{Head: head, Tail: tail}) {
+		return nil, name
+	}
 	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
-		ctx.Diagnostics.Add(
-			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
-		)
+		ctx.Diagnostics.Add(NotCallable(ctx.AST, sym, name))
 		return nil, name
 	}
 	return sym, name
@@ -1166,6 +1184,9 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		if analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}
@@ -1173,14 +1194,14 @@ func analyzeRoutingTargetWithParam(
 		if fnType == nil {
 			return
 		}
-		if fnType.Exec == symbol.ExecWASM {
-			analyzeWASMCall(ctx.Child(fn), fnType, fnName)
+		if isExpressionCall(fn, fnType) {
+			analyzeExpressionCall(ctx.Child(fn), fnType, fnName)
 			return
 		}
 
 		freshType := types.Freshen(fnType.Type, freshenKey(fn, fnName))
 		args := inputArguments(ctx, fn, freshType, fnType.Trigger.Target)
-		AnalyzeComputedArgs(ctx, args)
+		AnalyzeComputedArgs(ctx, args, freshType, fnType.Trigger.Target)
 		var externallySatisfied []string
 		if fnType.Trigger.Target != "" {
 			externallySatisfied = append(externallySatisfied, fnType.Trigger.Target)
@@ -1243,8 +1264,20 @@ func analyzeRoutingTargetWithParam(
 			isLastNode,
 		)
 	} else if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 	}
+}
+
+// analyzeNodeExpression analyzes expr, which is a node of a flow.
+func analyzeNodeExpression(
+	ctx context.Context[parser.IFlowNodeContext],
+	expr parser.IExpressionContext,
+) {
+	name, call := parser.ExpressionCall(expr)
+	if call != nil && reportMemberCall(ctx, expr, name) {
+		return
+	}
+	AnalyzeSingleExpression(ctx.Child(expr))
 }
 
 // inferFlowNodeOutputType returns the type a flow node emits to the next node

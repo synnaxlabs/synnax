@@ -29,6 +29,7 @@ import { Sift } from "@/feature/sift";
 import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
@@ -46,6 +47,7 @@ const FORMS: Task.Forms = {
   ...Serial.Task.FORMS,
   ...TCP.Task.FORMS,
   ...UDP.Task.FORMS,
+  ...WebSocket.Task.FORMS,
   ...CAN.Task.FORMS,
 };
 

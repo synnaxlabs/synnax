@@ -152,8 +152,11 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r ReadConfig) Validate() error {
-	v := validate.New("ReadConfig")
+	v := validate.New()
 	v.GreaterThan("sample_rate", r.SampleRate, 0)
+	v.LessThanEq("sample_rate", r.SampleRate, 1000000000)
+	v.GreaterThanEq("stream_rate", r.StreamRate, 0)
+	v.LessThanEq("stream_rate", r.StreamRate, 1000000000)
 	v.Exec(r.ReadConfig.Validate)
 	return v.Error()
 }
@@ -197,7 +200,7 @@ func (s *ScanConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScanConfig) Validate() error {
-	v := validate.New("ScanConfig")
+	v := validate.New()
 	v.Exec(s.ScanConfig.Validate)
 	return v.Error()
 }

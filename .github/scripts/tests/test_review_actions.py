@@ -279,8 +279,39 @@ class TestConfig:
 
     def test_should_give_the_token_only_to_the_server(self, tmp_path: Path) -> None:
         path = tmp_path / "mcp.json"
-        config(path, {"GH_TOKEN": "t", "GITHUB_REPOSITORY": REPO, "PATH": "/bin"})
+        record = tmp_path / "calls"
+        env = {"GH_TOKEN": "t", "GITHUB_REPOSITORY": REPO, "PATH": "/bin"}
+        config(path, env, record)
         server = json.loads(path.read_text())["mcpServers"]["actions"]
         assert server["args"] == ["-m", "review.actions"]
         assert server["env"]["GH_TOKEN"] == "t"
         assert server["env"]["GITHUB_REPOSITORY"] == REPO
+
+    def test_should_tell_the_server_where_to_record_its_calls(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "mcp.json"
+        record = tmp_path / "calls"
+        env = {"GH_TOKEN": "t", "GITHUB_REPOSITORY": REPO, "PATH": "/bin"}
+        config(path, env, record)
+        server = json.loads(path.read_text())["mcpServers"]["actions"]
+        assert server["env"]["ACTIONS_RECORD"] == str(record)
+
+
+class TestRecord:
+    """Tests the record of the gh calls that the server made."""
+
+    def test_should_record_each_gh_call(self, tmp_path: Path) -> None:
+        record = tmp_path / "calls"
+        gh = FakeGH()
+        a = Actions(repo=REPO, gh=gh, record=record)
+        call(a, "runs")
+        call(a, "log", job=1)
+        assert record.read_text() == str(len(gh.calls)) == "2"
+
+    def test_should_not_count_a_call_past_the_budget(self, tmp_path: Path) -> None:
+        record = tmp_path / "calls"
+        a = Actions(repo=REPO, gh=FakeGH(), record=record)
+        for _ in range(BUDGET + 2):
+            call(a, "log", job=1)
+        assert record.read_text() == str(BUDGET)

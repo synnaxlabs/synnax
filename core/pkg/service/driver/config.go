@@ -48,6 +48,10 @@ type Config struct {
 	HeartbeatInterval time.Duration
 	// TaskTimeout is the maximum duration for task operations (configure, exec).
 	TaskTimeout time.Duration
+	// StopTimeout is the longest that StopTasks waits for the tasks to stop.
+	//
+	// [OPTIONAL] - Defaults to 10 s.
+	StopTimeout time.Duration
 	alamos.Instrumentation
 }
 
@@ -56,6 +60,7 @@ var (
 	DefaultConfig                       = Config{
 		HeartbeatInterval: 1 * time.Second,
 		TaskTimeout:       30 * time.Second,
+		StopTimeout:       10 * time.Second,
 	}
 )
 
@@ -72,12 +77,13 @@ func (c Config) Override(other Config) Config {
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.HeartbeatInterval = override.Numeric(c.HeartbeatInterval, other.HeartbeatInterval)
 	c.TaskTimeout = override.Numeric(c.TaskTimeout, other.TaskTimeout)
+	c.StopTimeout = override.Numeric(c.StopTimeout, other.StopTimeout)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("service.driver")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rack", c.Rack)
 	v.NonZero("rack_key", c.RackKey)
@@ -87,5 +93,6 @@ func (c Config) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotEmptySlice("factories", c.Factories)
 	v.NonZero("host_key", c.HostKey)
+	v.Positive("stop_timeout", c.StopTimeout)
 	return v.Error()
 }

@@ -34,7 +34,7 @@ var (
 	apiChannelSvc *channel.Service
 	transport     api.Transport
 	bindable      fgrpc.BindableTransport
-	conn          *fgrpc.ClientConn
+	conn          *grpc.ClientConn
 )
 
 func TestFramer(t *testing.T) {
@@ -53,20 +53,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Channel:     svc.Channel,
-		Status:      svc.Status,
 		Calculation: svc.Calculation,
 		Holders:     svc.TaskHolders,
 		Impact:      svc.Impact,
 		Tree:        svc.Tree,
 	}))
-	var pool *fgrpc.Pool
-	addr := StartServer(func(reg grpc.ServiceRegistrar, p *fgrpc.Pool) {
-		bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
-		bindable.BindTo(reg)
-		pool = p
-	})
-	conn = MustSucceed(pool.Acquire(addr))
-	DeferCleanup(conn.Release)
+	bindable = grpcframer.New(&transport, apiChannelSvc, api.NewErrorCodec())
+	conn = Connect(bindable.BindTo)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

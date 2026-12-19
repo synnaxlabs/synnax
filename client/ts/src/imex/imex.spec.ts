@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid, zod } from "@synnaxlabs/x";
+import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { id, runtime, uuid, zod } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
+import { TooLargeError } from "@/index";
 import { project } from "@/project";
 import { createTestClient } from "@/testutil";
 
@@ -57,6 +59,35 @@ describe("Imex", () => {
       expect(resourceID.type).toEqual("log");
       expect(resourceID.key).not.toHaveLength(0);
     });
+    it("should name both byte counts when a file exceeds the upload limit", async () => {
+      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const result = client.imex.import(file, {
+        encoding: "JSON",
+        filename: "log.json",
+      });
+      await expect(result).rejects.toBeInstanceOf(TooLargeError);
+      await expect(result).rejects.toMatchObject({
+        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        cause: expect.any(RequestTooLarge),
+      });
+    });
+
+    it.runIf(runtime.RUNTIME === "node")(
+      "should report a 413 without guessing the limit for a stream",
+      async () => {
+        const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+        const result = client.imex.import(file.stream(), {
+          encoding: "JSON",
+          filename: "log.json",
+        });
+        await expect(result).rejects.toBeInstanceOf(TooLargeError);
+        await expect(result).rejects.toMatchObject({
+          message: "the Core or a proxy on the way refused the file as too large",
+          cause: expect.any(RequestTooLarge),
+        });
+      },
+    );
+
     it("should throw an error if the envelope cannot be decoded", async () => {
       const envelope = logEnvelope("invalid");
       envelope.version = -1;

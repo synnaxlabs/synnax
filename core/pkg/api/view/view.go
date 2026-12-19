@@ -43,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.view")
+	v := validate.New()
 	v.NotNil("view", c.View)
 	return v.Error()
 }
@@ -127,9 +127,7 @@ func (s *Service) Create(
 	return CreateResponse{Views: req.Views}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single view. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single view.
 type DispatchRequest = actions.DispatchRequest[view.Key, view.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

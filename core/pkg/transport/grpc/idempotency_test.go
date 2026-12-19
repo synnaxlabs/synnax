@@ -36,7 +36,7 @@ var _ = Describe("Idempotency keys", func() {
 		go func() { served <- server.Serve(lis) }()
 		DeferCleanup(func() {
 			server.Stop()
-			Expect(<-served).ToNot(HaveOccurred())
+			Eventually(served).Should(Receive(BeNil()))
 		})
 		conn = MustSucceed(ggrpc.NewClient(
 			lis.Addr().String(),

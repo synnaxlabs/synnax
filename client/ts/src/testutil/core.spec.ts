@@ -351,8 +351,22 @@ describe("SyntheticCore", () => {
       const [{ key }] = core.data;
       core.pause([key], TimeSpan.milliseconds(10));
       core.advance(TimeSpan.milliseconds(10));
-      const series = core.readFirst([key]).get(key).series;
+      const series = core.readEarliest([key], 1).get(key).series;
       expect(series.map((s) => [s.alignment, s.length])).toEqual([[DOMAIN + 10n, 1]]);
+    });
+
+    it("should read the oldest samples of a range across a pause", () => {
+      const core = createCore(TimeSpan.ZERO);
+      const [{ key }] = core.data;
+      core.advance(TimeSpan.milliseconds(10));
+      core.pause([key], TimeSpan.milliseconds(5));
+      core.advance(TimeSpan.milliseconds(20));
+      const tr = new TimeRange(ms(5), ms(30));
+      const series = core.readEarliest([key], 10, tr).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 5n, 5],
+        [DOMAIN + 15n, 5],
+      ]);
     });
   });
 });

@@ -9,7 +9,7 @@
 
 # Builds the Python packages that Release publishes, the same way it does, and checks
 # the distributions before a release can ship them. A full run also installs the wheels
-# on macOS and Windows.
+# and builds a PyInstaller app on macOS and Windows.
 
 name: Test - Python packages
 
@@ -18,6 +18,11 @@ on:
     inputs: &inputs
       full:
         description: Whether to also check the installed wheels on macOS and Windows
+        required: false
+        type: boolean
+        default: false
+      raspberry_pi:
+        description: Whether to run only the check on 32-bit Arm, for Raspberry Pi OS
         required: false
         type: boolean
         default: false
@@ -30,6 +35,7 @@ permissions:
 jobs:
   test:
     name: Check distributions
+    if: ${{ !inputs.raspberry_pi }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -55,8 +61,12 @@ jobs:
         run: |
           oldest=$(sed -n 's/^requires-python = ">=\([0-9.]*\).*/\1/p' \
             client/py/pyproject.toml)
-          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" \
+          scripts/check_wheels_py.sh "$RUNNER_TEMP/wheels" "$oldest" 3.14 3.14t \
             "$(cat .python-version)"
+
+      - &check_frozen
+        name: Check a PyInstaller app that uses the wheels
+        run: scripts/check_frozen_py.sh "$RUNNER_TEMP/wheels" "$(cat .python-version)"
 
       # W002 flags files with the same content, which every __init__.py that holds only
       # the copyright header is.
@@ -96,11 +106,11 @@ jobs:
 
   installed:
     name: Check the installed wheels (${{ matrix.os }})
-    if: inputs.full
+    if: inputs.full && !inputs.raspberry_pi
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-26-intel, windows-latest]
+        os: [macos-latest, macos-26-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -110,13 +120,24 @@ jobs:
       - *checkout
       - *install_uv
       - *check_wheels
+      - *check_frozen
 
+  # The versions are the oldest supported Python and the newest. The images in this file
+  # come from Google's mirror of Docker Hub, since Docker Hub can refuse the pulls of
+  # hosted runners, and ECR Public limits the rate of anonymous pulls.
   alpine:
-    name: Check the client on Alpine Linux (${{ matrix.os }})
+    name:
+      Check the client on Alpine (${{ matrix.os }}, Python ${{ matrix.python.version }})
+    if: ${{ !inputs.raspberry_pi }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
+        python:
+          - version: "3.13"
+            image: mirror.gcr.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          - version: "3.15"
+            image: mirror.gcr.io/library/python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -131,7 +152,7 @@ jobs:
       # keyring read raise.
       - name: Check the client
         env:
-          IMAGE: python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          IMAGE: ${{ matrix.python.image }}
         run: |
           cat > "$RUNNER_TEMP/dist/check.py" << 'EOF'
           from freighter.exceptions import Unreachable
@@ -145,6 +166,11 @@ jobs:
           else:
               raise SystemExit("The client connected to a Core that does not exist.")
           EOF
+          for wait in 10 30 0; do
+            docker pull --quiet "$IMAGE" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
           docker run --rm --volume "$RUNNER_TEMP/dist:/dist:ro" \
             --env SYNNAX_CLIENT_HOST=localhost --env SYNNAX_CLIENT_PORT=9090 \
             --env SYNNAX_CLIENT_API_KEY=key \
@@ -155,3 +181,113 @@ jobs:
               python -I -c "import synnax"
               python -I /dist/check.py
             '
+
+  # Raspberry Pi OS has no official container image, so this runs Debian armhf, the base
+  # of its 32-bit release, with the same system Python and the pip setting that adds
+  # piwheels. Debian armhf needs ARMv7, so this does not cover the ARMv6 boards.
+  raspberry-pi:
+    name: Test the client on 32-bit Arm
+    if: inputs.raspberry_pi
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      IMAGE: mirror.gcr.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+    steps:
+      - *checkout
+      - *install_uv
+
+      # The tests put their package directory first on the path, so the sources must go
+      # for the tests to import the wheels.
+      - name: Build the packages
+        run: |
+          .github/scripts/build_py.sh "$RUNNER_TEMP/dist"
+          rm -r alamos/py/alamos x/py/x freighter/py/freighter client/py/synnax
+          tools='hypothesis|nptdms|opentelemetry-sdk|protobuf|pytest(-asyncio|-timeout)?'
+          uv export --quiet --frozen --all-packages --only-group dev --no-hashes \
+            --no-annotate | grep -E "^($tools|trustme)==" > "$RUNNER_TEMP/dist/tools.txt"
+
+      # Some of the hosted Arm runners have a CPU that runs 32-bit code, and some do not.
+      - name: Check if the CPU runs 32-bit code
+        id: cpu
+        run: |
+          lscpu | grep -E "Model name|op-mode"
+          for wait in 10 30 0; do
+            docker pull --quiet --platform linux/arm/v7 "$IMAGE" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
+          if docker run --rm --platform linux/arm/v7 "$IMAGE" true; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up QEMU
+        if: steps.cpu.outputs.native != 'true'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          cache-image: false
+          image: mirror.gcr.io/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm
+
+      # The NumPy wheel of piwheels loads OpenBLAS from the system.
+      - name: Start the container
+        run: |
+          docker run --detach --name pi --platform linux/arm/v7 \
+            --volume "$GITHUB_WORKSPACE:/synnax" --volume "$RUNNER_TEMP/dist:/dist:ro" \
+            "$IMAGE" sleep infinity
+          docker exec pi sh -euc '
+            apt-get update -qq
+            apt-get install -qq --no-install-recommends ca-certificates libopenblas0 \
+              libstdc++6 python3-venv > /dev/null
+            printf "[global]\nextra-index-url=https://www.piwheels.org/simple\n" \
+              > /etc/pip.conf
+          '
+          docker exec pi useradd --create-home --uid "$(id -u)" pi
+
+      - name: Install the client from wheels
+        id: install
+        run: |
+          docker exec --user pi pi sh -euc '
+            python3 -m venv ~/venv
+            ~/venv/bin/pip install --only-binary :all: /dist/*.whl
+            ~/venv/bin/python -I -c "import sys, synnax; assert sys.maxsize < 2**32"
+            ~/venv/bin/pip install --only-binary :all: --requirement /dist/tools.txt
+          '
+
+      - name: Test Alamos
+        run:
+          docker exec --user pi --workdir /synnax/alamos/py pi /home/pi/venv/bin/pytest
+
+      - name: Test X
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: docker exec --user pi --workdir /synnax/x/py pi /home/pi/venv/bin/pytest
+
+      # The keep-alive specs race a server thread against a wall clock, and QEMU can
+      # slow the thread down too much.
+      - name: Test Freighter
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          NATIVE: ${{ steps.cpu.outputs.native }}
+        run: |
+          args=(-m "not http and not ws")
+          if [ "$NATIVE" != true ]; then
+            echo "::notice::QEMU runs this job, so it leaves out the keep-alive specs."
+            args+=(--ignore tests/test_keep_alive.py)
+          fi
+          docker exec --user pi --workdir /synnax/freighter/py pi \
+            /home/pi/venv/bin/pytest "${args[@]}"
+
+      # In QEMU, a missing program gives exit code 127, not the FileNotFoundError that
+      # test_missing_helper expects.
+      - name: Test the client
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          NATIVE: ${{ steps.cpu.outputs.native }}
+        run: |
+          args=(-m "not core")
+          if [ "$NATIVE" != true ]; then
+            echo "::notice::QEMU runs this job, so it leaves out test_missing_helper."
+            args+=(--deselect \
+              tests/test_config.py::TestLoadDesktopOptions::test_missing_helper)
+          fi
+          docker exec --user pi --workdir /synnax/client/py pi \
+            /home/pi/venv/bin/pytest "${args[@]}"

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import os
 import runpy
 import signal
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import synnax as sy
 from synnax.cli import parser, synnax as cli_synnax
 from synnax.version import VERSION
 
@@ -121,7 +123,71 @@ class TestCommand:
         result = run_sy("login", home=tmp_path)
         assert result.returncode == 1
         assert "Traceback" not in result.stderr
-        assert result.stderr.strip().splitlines()[-1] == "No input. Cancelled."
+        assert result.stderr.strip().splitlines()[-1] == (
+            'No answer to "Host". Cancelled. To log in from a script, give --host and '
+            "--api-key-stdin."
+        )
+
+    def test_login_fails_without_an_answer_to_a_missing_flag(
+        self, tmp_path: Path
+    ) -> None:
+        """Should name the first value that neither a flag nor the input gives."""
+        result = run_sy(
+            "login", "--host", "h", "--port", "1", "--insecure", home=tmp_path
+        )
+        assert result.returncode == 1
+        assert result.stderr.strip().startswith('No answer to "Username". Cancelled.')
+
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (["--api-key-stdin"], "--api-key-stdin requires --host"),
+            (["--api-key-stdin", "--host", ""], "--api-key-stdin requires --host"),
+            (["--port", "abc"], "argument --port: 'abc' is not a port from 1 to 65535"),
+            (["--port", "0"], "argument --port: '0' is not a port from 1 to 65535"),
+            (["--insecure", "--ca-cert", "ca.crt"], "not allowed with argument"),
+            (["--host", "h", "--api-key", "syk_k"], "unrecognized arguments"),
+        ],
+    )
+    def test_login_rejects_bad_usage(
+        self, tmp_path: Path, args: list[str], message: str
+    ) -> None:
+        """Should exit with 2 and name the flag that is wrong."""
+        result = run_sy("login", *args, home=tmp_path, input="syk_k\n")
+        assert result.returncode == 2
+        assert message in result.stderr
+
+    def test_login_fails_on_an_empty_key(self, tmp_path: Path) -> None:
+        """Should exit with 1 when standard input holds no API key."""
+        result = run_sy(
+            "login", "--host", "h", "--api-key-stdin", home=tmp_path, input="\n"
+        )
+        assert result.returncode == 1
+        assert result.stdout == ""
+        assert result.stderr == "No API key on standard input.\n"
+
+    def test_login_with_a_piped_key(
+        self,
+        tmp_path: Path,
+        login_info: tuple[str, int, str, str],
+        fresh_client: sy.Synnax,
+    ) -> None:
+        """Should ask nothing, save the address, and never print or store the key
+        outside the keychain."""
+        host, port, _, _ = login_info
+        token, key = fresh_client.auth.api_keys.create("piped")
+        args = ("--host", host, "--port", str(port), "--insecure", "--api-key-stdin")
+        result = run_sy("login", *args, home=tmp_path, input=f"{token}\n")
+        fresh_client.auth.api_keys.delete(key.key)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.startswith("Connection successful!\n")
+        assert token not in result.stdout + result.stderr
+        [config] = tmp_path.rglob("config.json")
+        text = config.read_text(encoding="utf-8")
+        assert token not in text
+        saved = json.loads(text)["clusters"]["default"]
+        assert (saved["options"]["host"], saved["options"]["port"]) == (host, port)
+        assert saved["options"]["insecure"] is True
 
     def test_login_fails_on_an_unreadable_config(self, tmp_path: Path) -> None:
         """Should exit with 1 and one line when the config file cannot be read."""

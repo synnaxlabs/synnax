@@ -33,7 +33,7 @@ export const REFERENCE_PAGES: Nav.PageNavNode[] = [
   ENTERPRISE_NAV,
 ];
 
-const LABELS = Nav.labels(REFERENCE_PAGES);
+const LABELS = Nav.labels(REFERENCE_PAGES, "/reference");
 
 /**
  * Returns the nav name of a route. A route that the pages of a group share, such as the

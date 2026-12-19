@@ -22,6 +22,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/status/status.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
@@ -82,7 +83,7 @@ struct ScannerContext {
     std::size_t count = 0;
 };
 
-/// @brief Configuration for a scanner, defining its signal monitoring behavior.
+/// @brief the log prefix of a scanner and the signals that it watches.
 struct ScannerConfig {
     /// @brief Log prefix for this scanner (e.g., "[opc] ", "[ni] ").
     std::string log_prefix;
@@ -276,6 +277,8 @@ class ScanTask final : public task::Task, public pipeline::Base {
     /// scan started, since a scan that started earlier can report stale data.
     void report_scan(const ScanResult &res, const bool replaced) {
         const auto &[err, data] = res;
+        // The stop of the Driver cut the scan, and the status of the stop follows.
+        if (err.matches(x::errors::CANCELLED)) return;
         std::lock_guard lock(this->status_mu);
         if (err) {
             if (!replaced && this->status.variant == synnax::status::VARIANT_WARNING &&
@@ -355,7 +358,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
             }
         } while (true);
         std::lock_guard lock(this->mu);
-        if (auto err = this->signal_streamer->close())
+        if (const auto err = this->signal_streamer->close().skip(x::errors::CANCELLED))
             LOG(ERROR) << this->log_prefix
                        << "failed to close signal streamer: " << err;
         this->signal_streamer = nullptr;

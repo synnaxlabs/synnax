@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -100,7 +101,8 @@ var _ = Describe("Modules", func() {
 			Entry("the last line", "in -> out", ""),
 		)
 
-		DescribeTable("Should reject a top-level inline in a module",
+		DescribeTable(
+			"Should reject a top-level inline in a module",
 			func(bCtx SpecContext, source string) {
 				ctx := analyze(bCtx, source, true)
 				Expect(ctx.Diagnostics.String()).To(
@@ -110,7 +112,10 @@ var _ = Describe("Modules", func() {
 				)
 			},
 			Entry("a body with no name", "inline stage {\n    1 -> out\n}"),
-			Entry("the name of a body", "stage hold {\n    1 -> out\n}\ninline hold"),
+			Entry(
+				"the name of a body",
+				"stage hold() {\n    1 -> out\n}\ninline hold()",
+			),
 			Entry(
 				"a call of a body",
 				"stage hold(v u8) {\n    v -> out\n}\ninline hold(1)",
@@ -138,8 +143,8 @@ var _ = Describe("Modules", func() {
 			),
 			Entry(
 				"the name of a body on the last line",
-				"stage hold {\n    1 -> out\n}\ninline hold",
-				"stage hold {\n    1 -> out\n}\n",
+				"stage hold() {\n    1 -> out\n}\ninline hold()",
+				"stage hold() {\n    1 -> out\n}\n",
 			),
 		)
 
@@ -147,13 +152,13 @@ var _ = Describe("Modules", func() {
 			"Should allow an authority block and a top-level flow outside a module",
 			func(bCtx SpecContext) {
 				ctx := analyze(bCtx, "authority 255\nin -> out", false)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
 		It("Should allow a top-level inline outside a module", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "inline stage {\n    1 -> out\n}", false)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject export outside a module", func(bCtx SpecContext) {
@@ -176,10 +181,10 @@ var _ = Describe("Modules", func() {
 			Entry("function", "export func f() {}", "func f() {}"),
 			Entry(
 				"sequence",
-				"export sequence s { stage a {} }",
-				"sequence s { stage a {} }",
+				"export sequence s() { stage a {} }",
+				"sequence s() { stage a {} }",
 			),
-			Entry("stage", "export stage s {}", "stage s {}"),
+			Entry("stage", "export stage s() {}", "stage s() {}"),
 			Entry("variable", "export x := 1", "x := 1"),
 			Entry(
 				"declaration after another",
@@ -246,18 +251,18 @@ var _ = Describe("Modules", func() {
 			"Should mark an exported declaration",
 			func(bCtx SpecContext, source, name string) {
 				ctx := analyze(bCtx, source, true)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
-			Entry("sequence", "export sequence s { stage a {} }", "s"),
-			Entry("stage", "export stage s {}", "s"),
+			Entry("sequence", "export sequence s() { stage a {} }", "s"),
+			Entry("stage", "export stage s() {}", "s"),
 			Entry("variable", "export x := 1", "x"),
 		)
 
 		It("Should leave an unexported declaration unmarked", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export func f() {}\nfunc g() {}", true)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Scope.FindChild("g").Exported).To(BeFalse())
 		})
 

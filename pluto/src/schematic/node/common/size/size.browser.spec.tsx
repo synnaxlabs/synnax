@@ -11,6 +11,7 @@ import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
+import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -18,8 +19,11 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { size as nodeSize } from "@/schematic/node/common/size";
 import { Button } from "@/schematic/node/general/button";
 import { Input } from "@/schematic/node/general/input";
+import { Primitive as InputPrimitive } from "@/schematic/node/general/input/primitive";
 import { Select } from "@/schematic/node/general/select";
+import { Primitive as SelectPrimitive } from "@/schematic/node/general/select/primitive";
 import { Setpoint } from "@/schematic/node/general/setpoint";
+import { Primitive as SetpointPrimitive } from "@/schematic/node/general/setpoint/primitive";
 
 interface SymbolProps {
   size: Component.Size;
@@ -94,6 +98,69 @@ describe("symbol text scale", () => {
       <Text.Text level={nodeSize.LEVELS[size]}>Label</Text.Text>,
     );
     expect(fontSize(getByText("Label").element())).toBeCloseTo(px, 0);
+  });
+
+  describe("Set button", () => {
+    const expectDivider = (container: HTMLElement): void => {
+      const send = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === "Set",
+      );
+      const field = container.querySelector(".pluto-symbol-field__control");
+      if (send == null || field == null) throw new Error("expected a field with Set");
+      const control = getComputedStyle(field);
+      const button = getComputedStyle(send);
+      const outer = parseFloat(control.borderTopWidth);
+      expect(outer).toBeGreaterThan(0);
+      expect(parseFloat(control.borderRightWidth)).toBe(outer);
+      expect(parseFloat(button.borderLeftWidth)).toBe(0);
+      expect(parseFloat(button.borderRightWidth)).toBe(outer);
+      expect(send.getBoundingClientRect().left).toBeCloseTo(
+        field.getBoundingClientRect().right,
+        0,
+      );
+    };
+
+    it.each(["input", "setpoint", "select"])(
+      "should draw one divider in the disabled %s preview",
+      async (symbol) => {
+        const { container } = await renderThemed(SYMBOLS[symbol]({ size: "medium" }));
+        expectDivider(container);
+      },
+    );
+
+    it.each([
+      ["input", () => <InputPrimitive.Input />],
+      ["setpoint", () => <SetpointPrimitive.Setpoint onSend={() => {}} />],
+      [
+        "select",
+        () => (
+          <SelectPrimitive.Select
+            value="a"
+            options={[
+              { key: "a", name: "A", value: 1 },
+              { key: "b", name: "B", value: 2 },
+            ]}
+            onSend={() => {}}
+          />
+        ),
+      ],
+    ] as const)(
+      "should keep a single divider after editing the %s",
+      async (_, renderField) => {
+        const { container, getByText } = await renderThemed(renderField());
+        expectDivider(container);
+        const input = container.querySelector("input");
+        if (input != null) fireEvent.input(input, { target: { value: "5" } });
+        else {
+          fireEvent.click(getByText("A", { exact: true }).element());
+          const option = getByText("B", { exact: true });
+          await expect.element(option).toBeInTheDocument();
+          fireEvent.click(option.element());
+        }
+        expect(container.querySelector(".pluto--dirty")).not.toBeNull();
+        expectDivider(container);
+      },
+    );
   });
 
   describe("readout", () => {

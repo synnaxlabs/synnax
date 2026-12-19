@@ -34,6 +34,10 @@ func (*Service) Match(body map[string]any) bool {
 	return hasLayout && hasCells
 }
 
+// RequiresLinks reports false: a table works with no channel in a cell, and the import
+// keeps a link that holds 0 as no channel.
+func (*Service) RequiresLinks() bool { return false }
+
 // Decode decodes env into a Table that its Write creates under opts.Parent, which must
 // be a project. A group must be in the parent project. The key on the wire is discarded
 // so every import mints a new resource. The table clears each channel key the Core
@@ -53,7 +57,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		if err = project.ValidateGroup(
+		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeTable,
 		); err != nil {
 			return resource.ID{}, err
@@ -63,7 +67,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		t.Group, t.Project = opts.Group, &proj
-		if err = s.NewWriter(tx).Create(ctx, &t); err != nil {
+		if err := s.NewWriter(tx).Create(ctx, &t); err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(t.Key), nil

@@ -19,11 +19,12 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** ReadChannels holds the channels that a deploy made for one message. */
-export const readChannelsZ = z.object({
+const readChannelsZSchema = z.object({
   /** index is the index channel of the message's fields. */
   index: channel.keyZ.default(0),
   /**
@@ -34,24 +35,30 @@ export const readChannelsZ = z.object({
     z.record(z.string(), channel.keyZ).default(() => ({})),
   ),
 });
+type ReadChannelsZSchema = typeof readChannelsZSchema;
+export interface ReadChannelsZ extends ReadChannelsZSchema {}
+/** ReadChannels holds the channels that a deploy made for one message. */
+export const readChannelsZ: ReadChannelsZ = readChannelsZSchema;
 export interface ReadChannels extends z.infer<typeof readChannelsZ> {}
-
-/** WriteChannel holds the command channel that a deploy made for one bound field. */
-export const writeChannelZ = z.object({
+const writeChannelZSchema = z.object({
   /** channel is the command channel of the bound field. */
   channel: channel.keyZ.default(0),
 });
+type WriteChannelZSchema = typeof writeChannelZSchema;
+export interface WriteChannelZ extends WriteChannelZSchema {}
+/** WriteChannel holds the command channel that a deploy made for one bound field. */
+export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of servers. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** StatusDetails identifies the server and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the server belongs to. */
   rack: rack.keyZ,
   /** server is the key of the server. */
@@ -59,6 +66,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when a task on the server holds an open connection to it. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the server and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects TCP servers. */
@@ -87,23 +98,23 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of servers: the sort value and the key of a server.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
   /** name is the name of the server at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of servers: the sort value and the key of a server.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve servers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the servers. An absent order returns them in no set order. */
@@ -113,10 +124,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve servers. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Server is a TCP server that a rack's Driver connects to. */
-export const serverZ = z.object({
+const serverZSchema = z.object({
   /** key uniquely identifies the server. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack whose Driver connects to the server. */
@@ -142,16 +155,22 @@ export const serverZ = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type ServerZSchema = typeof serverZSchema;
+export interface ServerZ extends ServerZSchema {}
+/** Server is a TCP server that a rack's Driver connects to. */
+export const serverZ: ServerZ = serverZSchema;
 export interface Server extends z.infer<typeof serverZ> {}
 export interface New extends z.input<typeof serverZ> {}
-
-/** RetrieveResponse holds the servers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** servers are the servers the request selects. */
   servers: serverZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the servers a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("tcp_server");

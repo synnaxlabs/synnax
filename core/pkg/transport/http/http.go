@@ -32,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/api/control"
-	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
 	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
 	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
@@ -70,21 +69,20 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
 
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
 // layer's handlers and middleware to them. The frame codec resolves channel keys
-// through the API layer's channel service. Frame reads open their iterators under the
-// router's context, so a streamed body can outlive its request.
+// through the API layer's channel service.
 func Bind(layer *api.Layer, router *http.Router) {
-	ctx := router.Context()
 	framerServerOption := framer.WithCodec(
 		layer.Channel,
 		router.StreamMessageSizeLimit(),
 	)
-	csvEncoder := framer.NewCSVEncoder(ctx)
+	csvEncoder := framer.NewCSVEncoder()
 	layer.BindTo(api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
@@ -119,6 +117,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/api-key/delete",
 		),
+		AuthAPIKeyRotate: unary[apikey.RotateRequest, apikey.CreateResponse](
+			router,
+			"/api/v1/auth/api-key/rotate",
+		),
 		AuthOIDCLink: unary[oidc.LinkRequest, oidc.LinkResponse](
 			router,
 			"/api/v1/auth/oidc/link",
@@ -147,6 +149,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/auth/oidc/invite/redeem",
 		),
+		AuthOIDCInviteRedeemWithPassword: unary[
+			oidc.RedeemInviteWithPasswordRequest,
+			session.CreateResponse,
+		](router, "/api/v1/auth/oidc/invite/redeem-password"),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
 			"/api/v1/auth/password/create",
@@ -203,6 +209,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/impact/apply",
 		),
+		ImpactImportPlan: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/plan",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
+		ImpactImportApply: unary[apiimpact.ImportFile, apiimpact.Response](
+			router,
+			"/api/v1/impact/import/apply",
+			http.WithRequestDecoders(apiimpact.FileDecoder),
+		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,
@@ -256,9 +272,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/frame/read",
 			http.WithResponseEncoders(
-				framer.NewFrameEncoder(ctx, layer.Errors()),
+				framer.NewFrameEncoder(layer.Errors()),
 				csvEncoder,
-				framer.NewTDMSEncoder(ctx),
+				framer.NewTDMSEncoder(),
 			),
 			// CSV is decimal text and compresses by 70% or more. Frame and TDMS
 			// bodies are binary samples: gzip shrinks them by under 10% and costs more
@@ -357,7 +373,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ProjectExport: unary[project.ExportRequest, project.ExportResponse](
 			router,
 			"/api/v1/project/export",
-			http.WithResponseEncoders(zip.Codec),
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ProjectImport: unary[project.ImportRequest, project.ImportResponse](
 			router,
@@ -403,7 +419,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		SchematicSymbolExportGroup: unary[symbol.ExportGroupRequest, symbol.ExportGroupResponse](
 			router,
 			"/api/v1/schematic/symbol/group/export",
-			http.WithResponseEncoders(zip.Codec),
+			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		SchematicSymbolImportGroup: unary[symbol.ImportGroupRequest, symbol.ImportGroupResponse](
 			router,
@@ -633,24 +649,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		TaskDispatch: unary[task.DispatchRequest, task.DispatchResponse](
 			router,
 			"/api/v1"+api.PathTaskDispatch,
-		),
-
-		// DEVICE
-		DeviceCreate: unary[device.CreateRequest, device.CreateResponse](
-			router,
-			"/api/v1/device/create",
-		),
-		DeviceRetrieve: unary[device.RetrieveRequest, device.RetrieveResponse](
-			router,
-			"/api/v1/device/retrieve",
-		),
-		DeviceDelete: unary[device.DeleteRequest, struct{}](
-			router,
-			"/api/v1/device/delete",
-		),
-		DeviceDispatch: unary[device.DispatchRequest, device.DispatchResponse](
-			router,
-			"/api/v1"+api.PathDeviceDispatch,
 		),
 
 		// NI DEVICE
@@ -919,6 +917,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/can/bus/delete",
 		),
 
+		// WEBSOCKET SERVER
+		WebSocketServerCreate: unary[
+			websocketserver.CreateRequest,
+			websocketserver.CreateResponse,
+		](router, "/api/v1/websocket/server/create"),
+		WebSocketServerRetrieve: unary[
+			websocketserver.RetrieveRequest,
+			websocketserver.RetrieveResponse,
+		](router, "/api/v1/websocket/server/retrieve"),
+		WebSocketServerDispatch: unary[websocketserver.DispatchRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/dispatch",
+		),
+		WebSocketServerDelete: unary[websocketserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/websocket/server/delete",
+		),
+
 		// ACCESS
 		AccessCreatePolicy: unary[policy.CreateRequest, policy.CreateResponse](
 			router,
@@ -1082,7 +1098,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ImExExport: unary[imex.ExportRequest, imex.ExportResponse](
 			router,
 			"/api/v1/imex/export",
-			http.WithResponseEncoders(imex.JSONCodec),
+			http.WithResponseEncoders(http.NewEncoder(imex.JSONCodec)),
 		),
 	})
 }

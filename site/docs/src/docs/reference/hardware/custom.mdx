@@ -3,7 +3,6 @@ title: "Connect custom devices"
 description:
   "Connect a device that the Driver does not support with a Python or TypeScript script:
   record its values, send it commands, and show its state in the Console."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -32,7 +31,11 @@ Tasks need no code, and you start and stop them from the Console.
 - The Console, connected to the same Core. Synnax Desktop includes the Console.
 - An Arduino board and the [Arduino IDE](https://www.arduino.cc/en/software).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -46,7 +49,7 @@ pip install synnax pyserial
 
   <Fragment slot="typescript">
 
-Node.js 22.20, 24.5, or later. The scripts use top-level await, so make an ES module
+Node.js 22.20, 24.5, 26, or later. The scripts use top-level await, so make an ES module
 project:
 
 ```bash
@@ -95,7 +98,11 @@ void loop() {
 The script creates an index channel `arduino_time` and a data channel `arduino_value`.
 Then it writes each value with the time that it arrived.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -224,7 +231,11 @@ The script creates the command channel `arduino_command`. It is a
 values, and it needs no index channel. The script streams the channel, and sends each
 command to the Arduino.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -344,7 +355,11 @@ The script creates a command channel, an index channel, and two data channels fo
 state and the value. It streams commands to the Arduino, and writes the state and the
 value from the Arduino.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console does not run Python or TypeScript scripts.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -481,5 +496,10 @@ on when the Arduino reports the new state:
   id="client/resources/build-device-driver/console-setup"
   label="A schematic switch shows the state that the Arduino reports"
 />
+
+To reject a command, keep writing the current state to `arduino_state`. The last command
+and the state then disagree, so the next click asks which command to send. The schematic
+knows the last command only while it stays open: after a reload, a click sends the
+command opposite to the state.
 
 To plot `arduino_value`, add it to a line plot, as in the first section.

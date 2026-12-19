@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"path"
 	"strings"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,8 +26,12 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 		"Should seal the segment at the close of the writer, so its files go "+
 			"with no switch of the log",
 		func(ctx SpecContext, failSync bool) {
+			// Only segment syncs fail: the log can sync the mark of the delete after
+			// the close starts, and a fault on that sync fails the log instead.
+			var faults syncFaults
 			fs := MustSucceed(fault.New(fault.Config{}))
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			faulty := syncFaultFS{FS: fs, faults: &faults}
+			db := openDBOnFS(ctx, faulty, cesium.WithPointerLog())
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
@@ -70,33 +73,34 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 				telem.NewSeriesV(1.0, 2.0, 3.0),
 			}), nil))
 			MustSucceed2(first.Commit(ctx, nil))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			written := segments()
 			Expect(written).ToNot(BeEmpty())
 			// The next writer takes over the open segments of the first, which a delete
 			// then empties.
 			next := open(20)
-			Expect(db.DeleteTimeRange(ctx, keys, telem.NewRangeSeconds(0, 15))).
+			Expect(db.DeleteTimeRange(ctx, keys, nil, telem.NewRangeSeconds(0, 15))).
 				To(Succeed())
 			Expect(values()).To(BeEmpty())
 			if !failSync {
-				Expect(next.Close()).To(Succeed())
+				Expect(next.Close(ctx)).To(Succeed())
 			} else {
 				MustSucceed2(next.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(20, 21),
 					telem.NewSeriesV(4.0, 5.0),
 				}), nil))
-				Expect(fs.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
-				Expect(next.Close()).To(MatchError(syscall.EIO))
+				faults.segmentSyncs.Store(true)
+				Expect(next.Close(ctx)).To(MatchError(errSyncFault))
+				faults.segmentSyncs.Store(false)
 			}
 			Eventually(segments).
 				ShouldNot(ContainElement(BeElementOf(written)))
 			Expect(values()).To(BeEmpty())
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = openDBOnFS(ctx, fs, cesium.WithPointerLog())
 			Expect(values()).To(BeEmpty())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		},
 		Entry("when the next writer writes nothing", false),
 		Entry(

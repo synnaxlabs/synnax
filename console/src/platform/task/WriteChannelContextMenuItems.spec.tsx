@@ -140,6 +140,21 @@ describe("WriteChannelContextMenuItems", () => {
     expect(screen.queryByText("Rename state channel")).toBeNull();
   });
 
+  it("should render nothing when multiple channels are selected", async () => {
+    await renderInTaskFormWithClient(
+      <Menu.Menu>
+        {Task.writeChannelContextMenuItems({
+          keys: ["ch1", "ch2"],
+          channels: [channel, { ...channel, key: "ch2" }],
+          target: null,
+        })}
+      </Menu.Menu>,
+      { client },
+    );
+    expect(screen.queryByText("Rename command channel")).toBeNull();
+    expect(screen.queryByText("Rename state channel")).toBeNull();
+  });
+
   it("should render nothing for a viewer, who cannot rename a channel", async () => {
     await renderMenuWithNames(await roles.get("Viewer"));
     expect(screen.queryByText("Rename command channel")).toBeNull();

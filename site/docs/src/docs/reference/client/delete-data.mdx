@@ -1,9 +1,8 @@
 ---
 title: "Delete data"
 description:
-  "Delete the samples of channels in a time range with the Python and TypeScript
-  clients, and learn when the Core rejects a delete."
-clients: ["python", "typescript"]
+  "Delete the samples of channels in a time range with the Console or the Python and
+  TypeScript clients, and learn when the Core rejects a delete."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -21,12 +20,27 @@ can write new samples to the time range. To delete a channel, see
 
 ## Delete a time range
 
-Give `delete` the channels and the time range. The time range includes its start and
-excludes its end.
+The time range includes its start and excludes its end.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+1. Run the "Delete data" command from the
+   [command palette](/reference/get-started/ui-overview#search-and-command-palette).
+2. Under **Channels**, select the channels.
+3. Set the time range. To start at a time, clear **From beginning of time** and enter
+   the **From** time. To end at a time, clear **To end of time** and enter the **To**
+   time.
+4. Click **Next**. Check the channels and the time range, then click **Delete**.
+
+The command shows only when your user has permission to delete data.
+
+  </Fragment>
 
   <Fragment slot="python">
+
+Give `delete` the channels and the time range.
 
 ```python
 from datetime import datetime, timezone
@@ -44,6 +58,8 @@ client.delete(["temperature", "pressure"], tr)
 
   <Fragment slot="typescript">
 
+Give `delete` the channels and the time range.
+
 ```typescript
 import { TimeRange } from "@synnaxlabs/client";
 
@@ -58,9 +74,9 @@ await client.delete(["temperature", "pressure"], tr);
 
 </Client.Tabs>
 
-A delete cannot be undone. After `delete` returns, reads do not return the samples. The
-Core frees the disk space only after a file holds a large amount of deleted data, so a
-small delete can leave the disk use the same.
+A delete cannot be undone. After the delete, reads do not return the samples. The Core
+frees the disk space only after a file holds a large amount of deleted data, so a small
+delete can leave the disk use the same.
 
 A delete of a time range with no data does nothing and raises no error.
 
@@ -73,15 +89,23 @@ The Core rejects a delete in these cases:
 - **An index channel with data that depends on it** -> you cannot delete samples of an
   index channel while a data channel that it indexes has samples in the time range.
   Delete the data channels first, or in the same call as the index channel.
-- **An open writer** -> you cannot delete a time range that an open writer can write to.
-  Close the writer first.
+- **An open writer** -> you cannot delete a time range that an open writer holds. Close
+  the writer first. A writer that opened with no `start` holds no time until its first
+  write.
 - **A channel key or name that does not exist** -> the Core deletes nothing and raises a
   not found error. When the name matches a channel in a folder, the error names the path
   of that channel.
 - **No permission** -> your user needs permission to delete the data of each channel.
   Users with the Viewer role cannot delete data.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+In the "Delete data" dialog, select `time` with `temperature` and `pressure` under
+**Channels**. When you select `time` alone, the delete fails.
+
+  </Fragment>
 
   <Fragment slot="python">
 

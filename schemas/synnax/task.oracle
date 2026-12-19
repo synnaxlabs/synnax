@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/device"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -235,15 +234,6 @@ ReadConfig struct extends PersistConfig {
     }
 
     @doc value "carries the configuration fields shared by hardware acquisition tasks."
-    @pb omit
-}
-
-WriteConfig struct extends PersistConfig {
-    device device.Key = "" {
-        @doc value "is the key of the device the task writes to."
-    }
-
-    @doc value "carries the configuration fields shared by hardware control tasks."
     @pb omit
 }
 

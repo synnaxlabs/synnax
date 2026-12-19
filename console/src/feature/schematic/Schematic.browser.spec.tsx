@@ -431,10 +431,99 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Duplicate"],
-        ["Arrange", "Ungroup", "Lock"],
+        ["Arrange", "Ungroup", "Convert to container", "Lock"],
         ["Delete"],
         MODES,
       ]);
+    });
+
+    describe("containers", () => {
+      const WALL: schematic.Wall = {
+        kind: "sealed",
+        outline: { type: "builtin", name: "outline_can" },
+        dimensions: { width: 300, height: 260 },
+      };
+      const shape = (x: number): schematic.Node =>
+        schematic.nodeZ.parse({
+          key: "box",
+          position: { x, y: 0 },
+          config: PSchematic.Node.createConfig({
+            variant: "box",
+            dimensions: { width: 600, height: 300 },
+            label: { label: "Skid" },
+          }),
+        });
+
+      it("should convert a box to a container that holds the parts inside it", async () => {
+        const { key } = await renderMenu(["box"], {
+          nodes: [shape(-50), tank("a", 0), tank("far", 900)],
+          edges: [],
+        });
+        await open(getElement("box"));
+        expect(readMenuLabels()[1]).toContain("Convert to container");
+        clickItem("Convert to container");
+        await waitFor(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          const box = nodes.find((n) => n.key === "box");
+          expect(box?.config).toMatchObject({
+            variant: "group_box",
+            name: "Skid",
+            wall: {
+              kind: "scope",
+              outline: { type: "builtin", name: "outline_box" },
+              dimensions: { width: 600, height: 300 },
+            },
+          });
+          expect(nodes.find((n) => n.key === "a")?.parent).toBe("box");
+          expect(nodes.find((n) => n.key === "far")?.parent).toBeUndefined();
+        });
+      });
+
+      it("should convert a group to a container of the size it draws at", async () => {
+        const group = schematic.nodeZ.parse({
+          key: "g",
+          position: { x: -20, y: -40 },
+          config: PSchematic.Node.createConfig({ variant: "group_box" }),
+        });
+        const { key } = await renderMenu(["g", "a", "b"], {
+          nodes: [group, { ...NODES[0], parent: "g" }, { ...NODES[1], parent: "g" }],
+          edges: [],
+        });
+        await open(getElement("a"));
+        clickItem("Convert to container");
+        await waitFor(async () => {
+          const config = (await retrieveConfigs(key)).g;
+          expect(config).toMatchObject({
+            variant: "group_box",
+            wall: { kind: "scope" },
+          });
+          if (config.variant !== "group_box") throw new Error("not a group box");
+          const { width, height } = config.wall?.dimensions ?? { width: 0, height: 0 };
+          expect(width).toBeGreaterThan(200);
+          expect(height).toBeGreaterThan(0);
+        });
+      });
+
+      it("should leave Convert to container out of the menu of a container", async () => {
+        const container = schematic.nodeZ.parse({
+          key: "c",
+          position: { x: -20, y: -40 },
+          zIndex: -1,
+          config: PSchematic.Node.createConfig({ variant: "group_box", wall: WALL }),
+        });
+        await renderMenu(["c", "a"], {
+          nodes: [container, { ...NODES[0], parent: "c" }],
+          edges: [],
+        });
+        await open(getElement("a"));
+        expect(readMenuLabels()[1]).toEqual(["Arrange", "Ungroup", "Lock"]);
+      });
+
+      it("should leave Convert to container out of the menu of a symbol", async () => {
+        await renderMenu(["a"]);
+        await open(getElement("a"));
+        expect(readMenuLabels().flat()).not.toContain("Convert to container");
+      });
     });
 
     it("should offer Ungroup for a selection of two groups", async () => {
@@ -1671,6 +1760,7 @@ describe("Schematic tab content", () => {
           toolbar: {
             selectedTab: "properties",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },
@@ -1889,6 +1979,7 @@ describe("Schematic tab content", () => {
           toolbar: {
             selectedTab: "symbols",
             selectedSymbolGroup: "general",
+            symbolSet: "full",
             changing: false,
           },
         },

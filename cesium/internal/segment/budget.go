@@ -41,7 +41,7 @@ type Budget struct {
 // least 1, that runs each sync on exec. exec must run every function it gets, at once
 // or on another goroutine.
 func NewBudget(limit, width int, exec func(f func())) (*Budget, error) {
-	v := validate.New("segment.Budget")
+	v := validate.New()
 	v.Positive("limit", limit)
 	v.Positive("width", width)
 	v.NotNil("executor", exec)

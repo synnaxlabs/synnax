@@ -61,9 +61,35 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
 
+  # With a PR, the wrapper comments there. The agent never gets the Linear secret.
+  tell-linear:
+    name: Tell the issue of held workflow changes
+    needs: [task]
+    if:
+      needs.task.outputs.held != '' && needs.task.outputs.pr-url == '' &&
+      (github.event.client_payload.issue || inputs.issue) != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Comment on the issue
+        env:
+          ISSUE: ${{ github.event.client_payload.issue || inputs.issue }}
+          BODY: ${{ needs.task.outputs.held }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+        run: python3 .github/scripts/linear_comment.py "$ISSUE"
+
   relay-failure:
     name: Relay the failure
-    needs: [task]
+    needs: [task, tell-linear]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

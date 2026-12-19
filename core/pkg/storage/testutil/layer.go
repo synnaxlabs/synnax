@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -25,12 +26,17 @@ type Layer struct {
 	close func() error
 }
 
-// OpenLayer opens an in-memory storage layer with overrides, and runs it until Close or
-// until ctx ends. ctx must outlive the Layer, and Close closes it under ctx. The caller
-// closes it.
+// OpenLayer opens an in-memory storage layer with overrides and runs it until Close or
+// until ctx ends. ctx must outlive the Layer. The caller must call Close. Its part size
+// of 1 byte makes each switch of the pointer log move the sealed segment records of its
+// head to a part.
 func OpenLayer(ctx context.Context, overrides ...storage.LayerConfig) Layer {
 	cfgs := append(
-		[]storage.LayerConfig{{InMemory: new(true), LogFileSize: 8 << 20}},
+		[]storage.LayerConfig{{
+			InMemory:    new(true),
+			LogFileSize: 8 << 20,
+			PartSize:    telem.Byte,
+		}},
 		overrides...,
 	)
 	l := lo.Must(storage.OpenLayer(ctx, cfgs...))

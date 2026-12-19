@@ -7,15 +7,27 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Builds the Core for each test OS on Ubuntu runners. A native build takes up to 23
-# minutes on macOS. The Core has no cgo, so a CGO_ENABLED=0 build is the same program.
+# Builds the Core, and when asked the Freighter test server, for each test platform on
+# Ubuntu runners. A native build takes up to 23 minutes on macOS. Neither has cgo, so a
+# CGO_ENABLED=0 build is the same program.
 name: Build - Core cross
 
 on:
   workflow_call:
     inputs:
+      all_arches:
+        description:
+          Whether to also build for Linux on ARM64, macOS on Intel, and Windows on ARM64
+        required: false
+        type: boolean
+        default: false
+      freighter:
+        description: Whether to also build the Freighter test server
+        required: false
+        type: boolean
+        default: false
       linux_only:
-        description: Whether to build the Core for Linux only
+        description: Whether to build the Core for Linux on x64 only
         required: false
         type: boolean
         default: false
@@ -29,7 +41,7 @@ on:
         default: false
     outputs:
       artifact:
-        description: The prefix of the artifact names, followed by the GOOS.
+        description: The prefix of the artifact names, followed by GOOS-GOARCH.
         value: ${{ jobs.build.outputs.artifact }}
 
 # No permissions key, so the job takes what the caller grants, and the warm run can
@@ -37,12 +49,20 @@ on:
 
 jobs:
   build:
-    name: Build Core (${{ matrix.goos }})
+    name: Build Core (${{ matrix.goos }}, ${{ matrix.goarch }})
     strategy:
       matrix:
         goos:
           ${{ fromJSON(inputs.linux_only && '["linux"]' ||
           '["darwin","linux","windows"]') }}
+        goarch: [amd64, arm64]
+        exclude:
+          - goos: ${{ (inputs.linux_only || !inputs.all_arches) && 'linux' }}
+            goarch: arm64
+          - goos: ${{ !inputs.all_arches && 'darwin' }}
+            goarch: amd64
+          - goos: ${{ !inputs.all_arches && 'windows' }}
+            goarch: arm64
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -77,7 +97,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # A run reads the caches of its own branch and of main, so only main saves them,
-      # and only in the warm run, which keeps them at the head of main.
+      # and only in the warm run, which keeps them at the head of main. It builds one
+      # GOARCH for each GOOS, so the other one finds only its modules here.
       - name: Restore the Go caches
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -99,15 +120,20 @@ jobs:
         env:
           CGO_ENABLED: 0
           EXE: ${{ matrix.goos == 'windows' && '.exe' || '' }}
-          GOARCH: ${{ matrix.goos == 'darwin' && 'arm64' || 'amd64' }}
+          FREIGHTER: ${{ inputs.freighter }}
+          GOARCH: ${{ matrix.goarch }}
           GOOS: ${{ matrix.goos }}
           OUT: ${{ runner.temp }}/core
-        run: go build -o "$OUT/synnax$EXE" .
+        run: |
+          ./go.sh build -o "$OUT/synnax$EXE" .
+          if [ "$FREIGHTER" = true ]; then
+            go -C ../freighter/integration build -o "$OUT/freighter$EXE" .
+          fi
 
       - name: Upload the Core
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ steps.key.outputs.artifact }}${{ matrix.goos }}
+          name: ${{ steps.key.outputs.artifact }}${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ runner.temp }}/core
           retention-days: 3
 

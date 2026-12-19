@@ -167,3 +167,24 @@ export const watchTank = async (): Promise<Tank> => {
   })();
   return tank;
 };
+
+/**
+ * abortTest clicks Start on the Tank schematic, then Abort before the hold ends, and
+ * waits while the tank vents.
+ */
+export const abortTest = async (
+  session: capture.CaptureSession,
+  tank: Tank,
+): Promise<void> => {
+  const { page } = session;
+  await session.click(button(page, "Start"));
+  await session.waitFor(() => tank.press === 1);
+  // After the hold, the sequence vents by itself, and the shot would show no abort.
+  if (tank.vent === 1) throw new Error("the test vented before the Abort click");
+  await session.click(button(page, "Abort"));
+  session.endZoom();
+  await session.moveTo(capture.PARK);
+  await session.waitFor(() => tank.press === 0 && tank.vent === 1);
+  await session.waitFor(() => tank.pressure < 20, 3600);
+  await session.hold(2500);
+};

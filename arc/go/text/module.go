@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 )
 
 // LoaderConfig configures a Loader.
@@ -44,6 +45,13 @@ type LoaderConfig struct {
 type unit struct {
 	ir       ir.IR
 	varNodes map[*symbol.Symbol]varEntry
+	// names, lines, runs, and holders hold what the status labels of the scopes need.
+	names   map[string]*symbol.Symbol
+	lines   map[string]int
+	runs    set.Set[string]
+	holders map[string]string
+	// unbound holds each activation whose scope is in a module loaded before this one.
+	unbound map[string][]ir.Activation
 }
 
 // Loader resolves import paths to analyzed modules for one root. Each path loads

@@ -8,14 +8,38 @@
 ; included in the file licenses/APL.txt.
 
 ; synnax_clib Windows export allowlist. Keep in sync with the SYNNAX_EXPORT
-; functions in synnax.h. Only these symbols are exported from the DLL; gRPC and
-; protobuf internals stay hidden to avoid collisions.
+; functions in synnax.h, channel/channel.h, and framer/framer.h. Only these symbols are
+; exported from the DLL; gRPC and protobuf internals stay hidden to avoid collisions.
 EXPORTS
+    synnax_interface_version
+    synnax_options_new
+    synnax_options_free
+    synnax_options_set_host
+    synnax_options_set_port
+    synnax_options_set_username
+    synnax_options_set_password
+    synnax_options_set_api_key
+    synnax_options_set_insecure
+    synnax_options_set_ca_cert
+    synnax_options_set_max_retries
+    synnax_options_set_clock_skew_threshold
     synnax_client_open
     synnax_client_close
     synnax_client_version
     synnax_channel_retrieve_keys
     synnax_channel_create
+    synnax_writer_options_new
+    synnax_writer_options_free
+    synnax_writer_options_set_channels
+    synnax_writer_options_set_start
+    synnax_writer_options_set_authorities
+    synnax_writer_options_set_subject_name
+    synnax_writer_options_set_subject_group
+    synnax_writer_options_set_mode
+    synnax_writer_options_set_err_on_unauthorized
+    synnax_writer_options_set_auto_commit
+    synnax_writer_options_set_auto_index_persist_interval
+    synnax_writer_options_set_auto_index
     synnax_writer_open
     synnax_writer_write
     synnax_writer_write_strings

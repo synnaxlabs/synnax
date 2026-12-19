@@ -57,6 +57,45 @@ func (ec *EdgeConfig) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (et *EdgeTag) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&et.Key, c.Next())
+	case "disabled":
+		return patch.Value(&et.Disabled, c.Next())
+	case "name":
+		return patch.Value(&et.Name, c.Next())
+	case "channel":
+		return patch.Value(&et.Channel, c.Next())
+	case "tag_type":
+		return patch.Defaulted(&et.TagType, c.Next(), func(def *EdgeTag) {
+			et.TagType = def.TagType
+		})
+	case "command":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&et.Command, c, func(def *EdgeTag) {
+				et.Command = def.Command
+			})
+		}
+		return et.Command.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (et *EdgeTag) PatchKey() string { return et.Key }
+
+// HashContent writes the content of the value to h, without its keys.
+func (et *EdgeTag) HashContent(h *content.Hash) {
+	h.Bool(et.Disabled)
+	h.String(et.Name)
+	h.Uint(uint64(et.Channel))
+	h.String(string(et.TagType))
+	et.Command.HashContent(h)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (it *InlineTarget) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
@@ -220,6 +259,112 @@ func (wc *WriteConfig) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (ec *EdgeCommand) Patch(c patch.Cursor) error {
+	switch v := ec.Variant.(type) {
+	case NoneEdgeCommand:
+		c, ok := c.Guard("type", "none")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case ChannelEdgeCommand:
+		c, ok := c.Guard("type", "channel")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case CreateEdgeCommand:
+		c, ok := c.Guard("type", "create")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	default:
+		return patch.Absent(ec, c, "type")
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (ec *EdgeCommand) HashContent(h *content.Hash) {
+	switch v := ec.Variant.(type) {
+	case NoneEdgeCommand:
+		h.String("none")
+		v.HashContent(h)
+	case ChannelEdgeCommand:
+		h.String("channel")
+		v.HashContent(h)
+	case CreateEdgeCommand:
+		h.String("create")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (nec *NoneEdgeCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (nec *NoneEdgeCommand) HashContent(h *content.Hash) {
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *ChannelEdgeCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "channel":
+		return patch.Value(&cec.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cec *ChannelEdgeCommand) HashContent(h *content.Hash) {
+	h.Uint(uint64(cec.Channel))
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *CreateEdgeCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "name":
+		return patch.Value(&cec.Name, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cec *CreateEdgeCommand) HashContent(h *content.Hash) {
+	h.String(cec.Name)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (re *ReadEntry) Patch(c patch.Cursor) error {
 	switch v := re.Variant.(type) {
 	case PlainReadEntry:
@@ -356,6 +501,112 @@ func (sre *SparkplugReadEntry) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (wc *WriteCommand) Patch(c patch.Cursor) error {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		c, ok := c.Guard("type", "none")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	case ChannelWriteCommand:
+		c, ok := c.Guard("type", "channel")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	case CreateWriteCommand:
+		c, ok := c.Guard("type", "create")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wc, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wc.Variant = v
+		return nil
+	default:
+		return patch.Absent(wc, c, "type")
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (wc *WriteCommand) HashContent(h *content.Hash) {
+	switch v := wc.Variant.(type) {
+	case NoneWriteCommand:
+		h.String("none")
+		v.HashContent(h)
+	case ChannelWriteCommand:
+		h.String("channel")
+		v.HashContent(h)
+	case CreateWriteCommand:
+		h.String("create")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (nwc *NoneWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (nwc *NoneWriteCommand) HashContent(h *content.Hash) {
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cwc *ChannelWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "channel":
+		return patch.Value(&cwc.Channel, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cwc *ChannelWriteCommand) HashContent(h *content.Hash) {
+	h.Uint(uint64(cwc.Channel))
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cwc *CreateWriteCommand) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "name":
+		return patch.Value(&cwc.Name, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (cwc *CreateWriteCommand) HashContent(h *content.Hash) {
+	h.String(cwc.Name)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (wt *WriteTarget) Patch(c patch.Cursor) error {
 	switch v := wt.Variant.(type) {
 	case PlainWriteTarget:
@@ -470,10 +721,13 @@ func (swt *SparkplugWriteTarget) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&swt.TagType, c.Next(), func(def *SparkplugWriteTarget) {
 			swt.TagType = def.TagType
 		})
-	case "channel":
-		return patch.Value(&swt.Channel, c.Next())
-	case "name":
-		return patch.Value(&swt.Name, c.Next())
+	case "command":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&swt.Command, c, func(def *SparkplugWriteTarget) {
+				swt.Command = def.Command
+			})
+		}
+		return swt.Command.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -487,6 +741,5 @@ func (swt *SparkplugWriteTarget) HashContent(h *content.Hash) {
 	h.String(swt.Device)
 	h.String(swt.Tag)
 	h.String(string(swt.TagType))
-	h.Uint(uint64(swt.Channel))
-	h.String(swt.Name)
+	swt.Command.HashContent(h)
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -218,6 +219,11 @@ var _ = Describe("Service", func() {
 			Entry("a malformed node", func(s *server.Server) {
 				s.Writes = []server.Write{
 					{Key: "2", Node: "nsu=urn:plc;x=Valve", Channel: 2},
+				}
+			}),
+			Entry("a namespace URI that is not UTF-8", func(s *server.Server) {
+				s.Writes = []server.Write{
+					{Key: "2", Node: "nsu=urn:%FF;s=Valve", Channel: 2},
 				}
 			}),
 			Entry(
@@ -727,63 +733,40 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a server only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := server.NewSetAction(server.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					_, err := e.svc.NewWriter(tx).Apply(ctx, r.Key, act)
+	racktestutil.DescribeGroups(
+		"server",
+		func() racktestutil.Groups[server.Key, server.Action] {
+			return racktestutil.Groups[server.Key, server.Action]{
+				Tx:    tx,
+				Racks: e.racks,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (server.Key, rack.Key, error) {
+					s := newServer()
+					s.Group = g
+					if err := e.svc.NewWriter(tx).Create(ctx, &s); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return s.Key, s.Rack, nil
+				},
+				Apply: func(
+					ctx context.Context,
+					key server.Key,
+					acts ...server.Action,
+				) error {
+					_, err := e.svc.NewWriter(tx).Apply(ctx, key, acts...)
 					return err
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got server.Server
-				Expect(e.svc.NewRetrieve().
-					Where(server.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := rack.Rack{Name: "Other"}
-				Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				toOther := server.NewSetAction(server.SetPayload{
-					Path:  []string{"rack"},
-					Value: other.Key,
-				})
-				Expect(
-					e.svc.NewWriter(tx).Apply(ctx, r.Key, toOther),
-				).Error().
-					ToNot(HaveOccurred())
-				got = server.Server{}
-				Expect(e.svc.NewRetrieve().
-					Where(server.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(e.svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+				},
+				Set: func(path string, value any) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key server.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

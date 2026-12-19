@@ -39,7 +39,7 @@ def _sequence(p: str, tag: str) -> str:
         for n in ("log", "go_cmd", "entered", "pt", "pt_seen", "probe", "probe_seen")
     )
     return f"""
-sequence {p}_main {{
+sequence {p}_main() {{
     stage a {{
         "a" -> {log}
         {go} => next
@@ -51,7 +51,7 @@ sequence {p}_main {{
         {probe} -> {probe_seen}
     }}
 }}
-{START_CMD} => {p}_main
+{START_CMD} => {p}_main()
 """
 
 
@@ -86,7 +86,7 @@ def _counter_sequence(tag: str) -> str:
         for n in ("log", "go_cmd", "entered", "pt", "pt_seen", "probe", "probe_seen")
     )
     return f"""
-sequence {p}_main {{
+sequence {p}_main() {{
     stage a {{
         "a" -> {log}
         {go} => next
@@ -102,7 +102,7 @@ sequence {p}_main {{
         "aborted" -> {log}
     }}
 }}
-{START_CMD} => {p}_main
+{START_CMD} => {p}_main()
 """
 
 

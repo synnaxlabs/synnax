@@ -25,6 +25,7 @@ import type { Rack } from "@/platform/rack";
 
 interface FooterParams {
   variant: status.Variant;
+  message?: string;
   onBack?: () => void;
   onConnect?: () => void;
   reason?: Rack.BlockedReason;
@@ -32,6 +33,7 @@ interface FooterParams {
 
 const Footer: Modals.Content<FooterParams, void> = ({
   variant,
+  message,
   onBack,
   onConnect = () => {},
   reason,
@@ -42,6 +44,7 @@ const Footer: Modals.Content<FooterParams, void> = ({
     <Device.ConnectFooter
       reason={reason ?? null}
       variant={variant}
+      message={message}
       onConnect={onConnect}
       onCancel={() => close()}
       onBack={onBack}
@@ -70,6 +73,14 @@ describe("ConnectFooter", () => {
     await renderModalOpener(useOpen, [{ variant: "success", onBack: vi.fn(), reason }]);
     expect(await screen.findByText("Driver not running")).toBeTruthy();
     expect(screen.getByText("Start the Driver on Node 1.")).toBeTruthy();
+  });
+
+  it("should show code in the message of a failed connection as code", async () => {
+    await renderModalOpener(useOpen, [
+      { variant: "error", message: "Cannot reach `opc.tcp://host:4840`." },
+    ]);
+    const code = await screen.findByText("opc.tcp://host:4840");
+    expect(code.tagName).toBe("CODE");
   });
 
   it("should start the blocked reason and its description on the content edge of the body", async () => {

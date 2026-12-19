@@ -156,6 +156,13 @@ describe("Sift.Range.Uploads", () => {
     expect(await screen.findByText("Sift rejected the request.")).toBeTruthy();
   });
 
+  it("should show code in the description of an upload as code", async () => {
+    const rng = await createRange();
+    await createUpload(rng, "error", [], "Check `SIFT_API_KEY`.");
+    await renderUploads(rng.key);
+    expect((await screen.findByText("SIFT_API_KEY")).tagName).toBe("CODE");
+  });
+
   it("should show an upload that starts while the section is open", async () => {
     const rng = await createRange();
     await createUpload(rng, "success");

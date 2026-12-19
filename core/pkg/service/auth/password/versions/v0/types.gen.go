@@ -30,7 +30,8 @@ type Password struct {
 	Subject resource.ID `json:"subject" msgpack:"subject"`
 	// Username is the unique login name presented with the password.
 	Username string `json:"username" msgpack:"username"`
-	// Hash is the password hash, tagged with the algorithm that made it.
+	// Hash is the password hash, tagged with the algorithm that made it and encrypted
+	// with AES-256-GCM. The key of the password is the associated data.
 	Hash []byte `json:"hash" msgpack:"hash"`
 	// Created is when the password was set.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
@@ -39,7 +40,7 @@ type Password struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Password) Validate() error {
-	v := validate.New("Password")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(p.Subject.Validate(), "subject") })
 	return v.Error()
 }

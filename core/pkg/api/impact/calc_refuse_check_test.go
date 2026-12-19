@@ -114,11 +114,6 @@ var _ = Describe(
 				Not(MatchError(ContainSubstring(hidden.Name))),
 			)
 		}
-		deleteOf := func(ch channel.Channel) apiimpact.Change {
-			return apiimpact.Change{Variant: apiimpact.DeleteChange{
-				Records: []resource.ID{channel.ResourceID(ch.Key())},
-			}}
-		}
 		// expectRemain checks whether out and the calculation c both remain.
 		expectRemain := func(
 			ctx SpecContext,
@@ -171,7 +166,10 @@ var _ = Describe(
 				ctx,
 				"return "+x.Name+" * 2",
 				calculation.Operation{Variant: calculation.AvgOperation{
-					Window: calculation.Window{Reset: &reset, Duration: telem.Second},
+					Window: calculation.Window{
+						Reset:    &reset,
+						Duration: new(telem.Second),
+					},
 				}},
 			)
 			return fixture{hidden: r, out: out, c: c, u: grant(ctx, x, out, c)}

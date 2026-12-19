@@ -113,7 +113,7 @@ Credentials are secrets. Create the secret, then reference its key:
 
 ```python
 token = client.secrets.create(name="HTTP token", value="my-token").key
-server.auth = sy.http.server.BearerAuth(token=token)
+server.auth = sy.http.auth.BearerAuth(token=token)
 ```
 
 `BasicAuth`, `APIKeyHeaderAuth`, and `APIKeyQueryParamAuth` work the same way.

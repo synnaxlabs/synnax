@@ -26,7 +26,7 @@ type SearchIndex[K Key, E Entry[K]] struct {
 	name string
 	// text reads the indexed text from an entry, and secondary the text that ranks
 	// below it, or is nil.
-	text, secondary func(e *E) []string
+	text, secondary func(e E) []string
 	store           *index.Search[*txState, K]
 }
 
@@ -36,7 +36,7 @@ type SearchIndex[K Key, E Entry[K]] struct {
 // sync with future writes. text reads the stored entry and must not change it.
 func NewSearchIndex[K Key, E Entry[K]](
 	name string,
-	text func(e *E) []string,
+	text func(e E) []string,
 ) *SearchIndex[K, E] {
 	return &SearchIndex[K, E]{
 		name:  name,
@@ -51,14 +51,14 @@ func NewSearchIndex[K Key, E Entry[K]](
 // break on the words of text alone.
 func NewWeightedSearchIndex[K Key, E Entry[K]](
 	name string,
-	text, secondary func(e *E) []string,
+	text, secondary func(e E) []string,
 ) *SearchIndex[K, E] {
 	s := NewSearchIndex[K, E](name, text)
 	s.secondary = secondary
 	return s
 }
 
-func (s *SearchIndex[K, E]) textOf(entry *E) search.Text {
+func (s *SearchIndex[K, E]) textOf(entry E) search.Text {
 	t := search.Text{Primary: s.text(entry)}
 	if s.secondary != nil {
 		t.Secondary = s.secondary(entry)
@@ -69,14 +69,14 @@ func (s *SearchIndex[K, E]) textOf(entry *E) search.Text {
 // Name implements Index.
 func (s *SearchIndex[K, E]) Name() string { return s.name }
 
-func (s *SearchIndex[K, E]) populate() (func(*E), func(error)) {
+func (s *SearchIndex[K, E]) populate() (func(E), func(error)) {
 	insert, finish := s.store.Populate()
-	return func(entry *E) { insert((*entry).GorpKey(), s.textOf(entry)) },
+	return func(entry E) { insert(entry.GorpKey(), s.textOf(entry)) },
 		func(err error) { finish(populateErr(s.name, err)) }
 }
 
-func (s *SearchIndex[K, E]) stageSet(tx Tx, entry *E) {
-	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.textOf(entry))
+func (s *SearchIndex[K, E]) stageSet(tx Tx, entry E) {
+	s.store.Stage(tx.txIdentity(), entry.GorpKey(), s.textOf(entry))
 }
 
 func (s *SearchIndex[K, E]) stageDelete(tx Tx, key K) {
@@ -143,7 +143,7 @@ func (s *SearchIndex[K, E]) Filter(term string) Filter[K, E] {
 		return s.tiers(ctx, snap, term)
 	}
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			return gate[K, E](ctx, snap, tiers, nil)
 		},
 		tiers: tiers,
@@ -161,7 +161,7 @@ func (s *SearchIndex[K, E]) scan(
 	}
 	idx := search.New[K]()
 	for e := range entries {
-		idx.SetText(e.GorpKey(), s.textOf(&e))
+		idx.SetText(e.GorpKey(), s.textOf(e))
 	}
 	if err = closer.Close(); err != nil {
 		return nil, err

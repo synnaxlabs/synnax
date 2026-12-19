@@ -76,8 +76,9 @@ func faultsReads(profile crash.Profile) bool {
 		return true
 	case crash.Strict, crash.Partial, crash.SyncErrors, crash.FullDisk:
 		return false
+	default:
+		panic(fmt.Sprintf("crash profile %d", profile))
 	}
-	panic(fmt.Sprintf("crash profile %d", profile))
 }
 
 var _ = DescribeTable("Crash harness, pointer log",

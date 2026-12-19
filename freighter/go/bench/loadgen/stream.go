@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -286,7 +287,8 @@ func runStreams(mode, url, proto, caFile string, clients, calls, warmup int) {
 		return latencies[int(q*float64(len(latencies)-1))].Microseconds()
 	}
 	rps := float64(len(latencies)) / slices.Max(elapsed).Seconds()
-	fmt.Printf(
+	if _, err := fmt.Fprintf(
+		os.Stdout,
 		"mode=%s proto=%s negotiated=h1 conns=0 rtt_ms=0 clients=%d calls=%d "+
 			"p50_us=%d p99_us=%d p100_us=%d rps=%.0f mbps=%.1f\n",
 		mode,
@@ -298,5 +300,7 @@ func runStreams(mode, url, proto, caFile string, clients, calls, warmup int) {
 		at(1),
 		rps,
 		rps*float64(len(dataMessage))/1e6,
-	)
+	); err != nil {
+		log.Fatal(err)
+	}
 }

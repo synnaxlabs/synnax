@@ -271,7 +271,7 @@ func (p *Plugin) generateFile(
 
 	data := &templateData{
 		Package:    derivePackageName(outputPath, namespace),
-		GoPackage:  deriveGoPackage(outputPath, repoRoot),
+		GoPackage:  gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix),
 		OutputPath: outputPath,
 		Namespace:  namespace,
 		filePath:   filePath,
@@ -302,7 +302,8 @@ func (p *Plugin) addTypes(
 	unions []resolution.Type,
 ) error {
 	for _, e := range enums {
-		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") ||
+			resolution.DropsUnknown(e) {
 			continue
 		}
 		ed, err := processEnum(e)
@@ -353,10 +354,6 @@ func deriveLayerPrefix(outputPath string) string {
 		return parts[0]
 	}
 	return "synnax"
-}
-
-func deriveGoPackage(outputPath, repoRoot string) string {
-	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
 func processEnum(e resolution.Type) (enumData, error) {
@@ -719,7 +716,7 @@ func (p *Plugin) generateNestedArrayWrapper(
 		return "", errors.Wrap(err, "could not convert inner element type to proto")
 	}
 
-	wrapperName := arrays.NestedWrapperName(typeRef, data.table)
+	wrapperName := arrays.NestedWrapperName(typeRef, data.Namespace, data.table)
 
 	if data.wrapperMessages == nil {
 		data.wrapperMessages = make(set.Set[string])
@@ -777,6 +774,10 @@ func (p *Plugin) typeToProto(
 		return p.resolveStructType(resolved, data)
 
 	case resolution.EnumForm:
+		// A reader drops an unknown value, so protobuf holds the raw string.
+		if resolution.DropsUnknown(resolved) {
+			return "string", nil
+		}
 		return p.resolveEnumType(resolved, data), nil
 
 	case resolution.AliasForm:

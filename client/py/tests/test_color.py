@@ -86,6 +86,13 @@ class TestColorClient:
             client.colors.create(named.model_copy(update={"name": str(uuid4())}))
         assert client.colors.retrieve(key=named.key).name == named.name
 
+    def test_retrieve_builtins(self, client: sy.Synnax) -> None:
+        """Should retrieve the shipped values of the built-in colors."""
+        builtins = client.colors.retrieve_builtins()
+        assert len(builtins) == 16
+        assert builtins[0].name == "Series 1"
+        assert builtins[0].light.hex() == "#dc136c"
+
     def test_retrieve_by_key(self, client: sy.Synnax) -> None:
         """Should retrieve a named color by its key."""
         named = client.colors.create(name=str(uuid4()), light="#FF0000")

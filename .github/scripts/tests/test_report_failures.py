@@ -20,12 +20,16 @@ SELF_REPORTING = {
     "Agent - Lint",
     "Agent - Nightly",
     "Check - Runners",
+    "Nightly",
     "Test - HITL",
 }
-"""Scheduled workflows that post their own failures to Slack."""
+"""Scheduled workflows that post their own failures to Slack. The digest of Report - CI
+failures posts those of Nightly and Test - HITL."""
 REQUEUED = {
     "Agent - Bug hunt",
     "Agent - Console QA",
+    "Agent - Flake",
+    "Agent - Issue",
     "Agent - Lint",
     "Agent - Nightly",
     "Agent - Recording triage",
@@ -86,3 +90,8 @@ def test_the_relay_needs_every_other_job(workflow: dict[Any, Any]) -> None:
     )
     assert job["if"].startswith("always() && ")
     assert job["if"].endswith(" && contains(needs.*.result, 'failure')")
+
+
+def test_each_reported_workflow_starts_the_report_when_it_passes() -> None:
+    [report] = [w for w in ALL if w["name"] == "Report - Failures"]
+    assert set(report[True]["workflow_run"]["workflows"]) == relayed("report")

@@ -78,9 +78,9 @@ ox_pt_1 -> classify_pressure(15, 40) -> {
     critical_out: on_critical()
 }
 
-start_tpc_cmd => main
+start_tpc_cmd => main()
 
-sequence main {
+sequence main() {
     stage precheck {
         1 -> tpc_press_trigger
         1 -> tpc_vent_trigger

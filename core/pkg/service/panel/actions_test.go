@@ -802,6 +802,20 @@ var _ = Describe("Actions", func() {
 			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab1, tab3}))
 		})
 
+		It("Should append a tab moved to another leaf past that leaf's end", func() {
+			p := panel.Panel{Root: splitNode(
+				spatial.DirectionX, 0.5,
+				leafNode(tab(tab1), tab(tab2)),
+				leafNode(tab(tab3)),
+			)}
+			next := MustSucceed(panel.MoveTabPayload{
+				Key: tab1, TargetLeaf: 3, Index: new(int32(5)),
+			}.Handle(p))
+			split := MustBeOk(asSplit(next.Root))
+			Expect(tabKeys(split.First)).To(Equal([]uuid.UUID{tab2}))
+			Expect(tabKeys(split.Last)).To(Equal([]uuid.UUID{tab3, tab1}))
+		})
+
 		It(
 			"Should collapse the source split when moving the last tab out of a side",
 			func() {

@@ -37,7 +37,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("node")
+	v := validate.New()
 	v.NonZero("host.key", c.Host.Key)
 	return v.Error()
 }

@@ -135,4 +135,64 @@ describe("Text", () => {
       expect(el.scrollHeight).toBeGreaterThan(el.clientHeight);
     });
   });
+
+  describe("flow", () => {
+    const SENTENCE = (
+      <div style={{ width: "40rem" }}>
+        <Text.Text level="small" flow data-testid="sentence">
+          The Core must start with the flag <Text.Code>--key-exchange=cnsa2</Text.Code>{" "}
+          and then wrap.
+        </Text.Text>
+      </div>
+    );
+
+    it("should lay out a sentence as running text", async () => {
+      const { getByTestId } = await renderThemed(SENTENCE);
+      expect(computed(getByTestId("sentence").element(), "display")).toBe("block");
+    });
+
+    it("should keep a flex row without flow", async () => {
+      const { getByText } = await renderThemed(<Text.Text>Label</Text.Text>);
+      expect(computed(getByText("Label").element(), "display")).toBe("flex");
+    });
+
+    it("should give inline code the type of the text around it", async () => {
+      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const sentence = getByTestId("sentence").element();
+      const code = getByText("--key-exchange=cnsa2").element();
+      for (const property of ["font-size", "font-weight", "line-height"])
+        expect(computed(code, property), property).toBe(computed(sentence, property));
+      expect(computed(code, "font-family")).toBe(
+        resolve("var(--pluto-code-font-family)", "font-family"),
+      );
+    });
+
+    it("should wrap the words around inline code but keep the code whole", async () => {
+      const { getByTestId, getByText } = await renderThemed(SENTENCE);
+      const sentence = getByTestId("sentence").element();
+      const code = getByText("--key-exchange=cnsa2").element();
+      const lineHeight = parseFloat(computed(sentence, "line-height"));
+      expect(sentence.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
+      expect(code.getBoundingClientRect().height).toBeCloseTo(lineHeight, 0);
+    });
+
+    it("should break inline code that is longer than the line", async () => {
+      const token = "--a-flag-far-longer-than-the-narrow-box-around-it=value";
+      const { getByTestId, getByText } = await renderThemed(
+        <div style={{ width: "10rem" }}>
+          <Text.Text level="small" flow data-testid="narrow">
+            Set <Text.Code>{token}</Text.Code>.
+          </Text.Text>
+        </div>,
+      );
+      const box = getByTestId("narrow").element();
+      const code = getByText(token).element();
+      expect(code.getBoundingClientRect().right).toBeLessThanOrEqual(
+        box.getBoundingClientRect().right + 0.5,
+      );
+      expect(box.scrollWidth).toBe(box.clientWidth);
+      const lineHeight = parseFloat(computed(box, "line-height"));
+      expect(code.getBoundingClientRect().height).toBeGreaterThan(lineHeight);
+    });
+  });
 });

@@ -18,6 +18,7 @@ export * from "@/platform/device/ConfigureNotification";
 export * from "@/platform/device/ConnectFooter";
 export * from "@/platform/device/ConnectFrame";
 export * from "@/platform/device/createConnectModal";
+export * from "@/platform/device/createSelect";
 export * from "@/platform/device/createStatusTreeItem";
 export * from "@/platform/device/createTypedList";
 export * from "@/platform/device/Empty";

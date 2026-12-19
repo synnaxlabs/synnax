@@ -11,6 +11,7 @@ package purge_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -21,17 +22,25 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
+// channels holds the channels that writeOld writes, by key.
+var channels = map[cesium.ChannelKey]oldlayout.Channel{
+	12: {Key: 12, Index: 12, IsIndex: true, DataType: telem.TimestampT, Version: 3},
+	13: {Key: 13, Index: 12, DataType: telem.Float64T, Version: 3},
+}
+
 // createKept makes a data directory in a new temporary directory that holds channel 12
-// with data and no channel record, and returns it.
+// with data and no channel record, in the layout of a Core before 0.63, and returns it.
 func createKept(ctx SpecContext) string {
 	GinkgoHelper()
 	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
@@ -40,31 +49,92 @@ func createKept(ctx SpecContext) string {
 		ctx,
 		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 	))
-	Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-		Key:      12,
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	})).To(Succeed())
-	write(ctx, l, telem.SecondTS, telem.UnaryFrame(
-		cesium.ChannelKey(12),
-		telem.NewSeriesSecondsTSV(1, 2, 3),
-	))
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
+	root := filepath.Join(dir, "cesium")
+	Expect(os.RemoveAll(root)).To(Succeed())
+	Expect(os.Mkdir(root, 0o700)).To(Succeed())
+	writeOld(dir, 1, map[cesium.ChannelKey]telem.Series{
+		12: telem.NewSeriesSecondsTSV(1, 2, 3),
+	})
 	return dir
 }
 
-// write writes fr to the Cesium DB of l from start through one writer on the clock of
-// channel 12, and commits it.
-func write(ctx SpecContext, l *storage.Layer, start telem.TimeStamp, fr cesium.Frame) {
+// writeOld writes the series of each channel to the Cesium directory of dir from start
+// seconds, as a Core before 0.63 does: one more data file and pointer per channel.
+func writeOld(
+	dir string,
+	start telem.TimeStamp,
+	series map[cesium.ChannelKey]telem.Series,
+) {
 	GinkgoHelper()
-	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: fr.KeysSlice(),
-		Clock:    12,
-		Start:    start,
+	fs := MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium")))
+	held := make(map[cesium.ChannelKey]oldlayout.Key)
+	for _, k := range MustSucceed(oldlayout.Read(fs)) {
+		held[k.Channel.Key] = k
+	}
+	written := make([]oldlayout.Key, 0, len(series))
+	for key, s := range series {
+		k, ok := held[key]
+		if !ok {
+			k = oldlayout.Key{Channel: channels[key], Files: map[uint16][]byte{}}
+		}
+		k.Counter++
+		file := uint16(k.Counter)
+		k.Files[file] = s.Data
+		first := start * telem.SecondTS
+		k.Pointers = append(k.Pointers, oldlayout.Pointer{
+			TimeRange: first.Range(
+				first + telem.TimeStamp(s.Len()-1)*telem.SecondTS + 1,
+			),
+			File: file,
+			Size: uint32(len(s.Data)),
+		})
+		written = append(written, k)
+	}
+	Expect(oldlayout.Write(fs, written...)).To(Succeed())
+}
+
+// endedClock is the clock of channel 13 in the data directory that createClocked makes.
+const endedClock cesium.ChannelKey = 50
+
+// createClocked makes a data directory in a new temporary directory, on the pointer
+// log, that holds channel 13 with data stamped by endedClock, and no channel records,
+// and returns it. A purge of 13 ends endedClock.
+func createClocked(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname: dir,
+		Version: "0.0.0",
+		ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+			return []cesium.ChannelKey{endedClock}, nil
+		},
 	}))
-	MustSucceed2(w.Write(ctx, fr, nil))
+	Expect(l.TS.CreateChannel(
+		ctx,
+		cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+	)).To(Succeed())
+	stop := StartRun(l.Run)
+	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
+		Start:  telem.SecondTS,
+	}))
+	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{endedClock}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(
+		[]cesium.ChannelKey{endedClock, 13},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV(1.0, 2.0, 3.0),
+		},
+	), nil))
 	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
+	stop()
+	Expect(l.Close(ctx)).To(Succeed())
+	return dir
 }
 
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
@@ -75,7 +145,7 @@ func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
 		ctx,
 		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 	))
-	Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+	Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 		Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{key}}).
 		Exec(ctx, l.Gorp)).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
@@ -107,6 +177,24 @@ func entries(dir string) []string {
 	return found
 }
 
+// skipped adds to the v0.62 root of dir a channel directory 77 that holds a data file
+// and no meta.json, which the open skips and reports.
+func skipped(dir string) {
+	GinkgoHelper()
+	skip := filepath.Join(dir, "cesium", "77")
+	Expect(os.Mkdir(skip, 0o700)).To(Succeed())
+	Expect(os.WriteFile(filepath.Join(skip, "1.domain"), []byte{1}, 0o600)).
+		To(Succeed())
+}
+
+// skipReport is what each open prints for the directory that skipped adds.
+const skipReport = "Storage reported: channel <77>: skipped a channel directory of " +
+	"the old layout that holds no channel: invalid channel metadata\n"
+
+// convertReport is what the convert of the v0.62 root prints for that directory.
+const convertReport = "Storage reported: the conversion left these files unread: " +
+	"the directory 77 (channel 77, skipped: no meta.json)\n"
+
 var _ = Describe("Purge", func() {
 	var dir string
 	BeforeEach(func(ctx SpecContext) { dir = createKept(ctx) })
@@ -120,8 +208,59 @@ var _ = Describe("Purge", func() {
 			ContainSubstring("run synnax purge <channel>"),
 		))
 		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 		Expect(MustSucceed(run())).
 			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
+	It("Should list the data that an undo leaves with no channel on a pointer log "+
+		"root, then remove it", func(ctx SpecContext) {
+		dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+		l := MustSucceed(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		))
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key:      12,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		stop := StartRun(l.Run)
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{12},
+			Clock:    12,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{12},
+			[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 3)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(MustSucceed(runPurge(dir))).To(SatisfyAll(
+			ContainSubstring("CHANNEL  BYTES"),
+			MatchRegexp(`(?m)^12 +\d+$`),
+		))
+		Expect(filepath.Join(dir, "cesium", "12")).To(BeADirectory())
+		Expect(MustSucceed(runPurge(dir, "12"))).
+			To(Equal("Removed the data of channel 12.\n"))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
+		Expect(MustSucceed(runPurge(dir))).
+			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
+	It("Should remove the files of the clock that a purge ends with its last key "+
+		"before it returns", func(ctx SpecContext) {
+		dir := createClocked(ctx)
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(clockDir).To(BeADirectory())
+		Expect(MustSucceed(runPurge(dir, "13"))).
+			To(Equal("Removed the data of channel 13.\n"))
+		Expect(filepath.Join(dir, "cesium", "13")).ToNot(BeAnExistingFile())
+		Expect(clockDir).ToNot(BeAnExistingFile())
 	})
 
 	It("Should leave a key with no data as it is, and name it", func() {
@@ -151,55 +290,45 @@ var _ = Describe("Purge", func() {
 	})
 
 	It("Should print a channel directory that the open skips with the list", func() {
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		Expect(MustSucceed(run())).To(SatisfyAll(
 			MatchRegexp(`(?m)^12 +\d+$`),
-			ContainSubstring("Storage reported: channel <77>"),
+			MatchRegexp(`(?m)^77 +1$`),
+			HaveSuffix("\n\n"+skipReport+"\n"+convertReport),
 		))
+		Expect(
+			MustSucceed(run("77")),
+		).To(Equal("Removed the data of channel 77.\n\n" + skipReport))
+		Expect(filepath.Join(dir, "cesium", "77")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove the data beside a channel directory that the open skips, and "+
 		"print the directory", func() {
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
-		Expect(MustSucceed(run("12"))).To(SatisfyAll(
-			HavePrefix("Removed the data of channel 12.\n"),
-			ContainSubstring("Storage reported: channel <77>"),
+		skipped(dir)
+		Expect(MustSucceed(run("12"))).To(Equal(
+			"Removed the data of channel 12.\n\n" + skipReport + "\n" + convertReport,
 		))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should print the reports of the open when it refuses a purge", func(
 		ctx SpecContext,
 	) {
 		holdInDrop(ctx, dir, 12)
-		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		skipped(dir)
 		out, err := run("12")
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channel 12 has a delete in progress")),
 		))
-		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
+		Expect(out).To(Equal("\n" + skipReport))
 	})
 
-	It("Should remove the files of an index purged with its data channel", func(
-		ctx SpecContext,
-	) {
-		l := MustSucceed(storage.OpenLayer(
-			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
-		))
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      13,
-			Index:    12,
-			DataType: telem.Float64T,
-		})).To(Succeed())
-		write(ctx, l, 10*telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{12, 13},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV(1.0, 2.0, 3.0),
-			},
-		))
-		Expect(l.Close(ctx)).To(Succeed())
+	It("Should remove the files of an index purged with its data channel", func() {
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
 		Expect(MustSucceed(run("12", "13"))).
 			To(Equal("Removed the data of channels 12 and 13.\n"))
 		for _, key := range []string{"12", "13"} {
@@ -207,8 +336,7 @@ var _ = Describe("Purge", func() {
 		}
 	})
 
-	It("Should remove a channel whose torn domains the open drops, and print the "+
-		"drop", func() {
+	It("Should remove a channel whose index ends in a torn pointer", func() {
 		f := MustSucceed(os.OpenFile(
 			filepath.Clean(filepath.Join(dir, "cesium", "12", "index.domain")),
 			os.O_WRONLY,
@@ -217,10 +345,7 @@ var _ = Describe("Purge", func() {
 		// The zero pointer that a torn truncate leaves after the written one.
 		MustSucceed(f.WriteAt(make([]byte, 26), 26))
 		Expect(f.Close()).To(Succeed())
-		Expect(MustSucceed(run("12"))).To(SatisfyAll(
-			HavePrefix("Removed the data of channel 12.\n"),
-			ContainSubstring("Storage reported: channel <12>: dropped 1 of 2 domain"),
-		))
+		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
@@ -269,6 +394,16 @@ var _ = Describe("Purge", func() {
 			func() string { return filepath.Join(dir, "cesium") },
 		),
 	)
+
+	It("Should not list the data of a Core whose metadata disk is missing", func() {
+		kv := filepath.Join(dir, "kv")
+		Expect(os.RemoveAll(kv)).To(Succeed())
+		// The mount point of a disk that is not mounted.
+		Expect(os.Mkdir(kv, 0o700)).To(Succeed())
+		Expect(run()).Error().
+			To(MatchError(ContainSubstring("no data at %s: mount its disk", kv)))
+		Expect(os.ReadDir(kv)).To(BeEmpty())
+	})
 
 	It("Should refuse an argument that is not a channel key", func() {
 		Expect(run("pump")).Error().To(SatisfyAll(

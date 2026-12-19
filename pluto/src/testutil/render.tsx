@@ -16,6 +16,7 @@ import {
   type RenderOptions as RTLRenderOptions,
   type RenderResult as RTLRenderResult,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   type FC,
@@ -25,6 +26,7 @@ import {
   type RefObject,
   useEffect,
 } from "react";
+import { expect } from "vitest";
 
 import { Aether } from "@/aether";
 import type { aether } from "@/aether/aether";
@@ -148,6 +150,42 @@ export const renderSuspendable = async (
     );
   });
   return utils;
+};
+
+/**
+ * Renders a component that calls only useHook in a suspense boundary, and waits until
+ * the hook resolves. A suspending hook that other hooks follow trips a React 19
+ * concurrent replay warning, so the component calls no other hook.
+ */
+export const renderResolved = async (
+  useHook: () => void,
+  Wrapper: FC<PropsWithChildren>,
+): Promise<RTLRenderResult> => {
+  const Resolved = (): ReactElement => {
+    useHook();
+    return <div data-testid="resolved" />;
+  };
+  const utils = await renderSuspendable(<Resolved />, Wrapper);
+  await within(utils.container).findByTestId("resolved");
+  return utils;
+};
+
+/** Checks that a component that calls useHook renders without suspending. */
+export const expectNoSuspend = async (
+  useHook: () => void,
+  Wrapper: FC<PropsWithChildren>,
+): Promise<void> => {
+  const Probe = (): ReactElement => {
+    useHook();
+    return <div data-testid="ready" />;
+  };
+  const utils = await renderSuspendable(
+    <Probe />,
+    Wrapper,
+    <div data-testid="fallback" />,
+  );
+  expect(utils.queryByTestId("fallback")).toBeNull();
+  expect(utils.queryByTestId("ready")).toBeTruthy();
 };
 
 /** Renders a hook under the provider stack that {@link render} mounts. */

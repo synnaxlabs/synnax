@@ -20,6 +20,7 @@ import {
 
 import { type DrawOperation, touching } from "@/vis/line/aether/draw";
 import { grow, type Props } from "@/vis/line/aether/grow";
+import { render } from "@/vis/render";
 
 interface Points {
   xs: number[];
@@ -58,7 +59,8 @@ const xBounds = ({ x, xOffset, count }: DrawOperation): bounds.Bounds =>
  * one multiple when they hold one sample more or less. Otherwise, it is the samples of
  * the ops per pixel column of the view over groupsPerColumn, rounded down to a power of
  * two. Returns 1, meaning no reduction, when that is below 2 or a span is zero or not
- * finite.
+ * finite. An op of one sample adds nothing to the density: it spans no time, and it
+ * can lie far from the other samples.
  */
 export const groupSize = (
   ops: DrawOperation[],
@@ -77,6 +79,7 @@ export const groupSize = (
         reduced = op;
       continue;
     }
+    if (op.count < 2) continue;
     count += op.count;
     const b = xBounds(op);
     lower = Math.min(lower, b.lower);
@@ -169,15 +172,24 @@ interface Link {
   count: number;
 }
 
-const axis = (s: Series, offset: number, first: Series): Axis => ({
-  data: s.glData,
+const axis = (
+  glData: render.GLData,
+  s: Series,
+  offset: number,
+  first: Series,
+): Axis => ({
+  data: glData.of(s),
   offset,
-  shift: Number(math.sub(s.glOffset, first.glOffset)),
+  shift: Number(math.sub(render.glOffset(s), render.glOffset(first))),
 });
 
-const link = (op: DrawOperation, first: DrawOperation): Link => ({
-  x: axis(op.x, op.xOffset, first.x),
-  y: axis(op.y, op.yOffset, first.y),
+const link = (
+  glData: render.GLData,
+  op: DrawOperation,
+  first: DrawOperation,
+): Link => ({
+  x: axis(glData, op.x, op.xOffset, first.x),
+  y: axis(glData, op.y, op.yOffset, first.y),
   count: op.count,
 });
 
@@ -303,6 +315,7 @@ class Pair {
     private readonly aggregation: Aggregation,
     private readonly groupSize: number,
     preceded: boolean,
+    private readonly glData: render.GLData,
   ) {
     this.x = op.x;
     this.y = op.y;
@@ -337,7 +350,7 @@ class Pair {
       available === this.available
     )
       return this.drawn;
-    const links = chain.map((op) => link(op, chain[0]));
+    const links = chain.map((op) => link(this.glData, op, chain[0]));
     const stale =
       replaced &&
       this.reach > this.count &&
@@ -469,7 +482,7 @@ class Pair {
     values: number[],
     props: () => Props,
   ): Series {
-    const data = new Series({ data: values, dataType: source.glDataType });
+    const data = new Series({ data: values, dataType: render.glDataType(source) });
     return grow(s, data, MIN_CAPACITY, props);
   }
 
@@ -484,9 +497,9 @@ class Pair {
   // index at.
   private props(source: Series, at: number): Props {
     return {
-      dataType: source.glDataType,
+      dataType: render.glDataType(source),
       timeRange: source.timeRange,
-      sampleOffset: source.glOffset,
+      sampleOffset: render.glOffset(source),
       alignment: this.start + BigInt(at),
       alignmentMultiple: BigInt(this.step),
       clock: source.clock,
@@ -548,9 +561,15 @@ const chainOf = (
  * ops, their op starts elsewhere, or the aggregation or group size changes.
  */
 export class Reducer {
+  private readonly glData: render.GLData;
   private aggregation?: Aggregation;
   private groupSize = 1;
   private readonly pairs = new Map<Series, Map<Series, Pair>>();
+
+  /** @param glData - Converts each series to the GL data that its pairs reduce. */
+  constructor(glData: render.GLData) {
+    this.glData = glData;
+  }
 
   /**
    * @param groupSize - The samples per group. It must be even for min_max. An average
@@ -592,7 +611,7 @@ export class Reducer {
       // An op cut to the view starts elsewhere when the view crosses the cut grid.
       if (pair?.start !== startOf(op)) {
         pair?.release();
-        pair = new Pair(op, aggregation, groupSize, preceded);
+        pair = new Pair(op, aggregation, groupSize, preceded, this.glData);
         byY.set(op.y, pair);
       }
       drawn.add(pair);

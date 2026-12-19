@@ -112,7 +112,7 @@ it. Write `authority (100 vent_vlv_cmd 200)` instead. See
 ### Stop a test before you redeploy
 
 A redeploy starts the automation again from the start, and every `$=` value is lost. A
-sequence that starts at deploy, such as `true => press`, goes back to its first stage,
+sequence that starts at deploy, such as `true => press()`, goes back to its first stage,
 which can close valves with the tank under pressure. A sequence that a button starts
 stops and waits for the next click.
 

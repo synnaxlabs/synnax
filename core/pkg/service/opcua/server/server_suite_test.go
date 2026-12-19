@@ -50,7 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func createChannels(ctx SpecContext) {
 	GinkgoHelper()
 	table := MustOpen(
-		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, channel.Channel]{
+		gorp.OpenTable(ctx, gorp.TableConfig[channel.Key, *channel.Channel]{
 			DB:   db,
 			Name: "channel",
 		}),

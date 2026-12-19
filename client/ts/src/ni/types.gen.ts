@@ -18,19 +18,31 @@ import { minMaxValZ } from "@/ni/range";
 import { task } from "@/task";
 
 export const EXCITATION_SOURCES = ["Internal", "External", "None"] as const;
-export const excitationSourceZ = z.enum(EXCITATION_SOURCES);
+const excitationSourceZSchema = z.enum(EXCITATION_SOURCES);
+type ExcitationSourceZSchema = typeof excitationSourceZSchema;
+export interface ExcitationSourceZ extends ExcitationSourceZSchema {}
+export const excitationSourceZ: ExcitationSourceZ = excitationSourceZSchema;
 export type ExcitationSource = z.infer<typeof excitationSourceZ>;
 
 export const BRIDGE_CONFIGS = ["FullBridge", "HalfBridge", "QuarterBridge"] as const;
-export const bridgeConfigZ = z.enum(BRIDGE_CONFIGS);
+const bridgeConfigZSchema = z.enum(BRIDGE_CONFIGS);
+type BridgeConfigZSchema = typeof bridgeConfigZSchema;
+export interface BridgeConfigZ extends BridgeConfigZSchema {}
+export const bridgeConfigZ: BridgeConfigZ = bridgeConfigZSchema;
 export type BridgeConfig = z.infer<typeof bridgeConfigZ>;
 
 export const ELECTRICAL_UNITS = ["mVoltsPerVolt", "VoltsPerVolt"] as const;
-export const electricalUnitsZ = z.enum(ELECTRICAL_UNITS);
+const electricalUnitsZSchema = z.enum(ELECTRICAL_UNITS);
+type ElectricalUnitsZSchema = typeof electricalUnitsZSchema;
+export interface ElectricalUnitsZ extends ElectricalUnitsZSchema {}
+export const electricalUnitsZ: ElectricalUnitsZ = electricalUnitsZSchema;
 export type ElectricalUnits = z.infer<typeof electricalUnitsZ>;
 
 export const RESISTANCE_CONFIGS = ["2Wire", "3Wire", "4Wire"] as const;
-export const resistanceConfigZ = z.enum(RESISTANCE_CONFIGS);
+const resistanceConfigZSchema = z.enum(RESISTANCE_CONFIGS);
+type ResistanceConfigZSchema = typeof resistanceConfigZSchema;
+export interface ResistanceConfigZ extends ResistanceConfigZSchema {}
+export const resistanceConfigZ: ResistanceConfigZ = resistanceConfigZSchema;
 export type ResistanceConfig = z.infer<typeof resistanceConfigZ>;
 
 export const Z_INDEX_PHASES = [
@@ -39,7 +51,10 @@ export const Z_INDEX_PHASES = [
   "ALowBHigh",
   "ALowBLow",
 ] as const;
-export const zIndexPhaseZ = z.enum(Z_INDEX_PHASES);
+const zIndexPhaseZSchema = z.enum(Z_INDEX_PHASES);
+type ZIndexPhaseZSchema = typeof zIndexPhaseZSchema;
+export interface ZIndexPhaseZ extends ZIndexPhaseZSchema {}
+export const zIndexPhaseZ: ZIndexPhaseZ = zIndexPhaseZSchema;
 export type ZIndexPhase = z.infer<typeof zIndexPhaseZ>;
 
 export const UNITS = [
@@ -72,11 +87,18 @@ export const UNITS = [
   "InchOunces",
   "FootPounds",
 ] as const;
-export const unitsZ = z.enum(UNITS);
+const unitsZSchema = z.enum(UNITS);
+type UnitsZSchema = typeof unitsZSchema;
+export interface UnitsZ extends UnitsZSchema {}
+export const unitsZ: UnitsZ = unitsZSchema;
 export type Units = z.infer<typeof unitsZ>;
 
 export const ACCEL_SENSITIVITY_UNITS = ["mVoltsPerG", "VoltsPerG"] as const;
-export const accelSensitivityUnitsZ = z.enum(ACCEL_SENSITIVITY_UNITS);
+const accelSensitivityUnitsZSchema = z.enum(ACCEL_SENSITIVITY_UNITS);
+type AccelSensitivityUnitsZSchema = typeof accelSensitivityUnitsZSchema;
+export interface AccelSensitivityUnitsZ extends AccelSensitivityUnitsZSchema {}
+export const accelSensitivityUnitsZ: AccelSensitivityUnitsZ =
+  accelSensitivityUnitsZSchema;
 export type AccelSensitivityUnits = z.infer<typeof accelSensitivityUnitsZ>;
 
 export const ACCEL_UNITS = [
@@ -84,23 +106,40 @@ export const ACCEL_UNITS = [
   "MetersPerSecondSquared",
   "InchesPerSecondSquared",
 ] as const;
-export const accelUnitsZ = z.enum(ACCEL_UNITS);
+const accelUnitsZSchema = z.enum(ACCEL_UNITS);
+type AccelUnitsZSchema = typeof accelUnitsZSchema;
+export interface AccelUnitsZ extends AccelUnitsZSchema {}
+export const accelUnitsZ: AccelUnitsZ = accelUnitsZSchema;
 export type AccelUnits = z.infer<typeof accelUnitsZ>;
 
 export const FORCE_UNITS = ["Newtons", "Pounds", "KilogramForce"] as const;
-export const forceUnitsZ = z.enum(FORCE_UNITS);
+const forceUnitsZSchema = z.enum(FORCE_UNITS);
+type ForceUnitsZSchema = typeof forceUnitsZSchema;
+export interface ForceUnitsZ extends ForceUnitsZSchema {}
+export const forceUnitsZ: ForceUnitsZ = forceUnitsZSchema;
 export type ForceUnits = z.infer<typeof forceUnitsZ>;
 
 export const SHUNT_RESISTOR_LOCATIONS = ["Default", "Internal", "External"] as const;
-export const shuntResistorLocationZ = z.enum(SHUNT_RESISTOR_LOCATIONS);
+const shuntResistorLocationZSchema = z.enum(SHUNT_RESISTOR_LOCATIONS);
+type ShuntResistorLocationZSchema = typeof shuntResistorLocationZSchema;
+export interface ShuntResistorLocationZ extends ShuntResistorLocationZSchema {}
+export const shuntResistorLocationZ: ShuntResistorLocationZ =
+  shuntResistorLocationZSchema;
 export type ShuntResistorLocation = z.infer<typeof shuntResistorLocationZ>;
 
 export const FORCE_SENSITIVITY_UNITS = ["mVoltsPerNewton", "mVoltsPerPound"] as const;
-export const forceSensitivityUnitsZ = z.enum(FORCE_SENSITIVITY_UNITS);
+const forceSensitivityUnitsZSchema = z.enum(FORCE_SENSITIVITY_UNITS);
+type ForceSensitivityUnitsZSchema = typeof forceSensitivityUnitsZSchema;
+export interface ForceSensitivityUnitsZ extends ForceSensitivityUnitsZSchema {}
+export const forceSensitivityUnitsZ: ForceSensitivityUnitsZ =
+  forceSensitivityUnitsZSchema;
 export type ForceSensitivityUnits = z.infer<typeof forceSensitivityUnitsZ>;
 
 export const PRESSURE_UNITS = ["PoundsPerSquareInch", "Pascals", "Bar"] as const;
-export const pressureUnitsZ = z.enum(PRESSURE_UNITS);
+const pressureUnitsZSchema = z.enum(PRESSURE_UNITS);
+type PressureUnitsZSchema = typeof pressureUnitsZSchema;
+export interface PressureUnitsZ extends PressureUnitsZSchema {}
+export const pressureUnitsZ: PressureUnitsZ = pressureUnitsZSchema;
 export type PressureUnits = z.infer<typeof pressureUnitsZ>;
 
 export const TORQUE_UNITS = [
@@ -109,11 +148,17 @@ export const TORQUE_UNITS = [
   "InchPounds",
   "FootPounds",
 ] as const;
-export const torqueUnitsZ = z.enum(TORQUE_UNITS);
+const torqueUnitsZSchema = z.enum(TORQUE_UNITS);
+type TorqueUnitsZSchema = typeof torqueUnitsZSchema;
+export interface TorqueUnitsZ extends TorqueUnitsZSchema {}
+export const torqueUnitsZ: TorqueUnitsZ = torqueUnitsZSchema;
 export type TorqueUnits = z.infer<typeof torqueUnitsZ>;
 
 export const TEMPERATURE_UNITS = ["DegC", "DegF", "Kelvins", "DegR"] as const;
-export const temperatureUnitsZ = z.enum(TEMPERATURE_UNITS);
+const temperatureUnitsZSchema = z.enum(TEMPERATURE_UNITS);
+type TemperatureUnitsZSchema = typeof temperatureUnitsZSchema;
+export interface TemperatureUnitsZ extends TemperatureUnitsZSchema {}
+export const temperatureUnitsZ: TemperatureUnitsZ = temperatureUnitsZSchema;
 export type TemperatureUnits = z.infer<typeof temperatureUnitsZ>;
 
 export const RTD_TYPES = [
@@ -124,7 +169,10 @@ export const RTD_TYPES = [
   "Pt3920",
   "Pt3928",
 ] as const;
-export const rtdTypeZ = z.enum(RTD_TYPES);
+const rtdTypeZSchema = z.enum(RTD_TYPES);
+type RTDTypeZSchema = typeof rtdTypeZSchema;
+export interface RTDTypeZ extends RTDTypeZSchema {}
+export const rtdTypeZ: RTDTypeZ = rtdTypeZSchema;
 export type RTDType = z.infer<typeof rtdTypeZ>;
 
 export const STRAIN_CONFIGS = [
@@ -136,30 +184,49 @@ export const STRAIN_CONFIGS = [
   "QuarterBridgeI",
   "QuarterBridgeII",
 ] as const;
-export const strainConfigZ = z.enum(STRAIN_CONFIGS);
+const strainConfigZSchema = z.enum(STRAIN_CONFIGS);
+type StrainConfigZSchema = typeof strainConfigZSchema;
+export interface StrainConfigZ extends StrainConfigZSchema {}
+export const strainConfigZ: StrainConfigZ = strainConfigZSchema;
 export type StrainConfig = z.infer<typeof strainConfigZ>;
 
 export const THERMOCOUPLE_TYPES = ["J", "K", "N", "R", "S", "T", "B", "E"] as const;
-export const thermocoupleTypeZ = z.enum(THERMOCOUPLE_TYPES);
+const thermocoupleTypeZSchema = z.enum(THERMOCOUPLE_TYPES);
+type ThermocoupleTypeZSchema = typeof thermocoupleTypeZSchema;
+export interface ThermocoupleTypeZ extends ThermocoupleTypeZSchema {}
+export const thermocoupleTypeZ: ThermocoupleTypeZ = thermocoupleTypeZSchema;
 export type ThermocoupleType = z.infer<typeof thermocoupleTypeZ>;
 
 export const VELOCITY_UNITS = ["MetersPerSecond", "InchesPerSecond"] as const;
-export const velocityUnitsZ = z.enum(VELOCITY_UNITS);
+const velocityUnitsZSchema = z.enum(VELOCITY_UNITS);
+type VelocityUnitsZSchema = typeof velocityUnitsZSchema;
+export interface VelocityUnitsZ extends VelocityUnitsZSchema {}
+export const velocityUnitsZ: VelocityUnitsZ = velocityUnitsZSchema;
 export type VelocityUnits = z.infer<typeof velocityUnitsZ>;
 
 export const VELOCITY_SENSITIVITY_UNITS = [
   "MillivoltsPerMillimeterPerSecond",
   "MilliVoltsPerInchPerSecond",
 ] as const;
-export const velocitySensitivityUnitsZ = z.enum(VELOCITY_SENSITIVITY_UNITS);
+const velocitySensitivityUnitsZSchema = z.enum(VELOCITY_SENSITIVITY_UNITS);
+type VelocitySensitivityUnitsZSchema = typeof velocitySensitivityUnitsZSchema;
+export interface VelocitySensitivityUnitsZ extends VelocitySensitivityUnitsZSchema {}
+export const velocitySensitivityUnitsZ: VelocitySensitivityUnitsZ =
+  velocitySensitivityUnitsZSchema;
 export type VelocitySensitivityUnits = z.infer<typeof velocitySensitivityUnitsZ>;
 
 export const CHARGE_UNITS = ["Coulombs", "PicoCoulombs"] as const;
-export const chargeUnitsZ = z.enum(CHARGE_UNITS);
+const chargeUnitsZSchema = z.enum(CHARGE_UNITS);
+type ChargeUnitsZSchema = typeof chargeUnitsZSchema;
+export interface ChargeUnitsZ extends ChargeUnitsZSchema {}
+export const chargeUnitsZ: ChargeUnitsZ = chargeUnitsZSchema;
 export type ChargeUnits = z.infer<typeof chargeUnitsZ>;
 
 export const CI_EDGES = ["Rising", "Falling"] as const;
-export const ciEdgeZ = z.enum(CI_EDGES);
+const ciEdgeZSchema = z.enum(CI_EDGES);
+type CIEdgeZSchema = typeof ciEdgeZSchema;
+export interface CIEdgeZ extends CIEdgeZSchema {}
+export const ciEdgeZ: CIEdgeZ = ciEdgeZSchema;
 export type CIEdge = z.infer<typeof ciEdgeZ>;
 
 export const CI_MEAS_METHODS = [
@@ -168,15 +235,24 @@ export const CI_MEAS_METHODS = [
   "LargeRng2Ctr",
   "DynamicAvg",
 ] as const;
-export const ciMeasMethodZ = z.enum(CI_MEAS_METHODS);
+const ciMeasMethodZSchema = z.enum(CI_MEAS_METHODS);
+type CIMeasMethodZSchema = typeof ciMeasMethodZSchema;
+export interface CIMeasMethodZ extends CIMeasMethodZSchema {}
+export const ciMeasMethodZ: CIMeasMethodZ = ciMeasMethodZSchema;
 export type CIMeasMethod = z.infer<typeof ciMeasMethodZ>;
 
 export const CI_FREQ_UNITS = ["Hz", "Ticks"] as const;
-export const ciFreqUnitsZ = z.enum(CI_FREQ_UNITS);
+const ciFreqUnitsZSchema = z.enum(CI_FREQ_UNITS);
+type CIFreqUnitsZSchema = typeof ciFreqUnitsZSchema;
+export interface CIFreqUnitsZ extends CIFreqUnitsZSchema {}
+export const ciFreqUnitsZ: CIFreqUnitsZ = ciFreqUnitsZSchema;
 export type CIFreqUnits = z.infer<typeof ciFreqUnitsZ>;
 
 export const CI_TIME_UNITS = ["Seconds", "Ticks"] as const;
-export const ciTimeUnitsZ = z.enum(CI_TIME_UNITS);
+const ciTimeUnitsZSchema = z.enum(CI_TIME_UNITS);
+type CITimeUnitsZSchema = typeof ciTimeUnitsZSchema;
+export interface CITimeUnitsZ extends CITimeUnitsZSchema {}
+export const ciTimeUnitsZ: CITimeUnitsZ = ciTimeUnitsZSchema;
 export type CITimeUnits = z.infer<typeof ciTimeUnitsZ>;
 
 export const CI_COUNT_DIRECTIONS = [
@@ -184,31 +260,56 @@ export const CI_COUNT_DIRECTIONS = [
   "CountDown",
   "ExternallyControlled",
 ] as const;
-export const ciCountDirectionZ = z.enum(CI_COUNT_DIRECTIONS);
+const ciCountDirectionZSchema = z.enum(CI_COUNT_DIRECTIONS);
+type CICountDirectionZSchema = typeof ciCountDirectionZSchema;
+export interface CICountDirectionZ extends CICountDirectionZSchema {}
+export const ciCountDirectionZ: CICountDirectionZ = ciCountDirectionZSchema;
 export type CICountDirection = z.infer<typeof ciCountDirectionZ>;
 
 export const CI_DECODING_TYPES = ["X1", "X2", "X4", "TwoPulse"] as const;
-export const ciDecodingTypeZ = z.enum(CI_DECODING_TYPES);
+const ciDecodingTypeZSchema = z.enum(CI_DECODING_TYPES);
+type CIDecodingTypeZSchema = typeof ciDecodingTypeZSchema;
+export interface CIDecodingTypeZ extends CIDecodingTypeZSchema {}
+export const ciDecodingTypeZ: CIDecodingTypeZ = ciDecodingTypeZSchema;
 export type CIDecodingType = z.infer<typeof ciDecodingTypeZ>;
 
 export const CI_LINEAR_VELOCITY_UNITS = ["m/s", "in/s"] as const;
-export const ciLinearVelocityUnitsZ = z.enum(CI_LINEAR_VELOCITY_UNITS);
+const ciLinearVelocityUnitsZSchema = z.enum(CI_LINEAR_VELOCITY_UNITS);
+type CILinearVelocityUnitsZSchema = typeof ciLinearVelocityUnitsZSchema;
+export interface CILinearVelocityUnitsZ extends CILinearVelocityUnitsZSchema {}
+export const ciLinearVelocityUnitsZ: CILinearVelocityUnitsZ =
+  ciLinearVelocityUnitsZSchema;
 export type CILinearVelocityUnits = z.infer<typeof ciLinearVelocityUnitsZ>;
 
 export const CI_ANGULAR_VELOCITY_UNITS = ["RPM", "Radians/s", "Degrees/s"] as const;
-export const ciAngularVelocityUnitsZ = z.enum(CI_ANGULAR_VELOCITY_UNITS);
+const ciAngularVelocityUnitsZSchema = z.enum(CI_ANGULAR_VELOCITY_UNITS);
+type CIAngularVelocityUnitsZSchema = typeof ciAngularVelocityUnitsZSchema;
+export interface CIAngularVelocityUnitsZ extends CIAngularVelocityUnitsZSchema {}
+export const ciAngularVelocityUnitsZ: CIAngularVelocityUnitsZ =
+  ciAngularVelocityUnitsZSchema;
 export type CIAngularVelocityUnits = z.infer<typeof ciAngularVelocityUnitsZ>;
 
 export const CI_LINEAR_POSITION_UNITS = ["Meters", "Inches", "Ticks"] as const;
-export const ciLinearPositionUnitsZ = z.enum(CI_LINEAR_POSITION_UNITS);
+const ciLinearPositionUnitsZSchema = z.enum(CI_LINEAR_POSITION_UNITS);
+type CILinearPositionUnitsZSchema = typeof ciLinearPositionUnitsZSchema;
+export interface CILinearPositionUnitsZ extends CILinearPositionUnitsZSchema {}
+export const ciLinearPositionUnitsZ: CILinearPositionUnitsZ =
+  ciLinearPositionUnitsZSchema;
 export type CILinearPositionUnits = z.infer<typeof ciLinearPositionUnitsZ>;
 
 export const CI_ANGULAR_POSITION_UNITS = ["Degrees", "Radians", "Ticks"] as const;
-export const ciAngularPositionUnitsZ = z.enum(CI_ANGULAR_POSITION_UNITS);
+const ciAngularPositionUnitsZSchema = z.enum(CI_ANGULAR_POSITION_UNITS);
+type CIAngularPositionUnitsZSchema = typeof ciAngularPositionUnitsZSchema;
+export interface CIAngularPositionUnitsZ extends CIAngularPositionUnitsZSchema {}
+export const ciAngularPositionUnitsZ: CIAngularPositionUnitsZ =
+  ciAngularPositionUnitsZSchema;
 export type CIAngularPositionUnits = z.infer<typeof ciAngularPositionUnitsZ>;
 
 export const WAVE_TYPES = ["Sine", "Triangle", "Square", "Sawtooth"] as const;
-export const waveTypeZ = z.enum(WAVE_TYPES);
+const waveTypeZSchema = z.enum(WAVE_TYPES);
+type WaveTypeZSchema = typeof waveTypeZSchema;
+export interface WaveTypeZ extends WaveTypeZSchema {}
+export const waveTypeZ: WaveTypeZ = waveTypeZSchema;
 export type WaveType = z.infer<typeof waveTypeZ>;
 
 export const ACCEL_CHARGE_SENSITIVITY_UNITS = [
@@ -216,54 +317,64 @@ export const ACCEL_CHARGE_SENSITIVITY_UNITS = [
   "PicoCoulombsPerMetersPerSecondSquared",
   "PicoCoulombsPerInchesPerSecondSquared",
 ] as const;
-export const accelChargeSensitivityUnitsZ = z.enum(ACCEL_CHARGE_SENSITIVITY_UNITS);
+const accelChargeSensitivityUnitsZSchema = z.enum(ACCEL_CHARGE_SENSITIVITY_UNITS);
+type AccelChargeSensitivityUnitsZSchema = typeof accelChargeSensitivityUnitsZSchema;
+export interface AccelChargeSensitivityUnitsZ extends AccelChargeSensitivityUnitsZSchema {}
+export const accelChargeSensitivityUnitsZ: AccelChargeSensitivityUnitsZ =
+  accelChargeSensitivityUnitsZSchema;
 export type AccelChargeSensitivityUnits = z.infer<typeof accelChargeSensitivityUnitsZ>;
-
-/** Terminal configures the terminal wiring of an analog input channel. */
-export const terminalZ = z.object({
+const terminalZSchema = z.object({
   /** terminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...). */
   terminalConfig: niDevice.terminalConfigZ.default("Cfg_Default"),
 });
+type TerminalZSchema = typeof terminalZSchema;
+export interface TerminalZ extends TerminalZSchema {}
+/** Terminal configures the terminal wiring of an analog input channel. */
+export const terminalZ: TerminalZ = terminalZSchema;
 export interface Terminal extends z.infer<typeof terminalZ> {}
-
-/** Sensitivity specifies a sensor's sensitivity rating. */
-export const sensitivityZ = z.object({
+const sensitivityZSchema = z.object({
   /** sensitivity is the sensor's sensitivity rating. */
   sensitivity: z.number().default(0),
 });
+type SensitivityZSchema = typeof sensitivityZSchema;
+export interface SensitivityZ extends SensitivityZSchema {}
+/** Sensitivity specifies a sensor's sensitivity rating. */
+export const sensitivityZ: SensitivityZ = sensitivityZSchema;
 export interface Sensitivity extends z.infer<typeof sensitivityZ> {}
-
-/** CurrentExcitation configures the current excitation supplied to a sensor. */
-export const currentExcitationZ = z.object({
+const currentExcitationZSchema = z.object({
   /** currentExcitSource selects the source of the current excitation signal. */
   currentExcitSource: excitationSourceZ.default("Internal"),
   /** currentExcitVal is the current excitation level, in Amps. */
   currentExcitVal: z.number().default(0),
 });
+type CurrentExcitationZSchema = typeof currentExcitationZSchema;
+export interface CurrentExcitationZ extends CurrentExcitationZSchema {}
+/** CurrentExcitation configures the current excitation supplied to a sensor. */
+export const currentExcitationZ: CurrentExcitationZ = currentExcitationZSchema;
 export interface CurrentExcitation extends z.infer<typeof currentExcitationZ> {}
-
-/** VoltageExcitation configures the voltage excitation supplied to a sensor. */
-export const voltageExcitationZ = z.object({
+const voltageExcitationZSchema = z.object({
   /** voltageExcitSource selects the source of the voltage excitation signal. */
   voltageExcitSource: excitationSourceZ.default("Internal"),
   /** voltageExcitVal is the voltage excitation level, in Volts. */
   voltageExcitVal: z.number().default(0),
 });
+type VoltageExcitationZSchema = typeof voltageExcitationZSchema;
+export interface VoltageExcitationZ extends VoltageExcitationZSchema {}
+/** VoltageExcitation configures the voltage excitation supplied to a sensor. */
+export const voltageExcitationZ: VoltageExcitationZ = voltageExcitationZSchema;
 export interface VoltageExcitation extends z.infer<typeof voltageExcitationZ> {}
-
-/** Bridge configures the wiring and nominal resistance of a bridge-based sensor. */
-export const bridgeZ = z.object({
+const bridgeZSchema = z.object({
   /** bridgeConfig selects the physical bridge wiring. */
   bridgeConfig: bridgeConfigZ.default("FullBridge"),
   /** nominalBridgeResistance is the nominal resistance of the bridge, in Ohms. */
   nominalBridgeResistance: z.number().default(1),
 });
+type BridgeZSchema = typeof bridgeZSchema;
+export interface BridgeZ extends BridgeZSchema {}
+/** Bridge configures the wiring and nominal resistance of a bridge-based sensor. */
+export const bridgeZ: BridgeZ = bridgeZSchema;
 export interface Bridge extends z.infer<typeof bridgeZ> {}
-
-/**
- * BridgePolynomial scales bridge electrical output to physical units with a polynomial.
- */
-export const bridgePolynomialZ = z.object({
+const bridgePolynomialZSchema = z.object({
   /** forwardCoeffs are the coefficients mapping electrical to physical values. */
   forwardCoeffs: z
     .number()
@@ -277,19 +388,25 @@ export const bridgePolynomialZ = z.object({
   /** electricalUnits are the electrical output units of the bridge. */
   electricalUnits: electricalUnitsZ.default("mVoltsPerVolt"),
 });
+type BridgePolynomialZSchema = typeof bridgePolynomialZSchema;
+export interface BridgePolynomialZ extends BridgePolynomialZSchema {}
+/**
+ * BridgePolynomial scales bridge electrical output to physical units with a polynomial.
+ */
+export const bridgePolynomialZ: BridgePolynomialZ = bridgePolynomialZSchema;
 export interface BridgePolynomial extends z.infer<typeof bridgePolynomialZ> {}
-
-/** Resistance configures the wiring of a resistance measurement. */
-export const resistanceZ = z.object({
+const resistanceZSchema = z.object({
   /**
    * resistanceConfig selects the number of wires used for the resistance measurement.
    */
   resistanceConfig: resistanceConfigZ.default("2Wire"),
 });
+type ResistanceZSchema = typeof resistanceZSchema;
+export interface ResistanceZ extends ResistanceZSchema {}
+/** Resistance configures the wiring of a resistance measurement. */
+export const resistanceZ: ResistanceZ = resistanceZSchema;
 export interface Resistance extends z.infer<typeof resistanceZ> {}
-
-/** Table scales bridge electrical output to physical units with a lookup table. */
-export const tableZ = z.object({
+const tableZSchema = z.object({
   /** electricalVals are the electrical breakpoints of the calibration table. */
   electricalVals: z
     .number()
@@ -305,13 +422,12 @@ export const tableZ = z.object({
     .array()
     .default(() => []),
 });
+type TableZSchema = typeof tableZSchema;
+export interface TableZ extends TableZSchema {}
+/** Table scales bridge electrical output to physical units with a lookup table. */
+export const tableZ: TableZ = tableZSchema;
 export interface Table extends z.infer<typeof tableZ> {}
-
-/**
- * TwoPointLin scales bridge electrical output to physical units between two calibration
- * points.
- */
-export const twoPointLinZ = z.object({
+const twoPointLinZSchema = z.object({
   /** firstElectricalVal is the first electrical calibration point. */
   firstElectricalVal: z.number().default(0),
   /** secondElectricalVal is the second electrical calibration point. */
@@ -323,10 +439,15 @@ export const twoPointLinZ = z.object({
   /** secondPhysicalVal is the physical value at the second electrical point. */
   secondPhysicalVal: z.number().default(1),
 });
+type TwoPointLinZSchema = typeof twoPointLinZSchema;
+export interface TwoPointLinZ extends TwoPointLinZSchema {}
+/**
+ * TwoPointLin scales bridge electrical output to physical units between two calibration
+ * points.
+ */
+export const twoPointLinZ: TwoPointLinZ = twoPointLinZSchema;
 export interface TwoPointLin extends z.infer<typeof twoPointLinZ> {}
-
-/** BaseAIChannel carries the fields every NI analog input channel shares. */
-export const baseAIChannelZ = z.object({
+const baseAIChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -338,12 +459,14 @@ export const baseAIChannelZ = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
+type BaseAIChannelZSchema = typeof baseAIChannelZSchema;
+export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
+/** BaseAIChannel carries the fields every NI analog input channel shares. */
+export const baseAIChannelZ: BaseAIChannelZ = baseAIChannelZSchema;
 export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
-
-/** ZIndex configures the Z-index reset behavior of an encoder. */
-export const zIndexZ = z.object({
+const zIndexZSchema = z.object({
   /** zIndexEnabled is true when the encoder's Z index resets the count. */
   zIndexEnabled: z.boolean().default(false),
   /** zIndexVal is the value the measurement resets to when the Z index is active. */
@@ -353,10 +476,12 @@ export const zIndexZ = z.object({
   /** terminalZ is the terminal the Z index signal is wired to. */
   terminalZ: z.string().default(""),
 });
+type ZIndexZSchema = typeof zIndexZSchema;
+export interface ZIndexZ extends ZIndexZSchema {}
+/** ZIndex configures the Z-index reset behavior of an encoder. */
+export const zIndexZ: ZIndexZ = zIndexZSchema;
 export interface ZIndex extends z.infer<typeof zIndexZ> {}
-
-/** BaseCIChannel carries the fields every NI counter input channel shares. */
-export const baseCIChannelZ = z.object({
+const baseCIChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -368,12 +493,14 @@ export const baseCIChannelZ = z.object({
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
   /** device is the key of the device the counter belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
+type BaseCIChannelZSchema = typeof baseCIChannelZSchema;
+export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
+/** BaseCIChannel carries the fields every NI counter input channel shares. */
+export const baseCIChannelZ: BaseCIChannelZ = baseCIChannelZSchema;
 export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
-
-/** BaseAOChannel carries the fields every NI analog output channel shares. */
-export const baseAOChannelZ = z.object({
+const baseAOChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** disabled is true when the channel is excluded from the task. */
@@ -381,12 +508,14 @@ export const baseAOChannelZ = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
+type BaseAOChannelZSchema = typeof baseAOChannelZSchema;
+export interface BaseAOChannelZ extends BaseAOChannelZSchema {}
+/** BaseAOChannel carries the fields every NI analog output channel shares. */
+export const baseAOChannelZ: BaseAOChannelZ = baseAOChannelZSchema;
 export interface BaseAOChannel extends z.infer<typeof baseAOChannelZ> {}
-
-/** DIChannel is a digital input channel the task acquires from. */
-export const diChannelZ = z.object({
+const diChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -398,14 +527,16 @@ export const diChannelZ = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel reads from. */
   line: zod.uint8.max(31).default(0),
 });
+type DIChannelZSchema = typeof diChannelZSchema;
+export interface DIChannelZ extends DIChannelZSchema {}
+/** DIChannel is a digital input channel the task acquires from. */
+export const diChannelZ: DIChannelZ = diChannelZSchema;
 export interface DIChannel extends z.infer<typeof diChannelZ> {}
-
-/** DOChannel is a digital output channel the task drives. */
-export const doChannelZ = z.object({
+const doChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** disabled is true when the channel is excluded from the task. */
@@ -421,26 +552,31 @@ export const doChannelZ = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel writes to. */
   line: zod.uint8.max(31).default(0),
 });
+type DOChannelZSchema = typeof doChannelZSchema;
+export interface DOChannelZ extends DOChannelZSchema {}
+/** DOChannel is a digital output channel the task drives. */
+export const doChannelZ: DOChannelZ = doChannelZSchema;
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
-export const writeConfigZ = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(10),
-  executionRate: z.number().min(0).default(0),
+const writeConfigZSchema = task.persistConfigZ.extend({
+  stateRate: z.number().gt(0).max(1000000000).default(10),
+  executionRate: z.number().min(0).max(1000000000).default(0),
 });
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-export const scanConfigZ = task.scanConfigZ;
+const scanConfigZSchema = task.scanConfigZ;
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-
-/**
- * CommandedAOChannel carries the command and state channels of a commanded analog
- * output.
- */
-export const commandedAOChannelZ = z.object({
+const commandedAOChannelZSchema = z.object({
   /** cmdChannel is the Synnax channel commands are read from. */
   cmdChannel: channel.keyZ.default(0),
   /** stateChannel is the Synnax channel the output state is written to. */
@@ -450,43 +586,65 @@ export const commandedAOChannelZ = z.object({
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
 });
+type CommandedAOChannelZSchema = typeof commandedAOChannelZSchema;
+export interface CommandedAOChannelZ extends CommandedAOChannelZSchema {}
+/**
+ * CommandedAOChannel carries the command and state channels of a commanded analog
+ * output.
+ */
+export const commandedAOChannelZ: CommandedAOChannelZ = commandedAOChannelZSchema;
 export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
 
-/** BuiltinCJC reads the reference temperature from the device's own sensor. */
-export const builtinCJCZ = z.object({
+const builtinCJCZSchema = z.object({
   source: z.literal("builtin"),
 });
+type BuiltinCJCZSchema = typeof builtinCJCZSchema;
+export interface BuiltinCJCZ extends BuiltinCJCZSchema {}
+/** BuiltinCJC reads the reference temperature from the device's own sensor. */
+export const builtinCJCZ: BuiltinCJCZ = builtinCJCZSchema;
 export interface BuiltinCJC extends z.infer<typeof builtinCJCZ> {}
 
-/** ConstValCJC uses a fixed reference temperature. */
-export const constValCJCZ = z.object({
+const constValCJCZSchema = z.object({
   source: z.literal("const_val"),
   /** val is the reference temperature, in the channel's units. */
   val: z.number().default(0),
 });
+type ConstValCJCZSchema = typeof constValCJCZSchema;
+export interface ConstValCJCZ extends ConstValCJCZSchema {}
+/** ConstValCJC uses a fixed reference temperature. */
+export const constValCJCZ: ConstValCJCZ = constValCJCZSchema;
 export interface ConstValCJC extends z.infer<typeof constValCJCZ> {}
 
-/** ChanCJC reads the reference temperature from another channel. */
-export const chanCJCZ = z.object({
+const chanCJCZSchema = z.object({
   source: z.literal("chan"),
   /** port is the port of the channel that measures the reference. */
   port: zod.uint16.default(0),
 });
+type ChanCJCZSchema = typeof chanCJCZSchema;
+export interface ChanCJCZ extends ChanCJCZSchema {}
+/** ChanCJC reads the reference temperature from another channel. */
+export const chanCJCZ: ChanCJCZ = chanCJCZSchema;
 export interface ChanCJC extends z.infer<typeof chanCJCZ> {}
 
 export const CJC_TYPES = ["builtin", "const_val", "chan"] as const;
-export const cjcTypeZ = z.enum(CJC_TYPES);
+const cjcTypeZSchema = z.enum(CJC_TYPES);
+type CJCTypeZSchema = typeof cjcTypeZSchema;
+export interface CJCTypeZ extends CJCTypeZSchema {}
+export const cjcTypeZ: CJCTypeZ = cjcTypeZSchema;
 export type CJCType = z.infer<typeof cjcTypeZ>;
 
-/**
- * CJC is the cold-junction compensation for a thermocouple. The source selects where
- * the reference temperature comes from.
- */
-export const cjcZ = z.discriminatedUnion("source", [
+const cjcZSchema = z.discriminatedUnion("source", [
   builtinCJCZ,
   constValCJCZ,
   chanCJCZ,
 ]);
+type CJCZSchema = typeof cjcZSchema;
+export interface CJCZ extends CJCZSchema {}
+/**
+ * CJC is the cold-junction compensation for a thermocouple. The source selects where
+ * the reference temperature comes from.
+ */
+export const cjcZ: CJCZ = cjcZSchema;
 export type CJC = BuiltinCJC | ConstValCJC | ChanCJC;
 
 export const CJC_SCHEMAS: {
@@ -497,8 +655,7 @@ export const CJC_SCHEMAS: {
   chan: chanCJCZ,
 };
 
-/** LinearScale maps raw values to engineering units with a slope and intercept. */
-export const linearScaleZ = z.object({
+const linearScaleZSchema = z.object({
   type: z.literal("linear"),
   /** slope is the multiplier applied to the raw value. */
   slope: z.number().default(1),
@@ -509,10 +666,13 @@ export const linearScaleZ = z.object({
   /** scaledUnits are the units of the value after scaling. */
   scaledUnits: z.string().default("Volts"),
 });
+type LinearScaleZSchema = typeof linearScaleZSchema;
+export interface LinearScaleZ extends LinearScaleZSchema {}
+/** LinearScale maps raw values to engineering units with a slope and intercept. */
+export const linearScaleZ: LinearScaleZ = linearScaleZSchema;
 export interface LinearScale extends z.infer<typeof linearScaleZ> {}
 
-/** MapScale maps a raw range linearly onto a scaled range. */
-export const mapScaleZ = z.object({
+const mapScaleZSchema = z.object({
   type: z.literal("map"),
   /** preScaledMin is the lower bound of the raw input range. */
   preScaledMin: z.number().default(0),
@@ -527,10 +687,13 @@ export const mapScaleZ = z.object({
   /** scaledUnits are the units of the value after scaling. */
   scaledUnits: z.string().default("Volts"),
 });
+type MapScaleZSchema = typeof mapScaleZSchema;
+export interface MapScaleZ extends MapScaleZSchema {}
+/** MapScale maps a raw range linearly onto a scaled range. */
+export const mapScaleZ: MapScaleZ = mapScaleZSchema;
 export interface MapScale extends z.infer<typeof mapScaleZ> {}
 
-/** TableScale maps raw values to engineering units via a lookup table. */
-export const tableScaleZ = z.object({
+const tableScaleZSchema = z.object({
   type: z.literal("table"),
   /** preScaledVals are the raw breakpoints, monotonically increasing. */
   preScaledVals: z
@@ -547,10 +710,13 @@ export const tableScaleZ = z.object({
   /** scaledUnits are the units of the values after scaling. */
   scaledUnits: z.string().default("Volts"),
 });
+type TableScaleZSchema = typeof tableScaleZSchema;
+export interface TableScaleZ extends TableScaleZSchema {}
+/** TableScale maps raw values to engineering units via a lookup table. */
+export const tableScaleZ: TableScaleZ = tableScaleZSchema;
 export interface TableScale extends z.infer<typeof tableScaleZ> {}
 
-/** PolynomialScale maps raw values to engineering units with a polynomial. */
-export const polynomialScaleZ = z.object({
+const polynomialScaleZSchema = z.object({
   type: z.literal("polynomial"),
   /** forwardCoeffs are the coefficients mapping pre-scaled to scaled values. */
   forwardCoeffs: z
@@ -567,26 +733,39 @@ export const polynomialScaleZ = z.object({
   /** scaledUnits are the units of the value after scaling. */
   scaledUnits: z.string().default("Volts"),
 });
+type PolynomialScaleZSchema = typeof polynomialScaleZSchema;
+export interface PolynomialScaleZ extends PolynomialScaleZSchema {}
+/** PolynomialScale maps raw values to engineering units with a polynomial. */
+export const polynomialScaleZ: PolynomialScaleZ = polynomialScaleZSchema;
 export interface PolynomialScale extends z.infer<typeof polynomialScaleZ> {}
 
-/** NoneScale applies no scaling; the raw value is used directly. */
-export const noneScaleZ = z.object({
+const noneScaleZSchema = z.object({
   type: z.literal("none"),
 });
+type NoneScaleZSchema = typeof noneScaleZSchema;
+export interface NoneScaleZ extends NoneScaleZSchema {}
+/** NoneScale applies no scaling; the raw value is used directly. */
+export const noneScaleZ: NoneScaleZ = noneScaleZSchema;
 export interface NoneScale extends z.infer<typeof noneScaleZ> {}
 
 export const SCALE_TYPES = ["linear", "map", "table", "polynomial", "none"] as const;
-export const scaleTypeZ = z.enum(SCALE_TYPES);
+const scaleTypeZSchema = z.enum(SCALE_TYPES);
+type ScaleTypeZSchema = typeof scaleTypeZSchema;
+export interface ScaleTypeZ extends ScaleTypeZSchema {}
+export const scaleTypeZ: ScaleTypeZ = scaleTypeZSchema;
 export type ScaleType = z.infer<typeof scaleTypeZ>;
 
-/** Scale determines how raw sensor values are transformed to engineering units. */
-export const scaleZ = z.discriminatedUnion("type", [
+const scaleZSchema = z.discriminatedUnion("type", [
   linearScaleZ,
   mapScaleZ,
   tableScaleZ,
   polynomialScaleZ,
   noneScaleZ,
 ]);
+type ScaleZSchema = typeof scaleZSchema;
+export interface ScaleZ extends ScaleZSchema {}
+/** Scale determines how raw sensor values are transformed to engineering units. */
+export const scaleZ: ScaleZ = scaleZSchema;
 export type Scale = LinearScale | MapScale | TableScale | PolynomialScale | NoneScale;
 
 export const SCALE_SCHEMAS: {
@@ -599,35 +778,58 @@ export const SCALE_SCHEMAS: {
   none: noneScaleZ,
 };
 
-export const digitalReadConfigZ = task.readConfigZ.extend({
-  channels: diChannelZ.array().default(() => []),
-});
+const digitalReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: diChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type DigitalReadConfigZSchema = typeof digitalReadConfigZSchema;
+export interface DigitalReadConfigZ extends DigitalReadConfigZSchema {}
+export const digitalReadConfigZ: DigitalReadConfigZ = digitalReadConfigZSchema;
 export interface DigitalReadConfig extends z.infer<typeof digitalReadConfigZ> {}
 
-export const digitalWriteConfigZ = writeConfigZ.extend({
+const digitalWriteConfigZSchema = writeConfigZ.extend({
   channels: doChannelZ.array().default(() => []),
 });
+type DigitalWriteConfigZSchema = typeof digitalWriteConfigZSchema;
+export interface DigitalWriteConfigZ extends DigitalWriteConfigZSchema {}
+export const digitalWriteConfigZ: DigitalWriteConfigZ = digitalWriteConfigZSchema;
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
-
-/** CustomScale applies a user-defined scale to the raw measurement. */
-export const customScaleZ = z.object({
+const customScaleZSchema = z.object({
   /** customScale is the scale applied to the raw measurement. */
   customScale: scaleZ.prefault({ type: "none" }),
 });
+type CustomScaleZSchema = typeof customScaleZSchema;
+export interface CustomScaleZ extends CustomScaleZSchema {}
+/** CustomScale applies a user-defined scale to the raw measurement. */
+export const customScaleZ: CustomScaleZ = customScaleZSchema;
 export interface CustomScale extends z.infer<typeof customScaleZ> {}
 
-/** AIVoltageChannel reads a voltage. */
-export const aiVoltageChannelZ = baseAIChannelZ
+const aiVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(customScaleZ.shape)
   .extend({
     type: z.literal("ai_voltage"),
   });
+type AIVoltageChannelZSchema = typeof aiVoltageChannelZSchema;
+export interface AIVoltageChannelZ extends AIVoltageChannelZSchema {}
+/** AIVoltageChannel reads a voltage. */
+export const aiVoltageChannelZ: AIVoltageChannelZ = aiVoltageChannelZSchema;
 export interface AIVoltageChannel extends z.infer<typeof aiVoltageChannelZ> {}
 
-/** AIAccelChannel reads acceleration from an accelerometer. */
-export const aiAccelChannelZ = baseAIChannelZ
+const aiAccelChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(sensitivityZ.shape)
@@ -640,10 +842,13 @@ export const aiAccelChannelZ = baseAIChannelZ
     /** sensitivityUnits are the units of the accelerometer sensitivity. */
     sensitivityUnits: accelSensitivityUnitsZ.default("mVoltsPerG"),
   });
+type AIAccelChannelZSchema = typeof aiAccelChannelZSchema;
+export interface AIAccelChannelZ extends AIAccelChannelZSchema {}
+/** AIAccelChannel reads acceleration from an accelerometer. */
+export const aiAccelChannelZ: AIAccelChannelZ = aiAccelChannelZSchema;
 export interface AIAccelChannel extends z.infer<typeof aiAccelChannelZ> {}
 
-/** AIBridgeChannel reads a generic bridge-based sensor. */
-export const aiBridgeChannelZ = baseAIChannelZ
+const aiBridgeChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -653,10 +858,13 @@ export const aiBridgeChannelZ = baseAIChannelZ
     /** units are the electrical output units of the bridge. */
     units: electricalUnitsZ.default("mVoltsPerVolt"),
   });
+type AIBridgeChannelZSchema = typeof aiBridgeChannelZSchema;
+export interface AIBridgeChannelZ extends AIBridgeChannelZSchema {}
+/** AIBridgeChannel reads a generic bridge-based sensor. */
+export const aiBridgeChannelZ: AIBridgeChannelZ = aiBridgeChannelZSchema;
 export interface AIBridgeChannel extends z.infer<typeof aiBridgeChannelZ> {}
 
-/** AICurrentChannel reads a current. */
-export const aiCurrentChannelZ = baseAIChannelZ
+const aiCurrentChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(customScaleZ.shape)
@@ -667,10 +875,13 @@ export const aiCurrentChannelZ = baseAIChannelZ
     /** extShuntResistorVal is the external shunt resistor value, in Ohms. */
     extShuntResistorVal: z.number().default(1),
   });
+type AICurrentChannelZSchema = typeof aiCurrentChannelZSchema;
+export interface AICurrentChannelZ extends AICurrentChannelZSchema {}
+/** AICurrentChannel reads a current. */
+export const aiCurrentChannelZ: AICurrentChannelZ = aiCurrentChannelZSchema;
 export interface AICurrentChannel extends z.infer<typeof aiCurrentChannelZ> {}
 
-/** AIForceBridgeTableChannel reads force from a bridge with a calibration table. */
-export const aiForceBridgeTableChannelZ = baseAIChannelZ
+const aiForceBridgeTableChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -683,15 +894,16 @@ export const aiForceBridgeTableChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the calibration table. */
     physicalUnits: forceUnitsZ.default("Newtons"),
   });
+type AIForceBridgeTableChannelZSchema = typeof aiForceBridgeTableChannelZSchema;
+export interface AIForceBridgeTableChannelZ extends AIForceBridgeTableChannelZSchema {}
+/** AIForceBridgeTableChannel reads force from a bridge with a calibration table. */
+export const aiForceBridgeTableChannelZ: AIForceBridgeTableChannelZ =
+  aiForceBridgeTableChannelZSchema;
 export interface AIForceBridgeTableChannel extends z.infer<
   typeof aiForceBridgeTableChannelZ
 > {}
 
-/**
- * AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
- * calibration.
- */
-export const aiForceBridgeTwoPointLinChannelZ = baseAIChannelZ
+const aiForceBridgeTwoPointLinChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -704,12 +916,20 @@ export const aiForceBridgeTwoPointLinChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the two-point calibration. */
     physicalUnits: forceUnitsZ.default("Newtons"),
   });
+type AIForceBridgeTwoPointLinChannelZSchema =
+  typeof aiForceBridgeTwoPointLinChannelZSchema;
+export interface AIForceBridgeTwoPointLinChannelZ extends AIForceBridgeTwoPointLinChannelZSchema {}
+/**
+ * AIForceBridgeTwoPointLinChannel reads force from a bridge with two-point linear
+ * calibration.
+ */
+export const aiForceBridgeTwoPointLinChannelZ: AIForceBridgeTwoPointLinChannelZ =
+  aiForceBridgeTwoPointLinChannelZSchema;
 export interface AIForceBridgeTwoPointLinChannel extends z.infer<
   typeof aiForceBridgeTwoPointLinChannelZ
 > {}
 
-/** AIForceIEPEChannel reads force from an IEPE sensor. */
-export const aiForceIEPEChannelZ = baseAIChannelZ
+const aiForceIEPEChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(sensitivityZ.shape)
@@ -722,10 +942,13 @@ export const aiForceIEPEChannelZ = baseAIChannelZ
     /** sensitivityUnits are the units of the IEPE sensor sensitivity. */
     sensitivityUnits: forceSensitivityUnitsZ.default("mVoltsPerNewton"),
   });
+type AIForceIEPEChannelZSchema = typeof aiForceIEPEChannelZSchema;
+export interface AIForceIEPEChannelZ extends AIForceIEPEChannelZSchema {}
+/** AIForceIEPEChannel reads force from an IEPE sensor. */
+export const aiForceIEPEChannelZ: AIForceIEPEChannelZ = aiForceIEPEChannelZSchema;
 export interface AIForceIEPEChannel extends z.infer<typeof aiForceIEPEChannelZ> {}
 
-/** AIMicrophoneChannel reads sound pressure from a microphone. */
-export const aiMicrophoneChannelZ = baseAIChannelZ
+const aiMicrophoneChannelZSchema = baseAIChannelZ
   .extend(terminalZ.shape)
   .extend(currentExcitationZ.shape)
   .extend(customScaleZ.shape)
@@ -736,12 +959,13 @@ export const aiMicrophoneChannelZ = baseAIChannelZ
     /** maxSndPressLevel is the maximum expected sound pressure level, in dB. */
     maxSndPressLevel: z.number().default(0),
   });
+type AIMicrophoneChannelZSchema = typeof aiMicrophoneChannelZSchema;
+export interface AIMicrophoneChannelZ extends AIMicrophoneChannelZSchema {}
+/** AIMicrophoneChannel reads sound pressure from a microphone. */
+export const aiMicrophoneChannelZ: AIMicrophoneChannelZ = aiMicrophoneChannelZSchema;
 export interface AIMicrophoneChannel extends z.infer<typeof aiMicrophoneChannelZ> {}
 
-/**
- * AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
- */
-export const aiPressureBridgeTableChannelZ = baseAIChannelZ
+const aiPressureBridgeTableChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -754,15 +978,18 @@ export const aiPressureBridgeTableChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the calibration table. */
     physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
   });
+type AIPressureBridgeTableChannelZSchema = typeof aiPressureBridgeTableChannelZSchema;
+export interface AIPressureBridgeTableChannelZ extends AIPressureBridgeTableChannelZSchema {}
+/**
+ * AIPressureBridgeTableChannel reads pressure from a bridge with a calibration table.
+ */
+export const aiPressureBridgeTableChannelZ: AIPressureBridgeTableChannelZ =
+  aiPressureBridgeTableChannelZSchema;
 export interface AIPressureBridgeTableChannel extends z.infer<
   typeof aiPressureBridgeTableChannelZ
 > {}
 
-/**
- * AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
- * calibration.
- */
-export const aiPressureBridgeTwoPointLinChannelZ = baseAIChannelZ
+const aiPressureBridgeTwoPointLinChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -775,12 +1002,20 @@ export const aiPressureBridgeTwoPointLinChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the two-point calibration. */
     physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
   });
+type AIPressureBridgeTwoPointLinChannelZSchema =
+  typeof aiPressureBridgeTwoPointLinChannelZSchema;
+export interface AIPressureBridgeTwoPointLinChannelZ extends AIPressureBridgeTwoPointLinChannelZSchema {}
+/**
+ * AIPressureBridgeTwoPointLinChannel reads pressure from a bridge with two-point linear
+ * calibration.
+ */
+export const aiPressureBridgeTwoPointLinChannelZ: AIPressureBridgeTwoPointLinChannelZ =
+  aiPressureBridgeTwoPointLinChannelZSchema;
 export interface AIPressureBridgeTwoPointLinChannel extends z.infer<
   typeof aiPressureBridgeTwoPointLinChannelZ
 > {}
 
-/** AIResistanceChannel reads a resistance. */
-export const aiResistanceChannelZ = baseAIChannelZ
+const aiResistanceChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(currentExcitationZ.shape)
@@ -788,10 +1023,13 @@ export const aiResistanceChannelZ = baseAIChannelZ
   .extend({
     type: z.literal("ai_resistance"),
   });
+type AIResistanceChannelZSchema = typeof aiResistanceChannelZSchema;
+export interface AIResistanceChannelZ extends AIResistanceChannelZSchema {}
+/** AIResistanceChannel reads a resistance. */
+export const aiResistanceChannelZ: AIResistanceChannelZ = aiResistanceChannelZSchema;
 export interface AIResistanceChannel extends z.infer<typeof aiResistanceChannelZ> {}
 
-/** AIRTDChannel reads temperature from an RTD. */
-export const aiRTDChannelZ = baseAIChannelZ
+const aiRTDChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(currentExcitationZ.shape)
@@ -804,10 +1042,13 @@ export const aiRTDChannelZ = baseAIChannelZ
     /** r0 is the sensor resistance at 0 degrees Celsius, in Ohms. */
     r0: z.number().default(0),
   });
+type AIRTDChannelZSchema = typeof aiRTDChannelZSchema;
+export interface AIRTDChannelZ extends AIRTDChannelZSchema {}
+/** AIRTDChannel reads temperature from an RTD. */
+export const aiRTDChannelZ: AIRTDChannelZ = aiRTDChannelZSchema;
 export interface AIRTDChannel extends z.infer<typeof aiRTDChannelZ> {}
 
-/** AIStrainGaugeChannel reads strain from a strain gauge. */
-export const aiStrainGaugeChannelZ = baseAIChannelZ
+const aiStrainGaugeChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(voltageExcitationZ.shape)
   .extend(customScaleZ.shape)
@@ -826,18 +1067,24 @@ export const aiStrainGaugeChannelZ = baseAIChannelZ
     /** leadWireResistance is the resistance of the lead wires, in Ohms. */
     leadWireResistance: z.number().default(0),
   });
+type AIStrainGaugeChannelZSchema = typeof aiStrainGaugeChannelZSchema;
+export interface AIStrainGaugeChannelZ extends AIStrainGaugeChannelZSchema {}
+/** AIStrainGaugeChannel reads strain from a strain gauge. */
+export const aiStrainGaugeChannelZ: AIStrainGaugeChannelZ = aiStrainGaugeChannelZSchema;
 export interface AIStrainGaugeChannel extends z.infer<typeof aiStrainGaugeChannelZ> {}
 
-/** AITempBuiltinChannel reads temperature from the device's built-in sensor. */
-export const aiTempBuiltinChannelZ = baseAIChannelZ.omit({ port: true }).extend({
+const aiTempBuiltinChannelZSchema = baseAIChannelZ.omit({ port: true }).extend({
   type: z.literal("ai_temp_builtin"),
   /** units are the units of the temperature measurement. */
   units: temperatureUnitsZ.default("DegC"),
 });
+type AITempBuiltinChannelZSchema = typeof aiTempBuiltinChannelZSchema;
+export interface AITempBuiltinChannelZ extends AITempBuiltinChannelZSchema {}
+/** AITempBuiltinChannel reads temperature from the device's built-in sensor. */
+export const aiTempBuiltinChannelZ: AITempBuiltinChannelZ = aiTempBuiltinChannelZSchema;
 export interface AITempBuiltinChannel extends z.infer<typeof aiTempBuiltinChannelZ> {}
 
-/** AIThermocoupleChannel reads temperature from a thermocouple. */
-export const aiThermocoupleChannelZ = baseAIChannelZ.extend(minMaxValZ.shape).extend({
+const aiThermocoupleChannelZSchema = baseAIChannelZ.extend(minMaxValZ.shape).extend({
   type: z.literal("ai_thermocouple"),
   /** units are the units of the temperature measurement. */
   units: temperatureUnitsZ.default("DegC"),
@@ -846,10 +1093,14 @@ export const aiThermocoupleChannelZ = baseAIChannelZ.extend(minMaxValZ.shape).ex
   /** cjc is the cold-junction compensation applied to the reading. */
   cjc: cjcZ.prefault({ source: "builtin" }),
 });
+type AIThermocoupleChannelZSchema = typeof aiThermocoupleChannelZSchema;
+export interface AIThermocoupleChannelZ extends AIThermocoupleChannelZSchema {}
+/** AIThermocoupleChannel reads temperature from a thermocouple. */
+export const aiThermocoupleChannelZ: AIThermocoupleChannelZ =
+  aiThermocoupleChannelZSchema;
 export interface AIThermocoupleChannel extends z.infer<typeof aiThermocoupleChannelZ> {}
 
-/** AITorqueBridgeTableChannel reads torque from a bridge with a calibration table. */
-export const aiTorqueBridgeTableChannelZ = baseAIChannelZ
+const aiTorqueBridgeTableChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -862,15 +1113,16 @@ export const aiTorqueBridgeTableChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the calibration table. */
     physicalUnits: torqueUnitsZ.default("NewtonMeters"),
   });
+type AITorqueBridgeTableChannelZSchema = typeof aiTorqueBridgeTableChannelZSchema;
+export interface AITorqueBridgeTableChannelZ extends AITorqueBridgeTableChannelZSchema {}
+/** AITorqueBridgeTableChannel reads torque from a bridge with a calibration table. */
+export const aiTorqueBridgeTableChannelZ: AITorqueBridgeTableChannelZ =
+  aiTorqueBridgeTableChannelZSchema;
 export interface AITorqueBridgeTableChannel extends z.infer<
   typeof aiTorqueBridgeTableChannelZ
 > {}
 
-/**
- * AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
- * calibration.
- */
-export const aiTorqueBridgeTwoPointLinChannelZ = baseAIChannelZ
+const aiTorqueBridgeTwoPointLinChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -883,12 +1135,20 @@ export const aiTorqueBridgeTwoPointLinChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the two-point calibration. */
     physicalUnits: torqueUnitsZ.default("NewtonMeters"),
   });
+type AITorqueBridgeTwoPointLinChannelZSchema =
+  typeof aiTorqueBridgeTwoPointLinChannelZSchema;
+export interface AITorqueBridgeTwoPointLinChannelZ extends AITorqueBridgeTwoPointLinChannelZSchema {}
+/**
+ * AITorqueBridgeTwoPointLinChannel reads torque from a bridge with two-point linear
+ * calibration.
+ */
+export const aiTorqueBridgeTwoPointLinChannelZ: AITorqueBridgeTwoPointLinChannelZ =
+  aiTorqueBridgeTwoPointLinChannelZSchema;
 export interface AITorqueBridgeTwoPointLinChannel extends z.infer<
   typeof aiTorqueBridgeTwoPointLinChannelZ
 > {}
 
-/** AIVelocityIEPEChannel reads velocity from an IEPE sensor. */
-export const aiVelocityIEPEChannelZ = baseAIChannelZ
+const aiVelocityIEPEChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(sensitivityZ.shape)
@@ -903,13 +1163,14 @@ export const aiVelocityIEPEChannelZ = baseAIChannelZ
       "MillivoltsPerMillimeterPerSecond",
     ),
   });
+type AIVelocityIEPEChannelZSchema = typeof aiVelocityIEPEChannelZSchema;
+export interface AIVelocityIEPEChannelZ extends AIVelocityIEPEChannelZSchema {}
+/** AIVelocityIEPEChannel reads velocity from an IEPE sensor. */
+export const aiVelocityIEPEChannelZ: AIVelocityIEPEChannelZ =
+  aiVelocityIEPEChannelZSchema;
 export interface AIVelocityIEPEChannel extends z.infer<typeof aiVelocityIEPEChannelZ> {}
 
-/**
- * AIAccel4WireDCVoltageChannel reads acceleration from a 4-wire DC-voltage
- * accelerometer.
- */
-export const aiAccel4WireDCVoltageChannelZ = baseAIChannelZ
+const aiAccel4WireDCVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(sensitivityZ.shape)
@@ -927,12 +1188,19 @@ export const aiAccel4WireDCVoltageChannelZ = baseAIChannelZ
      */
     scaledByExcitation: z.boolean().default(false),
   });
+type AIAccel4WireDCVoltageChannelZSchema = typeof aiAccel4WireDCVoltageChannelZSchema;
+export interface AIAccel4WireDCVoltageChannelZ extends AIAccel4WireDCVoltageChannelZSchema {}
+/**
+ * AIAccel4WireDCVoltageChannel reads acceleration from a 4-wire DC-voltage
+ * accelerometer.
+ */
+export const aiAccel4WireDCVoltageChannelZ: AIAccel4WireDCVoltageChannelZ =
+  aiAccel4WireDCVoltageChannelZSchema;
 export interface AIAccel4WireDCVoltageChannel extends z.infer<
   typeof aiAccel4WireDCVoltageChannelZ
 > {}
 
-/** AIAccelChargeChannel reads acceleration from a charge-mode accelerometer. */
-export const aiAccelChargeChannelZ = baseAIChannelZ
+const aiAccelChargeChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(sensitivityZ.shape)
@@ -944,10 +1212,13 @@ export const aiAccelChargeChannelZ = baseAIChannelZ
     /** sensitivityUnits are the units of the accelerometer sensitivity. */
     sensitivityUnits: accelChargeSensitivityUnitsZ.default("PicoCoulombsPerG"),
   });
+type AIAccelChargeChannelZSchema = typeof aiAccelChargeChannelZSchema;
+export interface AIAccelChargeChannelZ extends AIAccelChargeChannelZSchema {}
+/** AIAccelChargeChannel reads acceleration from a charge-mode accelerometer. */
+export const aiAccelChargeChannelZ: AIAccelChargeChannelZ = aiAccelChargeChannelZSchema;
 export interface AIAccelChargeChannel extends z.infer<typeof aiAccelChargeChannelZ> {}
 
-/** AIChargeChannel reads a raw charge. */
-export const aiChargeChannelZ = baseAIChannelZ
+const aiChargeChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(customScaleZ.shape)
@@ -956,10 +1227,13 @@ export const aiChargeChannelZ = baseAIChannelZ
     /** units are the units of the charge measurement. */
     units: chargeUnitsZ.default("Coulombs"),
   });
+type AIChargeChannelZSchema = typeof aiChargeChannelZSchema;
+export interface AIChargeChannelZ extends AIChargeChannelZSchema {}
+/** AIChargeChannel reads a raw charge. */
+export const aiChargeChannelZ: AIChargeChannelZ = aiChargeChannelZSchema;
 export interface AIChargeChannel extends z.infer<typeof aiChargeChannelZ> {}
 
-/** AICurrentRMSChannel reads RMS current. */
-export const aiCurrentRMSChannelZ = baseAIChannelZ
+const aiCurrentRMSChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(customScaleZ.shape)
@@ -970,12 +1244,13 @@ export const aiCurrentRMSChannelZ = baseAIChannelZ
     /** extShuntResistorVal is the external shunt resistor value, in Ohms. */
     extShuntResistorVal: z.number().default(1),
   });
+type AICurrentRMSChannelZSchema = typeof aiCurrentRMSChannelZSchema;
+export interface AICurrentRMSChannelZ extends AICurrentRMSChannelZSchema {}
+/** AICurrentRMSChannel reads RMS current. */
+export const aiCurrentRMSChannelZ: AICurrentRMSChannelZ = aiCurrentRMSChannelZSchema;
 export interface AICurrentRMSChannel extends z.infer<typeof aiCurrentRMSChannelZ> {}
 
-/**
- * AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
- */
-export const aiForceBridgePolynomialChannelZ = baseAIChannelZ
+const aiForceBridgePolynomialChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -988,12 +1263,19 @@ export const aiForceBridgePolynomialChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the polynomial calibration. */
     physicalUnits: forceUnitsZ.default("Newtons"),
   });
+type AIForceBridgePolynomialChannelZSchema =
+  typeof aiForceBridgePolynomialChannelZSchema;
+export interface AIForceBridgePolynomialChannelZ extends AIForceBridgePolynomialChannelZSchema {}
+/**
+ * AIForceBridgePolynomialChannel reads force from a bridge with polynomial calibration.
+ */
+export const aiForceBridgePolynomialChannelZ: AIForceBridgePolynomialChannelZ =
+  aiForceBridgePolynomialChannelZSchema;
 export interface AIForceBridgePolynomialChannel extends z.infer<
   typeof aiForceBridgePolynomialChannelZ
 > {}
 
-/** AIFreqVoltageChannel reads frequency from a voltage signal. */
-export const aiFreqVoltageChannelZ = baseAIChannelZ
+const aiFreqVoltageChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(customScaleZ.shape)
   .extend({
@@ -1003,13 +1285,13 @@ export const aiFreqVoltageChannelZ = baseAIChannelZ
     /** hysteresis is the hysteresis applied around the threshold level. */
     hysteresis: z.number().default(0),
   });
+type AIFreqVoltageChannelZSchema = typeof aiFreqVoltageChannelZSchema;
+export interface AIFreqVoltageChannelZ extends AIFreqVoltageChannelZSchema {}
+/** AIFreqVoltageChannel reads frequency from a voltage signal. */
+export const aiFreqVoltageChannelZ: AIFreqVoltageChannelZ = aiFreqVoltageChannelZSchema;
 export interface AIFreqVoltageChannel extends z.infer<typeof aiFreqVoltageChannelZ> {}
 
-/**
- * AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
- * calibration.
- */
-export const aiPressureBridgePolynomialChannelZ = baseAIChannelZ
+const aiPressureBridgePolynomialChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -1022,12 +1304,20 @@ export const aiPressureBridgePolynomialChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the polynomial calibration. */
     physicalUnits: pressureUnitsZ.default("PoundsPerSquareInch"),
   });
+type AIPressureBridgePolynomialChannelZSchema =
+  typeof aiPressureBridgePolynomialChannelZSchema;
+export interface AIPressureBridgePolynomialChannelZ extends AIPressureBridgePolynomialChannelZSchema {}
+/**
+ * AIPressureBridgePolynomialChannel reads pressure from a bridge with polynomial
+ * calibration.
+ */
+export const aiPressureBridgePolynomialChannelZ: AIPressureBridgePolynomialChannelZ =
+  aiPressureBridgePolynomialChannelZSchema;
 export interface AIPressureBridgePolynomialChannel extends z.infer<
   typeof aiPressureBridgePolynomialChannelZ
 > {}
 
-/** AIThermistorIExChannel reads temperature from a current-excited thermistor. */
-export const aiThermistorIExChannelZ = baseAIChannelZ
+const aiThermistorIExChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(currentExcitationZ.shape)
@@ -1042,12 +1332,16 @@ export const aiThermistorIExChannelZ = baseAIChannelZ
     /** c is the third Steinhart-Hart coefficient. */
     c: z.number().default(0),
   });
+type AIThermistorIExChannelZSchema = typeof aiThermistorIExChannelZSchema;
+export interface AIThermistorIExChannelZ extends AIThermistorIExChannelZSchema {}
+/** AIThermistorIExChannel reads temperature from a current-excited thermistor. */
+export const aiThermistorIExChannelZ: AIThermistorIExChannelZ =
+  aiThermistorIExChannelZSchema;
 export interface AIThermistorIExChannel extends z.infer<
   typeof aiThermistorIExChannelZ
 > {}
 
-/** AIThermistorVExChannel reads temperature from a voltage-excited thermistor. */
-export const aiThermistorVExChannelZ = baseAIChannelZ
+const aiThermistorVExChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -1064,15 +1358,16 @@ export const aiThermistorVExChannelZ = baseAIChannelZ
     /** r1 is the reference resistor value, in Ohms. */
     r1: z.number().default(0),
   });
+type AIThermistorVExChannelZSchema = typeof aiThermistorVExChannelZSchema;
+export interface AIThermistorVExChannelZ extends AIThermistorVExChannelZSchema {}
+/** AIThermistorVExChannel reads temperature from a voltage-excited thermistor. */
+export const aiThermistorVExChannelZ: AIThermistorVExChannelZ =
+  aiThermistorVExChannelZSchema;
 export interface AIThermistorVExChannel extends z.infer<
   typeof aiThermistorVExChannelZ
 > {}
 
-/**
- * AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
- * calibration.
- */
-export const aiTorqueBridgePolynomialChannelZ = baseAIChannelZ
+const aiTorqueBridgePolynomialChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(bridgeZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -1085,22 +1380,33 @@ export const aiTorqueBridgePolynomialChannelZ = baseAIChannelZ
     /** physicalUnits are the physical units of the polynomial calibration. */
     physicalUnits: torqueUnitsZ.default("NewtonMeters"),
   });
+type AITorqueBridgePolynomialChannelZSchema =
+  typeof aiTorqueBridgePolynomialChannelZSchema;
+export interface AITorqueBridgePolynomialChannelZ extends AITorqueBridgePolynomialChannelZSchema {}
+/**
+ * AITorqueBridgePolynomialChannel reads torque from a bridge with polynomial
+ * calibration.
+ */
+export const aiTorqueBridgePolynomialChannelZ: AITorqueBridgePolynomialChannelZ =
+  aiTorqueBridgePolynomialChannelZSchema;
 export interface AITorqueBridgePolynomialChannel extends z.infer<
   typeof aiTorqueBridgePolynomialChannelZ
 > {}
 
-/** AIVoltageRMSChannel reads RMS voltage. */
-export const aiVoltageRMSChannelZ = baseAIChannelZ
+const aiVoltageRMSChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(customScaleZ.shape)
   .extend({
     type: z.literal("ai_voltage_rms"),
   });
+type AIVoltageRMSChannelZSchema = typeof aiVoltageRMSChannelZSchema;
+export interface AIVoltageRMSChannelZ extends AIVoltageRMSChannelZSchema {}
+/** AIVoltageRMSChannel reads RMS voltage. */
+export const aiVoltageRMSChannelZ: AIVoltageRMSChannelZ = aiVoltageRMSChannelZSchema;
 export interface AIVoltageRMSChannel extends z.infer<typeof aiVoltageRMSChannelZ> {}
 
-/** AIVoltageWithExcitChannel reads a voltage with excitation. */
-export const aiVoltageWithExcitChannelZ = baseAIChannelZ
+const aiVoltageWithExcitChannelZSchema = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(terminalZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -1115,15 +1421,16 @@ export const aiVoltageWithExcitChannelZ = baseAIChannelZ
      */
     scaledByExcitation: z.boolean().default(false),
   });
+type AIVoltageWithExcitChannelZSchema = typeof aiVoltageWithExcitChannelZSchema;
+export interface AIVoltageWithExcitChannelZ extends AIVoltageWithExcitChannelZSchema {}
+/** AIVoltageWithExcitChannel reads a voltage with excitation. */
+export const aiVoltageWithExcitChannelZ: AIVoltageWithExcitChannelZ =
+  aiVoltageWithExcitChannelZSchema;
 export interface AIVoltageWithExcitChannel extends z.infer<
   typeof aiVoltageWithExcitChannelZ
 > {}
 
-/**
- * AIChannel is a single NI analog input channel. The type field selects the measurement
- * mode and the fields that accompany it.
- */
-export const aiChannelZ = z.discriminatedUnion("type", [
+const aiChannelZSchema = z.discriminatedUnion("type", [
   z.lazy(() => aiVoltageChannelZ),
   z.lazy(() => aiAccelChannelZ),
   z.lazy(() => aiBridgeChannelZ),
@@ -1155,6 +1462,13 @@ export const aiChannelZ = z.discriminatedUnion("type", [
   z.lazy(() => aiVoltageRMSChannelZ),
   z.lazy(() => aiVoltageWithExcitChannelZ),
 ]);
+type AIChannelZSchema = typeof aiChannelZSchema;
+export interface AIChannelZ extends AIChannelZSchema {}
+/**
+ * AIChannel is a single NI analog input channel. The type field selects the measurement
+ * mode and the fields that accompany it.
+ */
+export const aiChannelZ: AIChannelZ = aiChannelZSchema;
 export type AIChannel =
   | AIVoltageChannel
   | AIAccelChannel
@@ -1222,8 +1536,7 @@ export const AI_CHANNEL_SCHEMAS: {
   ai_voltage_with_excit: aiVoltageWithExcitChannelZ,
 };
 
-/** CIFrequencyChannel measures signal frequency. */
-export const ciFrequencyChannelZ = baseCIChannelZ
+const ciFrequencyChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1245,10 +1558,13 @@ export const ciFrequencyChannelZ = baseCIChannelZ
     /** terminal is the terminal the counter signal is wired to. */
     terminal: z.string().default(""),
   });
+type CIFrequencyChannelZSchema = typeof ciFrequencyChannelZSchema;
+export interface CIFrequencyChannelZ extends CIFrequencyChannelZSchema {}
+/** CIFrequencyChannel measures signal frequency. */
+export const ciFrequencyChannelZ: CIFrequencyChannelZ = ciFrequencyChannelZSchema;
 export interface CIFrequencyChannel extends z.infer<typeof ciFrequencyChannelZ> {}
 
-/** CIEdgeCountChannel counts signal edges. */
-export const ciEdgeCountChannelZ = baseCIChannelZ.extend({
+const ciEdgeCountChannelZSchema = baseCIChannelZ.extend({
   type: z.literal("ci_edge_count"),
   /** activeEdge selects the edge that increments the count. */
   activeEdge: ciEdgeZ.default("Rising"),
@@ -1259,10 +1575,13 @@ export const ciEdgeCountChannelZ = baseCIChannelZ.extend({
   /** terminal is the terminal the counter signal is wired to. */
   terminal: z.string().default(""),
 });
+type CIEdgeCountChannelZSchema = typeof ciEdgeCountChannelZSchema;
+export interface CIEdgeCountChannelZ extends CIEdgeCountChannelZSchema {}
+/** CIEdgeCountChannel counts signal edges. */
+export const ciEdgeCountChannelZ: CIEdgeCountChannelZ = ciEdgeCountChannelZSchema;
 export interface CIEdgeCountChannel extends z.infer<typeof ciEdgeCountChannelZ> {}
 
-/** CIPeriodChannel measures signal period. */
-export const ciPeriodChannelZ = baseCIChannelZ
+const ciPeriodChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1284,10 +1603,13 @@ export const ciPeriodChannelZ = baseCIChannelZ
     /** terminal is the terminal the counter signal is wired to. */
     terminal: z.string().default(""),
   });
+type CIPeriodChannelZSchema = typeof ciPeriodChannelZSchema;
+export interface CIPeriodChannelZ extends CIPeriodChannelZSchema {}
+/** CIPeriodChannel measures signal period. */
+export const ciPeriodChannelZ: CIPeriodChannelZ = ciPeriodChannelZSchema;
 export interface CIPeriodChannel extends z.infer<typeof ciPeriodChannelZ> {}
 
-/** CIPulseWidthChannel measures pulse width. */
-export const ciPulseWidthChannelZ = baseCIChannelZ
+const ciPulseWidthChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1301,10 +1623,13 @@ export const ciPulseWidthChannelZ = baseCIChannelZ
     /** range is the expected pulse width range, in the selected units. */
     range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
   });
+type CIPulseWidthChannelZSchema = typeof ciPulseWidthChannelZSchema;
+export interface CIPulseWidthChannelZ extends CIPulseWidthChannelZSchema {}
+/** CIPulseWidthChannel measures pulse width. */
+export const ciPulseWidthChannelZ: CIPulseWidthChannelZ = ciPulseWidthChannelZSchema;
 export interface CIPulseWidthChannel extends z.infer<typeof ciPulseWidthChannelZ> {}
 
-/** CISemiPeriodChannel measures semi-period. */
-export const ciSemiPeriodChannelZ = baseCIChannelZ
+const ciSemiPeriodChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1316,10 +1641,13 @@ export const ciSemiPeriodChannelZ = baseCIChannelZ
     /** range is the expected semi-period range, in the selected units. */
     range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
   });
+type CISemiPeriodChannelZSchema = typeof ciSemiPeriodChannelZSchema;
+export interface CISemiPeriodChannelZ extends CISemiPeriodChannelZSchema {}
+/** CISemiPeriodChannel measures semi-period. */
+export const ciSemiPeriodChannelZ: CISemiPeriodChannelZ = ciSemiPeriodChannelZSchema;
 export interface CISemiPeriodChannel extends z.infer<typeof ciSemiPeriodChannelZ> {}
 
-/** CITwoEdgeSepChannel measures the separation between two edges. */
-export const ciTwoEdgeSepChannelZ = baseCIChannelZ
+const ciTwoEdgeSepChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1337,10 +1665,13 @@ export const ciTwoEdgeSepChannelZ = baseCIChannelZ
     /** range is the expected separation range, in the selected units. */
     range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 1 }),
   });
+type CITwoEdgeSepChannelZSchema = typeof ciTwoEdgeSepChannelZSchema;
+export interface CITwoEdgeSepChannelZ extends CITwoEdgeSepChannelZSchema {}
+/** CITwoEdgeSepChannel measures the separation between two edges. */
+export const ciTwoEdgeSepChannelZ: CITwoEdgeSepChannelZ = ciTwoEdgeSepChannelZSchema;
 export interface CITwoEdgeSepChannel extends z.infer<typeof ciTwoEdgeSepChannelZ> {}
 
-/** CIVelocityLinearChannel measures linear velocity from an encoder. */
-export const ciVelocityLinearChannelZ = baseCIChannelZ
+const ciVelocityLinearChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1358,12 +1689,16 @@ export const ciVelocityLinearChannelZ = baseCIChannelZ
     /** range is the expected velocity range. */
     range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   });
+type CIVelocityLinearChannelZSchema = typeof ciVelocityLinearChannelZSchema;
+export interface CIVelocityLinearChannelZ extends CIVelocityLinearChannelZSchema {}
+/** CIVelocityLinearChannel measures linear velocity from an encoder. */
+export const ciVelocityLinearChannelZ: CIVelocityLinearChannelZ =
+  ciVelocityLinearChannelZSchema;
 export interface CIVelocityLinearChannel extends z.infer<
   typeof ciVelocityLinearChannelZ
 > {}
 
-/** CIVelocityAngularChannel measures angular velocity from an encoder. */
-export const ciVelocityAngularChannelZ = baseCIChannelZ
+const ciVelocityAngularChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1381,12 +1716,16 @@ export const ciVelocityAngularChannelZ = baseCIChannelZ
     /** range is the expected velocity range. */
     range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   });
+type CIVelocityAngularChannelZSchema = typeof ciVelocityAngularChannelZSchema;
+export interface CIVelocityAngularChannelZ extends CIVelocityAngularChannelZSchema {}
+/** CIVelocityAngularChannel measures angular velocity from an encoder. */
+export const ciVelocityAngularChannelZ: CIVelocityAngularChannelZ =
+  ciVelocityAngularChannelZSchema;
 export interface CIVelocityAngularChannel extends z.infer<
   typeof ciVelocityAngularChannelZ
 > {}
 
-/** CIPositionLinearChannel measures linear position from an encoder. */
-export const ciPositionLinearChannelZ = baseCIChannelZ
+const ciPositionLinearChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(zIndexZ.shape)
   .extend({
@@ -1404,12 +1743,16 @@ export const ciPositionLinearChannelZ = baseCIChannelZ
     /** terminalB is the terminal for encoder channel B. */
     terminalB: z.string().default(""),
   });
+type CIPositionLinearChannelZSchema = typeof ciPositionLinearChannelZSchema;
+export interface CIPositionLinearChannelZ extends CIPositionLinearChannelZSchema {}
+/** CIPositionLinearChannel measures linear position from an encoder. */
+export const ciPositionLinearChannelZ: CIPositionLinearChannelZ =
+  ciPositionLinearChannelZSchema;
 export interface CIPositionLinearChannel extends z.infer<
   typeof ciPositionLinearChannelZ
 > {}
 
-/** CIPositionAngularChannel measures angular position from an encoder. */
-export const ciPositionAngularChannelZ = baseCIChannelZ
+const ciPositionAngularChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(zIndexZ.shape)
   .extend({
@@ -1427,12 +1770,16 @@ export const ciPositionAngularChannelZ = baseCIChannelZ
     /** terminalB is the terminal for encoder channel B. */
     terminalB: z.string().default(""),
   });
+type CIPositionAngularChannelZSchema = typeof ciPositionAngularChannelZSchema;
+export interface CIPositionAngularChannelZ extends CIPositionAngularChannelZSchema {}
+/** CIPositionAngularChannel measures angular position from an encoder. */
+export const ciPositionAngularChannelZ: CIPositionAngularChannelZ =
+  ciPositionAngularChannelZSchema;
 export interface CIPositionAngularChannel extends z.infer<
   typeof ciPositionAngularChannelZ
 > {}
 
-/** CIDutyCycleChannel measures the duty cycle of a signal. */
-export const ciDutyCycleChannelZ = baseCIChannelZ
+const ciDutyCycleChannelZSchema = baseCIChannelZ
   .extend(customScaleZ.shape)
   .extend(minMaxValZ.shape)
   .extend({
@@ -1444,13 +1791,13 @@ export const ciDutyCycleChannelZ = baseCIChannelZ
     /** range is the expected duty-cycle frequency range. */
     range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 10000 }),
   });
+type CIDutyCycleChannelZSchema = typeof ciDutyCycleChannelZSchema;
+export interface CIDutyCycleChannelZ extends CIDutyCycleChannelZSchema {}
+/** CIDutyCycleChannel measures the duty cycle of a signal. */
+export const ciDutyCycleChannelZ: CIDutyCycleChannelZ = ciDutyCycleChannelZSchema;
 export interface CIDutyCycleChannel extends z.infer<typeof ciDutyCycleChannelZ> {}
 
-/**
- * CIChannel is a single NI counter input channel. The type field selects the
- * measurement mode and the fields that accompany it.
- */
-export const ciChannelZ = z.discriminatedUnion("type", [
+const ciChannelZSchema = z.discriminatedUnion("type", [
   ciFrequencyChannelZ,
   ciEdgeCountChannelZ,
   ciPeriodChannelZ,
@@ -1463,6 +1810,13 @@ export const ciChannelZ = z.discriminatedUnion("type", [
   ciPositionAngularChannelZ,
   ciDutyCycleChannelZ,
 ]);
+type CIChannelZSchema = typeof ciChannelZSchema;
+export interface CIChannelZ extends CIChannelZSchema {}
+/**
+ * CIChannel is a single NI counter input channel. The type field selects the
+ * measurement mode and the fields that accompany it.
+ */
+export const ciChannelZ: CIChannelZ = ciChannelZSchema;
 export type CIChannel =
   | CIFrequencyChannel
   | CIEdgeCountChannel
@@ -1492,20 +1846,20 @@ export const CI_CHANNEL_SCHEMAS: {
   ci_duty_cycle: ciDutyCycleChannelZ,
 };
 
-/** AOCurrentChannel drives a current output. */
-export const aoCurrentChannelZ = baseAOChannelZ
+const aoCurrentChannelZSchema = baseAOChannelZ
   .extend(minMaxValZ.shape)
   .extend(customScaleZ.shape)
   .extend(commandedAOChannelZ.shape)
   .extend({
     type: z.literal("ao_current"),
   });
+type AOCurrentChannelZSchema = typeof aoCurrentChannelZSchema;
+export interface AOCurrentChannelZ extends AOCurrentChannelZSchema {}
+/** AOCurrentChannel drives a current output. */
+export const aoCurrentChannelZ: AOCurrentChannelZ = aoCurrentChannelZSchema;
 export interface AOCurrentChannel extends z.infer<typeof aoCurrentChannelZ> {}
 
-/**
- * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
- */
-export const aoFuncGenChannelZ = baseAOChannelZ.extend({
+const aoFuncGenChannelZSchema = baseAOChannelZ.extend({
   type: z.literal("ao_func_gen"),
   /** waveType selects the waveform to generate. */
   waveType: waveTypeZ.default("Sine"),
@@ -1516,27 +1870,39 @@ export const aoFuncGenChannelZ = baseAOChannelZ.extend({
   /** offset is the waveform DC offset. */
   offset: z.number().default(0),
 });
+type AOFuncGenChannelZSchema = typeof aoFuncGenChannelZSchema;
+export interface AOFuncGenChannelZ extends AOFuncGenChannelZSchema {}
+/**
+ * AOFuncGenChannel generates a waveform from task start to task stop, with no commands.
+ */
+export const aoFuncGenChannelZ: AOFuncGenChannelZ = aoFuncGenChannelZSchema;
 export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
 
-/** AOVoltageChannel drives a voltage output. */
-export const aoVoltageChannelZ = baseAOChannelZ
+const aoVoltageChannelZSchema = baseAOChannelZ
   .extend(minMaxValZ.shape)
   .extend(customScaleZ.shape)
   .extend(commandedAOChannelZ.shape)
   .extend({
     type: z.literal("ao_voltage"),
   });
+type AOVoltageChannelZSchema = typeof aoVoltageChannelZSchema;
+export interface AOVoltageChannelZ extends AOVoltageChannelZSchema {}
+/** AOVoltageChannel drives a voltage output. */
+export const aoVoltageChannelZ: AOVoltageChannelZ = aoVoltageChannelZSchema;
 export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
 
-/**
- * AOChannel is a single NI analog output channel. The type field selects the output
- * mode and the fields that accompany it.
- */
-export const aoChannelZ = z.discriminatedUnion("type", [
+const aoChannelZSchema = z.discriminatedUnion("type", [
   aoCurrentChannelZ,
   aoFuncGenChannelZ,
   aoVoltageChannelZ,
 ]);
+type AOChannelZSchema = typeof aoChannelZSchema;
+export interface AOChannelZ extends AOChannelZSchema {}
+/**
+ * AOChannel is a single NI analog output channel. The type field selects the output
+ * mode and the fields that accompany it.
+ */
+export const aoChannelZ: AOChannelZ = aoChannelZSchema;
 export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
 
 export const AO_CHANNEL_SCHEMAS: {
@@ -1547,17 +1913,52 @@ export const AO_CHANNEL_SCHEMAS: {
   ao_voltage: aoVoltageChannelZ,
 };
 
-export const analogReadConfigZ = task.readConfigZ.extend({
-  channels: aiChannelZ.array().default(() => []),
-});
+const analogReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: aiChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type AnalogReadConfigZSchema = typeof analogReadConfigZSchema;
+export interface AnalogReadConfigZ extends AnalogReadConfigZSchema {}
+export const analogReadConfigZ: AnalogReadConfigZ = analogReadConfigZSchema;
 export interface AnalogReadConfig extends z.infer<typeof analogReadConfigZ> {}
 
-export const counterReadConfigZ = task.readConfigZ.extend({
-  channels: ciChannelZ.array().default(() => []),
-});
+const counterReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: ciChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type CounterReadConfigZSchema = typeof counterReadConfigZSchema;
+export interface CounterReadConfigZ extends CounterReadConfigZSchema {}
+export const counterReadConfigZ: CounterReadConfigZ = counterReadConfigZSchema;
 export interface CounterReadConfig extends z.infer<typeof counterReadConfigZ> {}
 
-export const analogWriteConfigZ = writeConfigZ.extend({
+const analogWriteConfigZSchema = writeConfigZ.extend({
   channels: aoChannelZ.array().default(() => []),
 });
+type AnalogWriteConfigZSchema = typeof analogWriteConfigZSchema;
+export interface AnalogWriteConfigZ extends AnalogWriteConfigZSchema {}
+export const analogWriteConfigZ: AnalogWriteConfigZ = analogWriteConfigZSchema;
 export interface AnalogWriteConfig extends z.infer<typeof analogWriteConfigZ> {}

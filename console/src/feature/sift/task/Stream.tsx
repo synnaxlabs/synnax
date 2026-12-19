@@ -45,11 +45,12 @@ const Properties = () => (
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
+  where: {
+    virtual: false,
+    isIndex: { eq: false },
+    builtin: { eq: false },
+  },
 };
-
-// The query keeps calculated channels, which the Core does not store.
-const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
 
 const CHANNEL_TRIGGER_PROPS: Select.MultipleTriggerProps<channel.Key> = {
   placeholder: "Select channels to send",
@@ -84,7 +85,6 @@ const Form: FC = () => (
             onChange={onChange}
             preview={preview}
             query={CHANNEL_QUERY}
-            filter={isStored}
             triggerProps={CHANNEL_TRIGGER_PROPS}
             full="x"
           />

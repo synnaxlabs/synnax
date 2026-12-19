@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -99,29 +100,28 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 		"v63_http_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			var rows []device.Device
-			if err := legacy.NewRetrieve().
-				Where(device.Match(func(
-					_ gorp.Context,
-					_ device.Retrieve,
-					d *device.Device,
-				) (bool, error) {
-					return strings.EqualFold(d.Make, "http"), nil
-				})).
-				Entries(&rows).
-				Exec(ctx, tx); err != nil {
+			if err := gorp.BindValues(
+				legacy.NewRetrieve().
+					Where(gorp.Match[device.Key, *device.Device](func(
+						_ gorp.Context,
+						d *device.Device,
+					) (bool, error) {
+						return strings.EqualFold(d.Make, "http"), nil
+					})),
+				&rows,
+			).Exec(ctx, tx); err != nil {
 				return err
 			}
 			bindings, err := s.taskBindings(ctx, tx)
 			if err != nil {
 				return err
 			}
-			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
 				if err = m.run(ctx); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err = legacy.Delete(ctx, tx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -225,30 +225,31 @@ func (m *move) warn(msg string) {
 }
 
 // parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
+// address and a base path. Its errors hold no text of location, which can hold
+// credentials.
 func parseLocation(location string) (net.Address, string, error) {
 	rest := location
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
 	u, err := url.Parse("http://" + rest)
-	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
-	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
+	switch {
+	case err != nil:
+		return net.Address{}, "", errors.New("location is not a valid URL")
+	case u.Hostname() == "":
+		return net.Address{}, "", errors.New("location has no host")
+	case u.User != nil:
+		return net.Address{}, "", errors.New("location has user info")
+	case u.RawQuery != "":
+		return net.Address{}, "", errors.New("location has a query")
+	case u.Fragment != "":
+		return net.Address{}, "", errors.New("location has a fragment")
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.Newf(
-				"location %q has a bad port",
-				location,
-			)
+			return net.Address{}, "", errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
@@ -304,41 +305,41 @@ func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	return a
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) {
 	a := p.Auth
 	if p.Version == 0 {
 		a = m.v0Auth(p)
 	}
 	var (
-		v   server.AuthVariant
+		v   auth.AuthVariant
 		err error
 	)
 	switch a.Type {
 	case "", "none":
-		v = server.NoneAuth{}
+		v = auth.NoneAuth{}
 	case "bearer":
 		var token secret.Key
 		token, err = m.store(ctx, "token", a.Token)
-		v = server.BearerAuth{Token: token}
+		v = auth.BearerAuth{Token: token}
 	case "basic":
 		var password secret.Key
 		password, err = m.store(ctx, "password", a.Password)
-		v = server.BasicAuth{Username: a.Username, Password: password}
+		v = auth.BasicAuth{Username: a.Username, Password: password}
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)
 		if a.SendAs == "query_param" {
-			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+			v = auth.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
 		} else {
-			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+			v = auth.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
 		}
 	default:
 		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
 	}
 	if err != nil {
-		return server.Auth{}, err
+		return auth.Auth{}, err
 	}
-	return server.Auth{Variant: v}, nil
+	return auth.Auth{Variant: v}, nil
 }
 
 // healthCheck converts h. A health check that is still invalid takes the default one,
@@ -418,7 +419,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	tx gorp.Tx,
 	servers *server.Service,
 	ins alamos.Instrumentation,
-	serverOf func(*E) **server.Key,
+	serverOf func(E) **server.Key,
 ) error {
 	var cfgs []E
 	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
@@ -427,7 +428,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	keys := make(set.Set[server.Key])
 	for i := range cfgs {
-		if k := *serverOf(&cfgs[i]); k != nil {
+		if k := *serverOf(cfgs[i]); k != nil {
 			keys.Add(*k)
 		}
 	}
@@ -447,7 +448,7 @@ func clearMissingServers[E gorp.Entry[uuid.UUID]](
 	}
 	var cleared []E
 	for i := range cfgs {
-		k := serverOf(&cfgs[i])
+		k := serverOf(cfgs[i])
 		if *k == nil || !keys.Contains(**k) {
 			continue
 		}

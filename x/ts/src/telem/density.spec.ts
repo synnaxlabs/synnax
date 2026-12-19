@@ -9,7 +9,7 @@
 
 import { describe, expect, it, test } from "vitest";
 
-import { Density } from "@/telem";
+import { Density, Size } from "@/telem";
 
 describe("Density", () => {
   describe("construct", () => {
@@ -26,6 +26,17 @@ describe("Density", () => {
     test("construct from Density", () => {
       const density = new Density(8);
       expect(density.valueOf()).toBe(8);
+    });
+  });
+
+  describe("length", () => {
+    it("should count the samples in a size", () => {
+      expect(new Density(8).length(Size.bytes(32))).toBe(4);
+    });
+
+    it("should count the samples in a crude size", () => {
+      expect(new Density(8).length(32)).toBe(4);
+      expect(new Density(4).length({ value: 32 })).toBe(8);
     });
   });
 

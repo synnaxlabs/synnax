@@ -13,9 +13,15 @@ import { describe, expect, it, vi } from "vitest";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
+import { project } from "@/project";
 import { query } from "@/query";
 import type { resource } from "@/resource";
-import { createTestClient, expectLive, newVirtualChannel } from "@/testutil";
+import {
+  createTestClient,
+  expectLive,
+  newVirtualChannel,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -195,6 +201,7 @@ describe("Group", () => {
       const handler = vi.fn();
       const stop = list.onChange(handler);
       expect((await list.retrieve()).records).toEqual([]);
+      await waitForStreamLive(client.connection);
       const child = await client.groups.create({
         name: "child",
         parent: group.resourceID(parent.key),
@@ -410,7 +417,53 @@ describe("Group", () => {
         client.groups.moveRequests([{ type: "label", key: id.create() }]),
       ).toThrow("a label cannot sit in a group");
     });
+    it("should throw for a device of the legacy type", () => {
+      expect(() =>
+        client.groups.moveRequests([{ type: "device", key: id.create() }]),
+      ).toThrow("a device cannot sit in a group");
+    });
   });
+  describe("setGroup", () => {
+    it("should move a channel into a group and back out of it", async () => {
+      const [g, ch] = await Promise.all([createTopLevel(), newVirtualChannel(client)]);
+      await client.channels.setGroup(ch.key, g.key);
+      expect((await client.channels.retrieve(ch.key)).group).toEqual(g.key);
+      await client.channels.setGroup(ch.key);
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+    });
+    it("should move several views into a group in one call", async () => {
+      const proj = await client.projects.create({ name: `project-${id.create()}` });
+      const g = await client.groups.create({
+        name: "views",
+        parent: project.resourceID(proj.key),
+      });
+      const logs = await Promise.all(
+        ["a", "b"].map(
+          async (name) => await client.logs.create({ name, project: proj.key }),
+        ),
+      );
+      await client.logs.setGroup(
+        logs.map(({ key }) => key),
+        g.key,
+      );
+      const moved = await client.logs.retrieve({ groups: [g.key] });
+      expect(moved.map(({ key }) => key).sort()).toEqual(
+        logs.map(({ key }) => key).sort(),
+      );
+    });
+    it("should move a named color into a palette", async () => {
+      const g = await client.groups.create({ name: "palette", scope: "color" });
+      const c = await client.colors.create({
+        name: `color-${id.create()}`,
+        light: "#00ff00",
+      });
+      await client.colors.setGroup(c.key, g.key);
+      expect((await client.colors.retrieve({ key: c.key })).group).toEqual(g.key);
+      await client.colors.setGroup(c.key, null);
+      expect((await client.colors.retrieve({ key: c.key })).group).toBeUndefined();
+    });
+  });
+
   describe("delete", () => {
     it("should correctly delete the group", async () => {
       const g = await createTopLevel();

@@ -12,7 +12,6 @@
 package meta
 
 import (
-	"context"
 	"os"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -38,12 +37,11 @@ var ErrIgnoreChannel = errors.New("channel should be ignored")
 // ErrIgnoreChannel when the migration ignores the channel. The error wraps ErrInvalid
 // when the file does not decode or validate, or names a channel other than key.
 func Load(
-	ctx context.Context,
 	fsys fs.FS,
 	key channel.Key,
 	codec encoding.Decoder,
 ) (channel.Channel, error) {
-	read, err := Read(ctx, fsys, codec)
+	read, err := Read(fsys, codec)
 	if err != nil {
 		return channel.Channel{}, err
 	}
@@ -79,11 +77,7 @@ func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
 
 // Read decodes the metadata file in fs with codec. The error wraps ErrInvalid when the
 // file does not decode.
-func Read(
-	ctx context.Context,
-	fs fs.FS,
-	codec encoding.Decoder,
-) (ch channel.Channel, err error) {
+func Read(fs fs.FS, codec encoding.Decoder) (ch channel.Channel, err error) {
 	s, err := fs.Stat("")
 	if err != nil {
 		return channel.Channel{}, err

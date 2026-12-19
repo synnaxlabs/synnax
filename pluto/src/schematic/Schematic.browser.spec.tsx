@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -16,7 +16,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useState } from "react";
 import {
   afterAll,
   beforeAll,
@@ -187,9 +187,7 @@ describe("Schematic", () => {
     label.innerText = "Valve";
     fireEvent.keyDown(label, { key: "Enter" });
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
         actions: [
           {
             type: "set",
@@ -703,9 +701,7 @@ describe("Schematic", () => {
         });
         fireEvent.click(chip);
         await waitFor(() =>
-          expect(
-            send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
-          ).toMatchObject({
+          expect(dispatchesTo(send, "/schematic/dispatch", key)[0]).toMatchObject({
             actions: [
               { type: "set", set: { path: ["nodes", "g1", "locked"], value: !locked } },
             ],
@@ -1009,6 +1005,143 @@ describe("Schematic", () => {
       expect(port("a", "2")?.classList.contains("pluto-handle--occupied")).toBe(false);
     });
   });
+
+  // Every symbol reads what its ports hold, so a change in bends alone, as on each
+  // frame of a drag, must not render the symbols again.
+  it("should keep what the ports hold while a pipe's bends change", async () => {
+    const held: ReadonlyMap<string, Schematic.Node.Handle.Held>[] = [];
+    const Probe = (): null => {
+      const h = Schematic.Node.Handle.useHeld("a");
+      useEffect(() => {
+        held.push(h);
+      });
+      return null;
+    };
+    const { key, utils } = await renderSchematic(
+      [
+        { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+        { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+      ],
+      {
+        edges: [
+          {
+            key: "e",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "1" },
+            config: { variant: "pipe" },
+          },
+        ],
+        children: <Probe />,
+      },
+    );
+    await waitFor(() => expect(held.at(-1)?.get("1")?.tube?.width).toBe(10));
+    const before = held.at(-1);
+    const remote = createTestClient();
+    await remote.schematics.retrieve({ key });
+    await act(async () => {
+      await remote.schematics.dispatch(key, [
+        schematic.set({ path: ["edges", "e", "config", "bends"], value: [xy.ZERO] }),
+        schematic.set({ path: ["nodes", "b", "zIndex"], value: 5 }),
+      ]);
+    });
+    await waitFor(() => {
+      const b = utils.container.querySelector<HTMLElement>(
+        ".react-flow__node[data-id='b']",
+      );
+      expect(b?.style.zIndex).toBe("5");
+    });
+    expect(held.at(-1)).toBe(before);
+    await act(async () => {
+      await remote.schematics.dispatch(key, [
+        schematic.set({ path: ["edges", "e", "config", "strokeWidth"], value: 4 }),
+      ]);
+    });
+    await waitFor(() => expect(held.at(-1)?.get("1")?.tube?.width).toBe(20));
+  });
+
+  it("should open a tank wall where a pipe holds a port, but not where a wire does", async () => {
+    const { utils } = await renderSchematic(
+      [
+        { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+        { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+      ],
+      {
+        edges: [
+          {
+            key: "p",
+            source: { node: "a", param: "8" },
+            target: { node: "b", param: "7" },
+            config: { variant: "pipe" },
+          },
+          {
+            key: "w",
+            source: { node: "a", param: "1" },
+            target: { node: "b", param: "1" },
+            config: { variant: "electric" },
+          },
+        ],
+      },
+    );
+    const curves = (node: string): number | undefined =>
+      utils.container
+        .querySelector(`.react-flow__node[data-id="${node}"] .pluto-nozzle__fillets`)
+        ?.getAttribute("d")
+        ?.match(/M/g)?.length;
+    await waitFor(() => {
+      expect(curves("a")).toBe(2);
+      expect(curves("b")).toBe(2);
+    });
+  });
+
+  // At stroke width 3, a tube is 14 wide with walls of 1.5, and a jacket adds a 3 px
+  // gap and a 1.5 px wall on each side, to 23.
+  it.each([
+    { variant: "pipe" as const, walls: 14 - 1.5, bore: 14 - 2 * 1.5 },
+    { variant: "hose" as const, walls: 14 - 1.5, bore: 14 - 2 * 1.5 },
+    { variant: "jacketed" as const, walls: 23 - 1.5, bore: 14 - 2 * 1.5 },
+  ])(
+    "should open a tank wall across the bore of a $variant line",
+    async ({ variant, walls, bore }) => {
+      const { utils } = await renderSchematic(
+        [
+          { key: "a", position: { x: 0, y: 0 }, config: { variant: "tank" } },
+          { key: "b", position: { x: 300, y: 0 }, config: { variant: "tank" } },
+        ],
+        {
+          edges: [
+            {
+              key: "p",
+              source: { node: "a", param: "8" },
+              target: { node: "b", param: "7" },
+              config: { variant, strokeWidth: 3 },
+            },
+          ],
+        },
+      );
+      const tank = (): Element | null =>
+        utils.container.querySelector(`.react-flow__node[data-id="a"]`);
+      /** spread returns how far apart the points of a path sit across the pipe. */
+      const spread = (d: string | null | undefined): number => {
+        const ys = [...(d ?? "").matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(([, , y]) =>
+          Number(y),
+        );
+        return Math.max(...ys) - Math.min(...ys);
+      };
+      await waitFor(() => {
+        const fillets = tank()?.querySelector(".pluto-nozzle__fillets");
+        const starts = (fillets?.getAttribute("d") ?? "")
+          .split("M")
+          .filter((part) => part !== "")
+          .map((part) => `M${part.split("Q")[0]}`)
+          .join("");
+        // Each fillet leaves the middle of an outer pipe wall, and the wall opens
+        // across the bore alone.
+        expect(spread(starts)).toBeCloseTo(walls, 1);
+        const cover = tank()?.querySelector(".pluto-nozzle__ground path");
+        expect(spread(cover?.getAttribute("d"))).toBeCloseTo(bore, 1);
+      });
+    },
+  );
 
   it("should draw the label of a symbol node", async () => {
     const { utils } = await renderSchematic(

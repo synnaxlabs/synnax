@@ -10,17 +10,21 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
+  color as xcolor,
+  type CrudeSeries,
   type CrudeTimeRange,
+  type CrudeTimeStamp,
   deep,
   type destructor,
-  filter,
   type Series,
   TimeRange,
+  TimeStamp,
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
-import type { color } from "@/color";
+import type { channel } from "@/channel";
+import { color } from "@/color";
 import type { framer } from "@/framer";
 import type { label } from "@/label";
 import { query } from "@/query";
@@ -35,7 +39,7 @@ import {
   set,
 } from "@/ranger/actions.gen";
 import { kv } from "@/ranger/kv";
-import type { Name, Params } from "@/ranger/payload";
+import type { Name } from "@/ranger/payload";
 import {
   type Key,
   keyZ,
@@ -60,6 +64,14 @@ import type { resource } from "@/resource";
 import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
+
+// The setters send actions in the form the Core stores, as a send skips the encode of a
+// dispatch. A string of nanoseconds keeps a timestamp exact, and the Core reads a fixed
+// color as hex.
+const nanoseconds = (time: TimeStamp): string => time.valueOf().toString();
+
+const encodeColor = (ref: color.Ref): unknown =>
+  ref.type === "fixed" ? { ...ref, value: xcolor.hex(ref.value) } : ref;
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
 
 // A range key never holds the separator, but a pair key can.
@@ -181,10 +193,45 @@ export class Range {
     return await this.rangeClient.retrieve({ parents: [this.key] });
   }
 
-  async read(channel: Key | Name): Promise<Series>;
-  async read(channels: Params): Promise<framer.Frame>;
-  async read(channels: Params): Promise<Series | framer.Frame> {
+  async read(channel: channel.Key | channel.Name): Promise<Series>;
+  async read(channels: channel.Params): Promise<framer.Frame>;
+  async read(channels: channel.Params): Promise<Series | framer.Frame> {
     return await this.frameClient.read(this.timeRange, channels);
+  }
+
+  async write(channel: channel.Key | channel.Name, data: CrudeSeries): Promise<void>;
+  async write(
+    channels: channel.Key[] | channel.Name[],
+    data: CrudeSeries[],
+  ): Promise<void>;
+  async write(data: Record<channel.Key | channel.Name, CrudeSeries>): Promise<void>;
+
+  /**
+   * Writes telemetry to the channels, starting at the start of the range. It commits
+   * before it returns.
+   * @throws {NotFoundError} if a channel does not exist.
+   * @throws {ValidationError} if the data type does not match the channel's.
+   */
+  async write(
+    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
+    data?: CrudeSeries | CrudeSeries[],
+  ): Promise<void> {
+    const start = this.timeRange.start;
+    if (data == null)
+      return await this.frameClient.write(
+        start,
+        channels as Record<channel.Key | channel.Name, CrudeSeries>,
+      );
+    await this.frameClient.write(
+      start,
+      channels as channel.Key[],
+      data as CrudeSeries[],
+    );
+  }
+
+  /** Creates a range nested in this range. */
+  async createChildRange(range: Omit<New, "parent">): Promise<Range> {
+    return await this.rangeClient.create({ ...range, parent: this.key });
   }
 
   async retrieveLabels(): Promise<label.Label[]> {
@@ -221,10 +268,7 @@ const retrieveMultiParamsZ = z.union([
   TimeRange.z.transform((overlaps): RetrieveMultipleParams => ({
     where: { overlaps },
   })),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
@@ -271,11 +315,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Range, Action>({
       store: ranges,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/range/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (range, acts) => {
         const { payload } = range;
@@ -404,6 +444,60 @@ export class Client extends query.Retriever<
   }
 
   /**
+   * Sets the end of the time range of a range.
+   * @throws {NotFoundError} if no range has the key.
+   * @throws {ValidationError} if the end is before the start of the range.
+   */
+  async setEnd(key: Key, end: CrudeTimeStamp): Promise<void> {
+    const value = nanoseconds(new TimeStamp(end));
+    await this.dispatcher.send(key, [set({ path: ["time_range", "end"], value })]);
+  }
+
+  /**
+   * Sets the start and end of a range.
+   * @throws {NotFoundError} if no range has the key.
+   * @throws {ValidationError} if the start is after the end.
+   */
+  async setTimeRange(key: Key, timeRange: CrudeTimeRange): Promise<void> {
+    const { start, end } = new TimeRange(timeRange);
+    const value = { start: nanoseconds(start), end: nanoseconds(end) };
+    await this.dispatcher.send(key, [set({ path: ["time_range"], value })]);
+  }
+
+  /**
+   * Sets the color of a range, or clears it when the color is null.
+   * @param value - A reference, or a color such as `"#FF0000"` that the range keeps as
+   * a fixed color.
+   * @throws {NotFoundError} if no range has the key.
+   */
+  async setColor(key: Key, value: color.Ref | xcolor.Crude | null): Promise<void> {
+    const action =
+      value == null
+        ? remove({ path: [], key: "color" })
+        : set({ path: ["color"], value: encodeColor(color.toRef(value)) });
+    await this.dispatcher.send(key, [action]);
+  }
+
+  /**
+   * Nests a range in a parent range, or makes it a top-level range when the parent is
+   * null.
+   * @param parent - The parent range, or its key.
+   * @throws {NotFoundError} if no range has the key.
+   * @throws {ValidationError} if the parent is the range itself or a range nested in
+   * it.
+   */
+  async setParent(key: Key, parent: Key | Range | null): Promise<void> {
+    const action =
+      parent == null
+        ? remove({ path: [], key: "parent" })
+        : set({
+            path: ["parent"],
+            value: typeof parent === "string" ? parent : parent.key,
+          });
+    await this.dispatcher.send(key, [action]);
+  }
+
+  /**
    * Adds and removes labels on the range in one dispatch. The labels it holds that the
    * edit does not name stay in place.
    */
@@ -412,7 +506,8 @@ export class Client extends query.Retriever<
     { added = [], removed = [] }: EditLabelsParams,
   ): Promise<void> {
     await this.dispatcher.send(key, [
-      ...added.map((value) => insert({ path: ["labels"], value })),
+      // An after key that no entry has puts the entry last, in the order of added.
+      ...added.map((value) => insert({ path: ["labels"], value, after: value })),
       ...removed.map((k) => remove({ path: ["labels"], key: k })),
     ]);
   }

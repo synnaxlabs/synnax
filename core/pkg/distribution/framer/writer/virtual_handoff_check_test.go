@@ -80,7 +80,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 				cesium.WithLogFileSize(logFileSize),
 			)
 		}
-		db := MustOpen(cesium.Open(ctx, "", opts...))
+		db := MustOpenContext(cesium.Open(ctx, "", opts...))
 		DeferCleanup(StartRun(db.Run))
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      cesium.ChannelKey(stored),
@@ -167,7 +167,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		writes.armed.Store(true)
 		MustSucceed(low.Write(frame.NewUnary(key, lowSample)))
 		var high opened
-		Eventually(highs).Should(Receive(&high))
+		Eventually(ctx, highs).Should(Receive(&high))
 		Expect(high.err).ToNot(HaveOccurred())
 		Expect(low.Close()).To(Succeed())
 		Expect(high.w.Close()).To(Succeed())
@@ -182,13 +182,6 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			virtual,
 			telem.NewSeriesV[int64](1),
 			telem.NewSeriesV[int64](2),
-		),
-		Entry(
-			"a stored channel on the old layout",
-			false,
-			stored,
-			telem.NewSeriesSecondsTSV(11),
-			telem.NewSeriesSecondsTSV(12),
 		),
 		Entry(
 			"a stored channel on the pointer log",

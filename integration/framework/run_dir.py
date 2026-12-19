@@ -51,6 +51,6 @@ def _update_latest_symlink(target: Path) -> None:
             link.unlink()
         link.symlink_to(target.name)
     except OSError:
-        # Windows without dev-mode and some restricted filesystems disallow
-        # symlinks. The bundle is still usable; just no `latest` shortcut.
+        # Windows without dev-mode and some restricted filesystems disallow symlinks.
+        # The bundle is still usable without the `latest` shortcut.
         pass

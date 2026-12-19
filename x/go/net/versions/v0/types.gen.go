@@ -38,7 +38,7 @@ type Address struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a Address) Validate() error {
-	v := validate.New("Address")
+	v := validate.New()
 	v.NotEmptyString("host", a.Host)
 	if a.Host != "" {
 		v.MaxLength("host", a.Host, 253)
@@ -62,7 +62,7 @@ type Endpoint struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Endpoint) Validate() error {
-	v := validate.New("Endpoint")
+	v := validate.New()
 	v.NotEmptyString("host", e.Host)
 	if e.Host != "" {
 		v.MaxLength("host", e.Host, 253)
@@ -84,7 +84,7 @@ type BindAddress struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BindAddress) Validate() error {
-	v := validate.New("BindAddress")
+	v := validate.New()
 	if b.Host != nil {
 		v.Ternary("host", !validatePattern1.MatchString(string(*b.Host)), "Host must be an IP address, with no port or brackets")
 	}

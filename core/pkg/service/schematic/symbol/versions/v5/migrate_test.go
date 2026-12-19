@@ -329,19 +329,19 @@ var _ = Describe("Migration", func() {
 		enumSvc = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 			DB: db,
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Symbol]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Symbol]{DB: db}))
 	})
 	create := func(ctx SpecContext, data v4.Spec) v4.Symbol {
 		GinkgoHelper()
 		data.Scale = 1
 		sym := v4.Symbol{Key: uuid.New(), Name: "Valve", Data: data}
-		Expect(gorp.NewCreate[v4.Key, v4.Symbol]().Entry(&sym).Exec(ctx, db)).
+		Expect(gorp.NewCreate[v4.Key, *v4.Symbol]().Entry(&sym).Exec(ctx, db)).
 			To(Succeed())
 		return sym
 	}
 	migrate := func(ctx SpecContext) {
 		GinkgoHelper()
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, v5.Symbol]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v5.Key, *v5.Symbol]{
 			DB: db,
 			Migrations: []gorp.Migration{v5.NewMigration(v5.MigrationConfig{
 				Intern: func(tx gorp.Tx) v5.Intern {
@@ -353,9 +353,9 @@ var _ = Describe("Migration", func() {
 	retrieve := func(ctx SpecContext, key v4.Key) v5.Symbol {
 		GinkgoHelper()
 		var sym v5.Symbol
-		Expect(gorp.NewRetrieve[v5.Key, v5.Symbol]().
-			Where(gorp.MatchKeys[v5.Key, v5.Symbol](key)).
-			Entry(&sym).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.Symbol]().
+			Where(gorp.MatchKeys[v5.Key, *v5.Symbol](key)),
+			&sym).Exec(ctx, db)).To(Succeed())
 		return sym
 	}
 	enumerationOf := func(ctx SpecContext, sym v5.Symbol) enumeration.Enumeration {

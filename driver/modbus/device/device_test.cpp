@@ -26,18 +26,28 @@
 #include "driver/modbus/testutil/slave.h"
 
 namespace driver::modbus::device {
+namespace {
+/// @returns the port that a listening socket is bound to.
+std::uint16_t bound_port(const int fd) {
+    sockaddr_in addr{};
+    socklen_t len = sizeof(addr);
+    getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len);
+    return ntohs(addr.sin_port);
+}
+}
+
 /// @brief it should share one connection among the devices on an endpoint and route
 /// each request to the device's unit.
 TEST(ManagerTest, SharesConnectionPerEndpoint) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1520;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
 
     Manager manager;
-    ConnectionConfig first{"127.0.0.1", 1520};
+    ConnectionConfig first{"127.0.0.1", slave.port()};
     first.unit_id = 1;
-    ConnectionConfig second{"127.0.0.1", 1520};
+    ConnectionConfig second{"127.0.0.1", slave.port()};
     second.unit_id = 2;
     auto dev1 = ASSERT_NIL_P(manager.acquire(first));
     auto dev2 = ASSERT_NIL_P(manager.acquire(second));
@@ -56,17 +66,17 @@ TEST(ManagerTest, SharesConnectionPerEndpoint) {
 /// new one for the next device.
 TEST(ManagerTest, ClosesConnectionWithLastDevice) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1521;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
 
     Manager manager;
     uint16_t reg = 0;
     {
-        auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1521}));
+        auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
         ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     }
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1521}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(slave.connections(), 2);
     slave.stop();
@@ -75,7 +85,7 @@ TEST(ManagerTest, ClosesConnectionWithLastDevice) {
 /// @brief it should keep each request whole when threads share a connection.
 TEST(ManagerTest, ConcurrentRequestsShareConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1522;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(42);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
@@ -85,8 +95,8 @@ TEST(ManagerTest, ConcurrentRequestsShareConnection) {
     std::vector<std::thread> threads;
     threads.reserve(8);
     for (int i = 0; i < 8; i++)
-        threads.emplace_back([&manager, &failures, i] {
-            ConnectionConfig cfg{"127.0.0.1", 1522};
+        threads.emplace_back([&manager, &failures, &slave, i] {
+            ConnectionConfig cfg{"127.0.0.1", slave.port()};
             cfg.unit_id = static_cast<std::uint8_t>(i % 2 + 1);
             auto [dev, err] = manager.acquire(cfg);
             if (err) {
@@ -114,7 +124,7 @@ TEST(ManagerTest, ConcurrentAcquireIsThreadSafe) {
     for (int i = 0; i < 4; i++) {
         testutil::SlaveConfig config;
         config.host = "127.0.0.1";
-        config.port = (1510 + i);
+        config.port = 0;
         auto slave = std::make_unique<testutil::Slave>(config);
         ASSERT_NIL(slave->start());
         slaves.push_back(std::move(slave));
@@ -129,8 +139,8 @@ TEST(ManagerTest, ConcurrentAcquireIsThreadSafe) {
     std::vector<std::thread> threads;
     threads.reserve(20);
     for (int i = 0; i < 20; i++) {
-        threads.emplace_back([&manager, &error_count, &devs, i]() {
-            ConnectionConfig config{"127.0.0.1", static_cast<uint16_t>(1510 + (i % 4))};
+        threads.emplace_back([&manager, &error_count, &devs, &slaves, i]() {
+            ConnectionConfig config{"127.0.0.1", slaves[i % 4]->port()};
             auto [dev, err] = manager.acquire(config);
             uint16_t reg = 0;
             if (err || dev->read_registers(HoldingRegister, 0, 1, &reg)) error_count++;
@@ -152,7 +162,7 @@ TEST(ManagerTest, ConcurrentAcquireIsThreadSafe) {
 TEST(DeviceTest, ReadCoilsWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1543;
+    slave_config.port = 0;
     slave_config.coils[0] = 1;
     slave_config.coils[1] = 0;
     slave_config.coils[2] = 1;
@@ -161,7 +171,7 @@ TEST(DeviceTest, ReadCoilsWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1543};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -178,7 +188,7 @@ TEST(DeviceTest, ReadCoilsWorks) {
 TEST(DeviceTest, ReadDiscreteInputsWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1549;
+    slave_config.port = 0;
     slave_config.discrete_inputs[0] = 1;
     slave_config.discrete_inputs[1] = 1;
     slave_config.discrete_inputs[2] = 0;
@@ -187,7 +197,7 @@ TEST(DeviceTest, ReadDiscreteInputsWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1549};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -204,7 +214,7 @@ TEST(DeviceTest, ReadDiscreteInputsWorks) {
 TEST(DeviceTest, ReadHoldingRegistersWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1544;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(0x1234);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0x5678);
     testutil::Slave slave(slave_config);
@@ -212,7 +222,7 @@ TEST(DeviceTest, ReadHoldingRegistersWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1544};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -228,7 +238,7 @@ TEST(DeviceTest, ReadHoldingRegistersWorks) {
 TEST(DeviceTest, ReadInputRegistersWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1550;
+    slave_config.port = 0;
     slave_config.input_registers[0] = static_cast<uint16_t>(0xAAAA);
     slave_config.input_registers[1] = static_cast<uint16_t>(0xBBBB);
     testutil::Slave slave(slave_config);
@@ -236,7 +246,7 @@ TEST(DeviceTest, ReadInputRegistersWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1550};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -252,7 +262,7 @@ TEST(DeviceTest, ReadInputRegistersWorks) {
 TEST(DeviceTest, WriteBitsWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1545;
+    slave_config.port = 0;
     slave_config.coils[0] = 0;
     slave_config.coils[1] = 0;
     testutil::Slave slave(slave_config);
@@ -260,7 +270,7 @@ TEST(DeviceTest, WriteBitsWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1545};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -279,7 +289,7 @@ TEST(DeviceTest, WriteBitsWorks) {
 TEST(DeviceTest, WriteRegistersWorks) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1546;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(0);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0);
     testutil::Slave slave(slave_config);
@@ -287,7 +297,7 @@ TEST(DeviceTest, WriteRegistersWorks) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1546};
+    ConnectionConfig config{"127.0.0.1", slave.port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -306,14 +316,14 @@ TEST(DeviceTest, WriteRegistersWorks) {
 TEST(DeviceTest, ServerStopsWhileConnected) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1547;
+    slave_config.port = 0;
     slave_config.coils[0] = 1;
     auto slave = std::make_unique<testutil::Slave>(slave_config);
     ASSERT_NIL(slave->start());
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1547};
+    ConnectionConfig config{"127.0.0.1", slave->port()};
 
     auto dev = ASSERT_NIL_P(manager.acquire(config));
     uint8_t bits[1];
@@ -330,16 +340,14 @@ TEST(DeviceTest, ServerStopsWhileConnected) {
 TEST(DeviceTest, ReconnectAfterServerRestart) {
     testutil::SlaveConfig slave_config;
     slave_config.host = "127.0.0.1";
-    slave_config.port = 1548;
     slave_config.coils[0] = 1;
 
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", 1548};
+    ConnectionConfig config{"127.0.0.1", 0};
 
     {
-        testutil::Slave slave(slave_config);
-        ASSERT_NIL(slave.start());
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_config));
+        config.port = slave->port();
 
         auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -347,16 +355,13 @@ TEST(DeviceTest, ReconnectAfterServerRestart) {
         ASSERT_NIL(dev->read_bits(Coil, 0, 1, bits));
         EXPECT_EQ(bits[0], 1);
 
-        slave.stop();
+        slave->stop();
     }
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     {
         slave_config.coils[0] = 0;
         testutil::Slave slave(slave_config);
         ASSERT_NIL(slave.start());
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
         auto dev = ASSERT_NIL_P(manager.acquire(config));
 
@@ -415,12 +420,12 @@ INSTANTIATE_TEST_SUITE_P(
 /// one.
 TEST(DeviceTest, ReconnectsAfterDroppedConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1620;
+    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1620}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
     uint8_t bit = 0;
     ASSERT_NIL(dev->read_bits(Coil, 0, 1, &bit));
 
@@ -436,12 +441,12 @@ TEST(DeviceTest, ReconnectsAfterDroppedConnection) {
 /// retries, and reconnect on the next one.
 TEST(DeviceTest, ReconnectsOnNextRequestWithoutRetries) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1626;
+    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1626};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint8_t bit = 0;
@@ -459,12 +464,10 @@ TEST(DeviceTest, ReconnectsOnNextRequestWithoutRetries) {
 /// once it is back.
 TEST(DeviceTest, ReusesDeviceAcrossServerRestart) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1621;
     slave_config.coils[0] = 1;
-    auto slave = std::make_unique<testutil::Slave>(slave_config);
-    ASSERT_NIL(slave->start());
+    auto slave = ASSERT_NIL_P(testutil::start_restartable(slave_config));
     Manager manager;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1621}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave->port()}));
     slave->stop();
     slave.reset();
 
@@ -486,19 +489,20 @@ TEST(DeviceTest, ConnectTimeoutDoesNotDemoteUnit) {
     GTEST_SKIP() << "macOS resets a connect to a full accept queue";
 #endif
     // A full accept queue drops new connects, so they time out instead of failing.
-    auto *listener = modbus_new_tcp("127.0.0.1", 1690);
+    auto *listener = modbus_new_tcp("127.0.0.1", 0);
     const int fd = modbus_tcp_listen(listener, 1);
     ASSERT_NE(fd, -1);
+    const auto port = bound_port(fd);
     modbus_set_socket(listener, fd);
     std::vector<modbus_t *> queued;
     for (int i = 0; i < 8; i++) {
-        auto *ctx = modbus_new_tcp("127.0.0.1", 1690);
+        auto *ctx = modbus_new_tcp("127.0.0.1", port);
         modbus_set_response_timeout(ctx, 0, 100000);
         modbus_connect(ctx);
         queued.push_back(ctx);
     }
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1690};
+    ConnectionConfig cfg{"127.0.0.1", port};
     cfg.timeout = x::telem::MILLISECOND * 100;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -524,11 +528,11 @@ TEST(DeviceTest, ConnectTimeoutDoesNotDemoteUnit) {
 /// and keep the connection.
 TEST(DeviceTest, IllegalAddressIsCritical) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1622;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1622}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
     uint16_t reg = 0;
     const auto err = dev->read_registers(HoldingRegister, 500, 1, &reg);
     ASSERT_OCCURRED_AS(err, CRITICAL_ERROR);
@@ -540,12 +544,12 @@ TEST(DeviceTest, IllegalAddressIsCritical) {
 /// @brief it should return a critical error for a function the server rejects.
 TEST(DeviceTest, RejectedFunctionIsCritical) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1623;
+    slave_config.port = 0;
     slave_config.reject_function_codes = {MODBUS_FC_READ_COILS};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1623}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
     uint8_t bit = 0;
     const auto err = dev->read_bits(Coil, 0, 1, &bit);
     ASSERT_OCCURRED_AS(err, CRITICAL_ERROR);
@@ -556,12 +560,12 @@ TEST(DeviceTest, RejectedFunctionIsCritical) {
 /// @brief it should connect to a server by host name.
 TEST(ManagerTest, AcquiresByHostName) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1624;
+    slave_config.port = 0;
     slave_config.coils[0] = 1;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto dev = ASSERT_NIL_P(manager.acquire({"localhost", 1624}));
+    auto dev = ASSERT_NIL_P(manager.acquire({"localhost", slave.port()}));
     uint8_t bit = 0;
     ASSERT_NIL(dev->read_bits(Coil, 0, 1, &bit));
     EXPECT_EQ(bit, 1);
@@ -575,240 +579,6 @@ TEST(ManagerTest, RequestWithoutServerIsUnreachable) {
     auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1625}));
     uint8_t bit = 0;
     ASSERT_OCCURRED_AS(dev->read_bits(Coil, 0, 1, &bit), UNREACHABLE);
-}
-
-TEST(ConnectionConfigTest, ToJsonWorks) {
-    const ConnectionConfig config{"192.168.1.100", 502, true, false};
-    x::json::json j = config.to_json();
-    EXPECT_EQ(j["host"], "192.168.1.100");
-    EXPECT_EQ(j["port"], 502);
-    EXPECT_EQ(j["swap_bytes"], true);
-    EXPECT_EQ(j["swap_words"], false);
-}
-
-TEST(ConnectionConfigTest, FromJsonWorks) {
-    x::json::json j = {
-        {"host", "10.0.0.50"},
-        {"port", 1502},
-        {"swap_bytes", false},
-        {"swap_words", true}
-    };
-
-    x::json::Parser parser(j);
-    ConnectionConfig config(parser);
-
-    EXPECT_EQ(config.host, "10.0.0.50");
-    EXPECT_EQ(config.port, 1502);
-    EXPECT_EQ(config.swap_bytes, false);
-    EXPECT_EQ(config.swap_words, true);
-    EXPECT_EQ(config.unit_id, 255);
-    EXPECT_EQ(config.timeout, x::telem::SECOND);
-    EXPECT_EQ(config.retries, 1);
-}
-
-/// @brief it should parse the unit, timeout, and retries, and round trip them.
-TEST(ConnectionConfigTest, ParsesUnitTimeoutAndRetries) {
-    x::json::Parser parser(
-        x::json::json{
-            {"transport", "tcp"},
-            {"host", "gateway"},
-            {"port", 502},
-            {"swap_bytes", false},
-            {"swap_words", false},
-            {"unit_id", 7},
-            {"timeout_ms", 250},
-            {"retries", 3},
-        }
-    );
-    const ConnectionConfig config(parser);
-    ASSERT_NIL(parser.error());
-    EXPECT_EQ(config.unit_id, 7);
-    EXPECT_EQ(config.timeout, x::telem::MILLISECOND * 250);
-    EXPECT_EQ(config.retries, 3);
-    const auto j = config.to_json();
-    EXPECT_EQ(j["unit_id"], 7);
-    EXPECT_EQ(j["timeout_ms"], 250);
-    EXPECT_EQ(j["retries"], 3);
-}
-
-struct InvalidConnectionCase {
-    std::string field;
-    x::json::json value;
-    std::string message;
-};
-
-class InvalidConnectionTest : public ::testing::TestWithParam<InvalidConnectionCase> {};
-
-/// @brief it should reject a connection field out of range, naming the field.
-TEST_P(InvalidConnectionTest, Rejects) {
-    const auto &[field, value, message] = GetParam();
-    x::json::json j = {
-        {"host", "gateway"},
-        {"port", 502},
-        {"swap_bytes", false},
-        {"swap_words", false},
-    };
-    j[field] = value;
-    x::json::Parser parser(j);
-    const ConnectionConfig config(parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errs = parser.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 1);
-    EXPECT_EQ(errs[0]["path"], field);
-    EXPECT_EQ(errs[0]["message"], message);
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    Fields,
-    InvalidConnectionTest,
-    ::testing::Values(
-        InvalidConnectionCase{"transport", "ascii", "must be tcp or rtu"},
-        InvalidConnectionCase{"unit_id", 256, "must be between 0 and 255"},
-        InvalidConnectionCase{"timeout_ms", 0, "must be between 1 and 60000"},
-        InvalidConnectionCase{"retries", 11, "must be between 0 and 10"}
-    )
-);
-
-/// @brief it should parse every serial field and round trip them.
-TEST(ConnectionConfigTest, ParsesSerial) {
-    x::json::Parser parser(
-        x::json::json{
-            {"transport", "rtu"},
-            {"serial_port", "/dev/ttyUSB0"},
-            {"baud_rate", 9600},
-            {"parity", "none"},
-            {"stop_bits", 2},
-            {"swap_bytes", false},
-            {"swap_words", false},
-            {"unit_id", 17},
-        }
-    );
-    const ConnectionConfig config(parser);
-    ASSERT_NIL(parser.error());
-    EXPECT_EQ(config.transport, Transport::RTU);
-    EXPECT_EQ(config.serial.port, "/dev/ttyUSB0");
-    EXPECT_EQ(config.serial.baud_rate, 9600);
-    EXPECT_EQ(config.serial.parity, 'N');
-    EXPECT_EQ(config.serial.stop_bits, 2);
-    EXPECT_EQ(config.unit_id, 17);
-    EXPECT_EQ(config.endpoint(), canonical_port("/dev/ttyUSB0"));
-    const auto j = config.to_json();
-    EXPECT_EQ(j["transport"], "rtu");
-    EXPECT_EQ(j["serial_port"], "/dev/ttyUSB0");
-    EXPECT_EQ(j["baud_rate"], 9600);
-    EXPECT_EQ(j["parity"], "none");
-    EXPECT_EQ(j["stop_bits"], 2);
-    EXPECT_EQ(j["unit_id"], 17);
-    EXPECT_FALSE(j.contains("data_bits"));
-    EXPECT_FALSE(j.contains("host"));
-    EXPECT_FALSE(j.contains("port"));
-}
-
-/// @brief it should default the line settings to 19200 8E1 and the unit to 1.
-TEST(ConnectionConfigTest, DefaultsSerial) {
-    x::json::Parser parser(
-        x::json::json{
-            {"transport", "rtu"},
-            {"serial_port", "COM3"},
-            {"swap_bytes", false},
-            {"swap_words", false},
-        }
-    );
-    const ConnectionConfig config(parser);
-    ASSERT_NIL(parser.error());
-    EXPECT_EQ(config.serial.line(), "19200 8E1");
-    EXPECT_EQ(config.unit_id, 1);
-    EXPECT_EQ(config.to_json()["parity"], "even");
-}
-
-/// @brief it should accept the lowest and the highest baud rate.
-TEST(ConnectionConfigTest, AcceptsBaudRateBounds) {
-    for (const int rate: {1200, 230400}) {
-        x::json::Parser parser(
-            x::json::json{
-                {"transport", "rtu"},
-                {"serial_port", "/dev/ttyUSB0"},
-                {"baud_rate", rate},
-                {"swap_bytes", false},
-                {"swap_words", false},
-            }
-        );
-        const ConnectionConfig config(parser);
-        ASSERT_NIL(parser.error());
-        EXPECT_EQ(config.serial.baud_rate, rate);
-    }
-}
-
-const std::string BAUD_RATE_ERROR = "must be one of 1200, 2400, 4800, 9600, 19200, "
-                                    "38400, 57600, 115200, 230400";
-
-class InvalidSerialTest : public ::testing::TestWithParam<InvalidConnectionCase> {};
-
-/// @brief it should reject a serial field out of range, naming the field.
-TEST_P(InvalidSerialTest, Rejects) {
-    const auto &[field, value, message] = GetParam();
-    x::json::json j = {
-        {"transport", "rtu"},
-        {"serial_port", "/dev/ttyUSB0"},
-        {"swap_bytes", false},
-        {"swap_words", false},
-    };
-    j[field] = value;
-    x::json::Parser parser(j);
-    const ConnectionConfig config(parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errs = parser.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 1);
-    EXPECT_EQ(errs[0]["path"], field);
-    EXPECT_EQ(errs[0]["message"], message);
-}
-
-INSTANTIATE_TEST_SUITE_P(
-    Fields,
-    InvalidSerialTest,
-    ::testing::Values(
-        InvalidConnectionCase{"serial_port", "", "must not be empty"},
-        InvalidConnectionCase{"baud_rate", 14400, BAUD_RATE_ERROR},
-        InvalidConnectionCase{"baud_rate", 600, BAUD_RATE_ERROR},
-        InvalidConnectionCase{"baud_rate", 460800, BAUD_RATE_ERROR},
-        InvalidConnectionCase{"parity", "mark", "must be none, even, or odd"},
-        InvalidConnectionCase{"stop_bits", 3, "must be 1 or 2"},
-        InvalidConnectionCase{"unit_id", 0, "must be between 1 and 247"},
-        InvalidConnectionCase{"unit_id", 248, "must be between 1 and 247"}
-    )
-);
-
-/// @brief it should reject an empty serial port when another field is also invalid.
-TEST(ConnectionConfigTest, RejectsEmptySerialPortWithOtherErrors) {
-    x::json::Parser parser(
-        x::json::json{
-            {"transport", "rtu"},
-            {"serial_port", ""},
-            {"swap_words", false},
-        }
-    );
-    const ConnectionConfig config(parser);
-    const auto errs = parser.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 2);
-    EXPECT_EQ(errs[0]["path"], "swap_bytes");
-    EXPECT_EQ(errs[1]["path"], "serial_port");
-    EXPECT_EQ(errs[1]["message"], "must not be empty");
-}
-
-/// @brief it should report a missing serial port once.
-TEST(ConnectionConfigTest, RejectsMissingSerialPortOnce) {
-    x::json::Parser parser(
-        x::json::json{
-            {"transport", "rtu"},
-            {"swap_bytes", false},
-            {"swap_words", false}
-        }
-    );
-    const ConnectionConfig config(parser);
-    const auto errs = parser.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 1);
-    EXPECT_EQ(errs[0]["path"], "serial_port");
-    EXPECT_EQ(errs[0]["message"], "This field is required");
 }
 
 /// @brief it should prefix a Windows COM port with the device namespace and leave every
@@ -856,70 +626,6 @@ TEST(ManagerTest, RejectsMismatchedLineSettings) {
     );
 }
 
-/// @brief it should default every request field when the object is missing.
-TEST(RequestConfigTest, DefaultsWhenMissing) {
-    const x::json::Parser parser(
-        x::json::json{
-            {"connection",
-             {{"host", "a"},
-              {"port", 502},
-              {"swap_bytes", false},
-              {"swap_words", false}}},
-        }
-    );
-    const Properties props(parser);
-    ASSERT_NIL(parser.error());
-    EXPECT_EQ(props.requests.max_registers, 125);
-    EXPECT_EQ(props.requests.max_gap, 125);
-    EXPECT_EQ(props.requests.write_codes, WriteCodes::Multiple);
-    EXPECT_FALSE(props.requests.mask_write_supported);
-    EXPECT_EQ(props.requests.delay, x::telem::TimeSpan(0));
-}
-
-/// @brief it should parse every request field.
-TEST(RequestConfigTest, ParsesFields) {
-    x::json::Parser parser(
-        x::json::json{
-            {"max_registers", 60},
-            {"max_gap", 0},
-            {"write_codes", "single"},
-            {"mask_write_supported", true},
-            {"delay_ms", 20},
-        }
-    );
-    const RequestConfig requests(parser);
-    ASSERT_NIL(parser.error());
-    EXPECT_EQ(requests.max_registers, 60);
-    EXPECT_EQ(requests.max_gap, 0);
-    EXPECT_EQ(requests.write_codes, WriteCodes::Single);
-    EXPECT_TRUE(requests.mask_write_supported);
-    EXPECT_EQ(requests.delay, x::telem::MILLISECOND * 20);
-}
-
-/// @brief it should reject a request field out of range, naming the field.
-TEST(RequestConfigTest, RejectsInvalidFields) {
-    x::json::Parser parser(
-        x::json::json{
-            {"max_registers", 126},
-            {"max_gap", -1},
-            {"write_codes", "both"},
-            {"delay_ms", 5001},
-        }
-    );
-    const RequestConfig requests(parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errs = parser.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 4);
-    EXPECT_EQ(errs[0]["path"], "max_registers");
-    EXPECT_EQ(errs[0]["message"], "must be between 1 and 125");
-    EXPECT_EQ(errs[1]["path"], "max_gap");
-    EXPECT_EQ(errs[1]["message"], "must be between 0 and 65535");
-    EXPECT_EQ(errs[2]["path"], "write_codes");
-    EXPECT_EQ(errs[2]["message"], "must be multiple or single");
-    EXPECT_EQ(errs[3]["path"], "delay_ms");
-    EXPECT_EQ(errs[3]["message"], "must be between 0 and 5000");
-}
-
 namespace {
 /// @brief the timeout of a silent unit, which a spec waits out. A unit that answers
 /// gets a longer timeout, because a loaded host can run the slave late.
@@ -941,15 +647,15 @@ ConnectionConfig unit(const std::uint16_t port, const std::uint8_t id) {
 /// attempts in a row, and keep serving the other units on the connection.
 TEST(DeviceTest, DemotesSilentUnit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1627;
+    slave_config.port = 0;
     slave_config.silent_units = {9};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto silent_cfg = unit(1627, 9);
+    auto silent_cfg = unit(slave.port(), 9);
     silent_cfg.timeout = SILENT_TIMEOUT;
     auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
-    auto healthy = ASSERT_NIL_P(manager.acquire(unit(1627, 1)));
+    auto healthy = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 1)));
     uint16_t reg = 0;
 
     ASSERT_OCCURRED_AS(
@@ -979,11 +685,11 @@ TEST(DeviceTest, DemotesSilentUnit) {
 /// passes.
 TEST(DeviceTest, ServesUnitAfterDemotion) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1654;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager(x::telem::MILLISECOND * 100);
-    auto cfg = unit(1654, 6);
+    auto cfg = unit(slave.port(), 6);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -1014,11 +720,11 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
 /// @brief it should reset the timed-out count of a unit when it answers.
 TEST(DeviceTest, ReplyResetsTimeouts) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1628;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1628, 4);
+    auto cfg = unit(slave.port(), 4);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -1044,13 +750,13 @@ TEST(DeviceTest, ReplyResetsTimeouts) {
 /// next request reads its own reply.
 TEST(DeviceTest, DiscardsLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1629;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1629, 1);
+    auto cfg = unit(slave.port(), 1);
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -1069,12 +775,12 @@ TEST(DeviceTest, DiscardsLateReply) {
 /// the byte timeout as timed out, and serve the next request on the same connection.
 TEST(DeviceTest, TimesOutReplyThatPausesMidway) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1695;
+    slave_config.port = 0;
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1695, 1);
+    auto cfg = unit(slave.port(), 1);
     cfg.timeout = x::telem::SECOND * 2;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -1097,12 +803,12 @@ TEST(DeviceTest, TimesOutReplyThatPausesMidway) {
 /// so the retry reads its own reply on the same socket.
 TEST(DeviceTest, RetriesAfterLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1682;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1682, 1);
+    auto cfg = unit(slave.port(), 1);
     cfg.timeout = x::telem::MILLISECOND * 300;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
@@ -1124,14 +830,14 @@ TEST(DeviceTest, RetriesAfterLateReply) {
 /// reply is still on its way.
 TEST(DeviceTest, LateReplyKeepsConnectionOfOtherUnits) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1683;
+    slave_config.port = 0;
     slave_config.holding_registers[0] = static_cast<uint16_t>(11);
     slave_config.holding_registers[1] = static_cast<uint16_t>(22);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     const auto acquire = [&](const std::uint8_t id) {
-        auto cfg = unit(1683, id);
+        auto cfg = unit(slave.port(), id);
         cfg.timeout = x::telem::MILLISECOND * 300;
         cfg.retries = 0;
         return manager.acquire(cfg);
@@ -1155,11 +861,11 @@ TEST(DeviceTest, LateReplyKeepsConnectionOfOtherUnits) {
 /// @brief it should send a waiting write before reads that waited longer.
 TEST(DeviceTest, WriteGoesBeforeWaitingReads) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1650;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1650};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
@@ -1197,7 +903,7 @@ TEST(DeviceTest, WriteGoesBeforeWaitingReads) {
 /// on a shared connection, and time each reply.
 TEST(DeviceTest, CountsRequestsOfEachUnit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1677;
+    slave_config.port = 0;
     slave_config.gateway_failed_units = {2};
     slave_config.silent_units = {3};
     slave_config.reject_function_codes = {MODBUS_FC_WRITE_MULTIPLE_COILS};
@@ -1206,7 +912,7 @@ TEST(DeviceTest, CountsRequestsOfEachUnit) {
     Manager manager;
     const auto acquire = [&](const std::uint8_t unit,
                              const x::telem::TimeSpan timeout) {
-        ConnectionConfig cfg{"127.0.0.1", 1677};
+        ConnectionConfig cfg{"127.0.0.1", slave.port()};
         cfg.unit_id = unit;
         cfg.timeout = timeout;
         return manager.acquire(cfg);
@@ -1270,11 +976,11 @@ TEST(DeviceTest, CountsRequestsOfEachUnit) {
 /// a read-then-write runs.
 TEST(MaskWrite, ReadThenWriteKeepsConcurrentBits) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1679;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    const ConnectionConfig conn{"127.0.0.1", 1679};
+    const ConnectionConfig conn{"127.0.0.1", slave.port()};
     auto low = ASSERT_NIL_P(manager.acquire(conn));
     auto high = ASSERT_NIL_P(manager.acquire(conn));
     const auto set_bits = [](const std::shared_ptr<Device> &dev, const int first) {
@@ -1311,14 +1017,14 @@ class MaskWriteTest : public ::testing::TestWithParam<MaskWriteCase> {};
 TEST_P(MaskWriteTest, SetsBitsAndKeepsTheRest) {
     const auto &[_, mask_write_supported, expected] = GetParam();
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1676;
+    slave_config.port = 0;
     slave_config.holding_registers[4] = static_cast<uint16_t>(0xFF0F);
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     RequestConfig requests;
     requests.mask_write_supported = mask_write_supported;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1676}, requests));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     ASSERT_NIL(dev->mask_write_register(4, 0xFFF0, 0x0005));
     EXPECT_EQ(slave.get_holding_register(4), 0xFF05);
     for (const auto &[fc, count]: expected)
@@ -1352,11 +1058,11 @@ INSTANTIATE_TEST_SUITE_P(
 /// cannot hold reads back.
 TEST(DeviceTest, ReadWaitsBehindOneWrite) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1657;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1657};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
@@ -1399,12 +1105,12 @@ TEST(DeviceTest, ReadWaitsBehindOneWrite) {
 /// request.
 TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1658;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto busy = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1658}));
-    ConnectionConfig probed_cfg{"127.0.0.1", 1658};
+    auto busy = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
+    ConnectionConfig probed_cfg{"127.0.0.1", slave.port()};
     probed_cfg.unit_id = 2;
     auto probed = ASSERT_NIL_P(manager.acquire(probed_cfg));
     uint16_t reg = 0;
@@ -1431,12 +1137,12 @@ TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
 /// interrupted, and fail its later requests at once.
 TEST(DeviceTest, InterruptEndsWaitForBusyConnection) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1684;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto busy = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1684}));
-    ConnectionConfig waiting_cfg{"127.0.0.1", 1684};
+    auto busy = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
+    ConnectionConfig waiting_cfg{"127.0.0.1", slave.port()};
     waiting_cfg.unit_id = 2;
     auto waiting = ASSERT_NIL_P(manager.acquire(waiting_cfg));
     uint16_t reg = 0;
@@ -1490,12 +1196,12 @@ void expect_interrupt_ends_read(Device &dev, const std::function<void()> &ready)
 /// interrupted, make no retry, and count no timeout against the unit.
 TEST(DeviceTest, InterruptEndsWaitForReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1686;
+    slave_config.port = 0;
     slave_config.silent_units = {1};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1686, 1);
+    auto cfg = unit(slave.port(), 1);
     cfg.timeout = x::telem::SECOND * 5;
     cfg.retries = 3;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
@@ -1512,16 +1218,16 @@ TEST(DeviceTest, InterruptEndsWaitForReply) {
 /// soon after its device is interrupted, before it sends.
 TEST(DeviceTest, InterruptEndsWaitForLateReply) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1691;
+    slave_config.port = 0;
     slave_config.silent_units = {1};
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto silent_cfg = unit(1691, 1);
+    auto silent_cfg = unit(slave.port(), 1);
     silent_cfg.timeout = x::telem::SECOND;
     silent_cfg.retries = 0;
     auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
-    auto waiting = ASSERT_NIL_P(manager.acquire(unit(1691, 2)));
+    auto waiting = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 2)));
     uint16_t reg = 0;
     ASSERT_OCCURRED_AS(
         silent->read_registers(HoldingRegister, 0, 1, &reg),
@@ -1539,13 +1245,13 @@ TEST(DeviceTest, InterruptEndsWaitForLateReply) {
 /// device is interrupted, before it sends.
 TEST(DeviceTest, InterruptEndsDelayBeforeRequest) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1692;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     RequestConfig requests;
     requests.delay = x::telem::SECOND * 5;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1692}, requests));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
 
@@ -1563,19 +1269,20 @@ TEST(DeviceTest, InterruptEndsConnect) {
     GTEST_SKIP() << "macOS resets a connect to a full accept queue";
 #endif
     // A full accept queue drops new connects, so they wait.
-    auto *listener = modbus_new_tcp("127.0.0.1", 1693);
+    auto *listener = modbus_new_tcp("127.0.0.1", 0);
     const int fd = modbus_tcp_listen(listener, 1);
     ASSERT_NE(fd, -1);
+    const auto port = bound_port(fd);
     modbus_set_socket(listener, fd);
     std::vector<modbus_t *> queued;
     for (int i = 0; i < 8; i++) {
-        auto *ctx = modbus_new_tcp("127.0.0.1", 1693);
+        auto *ctx = modbus_new_tcp("127.0.0.1", port);
         modbus_set_response_timeout(ctx, 0, 100000);
         modbus_connect(ctx);
         queued.push_back(ctx);
     }
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1693};
+    ConnectionConfig cfg{"127.0.0.1", port};
     cfg.timeout = x::telem::SECOND * 5;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
 
@@ -1596,11 +1303,16 @@ TEST(DeviceTest, InterruptEndsConnect) {
 /// holds the turn runs past the time that its timeout and retries allow.
 TEST(DeviceTest, TurnWaitEndsWhenHolderRunsPastItsLimit) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1687;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
-    Connection conn(modbus_new_tcp_pi("127.0.0.1", "1687"), "127.0.0.1:1687", DEMOTION);
-    ConnectionConfig cfg{"127.0.0.1", 1687};
+    const auto port = std::to_string(slave.port());
+    Connection conn(
+        modbus_new_tcp_pi("127.0.0.1", port.c_str()),
+        "127.0.0.1:" + port,
+        DEMOTION
+    );
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     cfg.timeout = x::telem::MILLISECOND * 100;
     cfg.retries = 0;
     const auto read = Request::read(MODBUS_FC_READ_HOLDING_REGISTERS, 0, 1);
@@ -1649,14 +1361,19 @@ TEST(DeviceTest, TurnWaitEndsWhenHolderRunsPastItsLimit) {
 /// holder's own timeout.
 TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1689;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
-    Connection conn(modbus_new_tcp_pi("127.0.0.1", "1689"), "127.0.0.1:1689", DEMOTION);
-    ConnectionConfig slow{"127.0.0.1", 1689};
+    const auto port = std::to_string(slave.port());
+    Connection conn(
+        modbus_new_tcp_pi("127.0.0.1", port.c_str()),
+        "127.0.0.1:" + port,
+        DEMOTION
+    );
+    ConnectionConfig slow{"127.0.0.1", slave.port()};
     slow.timeout = x::telem::SECOND * 30;
     slow.retries = 0;
-    ConnectionConfig cfg{"127.0.0.1", 1689};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     cfg.timeout = x::telem::SECOND;
     cfg.retries = 0;
     const auto read = Request::read(MODBUS_FC_READ_HOLDING_REGISTERS, 0, 1);
@@ -1717,13 +1434,13 @@ TEST(DeviceTest, TurnWaitCountsLateReplyOfEarlierRequest) {
 /// writes with single function codes.
 TEST(DeviceTest, WritesWithSingleCodes) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1651;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     RequestConfig requests;
     requests.write_codes = WriteCodes::Single;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1651}, requests));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
 
     const std::vector<uint16_t> registers{0x1234, 0x5678};
     ASSERT_NIL(dev->write_registers(3, registers.size(), registers.data()));
@@ -1745,13 +1462,13 @@ TEST(DeviceTest, WritesWithSingleCodes) {
 /// @brief it should wait the device's delay between requests on the connection.
 TEST(DeviceTest, WaitsDelayBetweenRequests) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1652;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     RequestConfig requests;
     requests.delay = x::telem::MILLISECOND * 100;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1652}, requests));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     const auto start = std::chrono::steady_clock::now();
@@ -1764,14 +1481,14 @@ TEST(DeviceTest, WaitsDelayBetweenRequests) {
 /// @brief it should wait the device's delay before each request of a single-code write.
 TEST(DeviceTest, WaitsDelayBetweenSingleCodeWrites) {
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1656;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     RequestConfig requests;
     requests.write_codes = WriteCodes::Single;
     requests.delay = x::telem::MILLISECOND * 100;
-    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", 1656}, requests));
+    auto dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}, requests));
     uint16_t reg = 0;
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     const auto start = std::chrono::steady_clock::now();
@@ -1801,11 +1518,11 @@ class ProbeTest : public ::testing::TestWithParam<ProbeCase> {};
 TEST_P(ProbeTest, Probes) {
     const auto &param = GetParam();
     auto slave_config = param.slave;
-    slave_config.port = 1653;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    ConnectionConfig cfg{"127.0.0.1", 1653};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     cfg.unit_id = 3;
     cfg.timeout = param.timeout;
     cfg.retries = 0;
@@ -1859,13 +1576,13 @@ class ReplyTest : public ::testing::TestWithParam<ReplyCase> {};
 TEST_P(ReplyTest, ChecksReply) {
     const auto &param = GetParam();
     testutil::SlaveConfig slave_config;
-    slave_config.port = 1694;
+    slave_config.port = 0;
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
     // No case waits for a timeout, so the default timeout lets a slow slave thread
     // answer late.
-    ConnectionConfig cfg{"127.0.0.1", 1694};
+    ConnectionConfig cfg{"127.0.0.1", slave.port()};
     cfg.unit_id = 1;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));

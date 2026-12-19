@@ -12,6 +12,7 @@ import {
   createEmptyRole,
   createTestClient,
   createTestUser,
+  TEST_CREDENTIALS,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -57,7 +58,7 @@ interface Credentials {
   password: string;
 }
 
-const ROOT: Credentials = { username: "synnax", password: "seldon" };
+const ROOT: Credentials = TEST_CREDENTIALS;
 
 const createCoreState = ({
   username,
@@ -72,6 +73,7 @@ const createCoreState = ({
       username,
       password,
       insecure: true,
+      cnsa2: false,
     },
   },
   order: [CORE_KEY],

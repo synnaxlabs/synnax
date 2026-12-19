@@ -44,9 +44,10 @@ var _ = Describe("Storage", func() {
 	pendingDrops := func(ctx context.Context, r gorp.Snapshot) []channel.PendingDrop {
 		GinkgoHelper()
 		var found []channel.PendingDrop
-		Expect(gorp.NewRetrieve[uuid.UUID, channel.PendingDrop]().
-			Entries(&found).
-			Exec(ctx, r)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](), &found).
+				Exec(ctx, r),
+		).To(Succeed())
 		return found
 	}
 	createIndex := func(ctx SpecContext, svc *channel.Service) channel.Channel {
@@ -79,16 +80,50 @@ var _ = Describe("Storage", func() {
 			telem.NewSeriesSecondsTSV(1, 2, 3),
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	keptData := func(ctx context.Context) (status.Status[any], error) {
 		var st status.Status[any]
-		err := gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Where(gorp.MatchKeys[status.Key, status.Status[any]]("channel_kept_data")).
-			Entry(&st).
+		err := gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
+			Where(gorp.MatchKeys[status.Key, *status.Status[any]]("channel_kept_data")),
+			&st).
 			Exec(ctx, node.DB)
 		return st, err
 	}
+
+	Describe("Run", func() {
+		It("Should return an error from a second Run", func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			svc := openService(ctx, node)
+			Expect(svc.Close()).To(MatchError(ContainSubstring("while Run runs")))
+		})
+		It("Should return an error from a Run after Close", func(ctx SpecContext) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			svc := MustSucceed(channel.OpenService(ctx, cfg))
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		})
+		It("Should run a delete that Run did not run at the next start", func(
+			ctx SpecContext,
+		) {
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			stopped := MustSucceed(channel.OpenService(ctx, cfg))
+			ch := createIndex(ctx, stopped)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return stopped.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})).To(Succeed())
+			Expect(stopped.Close()).To(Succeed())
+			Expect(pendingDrops(ctx, node.DB)).To(HaveLen(1))
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
+			Expect(pendingDrops(ctx, node.DB)).To(BeEmpty())
+			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		})
+	})
 
 	Describe("Delete", func() {
 		It("Should save a pending drop with the delete's records, and clear it once "+
@@ -126,9 +161,9 @@ var _ = Describe("Storage", func() {
 			func(ctx SpecContext) {
 				key := distchannel.NewKey(node.Identity.HostKey, 900)
 				createStorage(ctx, node.Storage.TS, key)
-				Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(
+				Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(
 					ctx,
-					channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}},
+					&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}},
 				)).To(Succeed())
 				openService(ctx, node)
 				Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(key))).Error().
@@ -207,21 +242,40 @@ var _ = Describe("Storage", func() {
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 
+		It("Should raise no warning for a clock with no channel, and lease no key up "+
+			"to it", func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			var cfg channel.ServiceConfig
+			node, cfg = openNodeWithClock(ctx, clock)
+			StartRun(MustOpen(channel.OpenService(ctx, cfg)).Run)
+			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
+			lease := MustSucceed(distchannel.NewClockLease(
+				distchannel.ClockLeaseConfig{
+					ErrorHandler: func(err error) { Fail(err.Error()) },
+				},
+			))
+			lease.Bind(node.Channel)
+			Expect(lease.Take(ctx, 1)).To(Equal(distchannel.Keys{clock + 1}))
+		})
+
 		It("Should raise no warning for an empty channel directory with no channel "+
 			"record", func(ctx SpecContext) {
 			key := distchannel.NewKey(1, 950)
-			tsFS := xfs.NewMem()
-			MustSucceed(tsFS.Sub(path.Join(
+			cfg := storage.LayerConfig{
+				Dirname: "data",
+				Version: "0.0.0",
+				KVFS:    vfs.NewMem(),
+				TSFS:    xfs.NewMem(),
+			}
+			// Without a store, the directory would stand for data that lost its
+			// metadata.
+			Expect(MustSucceed(storage.OpenLayer(ctx, cfg)).Close(ctx)).To(Succeed())
+			MustSucceed(cfg.TSFS.Sub(path.Join(
 				"data",
 				"cesium",
 				strconv.FormatUint(uint64(key), 10),
 			)))
-			store := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: "data",
-				Version: "0.0.0",
-				KVFS:    vfs.NewMem(),
-				TSFS:    tsFS,
-			}))
+			store := MustOpenContext(storage.OpenLayer(ctx, cfg))
 			StartRun(store.Run)
 			node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 			Expect(node.Storage.TS.Keys()).To(ContainElement(SatisfyAll(
@@ -229,8 +283,8 @@ var _ = Describe("Storage", func() {
 				HaveField("Size", BeZero()),
 				HaveField("Deleted", BeFalse()),
 			)))
-			cfg, _ := serviceConfig(ctx, node, node.DB)
-			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+			svcCfg, _ := serviceConfig(ctx, node, node.DB)
+			Expect(MustSucceed(channel.OpenService(ctx, svcCfg)).Close()).To(Succeed())
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})
@@ -252,9 +306,10 @@ var _ = Describe("Storage", func() {
 	failedDrops := func(ctx SpecContext, node testutil.Node) []status.Status[any] {
 		GinkgoHelper()
 		var raised []status.Status[any]
-		Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-			Entries(&raised).
-			Exec(ctx, node.DB)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &raised).
+				Exec(ctx, node.DB),
+		).To(Succeed())
 		return lo.Filter(raised, func(st status.Status[any], _ int) bool {
 			return strings.HasPrefix(st.Key, "channel_drop_failed/")
 		})
@@ -268,9 +323,11 @@ var _ = Describe("Storage", func() {
 		key := distchannel.NewKey(node.Identity.HostKey, 900)
 		createStorage(ctx, node.Storage.TS, key)
 		drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
-		Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(ctx, drop)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(ctx, &drop),
+		).
 			To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		for range 2 {
 			Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
@@ -294,11 +351,11 @@ var _ = Describe("Storage", func() {
 			key := distchannel.NewKey(node.Identity.HostKey, 900)
 			createStorage(ctx, node.Storage.TS, key)
 			drop := channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{key}}
-			Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).
-				Set(ctx, drop)).To(Succeed())
-			Expect(gorp.WrapWriter[status.Key, status.Status[any]](node.DB).Set(
+			Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).
+				Set(ctx, &drop)).To(Succeed())
+			Expect(gorp.WrapWriter[status.Key, *status.Status[any]](node.DB).Set(
 				ctx,
-				status.Status[any]{
+				&status.Status[any]{
 					Key:     "channel_drop_failed/" + drop.Key.String(),
 					Variant: status.VariantError,
 					Message: "Failed to delete the data of deleted channels",
@@ -321,7 +378,7 @@ var _ = Describe("Storage", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		tsFS.SetOptions(WithFailWriteAt("delete-intents"))
+		tsFS.SetOptions(WithFailWriteAt())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())

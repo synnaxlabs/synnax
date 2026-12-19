@@ -10,10 +10,15 @@
 package lsp
 
 import (
+	"context"
+	"strings"
+
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
 
@@ -39,6 +44,72 @@ func linePaths(tokens []antlr.Token) []pathToken {
 				End:   tokenRange(last).End,
 			},
 		})
+	}
+	return out
+}
+
+// prefixAt returns the name of p up to the end of the segment that holds pos.
+func (p pathToken) prefixAt(pos protocol.Position) parser.Name {
+	runes := []rune(p.name.String())
+	// A path with a space in it has no column for each segment.
+	if len(runes) != int(p.rng.End.Character-p.rng.Start.Character) {
+		return p.name
+	}
+	end := int(pos.Character - p.rng.Start.Character)
+	for end < len(runes) && runes[end] != '.' {
+		end++
+	}
+	head, tail, _ := strings.Cut(string(runes[:end]), ".")
+	return parser.Name{Head: head, Tail: tail}
+}
+
+// copyMember returns the stage or sequence that name names in the body of a variable.
+func copyMember(
+	ctx context.Context,
+	scope *symbol.Symbol,
+	name parser.Name,
+) *symbol.Symbol {
+	name.Callee = false
+	variable, tail, err := scope.CopyVariable(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || variable == nil || tail == "" {
+		return nil
+	}
+	sym, err := scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || (sym.Kind != symbol.KindStage && sym.Kind != symbol.KindSequence) {
+		return nil
+	}
+	return sym
+}
+
+// pathMemberIdents returns the member of a body that each identifier in tokens names.
+func pathMemberIdents(
+	ctx context.Context,
+	tokens []antlr.Token,
+	imports set.Set[int],
+	root *symbol.Symbol,
+) map[int]*symbol.Symbol {
+	if root == nil {
+		return nil
+	}
+	var out map[int]*symbol.Symbol
+	for _, p := range text.Paths(tokens, imports) {
+		first := tokens[p.Idents[0]]
+		scope := symbol.ScopeAt(root, first.GetLine(), first.GetColumn())
+		name := parser.Name{Head: p.Name.Head}
+		for i := 1; i < len(p.Idents); i++ {
+			if i > 1 {
+				name.Tail += "."
+			}
+			name.Tail += tokens[p.Idents[i]].GetText()
+			member := copyMember(ctx, scope, name)
+			if member == nil {
+				continue
+			}
+			if out == nil {
+				out = make(map[int]*symbol.Symbol)
+			}
+			out[p.Idents[i]] = member
+		}
 	}
 	return out
 }

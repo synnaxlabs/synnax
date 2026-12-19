@@ -148,7 +148,10 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
   // The Core links a proven account to the caller alone.
   const own = client?.auth.subject?.key === subject.key;
   const canUnlink = Access.useDeleteGranted(subject) || own;
-  const providers = Core.useProviders(client?.params, true) ?? [];
+  const { providers = [], error: providersError } = Core.useProviders(
+    client?.params,
+    true,
+  );
   const selectedCore = Session.Core.useSelectSelectedKey();
   const section = Session.Nav.useSelectSection("settings");
   const query = { subject };
@@ -168,6 +171,10 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
   // a second link would replace the first one's loopback listener
   const [linking, setLinking] = useState(false);
   const handleError = Status.useErrorHandler();
+  useEffect(() => {
+    if (providersError != null)
+      handleError(providersError, "Failed to retrieve the login providers");
+  }, [providersError]);
   const reportUnfinished = Core.useReportUnfinished();
   const startLink = async (login: auth.OIDCLogin): Promise<void> => {
     if (Session.Runtime.ENGINE === "tauri") {

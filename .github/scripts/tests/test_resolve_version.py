@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import git, init_repo
 
 SCRIPT = Path(__file__).resolve().parents[1] / "resolve_version.sh"
 
@@ -20,15 +21,11 @@ class Repo:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "ci@synnaxlabs.com")
-        self.git("config", "user.name", "ci")
+        init_repo(path)
         self.commit("root")
 
     def git(self, *args: str) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=self.path, check=True, capture_output=True, text=True
-        ).stdout.strip()
+        return git(self.path, *args)
 
     def commit(self, message: str) -> None:
         self.git("commit", "-q", "--allow-empty", "-m", message)

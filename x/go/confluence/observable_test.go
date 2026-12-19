@@ -12,118 +12,14 @@ package confluence_test
 import (
 	"context"
 	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/signal"
 )
 
 var _ = Describe("Observable", func() {
-	Describe("ObservableTransformPublisher", func() {
-		It(
-			"Should forward transformed values from an observable to the outlet",
-			func() {
-				obs := observe.New[int]()
-				outlet := NewStream[int](10)
-				pub := &ObservableTransformPublisher[int, int]{
-					Observable: obs,
-					Transform: func(_ context.Context, v int) (int, bool, error) {
-						return v * 2, true, nil
-					},
-				}
-				pub.OutTo(outlet)
-				ctx, cancel := signal.Isolated()
-				defer cancel()
-				pub.Flow(ctx)
-
-				obs.Notify(context.Background(), 5)
-				Eventually(outlet.Outlet()).Should(Receive(Equal(10)))
-
-				obs.Notify(context.Background(), 3)
-				Eventually(outlet.Outlet()).Should(Receive(Equal(6)))
-
-				cancel()
-				Expect(ctx.Wait()).To(MatchError(context.Canceled))
-			},
-		)
-
-		It("Should not forward values when transform returns false", func() {
-			obs := observe.New[int]()
-			outlet := NewStream[int](10)
-			pub := &ObservableTransformPublisher[int, int]{
-				Observable: obs,
-				Transform: func(_ context.Context, v int) (int, bool, error) {
-					return v, v > 0, nil
-				},
-			}
-			pub.OutTo(outlet)
-			ctx, cancel := signal.Isolated()
-			defer cancel()
-			pub.Flow(ctx)
-
-			obs.Notify(context.Background(), -1)
-			obs.Notify(context.Background(), 5)
-			Eventually(outlet.Outlet()).Should(Receive(Equal(5)))
-
-			cancel()
-			Expect(ctx.Wait()).To(MatchError(context.Canceled))
-		})
-
-		It("Should disconnect the observer and close the outlet on shutdown", func() {
-			obs := observe.New[int]()
-			outlet := NewStream[int](10)
-			pub := &ObservableTransformPublisher[int, int]{
-				Observable: obs,
-				Transform: func(_ context.Context, v int) (int, bool, error) {
-					return v, true, nil
-				},
-			}
-			pub.OutTo(outlet)
-			ctx, cancel := signal.Isolated()
-			pub.Flow(ctx, CloseOutputInletsOnExit())
-
-			obs.Notify(context.Background(), 1)
-			Eventually(outlet.Outlet()).Should(Receive(Equal(1)))
-
-			cancel()
-			Expect(ctx.Wait()).To(MatchError(context.Canceled))
-			Eventually(outlet.Outlet()).Should(BeClosed())
-		})
-
-		It(
-			"Should not deadlock when publisher shuts down with a full outlet buffer",
-			func() {
-				obs := observe.New[int]()
-				outlet := NewStream[int](1)
-				pub := &ObservableTransformPublisher[int, int]{
-					Observable: obs,
-					Transform: func(_ context.Context, v int) (int, bool, error) {
-						return v, true, nil
-					},
-				}
-				pub.OutTo(outlet)
-
-				pubCtx, pubCancel := signal.Isolated()
-				pub.Flow(pubCtx, CloseOutputInletsOnExit())
-
-				obs.Notify(context.Background(), 1)
-				Eventually(outlet.Outlet()).Should(Receive(Equal(1)))
-
-				obs.Notify(context.Background(), 2)
-				go obs.Notify(context.Background(), 3)
-
-				pubCancel()
-				Eventually(
-					pubCtx.Wait,
-					2*time.Second,
-				).Should(MatchError(context.Canceled))
-			},
-		)
-	})
-
 	Describe("ObservableSubscriber", func() {
 		It("Should notify observers when values are sent to the sink", func() {
 			sub := NewObservableSubscriber[int]()

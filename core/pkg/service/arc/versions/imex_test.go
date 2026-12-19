@@ -172,11 +172,39 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
 	})
 
+	It("Should decode a v4 export that holds the calculations of its program", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_calculations.json")
+		Expect(a.Type()).To(Equal(versions.TypeAutomation))
+		Expect(textOf(a.Base()).Raw).To(Equal("sensor -> scale(factor=2.0) -> out"))
+	})
+
 	It("Should put inline on an anonymous stage of a v4 export", func(ctx SpecContext) {
 		a := decode(ctx, "testdata/import_v4_anonymous.json").Base()
 		Expect(a.Source.Mode()).To(Equal(versions.ModeText))
 		Expect(textOf(a).Raw).To(Equal("trig => inline stage { 1 -> out }"))
 		Expect(textOf(a).Doc.Inserts).To(BeEmpty())
+	})
+
+	It("Should make the parens of a v4 export touch", func(ctx SpecContext) {
+		a := decode(ctx, "testdata/import_v4_paren_gap.json").Base()
+		Expect(textOf(a).Raw).To(Equal("half(sensor) -> out"))
+	})
+
+	It("Should declare a variable for a top-level stage of a v4 export", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_bare_stage.json").Base()
+		Expect(textOf(a).Raw).
+			To(Equal("hold := stage {\n    1 -> out\n}\ntrig => hold"))
+	})
+
+	It("Should leave a stage of an imported module in a v4 export", func(
+		ctx SpecContext,
+	) {
+		a := decode(ctx, "testdata/import_v4_module_member.json").Base()
+		Expect(textOf(a).Raw).To(Equal("import lib\n\ntrig => lib.fill"))
 	})
 
 	It("Should lex an import with the parser config that it is given", func(
@@ -185,7 +213,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		env := LoadEnvelope("testdata/import_v4_dashed.json")
 		cfg := parser.Config{AllowDashedNames: true}
 		a := MustSucceed(versions.DecodeImExEnvelope(ctx, env, cfg)).Base()
-		Expect(textOf(a).Raw).To(Equal("stage fill-sequence { 1 -> vent-cmd }"))
+		Expect(textOf(a).Raw).To(Equal("fill-sequence := stage { 1 -> vent-cmd }"))
 	})
 
 	It("Should lift the Console state that added graph selection", func(

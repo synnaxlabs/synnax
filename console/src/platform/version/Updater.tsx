@@ -137,6 +137,7 @@ export const Provider = ({
   children,
 }: ProviderProps): ReactElement => {
   const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
   const target = useTarget();
   const [check, setCheck] = useState<Check>({ variant: "loading" });
   const [download, setDownload] = useState<Download>(IDLE);
@@ -195,7 +196,7 @@ export const Provider = ({
         else found.update.close().catch(console.error);
       };
     },
-    [target?.endpoint, target?.version, target?.latestGranted],
+    [target?.endpoint, target?.version, target?.latestGranted, target?.cnsa2],
   );
   const install = async (
     update: Update,
@@ -220,7 +221,7 @@ export const Provider = ({
       throw error instanceof Error ? error : new Error(String(error), { cause: error });
   };
   const start = (update: Update): void =>
-    void (async () => {
+    handleError(async () => {
       setDownload({ ...IDLE, variant: "loading" });
       try {
         await install(update, (prog) => {
@@ -251,7 +252,7 @@ export const Provider = ({
           setDownload((p) => ({ ...p, variant: "error", status: st }));
         else setDownload(IDLE);
       }
-    })();
+    }, "Failed to update Console");
   return (
     <Context value={{ check, download, start }}>
       <CoreNotice target={target} />

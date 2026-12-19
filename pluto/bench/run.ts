@@ -58,6 +58,7 @@ import {
   quantile,
   type Random,
 } from "./stats";
+import { TRACE_CATEGORIES, type TraceEvent, workerCPU } from "./trace";
 
 const BENCH = import.meta.dirname;
 const PLUTO = path.resolve(BENCH, "..");
@@ -79,6 +80,20 @@ const STORM_SETTLE_MS = 500;
 const MOVES = 50;
 const STORM_STEPS = 300;
 const PAN_STEPS = 60;
+// The time from one pan event to the next. A driver that waits for the page to answer
+// each event sends them as fast as the page answers, so a faster arm gets more input.
+const PAN_STEP_MS = 2;
+// A drag is a press, its steps, and a release.
+const PAN_DRAGS = Math.floor(MEASURE_MS / ((PAN_STEPS + 2) * PAN_STEP_MS));
+// How far the pan driver can fall behind its pace before it warns. A host timer coarser
+// than the pace shows as a lag of about one timer step.
+const PAN_LAG_MS = (PAN_STEPS * PAN_STEP_MS) / 10;
+// Raise it when a change to a case's input or to a measure makes older floors wrong.
+const BENCH_VERSION = 2;
+// The share of a case's measure window that the traced window drives.
+const TRACE_SHARE = 0.3;
+// The user timing mark at each end of the traced window.
+const TRACE_MARK = "bench:trace";
 const TRIES = 3;
 const START_VALUE = 7401;
 const VIEWPORT = { width: 1100, height: 600 };
@@ -86,8 +101,8 @@ const VIEWPORT = { width: 1100, height: 600 };
 const AREA = { left: 120, right: 950, top: 40, bottom: 420 };
 // The drawing area of the first plot of the contend case, which has the tooltip.
 const CONTEND_AREA = { left: 135, right: 190, top: 50, bottom: 150 };
-// How long the contend case waits after each move. Live frames draw all the while.
-const CONTEND_WAIT_MS = 100;
+// How long the contend case and the traced window wait after each move.
+const MOVE_WAIT_MS = 100;
 
 const sh = (cmd: string, args: string[], cwd: string): string =>
   execFileSync(cmd, args, {
@@ -109,10 +124,18 @@ const pnpm = (args: string[], cwd: string): string =>
 interface Renderer {
   name: string;
   launch: () => Promise<Browser>;
-  /** The renderer string that the worker's WebGL2 context must report. */
+  /** The renderer string that Pluto's WebGL2 context must report. */
   matches: RegExp;
-  /** True when the browser speaks CDP, so main-thread time can be read. */
+  /**
+   * True when the browser speaks CDP, so main-thread time can be read and the worker
+   * thread traced.
+   */
   cdp: boolean;
+}
+
+/** A renderer, with the renderer string that its probe read from Pluto's context. */
+interface ProbedRenderer extends Renderer {
+  glRenderer: string;
 }
 
 const NO_SWIFTSHADER = ["--enable-unsafe-swiftshader"];
@@ -303,6 +326,15 @@ const statsOf = async (page: Page, reset: boolean): Promise<render.StatsReport> 
   return report;
 };
 
+/** Marks the page's user timing for the trace, then reads and resets the stats. */
+const markedStatsOf = async (page: Page): Promise<render.StatsReport> => {
+  const report = await page.evaluate<render.StatsReport | null>(
+    `(performance.mark("${TRACE_MARK}"), window.bench.stats(true))`,
+  );
+  if (report == null) throw new Error("the page returned no render stats");
+  return report;
+};
+
 const messagesOf = (page: Page): Promise<number> =>
   page.evaluate<number>("window.bench.messages");
 
@@ -347,21 +379,39 @@ const eventToDraw = async (
   page: Page,
   info: RendererInfo,
   random: Random,
+  moves: number,
 ): Promise<number[]> => {
   const first = await page.evaluate<number>("window.bench.moves.length");
-  for (let i = 0; i < MOVES; i++) {
+  for (let i = 0; i < moves; i++) {
     const { x, y } = pointIn(random);
     await page.mouse.move(x, y);
     await quiet(page);
   }
-  const moves = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
+  const times = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
   const frames = (await statsOf(page, false)).frames
     .filter((f) => f.reasons.includes("tool"))
     .map((f) => ({ start: info.origin + f.start, end: info.origin + f.start + f.cpu }));
-  return moves.flatMap((t) => {
+  return times.flatMap((t) => {
     const frame = frames.find((f) => f.start >= t);
     return frame == null ? [] : [frame.end - t];
   });
+};
+
+/**
+ * Moves the pointer a count of times, and waits {@link MOVE_WAIT_MS} after each move.
+ * It reads nothing from the page, so the worker does only the page's own work.
+ */
+const moveAt = async (
+  page: Page,
+  random: Random,
+  area: typeof AREA,
+  moves: number,
+): Promise<void> => {
+  for (let i = 0; i < moves; i++) {
+    const { x, y } = pointIn(random, area);
+    await page.mouse.move(x, y);
+    await sleep(MOVE_WAIT_MS);
+  }
 };
 
 interface Contention {
@@ -379,21 +429,18 @@ const contend = async (
   page: Page,
   info: RendererInfo,
   random: Random,
+  moves: number,
 ): Promise<Contention> => {
   const first = await page.evaluate<number>("window.bench.moves.length");
-  for (let i = 0; i < MOVES; i++) {
-    const { x, y } = pointIn(random, CONTEND_AREA);
-    await page.mouse.move(x, y);
-    await sleep(CONTEND_WAIT_MS);
-  }
-  const moves = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
+  await moveAt(page, random, CONTEND_AREA, moves);
+  const times = (await page.evaluate<number[]>("window.bench.moves")).slice(first);
   const frames = (await statsOf(page, false)).frames.map((f) => ({
     start: info.origin + f.start,
     end: info.origin + f.start + f.cpu,
     tool: f.reasons.includes("tool"),
   }));
   const result: Contention = { frames: [], delays: [] };
-  moves.forEach((t) => {
+  times.forEach((t) => {
     const after = frames.filter((f) => f.start >= t);
     const i = after.findIndex((f) => f.tool);
     if (i === -1) return;
@@ -403,20 +450,48 @@ const contend = async (
   return result;
 };
 
-const pan = async (page: Page, random: Random): Promise<void> => {
-  const end = Date.now() + MEASURE_MS;
+/**
+ * Drags the plot with the middle button. It sends one event every
+ * {@link PAN_STEP_MS} and does not wait for the page to answer each, as a mouse does.
+ * @returns how far the driver fell behind its pace, in milliseconds.
+ */
+const pan = async (page: Page, random: Random, drags: number): Promise<number> => {
+  const sent: Promise<void>[] = [];
+  let lag = 0;
+  let slot = 0;
+  const start = performance.now();
+  const send = async (event: () => Promise<void>): Promise<void> => {
+    const wait = start + slot++ * PAN_STEP_MS - performance.now();
+    if (wait > 0) await sleep(wait);
+    else lag = Math.max(lag, -wait);
+    const answer = event();
+    // Promise.all below rethrows a failed event. Until then, the failure must not
+    // count as unhandled.
+    answer.catch(() => {});
+    sent.push(answer);
+  };
   let from = pointIn(random);
-  while (Date.now() < end) {
+  await page.mouse.move(from.x, from.y);
+  for (let d = 0; d < drags; d++) {
     const to = pointIn(random);
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down({ button: "middle" });
-    await page.mouse.move(to.x, to.y, { steps: PAN_STEPS });
-    await page.mouse.up({ button: "middle" });
+    await send(() => page.mouse.down({ button: "middle" }));
+    for (let i = 1; i <= PAN_STEPS; i++) {
+      const t = i / PAN_STEPS;
+      const [x, y] = [from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t];
+      await send(() => page.mouse.move(x, y));
+    }
+    await send(() => page.mouse.up({ button: "middle" }));
     from = to;
   }
+  await Promise.all(sent);
+  return lag;
 };
 
-/** Moves the pointer along a path in events sent back to back. */
+/**
+ * Moves the pointer along a path in events sent back to back. Unlike the pan driver,
+ * it waits for the page to answer each event: it measures the totals of a fixed burst,
+ * not rates, so the pace of the answers does not change its input.
+ */
 const storm = async (
   page: Page,
   cdp: CDPSession | null,
@@ -509,13 +584,76 @@ interface Pass {
   waitMs: number;
   /** How long the pass took from launch to close, in milliseconds. */
   passMs: number;
+  /** How far the pan driver fell behind its pace, or null for the other cases. */
+  lagMs: number | null;
 }
 
-type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures">;
+type Sample = Pick<Pass, "browser" | "renderer" | "timer" | "measures" | "lagMs">;
+
+interface Driven {
+  /** The time from each move to the draw of its tool, in milliseconds. */
+  delays: number[];
+  /** The count of frames from each move to the first that drew its tool. */
+  toolFrames: number[];
+  /** How far the pan driver fell behind its pace, or null for the other cases. */
+  lagMs: number | null;
+}
+
+/**
+ * Drives the case for a share of its measure window. The share sets a time, or a count
+ * of moves or drags, never a count of frames, so both arms get the same input.
+ */
+const drive = async (
+  page: Page,
+  c: Case,
+  info: RendererInfo,
+  random: Random,
+  share: number,
+): Promise<Driven> => {
+  const driven: Driven = { delays: [], toolFrames: [], lagMs: null };
+  const moves = Math.round(MOVES * share);
+  if (c.name === "hover") driven.delays = await eventToDraw(page, info, random, moves);
+  else if (c.name === "contend")
+    ({ frames: driven.toolFrames, delays: driven.delays } = await contend(
+      page,
+      info,
+      random,
+      moves,
+    ));
+  else if (c.name === "pan")
+    driven.lagMs = await pan(page, random, Math.round(PAN_DRAGS * share));
+  else await sleep(MEASURE_MS * share);
+  return driven;
+};
+
+/**
+ * Drives the case for {@link TRACE_SHARE} of its measure window under a Chrome trace.
+ * The hover driver reads the page's stats after each move, and each read runs on the
+ * worker, so the window moves the pointer at a fixed pace instead.
+ * @returns the CPU time of the worker thread per frame drawn in the window.
+ */
+const tracedWorkerCPU = async (
+  browser: Browser,
+  page: Page,
+  c: Case,
+  info: RendererInfo,
+  random: Random,
+): Promise<number> => {
+  await browser.startTracing(page, { categories: TRACE_CATEGORIES });
+  await markedStatsOf(page);
+  const moves = Math.round(MOVES * TRACE_SHARE);
+  if (c.name === "hover") await moveAt(page, random, AREA, moves);
+  else if (c.name === "contend") await moveAt(page, random, CONTEND_AREA, moves);
+  else await drive(page, c, info, random, TRACE_SHARE);
+  const report = await markedStatsOf(page);
+  const trace = await browser.stopTracing();
+  const { traceEvents } = JSON.parse(trace.toString()) as { traceEvents: TraceEvent[] };
+  return workerCPU(traceEvents, TRACE_MARK) / Math.max(report.frames.length, 1);
+};
 
 /** One fresh browser, one page, one arm, and one case. */
 const measure = async (
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   random: Random,
@@ -528,8 +666,11 @@ const measure = async (
     await page.goto(url);
     await until(page, "window.bench?.ready === true && window.bench.renderer != null");
     const info = await page.evaluate<RendererInfo>("window.bench.renderer");
-    if (!r.matches.test(info.renderer))
-      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    // The floors are of the probe's GPU, so a pass on another GPU cannot use them.
+    if (info.renderer !== r.glRenderer)
+      throw new Error(
+        `the ${r.name} arm drew with "${info.renderer}", not "${r.glRenderer}"`,
+      );
     if (!(await page.evaluate<boolean>("self.crossOriginIsolated")))
       throw new Error("the page is not cross-origin isolated");
     await until(page, "window.bench.stats(false).then((s) => s.frames.length > 0)");
@@ -537,14 +678,13 @@ const measure = async (
     await statsOf(page, true);
     const [m0, t0] = [await messagesOf(page), await metricsOf(cdp)];
     const start = performance.now();
-    let delays: number[] = [];
-    let toolFrames: number[] = [];
-    if (c.name === "hover") delays = await eventToDraw(page, info, random);
-    else if (c.name === "contend")
-      ({ frames: toolFrames, delays } = await contend(page, info, random));
-    else if (c.name === "pan") await pan(page, random);
-    else await sleep(MEASURE_MS);
+    const { delays, toolFrames, lagMs } = await drive(page, c, info, random, 1);
     const seconds = (performance.now() - start) / 1000;
+    if (lagMs != null && lagMs > PAN_LAG_MS)
+      console.log(
+        `  the pan driver fell ${lagMs.toFixed(1)} ms behind its ${PAN_STEP_MS} ms ` +
+          "pace, so the arms may not get the same input",
+      );
     const [m1, t1] = [await messagesOf(page), await metricsOf(cdp)];
     const report = await statsOf(page, true);
     const measures = {
@@ -562,11 +702,21 @@ const measure = async (
     if (delays.length > 0) measures["event to draw ms"] = median(delays);
     if (toolFrames.length > 0) measures["frames to tool draw"] = median(toolFrames);
     if (c.name === "hover") Object.assign(measures, await storm(page, cdp, random));
+    // The trace starts after every other measure is read, so it changes none of them.
+    if (r.cdp)
+      measures["worker thread cpu ms per frame"] = await tracedWorkerCPU(
+        browser,
+        page,
+        c,
+        info,
+        random,
+      );
     return {
       browser: `${browser.browserType().name()} ${browser.version()}`,
       renderer: info.renderer,
       timer: info.timer,
       measures,
+      lagMs,
     };
   } finally {
     await browser.close();
@@ -576,7 +726,7 @@ const measure = async (
 /** Runs a pass until the host keeps it, at most {@link TRIES} times. */
 const keptPass = async (
   host: Host,
-  r: Renderer,
+  r: ProbedRenderer,
   url: string,
   c: Case,
   arm: Arm,
@@ -622,7 +772,7 @@ interface CaseResult {
 const measureAll = async (
   host: Host,
   port: number,
-  renderers: Renderer[],
+  renderers: ProbedRenderer[],
   cases: Case[],
   pairs: number,
   into: CaseResult[],
@@ -699,11 +849,32 @@ const covers = (floors: Floors, cases: Case[]): boolean =>
 const resultName = (): string =>
   path.join(RESULTS, new Date().toISOString().replace(/[:.]/g, "-"));
 
-const browserOf = async (r: Renderer): Promise<string> => {
+interface Probe {
+  browser: string;
+  glRenderer: string;
+}
+
+/**
+ * Loads the page once in the renderer's browser.
+ * @returns the browser's version and the renderer string of Pluto's context.
+ * @throws if the renderer string does not match the renderer.
+ */
+const probe = async (r: Renderer, url: string): Promise<Probe> => {
   const browser = await r.launch();
-  const version = `${browser.browserType().name()} ${browser.version()}`;
-  await browser.close();
-  return version;
+  try {
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    await page.goto(url);
+    await until(page, "window.bench?.renderer != null");
+    const info = await page.evaluate<RendererInfo>("window.bench.renderer");
+    if (!r.matches.test(info.renderer))
+      throw new Error(`the ${r.name} arm drew with "${info.renderer}"`);
+    return {
+      browser: `${browser.browserType().name()} ${browser.version()}`,
+      glRenderer: info.renderer,
+    };
+  } finally {
+    await browser.close();
+  }
 };
 
 // The largest floor of each measure and the case it came from.
@@ -785,18 +956,29 @@ const main = async (): Promise<void> => {
   const aaResults: CaseResult[] = [];
   const results: CaseResult[] = [];
   try {
-    // A host needs a noise floor of each case for each browser version and count of
-    // pairs before it compares builds.
+    // A host needs a noise floor of each case for each browser version, GPU, and count
+    // of pairs before it compares builds. Arm b serves the head in both modes.
+    const probed: ProbedRenderer[] = [];
     for (const r of renderers) {
-      const browser = await browserOf(r);
-      const key = { host: host.name, browser, renderer: r.name, pairs };
+      const url = `http://127.0.0.1:${port}/b/${queryOf(cases[0])}`;
+      const { browser, glRenderer } = await probe(r, url);
+      const p = { ...r, glRenderer };
+      probed.push(p);
+      const key = {
+        host: host.name,
+        browser,
+        renderer: r.name,
+        glRenderer,
+        pairs,
+        version: BENCH_VERSION,
+      };
       const known = readFloors(FLOORS, key);
       if (!values.aa && covers(known, cases)) {
         rendererFloors[r.name] = known;
         continue;
       }
-      console.log(`A/A check: ${r.name} on ${key.browser}`);
-      const measured = await measureAll(host, port, [r], cases, pairs, aaResults);
+      console.log(`A/A check: ${r.name} (${glRenderer}) on ${browser}`);
+      const measured = await measureAll(host, port, [p], cases, pairs, aaResults);
       const rows = compareAll(measured, {});
       aaRows.push(...rows);
       const check = checkAA(rows, createRandom(START_VALUE));
@@ -809,7 +991,7 @@ const main = async (): Promise<void> => {
     let compared: Row[] = [];
     if (!values.aa && values.base != null) {
       arms.a = buildBase(values.base);
-      await measureAll(host, port, renderers, cases, pairs, results);
+      await measureAll(host, port, probed, cases, pairs, results);
       compared = compareAll(results, rendererFloors);
     }
     const passes = [...aaResults, ...results].flatMap((r) => r.passes);
@@ -817,7 +999,8 @@ const main = async (): Promise<void> => {
       `host: ${host.name}`,
       ...aaChecks.map(
         (f) =>
-          `A/A ${f.renderer} on ${f.browser}: ${f.check.noisy ? "too noisy" : "quiet"}, ` +
+          `A/A ${f.renderer} (${f.glRenderer}) on ${f.browser}: ` +
+          `${f.check.noisy ? "too noisy" : "quiet"}, ` +
           `false rate ${(f.check.falseRate * 100).toFixed(1)}%, floors ${floorsOf(f.check)}`,
       ),
       ...report(compared),

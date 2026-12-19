@@ -10,7 +10,7 @@
 import { log as clientLog } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
@@ -18,6 +18,19 @@ import { telem } from "@/telem/aether";
 import { type Handle, renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
+
+// The day formatters read the time zone when their module loads, so it is set before
+// the imports. On a host in UTC, the local and UTC day text would be the same.
+const HOST_TZ = vi.hoisted(() => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/Denver";
+  return tz;
+});
+
+afterAll(() => {
+  if (HOST_TZ == null) delete process.env.TZ;
+  else process.env.TZ = HOST_TZ;
+});
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 
@@ -164,8 +177,9 @@ describe("log/aether/Log", () => {
     });
 
     // Remeasures the Log with metrics, then renders it with its first entry selected.
+    // Hidden timestamps keep a day row out of the first row.
     const measure = (m: TextMetrics) => {
-      const overrides = { selectionStart: 0, selectionEnd: 0 };
+      const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden: true };
       const s = setup([makeEntry(0)], REGION_500, overrides);
       vi.spyOn(s.recorder.text, "metrics").mockReturnValue(m);
       s.updateState(overrides);
@@ -192,17 +206,31 @@ describe("log/aether/Log", () => {
       );
     });
 
-    it("should center the ink box within the row", () => {
-      const { leaf, recorder } = measure(metrics(8, 2));
-      // inkTop = fontAscent - actualAscent = 10 - 8 = 2
-      // inkHeight = actualAscent + actualDescent = 8 + 2 = 10
-      expect(selectionY(recorder)).toBeCloseTo(6 + 2 - (leaf.lineHeight - 10) / 2);
+    it("should draw the selection band over the row of its entry", () => {
+      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+      const overrides = { selectionStart: 3, selectionEnd: 3, timestampsHidden: true };
+      const { leaf, recorder } = setup(entries, REGION_500, overrides);
+      recorder.clear();
+      leaf.render();
+      const band = recorder.lower2d.calls.find(
+        ({ op, args }) => op === "rect" && args[2] === box.width(REGION_500),
+      );
+      assert(band != null);
+      const row = leaf.layout().rows.findIndex((r) => r.entry === 3 && r.day !== true);
+      const [x, y, width, height] = band.args as number[];
+      expect({ x, y, width, height }).toEqual({
+        x: box.left(REGION_500),
+        y: box.top(REGION_500) + 6 + row * leaf.lineHeight,
+        width: box.width(REGION_500),
+        height: leaf.lineHeight,
+      });
     });
 
-    it("should offset by the ink top when the row exactly fits the ink", () => {
-      const { leaf } = setup();
-      const { recorder } = measure(metrics(leaf.lineHeight - 2, 2));
-      expect(selectionY(recorder)).toBeCloseTo(6 + 12 - leaf.lineHeight);
+    it("should center the ink in its row", () => {
+      const { leaf, recorder } = measure(metrics(8, 2));
+      const [prefix] = recorder.lower2d.calls.filter(({ op }) => op === "fillText");
+      const inkTop = Number(prefix.args[2]) - 8;
+      expect(inkTop + 10 / 2).toBeCloseTo(selectionY(recorder) + leaf.lineHeight / 2);
     });
 
     it("should set the code font before measuring", () => {
@@ -423,64 +451,64 @@ describe("log/aether/Log", () => {
     });
   });
 
-  describe("newLines", () => {
-    const pausedAfter = (streamedLines: number) => {
+  describe("unseen", () => {
+    const paused = () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const result = setup(entries);
-      result.source.streamedLines = streamedLines;
       result.updateState({ scrolling: false, empty: false });
-      result.updateState({ scrolling: true, empty: false });
+      result.leaf.hold(true);
       return result;
     };
 
-    it("should count the lines that stream in while paused", () => {
-      const { leaf, source } = pausedAfter(40);
-      expect(leaf.state.newLines).toBe(0);
-      source.streamedLines = 47;
+    const arrive = (source: logTest.MockSource): void => {
+      source.streamedIn = true;
       source.notify();
-      expect(leaf.state.newLines).toBe(7);
+    };
+
+    it("should mark lines that stream in while paused", () => {
+      const { leaf, source } = paused();
+      expect(leaf.state.unseen).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
     });
 
-    it("should stay at zero while live", () => {
+    it("should stay clear while live", () => {
       const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(0);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(false);
     });
 
-    it("should clear the count on resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
+    it("should stay marked after a change without new lines", () => {
+      const { leaf, source } = paused();
+      arrive(source);
       source.notify();
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should clear on resume", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      leaf.hold(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should clear when a scroll reaches the newest line", () => {
+      const { leaf, source } = paused();
+      leaf.wheel(-10 * leaf.lineHeight);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+      leaf.wheel(20 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should not mark lines that arrived before the pause", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      expect(leaf.state.newLines).toBe(0);
-    });
-
-    it("should count from a source that replaces the one it paused on", () => {
-      const { h } = pausedAfter(40);
-      const testId = `log-test-${++testIdCounter}`;
-      const replaced = new logTest.MockSource();
-      logTest.registerMockSource(testId, replaced);
-      h.setState(() =>
-        log.logStateZ.parse(
-          baseInput(testId, REGION_500, { scrolling: true, empty: false }),
-        ),
-      );
-      replaced.streamedLines = 3;
-      replaced.notify();
-      expect(h.component.state.newLines).toBe(3);
-    });
-
-    it("should count from the next pause after a resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
-      source.notify();
-      updateState({ scrolling: false, empty: false });
-      updateState({ scrolling: true, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.newLines).toBe(2);
+      arrive(source);
+      leaf.hold(true);
+      expect(leaf.state.unseen).toBe(false);
     });
   });
 
@@ -1688,6 +1716,23 @@ describe("log/aether/Log", () => {
       expect(Math.abs(wide - ascii)).toBeLessThanOrEqual(1);
     });
 
+    it("should wrap an emoji as two columns at every width", () => {
+      const valueRows = (value: string): string[] => {
+        const { leaf } = setup([{ ...makeEntry(0), value }]);
+        return leaf
+          .layout()
+          .rows.filter((r) => r.day !== true)
+          .map((r) => r.value);
+      };
+      for (let n = 40; n <= 120; n++) {
+        const value = `${"a".repeat(n)}😀`;
+        const rows = valueRows(value);
+        expect(rows.join("")).toBe(value);
+        for (const row of rows) expect(row).not.toBe("");
+        expect(rows).toHaveLength(valueRows("a".repeat(n + 2)).length);
+      }
+    });
+
     it("should keep every character of a wide value", () => {
       const value = "日本語a".repeat(60);
       const { leaf, recorder } = setup([{ ...makeEntry(0), value }], REGION_500);
@@ -2301,6 +2346,35 @@ describe("log/aether/Log", () => {
       recorder.clear();
       leaf.render();
       expect(bands(recorder)).toHaveLength(1);
+    });
+
+    it("should not highlight the day row above a selected entry", () => {
+      const bandOf = (timestampsHidden: boolean) => {
+        const overrides = { selectionStart: 0, selectionEnd: 0, timestampsHidden };
+        const { leaf, recorder, updateState } = setup(
+          [makeEntry(0)],
+          REGION_500,
+          overrides,
+        );
+        const metrics = {
+          width: 8,
+          actualBoundingBoxAscent: 8,
+          actualBoundingBoxDescent: 2,
+          fontBoundingBoxAscent: 10,
+        } as TextMetrics;
+        vi.spyOn(recorder.text, "metrics").mockReturnValue(metrics);
+        updateState(overrides);
+        recorder.clear();
+        leaf.render();
+        const [band] = bands(recorder);
+        assert(band != null);
+        const [, y, , height] = band.args as number[];
+        return { y, height, lineHeight: leaf.lineHeight };
+      };
+      const withoutDay = bandOf(true);
+      const { y, height, lineHeight } = bandOf(false);
+      expect(height).toBeCloseTo(lineHeight);
+      expect(y).toBeCloseTo(withoutDay.y + lineHeight);
     });
   });
 

@@ -49,7 +49,7 @@ type Config struct {
 
 // Validate implements config.Config.
 func (cfg Config) Validate() error {
-	v := validate.New("falamos.config")
+	v := validate.New()
 	v.NotNil("instrumentation", cfg.Instrumentation)
 	return v.Error()
 }
@@ -154,8 +154,8 @@ func log(ctx freighter.Context, err error, cfg Config) {
 		zap.Stringer("variant", ctx.Variant),
 	}
 	// context.Canceled is returned when the client abruptly closes the connection,
-	// which happens when performing tasks like reloading web pages. As such,
-	// we don't consider it anomalous and don't log it.
+	// which happens when performing tasks like reloading web pages. As such, we don't
+	// consider it anomalous and don't log it.
 	if errors.Skip(err, context.Canceled) != nil {
 		cfg.L.Warn(
 			ctx.Target.String(),

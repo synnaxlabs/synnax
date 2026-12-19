@@ -17,7 +17,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Ranger, Status as PStatus } from "@synnaxlabs/pluto";
-import { bounds, TimeRange } from "@synnaxlabs/x";
+import { bounds, primitive, TimeRange } from "@synnaxlabs/x";
 
 import { Environment } from "@/feature/sift/environment";
 import { useList } from "@/feature/sift/range/list";
@@ -61,10 +61,10 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
             </Text.Text>
           )}
         </Flex.Box>
-        {description != null && description !== "" && (
-          <Text.Text level="small" color={9}>
+        {primitive.isNonZero(description) && (
+          <Status.Description level="small" color={9}>
             {description}
-          </Text.Text>
+          </Status.Description>
         )}
       </Flex.Box>
       <Button.Button

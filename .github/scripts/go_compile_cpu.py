@@ -7,8 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Sums the compile CPU time in one or more Go action graphs, the JSON files that
-`go test -debug-actiongraph=<file>` writes, and prints a Markdown report.
+"""Sums the compile CPU time in one or more Go action graphs, the JSON files that a Go
+command such as `go list -debug-actiongraph=<file>` writes, and prints a Markdown
+report.
 
 The compile CPU of a package is the user plus system time of each build action of it.
 A test variant of a package, such as `p [p.test]`, counts toward `p`. The report gives

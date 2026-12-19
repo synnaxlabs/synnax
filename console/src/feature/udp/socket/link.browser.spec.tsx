@@ -28,8 +28,8 @@ describe("UDP.Socket.useLink", () => {
     const socket = await createSocket(client, rack.key);
     const { handler, modals } = await renderLinkHook(UDP.Socket.useLink);
     await handler({ client, key: socket.key });
+    expect(modals.getState()).toHaveLength(1);
     const [entry] = modals.getState();
-    expect(entry).toBeDefined();
     const { wrapper } = await createConsoleWrapper({ client });
     await act(async () => {
       render(

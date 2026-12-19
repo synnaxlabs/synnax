@@ -23,6 +23,7 @@
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
 #include "driver/version/version.h"
+#include "driver/websocket/websocket.h"
 
 namespace driver::rack {
 namespace {
@@ -279,6 +280,7 @@ const std::vector<std::pair<std::string, std::string>> BUS = {
     {serial::INTEGRATION_NAME, serial::READ_TASK_TYPE},
     {tcp::INTEGRATION_NAME, tcp::READ_TASK_TYPE},
     {udp::INTEGRATION_NAME, udp::READ_TASK_TYPE},
+    {websocket::INTEGRATION_NAME, websocket::READ_TASK_TYPE},
 };
 }
 

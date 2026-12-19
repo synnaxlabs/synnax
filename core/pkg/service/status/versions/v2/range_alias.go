@@ -29,11 +29,10 @@ var RangeAliasMigration = migrate.New(
 	"v63_drop_range_alias_statuses",
 	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var statuses []stored
-		if err := gorp.NewRetrieve[Key, stored]().
+		if err := gorp.BindValues(gorp.NewRetrieve[Key, *stored]().
 			Where(gorp.Match[Key](func(_ gorp.Context, s *stored) (bool, error) {
 				return s.Owner != nil && s.Owner.Type == rangeAliasType, nil
-			})).
-			Entries(&statuses).
+			})), &statuses).
 			Exec(ctx, tx); err != nil {
 			return err
 		}
@@ -46,6 +45,6 @@ var RangeAliasMigration = migrate.New(
 				zap.Stringer("owner", s.Owner),
 			)
 		}
-		return gorp.WrapWriter[Key, stored](tx).Delete(ctx, keys...)
+		return gorp.WrapWriter[Key, *stored](tx).Delete(ctx, keys...)
 	},
 )

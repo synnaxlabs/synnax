@@ -79,7 +79,7 @@ var _ = Describe("Garbage Collection", func() {
 								index[j] = telem.TimeStamp(i*10 + j)
 							}
 							Expect(
-								unary.Write(
+								testutil.WriteUnary(
 									ctx,
 									indexDB,
 									telem.TimeStamp(i*10)*telem.SecondTS,
@@ -87,7 +87,7 @@ var _ = Describe("Garbage Collection", func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								testutil.WriteUnary(
 									ctx,
 									dataDB,
 									telem.TimeStamp(i*10)*telem.SecondTS,
@@ -175,7 +175,7 @@ var _ = Describe("Garbage Collection", func() {
 
 				Specify("Only some files GC", func(ctx SpecContext) {
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -193,7 +193,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -201,7 +201,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
@@ -222,7 +222,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							50*telem.SecondTS,
@@ -231,7 +231,7 @@ var _ = Describe("Garbage Collection", func() {
 					).To(Succeed())
 
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							10*telem.SecondTS,
@@ -239,7 +239,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							20*telem.SecondTS,
@@ -247,7 +247,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							30*telem.SecondTS,
@@ -309,7 +309,7 @@ var _ = Describe("Garbage Collection", func() {
 
 					By("Writing more data")
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							50*telem.SecondTS,
@@ -317,7 +317,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							17*telem.SecondTS,
@@ -422,13 +422,13 @@ var _ = Describe("Garbage Collection", func() {
 								timestamps[j] = telem.TimeStamp(10*i + 10 + j)
 							}
 							start := telem.TimeStamp(10*i+10) * telem.SecondTS
-							Expect(unary.Write(
+							Expect(testutil.WriteUnary(
 								ctx,
 								indexDB,
 								start,
 								telem.NewSeriesSecondsTSV(timestamps...),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(testutil.WriteUnary(
 								ctx,
 								dataDB,
 								start,
@@ -463,7 +463,7 @@ var _ = Describe("Garbage Collection", func() {
 							})).To(Succeed())
 						}
 						close(stop)
-						<-collected
+						Eventually(collected).Should(BeClosed())
 
 						actual := make([]int64, 0, len(expected))
 						f := MustSucceed(

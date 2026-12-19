@@ -10,11 +10,25 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import * as z from "zod";
 
+import { aether } from "@/aether/aether";
 import { aetherTest } from "@/aether/testutil";
 import { renderAether } from "@/testutil/internal";
+import { theming } from "@/theming/aether";
 
 const { Leaf } = aetherTest;
+
+class ThemeReader extends aether.Leaf<typeof ThemeReader.stateZ> {
+  static readonly TYPE = "ThemeReader";
+  static readonly stateZ = z.object({});
+  override schema = ThemeReader.stateZ;
+  themeKey: string | null = null;
+
+  override afterUpdate(ctx: aether.Context): void {
+    this.themeKey = theming.use(ctx).key;
+  }
+}
 
 const FONT_URLS = [{ name: "Inter Four", url: "inter-400.woff2" }];
 
@@ -22,7 +36,7 @@ const FONT_URLS = [{ name: "Inter Four", url: "inter-400.woff2" }];
 const stubFontSet = (): void => {
   Object.defineProperty(document, "fonts", {
     configurable: true,
-    value: { add: vi.fn() },
+    value: { add: vi.fn(), delete: vi.fn() },
   });
   onTestFinished(() => {
     Reflect.deleteProperty(document, "fonts");
@@ -76,6 +90,16 @@ describe("theming.Provider", () => {
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(h.providers.status?.state.statuses).toHaveLength(0);
     });
+  });
+
+  it("gives its children its own theme when nested in another provider", () => {
+    const h = renderAether(theming.Provider, {
+      state: { theme: theme.SYNNAX_DARK, fontURLs: [] },
+      theming: { theme: theme.SYNNAX_LIGHT, fontURLs: [] },
+      registry: { [ThemeReader.TYPE]: ThemeReader },
+      children: { reader: { type: ThemeReader.TYPE, state: {} } },
+    });
+    expect(h.child<ThemeReader>("reader").themeKey).toBe(theme.SYNNAX_DARK.key);
   });
 
   it("loads each font with common ligatures off", async () => {

@@ -44,7 +44,7 @@ var _ = Describe("Validate", func() {
 	var v *validate.Validator
 
 	BeforeEach(func() {
-		v = validate.New("test")
+		v = validate.New()
 	})
 
 	Describe("Exec", func() {
@@ -185,7 +185,7 @@ var _ = Describe("Validate", func() {
 			Expect(decoded.Error()).To(Equal(err.Error()))
 		},
 			Entry("a Ternary failure", func() error {
-				v := validate.New("test")
+				v := validate.New()
 				v.Ternary("field", true, "100% wrong")
 				return v.Error()
 			}()),
@@ -574,6 +574,60 @@ var _ = Describe("Validate", func() {
 				Expect(v.Error()).To(MatchError(ContainSubstring(
 					"coeffs.2: must be greater than the item before it",
 				)))
+			})
+		})
+
+		Describe("MaxSamplesPerRead", func() {
+			const msg = "must be at most 100 times the stream rate"
+			disabled := []bool{false, true, false}
+			enabled := func(i int) bool { return !disabled[i] }
+
+			It("Should accept a read at the limit", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 100, 2, 3, enabled, 100, msg),
+				).To(BeFalse())
+				Expect(v.Error()).To(Succeed())
+			})
+
+			It("Should flag a read over the limit", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 102, 2, 3, enabled, 100, msg),
+				).To(BeTrue())
+				Expect(
+					v.Error(),
+				).To(MatchError(ContainSubstring("sample_rate: " + msg)))
+			})
+
+			It("Should floor the samples of one item", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 101.9, 2, 3, enabled, 100, msg),
+				).To(BeFalse())
+			})
+
+			It("Should count every item when counted is nil", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 100, 2, 3, nil, 100, msg),
+				).To(BeTrue())
+			})
+
+			It("Should count one item when none counts", func() {
+				none := func(int) bool { return false }
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 200, 2, 3, none, 100, msg),
+				).To(BeFalse())
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 202, 2, 0, nil, 100, msg),
+				).To(BeTrue())
+				Expect(
+					v.Error(),
+				).To(MatchError(ContainSubstring("sample_rate: " + msg)))
+			})
+
+			It("Should attach nothing while the stream rate is not positive", func() {
+				Expect(
+					v.MaxSamplesPerRead("sample_rate", 1e12, 0, 3, nil, 100, msg),
+				).To(BeFalse())
+				Expect(v.Error()).To(Succeed())
 			})
 		})
 

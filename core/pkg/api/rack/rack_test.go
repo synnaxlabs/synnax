@@ -259,7 +259,9 @@ var _ = Describe("Create", func() {
 				})},
 			},
 		))
-		Expect(retrieveRack(ctx, r.Key).Integrations).To(Equal([]string{"ni"}))
+		Expect(
+			retrieveRack(ctx, r.Key).Integrations,
+		).To(Equal([]rack.Integration{"ni"}))
 	})
 	It(
 		"Should not let a rack with the Driver role create a rack",
@@ -361,7 +363,7 @@ var _ = Describe("Dispatch rename", func() {
 		ctx SpecContext,
 	) {
 		u := CreateUser(ctx, db, svc)
-		r := rack.Rack{Name: "Before", Integrations: []string{"ni"}}
+		r := rack.Rack{Name: "Before", Integrations: []rack.Integration{"ni"}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Rack.NewWriter(tx).Create(ctx, &r)
 		})).To(Succeed())
@@ -378,7 +380,7 @@ var _ = Describe("Dispatch rename", func() {
 		))
 		renamed := retrieveRack(ctx, r.Key)
 		Expect(renamed.Name).To(Equal("After"))
-		Expect(renamed.Integrations).To(Equal([]string{"ni"}))
+		Expect(renamed.Integrations).To(Equal([]rack.Integration{"ni"}))
 	})
 	It("Should keep the embedded flag of the embedded rack", func(ctx SpecContext) {
 		u := CreateUser(ctx, db, svc)
@@ -653,7 +655,7 @@ var _ = Describe("Delete", func() {
 			Model:    "model",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, &d)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
 		})).To(Succeed())
 		Expect(del(
 			deleterOf(ctx, r),

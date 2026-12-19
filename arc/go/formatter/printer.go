@@ -96,9 +96,9 @@ func newPrinter() *printer {
 func (p *printer) print(tokens []antlr.Token) string {
 	visibleTokens, comments := p.separateTokens(tokens)
 	visibleTokens = dropEmptyImports(visibleTokens)
-	visibleTokens = reorderAuthorityEntries(visibleTokens)
 	p.allComments = comments
-	commentAttacher := newCommentAttacher(comments)
+	commentAttacher := newCommentAttacher(visibleTokens, comments)
+	visibleTokens = reorderAuthorityEntries(visibleTokens)
 
 	for i, tok := range visibleTokens {
 		if tok.GetTokenType() == antlr.TokenEOF {
@@ -112,12 +112,9 @@ func (p *printer) print(tokens []antlr.Token) string {
 		if p.shouldAddTrailingComma(tok, i, visibleTokens) {
 			p.emitChar(",")
 		}
-		if p.isLastTokenOnLine(tok, i, visibleTokens) {
-			trailing := commentAttacher.getTrailingComment(tok)
-			if trailing != nil {
-				p.pendingTrailingComment = " " + strings.TrimSpace(trailing.GetText())
-				p.prevLine = lastLine(trailing)
-			}
+		if trailing := commentAttacher.getTrailingComment(tok); trailing != nil {
+			p.pendingTrailingComment = " " + strings.TrimSpace(trailing.GetText())
+			p.prevLine = lastLine(trailing)
 		}
 		p.prevToken = tok
 	}
@@ -135,11 +132,7 @@ func (p *printer) print(tokens []antlr.Token) string {
 	return out + "\n"
 }
 
-func (p *printer) isLastTokenOnLine(
-	tok antlr.Token,
-	idx int,
-	tokens []antlr.Token,
-) bool {
+func isLastTokenOnLine(tok antlr.Token, idx int, tokens []antlr.Token) bool {
 	if idx+1 >= len(tokens) {
 		return true
 	}
@@ -282,7 +275,11 @@ func (p *printer) emitToken(
 	leadingComments := ca.getLeadingComments(tok)
 	hasLeadingComments := len(leadingComments) > 0
 
-	if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
+	if hasLeadingComments && !p.atLineStart && p.inAuthorityParenContext() {
+		// Reordered entries break the source line order, so a comment above an
+		// entry always starts a new line.
+		p.writeNewline()
+	} else if p.prevLine > 0 && tokLine > p.prevLine && !p.atLineStart {
 		switch {
 		case p.inAuthorityParenContext():
 			// Skip general newline handling inside authority blocks;
@@ -294,9 +291,12 @@ func (p *printer) emitToken(
 		case (p.inlineTriggerList && p.inTriggerListContext()) ||
 			p.inInlineParenList():
 			// Skip - inline contexts don't break on original line positions.
+		case tokType == parser.ArcLexerLPAREN && !hasLeadingComments &&
+			p.isInputListParen(idx, tokens):
+			// The parameters of a declaration stay on the line of its name.
 		case tokType != parser.ArcLexerRBRACE || hasLeadingComments:
 			p.writeNewline()
-			if !hasLeadingComments {
+			if !hasLeadingComments && tokType != parser.ArcLexerRPAREN {
 				lineDiff := tokLine - p.prevLine
 				blankLines := min(lineDiff-1, maxBlankLines)
 				for range blankLines {
@@ -742,7 +742,7 @@ func (p *printer) handleOpenParen(idx int, tokens []antlr.Token) {
 		p.writeIndent()
 	case p.prevToken != nil && p.isBinaryOperator(p.lastTokenType):
 		p.writeSpace()
-	case p.needsSpaceBeforeParen(tokens[idx]):
+	case ctx != parenContextInputList && p.needsSpaceBeforeParen(tokens[idx]):
 		p.writeSpace()
 	}
 
@@ -1109,7 +1109,8 @@ func (p *printer) handleDefault(tok antlr.Token, idx int, tokens []antlr.Token) 
 
 func (p *printer) needsNewlineBefore(tokType int) bool {
 	if p.lastTokenType == parser.ArcLexerEXPORT ||
-		p.lastTokenType == parser.ArcLexerINLINE {
+		p.lastTokenType == parser.ArcLexerINLINE ||
+		p.lastTokenType == parser.ArcLexerDECLARE {
 		return false
 	}
 	switch tokType {
@@ -1314,7 +1315,7 @@ func (p *printer) needsSpaceBeforeParen(tok antlr.Token) bool {
 	}
 	switch p.lastTokenType {
 	case parser.ArcLexerIDENTIFIER:
-		// A gap before `(` makes the name a bare flow node, so the gap is kept.
+		// A gap before `(` is an error that only the user can resolve, so it is kept.
 		return !p.tokensAdjacent(p.prevToken, tok)
 	case parser.ArcLexerIF, parser.ArcLexerAUTHORITY, parser.ArcLexerIMPORT:
 		return true
@@ -1409,48 +1410,53 @@ type authorityEntry struct {
 //	)
 func reorderAuthorityEntries(tokens []antlr.Token) []antlr.Token {
 	result := make([]antlr.Token, 0, len(tokens))
-	i := 0
-	for i < len(tokens) {
-		tok := tokens[i]
-		if tok.GetTokenType() == parser.ArcLexerAUTHORITY &&
-			i+1 < len(tokens) &&
-			tokens[i+1].GetTokenType() == parser.ArcLexerLPAREN {
-			result = append(result, tokens[i], tokens[i+1])
-			i += 2
-			var (
-				entries []authorityEntry
-				entry   authorityEntry
-			)
-			for i < len(tokens) && tokens[i].GetTokenType() != parser.ArcLexerRPAREN {
-				entry.tokens = append(entry.tokens, tokens[i])
-				if tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
-					entry.isDefault = len(entry.tokens) == 1
-					entries = append(entries, entry)
-					entry = authorityEntry{}
-				}
-				i++
-			}
-			if len(entry.tokens) > 0 {
-				entries = append(entries, entry)
-			}
-			for _, e := range entries {
-				if e.isDefault {
-					result = append(result, e.tokens...)
-				}
-			}
-			for _, e := range entries {
-				if !e.isDefault {
-					result = append(result, e.tokens...)
-				}
-			}
-			if i < len(tokens) {
-				result = append(result, tokens[i])
-				i++
-			}
-		} else {
-			result = append(result, tok)
-			i++
+	for i := 0; i < len(tokens); i++ {
+		result = append(result, tokens[i])
+		if tokens[i].GetTokenType() != parser.ArcLexerAUTHORITY ||
+			i+1 >= len(tokens) ||
+			tokens[i+1].GetTokenType() != parser.ArcLexerLPAREN {
+			continue
 		}
+		end := i + 2
+		for end < len(tokens) && tokens[end].GetTokenType() != parser.ArcLexerRPAREN {
+			end++
+		}
+		result = append(result, tokens[i+1])
+		result = append(result, defaultEntriesFirst(tokens[i+2:end])...)
+		// The next pass appends the closing paren.
+		i = end - 1
 	}
 	return result
+}
+
+// defaultEntriesFirst returns the tokens of the entries of an authority block with the
+// default entries first.
+func defaultEntriesFirst(block []antlr.Token) []antlr.Token {
+	var (
+		entries []authorityEntry
+		entry   authorityEntry
+	)
+	for _, tok := range block {
+		entry.tokens = append(entry.tokens, tok)
+		if tok.GetTokenType() == parser.ArcLexerINTEGER_LITERAL {
+			entry.isDefault = len(entry.tokens) == 1
+			entries = append(entries, entry)
+			entry = authorityEntry{}
+		}
+	}
+	if len(entry.tokens) > 0 {
+		entries = append(entries, entry)
+	}
+	ordered := make([]antlr.Token, 0, len(block))
+	for _, e := range entries {
+		if e.isDefault {
+			ordered = append(ordered, e.tokens...)
+		}
+	}
+	for _, e := range entries {
+		if !e.isDefault {
+			ordered = append(ordered, e.tokens...)
+		}
+	}
+	return ordered
 }

@@ -7,17 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Literal
-
 from pydantic import BaseModel
 
 from alamos import Instrumentation, trace
 from freighter import Empty, UnaryClient
 from synnax import group as group_
+from synnax.channel import actions
 from synnax.channel.payload import Key, Params, Payload, lookups
 from synnax.channel.types_gen import New
 from synnax.transport import send_batch
-from synnax.util import DispatchRequest, SetAction
+from synnax.util import DispatchRequest
 from x import patch
 
 
@@ -35,16 +34,7 @@ class _DeleteRequest(BaseModel):
     names: list[str] | tuple[str, ...] | None = None
 
 
-class _RenamePayload(BaseModel):
-    name: str
-
-
-class _RenameAction(BaseModel):
-    type: Literal["rename"] = "rename"
-    rename: _RenamePayload
-
-
-_DispatchRequest = DispatchRequest[Key, _RenameAction | SetAction]
+_DispatchRequest = DispatchRequest[Key, actions.Action]
 
 
 class Writer:
@@ -86,7 +76,7 @@ class Writer:
     ) -> None:
         reqs = [
             _DispatchRequest(
-                key=k, actions=[_RenameAction(rename=_RenamePayload(name=n))]
+                key=k, actions=[actions.rename(actions.RenamePayload(name=n))]
             )
             for k, n in zip(keys, names, strict=True)
         ]
@@ -95,12 +85,6 @@ class Writer:
     @trace("debug")
     def set_group(self, keys: list[Key], group: group_.Key | None) -> None:
         value = None if group is None else str(group)
-        action = SetAction(set=patch.Set(path=["group"], value=value))
+        action = actions.set(patch.Set(path=["group"], value=value))
         reqs = [_DispatchRequest(key=k, actions=[action]) for k in keys]
         send_batch(self._client, "/channel/dispatch", reqs)
-
-    @trace("debug")
-    def set_expression(self, key: Key, expression: str) -> None:
-        action = SetAction(set=patch.Set(path=["expression"], value=expression))
-        req = _DispatchRequest(key=key, actions=[action])
-        self._client.send("/channel/dispatch", req, Empty)

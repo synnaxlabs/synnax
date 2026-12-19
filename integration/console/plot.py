@@ -102,7 +102,7 @@ class Plot(ConsolePage):
         :returns: The CSV file contents as a string.
         """
         self.layout.show_visualization_toolbar()
-        click_past(self.page.get_by_role("button", name="Download as CSV", exact=True))
+        click_past(self.page.get_by_role("button", name="Download data", exact=True))
 
         self.page.get_by_text("Download data for").wait_for(
             state="visible", timeout=5000
@@ -211,12 +211,9 @@ class Plot(ConsolePage):
         """
         channels.show_channels()
 
-        # The channel tree is windowed, so the row must be scrolled into the
-        # DOM before it can be dragged.
+        # The channel tree is windowed, so the row must be scrolled into the DOM before
+        # it can be dragged.
         channel_item = channels.tree.wait_for_name("channel:", channel_name)
-
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
 
         self.layout.drag(channel_item, self.pane_locator)
         channels.hide_channels()
@@ -239,8 +236,8 @@ class Plot(ConsolePage):
         self.notifications.close_all()
         channels.show_channels()
 
-        # The channel tree is windowed, so the row must be scrolled into the
-        # DOM before it can be dragged.
+        # The channel tree is windowed, so the row must be scrolled into the DOM before
+        # it can be dragged.
         channel_item = channels.tree.wait_for_name("channel:", channel_name)
 
         self.layout.show_visualization_toolbar()
@@ -294,8 +291,6 @@ class Plot(ConsolePage):
 
         :returns: The center of the selection, in page pixels.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         box = self.pane_locator.bounding_box()
         if not box:
             raise RuntimeError("Could not get plot bounding box")
@@ -331,8 +326,6 @@ class Plot(ConsolePage):
         The button only exists in the DOM when at least one range intersects
         the current plot viewport.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--range)"
         )
@@ -363,8 +356,6 @@ class Plot(ConsolePage):
 
         The button only exists while the plot has a break, shown or hidden.
         """
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--split-x)"
         )
@@ -389,8 +380,6 @@ class Plot(ConsolePage):
     def _open_menu(self) -> None:
         """Open the plot menu over the left quarter of the plot, clear of the seam
         between two ranges of equal length."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         box = self.pane_locator.bounding_box()
         if box is None:
             raise RuntimeError("Could not get plot bounding box")
@@ -418,14 +407,10 @@ class Plot(ConsolePage):
         """Reload the Console from the plot menu and wait for the plot to show."""
         with self.page.expect_navigation(wait_until="load", timeout=30000):
             self.select_menu_option("Reload Console")
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         self.pane_locator.wait_for(state="visible", timeout=10000)
 
     def get_range_strip(self) -> Locator:
         """Return the strip above the plot that shows the plot's ranges."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(".pluto-lineplot-range-provider")
 
     def click_range(self, *, button: Literal["left", "right"] = "left") -> None:
@@ -446,8 +431,6 @@ class Plot(ConsolePage):
 
     def get_pause_toggle(self) -> Locator:
         """Return the button that pauses and resumes live plotting."""
-        if not self.pane_locator:
-            raise RuntimeError("Plot pane locator not available")
         return self.pane_locator.locator(
             ".console-controls button:has(.lyra-icon--pause), "
             ".console-controls button:has(.lyra-icon--play)"
@@ -474,8 +457,7 @@ class Plot(ConsolePage):
 
     def focus(self) -> None:
         """Bring focus onto the plot pane so keyboard triggers fire on it."""
-        if self.pane_locator is not None:
-            self.pane_locator.click()
+        self.pane_locator.click()
 
     def undo(self) -> None:
         """Cmd/Ctrl + Z — pop the last entry off the undo stack."""

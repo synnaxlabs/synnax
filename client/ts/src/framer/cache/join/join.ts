@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
@@ -39,6 +39,15 @@ interface Span {
   from: number;
   to: number;
   offset: number;
+}
+
+// The positions [pos, pos + length) of a remembered index series that hold the Core
+// alignments of the samples [at, at + length) of a data series.
+interface Part {
+  mapped: Mapped;
+  pos: number;
+  at: number;
+  length: number;
 }
 
 // Returns the spans of the positions [pos, end) of an index series, one per run.
@@ -85,9 +94,6 @@ class Member {
   // oldest leave past a cap, since the catch-up read fetches their span anyway.
   held: Series[] = [];
   refs = 0;
-  // historyless is true when the channel has no history to read, so its first sample
-  // in a block takes the offset its timestamp gives.
-  historyless = false;
   // from is the first raw block the member's catch-up read must fetch, when known.
   from: number | null = null;
   // fresh is true from a landing until the member places a streamed sample.
@@ -139,6 +145,20 @@ class Join {
         return { mapped, pos: Number(pos) };
     }
     return null;
+  }
+
+  // Returns the parts of the remembered index series that hold the Core alignments of
+  // the series' samples, in order, or null when one of them has none.
+  cover(s: Series): Part[] | null {
+    const parts: Part[] = [];
+    for (let at = 0; at < s.length;) {
+      const found = this.locate(s.alignment + BigInt(at));
+      if (found == null) return null;
+      const length = Math.min(s.length - at, found.mapped.series.length - found.pos);
+      parts.push({ ...found, at, length });
+      at += length;
+    }
+    return parts;
   }
 
   // Returns true when the series ends before every remembered index series of its
@@ -297,7 +317,7 @@ export class Joins {
       const m = j.members.get(key);
       if (m == null || m.wait !== wait) return;
       m.joined = true;
-      m.historyless = historyless;
+      this.store.setHistoryless(key, historyless);
       m.from = null;
       m.fresh = true;
     });
@@ -451,6 +471,7 @@ export class Joins {
       timeRange,
       alignment: HELD_ALIGNMENT + s.alignment,
       clock,
+      trusted: true,
     });
     this.copies.set(s, copy);
     return copy;
@@ -481,6 +502,7 @@ export class Joins {
         timeRange: s.timeRange.isZero ? s.timeRange : new TimeRange(start, end),
         alignment: s.alignment,
         clock: s.clock,
+        trusted: true,
       }),
     ];
   }
@@ -501,9 +523,28 @@ export class Joins {
   // Returns the stamps of a held data series from the index series that the join holds
   // at its Core alignments, or undefined while it holds none for some of them.
   private heldTime(j: Join, s: Series): Series | undefined {
-    const at = this.timesAt(j, s.alignment);
-    if (at == null || at.pos + s.length > at.times.length) return undefined;
-    return at.times.sub(at.pos, at.pos + s.length);
+    const parts: Series[] = [];
+    let at = 0;
+    do {
+      const found = this.timesAt(j, s.alignment + BigInt(at));
+      if (found == null) return undefined;
+      const length = Math.min(s.length - at, found.times.length - found.pos);
+      parts.push(found.times.sub(found.pos, found.pos + length));
+      at += length;
+    } while (at < s.length);
+    if (parts.length === 1) return parts[0];
+    const data = new BigInt64Array(s.length);
+    parts.reduce((i, p) => {
+      data.set(p.data as BigInt64Array, i);
+      return i + p.length;
+    }, 0);
+    return new Series({
+      data,
+      dataType: DataType.TIMESTAMP,
+      timeRange: new TimeRange(parts[0].timeRange.start, parts.at(-1)!.timeRange.end),
+      alignment: s.alignment,
+      clock: j.index,
+    });
   }
 
   // Cuts a held data series into pieces at the block offsets of the index samples that
@@ -511,19 +552,18 @@ export class Joins {
   private cut(j: Join, s: Series): Held[] {
     const cached = this.pieces.get(s);
     if (cached != null) return cached;
-    const at = j.locate(s.alignment);
-    if (at == null || at.pos + s.length > at.mapped.series.length) {
+    const parts = j.cover(s);
+    if (parts == null) {
       // The join forgot the index series of a series that precedes the ones it keeps.
       if (j.precedes(s)) this.pieces.set(s, []);
       return [];
     }
-    const { series: times, runs } = at.mapped;
-    const held = spansOf(runs, at.pos, at.pos + s.length).map(
-      ({ block, from, to, offset }) => ({
-        series: piece(s, from - at.pos, to - at.pos, times, from, block, offset),
+    const held = parts.flatMap(({ mapped: { series: times, runs }, pos, at, length }) =>
+      spansOf(runs, pos, pos + length).map(({ block, from, to, offset }) => ({
+        series: piece(s, at + from - pos, at + to - pos, times, from, block, offset),
         time: times.sub(from, to),
         stretch: cacheBlock.domainOf(s.alignment),
-      }),
+      })),
     );
     this.pieces.set(s, held);
     return held;
@@ -584,15 +624,11 @@ export class Joins {
         m.hold(s);
         continue;
       }
-      const at = j.locate(s.alignment);
+      const parts = j.cover(s);
       // The stream carried the series before its index, and the catch-up read fetched
       // its span.
-      if (at == null && j.precedes(s)) continue;
-      if (
-        at == null ||
-        at.pos + s.length > at.mapped.series.length ||
-        !this.place(m, s, at.mapped, at.pos)
-      ) {
+      if (parts == null && j.precedes(s)) continue;
+      if (parts == null || !this.place(m, s, parts)) {
         this.waitMember(m);
         m.hold(s);
       }
@@ -610,32 +646,39 @@ export class Joins {
   // hole at the member's first placement after a landing holds samples the read missed
   // and the stream did not carry, as when the Core committed the index past the
   // channel, so it returns false.
-  private place(
-    m: Member,
-    s: Series,
-    { series: times, runs }: Mapped,
-    pos: number,
-  ): boolean {
+  private place(m: Member, s: Series, parts: Part[]): boolean {
     const pieces: Array<{ block: cacheBlock.Raw; p: Series; newRun: boolean }> = [];
-    for (const span of spansOf(runs, pos, pos + s.length)) {
-      const block = this.store.raw(m.key, span.block);
-      let { from, offset } = span;
-      const { to } = span;
-      const held = block.count(s.clock) - offset;
-      if (held >= to - from) continue;
-      if (held > 0) {
-        from += held;
-        offset += held;
-      } else if (held < 0 && m.fresh && !m.historyless) {
-        m.from = Math.min(m.from ?? span.block, span.block);
-        return false;
+    // The count of each block once the pieces before land.
+    const counts = new Map<number, number>();
+    for (const { mapped, pos, at, length } of parts)
+      for (const span of spansOf(mapped.runs, pos, pos + length)) {
+        const block = this.store.raw(m.key, span.block);
+        let { from, offset } = span;
+        const { to } = span;
+        const held = (counts.get(span.block) ?? block.count(s.clock)) - offset;
+        if (held >= to - from) continue;
+        if (held > 0) {
+          from += held;
+          offset += held;
+        } else if (held < 0 && m.fresh && !this.store.isHistoryless(m.key)) {
+          m.from = Math.min(m.from ?? span.block, span.block);
+          return false;
+        }
+        counts.set(span.block, offset + to - from);
+        pieces.push({
+          block,
+          p: piece(
+            s,
+            at + from - pos,
+            at + to - pos,
+            mapped.series,
+            from,
+            span.block,
+            offset,
+          ),
+          newRun: at === 0 && from === pos && startsRun(s),
+        });
       }
-      pieces.push({
-        block,
-        p: piece(s, from - pos, to - pos, times, from, span.block, offset),
-        newRun: from === pos && startsRun(s),
-      });
-    }
     if (pieces.length === 0) return true;
     pieces.forEach(({ block, p, newRun }) => this.append(block, s, p, newRun));
     m.fresh = false;
@@ -677,5 +720,6 @@ const piece = (
     timeRange: new TimeRange(start, end),
     alignment: cacheBlock.alignmentOf(block, offset),
     clock: s.clock,
+    trusted: true,
   });
 };

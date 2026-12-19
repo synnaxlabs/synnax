@@ -66,20 +66,20 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 		)
 		reopen := func() {
 			GinkgoHelper()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			db = MustSucceed(
 				cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
 			)
 		}
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 		})
 		db = MustSucceed(cesium.Open(
@@ -173,9 +173,9 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			errs      = make(chan error, 8)
 			db        *cesium.DB
 		)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if db != nil {
-				Expect(db.Close()).To(Succeed())
+				Expect(db.Close(ctx)).To(Succeed())
 			}
 		})
 		db = MustSucceed(cesium.Open(
@@ -204,15 +204,20 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			telem.NewSeriesV[int64](1, 2),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
-		Expect(mem.Exists(dir)).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		// The call holds the files of the key, so their removal comes after the key
+		// leaves Keys.
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(cesium.Frame) error {
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data)))
+			Expect(mem.Exists(dir)).To(BeTrue())
+			return nil
+		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(errRootSync),
@@ -238,12 +243,12 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		}
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		db = MustSucceed(
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),

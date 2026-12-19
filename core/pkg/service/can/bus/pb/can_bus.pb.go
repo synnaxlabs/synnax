@@ -34,7 +34,7 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Backend is the driver library that the Driver reaches a CAN bus through.
+// Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend int32
 
 const (
@@ -134,7 +134,7 @@ type StatusDetails struct {
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// bus is the key of the bus.
 	Bus string `protobuf:"bytes,2,opt,name=bus,proto3" json:"bus,omitempty"`
-	// connected is true when a task on the bus holds its interface open.
+	// connected is true when a task on the bus holds its adapter open.
 	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -191,7 +191,7 @@ func (x *StatusDetails) GetConnected() bool {
 	return false
 }
 
-// Bus is a CAN bus that a rack's Driver reaches through a network interface.
+// Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 type Bus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the bus.
@@ -200,20 +200,17 @@ type Bus struct {
 	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the bus.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// backend is the driver library that the Driver reaches the bus through.
-	Backend Backend `protobuf:"varint,4,opt,name=backend,proto3,enum=service.can_bus.pb.Backend" json:"backend,omitempty"`
-	// interface is the name of the network interface that the Driver opens to reach the
-	// bus, such as can0.
-	Interface string `protobuf:"bytes,5,opt,name=interface,proto3" json:"interface,omitempty"`
+	// adapter is the CAN adapter that the Driver opens to reach the bus.
+	Adapter *Adapter `protobuf:"bytes,4,opt,name=adapter,proto3" json:"adapter,omitempty"`
 	// bitrate is the nominal bitrate of the bus, in bits/s.
-	Bitrate uint32 `protobuf:"varint,6,opt,name=bitrate,proto3" json:"bitrate,omitempty"`
+	Bitrate uint32 `protobuf:"varint,5,opt,name=bitrate,proto3" json:"bitrate,omitempty"`
 	// fd configures CAN FD. Absent when the bus carries only classic frames.
-	Fd *FD `protobuf:"bytes,7,opt,name=fd,proto3,oneof" json:"fd,omitempty"`
+	Fd *FD `protobuf:"bytes,6,opt,name=fd,proto3,oneof" json:"fd,omitempty"`
 	// listen_only is true when the Driver never sends or acknowledges a frame on the bus.
 	// Only read tasks can use the bus.
-	ListenOnly bool `protobuf:"varint,8,opt,name=listen_only,json=listenOnly,proto3" json:"listen_only,omitempty"`
+	ListenOnly bool `protobuf:"varint,7,opt,name=listen_only,json=listenOnly,proto3" json:"listen_only,omitempty"`
 	// status is the current status of the bus.
-	Status        *pb.Status `protobuf:"bytes,11,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,10,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -269,18 +266,11 @@ func (x *Bus) GetName() string {
 	return ""
 }
 
-func (x *Bus) GetBackend() Backend {
+func (x *Bus) GetAdapter() *Adapter {
 	if x != nil {
-		return x.Backend
+		return x.Adapter
 	}
-	return Backend_BACKEND_UNSPECIFIED
-}
-
-func (x *Bus) GetInterface() string {
-	if x != nil {
-		return x.Interface
-	}
-	return ""
+	return nil
 }
 
 func (x *Bus) GetBitrate() uint32 {
@@ -646,6 +636,118 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+type AdapterSocketcanPayload struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// interface is the name of the network interface that the Driver opens, such as can0.
+	Interface     string `protobuf:"bytes,1,opt,name=interface,proto3" json:"interface,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdapterSocketcanPayload) Reset() {
+	*x = AdapterSocketcanPayload{}
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdapterSocketcanPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdapterSocketcanPayload) ProtoMessage() {}
+
+func (x *AdapterSocketcanPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdapterSocketcanPayload.ProtoReflect.Descriptor instead.
+func (*AdapterSocketcanPayload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AdapterSocketcanPayload) GetInterface() string {
+	if x != nil {
+		return x.Interface
+	}
+	return ""
+}
+
+// Adapter is the CAN adapter that the Driver opens to reach a bus.
+type Adapter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Variant:
+	//
+	//	*Adapter_Socketcan
+	Variant       isAdapter_Variant `protobuf_oneof:"variant"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Adapter) Reset() {
+	*x = Adapter{}
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Adapter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Adapter) ProtoMessage() {}
+
+func (x *Adapter) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Adapter.ProtoReflect.Descriptor instead.
+func (*Adapter) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Adapter) GetVariant() isAdapter_Variant {
+	if x != nil {
+		return x.Variant
+	}
+	return nil
+}
+
+func (x *Adapter) GetSocketcan() *AdapterSocketcanPayload {
+	if x != nil {
+		if x, ok := x.Variant.(*Adapter_Socketcan); ok {
+			return x.Socketcan
+		}
+	}
+	return nil
+}
+
+type isAdapter_Variant interface {
+	isAdapter_Variant()
+}
+
+type Adapter_Socketcan struct {
+	Socketcan *AdapterSocketcanPayload `protobuf:"bytes,1,opt,name=socketcan,proto3,oneof"`
+}
+
+func (*Adapter_Socketcan) isAdapter_Variant() {}
+
 var File_core_pkg_service_can_bus_pb_can_bus_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
@@ -656,22 +758,21 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x10\n" +
 	"\x03bus\x18\x02 \x01(\tR\x03bus\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xd2\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xb4\x02\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x125\n" +
-	"\abackend\x18\x04 \x01(\x0e2\x1b.service.can_bus.pb.BackendR\abackend\x12\x1c\n" +
-	"\tinterface\x18\x05 \x01(\tR\tinterface\x12\x18\n" +
-	"\abitrate\x18\x06 \x01(\rR\abitrate\x12+\n" +
-	"\x02fd\x18\a \x01(\v2\x16.service.can_bus.pb.FDH\x00R\x02fd\x88\x01\x01\x12\x1f\n" +
-	"\vlisten_only\x18\b \x01(\bR\n" +
+	"\aadapter\x18\x04 \x01(\v2\x1b.service.can_bus.pb.AdapterR\aadapter\x12\x18\n" +
+	"\abitrate\x18\x05 \x01(\rR\abitrate\x12+\n" +
+	"\x02fd\x18\x06 \x01(\v2\x16.service.can_bus.pb.FDH\x00R\x02fd\x88\x01\x01\x12\x1f\n" +
+	"\vlisten_only\x18\a \x01(\bR\n" +
 	"listenOnly\x126\n" +
-	"\x06status\x18\v \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\x05\n" +
+	"\x06status\x18\n" +
+	" \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\x05\n" +
 	"\x03_fdB\t\n" +
-	"\a_statusJ\x04\b\t\x10\n" +
-	"J\x04\b\n" +
-	"\x10\v\">\n" +
+	"\a_statusJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.can_bus.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -697,7 +798,12 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack*9\n" +
+	"\x05_rack\"7\n" +
+	"\x17AdapterSocketcanPayload\x12\x1c\n" +
+	"\tinterface\x18\x01 \x01(\tR\tinterface\"a\n" +
+	"\aAdapter\x12K\n" +
+	"\tsocketcan\x18\x01 \x01(\v2+.service.can_bus.pb.AdapterSocketcanPayloadH\x00R\tsocketcanB\t\n" +
+	"\avariant*9\n" +
 	"\aBackend\x12\x17\n" +
 	"\x13BACKEND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11BACKEND_SOCKETCAN\x10\x01B\xc0\x01\n" +
@@ -716,25 +822,27 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP() []byte {
 }
 
 var file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_core_pkg_service_can_bus_pb_can_bus_proto_goTypes = []any{
-	(Backend)(0),          // 0: service.can_bus.pb.Backend
-	(*FD)(nil),            // 1: service.can_bus.pb.FD
-	(*StatusDetails)(nil), // 2: service.can_bus.pb.StatusDetails
-	(*Bus)(nil),           // 3: service.can_bus.pb.Bus
-	(*WhereList)(nil),     // 4: service.can_bus.pb.WhereList
-	(*UuidList)(nil),      // 5: service.can_bus.pb.UuidList
-	(*UuidSet)(nil),       // 6: service.can_bus.pb.UuidSet
-	(*RackKeyList)(nil),   // 7: service.can_bus.pb.RackKeyList
-	(*RackKeySet)(nil),    // 8: service.can_bus.pb.RackKeySet
-	(*Where)(nil),         // 9: service.can_bus.pb.Where
-	(*pb.Status)(nil),     // 10: service.status.pb.Status
-	(*pb1.String)(nil),    // 11: x.filter.pb.String
+	(Backend)(0),                    // 0: service.can_bus.pb.Backend
+	(*FD)(nil),                      // 1: service.can_bus.pb.FD
+	(*StatusDetails)(nil),           // 2: service.can_bus.pb.StatusDetails
+	(*Bus)(nil),                     // 3: service.can_bus.pb.Bus
+	(*WhereList)(nil),               // 4: service.can_bus.pb.WhereList
+	(*UuidList)(nil),                // 5: service.can_bus.pb.UuidList
+	(*UuidSet)(nil),                 // 6: service.can_bus.pb.UuidSet
+	(*RackKeyList)(nil),             // 7: service.can_bus.pb.RackKeyList
+	(*RackKeySet)(nil),              // 8: service.can_bus.pb.RackKeySet
+	(*Where)(nil),                   // 9: service.can_bus.pb.Where
+	(*AdapterSocketcanPayload)(nil), // 10: service.can_bus.pb.AdapterSocketcanPayload
+	(*Adapter)(nil),                 // 11: service.can_bus.pb.Adapter
+	(*pb.Status)(nil),               // 12: service.status.pb.Status
+	(*pb1.String)(nil),              // 13: x.filter.pb.String
 }
 var file_core_pkg_service_can_bus_pb_can_bus_proto_depIdxs = []int32{
-	0,  // 0: service.can_bus.pb.Bus.backend:type_name -> service.can_bus.pb.Backend
+	11, // 0: service.can_bus.pb.Bus.adapter:type_name -> service.can_bus.pb.Adapter
 	1,  // 1: service.can_bus.pb.Bus.fd:type_name -> service.can_bus.pb.FD
-	10, // 2: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
+	12, // 2: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
 	9,  // 3: service.can_bus.pb.WhereList.values:type_name -> service.can_bus.pb.Where
 	5,  // 4: service.can_bus.pb.UuidSet.in:type_name -> service.can_bus.pb.UuidList
 	7,  // 5: service.can_bus.pb.RackKeySet.in:type_name -> service.can_bus.pb.RackKeyList
@@ -742,13 +850,14 @@ var file_core_pkg_service_can_bus_pb_can_bus_proto_depIdxs = []int32{
 	4,  // 7: service.can_bus.pb.Where.or:type_name -> service.can_bus.pb.WhereList
 	9,  // 8: service.can_bus.pb.Where.not:type_name -> service.can_bus.pb.Where
 	6,  // 9: service.can_bus.pb.Where.key:type_name -> service.can_bus.pb.UuidSet
-	11, // 10: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
+	13, // 10: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
 	8,  // 11: service.can_bus.pb.Where.rack:type_name -> service.can_bus.pb.RackKeySet
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	10, // 12: service.can_bus.pb.Adapter.socketcan:type_name -> service.can_bus.pb.AdapterSocketcanPayload
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_can_bus_pb_can_bus_proto_init() }
@@ -760,13 +869,16 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[7].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[8].OneofWrappers = []any{}
+	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[10].OneofWrappers = []any{
+		(*Adapter_Socketcan)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc), len(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

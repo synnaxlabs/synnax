@@ -12,16 +12,23 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_
+from synnax import channel as channel_, group as group_, project as project_
+from synnax.channel.retrieve import Retriever
+from synnax.exceptions import NotFoundError
+from synnax.group import member as group_member
 from synnax.lineplot import actions_gen
 from synnax.lineplot.types_gen import (
     Key,
     LinePlot,
     RetrieveRequest,
     RetrieveResponse,
+    TimeXAxisKind,
+    ValueXAxisKind,
     Where,
     WhereInput,
+    XAxisKind,
 )
+from synnax.telem import DataType
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
@@ -36,14 +43,16 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting line plots on a Synnax
+    """Client for creating, retrieving, editing, and deleting line plots on a Synnax
     Core. A line plot belongs to a project.
     """
 
     _client: UnaryClient
+    _channels: Retriever
 
-    def __init__(self, client: UnaryClient) -> None:
+    def __init__(self, client: UnaryClient, channels: Retriever) -> None:
         self._client = client
+        self._channels = channels
 
     @overload
     def create(self, *, name: str, project: project_.Key) -> LinePlot: ...
@@ -172,9 +181,55 @@ class Client:
         :param key: The key of the line plot to rename.
         :param name: The new name for the line plot.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a line plot, in order, in one transaction.
+
+        :param key: The key of the line plot.
+        :param actions: The actions to apply, such as ``lineplot.add_channel`` and
+            ``lineplot.set_axis_bounds``.
+        :raises NotFoundError: If no line plot has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/lineplot/dispatch", req, Empty)
+
+    def set_x_channel(self, key: Key, channel: channel_.Key | None = None) -> None:
+        """Plot the lines of a line plot against a channel, or against time when the
+        channel is None. A timestamp channel plots against time in the time mode the
+        plot has, or absolute time when the plot does not plot against time. Any other
+        channel plots against its values. A change of the channel or of what the plot
+        plots against returns the x-axis bounds to auto.
+
+        :param key: The key of the line plot.
+        :param channel: The key of the x channel, or None to plot against time.
+        :raises NotFoundError: If no channel has the key.
+        """
+        kind: XAxisKind | None = None
+        if channel is not None:
+            found = self._channels.retrieve(channel)
+            if len(found) == 0:
+                raise NotFoundError(f"Channel {channel} not found")
+            if found[0].data_type != DataType.TIMESTAMP:
+                kind = ValueXAxisKind()
+        if kind is None:
+            # Only a time kind carries state of the plot: its time mode.
+            current = self.retrieve(key=key).axes.x1.kind
+            kind = (
+                TimeXAxisKind(mode=current.mode)
+                if isinstance(current, TimeXAxisKind)
+                else TimeXAxisKind()
+            )
+        action = actions_gen.set_x_channel(
+            actions_gen.SetXChannelPayload(channel=channel, kind=kind)
+        )
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete one or more line plots by key.
@@ -184,3 +239,12 @@ class Client:
         self._client.send(
             "/lineplot/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves line plots into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the line plots into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/lineplot/dispatch", keys, group)

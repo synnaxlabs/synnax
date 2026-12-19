@@ -9,7 +9,11 @@
 
 #pragma once
 
+#include <cstddef>
+#include <limits>
 #include <mutex>
+#include <optional>
+#include <string>
 
 #include "absl/log/log.h"
 
@@ -25,6 +29,17 @@
 #include "driver/transform/transform.h"
 
 namespace driver::common {
+/// @brief the most samples a read task reads at once, summed across its channels. It
+/// bounds the size of the buffers that the task allocates for each read.
+constexpr std::size_t MAX_SAMPLES_PER_READ = 100'000'000;
+
+/// @brief returns a * b, or std::nullopt when the product does not fit in a size_t.
+inline std::optional<std::size_t>
+checked_mul(const std::size_t a, const std::size_t b) {
+    if (a != 0 && b > std::numeric_limits<std::size_t>::max() / a) return std::nullopt;
+    return a * b;
+}
+
 /// @brief common read task configuration shared across hardware acquisition tasks.
 /// Wraps the schema-generated read config (auto_start, data_saving_disabled,
 /// sample_rate, stream_rate) with the Driver-only timing options, so the field set
@@ -50,6 +65,40 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
                 "sample_rate",
                 "must be greater than or equal to stream rate"
             );
+        else if (
+            this->sample_rate.hz() / this->stream_rate.hz() >
+            static_cast<double>(MAX_SAMPLES_PER_READ)
+        )
+            cfg.field_err(
+                "sample_rate",
+                "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                    " times the stream rate"
+            );
+    }
+
+    /// @brief returns the number of samples that each channel gets in one read, or 0
+    /// when the stream rate is not positive or the ratio of the rates is too large.
+    [[nodiscard]] std::size_t chan_samples_per_read() const {
+        if (this->stream_rate <= x::telem::Rate(0)) return 0;
+        const double ratio = this->sample_rate.hz() / this->stream_rate.hz();
+        if (!(ratio <= static_cast<double>(MAX_SAMPLES_PER_READ))) return 0;
+        return static_cast<std::size_t>(ratio);
+    }
+
+    /// @brief adds a field error to cfg when a read of samples_per_chan samples from
+    /// each of n_channels channels holds more than MAX_SAMPLES_PER_READ samples.
+    static void check_read_size(
+        x::json::Parser &cfg,
+        const std::size_t samples_per_chan,
+        const std::size_t n_channels
+    ) {
+        const auto total = checked_mul(samples_per_chan, n_channels);
+        if (total.has_value() && *total <= MAX_SAMPLES_PER_READ) return;
+        cfg.field_err(
+            "sample_rate",
+            "must be at most " + std::to_string(MAX_SAMPLES_PER_READ) +
+                " times the stream rate, divided by the number of channels"
+        );
     }
 };
 
@@ -106,6 +155,8 @@ struct Source {
     /// @brief an optional function called to stop the source.
     virtual x::errors::Error stop() { return x::errors::NIL; }
 
+    /// @brief reads the next frame into data. With a temporary error, the task writes
+    /// data before it backs off, so clear data unless it holds samples to keep.
     virtual ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) = 0;
 
     /// @brief unblocks a read when the task stops. Called on the stopping thread after
@@ -161,7 +212,7 @@ class ReadTask final : public driver::task::Task {
             this->writer_open = false;
             this->wait.reset();
             this->waiting_warned = false;
-            this->p.state.set_background_warning({});
+            this->p.state.set_background_warning(common::Background::CoreWait, {});
         }
 
         void writer_opened() override {
@@ -172,7 +223,7 @@ class ReadTask final : public driver::task::Task {
         void waiting_for_core(const x::errors::Error &err) override {
             const auto warning = this->wait.failed(err, x::telem::Timestamp::now());
             this->waiting_warned = !warning.empty();
-            this->p.state.set_background_warning(warning);
+            this->p.state.set_background_warning(common::Background::CoreWait, warning);
         }
 
         void interrupt() override { this->internal->interrupt(); }
@@ -196,7 +247,7 @@ class ReadTask final : public driver::task::Task {
             if (this->waiting_warned &&
                 this->wait.recovered(x::telem::Timestamp::now())) {
                 this->waiting_warned = false;
-                this->p.state.set_background_warning({});
+                this->p.state.set_background_warning(common::Background::CoreWait, {});
             }
             auto [err, warning] = this->internal->read(breaker, fr);
             // Three cases.
@@ -216,6 +267,8 @@ class ReadTask final : public driver::task::Task {
                     LOG(WARNING)
                         << this->p.name() << ": [" << err.type() << "] " << description;
                     this->p.state.send_warning("Failed to read data", description);
+                    if (const auto tare_err = this->p.tare.transform(fr))
+                        return tare_err;
                 } else if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR) << this->p.name() << ": " << err.message();
                 return err;
@@ -296,7 +349,16 @@ public:
             ctx,
             breaker_cfg,
             std::move(source),
-            bypass::pipeline::create_writer_factory(ctx)
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                task.key,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            )
         ) {}
 
     /// @brief executes the given command on the task.

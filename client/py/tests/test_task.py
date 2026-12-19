@@ -20,6 +20,8 @@ import synnax as sy
 from freighter import UnaryClient
 from synnax import task
 from tests.channel import create_indexed
+from tests.conftest import HOST, PORT
+from tests.user import create_user
 from x import filter, net
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
@@ -85,6 +87,53 @@ def _read_command(client: sy.Synnax, ready: threading.Event) -> sy.task.Command:
         f = s.read(timeout=5)
     assert f is not None
     return sy.task.Command.model_validate(f["sy_task_cmd"][0])
+
+
+def _read_commands(
+    client: sy.Synnax, ready: threading.Event, count: int
+) -> list[sy.task.Command]:
+    """Sets ready once it streams task commands, then returns the next count
+    commands."""
+    cmds: list[sy.task.Command] = []
+    with client.open_streamer("sy_task_cmd") as s:
+        ready.set()
+        while len(cmds) < count:
+            f = s.read(timeout=5)
+            assert f is not None
+            cmds.extend(sy.task.Command.model_validate(c) for c in f["sy_task_cmd"])
+    return cmds
+
+
+def _commanding_client(client: sy.Synnax) -> sy.Synnax:
+    """Returns the client of a new user that can send task commands and stream
+    statuses, but cannot retrieve any task."""
+    channels = client.channels.retrieve(["sy_task_cmd", "sy_status_set"])
+    role = client.access.roles.create(sy.Role(name=f"command_{random_name()}"))
+    client.access.policies.create(
+        sy.Policy(
+            name="command",
+            objects=[
+                *(ch.resource_id for ch in channels),
+                *(sy.resource.ID(type="framer", key=str(ch.key)) for ch in channels),
+            ],
+            actions=["retrieve", "create"],
+            role=role.key,
+        )
+    )
+    # A streamer drops each status that its subject cannot retrieve.
+    client.access.policies.create(
+        sy.Policy(
+            name="statuses",
+            objects=[sy.status.TYPE_RESOURCE_ID],
+            actions=["retrieve"],
+            role=role.key,
+        )
+    )
+    username = str(uuid4())
+    create_user(client, username, "command", role.key)
+    return sy.Synnax(
+        host=HOST, port=PORT, username=username, password="command", insecure=True
+    )
 
 
 def _reply_to_next_command(
@@ -233,6 +282,29 @@ class TestTaskClient:
         assert renamed.name == "After Rename"
         assert renamed.config == task.config
         assert renamed.config["routing_key"] == routing_key
+
+    def test_dispatch(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should change the name and config of a task in one dispatch."""
+        t = client.tasks.create(
+            name="Before",
+            type="pagerduty_alert",
+            config={"routing_key": str(create_routing_key())},
+        )
+        routing_key = str(create_routing_key())
+        client.tasks.dispatch(
+            t.key,
+            [
+                task.set(task.SetPayload(path=["name"], value="After")),
+                task.set(
+                    task.SetPayload(path=["config", "routing_key"], value=routing_key)
+                ),
+            ],
+        )
+        got = client.tasks.retrieve(key=t.key)
+        assert got.name == "After"
+        assert got.config["routing_key"] == routing_key
 
     def test_retrieve_by_name(self, client: sy.Synnax) -> None:
         name = str(uuid4())
@@ -661,6 +733,241 @@ class TestTaskClient:
         assert status.variant == sy.status.VARIANT_SUCCESS
         t.join()
 
+    def test_execute_commands_sync_one_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should return the final status of a command to one task, and send the
+        command pinned to the config hash of the stored task."""
+        tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
+        stored = client.tasks.retrieve(key=tsk.key)
+
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            assert cmd.pinned
+            assert cmd.config_hash == stored.config_hash
+            _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Done")
+
+        t = _Driver(driver)
+        [status] = client.tasks.execute_commands_sync(
+            [sy.task.NewCommand(task=tsk.key, type="start", pinned=True)]
+        )
+        assert status.variant == sy.status.VARIANT_SUCCESS
+        assert status.message == "Done"
+        t.join()
+
+    def test_execute_commands_sync_many_tasks(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should return the final status of each command in the order of the
+        commands, whatever order the replies come in."""
+        tasks = [
+            client.tasks.create(name=f"t{i}", type="pagerduty_alert", rack=rack.key)
+            for i in range(3)
+        ]
+
+        def driver(ready: threading.Event) -> None:
+            cmds = _read_commands(client, ready, len(tasks))
+            assert {c.task for c in cmds} == {t.key for t in tasks}
+            for cmd in reversed(cmds):
+                _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+            for cmd in reversed(cmds):
+                _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, str(cmd.task))
+
+        t = _Driver(driver)
+        statuses = client.tasks.execute_commands_sync(
+            [sy.task.NewCommand(task=tsk.key, type="start") for tsk in tasks]
+        )
+        assert [s.message for s in statuses] == [str(tsk.key) for tsk in tasks]
+        t.join()
+
+    def test_execute_commands_sync_returns_the_error_of_a_task(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should return the error status of a task that fails its command beside the
+        statuses of the other tasks."""
+        ok = client.tasks.create(name="ok", type="pagerduty_alert", rack=rack.key)
+        bad = client.tasks.create(name="bad", type="pagerduty_alert", rack=rack.key)
+
+        def driver(ready: threading.Event) -> None:
+            for cmd in _read_commands(client, ready, 2):
+                if cmd.task == bad.key:
+                    _set_reply(client, cmd, sy.status.VARIANT_ERROR, "Failed")
+                else:
+                    _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Done")
+
+        t = _Driver(driver)
+        statuses = client.tasks.execute_commands_sync(
+            [
+                sy.task.NewCommand(task=ok.key, type="start"),
+                sy.task.NewCommand(task=bad.key, type="start"),
+            ]
+        )
+        assert [(s.variant, s.message) for s in statuses] == [
+            (sy.status.VARIANT_SUCCESS, "Done"),
+            (sy.status.VARIANT_ERROR, "Failed"),
+        ]
+        t.join()
+
+    def test_execute_commands_sync_times_out_when_a_task_does_not_answer(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """Should raise TimeoutError when one task never acknowledges its command,
+        even after the other task answers."""
+        tasks = [
+            client.tasks.create(
+                name=f"t{i}", type="pagerduty_alert", rack=silent_rack.key
+            )
+            for i in range(2)
+        ]
+        timers = _ManualTimers()
+
+        def driver(ready: threading.Event) -> None:
+            cmds = _read_commands(client, ready, 2)
+            with timers.released(client):
+                _set_reply(client, cmds[0], sy.status.VARIANT_SUCCESS)
+                timers.started(0).passed = True
+                _wake(client)
+
+        t = _Driver(driver)
+        with pytest.raises(TimeoutError) as err:
+            client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="start") for tsk in tasks],
+                timer=timers,
+            )
+        assert str(err.value) == (
+            "timed out waiting for the Driver to acknowledge start commands"
+        )
+        t.join()
+
+    def test_execute_commands_sync_times_out_when_a_task_does_not_finish(
+        self, client: sy.Synnax, silent_rack: sy.Rack
+    ) -> None:
+        """Should raise TimeoutError when every command is acknowledged but one task
+        sends no final status."""
+        tasks = [
+            client.tasks.create(
+                name=f"t{i}", type="pagerduty_alert", rack=silent_rack.key
+            )
+            for i in range(2)
+        ]
+        timers = _ManualTimers()
+
+        def driver(ready: threading.Event) -> None:
+            cmds = _read_commands(client, ready, 2)
+            with timers.released(client):
+                _set_reply(client, cmds[0], sy.status.VARIANT_SUCCESS)
+                _set_reply(client, cmds[1], sy.status.VARIANT_LOADING)
+                final = timers.started(1)
+                assert final.span == 2 * sy.TimeSpan.MINUTE
+                final.passed = True
+                _wake(client)
+
+        t = _Driver(driver)
+        with pytest.raises(TimeoutError) as err:
+            client.tasks.execute_commands_sync(
+                [sy.task.NewCommand(task=tsk.key, type="start") for tsk in tasks],
+                timer=timers,
+            )
+        assert str(err.value) == (
+            "timed out waiting for the Driver to finish start commands"
+        )
+        t.join()
+
+    def test_execute_commands_sync_ends_when_the_driver_of_one_task_goes_down(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should raise the status of a rack whose Driver goes down, even when the
+        task on the other rack answers."""
+        dying = client.racks.create(name=f"dying-{uuid4()}")
+        alive = client.tasks.create(name="a", type="pagerduty_alert", rack=rack.key)
+        dead = client.tasks.create(name="d", type="pagerduty_alert", rack=dying.key)
+
+        def driver(ready: threading.Event) -> None:
+            for cmd in _read_commands(client, ready, 2):
+                if cmd.task == alive.key:
+                    _set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
+            client.statuses.set(
+                sy.rack.Status(
+                    variant=sy.status.VARIANT_WARNING,
+                    message="Driver not running",
+                    description=f"{dying.key} is down.",
+                    details=sy.rack.StatusDetails(),
+                    owner=sy.rack.resource_id(dying.key),
+                )
+            )
+
+        t = _Driver(driver)
+        with pytest.raises(RuntimeError) as err:
+            client.tasks.execute_commands_sync(
+                [
+                    sy.task.NewCommand(task=alive.key, type="start"),
+                    sy.task.NewCommand(task=dead.key, type="start"),
+                ],
+                timeout=60,
+            )
+        assert str(err.value) == f"Driver not running: {dying.key} is down."
+        t.join()
+
+    def test_execute_commands_sync_raises_for_a_missing_task(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should raise NotFoundError and send nothing when a command names a task
+        that does not exist."""
+        tsk = client.tasks.create(name="test", type="pagerduty_alert")
+        missing = uuid4()
+        with pytest.raises(sy.NotFoundError, match=str(missing)):
+            client.tasks.execute_commands_sync(
+                [
+                    sy.task.NewCommand(task=tsk.key, type="start"),
+                    sy.task.NewCommand(task=missing, type="start"),
+                ]
+            )
+
+    def test_execute_commands_sync_without_read_access(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
+        """Should send the commands with no stored config hash when the caller cannot
+        retrieve the tasks, as a command needs no read access to its task."""
+        tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
+
+        def driver(ready: threading.Event) -> None:
+            cmd = _read_command(client, ready)
+            assert cmd.config_hash == ""
+            _set_reply(client, cmd, sy.status.VARIANT_SUCCESS, "Done")
+
+        t = _Driver(driver)
+        [status] = user_client.tasks.execute_commands_sync(
+            [sy.task.NewCommand(task=tsk.key, type="start")]
+        )
+        assert status.message == "Done"
+        t.join()
+
+    def test_execute_commands_sync_without_commands(self, client: sy.Synnax) -> None:
+        """Should return no statuses and send nothing when there are no commands."""
+        assert client.tasks.execute_commands_sync([]) == []
+
+    def test_execute_commands_fills_the_config_hash(self, client: sy.Synnax) -> None:
+        """Should send the config hash of the stored task when the command has none,
+        and keep the one the command has."""
+        tsk = client.tasks.create(name="test", type="pagerduty_alert")
+        stored = client.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            filled, kept = client.tasks.execute_commands(
+                [
+                    sy.task.NewCommand(task=tsk.key, type="test", args={"a": 1}),
+                    sy.task.NewCommand(task=tsk.key, type="test", config_hash="old"),
+                ]
+            )
+            f = s.read(timeout=5)
+        assert f is not None
+        sent = {c["key"]: c for c in f["sy_task_cmd"] if isinstance(c, dict)}
+        assert sent[filled]["config_hash"] == stored.config_hash
+        assert sent[filled]["args"] == {"a": 1}
+        assert sent[kept]["config_hash"] == "old"
+
     def test_execute_command_without_args_sends_empty_object(
         self, client: sy.Synnax
     ) -> None:
@@ -950,14 +1257,11 @@ class TestTaskClient:
 
     def test_list_tasks(self, client: sy.Synnax) -> None:
         """Should list all tasks on the default rack."""
-        # Create some tasks
         task1 = client.tasks.create(name=str(uuid4()), type="pagerduty_alert")
         task2 = client.tasks.create(name=str(uuid4()), type="pagerduty_alert")
 
-        # List all tasks
         tasks = client.tasks.list()
 
-        # Should contain at least the tasks we just created
         task_keys = [t.key for t in tasks]
         assert task1.key in task_keys
         assert task2.key in task_keys
@@ -971,8 +1275,8 @@ class TestConfigBases:
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)
 
-    def test_write_config_mints_a_record_key(self) -> None:
-        """Should give a write config a record key it can hash on."""
-        cfg = sy.task.WriteConfig()
+    def test_persist_config_mints_a_record_key(self) -> None:
+        """Should give a persist config a record key it can hash on."""
+        cfg = sy.task.PersistConfig()
         assert isinstance(cfg.key, UUID)
         assert hash(cfg) == hash(cfg.key)

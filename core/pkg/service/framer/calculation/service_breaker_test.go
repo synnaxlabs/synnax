@@ -20,14 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	framertestutil "github.com/synnaxlabs/synnax/pkg/service/framer/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -45,38 +42,12 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		dist = testutil.NewNode(ctx)
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: dist.DB}))
-		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: dist.DB,
-		}))
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: NameRules(),
-		}))
-		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
-			Framer:  dist.Framer,
-			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groups,
-		}))
-		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
-			DB:      dist.DB,
-			Channel: channelSvc,
-		}))
+		svcs := framertestutil.OpenServices(ctx, dist)
+		channelSvc, calcSvc = svcs.Channel, svcs.Calculation
 		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      dist.DB,
 			Framer:  dist.Framer,
 			Channel: channelSvc,
-		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-			DB:          dist.DB,
-			Calculation: calcSvc,
-			Channel:     channelSvc,
-			Status:      statusSvc,
-			Group:       groups,
 		}))
 		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           dist.DB,
@@ -84,7 +55,7 @@ var _ = Describe("Calculation breaker", Ordered, func() {
 			Writer:       writerSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
-			ChannelGraph: channelGraph,
+			ChannelGraph: svcs.ChannelGraph,
 		}))
 		StartRun(c.Run)
 	})

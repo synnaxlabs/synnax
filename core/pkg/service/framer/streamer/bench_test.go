@@ -40,7 +40,6 @@ import (
 )
 
 type benchStreamerEnv struct {
-	ctx         context.Context
 	node        testutil.Node
 	closer      io.MultiCloser
 	stopCalc    func() error
@@ -85,6 +84,7 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	calcSvc, err := calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	})
 	calcSvc = mustOpen(b, "calculation record service", calcSvc, err)
 	writerSvc, err := writer.NewService(writer.ServiceConfig{
@@ -117,7 +117,6 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 	})
 	streamerSvc = mustOpen(b, "streamer service", streamerSvc, err)
 	return &benchStreamerEnv{
-		ctx:  ctx,
 		node: node,
 		closer: io.MultiCloser{
 			node,
@@ -155,13 +154,14 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	name string,
 ) *channel.Channel {
 	b.Helper()
+	ctx := b.Context()
 	ch := &channel.Channel{
 		Name:     name,
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, ch)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, ch)
 	}); err != nil {
 		b.Fatalf("failed to create channel: %v", err)
 	}
@@ -174,13 +174,14 @@ func (e *benchStreamerEnv) createIndexedChannels(
 	numDataChannels int,
 ) (*channel.Channel, []*channel.Channel) {
 	b.Helper()
+	ctx := b.Context()
 	indexCh := &channel.Channel{
 		Name:     prefix + "_time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 	}
-	if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(e.ctx, indexCh)
+	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
 	}); err != nil {
 		b.Fatalf("failed to create index channel: %v", err)
 	}
@@ -191,8 +192,8 @@ func (e *benchStreamerEnv) createIndexedChannels(
 			DataType:   telem.Float32T,
 			LocalIndex: indexCh.LocalKey,
 		}
-		if err := e.node.DB.WithTx(e.ctx, func(tx gorp.Tx) error {
-			return e.channelSvc.NewWriter(tx).Create(e.ctx, dataChannels[i])
+		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
 		}); err != nil {
 			b.Fatalf("failed to create data channel: %v", err)
 		}
@@ -205,7 +206,8 @@ func (e *benchStreamerEnv) createCalculation(
 	name, expression string,
 ) *channel.Channel {
 	b.Helper()
-	calc, err := e.creator.Create(e.ctx, calctestutil.Calculation{
+	ctx := b.Context()
+	calc, err := e.creator.Create(ctx, calctestutil.Calculation{
 		Name:       name,
 		DataType:   telem.Float32T,
 		Expression: expression,
@@ -234,7 +236,8 @@ func (e *benchStreamerEnv) openPipeline(
 	settle time.Duration,
 ) *benchPipeline {
 	b.Helper()
-	w, err := e.node.Framer.OpenWriter(e.ctx, framer.WriterConfig{
+	ctx := b.Context()
+	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
 		Start:          telem.SecondTS,
 		Keys:           writerKeys,
 		ControlSubject: testSubject,
@@ -244,13 +247,13 @@ func (e *benchStreamerEnv) openPipeline(
 	}
 	p := &benchPipeline{w: w}
 	cfg.SendOpenAck = true
-	s, err := e.streamerSvc.New(e.ctx, cfg)
+	s, err := e.streamerSvc.New(ctx, cfg)
 	if err != nil {
 		p.closeWriter(b)
 		b.Fatalf("failed to create streamer: %v", err)
 	}
 	var sCtx signal.Context
-	sCtx, p.cancel = signal.Isolated()
+	sCtx, p.cancel = signal.WithCancel(ctx)
 	p.inlet, p.outlet = confluencetestutil.Attach(s)
 	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	<-p.outlet.Outlet()
@@ -443,6 +446,26 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				float64(samplesPerFrame*b.N)/b.Elapsed().Seconds(),
 				"samples/sec",
 			)
+		})
+	}
+}
+
+// BenchmarkConfigValidate measures the validation of a config that marks each of its
+// keys untimed.
+func BenchmarkConfigValidate(b *testing.B) {
+	for _, n := range []int{10, 1000, 10000} {
+		b.Run(fmt.Sprintf("keys=%d", n), func(b *testing.B) {
+			keys := make(channel.Keys, n)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+			}
+			cfg := streamer.Config{Keys: keys, UntimedKeys: keys}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cfg.Validate(); err != nil {
+					b.Fatal(err)
+				}
+			}
 		})
 	}
 }

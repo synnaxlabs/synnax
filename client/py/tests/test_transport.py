@@ -9,18 +9,20 @@
 
 import asyncio
 import os
-import platform
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import override
 
 import pytest
+import trustme
 from urllib3 import HTTPConnectionPool
 from urllib3.connection import HTTPConnection
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
@@ -29,12 +31,20 @@ from websockets.sync.server import ServerConnection, serve
 
 import synnax as sy
 from alamos import NOOP
-from freighter import URL, Empty, Interrupted, Timeout, Unreachable
+from freighter import (
+    URL,
+    Context,
+    Empty,
+    Interrupted,
+    Next,
+    Timeout,
+    Unreachable,
+)
 from freighter.mock import MockUnaryClient
 from freighter.websocket import Message
 from synnax import connection, transport
 from synnax.exceptions import InProgressError, create_registry
-from synnax.telem import CrudeTimeSpan, TimeSpan
+from synnax.telem import CrudeTimeSpan, TimeSpan, Timestamp
 from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
 
@@ -75,21 +85,30 @@ class _EchoHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class _EchoServer(HTTPServer):
+    @override
+    def handle_error(self, request: object, client_address: object) -> None:
+        # pytest reports an error that reaches threading.excepthook with its full
+        # traceback. The default handler prints to stderr, which pytest can stop
+        # capturing in the middle of the traceback.
+        exc = sys.exception()
+        assert exc is not None
+        threading.excepthook(
+            threading.ExceptHookArgs(
+                (type(exc), exc, exc.__traceback__, threading.current_thread())
+            )
+        )
+
+
 async def _open_ack(ws: async_server.ServerConnection) -> None:
     await ws.send(JSONCodec().encode(Message[Empty](type="open", payload=Empty())))
     await ws.recv()
-
-
-# trustme needs cryptography, which has no Windows ARM wheel.
-_WINDOWS_ARM = sys.platform == "win32" and platform.machine() == "ARM64"
 
 
 @pytest.fixture(scope="module")
 def certs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     """Writes a CA certificate, and a server certificate chain and key that the CA
     signs. Returns the two paths."""
-    import trustme
-
     ca = trustme.CA()
     directory = tmp_path_factory.mktemp("certs")
     ca_path, server_path = directory / "ca.crt", directory / "server.pem"
@@ -114,7 +133,7 @@ def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
 def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     """Serves HTTP and WebSocket endpoints with a certificate that the certs fixture
     signs. Yields the HTTP URL, then the WebSocket URL."""
-    http = HTTPServer((_HOST, 0), _EchoHandler)
+    http = _EchoServer((_HOST, 0), _EchoHandler)
     http.socket = server_ctx.wrap_socket(http.socket, server_side=True)
     threading.Thread(target=http.serve_forever, args=(0.01,), daemon=True).start()
     # The sync websockets server drops some TLS 1.3 handshakes.
@@ -140,14 +159,34 @@ def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
     http.server_close()
 
 
-def _transport(url: URL, ca_cert: str | None = None) -> Transport:
+def _transport(
+    url: URL,
+    ca_cert: str | None = None,
+    python_version: tuple[int, ...] = sys.version_info[:3],
+) -> Transport:
     return Transport(
         url=url,
         instrumentation=NOOP,
         registry=create_registry(),
         secure=True,
         ca_cert=ca_cert,
+        python_version=python_version,
     )
+
+
+# The key exchange groups that a Core in cnsa2 mode accepts.
+_CNSA2_GROUPS = "SecP384r1MLKEM1024:MLKEM1024"
+
+
+def _limit_groups(server_ctx: ssl.SSLContext, groups: str) -> None:
+    """Limits the key exchange groups of the server, or skips the spec when this Python
+    cannot."""
+    if ssl.OPENSSL_VERSION_INFO[:2] < (3, 5):
+        pytest.skip("ML-KEM groups need OpenSSL 3.5")
+    if sys.version_info >= (3, 15):
+        server_ctx.set_groups(groups)
+    else:
+        pytest.skip("A server can limit its key exchange groups from Python 3.15")
 
 
 async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> None:
@@ -238,7 +277,6 @@ class TestKeepAlive:
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(_WINDOWS_ARM, reason="trustme does not install on Windows ARM")
 class TestTLS:
     async def test_ca_cert(self, tls_endpoints: tuple[URL, URL], ca_cert: str) -> None:
         """Should trust a Core certificate that ca_cert signs."""
@@ -289,11 +327,57 @@ class TestTLS:
         ca_cert: str,
     ) -> None:
         """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
-        if sys.version_info >= (3, 15):
-            server_ctx.set_groups("X25519MLKEM768")
-            await _connect(tls_endpoints, ca_cert)
-        else:
-            pytest.skip("A server can limit its key exchange groups from Python 3.15")
+        _limit_groups(server_ctx, "X25519MLKEM768")
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should connect to a Core that accepts only the CNSA 2.0 groups."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        await _connect(tls_endpoints, ca_cert)
+
+    async def test_cnsa2_system_store(
+        self, tls_endpoints: tuple[URL, URL], server_ctx: ssl.SSLContext
+    ) -> None:
+        """Should offer the CNSA 2.0 groups through the system store, so the handshake
+        reaches the certificate check."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1]).stream.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should name the missing CNSA 2.0 groups when a Python that cannot offer them
+        connects to a Core that accepts only them."""
+        _limit_groups(server_ctx, _CNSA2_GROUPS)
+        # The asyncio server closes a refused handshake without the alert that the Core
+        # sends, so the streams also dial the HTTP server.
+        client = _transport(tls_endpoints[0], ca_cert, (3, 14, 6))
+        cause = "Python 3.14.6 cannot choose TLS key exchange groups"
+        with pytest.raises(Unreachable, match=cause):
+            client.unary.send("/", Empty(), Empty)
+        with pytest.raises(Unreachable, match=cause):
+            client.stream.stream("/", Empty, Empty)
+        with pytest.raises(Unreachable, match=cause):
+            await client.stream_async.stream("/", Empty, Empty)
+
+    async def test_cnsa2_gap_other_failure(
+        self, tls_endpoints: tuple[URL, URL]
+    ) -> None:
+        """Should keep the error of a failure that is not a refused handshake when the
+        Python cannot offer the CNSA 2.0 groups."""
+        with pytest.raises(ssl.SSLCertVerificationError):
+            _transport(tls_endpoints[1], python_version=(3, 14, 6)).stream.stream(
+                "/", Empty, Empty
+            )
 
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
@@ -352,6 +436,36 @@ def _post_quantum_warnings(
     return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
 
 
+@pytest.mark.skipif(
+    sys.version_info < (3, 15) or ssl.OPENSSL_VERSION_INFO[:2] < (3, 5),
+    reason="The client chooses groups from Python 3.15 and OpenSSL 3.5",
+)
+class TestConfiguredGroups:
+    @pytest.mark.parametrize(
+        ("groups", "configured"),
+        [(None, False), ("X25519:P-256", True)],
+        ids=["no_groups", "groups"],
+    )
+    def test_cnsa2_configured_groups(
+        self, tmp_path: Path, groups: str | None, configured: bool
+    ) -> None:
+        """Should keep the groups that an OpenSSL configuration sets."""
+        conf = tmp_path / "openssl.cnf"
+        lines = ["openssl_conf = init", "[init]", "ssl_conf = ssl", "[ssl]"]
+        if groups is not None:
+            lines += ["system_default = tls", "[tls]", f"Groups = {groups}"]
+        conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        script = "from synnax import transport; print(transport._groups_configured())"
+        out = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "OPENSSL_CONF": str(conf)},
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        assert out.stdout.strip() == str(configured)
+
+
 class TestPostQuantumWarning:
     @pytest.fixture(autouse=True)
     def _clear_warned(self) -> Iterator[None]:
@@ -360,22 +474,42 @@ class TestPostQuantumWarning:
         yield
         transport._warn_post_quantum.cache_clear()
 
-    def test_old_openssl(self) -> None:
+    @pytest.mark.parametrize(
+        ("version", "found"),
+        [((3, 0, 0, 13, 0), "3.0.13"), ((1, 1, 1, 23, 15), "1.1.1")],
+    )
+    def test_old_openssl(self, version: tuple[int, ...], found: str) -> None:
         """Should warn once per process when TLS is on and OpenSSL is before 3.5, also
         after the warning filters change."""
-        caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
+        caught = _post_quantum_warnings(secure=True, openssl_version=version)
         assert len(caught) == 1
-        assert "OpenSSL 3.0.13" in str(caught[0].message)
+        assert f"OpenSSL {found}," in str(caught[0].message)
 
-    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 15), (4, 0, 0, 0, 15)])
+    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 0), (4, 0, 0, 0, 0)])
     def test_new_openssl(self, version: tuple[int, ...]) -> None:
         """Should not warn when OpenSSL is 3.5 or later."""
         assert _post_quantum_warnings(secure=True, openssl_version=version) == []
 
     def test_insecure(self) -> None:
         """Should not warn when TLS is off."""
-        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
+        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 0, 13, 0))
         assert caught == []
+
+    def test_cnsa2_old_openssl(self) -> None:
+        """Should name an OpenSSL before 3.5 as the reason that the client cannot offer
+        the CNSA 2.0 groups."""
+        old = (3, 0, 0, 13, 0)
+        gap = transport._cnsa2_gap((3, 15, 0), old, lambda: False)
+        assert gap is not None
+        assert gap.startswith("this Python links OpenSSL 3.0.13")
+        assert transport._cnsa2_gap((3, 13, 5), old, lambda: False) == gap
+        assert transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 0), lambda: False) is None
+
+    def test_cnsa2_configured_gap(self) -> None:
+        """Should name an OpenSSL configuration that sets the groups as the reason."""
+        gap = transport._cnsa2_gap((3, 15, 0), (3, 5, 0, 0, 0), lambda: True)
+        assert gap is not None
+        assert gap.startswith("an OpenSSL configuration sets the TLS key exchange")
 
     def test_exported(self) -> None:
         """Should export the warning class so that users can filter it."""
@@ -428,6 +562,138 @@ class TestUnreachable:
         finally:
             server.shutdown()
             server.server_close()
+
+
+class _EmptyHandler(BaseHTTPRequestHandler):
+    def body(self) -> bytes:
+        return b"{}"
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = self.body()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _serve(port: int, handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
+    server = HTTPServer((_HOST, port), handler)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    return server
+
+
+class TestConnectRetry:
+    """The retry of a request whose connection did not open."""
+
+    @staticmethod
+    def _closed_port() -> int:
+        with socket.socket() as s:
+            s.bind((_HOST, 0))
+            port: int = s.getsockname()[1]
+            return port
+
+    @staticmethod
+    def _transport(
+        port: int, sleep: Callable[[float], None], max_retries: int = 3
+    ) -> Transport:
+        return Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            max_retries=max_retries,
+            sleep=sleep,
+        )
+
+    @pytest.mark.parametrize(("max_retries", "expected"), [(0, []), (3, [1, 1, 1])])
+    def test_wait(self, max_retries: int, expected: list[float]) -> None:
+        """Should wait a second before each retry of a refused connection."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append, max_retries)
+        with pytest.raises(Unreachable):
+            client.unary.send("/label/create", Empty(), Empty)
+        assert waits == expected
+
+    def test_wait_stream(self) -> None:
+        """Should wait between the retries of a streamed response."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append)
+        with (
+            pytest.raises(Unreachable),
+            client.file_transport.stream("/export", Empty(), accept="text/csv"),
+        ):
+            pass
+        assert waits == [1, 1, 1]
+
+    def test_core_restart(self) -> None:
+        """Should send the request once the Core listens again, on a route that is not
+        replayable."""
+        port = self._closed_port()
+        servers: list[HTTPServer] = []
+        waits: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+            if len(waits) == 2:
+                servers.append(_serve(port, _EmptyHandler))
+
+        client = self._transport(port, sleep)
+        try:
+            assert client.unary.send("/label/create", Empty(), Empty) == Empty()
+        finally:
+            for server in servers:
+                server.shutdown()
+                server.server_close()
+        assert waits == [1, 1]
+
+    def test_no_retry(self) -> None:
+        """Should send a request once, with no wait, through unary_no_retry."""
+        waits: list[float] = []
+        client = self._transport(self._closed_port(), waits.append)
+        with pytest.raises(Unreachable, match="Cannot reach Core at"):
+            client.unary_no_retry.send("/label/create", Empty(), Empty)
+        assert waits == []
+
+    def test_wait_is_not_clock_skew(self) -> None:
+        """Should leave the waits of a login out of the clock skew of the check that
+        needed it."""
+        port = self._closed_port()
+        clock = [Timestamp(TimeSpan.HOUR)]
+        servers: list[HTTPServer] = []
+
+        class Handler(_EmptyHandler):
+            @override
+            def body(self) -> bytes:
+                res = connection._CheckResponse(node_time=clock[0])
+                return res.model_dump_json().encode()
+
+        def sleep(seconds: float) -> None:
+            clock[0] = clock[0] + TimeSpan.from_seconds(seconds)
+            if clock[0] == TimeSpan.HOUR + TimeSpan.SECOND * 3:
+                servers.append(_serve(port, Handler))
+
+        client = self._transport(port, sleep)
+
+        def log_in(ctx: Context, next_: Next) -> Context:
+            if "/auth/" not in ctx.target:
+                client.unary.send("/auth/session/create", Empty(), Empty)
+            return next_(ctx)
+
+        client.use(log_in)
+        try:
+            checker = connection.Checker(
+                client=client.unary_no_retry, now=lambda: clock[0]
+            )
+            checker.stop()
+        finally:
+            for server in servers:
+                server.shutdown()
+                server.server_close()
+        assert len(servers) == 1
+        assert checker.state.status == "connected"
+        assert checker.state.clock_skew == TimeSpan(0)
+        assert checker.state.clock_skew_exceeded is False
 
 
 class TestReplayingUnaryClient:

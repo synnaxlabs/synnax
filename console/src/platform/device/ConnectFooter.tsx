@@ -43,7 +43,13 @@ export const ConnectFooter = ({
   if (reason != null)
     summary = <Status.Summary variant="warning" center={false} {...reason} />;
   else if (variant !== "success")
-    summary = <Status.Summary variant={variant} message={message} center={false} />;
+    summary = (
+      <Status.Summary variant={variant} center={false}>
+        {message != null && (
+          <Status.Description el="span">{message}</Status.Description>
+        )}
+      </Status.Summary>
+    );
   return (
     <Modal.Footer>
       <Nav.Bar.Start gap="small">

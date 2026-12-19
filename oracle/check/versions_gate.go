@@ -863,42 +863,58 @@ func pinAliasCurrent(
 func membersOf(f *versions.File, ns string, omitted bool) []string {
 	found := make(set.Set[string])
 	for _, t := range f.Defined {
-		walkRef := func(refs ...resolution.TypeRef) {
-			for _, ref := range refs {
-				addMembers(ref, ns, found)
-			}
-		}
-		switch form := t.Form.(type) {
-		case resolution.StructForm:
-			for _, fd := range form.Fields {
-				if !omitted &&
-					domain.GetStringFromField(fd, "go", "marshal") == "omit" {
-					continue
-				}
-				walkRef(fd.Type)
-			}
-			walkRef(form.Extends...)
-		case resolution.EnumForm:
-			walkRef(form.Extends...)
-			if form.Narrows() {
-				walkRef(form.Superset)
-			}
-		case resolution.UnionForm:
-			for _, v := range form.Variants {
-				walkRef(v.Type)
-			}
-			if form.BorrowsEnum() {
-				walkRef(form.Enum)
-			}
-		case resolution.DistinctForm:
-			walkRef(form.Base)
-		case resolution.AliasForm:
-			walkRef(form.Target)
+		for _, ref := range declaredRefs(t, omitted) {
+			addMembers(ref, ns, found)
 		}
 	}
 	names := found.Slice()
 	slices.Sort(names)
 	return names
+}
+
+// declaredRefs returns the type references in the declaration of t. The references of
+// omitted fields count only when omitted is set.
+func declaredRefs(t resolution.Type, omitted bool) []resolution.TypeRef {
+	var refs []resolution.TypeRef
+	add := func(r ...resolution.TypeRef) { refs = append(refs, r...) }
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		for _, fd := range form.Fields {
+			if !omitted &&
+				domain.GetStringFromField(fd, "go", "marshal") == "omit" {
+				continue
+			}
+			add(fd.Type)
+		}
+		add(form.Extends...)
+		for _, p := range form.TypeParams {
+			if p.Constraint != nil {
+				add(*p.Constraint)
+			}
+			if p.Default != nil {
+				add(*p.Default)
+			}
+		}
+	case resolution.EnumForm:
+		add(form.Extends...)
+		if form.Narrows() {
+			add(form.Superset)
+		}
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			add(v.Type)
+		}
+		add(form.Extends...)
+		add(form.Included...)
+		if form.BorrowsEnum() {
+			add(form.Enum)
+		}
+	case resolution.DistinctForm:
+		add(form.Base)
+	case resolution.AliasForm:
+		add(form.Target)
+	}
+	return refs
 }
 
 func addMembers(ref resolution.TypeRef, ns string, found set.Set[string]) {

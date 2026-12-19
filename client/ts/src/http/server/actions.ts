@@ -12,19 +12,14 @@ import type { Draft } from "immer";
 import * as z from "zod";
 
 import { actions } from "@/actions";
+import { httpAuth } from "@/http/auth";
 import {
   type Action,
   createReduceAll,
   type HandlerResult,
   type Handlers,
 } from "@/http/server/actions.gen";
-import {
-  authZ,
-  healthCheckZ,
-  readZ,
-  type Server,
-  writeZ,
-} from "@/http/server/types.gen";
+import { healthCheckZ, readZ, type Server, writeZ } from "@/http/server/types.gen";
 import { rack } from "@/rack";
 import { tls } from "@/tls";
 
@@ -32,11 +27,11 @@ const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   transport: tls.transportZ,
-  address: net.addressZ,
+  address: net.addressZ.extend({ port: zod.nullToUndefined(zod.uint16.min(1)) }),
   basePath: z.string(),
   timeout: numericTimeSpanZ,
   maxConcurrentRequests: z.number(),
-  auth: authZ,
+  auth: httpAuth.authZ,
   healthCheck: healthCheckZ,
   reads: readZ.array(),
   writes: writeZ.array(),

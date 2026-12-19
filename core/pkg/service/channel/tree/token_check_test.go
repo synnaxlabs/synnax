@@ -297,11 +297,11 @@ var _ = Describe("Tree edit token checks", Ordered, func() {
 		keys, e := folderEdit(ctx, under, n)
 		e.plan = func(ctx SpecContext) impact.Plan {
 			GinkgoHelper()
-			return MustSucceed(svc.PlanUngroup(ctx, db, keys, nil))
+			return MustSucceed(svc.PlanUngroup(ctx, db, keys, nil, nil))
 		}
 		e.apply = func(ctx SpecContext, token string) error {
 			return inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, keys, nil, token)
+				return svc.ApplyUngroup(ctx, tx, keys, nil, nil, token)
 			})
 		}
 		return e

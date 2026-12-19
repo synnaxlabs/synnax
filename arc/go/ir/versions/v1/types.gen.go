@@ -61,7 +61,7 @@ type Function struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f Function) Validate() error {
-	v := validate.New("Function")
+	v := validate.New()
 	for i := range f.Inputs {
 		v.Exec(func() error { return validate.PathedError(f.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
 	}

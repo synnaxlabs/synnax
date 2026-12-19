@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -49,6 +50,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svclayer.Open(ctx, node))
+		StartRun(layer.Arc.Run)
 		svc = layer.Tree
 		proj = project.Project{Name: "Text pass"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -194,7 +196,6 @@ var _ = Describe("Text pass", Ordered, func() {
 		})
 	}
 
-	// planDelete plans the delete of ch.
 	planDelete := func(ctx SpecContext, ch channel.Channel) impact.Plan {
 		GinkgoHelper()
 		return MustSucceed(layer.Impact.Plan(
@@ -217,17 +218,11 @@ var _ = Describe("Text pass", Ordered, func() {
 		})).To(Succeed())
 		return planned
 	}
-	// readsOf returns the stored read list of the Arc id, which the resync after each
-	// write sets.
-	readsOf := func(ctx SpecContext, id resource.ID) func(Gomega) []channel.Key {
-		return func(g Gomega) []channel.Key {
-			var a arc.Arc
-			g.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(arcKey(id))).
-				Entry(&a).
-				Exec(ctx, db)).To(Succeed())
-			return a.Base().Reads
-		}
+	// awaitReads waits until the resync after a write stores keys as the read list of
+	// the Arc id.
+	awaitReads := func(ctx SpecContext, id resource.ID, keys ...channel.Key) {
+		GinkgoHelper()
+		AwaitLists(ctx, layer.Arc, db, arcKey(id), HaveField("Reads", Equal(keys)))
 	}
 	// keep creates a channel at the top and an Arc that reads it bare, then moves the
 	// channel into f. When Arc cannot read the path of f, the move keeps the bare name,
@@ -236,7 +231,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		GinkgoHelper()
 		ch := createIn(ctx, nil)
 		a := createArc(ctx, fn32(ch.Name))
-		Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+		awaitReads(ctx, a, ch.Key())
 		move(ctx, []channel.Key{ch.Key()}, &f)
 		return ch, a
 	}
@@ -461,7 +456,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			g := createFolder(ctx, spaced(), nil)
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn32(ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
 			Expect(planned.Entries).To(ConsistOf(noted(a, impact.NoteUnreadablePath)))
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
@@ -479,7 +474,7 @@ var _ = Describe("Text pass", Ordered, func() {
 			g := createFolder(ctx, UniqueChannelName(), nil)
 			ch := createIn(ctx, nil)
 			a := createArc(ctx, fn32(ch.Name))
-			Eventually(readsOf(ctx, a)).Should(Equal([]channel.Key{ch.Key()}))
+			awaitReads(ctx, a, ch.Key())
 			move(ctx, []channel.Key{ch.Key()}, &unreadable)
 			namesake := createData(ctx, ch.Name, nil)
 			planned := move(ctx, []channel.Key{ch.Key()}, &g)
@@ -789,10 +784,10 @@ var _ = Describe("Text pass", Ordered, func() {
 			u := createFolder(ctx, spaced(), nil)
 			ch, a := keep(ctx, u)
 			groups := []group.Key{u.Key}
-			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil))
+			planned := MustSucceed(svc.PlanUngroup(ctx, db, groups, nil, nil))
 			Expect(planned.Entries).ToNot(ContainElement(HaveField("Record", a)))
 			Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-				return svc.ApplyUngroup(ctx, tx, groups, nil, planned.Token)
+				return svc.ApplyUngroup(ctx, tx, groups, nil, nil, planned.Token)
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn32(ch.Name)))
 			compiled := MustSucceed(layer.Arc.CompileProgram(ctx, arcKey(a)))
@@ -818,6 +813,38 @@ var _ = Describe("Text pass", Ordered, func() {
 			})).To(Succeed())
 			Expect(arcText(ctx, a)).To(Equal(fn(name + "." + ch.Name)))
 		})
+
+		// The Kelvin sign is not ASCII, so Arc cannot read it, but its NFC is "K".
+		It("Should edit the text below a renamed folder to the name it stores in NFC",
+			func(ctx SpecContext) {
+				f := createFolder(ctx, UniqueChannelName(), nil)
+				ch := createIn(ctx, &f)
+				a := createArc(ctx, fn(f.Name+"."+ch.Name))
+				name := "\u212A" + UniqueChannelName()
+				planned := renameFolder(ctx, f, name)
+				Expect(planned.Entries).To(ConsistOf(updateText(a)))
+				Expect(arcText(ctx, a)).
+					To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+			},
+		)
+
+		It("Should edit the text below a folder that a dispatch renames to the name "+
+			"it stores in NFC", func(ctx SpecContext) {
+			f := createFolder(ctx, UniqueChannelName(), nil)
+			ch := createIn(ctx, &f)
+			a := createArc(ctx, fn(f.Name+"."+ch.Name))
+			name := "\u212A" + UniqueChannelName()
+			act := group.NewSetAction(group.SetPayload{
+				Path:  []string{"name"},
+				Value: name,
+			})
+			pass := MustSucceed(svc.PrepareDispatchGroup(ctx, f.Key, act))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.DispatchGroup(ctx, tx, "dk", f.Key, pass, act)
+			})).To(Succeed())
+			Expect(arcText(ctx, a)).
+				To(Equal(fn("K" + name[len("\u212A"):] + "." + ch.Name)))
+		})
 	})
 
 	It("Should list no text entry for a folder delete, even when text names a "+
@@ -839,13 +866,13 @@ var _ = Describe("Text pass", Ordered, func() {
 		a := createArc(ctx, fn(f.Name+"."+ch.Name+" + "+f.Name+"."+dead.Name))
 		keys := []group.Key{f.Key}
 		pass := MustSucceed(svc.PrepareUngroup(ctx, keys))
-		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass))
+		planned := MustSucceed(svc.PlanUngroup(ctx, db, keys, pass, nil))
 		Expect(planned.Entries).To(ContainElement(impact.Entry{
 			Record: a,
 			Effect: impact.EffectUpdateText,
 		}))
 		Expect(inTx(ctx, func(tx gorp.Tx) (impact.Plan, error) {
-			return svc.ApplyUngroup(ctx, tx, keys, pass, planned.Token)
+			return svc.ApplyUngroup(ctx, tx, keys, pass, nil, planned.Token)
 		})).To(Succeed())
 		Expect(
 			arcText(ctx, a),
@@ -949,7 +976,7 @@ var _ = Describe("Text pass", Ordered, func() {
 		higher := createIn(ctx, &g)
 		// A v0.62 Core can store one name twice.
 		higher.Name = lower.Name
-		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, &higher)).
 			To(Succeed())
 		Expect(MustSucceed(layer.Impact.Plan(
 			ctx,

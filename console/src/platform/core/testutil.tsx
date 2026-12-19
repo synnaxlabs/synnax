@@ -66,7 +66,8 @@ export const connectNameInput = (): HTMLInputElement =>
 export const connectHostInput = (): HTMLInputElement =>
   screen.getByLabelText<HTMLInputElement>(/^Host/);
 
-const connectPortInput = (): HTMLInputElement =>
+/** The port field of the open connect modal. */
+export const connectPortInput = (): HTMLInputElement =>
   getBySelector<HTMLInputElement>(document.body, ".lyra-field__port input");
 
 /** Fills the open connect modal's name, host, and port fields. */

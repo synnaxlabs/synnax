@@ -3,7 +3,6 @@ title: "Series and frames"
 description:
   "Create series and frames, get values out of them, and use them with NumPy, pandas,
   and typed arrays."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -24,7 +23,11 @@ All samples in a series have one data type, such as `float32` or `timestamp`.
 
 ### Create a series
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -71,13 +74,16 @@ const float32s = new Series({ data: [20.0, 20.5, 21.0], dataType: "float32" });
 // A typed array keeps its type. This is the fastest way to build a large series.
 const int16s = new Series(new Int16Array([1, 2, 3]));
 
-// Strings make a string series, and objects make a json series.
+// Strings make a string series, objects make a json series, and byte arrays make a
+// bytes series.
 const states = new Series(["open", "closed"]);
 const events = new Series([{ valve: "open" }, { valve: "closed" }]);
+const packets = new Series([new Uint8Array([255, 0, 254])]);
 ```
 
-All values must have the same type. The constructor does not check: a string in a number
-series becomes `NaN`.
+All values must have the same type. A `bytes` series throws a `TypeError` for a sample
+that is not a `Uint8Array`, and a `uuid` series throws one for a string that is not a
+valid UUID. Other series do not check: a string in a number series becomes `NaN`.
 
   </Fragment>
 
@@ -85,7 +91,11 @@ series becomes `NaN`.
 
 ### Use a series as an array
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -123,7 +133,11 @@ console.log(series.data); // Float64Array(3) [ 20, 20.5, 21 ]
 
 ### Get a sample
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -193,7 +207,11 @@ These calls return a frame:
 
 ### Create a frame
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -216,7 +234,7 @@ frame = sy.Frame(
     [sy.Series([20.0, 20.5]), sy.Series([21.0, 21.5])],
 )
 
-# Each column of a DataFrame becomes a series.
+# Each column of a DataFrame becomes a series. A blank or NaN cell raises a ValueError.
 frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```
 
@@ -251,7 +269,11 @@ The series in a frame can have different lengths. A write has more rules: see
 Get the data of a channel by its name or key. The result is a `MultiSeries`: all the
 series of the channel, used like one series.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "Series and frames are types of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -321,9 +343,21 @@ The type of value that `at` returns depends on the data type of the series:
 | --------------------------------------- | ------------------------------------------ |
 | Floats, and integers of 32 bits or less | A `number`.                                |
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
+| `bytes`                                 | A `Uint8Array`.                            |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
-| `json`                                  | An object. Its keys change to `camelCase`. |
+| `json`                                  | The JSON value, with its keys as stored.   |
+
+To check `json` samples against a Zod schema, call `parseJSON`. The schema reads the
+keys as they are stored:
+
+```typescript
+import * as z from "zod";
+
+const series = new Series([{ sensor_id: 4 }]);
+console.log(series.at(0)); // { sensor_id: 4 }
+console.log(series.parseJSON(z.object({ sensor_id: z.number() }))); // [ { sensor_id: 4 } ]
+```
 
 To make a timestamp sample a `TimeStamp`, pass it to `new TimeStamp`. When you know the
 type of a series, `as` returns a `Series` of that type:

@@ -70,7 +70,7 @@ class ChangeSymbol(ConsoleCase):
         self.log("Testing that a change keeps the symbol's settings")
 
         schematic.select([valve])
-        expect(schematic.symbol_name).to_have_text("Valve")
+        expect(schematic.symbol_name).to_have_text("Gate valve")
         schematic.change_symbol("Solenoid")
         expect(schematic.symbol_name).to_have_text("Solenoid")
         assert schematic.get_symbol_count() == 2, "Expected a change to add no symbol"
@@ -109,4 +109,4 @@ class ChangeSymbol(ConsoleCase):
         schematic.select([valve_a])
         expect(schematic.symbol_name).to_have_text("Solenoid")
         schematic.select([valve_b])
-        expect(schematic.symbol_name).to_have_text("Valve")
+        expect(schematic.symbol_name).to_have_text("Gate valve")

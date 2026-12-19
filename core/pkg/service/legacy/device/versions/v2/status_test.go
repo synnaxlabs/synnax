@@ -35,7 +35,7 @@ var _ = Describe("UnknownStatusMigration", func() {
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 			statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			d := v2.Device{Key: "pump", Name: "Pump", Make: "http", Model: "server"}
-			Expect(gorp.NewCreate[v2.Key, v2.Device]().Entry(&d).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v2.Key, *v2.Device]().Entry(&d).Exec(ctx, db)).
 				To(Succeed())
 			stored := v2.Status{
 				Key:     "pump-status",
@@ -49,7 +49,7 @@ var _ = Describe("UnknownStatusMigration", func() {
 			// The device table is not open during its own migration, so the status
 			// skips reference checks.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewMigrationWriter(tx).Set(ctx, stored.ToAny())
+				return statuses.NewMigrationWriter(tx).Set(ctx, new(stored.ToAny()))
 			})).To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,

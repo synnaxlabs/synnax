@@ -71,7 +71,7 @@ type Task struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t Task) Validate() error {
-	v := validate.New("Task")
+	v := validate.New()
 	v.NotEmptyString("name", t.Name)
 	return v.Error()
 }
@@ -106,9 +106,6 @@ type PersistConfig = v3.PersistConfig
 
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
 type ReadConfig = v3.ReadConfig
-
-// WriteConfig carries the configuration fields shared by hardware control tasks.
-type WriteConfig = v3.WriteConfig
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig = v3.ScanConfig

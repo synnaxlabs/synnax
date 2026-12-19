@@ -71,8 +71,9 @@ class Entry(BaseModel):
         effect: Is what the change does to the record.
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
-        path: Is the path of the deleted channel of a tombstone entry, with its segments
-            joined by a dot. Absent on other entries.
+        path: Is the path of the channel that a tombstone entry or an import entry
+            names, with its segments joined by a dot. Absent on other entries, and on an
+            import entry whose path passes a group that the caller cannot retrieve.
         notes: Are what the plan notes about the record, empty when none.
     """
 
@@ -82,6 +83,24 @@ class Entry(BaseModel):
     default: Effect | None = None
     path: str | None = None
     notes: list[Note] = Field(default_factory=list)
+
+
+class ImportPlanParams(BaseModel):
+    """Are the params of the plan of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        filename: Is the name of the file, which names the imported record when the file
+            holds no name.
+        parent: Is the record to create the imported record under.
+        group: Is the group to put the imported record in.
+        picks: Maps the text form of the record of an entry to the pick for it.
+    """
+
+    filename: str
+    parent: resource.ID | None = None
+    group: group_.Key | None = None
+    picks: dict[str, Effect] = Field(default_factory=dict)
 
 
 class DeleteChange(BaseModel):
@@ -141,7 +160,8 @@ class MoveGroupsChange(BaseModel):
     parent: group_.Key | None = None
 
 
-# Is a change that a plan covers.
+# Is a change that a plan covers. The import of a file has upload routes of its
+# own, which carry the file as the body (ImportPlanParams).
 Change = Annotated[
     DeleteChange
     | DeleteGroupsChange
@@ -163,13 +183,25 @@ class Plan(BaseModel):
             change. They need no pick, so they are not entries.
         token: Is the hex form of a hash of the change and each entry, with the caller's
             picks. Apply refuses a token that no longer matches.
-        records: Are the records that the change names.
+        records: Are the records that the change names, and after the apply of an
+            import, the record that it made.
     """
 
     entries: list[Entry] = Field(default_factory=list)
     kept: int = Field(ge=0, le=4294967295)
     token: str
     records: list[resource.ID] = Field(default_factory=list)
+
+
+class ImportApplyParams(ImportPlanParams):
+    """Are the params of the apply of an import, whose body is the file, as the import
+    route takes it.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
 
 
 class PlanRequest(BaseModel):
@@ -247,6 +279,13 @@ class MoveGroupsResponse(BaseModel):
     plan: Plan
 
 
+class ImportResponse(BaseModel):
+    """Answers an import of a file."""
+
+    type: Literal["import"] = "import"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
     DeleteResponse
@@ -255,6 +294,7 @@ Response = Annotated[
     | MoveChannelsResponse
     | RenameChannelResponse
     | RenameGroupResponse
-    | MoveGroupsResponse,
+    | MoveGroupsResponse
+    | ImportResponse,
     Field(discriminator="type"),
 ]

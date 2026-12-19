@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
@@ -57,7 +58,7 @@ var _ = Describe("Cutover", func() {
 		}))
 	}
 
-	move := func(ctx SpecContext, conn map[string]any) (device.Device, server.Server) {
+	move := func(ctx SpecContext, conn map[string]any) server.Server {
 		GinkgoHelper()
 		dev := e.create(ctx, opcMake, conn)
 		var s server.Server
@@ -66,7 +67,7 @@ var _ = Describe("Cutover", func() {
 			Entry(&s).
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
-		return dev, s
+		return s
 	}
 
 	secured := func(s server.Server) server.SecuredChannel {
@@ -82,7 +83,7 @@ var _ = Describe("Cutover", func() {
 	}
 
 	It("Should move the endpoint and timeouts of a device", func(ctx SpecContext) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":                   "localhost:4840",
 			"client_timeout_ms":          50,
 			"secure_channel_lifetime_ms": 0,
@@ -106,7 +107,8 @@ var _ = Describe("Cutover", func() {
 			if err := e.groups.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
 			}
-			return e.devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+			dev.Group = &g.Key
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		var s server.Server
 		Expect(open(ctx).Servers.NewRetrieve().
@@ -117,7 +119,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	It("Should move a user name and password into a secret", func(ctx SpecContext) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint": "opc.tcp://localhost:4840",
 			"username": "operator",
 			"password": "hunter2",
@@ -131,7 +133,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	It("Should drop a password that has no user name", func(ctx SpecContext) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint": "opc.tcp://localhost:4840",
 			"password": "hunter2",
 		})
@@ -140,7 +142,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	It("Should sign a connection with no mode and a policy", func(ctx SpecContext) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":        "opc.tcp://localhost:4840",
 			"security_mode":   "None",
 			"security_policy": "Basic256",
@@ -154,7 +156,7 @@ var _ = Describe("Cutover", func() {
 	It("Should give a secured connection with no policy Basic256Sha256", func(
 		ctx SpecContext,
 	) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":                        "opc.tcp://localhost:4840",
 			"security_mode":                   "SignAndEncrypt",
 			"security_policy":                 "None",
@@ -169,7 +171,7 @@ var _ = Describe("Cutover", func() {
 
 	It("Should pin the stored server certificate", func(ctx SpecContext) {
 		pem, _ := certtestutil.NewPair()
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":           "opc.tcp://localhost:4840",
 			"security_mode":      "Sign",
 			"security_policy":    "Basic256Sha256",
@@ -188,7 +190,7 @@ var _ = Describe("Cutover", func() {
 	It("Should trust the first certificate when the stored one does not parse", func(
 		ctx SpecContext,
 	) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":        "opc.tcp://localhost:4840",
 			"security_mode":   "Sign",
 			"security_policy": "Basic256Sha256",
@@ -202,7 +204,7 @@ var _ = Describe("Cutover", func() {
 	It("Should move a client certificate and key into a file certificate", func(
 		ctx SpecContext,
 	) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":           "opc.tcp://localhost:4840",
 			"security_mode":      "SignAndEncrypt",
 			"security_policy":    "Basic256Sha256",
@@ -219,13 +221,13 @@ var _ = Describe("Cutover", func() {
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
 		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
-		Expect(file.PrivateKeyFile).ToNot(BeNil())
+		Expect(file.PrivateKeyFile).To(HaveValue(Equal(key.String() + ".pem")))
 	})
 
 	It("Should use the Driver certificate when the private key is missing", func(
 		ctx SpecContext,
 	) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":           "opc.tcp://localhost:4840",
 			"security_mode":      "Sign",
 			"security_policy":    "Basic256Sha256",
@@ -239,7 +241,7 @@ var _ = Describe("Cutover", func() {
 		dev := e.create(ctx, opcMake, map[string]any{
 			"endpoint": "opc.tcp://localhost:4840",
 		})
-		prev := device.Status{
+		prev := legacydevicev2.Status{
 			Owner:   new(dev.ResourceID()),
 			Name:    dev.Name,
 			Time:    telem.TimeStamp(42),
@@ -247,7 +249,7 @@ var _ = Describe("Cutover", func() {
 			Message: "Connected",
 		}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.statuses.NewWriter(tx).Set(ctx, &prev)
+			return e.statuses.NewMigrationWriter(tx).Set(ctx, new(prev.ToAny()))
 		})).To(Succeed())
 		open(ctx)
 		var got server.Status
@@ -264,7 +266,7 @@ var _ = Describe("Cutover", func() {
 	It("Should shorten a client timeout that reaches the session timeout", func(
 		ctx SpecContext,
 	) {
-		_, s := move(ctx, map[string]any{
+		s := move(ctx, map[string]any{
 			"endpoint":           "opc.tcp://localhost:4840",
 			"client_timeout_ms":  60000,
 			"session_timeout_ms": 30000,
@@ -286,7 +288,7 @@ var _ = Describe("Cutover", func() {
 			Where(server.MatchKeys(device.TypedKey(opc.Key))).
 			Exists(ctx, e.db)).To(BeTrue())
 		Expect(e.devices.NewRetrieve().
-			Where(device.MatchKeys(other.Key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](other.Key)).
 			Exists(ctx, e.db)).To(BeTrue())
 	})
 
@@ -303,7 +305,7 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"connection": 5},
 		}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.devices.NewWriter(tx).Create(ctx, &dev)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &dev)
 		})).To(Succeed())
 		svc := open(ctx)
 		Expect(svc.Servers.NewRetrieve().Count(ctx, e.db)).To(BeZero())
@@ -410,7 +412,9 @@ var _ = Describe("Cutover", func() {
 				},
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := e.devices.NewWriter(tx).Create(ctx, &dev); err != nil {
+				if err := gorp.WrapWriter[device.Key, *device.Device](
+					tx,
+				).Set(ctx, &dev); err != nil {
 					return err
 				}
 				for _, c := range cfgs {
@@ -421,11 +425,11 @@ var _ = Describe("Cutover", func() {
 							c.Key = uuid.New()
 						}
 						c.Device = dev.Key
-						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case v2.WriteConfig:
 						c.Key, c.Device = uuid.New(), dev.Key
-						err = gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+						err = gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
@@ -434,10 +438,10 @@ var _ = Describe("Cutover", func() {
 						if c.Config != nil {
 							c.Config["device"] = dev.Key
 						}
-						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+						err = gorp.NewCreate[taskv2.Key, *taskv2.Task]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv3.Task:
-						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
+						err = gorp.NewCreate[taskv3.Key, *taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -760,10 +764,10 @@ var _ = Describe("Cutover", func() {
 		gone.Device = "missing"
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
-			v2.WriteConfig,
+			*v2.WriteConfig,
 		]{DB: e.db, Name: config.TableName("opc_write")}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
-			Entries(&[]v2.WriteConfig{moved, gone}).
+		Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
+			Entries(&[]*v2.WriteConfig{&moved, &gone}).
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())
 		svc := open(ctx)

@@ -27,6 +27,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -75,7 +76,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("sift.service")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -89,9 +90,9 @@ type Service struct {
 	// Environments stores Sift environments.
 	Environments *environment.Service
 	// Scan stores sift_scan task configuration records.
-	Scan *config.Service[ScanConfig]
+	Scan *config.Service[ScanConfig, *ScanConfig]
 	// Stream stores sift_stream task configuration records.
-	Stream *config.Service[StreamConfig]
+	Stream *config.Service[StreamConfig, *StreamConfig]
 	closer xio.MultiCloser
 	cfg    ServiceConfig
 }
@@ -117,21 +118,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Scan, err = config.OpenService(
-		ctx, config.ServiceConfig[ScanConfig]{
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            ScanTaskType,
+			Rates:           scanRates,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,
 			HashEntry:       (*ScanConfig).HashContent,
-			ValidateEntry:   validateScanConfig,
+			ValidateEntry:   (*ScanConfig).Validate,
 		},
 	); !ok(err, s.Scan) {
 		return nil, err
 	}
 	if s.Stream, err = config.OpenService(
-		ctx, config.ServiceConfig[StreamConfig]{
+		ctx, config.ServiceConfig[StreamConfig, *StreamConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
 			Type:            StreamTaskType,
@@ -154,3 +156,7 @@ func (s *Service) Close() error { return s.closer.Close() }
 
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store { return []config.Store{s.Scan, s.Stream} }
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
+}

@@ -27,16 +27,11 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Credential } from "@synnaxlabs/pluto";
+import type { StringTimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Code } from "@/platform/code";
-import {
-  choices,
-  type Expiry,
-  preselect,
-  preselectCustom,
-  resolve,
-} from "@/platform/credential/apikey/expiry";
+import { Expiry } from "@/platform/credential/apikey/expiry";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 
@@ -55,14 +50,14 @@ interface NameProps extends CloseProps {
   onCreated: (created: Credential.APIKey.CreateResult) => void;
 }
 
-const LABELS: Record<Exclude<Expiry, "longest">, string> = {
+const LABELS: Record<Exclude<Expiry.Expiry, "longest">, string> = {
   "30d": "30 days",
   "90d": "90 days",
   "1y": "1 year",
   custom: "Custom",
 };
 
-const label = (expiry: Expiry, max: TimeSpan | null): string => {
+const label = (expiry: Expiry.Expiry, max: TimeSpan | null): string => {
   if (expiry !== "longest") return LABELS[expiry];
   return max == null ? "No expiry" : "As long as allowed";
 };
@@ -81,11 +76,12 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   // The choices wait for the limit, so a click never picks one the Core refuses.
   const loaded = limit.variant === "success";
   const max = loaded ? limit.data : null;
-  const allowed = choices(max);
-  const [picked, setExpiry] = useState<Expiry | null>(null);
-  const expiry = picked != null && allowed.includes(picked) ? picked : preselect(max);
-  const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(preselectCustom(opened, max).valueOf());
+  const allowed = Expiry.choices(max);
+  const [picked, setExpiry] = useState<Expiry.Expiry | null>(null);
+  const expiry =
+    picked != null && allowed.includes(picked) ? picked : Expiry.preselect(max);
+  const [pickedCustom, setCustom] = useState<StringTimeStamp | null>(null);
+  const custom = pickedCustom ?? String(Expiry.preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
   const { update, variant } = Credential.APIKey.useCreate({
@@ -112,7 +108,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
       : undefined;
   const handleCreate = (): void => {
     if (!loaded || empty || customError != null) return;
-    update({ subject, name: name.trim(), expiry: resolve(expiry, customAt) });
+    update({ subject, name: name.trim(), expiry: Expiry.resolve(expiry, customAt) });
   };
   return (
     <>
@@ -144,9 +140,9 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
             label="Expiry"
             helpText={expiry === "longest" ? longestHelp(max) : undefined}
           >
-            <Select.Buttons<Expiry> value={expiry} onChange={setExpiry}>
+            <Select.Buttons<Expiry.Expiry> value={expiry} onChange={setExpiry}>
               {allowed.map((e) => (
-                <Select.Item<Expiry> key={e} itemKey={e}>
+                <Select.Item<Expiry.Expiry> key={e} itemKey={e}>
                   {label(e, max)}
                 </Select.Item>
               ))}

@@ -16,13 +16,17 @@ import { query } from "@/query";
 /** Joins the names on a path. Matches the separator of the Core. */
 const SEPARATOR = ".";
 
-/** @returns whether the where, or a where inside it, filters by path. */
-const filtersPath = (where?: Where): boolean =>
+/**
+ * @returns whether the where, or a where inside it, filters by path or by the groups
+ * under a group, so a folder move can change what it matches.
+ */
+const filtersFolders = (where?: Where): boolean =>
   where != null &&
   (where.path != null ||
-    where.and?.some(filtersPath) === true ||
-    where.or?.some(filtersPath) === true ||
-    filtersPath(where.not));
+    where.within != null ||
+    where.and?.some(filtersFolders) === true ||
+    where.or?.some(filtersFolders) === true ||
+    filtersFolders(where.not));
 
 interface Folder {
   name: string;
@@ -50,7 +54,7 @@ export interface PathsConfig {
 export class Paths {
   /**
    * Composes again the members of an answer with paths when their paths change, and
-   * fetches again an answer that filters by path when a channel folder changes.
+   * fetches again an answer that filters by folders when a channel folder changes.
    */
   readonly triggers: Array<query.Trigger<RetrieveRequest, Key>>;
   private readonly cfg: PathsConfig;
@@ -206,7 +210,7 @@ export class Paths {
     };
     const filtered: query.Trigger<RetrieveRequest, Key> = {
       attach: (params, onEvent) => {
-        if (!filtersPath(params.where)) return () => {};
+        if (!filtersFolders(params.where)) return () => {};
         let seen = this.pathMatches;
         return groups.store.subscribe(() => {
           if (this.pathMatches === seen) return;

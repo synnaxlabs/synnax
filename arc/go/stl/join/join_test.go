@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -111,7 +112,7 @@ func compile(ctx SpecContext, sym *symbol.Symbol, inputs []types.Type) program {
 		joinGraph(inputs),
 		NewGraphRoot(nil, *sym),
 	)
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	return program{state: MustSucceed(node.New(analyzed)), ir: analyzed}
 }
 
@@ -249,12 +250,6 @@ var _ = Describe("Join", func() {
 			},
 			Entry("live with no Now", join.Config{Live: true}, "now"),
 			Entry("history with no Until", join.Config{}, "until"),
-			Entry("history that loads", join.Config{
-				Until: func() telem.TimeStamp { return 0 },
-				Load: func(context.Context, int) (telem.Series, telem.Series, error) {
-					return telem.Series{}, telem.Series{}, nil
-				},
-			}, "load"),
 		)
 
 		It("Should take a complete live or history config", func() {
@@ -613,6 +608,26 @@ var _ = Describe("Join", func() {
 					p.push(0, values(5), stamps(4, 21))
 					next(ctx, n)
 					Expect(loads).To(Equal([]int{1}))
+				},
+			)
+
+			It("Should hold a sample loaded before From in a history read",
+				func(ctx SpecContext) {
+					cfg := history()
+					cfg.From = secs(17)
+					cfg.Load = func(
+						_ context.Context,
+						i int,
+					) (telem.Series, telem.Series, error) {
+						loads = append(loads, i)
+						return values(15, 16), stamps(0, 15, 16), nil
+					}
+					p, n := build(ctx, cfg, []bool{false, false}, 0)
+					p.push(0, values(1, 2), stamps(0, 17, 18))
+					p.push(1, values(19), stamps(0, 19))
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					Expect(loads).To(Equal([]int{1}))
+					Expect(p.data(1)).To(MatchSeriesDataV(16.0, 16))
 				},
 			)
 

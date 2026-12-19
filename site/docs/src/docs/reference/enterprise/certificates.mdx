@@ -73,7 +73,7 @@ Import-Certificate -FilePath synnax-ca.crt `
 ```
 
 The Console, browsers, a standalone Driver, the Python client, and the TypeScript client
-in Node.js use this store.
+in Node.js use this store. The Python client does not read `SSL_CERT_FILE` on Windows.
 
 </Fragment>
 
@@ -85,8 +85,9 @@ sudo security add-trusted-cert -d -r trustRoot \
 ```
 
 The Console, browsers, the Python client, and the TypeScript client in Node.js use the
-Keychain. The Driver does not. Run
-`sudo synnax-driver login --ca-cert /path/to/synnax-ca.crt`, then restart the service.
+Keychain. The Python client does not read `SSL_CERT_FILE` on macOS. The Driver does not
+use the Keychain. Run `sudo synnax-driver login --ca-cert /path/to/synnax-ca.crt`, then
+restart the service.
 
 </Fragment>
 
@@ -103,8 +104,9 @@ Keychain. The Driver does not. Run
 ## Bun and Deno
 
 Bun and Deno do not read the operating system store. Give the TypeScript client the CA
-certificate in [`caCert`](/reference/client/connect#connect-with-tls). The client then
-trusts only that CA. Deno takes the CA certificate with `--cert` instead.
+certificate in [`caCert`](/reference/client/connect#connect-with-tls). In Bun, the
+client then trusts only that CA. In Deno, it also trusts the default certificates of
+Deno.
 
 <Divider.Divider x />
 

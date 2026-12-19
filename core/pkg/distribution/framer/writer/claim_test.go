@@ -23,6 +23,24 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// expectClaimAfterClose expects a delete claim on key to fail while w holds it, and to
+// succeed once w closes.
+func expectClaimAfterClose(db *testDB, w *writer.Writer, key cesium.ChannelKey) {
+	GinkgoHelper()
+	keys := channel.Keys{channel.Key(key)}
+	Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
+		MatchError(cesium.ErrOpen),
+		MatchError(fmt.Sprintf(
+			"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
+			key,
+			cesium.ErrOpen,
+		)),
+	))
+	Expect(w.Close()).To(Succeed())
+	release := MustSucceed(db.svc.ClaimDelete(keys))
+	release()
+}
+
 var _ = Describe("Delete claim", func() {
 	var (
 		db   *testDB
@@ -61,17 +79,7 @@ var _ = Describe("Delete claim", func() {
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
-		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
-			MatchError(cesium.ErrOpen),
-			MatchError(fmt.Sprintf(
-				"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
-				key,
-				cesium.ErrOpen,
-			)),
-		))
-		Expect(w.Close()).To(Succeed())
-		release := MustSucceed(db.svc.ClaimDelete(keys))
-		release()
+		expectClaimAfterClose(db, w, key)
 	})
 
 	It("Should release the hold of a persist only writer when it closes", func(
@@ -92,7 +100,7 @@ var _ = Describe("Delete claim", func() {
 		opened := openAsync(ctx)
 		Consistently(opened).ShouldNot(Receive())
 		release()
-		Eventually(opened).Should(Receive(BeNil()))
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It("Should keep a writer waiting while an earlier claim holds after a later one "+
@@ -103,7 +111,7 @@ var _ = Describe("Delete claim", func() {
 		later()
 		Consistently(opened).ShouldNot(Receive())
 		earlier()
-		Eventually(opened).Should(Receive(BeNil()))
+		Expect(receive(ctx, opened)).To(Succeed())
 	})
 
 	It(
@@ -116,7 +124,7 @@ var _ = Describe("Delete claim", func() {
 			db.dropRecord(key)
 			release()
 			var err error
-			Eventually(opened).Should(Receive(&err))
+			Eventually(ctx, opened).Should(Receive(&err))
 			Expect(err).To(SatisfyAll(
 				MatchError(cesium.ErrChannelNotFound),
 				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
@@ -163,17 +171,7 @@ var _ = Describe("Delete claim on a stored channel", func() {
 		ctx SpecContext,
 	) {
 		w := MustSucceed(db.svc.Open(ctx, cfg))
-		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
-			MatchError(cesium.ErrOpen),
-			MatchError(fmt.Sprintf(
-				"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
-				key,
-				cesium.ErrOpen,
-			)),
-		))
-		Expect(w.Close()).To(Succeed())
-		release := MustSucceed(db.svc.ClaimDelete(keys))
-		release()
+		expectClaimAfterClose(db, w, key)
 	})
 
 	It(
@@ -192,7 +190,10 @@ var _ = Describe("Delete claim on a stored channel", func() {
 			Consistently(opened).ShouldNot(Receive())
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			release()
-			Eventually(opened).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+			Eventually(
+				ctx,
+				opened,
+			).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
 		},
 	)
 })

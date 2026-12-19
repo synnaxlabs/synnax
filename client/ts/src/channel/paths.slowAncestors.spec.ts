@@ -12,7 +12,12 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
-import { createTestClient, delayResponses, requestsTo } from "@/testutil";
+import {
+  createTestClient,
+  delayResponses,
+  requestsTo,
+  waitForStreamLive,
+} from "@/testutil";
 
 const remote = createTestClient();
 
@@ -53,6 +58,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     await live.retrieve();
+    await waitForStreamLive(client.connection);
     send.mockClear();
     await remote.batch.send(remote.channels.setGroupRequest(ch.key, inner.key));
     await expect
@@ -101,6 +107,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     await live.retrieve();
+    await waitForStreamLive(client.connection);
     send.mockClear();
     await remote.batch.send([
       ...remote.channels.setGroupRequest(a.key, cached.inner.key),

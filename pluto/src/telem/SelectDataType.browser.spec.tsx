@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { clickInPage } from "@synnaxlabs/lyra/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -39,7 +40,7 @@ describe("SelectDataType", () => {
 
   it("should display data types when opened", async () => {
     const c = await renderThemed(<SelectWrapper />);
-    await text(c, "Data type").click();
+    await clickInPage(text(c, "Data type"));
     await expect.element(text(c, "float64")).toBeInTheDocument();
     await expect.element(text(c, "int32")).toBeInTheDocument();
     await expect.element(text(c, "Timestamp")).toBeInTheDocument();
@@ -47,14 +48,14 @@ describe("SelectDataType", () => {
 
   it("should display the boolean data type as Boolean", async () => {
     const c = await renderThemed(<SelectWrapper />);
-    await text(c, "Data type").click();
+    await clickInPage(text(c, "Data type"));
     await expect.element(text(c, "Boolean")).toBeInTheDocument();
     await expect.element(text(c, "boolean")).not.toBeInTheDocument();
   });
 
   it("should display UUID and JSON in all caps", async () => {
     const c = await renderThemed(<SelectWrapper />);
-    await text(c, "Data type").click();
+    await clickInPage(text(c, "Data type"));
     await expect.element(text(c, "UUID")).toBeInTheDocument();
     await expect.element(text(c, "JSON")).toBeInTheDocument();
   });
@@ -62,14 +63,14 @@ describe("SelectDataType", () => {
   it("should call onChange when a data type is selected", async () => {
     onChange.mockClear();
     const c = await renderThemed(<SelectWrapper />);
-    await text(c, "Data type").click();
-    await text(c, "float32").click();
+    await clickInPage(text(c, "Data type"));
+    await clickInPage(text(c, "float32"));
     expect(onChange).toHaveBeenCalledWith("float32");
   });
 
   it("should hide variable density types when hideVariableDensity is true", async () => {
     const c = await renderThemed(<SelectWrapper hideVariableDensity />);
-    await text(c, "Data type").click();
+    await clickInPage(text(c, "Data type"));
     await expect.element(text(c, "float64")).toBeInTheDocument();
     await expect.element(text(c, "String")).not.toBeInTheDocument();
     await expect.element(text(c, "JSON")).not.toBeInTheDocument();
@@ -79,7 +80,7 @@ describe("SelectDataType", () => {
     const c = await renderThemed(
       <SelectWrapper hideDataTypes={[DataType.FLOAT32, DataType.INT64]} />,
     );
-    await text(c, "Data type").click();
+    await clickInPage(text(c, "Data type"));
     await expect.element(text(c, "float64")).toBeInTheDocument();
     await expect.element(text(c, "float32")).not.toBeInTheDocument();
     await expect.element(text(c, "int64")).not.toBeInTheDocument();

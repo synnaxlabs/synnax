@@ -17,8 +17,15 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import can, serial, tcp, udp
-from tests.bus import create_channels, new_bus, new_port, new_server, new_socket
+from synnax import can, serial, tcp, udp, websocket
+from tests.bus import (
+    create_channels,
+    new_bus,
+    new_port,
+    new_server,
+    new_socket,
+    new_websocket_server,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,16 @@ RESOURCES = [
         Resource("server", tcp.server, new_server, lambda c: c.tcp.servers),
         id="tcp",
         marks=pytest.mark.tcp,
+    ),
+    pytest.param(
+        Resource(
+            "server",
+            websocket.server,
+            new_websocket_server,
+            lambda c: c.websocket.servers,
+        ),
+        id="websocket",
+        marks=pytest.mark.websocket,
     ),
     pytest.param(
         Resource("port", serial.port, new_port, lambda c: c.serial.ports),

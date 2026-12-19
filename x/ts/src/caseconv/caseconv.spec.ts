@@ -142,6 +142,27 @@ describe("caseconv", () => {
       ]);
     });
   });
+  describe("inherited key names", () => {
+    const schema = z.object({ sampleRate: z.number() });
+
+    it("should convert keys that name Object.prototype members", () => {
+      const input = { sample_rate: 1, constructor: 2, to_string: 3, value_of: 4 };
+      expect(caseconv.snakeToCamel(input, { schema })).toEqual({
+        sampleRate: 1,
+        constructor: 2,
+        toString: 3,
+        valueOf: 4,
+      });
+    });
+
+    it("should convert a path segment that names an Object.prototype member", () => {
+      const { path } = caseconv.snakeToCamelPath(["has_own_property", "inner_key"], {
+        schema,
+      });
+      expect(path).toEqual(["hasOwnProperty", "innerKey"]);
+    });
+  });
+
   describe("preserveKeys", () => {
     const configZ = z.object({
       variant: z.string(),
@@ -261,6 +282,78 @@ describe("caseconv", () => {
     });
   });
 
+  describe("arrays in arrays", () => {
+    const pairZ = caseconv.encodeWith(
+      z.tuple([z.number(), z.number()]),
+      ([a, b]) => `${a}:${b}`,
+    );
+    const cellZ = z.object({
+      data: caseconv.preserveCase(z.record(z.string(), z.number())),
+    });
+
+    it("should keep the schema of an array in an array of a field", () => {
+      const schema = z.object({ grid: z.array(z.array(cellZ)) });
+      expect(
+        caseconv.camelToSnake({ grid: [[{ data: { myKey: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { myKey: 1 } }]] });
+      expect(
+        caseconv.snakeToCamel({ grid: [[{ data: { my_key: 1 } }]] }, { schema }),
+      ).toEqual({ grid: [[{ data: { my_key: 1 } }]] });
+    });
+
+    it("should encode marked values in an array in an array of a field", () => {
+      const schema = z.object({ pairGrid: z.array(z.array(pairZ)) });
+      expect(caseconv.camelToSnake({ pairGrid: [[[1, 2]]] }, { schema })).toEqual({
+        pair_grid: [["1:2"]],
+      });
+    });
+
+    it("should encode marked values in the arrays of a record with kept keys", () => {
+      const schema = z.object({
+        pairs: caseconv.preserveKeys(z.record(z.string(), z.array(pairZ))),
+      });
+      expect(
+        caseconv.camelToSnake({ pairs: { someKey: [[1, 2]] } }, { schema }),
+      ).toEqual({ pairs: { someKey: ["1:2"] } });
+    });
+
+    describe("decoding", () => {
+      const decodablePairZ = caseconv.encodeWith(
+        z
+          .union([z.tuple([z.number(), z.number()]), z.string()])
+          .transform((v) => (typeof v === "string" ? v.split(":").map(Number) : v)),
+        ([a, b]) => `${a}:${b}`,
+      );
+
+      it("should decode marked values in an array in an array of a field", () => {
+        const schema = z.object({ pairGrid: z.array(z.array(decodablePairZ)) });
+        expect(caseconv.snakeToCamel({ pair_grid: [["1:2"]] }, { schema })).toEqual({
+          pairGrid: [[[1, 2]]],
+        });
+      });
+
+      it("should decode marked values in the arrays of a record with kept keys", () => {
+        const schema = z.object({
+          pairs: caseconv.preserveKeys(z.record(z.string(), z.array(decodablePairZ))),
+        });
+        expect(
+          caseconv.snakeToCamel({ pairs: { some_key: ["1:2"] } }, { schema }),
+        ).toEqual({ pairs: { some_key: [[1, 2]] } });
+      });
+    });
+
+    it("should convert the objects in arrays in a record with kept keys", () => {
+      const schema = z.object({
+        grids: caseconv.preserveKeys(
+          z.record(z.string(), z.array(z.array(z.object({ fooBar: z.number() })))),
+        ),
+      });
+      expect(
+        caseconv.snakeToCamel({ grids: { some_key: [[{ foo_bar: 1 }]] } }, { schema }),
+      ).toEqual({ grids: { some_key: [[{ fooBar: 1 }]] } });
+    });
+  });
+
   describe("encodeWith", () => {
     const pairZ = caseconv.encodeWith(
       z.tuple([z.number(), z.number()]),
@@ -296,6 +389,13 @@ describe("caseconv", () => {
 
     it("Should leave marked values as they are when converting to camel case", () => {
       expect(caseconv.snakeToCamel(value, { schema })).toEqual(value);
+    });
+
+    it("Should encode a marked value inside zod.nullToUndefined", () => {
+      const clearableZ = z.object({ clearablePair: zod.nullToUndefined(pairZ) });
+      expect(
+        caseconv.camelToSnake({ clearablePair: [1, 2] }, { schema: clearableZ }),
+      ).toEqual({ clearable_pair: "1:2" });
     });
 
     it("Should encode a marked value at the end of a path", () => {

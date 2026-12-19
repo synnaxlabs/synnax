@@ -78,9 +78,12 @@ def _bind(
         for b in same
     ):
         return []
+    # The key goes too, as a binding that another write stored after stored was read
+    # can hold it.
+    keys = dict.fromkeys([*(b.key for b in same), binding.key])
     actions = [
-        server.remove(server.RemovePayload(path=[list_], key=b.key))
-        for b in same
+        server.remove(server.RemovePayload(path=[list_], key=k))
+        for k in keys
         for list_ in (resolved, "unresolved")
     ]
     stored[:] = [b for b in stored if all(b is not s for s in same)] + [binding]

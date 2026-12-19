@@ -28,7 +28,7 @@ import (
 // method.
 type Writer struct {
 	tx         gorp.Tx
-	tbl        *gorp.Table[Key, Table]
+	tbl        *gorp.Table[Key, *Table]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -83,12 +83,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.tbl.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Table](keys...),
+			gorp.MatchKeys[Key, *Table](keys...),
 			gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Table) Table {
+		Change(func(_ gorp.Context, e *Table) *Table {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -120,7 +120,7 @@ func (w Writer) CreateMany(ctx context.Context, tables *[]Table) error {
 // Delete deletes the tables with the given keys.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.tbl.NewDelete().
-		Where(gorp.MatchKeys[Key, Table](keys...)).Exec(ctx, w.tx)
+		Where(gorp.MatchKeys[Key, *Table](keys...)).Exec(ctx, w.tx)
 }
 
 func validateUniqueKeys(t Table) error {
@@ -177,11 +177,11 @@ func duplicateKey[T any](items []T, keyOf func(T) string) (string, bool) {
 // nothing, if the actions leave the table invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, Table](key)).
-		ChangeErr(func(_ gorp.Context, prev Table) (Table, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.tbl.NewUpdate().Where(gorp.MatchKeys[Key, *Table](key)).
+		ChangeErr(func(_ gorp.Context, prev *Table) (*Table, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Table{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -193,19 +193,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Table{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
-				return Table{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			if err = validateUniqueKeys(next); err != nil {
-				return Table{}, err
+			if err := validateUniqueKeys(next); err != nil {
+				return nil, err
 			}
-			if err = validateRowLengths(next); err != nil {
-				return Table{}, err
+			if err := validateRowLengths(next); err != nil {
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}

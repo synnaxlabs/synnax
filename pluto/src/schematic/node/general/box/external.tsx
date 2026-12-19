@@ -22,4 +22,5 @@ export const spec: Spec<"box", schematic.BoxNodeConfig> = {
   Node: Symbol,
   Preview,
   zIndex: 2,
+  labelInside: true,
 };

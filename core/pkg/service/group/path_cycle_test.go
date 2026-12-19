@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -46,7 +47,11 @@ var _ = Describe("Paths over a stored folder cycle", func() {
 				Parent: new(group.ResourceID(first)),
 			},
 		}
-		Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(ctx, loop...)).
+		Expect(
+			gorp.WrapWriter[group.Key, *group.Group](
+				db,
+			).Set(ctx, lo.ToSlicePtr(loop)...),
+		).
 			To(Succeed())
 		done := make(chan error, 1)
 		go func() {
@@ -84,15 +89,15 @@ var _ = Describe("Writes over a stored folder cycle", func() {
 			NameRules: nameRules,
 			DB:        db,
 		})).Close()).To(Succeed())
-		Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(
+		Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(
 			ctx,
-			group.Group{
+			&group.Group{
 				Key:    first,
 				Name:   "plant",
 				Scope:  scope,
 				Parent: new(group.ResourceID(second)),
 			},
-			group.Group{
+			&group.Group{
 				Key:    second,
 				Name:   "rig",
 				Scope:  scope,
@@ -103,11 +108,11 @@ var _ = Describe("Writes over a stored folder cycle", func() {
 			NameRules: nameRules,
 			DB:        db,
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, rack]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *rack]{
 			DB:   db,
 			Name: "rack",
 		}))
-		Expect(gorp.NewCreate[string, rack]().
+		Expect(gorp.NewCreate[string, *rack]().
 			Entry(&rack{Key: "r1"}).
 			Exec(ctx, db)).To(Succeed())
 	}

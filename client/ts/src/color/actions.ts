@@ -29,7 +29,7 @@ const documentZ = z
     // A set of undefined reaches the Core as null, and its echo carries null.
     dark: color.colorZ.nullish(),
     group: zod.nullToUndefined(z.string()),
-    position: z.string().optional(),
+    position: zod.nullToUndefined(z.string()),
   })
   .strict();
 

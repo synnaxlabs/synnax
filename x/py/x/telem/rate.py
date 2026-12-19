@@ -18,8 +18,8 @@ from pydantic_core import core_schema
 
 from x.exceptions import ContiguityError
 from x.params import deprecate_positional
-from x.telem.density import Density
-from x.telem.size import Size
+from x.telem.density import CrudeDensity, Density
+from x.telem.size import CrudeSize, Size
 from x.telem.time_span import CrudeTimeSpan, TimeSpan
 from x.telem.timestamp import _operand_error, _reject_number
 
@@ -55,7 +55,7 @@ class Rate(float):
         return int(Fraction(int(TimeSpan(time_span)), int(TimeSpan.SECOND)) * rate)
 
     @deprecate_positional("density")
-    def byte_size(self, time_span: CrudeTimeSpan, *, density: Density) -> Size:
+    def byte_size(self, time_span: CrudeTimeSpan, *, density: CrudeDensity) -> Size:
         """:returns: the amount of bytes occupied by the given TimeSpan at this rate
         and the given sample density.
 
@@ -63,7 +63,7 @@ class Rate(float):
         data set in time.
         :param density: Density - The sample density of the data.
         """
-        return Size(self.sample_count(time_span) * int(density))
+        return Size(self.sample_count(time_span) * int(Density(density)))
 
     def span(self, sample_count: int) -> TimeSpan:
         """:returns: the TimeSpan that corresponds to the given number of samples at
@@ -74,16 +74,17 @@ class Rate(float):
         return TimeSpan(int(Fraction(sample_count * int(TimeSpan.SECOND)) / rate))
 
     @deprecate_positional("density")
-    def size_span(self, size: Size, *, density: Density) -> TimeSpan:
+    def size_span(self, size: CrudeSize, *, density: CrudeDensity) -> TimeSpan:
         """:returns: the TimeSpan that corresponds to the given number of bytes at this
         rate and the given sample density."""
+        density = Density(density)
         if size % density != 0:
             raise ContiguityError(f"Size {size} is not a multiple of density {density}")
-        return self.span(int(size / density))
+        return self.span(int(Size(size) / density))
 
     @override
     def __str__(self) -> str:
-        if self < 1:
+        if 0 < self < 1:
             return f"{self.period} per cycle"
         return f"{round(self, 2)} Hz"
 

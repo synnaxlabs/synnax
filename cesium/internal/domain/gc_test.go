@@ -1064,6 +1064,95 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 				)
 			})
 
+			Context("Uncommitted writes", func() {
+				BeforeEach(func() {
+					db = MustOpen(domain.Open(domain.Config{
+						FS:              fs,
+						FileSize:        4 * telem.Byte,
+						GCThreshold:     math.SmallestNonzeroFloat32,
+						Instrumentation: PanicLogger(),
+					}))
+				})
+
+				It("Should reclaim the bytes of a writer that never commits", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11, 12, 13}))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(4)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(0)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should reclaim the bytes written after the last commit", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11, 12}))
+					Expect(
+						w.CommitPrefix(ctx, 12*telem.SecondTS+1, w.Len(), nil),
+					).To(Succeed())
+					MustSucceed(w.Write([]byte{13, 14, 15, 16}))
+					Expect(w.Close()).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(7)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(3)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(
+						i.TimeRange(),
+					).To(Equal((10 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
+					r := MustSucceed(i.OpenReader(ctx))
+					buf := make([]byte, 3)
+					MustSucceed(r.ReadAt(buf, 0))
+					Expect(buf).To(Equal([]byte{10, 11, 12}))
+					Expect(r.Close()).To(Succeed())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should reclaim the bytes only once the file is full", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(
+						ctx,
+						domain.WriterConfig{Start: 10 * telem.SecondTS},
+					))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					writeDomain(
+						ctx,
+						db,
+						(20 * telem.SecondTS).Range(21*telem.SecondTS+1),
+						[]byte{20, 21},
+					)
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(4)))
+					Expect(db.GarbageCollect(ctx)).To(Succeed())
+					Expect(MustSucceed(fs.Stat("1.domain")).Size()).To(Equal(int64(2)))
+					i := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					r := MustSucceed(i.OpenReader(ctx))
+					buf := make([]byte, 2)
+					MustSucceed(r.ReadAt(buf, 0))
+					Expect(buf).To(Equal([]byte{20, 21}))
+					Expect(r.Close()).To(Succeed())
+					Expect(i.Next()).To(BeFalse())
+					Expect(i.Close()).To(Succeed())
+				})
+			})
+
 			Context("Regression", func() {
 				// GC must leave no reader on the old file, which would read incorrect
 				// data.
@@ -1307,6 +1396,114 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 					Entry("writing the copy", WithFailWrite("2.domain_gc")),
 					Entry("renaming the file", WithFailRename("2.domain")),
 				)
+
+				It(
+					"Should keep the offsets of a collection whose index write failed "+
+						"once the DB closes",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailWrite("index.domain.tmp"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19}))
+					},
+				)
+
+				DescribeTable(
+					"Should keep the offsets of a collection that failed after a swap "+
+						"once the DB closes",
+					func(ctx SpecContext, fail FaultyFSOption) {
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
+						)
+						MustSucceed(db.Delete(
+							ctx,
+							telem.TimeRange{
+								Start: 32*telem.SecondTS + 1,
+								End:   36*telem.SecondTS + 1,
+							},
+							fixedOffset(3),
+							fixedOffset(7),
+						))
+						faulty.SetOptions(fail)
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{
+							10, 11, 12, 17, 18, 19,
+							30, 31, 32, 37, 38, 39,
+						}))
+					},
+					Entry("writing the copy", WithFailWrite("2.domain_gc")),
+					Entry("renaming the file", WithFailRename("2.domain")),
+				)
+
+				It(
+					"Should keep a deleted range gone when its index write failed "+
+						"once the DB closes",
+					func(ctx SpecContext) {
+						writeDomain(
+							ctx,
+							db,
+							(30 * telem.SecondTS).Range(39*telem.SecondTS+1),
+							[]byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39},
+						)
+						writeDomain(
+							ctx,
+							db,
+							(50 * telem.SecondTS).Range(52*telem.SecondTS+1),
+							[]byte{50, 51, 52},
+						)
+						faulty.SetOptions(
+							WithFailWrite("index.domain", "index.domain.tmp"),
+						)
+						deleted := (30 * telem.SecondTS).Range(39*telem.SecondTS + 1)
+						changes, err := db.Delete(
+							ctx,
+							deleted,
+							fixedOffset(0),
+							fixedOffset(10),
+						)
+						Expect(err).To(MatchError(ErrFault))
+						Expect(changes).To(Equal([]telem.TimeRange{deleted}))
+						faulty.SetOptions()
+						Expect(db.Close()).To(Succeed())
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              faulty,
+							FileSize:        9 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						Expect(
+							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),
+						).To(Equal([]byte{10, 11, 12, 17, 18, 19, 50, 51, 52}))
+					},
+				)
+
+				It("Should return the error of a failed repair from Close",
+					func(ctx SpecContext) {
+						faulty.SetOptions(WithFailWrite("index.domain.tmp"))
+						Expect(db.GarbageCollect(ctx)).To(MatchError(ErrFault))
+						Expect(db.Close()).To(MatchError(ErrFault))
+						faulty.SetOptions()
+						Expect(faulty.OpenFiles()).To(BeZero())
+					})
 
 				It("Should surface a failed rejuvenation", func(ctx SpecContext) {
 					faulty.SetOptions(

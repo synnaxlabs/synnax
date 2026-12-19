@@ -300,6 +300,7 @@ var _ = Describe("Check: create access on the indexes that a writer stamps", fun
 					APIKey:      l.APIKey,
 					Password:    l.Password,
 					Rack:        l.Rack,
+					Task:        l.Task,
 					Calculation: l.Calculation,
 				}))
 				idx = createChannel(ctx, channel.Channel{

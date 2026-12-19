@@ -32,7 +32,7 @@ type Writer struct {
 	statuses   *status.Service
 	certs      *certificate.Service
 	racks      *rack.Service
-	table      *gorp.Table[Key, Broker]
+	table      *gorp.Table[Key, *Broker]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -127,12 +127,12 @@ func (w Writer) update(
 	var prev, next Broker
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Broker](key)).
-		ChangeErr(func(_ gorp.Context, b Broker) (Broker, error) {
-			prev = b
-			updated, err := change(b)
+		Where(gorp.MatchKeys[Key, *Broker](key)).
+		ChangeErr(func(_ gorp.Context, b *Broker) (*Broker, error) {
+			prev = *b
+			updated, err := change(*b)
 			if err != nil {
-				return Broker{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				b.Rack.ResourceID(),
@@ -143,11 +143,11 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
-				return Broker{}, err
+			if err := w.prepare(ctx, updated); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -168,7 +168,7 @@ func (w Writer) update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Broker](keys...)).
+		Where(gorp.MatchKeys[Key, *Broker](keys...)).
 		Exec(ctx, w.tx)
 }
 

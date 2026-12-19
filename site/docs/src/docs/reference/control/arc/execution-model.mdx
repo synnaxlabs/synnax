@@ -47,13 +47,13 @@ Only the active step of a sequence runs. While a gate or a wait holds, nothing e
 that sequence runs:
 
 ```arc channels="press_vlv_cmd, tank_pt, start_cmd" bodies="fill"
-sequence fill {
+sequence fill() {
     1 -> press_vlv_cmd
     tank_pt > 300 => next
     0 -> press_vlv_cmd
 }
 
-start_cmd == 1 => fill
+start_cmd == 1 => fill()
 ```
 
 Several flows can start the same top-level sequence or stage, and each flow keeps its
@@ -64,26 +64,26 @@ While `fill` waits for 300 psi, it checks nothing else. To watch for unsafe valu
 during a step, put the step in a stage. All the flows in a stage run at the same time.
 
 `=> next` moves to the next step in the code. `=> name` moves to the named stage of the
-same sequence. A `=> name` to a top-level sequence or stage stops the whole top-level
+same sequence. A `=> name()` to a top-level sequence or stage stops the whole top-level
 sequence or stage that holds the flow, including its nested items, then starts the
-target. To keep the holder running, write `=> inline name`.
+target. To keep the holder running, write `=> inline name()`.
 
 ```arc channels="press_vlv_cmd, vent_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, vent"
-sequence fill {
+sequence fill() {
     stage pressurize {
         1 -> press_vlv_cmd
-        tank_pt > 450 => vent
+        tank_pt > 450 => vent()
         tank_pt > 300 => next
     }
     0 -> press_vlv_cmd
 }
 
-sequence vent {
+sequence vent() {
     0 -> press_vlv_cmd
     1 -> vent_vlv_cmd
 }
 
-start_cmd == 1 => fill
+start_cmd == 1 => fill()
 ```
 
 A write, a wait, or a gate also moves on to the next step in the code, even when that
@@ -101,7 +101,7 @@ sequence declared inside a stage does not move the stage.
 ```arc channels="press_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, hold"
 import time
 
-sequence fill {
+sequence fill() {
     stage pressurize {
         1 -> press_vlv_cmd
         tank_pt > 300 => next
@@ -112,10 +112,10 @@ sequence fill {
     }
 }
 
-start_cmd == 1 => fill
+start_cmd == 1 => fill()
 ```
 
-While a sequence runs, a new true value of its start condition starts it again. Several
+A flow does not start a sequence again while the sequence that it started runs. Several
 top-level sequences and flows can run at the same time.
 
 <Divider.Divider x />
@@ -146,9 +146,9 @@ starts again.
 ## Conditions and transitions
 
 A `=>` passes a value only when the value is true and new in this cycle. A condition
-that stays true does not fire again until a new value arrives on its channel. Each new
-true value of a start condition starts its sequence again. A start condition on a
-channel that stays true starts the sequence again on each new value.
+that stays true does not fire again until a new value arrives on its channel. When a
+sequence stops, its start condition can start it again on the next true value. A start
+condition on a channel that stays true starts the sequence each time it stops.
 
 When more than one transition in a stage is true in the same cycle, the first one in the
 code wins. Put safety checks before the other transitions.
@@ -159,9 +159,18 @@ code wins. Put safety checks before the other transitions.
 
 An automation sends every value it writes, in the order of the code, not only the last
 value of a cycle. A flow such as `tank_pt -> scale() -> tank_pt_kpa` writes each value
-with the timestamp of the trigger value it came from. Values that a function body writes
-to a channel get the current time, 1 ns apart. A function that reads a channel gets its
-latest value, or 0 before the first value.
+with the timestamp of the trigger value it came from. Two rules apply when timestamps
+meet:
+
+- A trigger timestamp that repeats moves to 1 ns after the one before it.
+- A trigger timestamp at or before a time that the automation itself wrote to the index
+  of the channel moves to 1 ns after the last timestamp on that index.
+
+Neither rule applies to a trigger timestamp before the last trigger timestamp on the
+index: the write fails, and the automation stops.
+
+Values that a function body writes to a channel get the current time, 1 ns apart. A
+function that reads a channel gets its latest value, or 0 before the first value.
 
 <Divider.Divider x />
 

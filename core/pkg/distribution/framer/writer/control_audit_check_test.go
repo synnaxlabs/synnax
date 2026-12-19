@@ -363,7 +363,7 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 					Config:  writer.Config{Authorities: []control.Authority{3}},
 				}
 				var res writer.Response
-				Eventually(responses.Outlet()).Should(Receive(&res))
+				Eventually(ctx, responses.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 				Expect(res.Authorized).To(BeTrue())
 				Expect(res.Err).ToNot(HaveOccurred())

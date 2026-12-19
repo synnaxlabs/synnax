@@ -13,6 +13,7 @@ import { type ReactElement, useEffect, useRef } from "react";
 import { CSS } from "@/css";
 import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
+import { loadMath } from "@/input/math";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
 
@@ -26,24 +27,13 @@ const parseNumber = (raw: string): number | null => {
 const trimFloatError = (v: number): number =>
   Number.isInteger(v) ? v : Number(v.toPrecision(12));
 
-// Users type the Greek capital omega or the ohm sign, which look the same.
-const OHM = "Ω";
-const OHM_SIGN = "Ω";
-const OHMS = [OHM, OHM_SIGN];
-
-// mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
 // A value with a unit converts to the input's unit. It is invalid when the input has no
 // unit or the units do not convert, as toNumber throws then.
 const evaluateExpression = async (
   raw: string,
   unit: string | undefined,
 ): Promise<number | null> => {
-  const { all, create, Unit } = await import("mathjs");
-  // mathjs has no Ω, so a private instance adds it with SI prefixes such as kΩ. The
-  // shared mathjs instance stays as it is.
-  const math = create(all);
-  math.Unit.isValidAlpha = (c) => OHMS.includes(c) || Unit.isValidAlpha(c);
-  math.createUnit(OHM, { definition: "1 ohm", prefixes: "short", aliases: [OHM_SIGN] });
+  const math = await loadMath();
   try {
     const ev = math.evaluate(raw);
     if (ev instanceof math.Unit)
@@ -149,9 +139,8 @@ export const Numeric = ({
       onChange?.(emptyValue);
       return;
     }
-    if (raw === "" && valueRef.current == null) return;
-    if (raw === "" && onClear != null) {
-      onClear();
+    if (raw === "") {
+      if (valueRef.current != null) onClear?.();
       return;
     }
     const commit = (v: number | null): void => {

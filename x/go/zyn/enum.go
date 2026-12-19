@@ -28,7 +28,6 @@ type EnumZ struct {
 
 var _ Schema = (*EnumZ)(nil)
 
-// validateDestination validates that the destination is compatible with enum data.
 func (e EnumZ) validateDestination(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError("enum", dest)

@@ -14,12 +14,15 @@ package calculator
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/stl/constant"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	stlop "github.com/synnaxlabs/arc/stl/op"
 	"github.com/synnaxlabs/arc/stl/selector"
@@ -37,7 +40,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -61,14 +63,36 @@ type Calculator struct {
 	start     telem.TimeStamp
 	// clock stamps every cycle. Producers without an upstream timestamp to carry
 	// forward stamp from it; upstream timestamps take precedence over it.
-	clock  telem.MonoClock
-	closer io.MultiCloser
+	clock   telem.MonoClock
+	closers closers
 	// err is the first node error of the running Next call.
 	err error
 	// failed is true from a failed step until the next clean step with output.
 	failed bool
 	// budget limits the loop iterations and function calls of each step.
 	budget runtime.Budget
+	join   *joinState
+	// stale holds the inputs of the last "Input stale" status that Group saved, until a
+	// clean step with output.
+	stale []join.Stale
+}
+
+// joinState is what the join node of a calculator reads and reports during a step.
+type joinState struct {
+	// arrival is the arrival of the frame of the running step.
+	arrival telem.TimeStamp
+	// stale holds each input that the join found stale during the running step, once.
+	stale []join.Stale
+}
+
+func (s *joinState) addStale(stale []join.Stale) {
+	for _, st := range stale {
+		if !slices.ContainsFunc(s.stale, func(held join.Stale) bool {
+			return held.Input == st.Input
+		}) {
+			s.stale = append(s.stale, st)
+		}
+	}
 }
 
 type Config struct {
@@ -82,6 +106,23 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
+	// Load returns the stored samples of a channel of Module.JoinInputs from before the
+	// calculator's first stamp, with their stamps: before its open when live, or before
+	// From for a history read. The first step that runs the join calls it once for each
+	// input other than the primary that has an index.
+	//
+	// [OPTIONAL]
+	Load func(ctx context.Context, ch channel.Channel) (data, time telem.Series, err error)
+	// From is the first stamp of a history read that gets an output.
+	//
+	// [OPTIONAL] - Only for a history read. Defaults to 0.
+	From telem.TimeStamp
+	// Until returns the stamp up to which a history read has stepped each input that it
+	// still steps, or telem.TimeStampMax once it has read all of them. It makes the
+	// calculator one of a history read.
+	//
+	// [OPTIONAL] - Defaults to nil, for a live calculator.
+	Until func() telem.TimeStamp
 }
 
 var _ config.Config[Config] = Config{}
@@ -91,12 +132,15 @@ func (c Config) Override(other Config) Config {
 	c.Module = override.Zero(c.Module, other.Module)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.Failed = override.If(c.Failed, other.Failed, other.Failed)
+	c.Load = override.Nil(c.Load, other.Load)
+	c.From = override.Zero(c.From, other.From)
+	c.Until = override.Nil(c.Until, other.Until)
 	return c
 }
 
 // Validate implements config.Config.
 func (c Config) Validate() error {
-	v := validate.New("arc.runtime")
+	v := validate.New()
 	v.NonZeroable("module", c.Module)
 	return v.Error()
 }
@@ -118,20 +162,28 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 	if err != nil {
 		return nil, err
 	}
+	js := &joinState{}
+	if len(cfg.Module.JoinInputs) > 0 {
+		var h *stljoin.Host
+		if h, err = newJoinHost(cfg, js); err != nil {
+			return nil, err
+		}
+		f = append(f, h)
+	}
 	var (
-		closers io.MultiCloser
+		closers closers
 		budget  runtime.Budget
 	)
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, closers.Close())
+			err = errors.Join(err, closers.close(ctx))
 		}
 	}()
 	if len(cfg.Module.WASM) > 0 {
 		var mod *wasm.Module
 		if mod, budget, err = openGuest(
 			ctx,
-			cfg.Module.WASM,
+			cfg.Module,
 			cs,
 			&closers,
 		); err != nil {
@@ -151,8 +203,30 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		return nil, err
 	}
 	c := newCalculator(cfg, sched, cs, closers, budget)
+	c.join = js
 	closers = nil
 	return c, nil
+}
+
+// newJoinHost returns the host of the join node of cfg.Module, which reads the arrival
+// of each step from js and adds the inputs it finds stale to js.
+func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
+	jc := stljoin.Config{
+		Live:  cfg.Until == nil,
+		From:  cfg.From,
+		Until: cfg.Until,
+		Stale: js.addStale,
+	}
+	if jc.Live {
+		jc.Now = func() telem.TimeStamp { return js.arrival }
+	}
+	if cfg.Load != nil {
+		inputs := cfg.Module.JoinInputs
+		jc.Load = func(ctx context.Context, i int) (telem.Series, telem.Series, error) {
+			return cfg.Load(ctx, inputs[i])
+		}
+	}
+	return stljoin.NewHost(jc)
 }
 
 // newCalculator returns a calculator that runs sched and keeps the first error of a
@@ -161,7 +235,7 @@ func newCalculator(
 	cfg Config,
 	sched *scheduler.Scheduler,
 	cs calcState,
-	closers io.MultiCloser,
+	closers closers,
 	budget runtime.Budget,
 ) *Calculator {
 	c := &Calculator{
@@ -169,7 +243,7 @@ func newCalculator(
 		scheduler: sched,
 		state:     cs,
 		deps:      cfg.Module.Dependencies,
-		closer:    closers,
+		closers:   closers,
 		start:     telem.Now(),
 		clock:     telem.MonoClock{Source: cfg.Now},
 		failed:    cfg.Failed,
@@ -178,11 +252,26 @@ func newCalculator(
 	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
 		func(_ context.Context, _ string, err error) {
 			if c.err == nil {
-				c.err = err
+				c.err = c.nameInput(err)
 			}
 		},
 	))
 	return c
+}
+
+// nameInput returns err, or for a join.BacklogError, the same error with the channel of
+// the input in place of its index.
+func (c *Calculator) nameInput(err error) error {
+	b, ok := errors.AsType[join.BacklogError](err)
+	if !ok {
+		return err
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"channel %s would hold more than %d samples that the calculation has not used",
+		c.cfg.Module.JoinInputs[b.Input].Name,
+		b.Limit,
+	)
 }
 
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
@@ -192,7 +281,7 @@ func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, er
 	if err != nil {
 		return nil, err
 	}
-	mathMod, err := stlmath.NewHost(ctx, nil)
+	mathMod, err := stlmath.NewHost(ctx, nil, stlmath.WithSampleTime())
 	if err != nil {
 		return nil, err
 	}
@@ -228,19 +317,17 @@ func createNodes(
 	return nodes, nil
 }
 
-// openGuest instantiates the WASM module wasmBytes in a new runtime with the host
-// modules it imports. It appends the closers of the runtime and the guest to closers,
-// and returns the guest as a node module with its loop budget.
+// openGuest instantiates the WASM module of mod in a new runtime with the host modules
+// it imports. It appends the closers of the runtime and the guest to closers, and
+// returns the guest as a node module with its loop budget.
 func openGuest(
 	ctx context.Context,
-	wasmBytes []byte,
+	mod compiler.Module,
 	cs calcState,
-	closers *io.MultiCloser,
+	closers *closers,
 ) (*wasm.Module, runtime.Budget, error) {
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
-	*closers = append(*closers, io.CloserFunc(func() error {
-		return wasmRT.Close(ctx)
-	}))
+	*closers = append(*closers, wasmRT.Close)
 	statefulMod, err := stateful.NewHost(ctx, wasmRT, cs.series, cs.strings)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -259,13 +346,13 @@ func openGuest(
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
-	guest, err := wasmRT.Instantiate(ctx, wasmBytes)
+	guest, err := wasmRT.Instantiate(ctx, mod.WASM)
 	if err != nil {
 		return nil, runtime.Budget{}, err
 	}
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
-	*closers = append(*closers, io.CloserFunc(func() error { return guest.Close(ctx) }))
+	*closers = append(*closers, guest.Close)
 	budget, err := runtime.NewBudget(guest, runtime.DefaultLoopBudget)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -277,6 +364,7 @@ func openGuest(
 		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
+		InputsJoined:  len(mod.JoinInputs) > 0,
 	}, budget, nil
 }
 
@@ -326,6 +414,10 @@ func (c *Calculator) Next(
 ) (framer.Frame, bool, error) {
 	c.state.channel.Ingest(input.ToStorage())
 	c.budget.Reset()
+	c.join.stale = c.join.stale[:0]
+	if now := c.cfg.Now(); now > c.join.arrival {
+		c.join.arrival = now
+	}
 	var (
 		ofr         = output.ToStorage()
 		currChanged bool
@@ -347,10 +439,10 @@ func (c *Calculator) Next(
 		// WASM handles, and stale handles would accumulate.
 		c.state.series.Clear()
 		c.state.strings.Clear()
-		if !currChanged {
+		changed = changed || currChanged
+		if !currChanged && c.scheduler.NextDeadline() > cycle.Elapsed {
 			break
 		}
-		changed = true
 	}
 	// ClearReads runs even when nothing changed, or consumed series accumulate in
 	// channel.reads while a required input channel sends no data.
@@ -380,6 +472,20 @@ func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
 	}
 }
 
-func (c *Calculator) Close() error {
-	return c.closer.Close()
+// Close releases the resources of the calculator on ctx.
+func (c *Calculator) Close(ctx context.Context) error {
+	return c.closers.close(ctx)
+}
+
+// closers holds the close functions of the resources of a calculator, in the order the
+// calculator opened them.
+type closers []func(ctx context.Context) error
+
+// close calls each function of cs on ctx, in reverse order.
+func (cs closers) close(ctx context.Context) error {
+	var err error
+	for _, c := range slices.Backward(cs) {
+		err = errors.Join(err, c(ctx))
+	}
+	return err
 }

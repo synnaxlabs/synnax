@@ -16,15 +16,20 @@ import pytest
 
 import pr_rules
 from pr_rules import (
+    Parent,
     performance_problem,
     performance_text,
     problems,
     stack_deadline,
+    stack_notice,
     stack_problem,
     tier_problem,
 )
 
 OLD = "2026-01-01T00:00:00Z"
+PLAIN = Parent(number=3, queued=False, stacked_child=False)
+QUEUED = Parent(number=3, queued=True, stacked_child=False)
+FANNED = Parent(number=3, queued=False, stacked_child=True)
 
 
 def now() -> str:
@@ -53,13 +58,31 @@ class TestStackProblem:
 
     def test_passes_a_stacked_child(self) -> None:
         stack = {"id": 1, "base": {"ref": "main"}}
-        assert stack_problem(pull(base="sy-1-parent", stack=stack), parent=3) is None
+        child = pull(base="sy-1-parent", stack=stack)
+        assert stack_problem(child, parent=PLAIN) is None
+        assert stack_notice(child, parent=PLAIN) is None
 
     def test_fails_a_base_chain_and_names_the_link(self) -> None:
-        problem = stack_problem(pull(base="sy-1-parent"), parent=3)
+        problem = stack_problem(pull(base="sy-1-parent"), parent=PLAIN)
         assert problem is not None
         assert "`sy-1-parent`" in problem
         assert "`gh stack link 3 12`" in problem
+        assert stack_notice(pull(base="sy-1-parent"), parent=PLAIN) is None
+
+    def test_passes_a_child_of_a_queued_parent_with_a_notice(self) -> None:
+        child = pull(base="sy-1-parent")
+        assert stack_problem(child, parent=QUEUED) is None
+        notice = stack_notice(child, parent=QUEUED)
+        assert notice is not None
+        assert "#3" in notice
+        assert "`main`" in notice
+
+    def test_fails_a_second_child_of_a_stacked_parent(self) -> None:
+        problem = stack_problem(pull(base="sy-1-parent"), parent=FANNED)
+        assert problem is not None
+        assert "does not branch" in problem
+        assert "`main` after #3 merges" in problem
+        assert "gh stack link 3" not in problem
 
     def test_fails_without_a_parent_pull_request(self) -> None:
         problem = stack_problem(pull(base="sy-1-parent"), parent=None)
@@ -152,6 +175,13 @@ class TestPerformance:
     def test_needs_the_heading_on_its_own_line(self) -> None:
         assert performance_problem("No ## Performance here.\n") is not None
 
+    def test_skips_a_heading_in_a_code_block(self) -> None:
+        body = (
+            "## Description\n\n```\n## Performance\n\nQuoted.\n```\n\n"
+            "## Performance\n\n```\n## Not a heading\n```\n\nReal.\n\n## Review tier\n"
+        )
+        assert performance_text(body) == "```\n## Not a heading\n```\n\nReal."
+
 
 class TestProblems:
     """Tests that every broken rule is reported."""
@@ -162,7 +192,7 @@ class TestProblems:
     def test_reports_each_broken_rule(self) -> None:
         bad = pull(base="sy-1-parent", labels=())
         bad["body"] = None
-        assert len(problems(bad, files=[], parent=3)) == 3
+        assert len(problems(bad, files=[], parent=PLAIN)) == 3
 
 
 class TestStackDeadline:
@@ -190,19 +220,41 @@ class TestMain:
         reads: list[dict[str, Any]],
         *argv: str,
         base_changes: str = "",
+        parent: dict[str, Any] | None = None,
+        orphan: bool = False,
     ) -> None:
         self.paths = []
+        node = {
+            "number": 3,
+            "headRepositoryOwner": {"login": "synnaxlabs"},
+            "isInMergeQueue": False,
+            "autoMergeRequest": None,
+            "stack": None,
+            "stackEntry": None,
+            **(parent or {}),
+        }
+        fork = {**node, "number": 4, "headRepositoryOwner": {"login": "fork"}}
+        nodes = [fork] if orphan else [fork, node]
+        current: dict[str, Any] = {}
 
         def gh(*args: str) -> str:
+            if "graphql" in args:
+                self.paths.append("graphql")
+                if "head=sy-1-parent" in args:
+                    pulls = {"pullRequests": {"nodes": nodes}}
+                    return json.dumps({"data": {"repository": pulls}})
+                assert "number=12" in args
+                stack = {"pullRequest": {"stack": current.get("stack")}}
+                return json.dumps({"data": {"repository": stack}})
             self.paths.append(args[-3] if "--jq" in args else args[-1])
             path = self.paths[-1].split("?")[0]
             if path.endswith("/files"):
                 return "core/a.go\n"
             if path.endswith("/timeline"):
                 return base_changes
-            if "head=" in self.paths[-1]:
-                return "3\n"
-            return json.dumps(reads.pop(0) if len(reads) > 1 else reads[0])
+            current.clear()
+            current.update(reads.pop(0) if len(reads) > 1 else reads[0])
+            return json.dumps({k: v for k, v in current.items() if k != "stack"})
 
         monkeypatch.setattr(pr_rules, "gh", gh)
         monkeypatch.setattr(pr_rules, "STACK_POLL_SECONDS", 0)
@@ -233,6 +285,55 @@ class TestMain:
         out = capsys.readouterr().out
         assert out.count("::error::") == 1
         assert "gh stack link 3 12" in out
+
+    def test_passes_a_child_of_a_parent_in_the_merge_queue(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        queued = {"isInMergeQueue": True}
+        self.run(monkeypatch, [pull(base="sy-1-parent")], parent=queued)
+        out = capsys.readouterr().out
+        assert "::notice::The parent #3" in out
+        assert "::error::" not in out
+        assert "#12 follows" in out
+
+    def test_passes_a_child_of_a_parent_on_auto_merge(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        auto = {"autoMergeRequest": {"enabledAt": OLD}}
+        self.run(monkeypatch, [pull(base="sy-1-parent")], parent=auto)
+        out = capsys.readouterr().out
+        assert "::notice::The parent #3" in out
+        assert "#12 follows" in out
+
+    def test_fails_a_second_child_of_a_stacked_parent(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        stacked = {"stack": {"size": 2}, "stackEntry": {"position": 1}}
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent")], parent=stacked)
+        assert "does not branch" in capsys.readouterr().out
+
+    def test_names_the_link_for_the_top_of_a_stack(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        top = {"stack": {"size": 2}, "stackEntry": {"position": 2}}
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent")], parent=top)
+        assert "gh stack link 3 12" in capsys.readouterr().out
+
+    def test_passes_a_stack_that_only_graphql_returns(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self.run(monkeypatch, [pull(base="sy-1-parent", stack={"id": "PRS_1"})])
+        assert "#12 follows" in capsys.readouterr().out
+
+    def test_fails_without_an_open_parent(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit):
+            self.run(monkeypatch, [pull(base="sy-1-parent")], orphan=True)
+        out = capsys.readouterr().out
+        assert "Link it to its parent: `gh stack link`." in out
 
     def test_reads_again_until_the_stack_is_linked(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

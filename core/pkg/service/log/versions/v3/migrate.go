@@ -86,7 +86,7 @@ var Migration = migrate.NewEntry("v61_optional_channel_precision", MigrateLog)
 
 // MembersMigration sets the group of each stored log from the ontology edge that placed
 // it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Log]{
+var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Log]{
 	Name:         "v61_log_group_membership",
 	Type:         resource.TypeLog,
 	SetGroup:     func(e *Log, g groupv1.Key) { e.Group = &g },
@@ -96,11 +96,11 @@ var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, Lo
 // OwnersMigration sets the project or range of each stored log from the ontology edge
 // that owned it, and deletes each log with no owner.
 var OwnersMigration = projectv3.NewOwnersMigration(
-	projectv3.OwnersConfig[Key, Log]{
+	projectv3.OwnersConfig[Key, *Log]{
 		Name:     "v61_log_owner",
 		Type:     resource.TypeLog,
-		Owned:    func(e Log) bool { return e.Project != nil || e.Range != nil },
-		NameOf:   func(e Log) string { return e.Name },
+		Owned:    func(e *Log) bool { return e.Project != nil || e.Range != nil },
+		NameOf:   func(e *Log) string { return e.Name },
 		SetOwner: func(e *Log, p, r *uuid.UUID) { e.Project, e.Range = p, r },
 	},
 )

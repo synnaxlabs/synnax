@@ -22,9 +22,6 @@
 #endif
 
 #ifndef _WIN32
-#include <csignal>
-
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -32,6 +29,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/fs/file.h"
+#include "x/cpp/fs/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace x::fs {
@@ -66,6 +64,19 @@ protected:
 
     void TearDown() override { std::filesystem::remove_all(this->dir); }
 };
+
+/// @brief it should keep a directory with files through the default directory sync
+/// of a Disk, and remove a file through its default remove.
+TEST_F(FileTest, DiskSyncsADirectoryAndRemovesAFile) {
+    const auto path = this->dir / "file";
+    std::ofstream(path) << "data";
+    const x::fs::Disk disk;
+    ASSERT_NIL(disk.sync_dir(this->dir));
+    ASSERT_TRUE(std::filesystem::exists(path));
+    ASSERT_NIL(disk.remove(path));
+    ASSERT_FALSE(std::filesystem::exists(path));
+    ASSERT_TRUE(std::filesystem::exists(this->dir));
+}
 
 /// @brief it should append data after the data already in the file.
 TEST_F(FileTest, AppendsAndSyncs) {
@@ -228,15 +239,10 @@ TEST_F(FileTest, CreateReplacesLinkWithoutFollowingIt) {
 TEST_F(FileTest, CreateKeepsOldFileWhenWriteFails) {
     const auto path = this->dir / "a";
     ASSERT_NIL(create(path, "first", MODE));
-    rlimit previous{};
-    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
-    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
-    rlimit limit = previous;
-    limit.rlim_cur = 4;
-    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
-    const auto err = create(path, "second", MODE);
-    setrlimit(RLIMIT_FSIZE, &previous);
-    std::signal(SIGXFSZ, handler);
+    const auto err = [&] {
+        FileSizeLimit limit(4);
+        return create(path, "second", MODE);
+    }();
     ASSERT_OCCURRED_AS(err, FS_ERROR);
     EXPECT_EQ(read_file(path), "first");
     EXPECT_EQ(
@@ -253,15 +259,10 @@ TEST_F(FileTest, WriteAtFailsPastFileSizeLimit) {
     const auto path = this->dir / "a";
     ASSERT_NIL(create(path, "abcd", MODE));
     const auto file = ASSERT_NIL_P(File::open_rw(path));
-    rlimit previous{};
-    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
-    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
-    rlimit limit = previous;
-    limit.rlim_cur = 4;
-    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
-    const auto err = file->write_at(4, "e");
-    setrlimit(RLIMIT_FSIZE, &previous);
-    std::signal(SIGXFSZ, handler);
+    const auto err = [&] {
+        FileSizeLimit limit(4);
+        return file->write_at(4, "e");
+    }();
     ASSERT_OCCURRED_AS(err, FS_ERROR);
     EXPECT_EQ(read_file(path), "abcd");
 }

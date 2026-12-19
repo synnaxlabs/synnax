@@ -89,7 +89,7 @@ var _ = Describe("DropMigration", func() {
 			Properties: msgpack.EncodedJSON{},
 		}
 		Expect(ddb.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
+			return gorp.WrapWriter[device.Key, *device.Device](tx).Set(ctx, &d)
 		})).To(Succeed())
 	}
 	run := func(ctx SpecContext) {
@@ -103,7 +103,7 @@ var _ = Describe("DropMigration", func() {
 	exists := func(ctx SpecContext, key device.Key) bool {
 		GinkgoHelper()
 		return MustSucceed(svc.NewRetrieve().
-			Where(device.MatchKeys(key)).
+			Where(gorp.MatchKeys[device.Key, *device.Device](key)).
 			Exists(ctx, ddb))
 	}
 	objects := func(ctx SpecContext) []resource.ID {
@@ -131,7 +131,6 @@ var _ = Describe("DropMigration", func() {
 		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     ddb,
 			Status: stat,
-			Rack:   racks,
 		}))
 		policies = MustOpen(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   ddb,
@@ -145,9 +144,9 @@ var _ = Describe("DropMigration", func() {
 			Name: "Devices",
 			Role: r.Key,
 			Objects: []resource.ID{
-				device.ResourceID("acme"),
-				device.ResourceID("bus"),
-				device.ResourceID("gone"),
+				device.Device{Key: "acme"}.ResourceID(),
+				device.Device{Key: "bus"}.ResourceID(),
+				device.Device{Key: "gone"}.ResourceID(),
 				all,
 				rackID,
 			},
@@ -166,7 +165,7 @@ var _ = Describe("DropMigration", func() {
 		Expect(exists(ctx, "bus")).To(BeFalse())
 		var owned []status.Status[any]
 		Expect(stat.NewRetrieve[any]().
-			Where(status.MatchOwners[any](device.ResourceID("acme"))).
+			Where(status.MatchOwners[any](device.Device{Key: "acme"}.ResourceID())).
 			Entries(&owned).
 			Exec(ctx, ddb)).To(Succeed())
 		Expect(owned).To(BeEmpty())

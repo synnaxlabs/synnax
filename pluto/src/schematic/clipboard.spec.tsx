@@ -10,18 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid, xy } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   FC,
   PropsWithChildren,
-  ReactElement,
 } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
 
-import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import { createAsyncSynnaxWrapper } from "@/testutil";
+import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 
 // preventDefault is a vi.fn() mock here, so passing it to expect() loses no
 // `this` binding — the unbound-method warning does not apply.
@@ -82,28 +80,12 @@ const createSchematic = async (
   });
 };
 
-// Populates the Flux store with the schematic at `key`. Uses a single-hook
-// bootstrap component so the suspending `useEnsure` is not followed by
-// additional hooks — that shape trips a React 19 concurrent-replay warning.
+// Populates the Flux store with the schematic at `key`.
 const loadSchematic = async (
   Wrapper: FC<PropsWithChildren>,
   key: string,
 ): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    Schematic.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Wrapper>
-        <Errors.SuspenseBoundary loading={null}>
-          <Bootstrap />
-        </Errors.SuspenseBoundary>
-      </Wrapper>,
-    );
-  });
-  await utils.findByTestId("loaded");
+  await renderResolved(() => Schematic.useEnsure({ key }), Wrapper);
 };
 
 const scoped = (Wrapper: FC<PropsWithChildren>, key: string): FC<PropsWithChildren> => {
@@ -158,9 +140,17 @@ const copyAndPaste = async (
 describe("schematic clipboard", () => {
   describe("useClipboard", () => {
     it("writes the selected nodes and edges with their configs on copy", async () => {
-      const result = await renderClipboard(await createSchematic(), {
-        selected: ["n1", "n2", "e1"],
+      const e = pipe("e1", "n1", "n2");
+      const live = {
+        states: [{ key: "rate", source: { type: "local" as const, value: -40 } }],
+        glow: "flowing" as const,
+        stalenessTimeout: 8000000000,
+      };
+      const schem = await createSchematic({
+        ...GRAPH,
+        edges: [{ ...e, config: { variant: "pipe", ...live } }],
       });
+      const result = await renderClipboard(schem, { selected: ["n1", "n2", "e1"] });
       const data = createDataTransfer();
       const event = createClipboardEvent(data);
       act(() => result.current.clipboard.onCopy(event, xy.ZERO));
@@ -176,6 +166,7 @@ describe("schematic clipboard", () => {
       const n1 = payload.nodes.find((n: schematic.Node) => n.key === "n1");
       expect(n1.config).toMatchObject(tank("Pump"));
       expect(payload.edges[0].config).toEqual({
+        ...live,
         variant: "pipe",
         bends: [],
         segments: [],
@@ -436,6 +427,83 @@ describe("schematic clipboard", () => {
       await copyAndPaste(result.current.clipboard);
       await waitFor(() => expect(result.current.nodes).toHaveLength(3));
       expect(result.current.nodes[2]).not.toHaveProperty("parent");
+    });
+
+    describe("in a container", () => {
+      const CONTAINER: NonNullable<schematic.New["nodes"]>[number] = {
+        key: "c",
+        position: { x: 0, y: 0 },
+        zIndex: -1,
+        config: {
+          variant: "group_box",
+          wall: {
+            kind: "sealed",
+            outline: { type: "builtin", name: "outline_can" },
+            dimensions: { width: 300, height: 200 },
+          },
+        },
+      };
+      const sizeOf = () => ({ width: 20, height: 20 });
+
+      it.each([
+        {
+          name: "in the container whose wall holds it",
+          offset: { x: 30, y: 30 },
+          parent: "c",
+        },
+        {
+          name: "in no container when it lands outside every wall",
+          offset: { x: 400, y: 0 },
+          parent: undefined,
+        },
+      ])("should put a duplicate $name", async ({ offset, parent }) => {
+        const schem = await createSchematic({
+          nodes: [
+            CONTAINER,
+            {
+              key: "n1",
+              position: { x: 40, y: 40 },
+              config: tank("Pump"),
+              parent: "c",
+            },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, { selected: ["n1"], sizeOf });
+        act(() => {
+          result.current.clipboard.duplicate(offset);
+        });
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe(parent);
+      });
+
+      it("should put a pasted node with no size in the container that holds its top left", async () => {
+        const wide = {
+          ...CONTAINER,
+          config: {
+            ...CONTAINER.config,
+            wall: {
+              kind: "sealed" as const,
+              outline: { type: "builtin" as const, name: "outline_can" },
+              dimensions: { width: 1000, height: 1000 },
+            },
+          },
+        };
+        const schem = await createSchematic({
+          nodes: [
+            wide,
+            { key: "n1", position: { x: 40, y: 40 }, config: tank("Pump") },
+          ],
+          edges: [],
+        });
+        const result = await renderClipboard(schem, {
+          selected: ["n1"],
+          sizeOf: () => null,
+        });
+        await copyAndPaste(result.current.clipboard);
+        await waitFor(() => expect(result.current.nodes).toHaveLength(3));
+        expect(result.current.nodes[2].parent).toBe("c");
+      });
     });
 
     it("drops a named color that the Core no longer holds from a pasted node", async () => {

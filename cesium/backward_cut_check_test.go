@@ -30,20 +30,19 @@ var _ = Describe(
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					append([]cesium.Option{cesium.WithFS(xfs.NewMem())}, opts...)...,
+					append([]cesium.Option{
+						cesium.WithFS(xfs.NewMem()),
+						cesium.WithLogFileSize(minLogFileSize),
+					}, opts...)...,
 				))
 				stop := StartRun(db.Run)
-				DeferCleanup(func() {
+				DeferCleanup(func(ctx SpecContext) {
 					stop()
-					Expect(db.Close()).To(Succeed())
+					Expect(db.Close(ctx)).To(Succeed())
 				})
 				idx, data := cesium.ChannelKey(1), cesium.ChannelKey(2)
 				keys := []cesium.ChannelKey{idx, data}
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: data, Index: idx, DataType: telem.Float64T},
-				)).To(Succeed())
+				createWithIndex(ctx, db, idx, data, telem.Float64T)
 				// write writes ten samples from start in a writer of its own, so each
 				// call makes a domain of its own.
 				write := func(ctx context.Context, start int, first float64) {
@@ -64,17 +63,22 @@ var _ = Describe(
 						telem.NewSeries(values),
 					}), nil))
 					MustSucceed2(w.Commit(ctx, nil))
-					Expect(w.Close()).To(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
 				}
 				write(ctx, 10, 0)
 				write(ctx, 30, 100)
 				// The delete keeps the index, so the data of the second domain starts
 				// at the third sample of its first group.
 				Expect(
-					db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, telem.TimeRange{
-						Start: 30,
-						End:   32,
-					}),
+					db.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						nil,
+						telem.TimeRange{
+							Start: 30,
+							End:   32,
+						},
+					),
 				).To(Succeed())
 				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 					Bounds:        telem.TimeRange{Start: 10, End: 40},
@@ -99,12 +103,12 @@ var _ = Describe(
 				// chunk holds three points. The first chunk fills on the second domain
 				// with its first group cut, so it moves to the first domain to finish
 				// that group.
-				Expect(iter.SeekLast()).To(BeTrue())
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.SeekLast(ctx)).To(BeTrue())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(values()).To(Equal([]float64{102.5, 105.5, 108.5}))
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeTrue())
 				Expect(values()).To(Equal([]float64{1.5, 5.5, 8.5}))
-				Expect(iter.Prev(cesium.AutoSpan)).To(BeFalse())
+				Expect(iter.Prev(ctx, cesium.AutoSpan)).To(BeFalse())
 				Expect(iter.Error()).To(Succeed())
 			},
 			Entry("in the domain layout"),

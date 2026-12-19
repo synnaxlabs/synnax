@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -95,7 +94,7 @@ var _ = Describe("Migrate", func() {
 			"Should not commit when no migration is pending",
 			func(ctx SpecContext, migrations []gorp.Migration) {
 				testDB := gorp.Wrap(
-					hookkv.Wrap(memkv.New()),
+					hookkv.New(),
 					gorp.WithCodec(msgpack.Codec),
 				)
 				defer func() { Expect(testDB.Close()).To(Succeed()) }()

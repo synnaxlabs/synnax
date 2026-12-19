@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/observe"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Records", func() {
@@ -35,7 +36,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of each set and delete sample", func(ctx SpecContext) {
 		setName, deleteName := nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -47,7 +48,7 @@ var _ = Describe("Records", func() {
 		e := testUUIDEntry{Key: uuid.New(), Name: "record"}
 		Expect(uuidTable.NewCreate().Entry(&e).Exec(ctx, db)).To(Succeed())
 		Expect(uuidTable.NewDelete().
-			Where(gorp.MatchKeys[uuid.UUID, testUUIDEntry](e.Key)).
+			Where(gorp.MatchKeys[uuid.UUID, *testUUIDEntry](e.Key)).
 			Exec(ctx, db)).To(Succeed())
 		records := sigs.Records()
 		setSample := receiveSamples(sets)[0]
@@ -60,7 +61,7 @@ var _ = Describe("Records", func() {
 		ctx SpecContext,
 	) {
 		setName, deleteName, actionName := nextName(), nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -79,7 +80,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of a numeric key delete sample", func(ctx SpecContext) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, testNumericEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, *testNumericEntry]{
 			Changes:     numTable.Changes,
 			Resource:    testResource[uint32],
 			DeleteName:  deleteName,
@@ -94,7 +95,7 @@ var _ = Describe("Records", func() {
 		ctx SpecContext,
 	) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, testNumericEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uint32, *testNumericEntry]{
 			Changes:     numTable.Changes,
 			Resource:    testResource[uint32],
 			DeleteName:  deleteName,
@@ -107,7 +108,7 @@ var _ = Describe("Records", func() {
 
 	It("Should find the entry of a string key delete sample", func(ctx SpecContext) {
 		deleteName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, testStringEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, *testStringEntry]{
 			Changes:     stringTable.Changes,
 			Resource:    testResource[string],
 			DeleteName:  deleteName,
@@ -119,7 +120,7 @@ var _ = Describe("Records", func() {
 
 	It("Should read the key of a set sample with SetKey", func(ctx SpecContext) {
 		setName, key := nextName(), uuid.New()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetKey:     func([]byte) (uuid.UUID, error) { return key, nil },
@@ -136,7 +137,7 @@ var _ = Describe("Records", func() {
 			setName = nextName()
 			Expect(sigs.PublishTable(
 				ctx,
-				signals.TableConfig[uuid.UUID, testUUIDEntry]{
+				signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 					Changes:    uuidTable.Changes,
 					Resource:   testResource[uuid.UUID],
 					SetName:    setName,
@@ -178,7 +179,7 @@ var _ = Describe("Records", func() {
 		ctx SpecContext,
 	) {
 		setName, deleteName, jsonName := nextName(), nextName(), nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, testUUIDEntry]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[uuid.UUID, *testUUIDEntry]{
 			Changes:    uuidTable.Changes,
 			Resource:   testResource[uuid.UUID],
 			SetName:    setName,
@@ -206,12 +207,17 @@ var _ = Describe("UnmarshalEntryKey", func() {
 	It("Should return the key of the entry that a JSON sample holds", func() {
 		e := testStringEntry{Key: "entry", Value: 3}
 		sample := MustSucceed(json.Marshal(e))
-		Expect(signals.UnmarshalEntryKey[string, testStringEntry](sample)).
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry](sample)).
 			To(Equal("entry"))
 	})
 
 	It("Should fail on a sample that is not JSON", func() {
-		Expect(signals.UnmarshalEntryKey[string, testStringEntry]([]byte("{"))).
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("{"))).
 			Error().To(MatchError(ContainSubstring("unexpected EOF")))
+	})
+
+	It("Should return a validation error for a null sample", func() {
+		Expect(signals.UnmarshalEntryKey[string, *testStringEntry]([]byte("null"))).
+			Error().To(MatchError(validate.ErrValidation))
 	})
 })

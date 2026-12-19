@@ -41,10 +41,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        db,
-			NameRules: NameRules(),
-		}))
+		groups := OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -61,7 +58,11 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Channel: channels,
 			Calculation: MustOpen(calculation.OpenService(
 				ctx,
-				calculation.ServiceConfig{DB: db, Channel: channels},
+				calculation.ServiceConfig{
+					DB:      db,
+					Channel: channels,
+					Framer:  node.Framer,
+				},
 			)),
 		}
 		g := group.Group{Name: "math", Scope: resource.TypeChannel}
@@ -96,7 +97,7 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 			Channel:        out,
 			Calculation:    MustSucceed(creator.CalculationOf(ctx, out.Key())),
 		}))
-		c := MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+		c := MustOpenContext(calculator.Open(ctx, calculator.Config{Module: mod}))
 		fr := frame.NewUnary(inf.Key(), telem.NewSeriesV(1.5, 2.5))
 		written, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 		Expect(changed).To(BeTrue())

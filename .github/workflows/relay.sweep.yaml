@@ -13,6 +13,8 @@
 # day when it is a fork without review/human, because a fork's reports can arrive late.
 # It also reruns, one time, the failed CI run of an open pull request in which no job
 # other than OK failed: a GitHub outage fails such a run before OK can wake the shepherd.
+# It starts the review gate, whatever the age, for each review/human pull request of
+# Dependabot that waits for its first review request.
 # It runs from the default branch and reads pull requests only through the API.
 
 name: Relay - Sweep
@@ -57,7 +59,8 @@ jobs:
           day=$(date -u -d '1 day ago' +%FT%TZ)
           shape='.[] | {number, author: .user.login, updatedAt: .updated_at,
             isCrossRepository: (.head.repo.full_name != .base.repo.full_name),
-            labels: [.labels[].name], headRefOid: .head.sha}'
+            labels: [.labels[].name], headRefOid: .head.sha,
+            requested: (.requested_reviewers + .requested_teams | length)}'
           # A GitHub fault that outlasts the retries of gh_api.sh (status 75) only
           # warns and sweeps no pull request, because the next sweep lists them again.
           code=0
@@ -121,6 +124,39 @@ jobs:
             classify "$pr" || check
             dispatch check.review.yaml -f "inputs[pr]=$pr" || check
             dispatch merge.auto.yaml -f "inputs[pr]=$pr" || check
+          done
+          exit "$failed"
+
+      # Check - Review requests the review of a bot's review/human pull request once it
+      # is ready. CI of Dependabot cannot start it, so the sweep does, whatever the age
+      # of the pull request. Only a Dependabot pull request that nobody was ever asked
+      # to review is sent, so the list stays short. A GitHub fault (status 75) only
+      # warns, because the next sweep sends the pull request again.
+      - name: Start Check - Review for Dependabot pull requests without a reviewer
+        if: ${{ !cancelled() && steps.prs.outcome == 'success' }}
+        env:
+          PRS: ${{ steps.prs.outputs.prs }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          failed=0
+          check() {
+            if (($1 == 75)); then
+              echo "::warning::$2: GitHub fault, the next sweep retries"
+            else
+              failed=1
+            fi
+          }
+          code=0
+          waiting=$(python3 .github/scripts/request_review.py --waiting \
+            "$RUNNER_TEMP/pulls.json") || code=$?
+          ((code == 0)) || check "$code" "review requests"
+          for pr in $waiting; do
+            grep -qx "$pr" <<< "$PRS" && continue
+            code=0
+            .github/scripts/gh_api.sh \
+              "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+              -X POST -f ref="$REF" -f "inputs[pr]=$pr" || code=$?
+            ((code == 0)) || check "$code" "#$pr"
           done
           exit "$failed"
 

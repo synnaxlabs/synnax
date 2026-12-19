@@ -30,27 +30,18 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 	)
 	BeforeEach(func(ctx SpecContext) {
 		host = testutil.NewNode(ctx)
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:     "held_loss_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		index = idx.Key()
-		data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:       "held_loss_data",
-			DataType:   telem.Int64T,
-			LocalIndex: idx.LocalKey,
-		}}))[0].Key()
+		index, data = createClock(ctx, host, "held_loss")
 	})
 	subject := func(name string) control.Subject {
 		return control.Subject{Key: name, Name: name}
 	}
-	// open opens a session of key alone at 10 s.
+	// open opens a session of key alone at 10 s, which auto commits when auto is true.
 	open := func(
 		ctx SpecContext,
 		name string,
 		key channel.Key,
 		authority control.Authority,
+		auto bool,
 	) *writer.Writer {
 		GinkgoHelper()
 		return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
@@ -58,7 +49,7 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 			Keys:             channel.Keys{key},
 			Start:            10 * telem.SecondTS,
 			Authorities:      []control.Authority{authority},
-			EnableAutoCommit: new(false),
+			EnableAutoCommit: new(auto),
 			Sync:             new(true),
 		}))
 	}
@@ -82,13 +73,14 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 		return MustSucceed(w.Write(frame.NewUnary(data, telem.NewSeriesV(values...))))
 	}
 
-	DescribeTable("Should store at Close the samples that the writer wrote while it "+
-		"held control, through the stamp of its own last sample",
-		func(ctx SpecContext, beforeLoss bool, want [][]int64) {
-			c := open(ctx, "clock", index, 100)
+	DescribeTable(
+		"Should store at Close the samples that a commit of the writer asked "+
+			"for while it held control",
+		func(ctx SpecContext, auto, beforeLoss bool, want [][]int64) {
+			c := open(ctx, "clock", index, 100, false)
 			DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
-			a := open(ctx, "a", data, 200)
-			b := open(ctx, "b", data, 100)
+			a := open(ctx, "a", data, 200, auto)
+			b := open(ctx, "b", data, 100, false)
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			Expect(c.Write(frame.NewUnary(
 				index,
@@ -120,13 +112,18 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 			}
 		},
 		Entry(
-			"when it wrote 4 before the loss",
-			true,
+			"when it wrote 4 before the loss and did not commit it",
+			false, true,
+			[][]int64{{1}, {2}, {3}, {}},
+		),
+		Entry(
+			"when it auto commits and wrote 4 before the loss",
+			true, true,
 			[][]int64{{1}, {2}, {3}, {4}},
 		),
 		Entry(
 			"when it wrote 4 after the loss, which refuses the write",
-			false,
+			false, false,
 			[][]int64{{1}, {2}, {3}, {}},
 		),
 	)

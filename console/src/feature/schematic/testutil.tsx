@@ -30,13 +30,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import type { ComponentType, PropsWithChildren, ReactElement } from "react";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -47,7 +41,11 @@ import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -99,6 +97,11 @@ class StringValueStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class BackdropStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "backdrop";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
  * and lines render with no GPU.
@@ -110,6 +113,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
+  [BackdropStub.TYPE]: BackdropStub,
 };
 
 /**
@@ -169,29 +173,6 @@ export const createPreloadedState = (
   },
 });
 
-// loadSchematic primes key's Flux cache through the production retrieve path. The
-// single-hook bootstrap keeps the suspending useEnsure from being followed by
-// other hooks, a shape that trips a React 19 concurrent-replay error.
-const loadSchematic = async (
-  Wrapper: FC<PropsWithChildren>,
-  key: string,
-): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    PSchematic.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
-
 // Canvas.useRegion measures against the lower2d canvas and bails without it, so the
 // diagram never reads as sized.
 const mountCanvas = (): void => {
@@ -250,7 +231,7 @@ export const renderSchematic = async (
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
-  await loadSchematic(Wrapper, created.key);
+  await renderEnsured(Wrapper, PSchematic.useEnsure, { key: created.key });
   const { panelKey, tabKey } = await createResourceTab(
     client,
     schematic.resourceID(created.key),
@@ -542,6 +523,7 @@ export const renderSelected = async (configs: Record<string, schematic.NodeConfi
       toolbar: {
         selectedTab: "properties",
         selectedSymbolGroup: "general",
+        symbolSet: "full",
         changing: false,
       },
     },
@@ -560,6 +542,21 @@ export const pickSymbol = async (name: string): Promise<void> => {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
+};
+
+/**
+ * Finds the tab of the toolbar with the name in the toolbar's own tab bar, because the
+ * symbols tab draws its groups as tabs too.
+ */
+export const findToolbarTab = async (name: string): Promise<HTMLElement> => {
+  const bar = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(
+      ".console-schematic__toolbar-tab-selector",
+    );
+    assertDefined(el);
+    return el;
+  });
+  return await within(bar).findByRole("tab", { name });
 };
 
 /** Creates a virtual channel on the test Core and returns its key. */

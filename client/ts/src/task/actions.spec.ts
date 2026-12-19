@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { mqtt } from "@/mqtt";
 import { task } from "@/task";
 
 const KEY = "5a7d3e1c-2f4b-4c6d-8e9f-0a1b2c3d4e5f";
@@ -52,6 +53,19 @@ describe("task.reduceAll", () => {
         { key: "a", port: 3, minVal: 5 },
         { key: "b", port: 1, minVal: 0 },
       ]);
+    });
+
+    it("should clear a config field that a typed config reads as absent", () => {
+      const device = "6b8e4f2d-3a5c-4d7e-9fa0-1b2c3d4e5f60";
+      const prev = task.payloadZ().parse({
+        ...createTask(),
+        type: "mqtt_read",
+        config: mqtt.readConfigZ.parse({ device }),
+      });
+      const { next } = task.reduceAll(prev, [
+        task.set({ path: ["config", "device"], value: null }),
+      ]);
+      expect(mqtt.readConfigZ.parse(next.config).device).toBeUndefined();
     });
 
     it("should set the name", () => {

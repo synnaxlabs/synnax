@@ -24,8 +24,8 @@ const REGION = box.construct(0, 0, COLUMNS * CELL_WIDTH, ROWS * CELL_HEIGHT);
 const KEY = `${table.Table.TYPE}-table`;
 
 // mount draws a table of 20 value cells on the real canvas and loop, then clears the
-// stats of its first frame.
-const mount = () => {
+// stats of its first frame. colorOf gives the text color of each cell.
+const mount = (colorOf: (i: number) => string | undefined = () => undefined) => {
   const m = mountCanvas({
     region: REGION,
     registry: { ...table.REGISTRY, ...value.REGISTRY },
@@ -43,6 +43,7 @@ const mount = () => {
       ),
       telem: telemTest.stringSourceSpec(source),
       clip: true,
+      color: colorOf(i),
     });
     return source;
   });
@@ -65,6 +66,17 @@ const mount = () => {
 
 const countGlyphs = (calls: { op: string }[]): number =>
   calls.filter((c) => c.op === "drawImage").length;
+
+const writesTo = (calls: { op: string; args: unknown[] }[], prop: string): unknown[] =>
+  calls.filter((c) => c.op === `set:${prop}`).map((c) => c.args[0]);
+
+const TEXT_STYLE = ["font", "textAlign", "textBaseline", "fillStyle"];
+
+const scrollOneRow = (m: ReturnType<typeof mount>): void =>
+  m.stack.driver.update([...m.path, "table"], table.Table.TYPE, {
+    region: REGION,
+    scroll: { x: 0, y: 1 },
+  });
 
 describe("table render counts", () => {
   beforeEach(() => {
@@ -105,6 +117,34 @@ describe("table render counts", () => {
       upper2d: { renders: 1, cpu: expect.any(Number), text: CELLS },
     });
     expect(countGlyphs(m.recorder.upper2d.calls)).toBe(CELLS);
+  });
+
+  it("should write the text style that every cell shares once for each draw", () => {
+    const m = mount();
+    scrollOneRow(m);
+    m.frame();
+    const { calls } = m.recorder.upper2d;
+    expect(countGlyphs(calls)).toBe(CELLS);
+    TEXT_STYLE.forEach((prop) => expect(writesTo(calls, prop)).toHaveLength(1));
+  });
+
+  it("should write the color of a cell that differs from the other cells", () => {
+    const red = "#ff0000";
+    const m = mount((i) => (i === 3 ? red : undefined));
+    scrollOneRow(m);
+    m.frame();
+    const { calls } = m.recorder.upper2d;
+    const fills = writesTo(calls, "fillStyle");
+    expect(fills).toHaveLength(2);
+    expect(fills[1]).toContain("ff0000");
+    // The red goes on before the fourth cell's glyph, and the restore after it brings
+    // back the shared color without a write.
+    const glyphs = calls.flatMap((c, i) => (c.op === "drawImage" ? [i] : []));
+    const redAt = calls.findIndex(
+      (c) => c.op === "set:fillStyle" && c.args[0] === fills[1],
+    );
+    expect(redAt).toBeGreaterThan(glyphs[2]);
+    expect(redAt).toBeLessThan(glyphs[3]);
   });
 
   it("should draw every cell again when the 2D canvases restore", () => {

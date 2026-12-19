@@ -119,7 +119,6 @@ const pollRendered = (provider: range.Provider, props: range.ProviderProps) =>
     return provider.state.count;
   });
 
-// pollHeight draws until the strip takes height.
 const pollHeight = (provider: range.Provider, props: range.ProviderProps) =>
   pollDrawn(() => draw(provider, props).height);
 

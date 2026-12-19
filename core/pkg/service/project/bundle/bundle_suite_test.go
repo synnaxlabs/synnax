@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -56,6 +57,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
+	channelSvc  *channel.Service
 	resourceSvc *resource.Service
 	svc         *bundle.Service
 	groupSvc    *group.Service
@@ -79,10 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	imexSvc = imex.NewService()
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB:    db,
@@ -94,15 +93,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{
 		DB:   db,
 		ImEx: imexSvc,
-	}))
-	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:    db,
-		ImEx:  imex.NewService(),
-		Color: colorSvc,
-		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
-			DB:    db,
-			Group: groupSvc,
-		})),
 	}))
 	labelSvc := MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
@@ -143,7 +133,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return rackSvc.NewWriter(tx).Create(ctx, &testRack)
 	})).To(Succeed())
-	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
 		Framer:  node.Framer,
@@ -151,6 +141,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 		Group:   groupSvc,
+	}))
+	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
+		DB:      db,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
+		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    db,
+			Group: groupSvc,
+		})),
 	}))
 	arcSvc = MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 		DB:         db,
@@ -160,8 +160,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Task:       taskSvc,
 		MatchTasks: arcTaskSvc.MatchArcs,
 		Status:     statusSvc,
-		ImEx:       imexSvc,
+		Calculation: MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+			DB:      db,
+			Channel: channelSvc,
+			Framer:  node.Framer,
+		})),
+		ImEx: imexSvc,
 	}))
+	StartRun(arcSvc.Run)
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
@@ -186,6 +192,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:    groupSvc,
 		Panel:    panelSvc,
 		ImEx:     imexSvc,
+		Channel:  channelSvc,
+		DB:       db,
 	}))
 })
 
@@ -196,3 +204,6 @@ func textOf(b arc.Base) text.Text {
 	Expect(ok).To(BeTrue(), "expected a text source, got %T", b.Source.Variant)
 	return src.Text
 }
+
+// readAll lets the exporting subject retrieve every record.
+func readAll(resource.ID) bool { return true }

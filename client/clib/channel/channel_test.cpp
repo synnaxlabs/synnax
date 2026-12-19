@@ -32,7 +32,7 @@ TEST(ClibChannel, testRetrieveWithNullClientReturnsValidationError) {
         0,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
@@ -53,7 +53,7 @@ TEST(ClibChannel, testRejectsNameCountMismatch) {
         0,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "name_count"), nullptr);
 
@@ -159,7 +159,7 @@ TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
         sizeof(dtypes),
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "out_dtypes too small"), nullptr);
 
@@ -210,7 +210,7 @@ TEST(ClibChannel, testRetrieveFillsErrorByteBufferForLabVIEW) {
         0,
         reinterpret_cast<SynnaxError *>(buf)
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     int32_t err_code = 0;
     std::memcpy(&err_code, buf, sizeof(err_code));
     EXPECT_EQ(err_code, code);
@@ -239,7 +239,7 @@ TEST(ClibChannel, testCreateWithNullClientReturnsValidationError) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 }
 
@@ -264,7 +264,7 @@ TEST(ClibChannel, testCreateRejectsCountMismatch) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
 
     synnax_client_close(client);
@@ -397,7 +397,7 @@ TEST(ClibChannel, testCreateRejectsZeroCount) {
         keys,
         &err
     );
-    EXPECT_NE(code, OK);
+    EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "at least one channel"), nullptr);
 

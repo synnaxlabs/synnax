@@ -8,40 +8,44 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { record } from "@synnaxlabs/x";
 
 import type { Names } from "@/schematic/node/builtins";
-import { SYMBOL as CAVITY } from "@/schematic/node/pumps/Cavity";
-import { SYMBOL as CENTRIFUGAL } from "@/schematic/node/pumps/Centrifugal";
-import { SYMBOL as COMPRESSOR } from "@/schematic/node/pumps/Compressor";
-import { SYMBOL as DIAPHRAGM } from "@/schematic/node/pumps/Diaphragm";
-import { SYMBOL as EJECTION } from "@/schematic/node/pumps/Ejection";
-import { SYMBOL as EJECTOR } from "@/schematic/node/pumps/Ejector";
-import { SYMBOL as LIQUID_RING } from "@/schematic/node/pumps/LiquidRing";
-import { SYMBOL as PISTON } from "@/schematic/node/pumps/Piston";
-import { SYMBOL as PUMP } from "@/schematic/node/pumps/Pump";
-import { SYMBOL as ROLLER_VANE } from "@/schematic/node/pumps/RollerVane";
-import { SYMBOL as SCREW } from "@/schematic/node/pumps/Screw";
-import { SYMBOL as TURBO } from "@/schematic/node/pumps/Turbo";
-import { SYMBOL as VACUUM } from "@/schematic/node/pumps/Vacuum";
+import type { Custom } from "@/schematic/node/common/custom";
+import { type KindName, sized } from "@/schematic/node/pumps/drawing";
 
-/** BUILTINS maps the name of each built-in symbol to its spec. */
-export const BUILTINS = {
-  cavity_pump: CAVITY,
-  centrifugal_compressor: CENTRIFUGAL,
-  compressor: COMPRESSOR,
-  diaphragm_pump: DIAPHRAGM,
-  ejection_pump: EJECTION,
-  ejector_compressor: EJECTOR,
-  liquid_ring_compressor: LIQUID_RING,
-  piston_pump: PISTON,
-  pump: PUMP,
-  roller_vane_compressor: ROLLER_VANE,
-  screw_pump: SCREW,
-  turbo_compressor: TURBO,
-  vacuum_pump: VACUUM,
-} as const satisfies Record<string, schematic.symbol.Spec>;
+/**
+ * PUMPS maps the name of each built-in pump to the kind it draws, and the size of the
+ * square box it had before pumps drew from code, in the units of its drawing.
+ */
+const PUMPS = {
+  cavity_pump: ["cavity", 64],
+  centrifugal_compressor: ["centrifugal", 66],
+  compressor: ["axial", 66],
+  diaphragm_pump: ["diaphragm", 64],
+  ejection_pump: ["ejector", 64],
+  ejector_compressor: ["ejector", 66],
+  liquid_ring_compressor: ["liquidRing", 66],
+  piston_pump: ["piston", 64],
+  pump: ["centrifugal", 64],
+  roller_vane_compressor: ["vane", 66],
+  screw_pump: ["screw", 64],
+  turbo_compressor: ["turbo", 66],
+  vacuum_pump: ["turbo", 64],
+} as const satisfies Record<string, readonly [kind: KindName, frame: number]>;
 
-/** NAMES maps the name of each built-in symbol to its names. */
+/** SIZED maps the name of each pump to how it draws for the width of its pipe. */
+export const SIZED: Record<string, Custom.Sized> = record.map(PUMPS, ([kind, frame]) =>
+  sized(kind, frame),
+);
+
+/** BUILTINS maps the name of each built-in symbol to its spec, drawn for a pipe of the
+ * default width. */
+export const BUILTINS: Record<string, schematic.symbol.Spec> = record.map(SIZED, (s) =>
+  s.draw(),
+);
+
+/** NAMES maps the name of each built-in pump symbol to its names. */
 export const NAMES = {
   cavity_pump: { name: "Cavity", label: "Cavity pump" },
   centrifugal_compressor: {
@@ -65,4 +69,4 @@ export const NAMES = {
   screw_pump: { name: "Screw", label: "Screw pump" },
   turbo_compressor: { name: "Turbo compressor", label: "Turbo compressor" },
   vacuum_pump: { name: "Vacuum", label: "Vacuum pump" },
-} as const satisfies Record<keyof typeof BUILTINS, Names>;
+} as const satisfies Record<keyof typeof PUMPS, Names>;

@@ -10,7 +10,7 @@
 // Package alamos provides a collection of tools for instrumenting distributed services.
 // These tools cover all three pillars of observability: logs, traces, and metrics. The
 // intent of Alamos is not to provide implementations for these pillars, but instead
-// provided an opinionated interface for integrating with existing providers.
+// provide an opinionated interface for integrating with existing providers.
 //
 // The core data type of Alamos is the Instrumentation type, which is an aggregation of
 // the Logger (L), Tracer (T), and Reporter (R) services.
@@ -68,8 +68,6 @@ type Instrumentation struct {
 	T *Tracer
 	// R attaches reports (key-value metadata) to this instrumentation.
 	R *Reporter
-	// children stores all child instrumentation created by this instrumentation.
-	children map[string]Instrumentation
 	// Meta holds the key and the path of this instrumentation in the hierarchy.
 	Meta InstrumentationMeta
 }
@@ -99,18 +97,13 @@ func (i Instrumentation) Child(key string) Instrumentation {
 	if i.Meta.IsZero() {
 		return Instrumentation{}
 	}
-	if i.children == nil {
-		i.children = map[string]Instrumentation{}
-	}
 	meta := i.Meta.child(key)
-	ins := Instrumentation{
+	return Instrumentation{
 		Meta: meta,
 		L:    i.L.child(meta),
 		T:    i.T.child(meta),
 		R:    i.R.sub(),
 	}
-	i.children[key] = ins
-	return ins
 }
 
 // InstrumentationMeta is general metadata about the given instrumentation.
@@ -118,9 +111,9 @@ type InstrumentationMeta struct {
 	// Key identifies this instrumentation. It must be unique among the children of its
 	// parent, as a file name is in a directory.
 	Key string
-	// Path is a keychain representing the parents of this instrumentation. For
-	// example, an instrumentation created from 'distribution' with a key of
-	// 'storage' would have a path of 'distribution.storage'.
+	// Path is a keychain representing the parents of this instrumentation. For example,
+	// an instrumentation created from 'distribution' with a key of 'storage' would have
+	// a path of 'distribution.storage'.
 	Path string
 	// ServiceName is the name of the service that this instrumentation belongs to,
 	// and is typically identified by the host-name or container-name.
@@ -148,7 +141,7 @@ func (im InstrumentationMeta) extendPath(v string) string {
 	return im.Path + "." + v
 }
 
-// IsZero returns true if the instrumentation is the zero value for its type.
+// IsZero returns true if the meta is the zero value for its type.
 func (im InstrumentationMeta) IsZero() bool { return im.Key == "" }
 
 // Option is an options pattern used with New.

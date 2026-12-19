@@ -15,18 +15,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	arclang "github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -145,39 +141,11 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 		key := createArc(ctx, textBase("kb2_race", "kb2_in * 2.0 -> kb2_out")).
 			Base().Key
 		Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
-		racing := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile: func(
-				ctx context.Context,
-				a arc.AutomationArc,
-				root *symbol.Symbol,
-				opts ...arclang.Option,
-			) (arclang.Program, error) {
-				var (
-					prog arclang.Program
-					err  error
-				)
-				switch src := a.Source.Variant.(type) {
-				case arc.TextSource:
-					prog, err = arclang.CompileText(
-						ctx,
-						src.Text.Materialize(),
-						root,
-						opts...,
-					)
-				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(ctx, src.Graph, root, opts...)
-				}
+		racing := openService(
+			ctx,
+			compileThen(func(ctx context.Context, a arc.AutomationArc) {
 				if ctx.Value(deployMarker{}) == nil {
-					return prog, err
+					return
 				}
 				// A user edits the Arc after this compile read it, and the resync of
 				// the edit stores its lists before the deploy records its own.
@@ -185,9 +153,8 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				Eventually(lists(ctx, key)).Should(Equal(want(other, out)))
 				Consistently(lists(ctx, key), 300*time.Millisecond).
 					Should(Equal(want(other, out)))
-				return prog, err
-			},
-		}))
+			}),
+		)
 		deployCtx := context.WithValue(ctx, deployMarker{}, true)
 		MustSucceed(racing.DeployProgram(deployCtx, key, testRack.Key))
 		// The Arc's text reads kb2_other, and no compile of that text is pending.

@@ -11,128 +11,244 @@ package cesium
 
 import (
 	"context"
-	"slices"
 
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Handoff hands w to the next holder of its clock as a writer of cfg, in a new stretch.
-// When cfg writes the keys of w with the same bound, from a start after the samples of
-// its open segments, w goes on in place with them, and with no file I/O or sync.
-// Otherwise, Handoff closes w and opens a writer of cfg. It fails when w has
-// uncommitted samples. On an error, Handoff closes w, and its error names the clock and
-// the time range of the samples it dropped. A handoff fails on a start of cfg in stored
-// data, as an open does. Handoff fails on the old layout, where each writer of a clock
-// stays open. An error that refuses w before the next writer opens or moves is marked
-// with ErrHandoffRefused.
+// Handoff moves keys of clock from the writer from to the writer to, as one event. Open
+// to with Inheriting, so that the claims of from do not refuse its open. Handoff first
+// commits the samples of from on clock, with no skip. The other clocks of both writers
+// do not change.
+//
+// When from claims clock and keys hold it, or there are no keys and to writes clock,
+// every key that from claims on clock moves, also one that to does not write, with the
+// records that from has not logged. Both writers then start a new stretch, and a later
+// Sync or Close of to makes the moved records durable, which one of from no longer
+// does. A writer of data without its clock takes clock this way: Handoff then also
+// commits its samples, as the first write of the clock does.
+//
+// Otherwise only the keys move that from claims and that to writes: those of keys, or
+// all of them with no keys. from keeps the rest, and its stretch. Handoff first syncs
+// from on clock, and waits for the stamps of its commits as Sync does. The samples of a
+// moved key that clock has not stamped are dropped, and go to the error handler of the
+// DB in one error that wraps index.ErrDiscontinuous. With no such key, Handoff moves
+// nothing and returns nil.
+//
+// to claims each moved key from its start, from the end of the last commit of the key
+// when that is later, or from its first write when it opened with no start. A to that
+// writes data without its clock places its next sample after the last stored sample of
+// a moved key when it would place it at or before that sample. A write of a moved key
+// on from fails as a write of a key that another writer claims. Handoff waits for a
+// time range delete of a moved key, and fails as an open of to does when its start lies
+// in other stored data of the key.
+//
+// An error that is marked with ErrHandoffRefused is one of from, which then gives no
+// key, or of a from that is to. The caller closes from, and the next write of to claims
+// the keys. Handoff fails with a validation error when one of the writers does not
+// write on clock or stores no samples, and with ErrTimeOfHandoff when a group of either
+// writer on clock has TimeOf. It moves nothing on an error, and closes neither writer.
+// Other sessions may use from during Handoff, and to may not be in use.
 func (db *DB) Handoff(
 	ctx context.Context,
-	w *Writer,
-	cfg WriterConfig,
-) (_ *Writer, err error) {
-	if w.log == nil {
-		return nil, errors.Join(errors.Mark(errors.Wrap(
+	clock ChannelKey,
+	from, to *Writer,
+	keys ...ChannelKey,
+) error {
+	db.guard.check()
+	if len(from.groups) == 0 || len(to.groups) == 0 {
+		return errors.Mark(errors.Wrap(
 			errors.ErrUnsupported,
 			"the old layout hands off no writer",
-		), ErrHandoffRefused), w.Close())
-	}
-	dropped, uncommitted := w.uncommitted()
-	defer func() {
-		if err != nil && uncommitted {
-			err = errors.Wrapf(
-				err,
-				"dropped the uncommitted samples of clock %d in %s",
-				w.cfg.Clock,
-				dropped,
-			)
-		}
-		if err != nil {
-			err = errors.Join(err, w.Close())
-		}
-	}()
-	if db.closed.Load() {
-		return nil, ErrDBClosed
-	}
-	if err = w.check(); err != nil {
-		return nil, errors.Mark(err, ErrHandoffRefused)
-	}
-	if cfg, err = config.New(
-		WriterConfig{EnableAutoCommit: new(false)},
-		cfg,
-	); err != nil {
-		return nil, err
-	}
-	if err = checkHandoff(w, cfg); err != nil {
-		return nil, err
-	}
-	return db.handoffLog(ctx, w, cfg)
-}
-
-// checkHandoff returns a validation error for a handoff of w to cfg that changes the
-// clock or whether the writer stores samples.
-func checkHandoff(w *Writer, cfg WriterConfig) error {
-	if cfg.Clock != w.cfg.Clock || !slices.Contains(cfg.Channels, cfg.Clock) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"a handoff of the writer of clock %d writes that clock",
-			w.cfg.Clock,
-		)
-	}
-	if cfg.Unstored != w.cfg.Unstored {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"a handoff of the writer of clock %d keeps whether it stores samples",
-			w.cfg.Clock,
-		)
-	}
-	return nil
-}
-
-// handoffLog breaks the stretch of w, then moves w in place to cfg, or closes w and
-// opens a writer of cfg. It fails when w has uncommitted samples, which the pointer log
-// layout does not move. It commits nothing, so at a close the samples of a key that the
-// last commit of w held drop.
-func (db *DB) handoffLog(
-	ctx context.Context,
-	w *Writer,
-	cfg WriterConfig,
-) (*Writer, error) {
-	if w.log.samples > 0 {
-		return nil, errors.Mark(errors.Wrap(
-			errors.ErrUnsupported,
-			"the pointer log layout does not move uncommitted samples",
 		), ErrHandoffRefused)
 	}
-	if err := w.log.breakStretch(); err != nil {
-		return nil, errors.Mark(err, ErrHandoffRefused)
+	if db.closed.Load() {
+		return ErrDBClosed
 	}
-	cfg.Channels = lo.Uniq(cfg.Channels)
-	if cfg.Bounded == w.cfg.Bounded && w.log.writes(cfg.Channels) {
-		start := cfg.Start
-		if start.IsZero() {
-			start = telem.NewTimeStamp(db.clock.Now())
+	if from == to {
+		return errors.Mark(errors.Wrap(
+			validate.ErrValidation,
+			"a writer does not hand off to itself",
+		), ErrHandoffRefused)
+	}
+	old, next := from.group(clock), to.group(clock)
+	if old == nil || next == nil || old.unstored || next.unstored {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"a handoff of clock %d needs two writers that store samples on it",
+			clock,
+		)
+	}
+	for {
+		err := handoff(ctx, from, to, old, next, keys)
+		if !errors.Is(err, state.ErrStampsNotDurable) {
+			return err
 		}
-		moved, err := w.log.handOn(ctx, start, cfg.Holder)
-		if err != nil {
-			return nil, err
+		if err = from.waitStamps(ctx, old); err != nil {
+			return err
 		}
-		if moved {
-			w.cfg, w.autoCommit = cfg, *cfg.EnableAutoCommit
-			return w, nil
+		if err = to.waitStamps(ctx, next); err != nil {
+			return err
 		}
 	}
-	if err := w.Close(); err != nil {
-		return nil, errors.Mark(err, ErrHandoffRefused)
-	}
-	return db.OpenWriter(ctx, cfg)
 }
 
-// uncommitted returns the time range of the samples that w has not committed, and false
-// when it has none.
-func (w *Writer) uncommitted() (telem.TimeRange, bool) {
-	return telem.TimeRange{Start: w.log.first, End: w.log.end + 1}, w.log.samples > 0
+// handoff moves keys from old, a group of from, to next, a group of to, with the locks
+// of both writers held. It returns an error that wraps state.ErrStampsNotDurable, and
+// moves nothing, while the move has to wait for stamps, which needs both locks free.
+func handoff(
+	ctx context.Context,
+	from, to *Writer,
+	old, next *logWriter,
+	keys []ChannelKey,
+) error {
+	first, second := from, to
+	if second.order < first.order {
+		first, second = second, first
+	}
+	first.lock.Lock()
+	defer first.lock.Unlock()
+	second.lock.Lock()
+	defer second.lock.Unlock()
+	if err := to.check(); err != nil {
+		return err
+	}
+	refuse := func(err error) error {
+		return errors.Mark(err, ErrHandoffRefused)
+	}
+	if err := from.check(); err != nil {
+		return refuse(err)
+	}
+	moved, whole := old.movable(next, keys)
+	if len(moved) == 0 {
+		return nil
+	}
+	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
+		return err
+	}
+	if _, err := old.commitVisible(ctx, nil); err != nil {
+		return refuse(from.fail(err))
+	}
+	if err := syncMove(ctx, from, to, old, next, whole); err != nil {
+		return err
+	}
+	if !whole {
+		old.dropUnstamped(moved)
+	}
+	ok, err := old.handTo(ctx, next, moved, whole)
+	if err != nil {
+		return err
+	}
+	if ok {
+		next.placeAfter(moved)
+		return nil
+	}
+	return refuse(errors.Wrapf(
+		errors.ErrUnsupported,
+		"the writer of clock %d is bounded",
+		old.clock,
+	))
+}
+
+// syncMove makes durable the records that a move from old to next needs before it, as
+// handoff does. A part move syncs old first. A whole move to a writer of data that
+// takes the clock commits next and syncs both, since next logs its commits after their
+// stamps. It returns an error that wraps state.ErrStampsNotDurable while a sync has to
+// wait for stamps, and marks a failure of from with ErrHandoffRefused.
+func syncMove(
+	ctx context.Context,
+	from, to *Writer,
+	old, next *logWriter,
+	whole bool,
+) error {
+	takes := whole && next.stamps != nil
+	if takes {
+		if _, err := next.commitVisible(ctx, nil); err != nil {
+			return to.fail(err)
+		}
+		takes = len(next.logged) > 0
+	}
+	if !whole || takes {
+		err := old.syncStored(ctx)
+		if errors.Is(err, state.ErrStampsNotDurable) {
+			return err
+		} else if err != nil {
+			return errors.Mark(from.fail(err), ErrHandoffRefused)
+		}
+	}
+	if !takes {
+		return nil
+	}
+	err := next.syncStored(ctx)
+	if errors.Is(err, state.ErrStampsNotDurable) {
+		return err
+	}
+	return to.fail(err)
+}
+
+// placeAfter makes the next sample of w, a writer of data against the stored stamps of
+// its clock, go on after the newest stored sample of moved, the keys that a handoff or
+// a claim of free keys gave it, when w would place that sample at or before it. The
+// claims of moved start after that sample, so a place at or before it overlaps it at
+// the commit.
+func (w *logWriter) placeAfter(moved []*logKey) {
+	p := w.stamps
+	if p == nil || p.stopped {
+		return
+	}
+	var (
+		last  state.Pointer
+		found bool
+	)
+	for _, lk := range moved {
+		ch := w.e.state.Channel(lk.ch.Key)
+		if ch == nil {
+			continue
+		}
+		r, ok := ch.At(ch.SearchLE(telem.TimeStampMax))
+		if ok && r.Segment.Clock == w.clock && (!found || r.Pointer.Last > last.Last) {
+			last, found = r.Pointer, true
+		}
+	}
+	if !found || !p.placesBy(last) {
+		return
+	}
+	// rejoin finds the pointer of the clock that holds the stamp of the last sample at
+	// the next place call, as for samples that went ahead of the visible stamps.
+	p.started, p.ahead = true, true
+	p.next, p.from = last.Alignment.AddSamples(last.Samples), last.First
+}
+
+// placesBy reports whether p places its next sample at or before the last sample of
+// last, a stored pointer of a key on the clock of p. The stretches of a clock do not
+// overlap in time, so a next sample in another stretch than last comes before it when
+// the first stamp of the pointer of the clock that holds it does.
+func (p *placer) placesBy(last state.Pointer) bool {
+	switch {
+	case !p.started:
+		return p.start <= last.Last
+	case p.next.DomainIndex() == last.Alignment.DomainIndex():
+		return p.next < last.Alignment.AddSamples(last.Samples)
+	default:
+		return p.from <= last.Last
+	}
+}
+
+// waitStamps waits until the stamps that the commits of g need are durable, with the
+// lock of w free. It returns nil when the clock took them back, which the next sync of
+// g reports.
+func (w *Writer) waitStamps(ctx context.Context, g *logWriter) error {
+	if !g.e.appends.enter() {
+		return ErrDBClosed
+	}
+	defer g.e.appends.exit()
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	err := g.waitStamps(ctx, true)
+	if waitEnded(err) || errors.Is(err, ErrDBClosed) {
+		return err
+	}
+	return nil
 }

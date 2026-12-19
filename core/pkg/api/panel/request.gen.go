@@ -57,7 +57,7 @@ func ApplyRetrieve(r RetrieveRequest, q servicepanel.Retrieve) (servicepanel.Ret
 		q = q.Where(servicepanel.MatchSearch(r.SearchTerm))
 	}
 	if r.Order != nil {
-		o, err := r.order()
+		o, err := retrieveOrder(r)
 		if err != nil {
 			return servicepanel.Retrieve{}, err
 		}
@@ -75,9 +75,9 @@ func ApplyRetrieve(r RetrieveRequest, q servicepanel.Retrieve) (servicepanel.Ret
 	return q, nil
 }
 
-// order returns the walk that the request's order selects, starting past the request's
-// cursor when it has one.
-func (r RetrieveRequest) order() (servicepanel.Order, error) {
+// retrieveOrder returns the walk that the order of r selects, starting past the cursor
+// of r when it has one.
+func retrieveOrder(r RetrieveRequest) (servicepanel.Order, error) {
 	dir := gorp.DirectionAsc
 	if r.Order.Descending {
 		dir = gorp.DirectionDesc

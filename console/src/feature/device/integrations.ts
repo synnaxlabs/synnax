@@ -22,6 +22,7 @@ import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
@@ -57,6 +58,7 @@ export const NETWORK: Network[] = [
   Serial.Port.NETWORK,
   TCP.Server.NETWORK,
   UDP.Socket.NETWORK,
+  WebSocket.Server.NETWORK,
   CAN.Bus.NETWORK,
 ];
 
@@ -75,12 +77,9 @@ const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
-/**
- * The hardware that the connect picker finds and configures, from the typed device
- * tables of NI and LabJack.
- */
+/** The hardware that the connect picker finds and configures. */
 export const FIND_HARDWARE: Findable[] = [
-  { ...NI.Device.TYPED_HARDWARE, useCreateRead: NI.Task.useCreateAnalogRead },
+  { ...NI.Device.HARDWARE, useCreateRead: NI.Task.useCreateAnalogRead },
   { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
   ETHERCAT_HARDWARE,
 ];

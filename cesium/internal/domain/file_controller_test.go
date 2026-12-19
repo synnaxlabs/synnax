@@ -44,11 +44,15 @@ func (f panicFS) Open(name string, flag int) (xfs.File, error) {
 
 var errHandleFault = errors.New("handle fault")
 
-// handleFaultFS fails operations on open handles while armed. FaultyFS reaches neither.
+// handleFaultFS fails operations on open handles while armed. FaultyFS reaches none of
+// them. failWrite and failRead fail one Write or ReadAt of a data file. A nil field
+// arms nothing.
 type handleFaultFS struct {
 	xfs.FS
 	failClose *atomic.Bool
 	failStat  *atomic.Bool
+	failWrite *atomic.Bool
+	failRead  *atomic.Bool
 }
 
 func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
@@ -56,19 +60,40 @@ func (f handleFaultFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &handleFaultFile{File: file, fs: f}, nil
+	data := name != "counter.domain" && name != "index.domain"
+	return &handleFaultFile{File: file, fs: f, data: data}, nil
 }
 
 type handleFaultFile struct {
 	xfs.File
 	fs    handleFaultFS
 	stats int
+	data  bool
+}
+
+// fail disarms armed and returns true when f is a data file and armed was set.
+func (f *handleFaultFile) fail(armed *atomic.Bool) bool {
+	return f.data && armed != nil && armed.CompareAndSwap(true, false)
+}
+
+func (f *handleFaultFile) Write(p []byte) (int, error) {
+	if f.fail(f.fs.failWrite) {
+		return 0, errHandleFault
+	}
+	return f.File.Write(p)
+}
+
+func (f *handleFaultFile) ReadAt(p []byte, off int64) (int, error) {
+	if f.fail(f.fs.failRead) {
+		return 0, errHandleFault
+	}
+	return f.File.ReadAt(p, off)
 }
 
 // Stat fails on the second armed call, which is the size lookup that follows the one
 // xio.NewTrackedWriteCloser makes.
 func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
-	if f.fs.failStat.Load() {
+	if f.fs.failStat != nil && f.fs.failStat.Load() {
 		if f.stats++; f.stats == 2 {
 			return nil, errHandleFault
 		}
@@ -79,7 +104,7 @@ func (f *handleFaultFile) Stat() (xfs.FileInfo, error) {
 // Close closes the file in both cases, as close(2) does when it reports an error.
 func (f *handleFaultFile) Close() error {
 	err := f.File.Close()
-	if f.fs.failClose.CompareAndSwap(true, false) {
+	if f.fs.failClose != nil && f.fs.failClose.CompareAndSwap(true, false) {
 		return errHandleFault
 	}
 	return err
@@ -730,14 +755,73 @@ var _ = Describe("File Controller", Ordered, func() {
 					return done
 				}
 
+				// holdReader opens a reader on the first domain, which takes the place
+				// that only a reader can take when writers hold the others.
+				holdReader := func(ctx context.Context) domain.RangeReader {
+					GinkgoHelper()
+					i := db.OpenIterator(
+						domain.IteratorConfig{Bounds: telem.TimeRangeMax},
+					)
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					r := MustSucceed(i.OpenReader(ctx))
+					Expect(i.Close()).To(Succeed())
+					return r
+				}
+
+				DescribeTable(
+					"Should open a reader while writers hold every descriptor and "+
+						"switch files",
+					func(ctx SpecContext, limit int) {
+						db = MustOpen(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        1 * telem.Byte,
+							MaxDescriptors:  limit,
+							Instrumentation: PanicLogger(),
+						}))
+						writers := make([]*domain.Writer, limit)
+						commit := func(i, n int) {
+							GinkgoHelper()
+							w := writers[i]
+							MustSucceed(w.Write([]byte{1, 2, 3, 4}))
+							end := telem.TimeStamp(1000*(i+1)+n) * telem.SecondTS
+							Expect(w.CommitPrefix(ctx, end, w.Len(), nil)).To(Succeed())
+						}
+						for i := range writers {
+							writers[i] = MustSucceed(
+								db.OpenWriter(ctx, domain.WriterConfig{
+									Start: telem.TimeStamp(1000*(i+1)) * telem.SecondTS,
+								}),
+							)
+							commit(i, 1)
+						}
+						held := holdReader(ctx)
+						read := readAsync(ctx)
+						for n := range 10 {
+							for i := range writers {
+								commit(i, n+2)
+							}
+						}
+						Consistently(read, 50*time.Millisecond).ShouldNot(BeClosed())
+						Expect(held.Close()).To(Succeed())
+						Eventually(read, watchdog).Should(BeClosed())
+						for _, w := range writers {
+							Expect(w.Close()).To(Succeed())
+						}
+					},
+					Entry("with one descriptor", 1),
+					Entry("with several descriptors", 4),
+				)
+
 				It(
 					"Should let a reader reclaim idle writer handles",
 					func(ctx SpecContext) {
 						openDB(fs, 2)
 						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
+						held := holdReader(ctx)
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
 						Eventually(readAsync(ctx), watchdog).Should(BeClosed())
+						Expect(held.Close()).To(Succeed())
 						By("Reopening the reclaimed file for writing")
 						Expect(openAt(ctx, 30).Close()).To(Succeed())
 						Expect(fs.Exists("3.domain")).To(BeFalse())
@@ -766,10 +850,11 @@ var _ = Describe("File Controller", Ordered, func() {
 				)
 
 				It(
-					"Should wake a reader and a writer on one release",
+					"Should open a waiting reader and a waiting writer once handles free",
 					func(ctx SpecContext) {
 						openDB(fs, 2)
 						w1, w2 := commitAt(ctx, 10), commitAt(ctx, 20)
+						held := holdReader(ctx)
 						read := readAsync(ctx)
 						Consistently(read, 100*time.Millisecond).ShouldNot(BeClosed())
 						opened := make(chan *domain.Writer, 1)
@@ -779,6 +864,9 @@ var _ = Describe("File Controller", Ordered, func() {
 						}()
 						Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
 						Expect(w1.Close()).To(Succeed())
+						// The reader can take the place of w1, and then the writer
+						// needs the place of held.
+						Expect(held.Close()).To(Succeed())
 						var w3 *domain.Writer
 						Eventually(opened, watchdog).Should(Receive(&w3))
 						Expect(w3.Close()).To(Succeed())
@@ -825,14 +913,13 @@ var _ = Describe("File Controller", Ordered, func() {
 						"Should retire a reader whose close fails",
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
-							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							held := commitAt(ctx, 10)
 							Eventually(readAsync(ctx), watchdog).Should(BeClosed())
 							failClose.Store(true)
 							Expect(db.OpenWriter(ctx, domain.WriterConfig{
 								Start: 20 * telem.SecondTS,
 								End:   21 * telem.SecondTS,
 							})).Error().To(MatchError(errHandleFault))
-							held := openAt(ctx, 30)
 							opened := make(chan *domain.Writer, 1)
 							go func() {
 								defer GinkgoRecover()
@@ -852,6 +939,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						func(ctx SpecContext) {
 							openDB(faulty, 1)
 							Expect(commitAt(ctx, 10).Close()).To(Succeed())
+							held := holdReader(ctx)
 							i := db.OpenIterator(
 								domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 							)
@@ -860,6 +948,7 @@ var _ = Describe("File Controller", Ordered, func() {
 							Expect(i.OpenReader(ctx)).Error().
 								To(MatchError(errHandleFault))
 							Expect(i.Close()).To(Succeed())
+							Expect(held.Close()).To(Succeed())
 							Expect(commitAt(ctx, 20).Close()).To(Succeed())
 						},
 					)
@@ -916,6 +1005,7 @@ var _ = Describe("File Controller", Ordered, func() {
 					func(ctx SpecContext) {
 						openDB(fs, 1)
 						held := commitAt(ctx, 10)
+						reader := holdReader(ctx)
 						i := db.OpenIterator(
 							domain.IteratorConfig{Bounds: telem.TimeRangeMax},
 						)
@@ -934,6 +1024,7 @@ var _ = Describe("File Controller", Ordered, func() {
 						cancel()
 						Eventually(done, watchdog).Should(BeClosed())
 						Expect(i.Close()).To(Succeed())
+						Expect(reader.Close()).To(Succeed())
 						Expect(held.Close()).To(Succeed())
 					},
 				)

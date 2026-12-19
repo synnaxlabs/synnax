@@ -45,9 +45,10 @@ public:
 
     x::errors::Error write(
         const std::span<const std::uint8_t> data,
+        const transport::FrameKind kind,
         const x::telem::TimeSpan timeout
     ) override {
-        return this->port->write(data, timeout);
+        return this->port->write(data, kind, timeout);
     }
 };
 }

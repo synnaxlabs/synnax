@@ -67,7 +67,7 @@ func switchLog(
 		second++
 		return headComplete(fs)
 	}).WithTimeout(time.Minute).Should(BeTrue())
-	Expect(w.Close()).To(Succeed())
+	Expect(w.Close(ctx)).To(Succeed())
 }
 
 var _ = Describe("Delete on the pointer log, broken by a head", func() {
@@ -82,6 +82,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{breakData},
+			nil,
 			(0 * telem.SecondTS).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		closeDB()
@@ -98,7 +99,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			telem.NewSeriesV[int64](30, 31),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		Expect(breakValues(ctx, db)).To(Equal([]int64{20, 21, 22, 30, 31}))
 		closeDB()
 	})
@@ -112,11 +113,12 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			breakWrite(ctx, db, 20, 21, 22)
 			keys := []cesium.ChannelKey{breakIdx, breakData}
 			Expect(db.DeleteTimeRange(
-				ctx, keys, (12 * telem.SecondTS).Range(15*telem.SecondTS),
+				ctx, keys, nil, (12 * telem.SecondTS).Range(15*telem.SecondTS),
 			)).To(Succeed())
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{breakData},
+				nil,
 				(21 * telem.SecondTS).Range(22*telem.SecondTS),
 			)).To(Succeed())
 			switchLog(ctx, db, fs, 1_000, minLogFileSize)
@@ -125,7 +127,7 @@ var _ = Describe("Delete on the pointer log, broken by a head", func() {
 			Expect(breakValues(ctx, db)).
 				To(Equal([]int64{10, 11, 15, 16, 20, 22}))
 			Expect(db.DeleteTimeRange(
-				ctx, keys, (11 * telem.SecondTS).Range(16*telem.SecondTS),
+				ctx, keys, nil, (11 * telem.SecondTS).Range(16*telem.SecondTS),
 			)).To(Succeed())
 			breakWrite(ctx, db, 12, 13)
 			Expect(breakValues(ctx, db)).

@@ -15,7 +15,13 @@ import { NotFoundError, ValidationError } from "@/index";
 import { modbus } from "@/modbus";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  describeNameOrder,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 const other = createTestClient();
@@ -210,43 +216,13 @@ describe("Modbus server", async () => {
     });
   });
 
-  describe("order", () => {
-    const createNamed = async (
-      r: number,
-      names: string[],
-    ): Promise<modbus.server.Server[]> =>
-      await client.modbus.servers.create(
-        names.map((name): modbus.server.New => ({
-          rack: r,
-          name,
-          connection: { transport: "tcp", address: ADDRESS },
-        })),
-      );
-
-    it("should retrieve servers by name, ignoring case", async () => {
-      const r = await client.racks.create({ name: "modbus-order" });
-      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
-      const servers = await client.modbus.servers.retrieve({
-        rack: r.key,
-        order: { field: "name" },
-      });
-      expect(servers.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
-    });
-
-    it("should place a created server in a watched list by name", async () => {
-      const r = await client.racks.create({ name: "modbus-order-watch" });
-      await createNamed(r.key, ["alpha", "Gamma"]);
-      const list = client.modbus.servers.watch({
-        rack: r.key,
-        order: { field: "name", descending: true },
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await createNamed(r.key, ["Beta"]);
-      await expect
-        .poll(() => list.getCached()?.records.map(({ name }) => name))
-        .toEqual(["Gamma", "Beta", "alpha"]);
-    });
+  describeNameOrder(client, client.modbus.servers, {
+    prefix: "modbus",
+    createNew: (rack, name): modbus.server.New => ({
+      rack,
+      name,
+      connection: { transport: "tcp", address: ADDRESS },
+    }),
   });
 
   describe("dispatch", () => {
@@ -358,9 +334,7 @@ describe("Modbus server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["modbus_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.modbus.servers.dispatch(s.key, rename(`${token} renamed`));
       const key = resource.idToString(modbus.server.resourceID(s.key));
       await expect

@@ -29,7 +29,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Socket]
+	table      *gorp.Table[Key, *Socket]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -115,12 +115,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Socket
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Socket](key)).
-		ChangeErr(func(_ gorp.Context, s Socket) (Socket, error) {
-			prev = s
-			updated, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Socket](key)).
+		ChangeErr(func(_ gorp.Context, s *Socket) (*Socket, error) {
+			prev = *s
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return Socket{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				s.Rack.ResourceID(),
@@ -131,11 +131,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = validateSocket(updated); err != nil {
-				return Socket{}, err
+			if err := validateSocket(updated); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -159,7 +159,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Socket](keys...)).
+		Where(gorp.MatchKeys[Key, *Socket](keys...)).
 		Exec(ctx, w.tx)
 }
 

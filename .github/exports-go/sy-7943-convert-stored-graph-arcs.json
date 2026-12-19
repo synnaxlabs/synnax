@@ -1,0 +1,20 @@
+[
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/graph",
+    "name": "ErrNoText",
+    "caller": "sy-7943-convert-stored-graph-arcs"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/graph",
+    "name": "ToText",
+    "caller": "sy-7943-convert-stored-graph-arcs"
+  },
+  {
+    "module": "arc/go",
+    "package": "github.com/synnaxlabs/arc/graph",
+    "name": "Inert",
+    "caller": "sy-7943-convert-stored-graph-arcs"
+  }
+]

@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +21,9 @@
 #endif
 
 #include "absl/crc/crc32c.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/auth/auth.h"
@@ -26,10 +31,12 @@
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/http/scan_task.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
@@ -40,6 +47,10 @@ const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
                               ("rack-test-" + x::uuid::create().to_string()))
                                  .string();
 const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+/// @brief how long a spec waits for the rack to reach a state.
+constexpr auto TIMEOUT = std::chrono::seconds(30);
+/// @brief how often a spec checks the state of the rack while it waits.
+constexpr auto INTERVAL = std::chrono::milliseconds(100);
 
 /// @brief removes the folder of the rack state file after each spec.
 class RackTest : public ::testing::Test {
@@ -59,10 +70,17 @@ void write_future_segment(const std::filesystem::path &path) {
     std::ofstream(path, std::ios::binary) << header;
 }
 
-/// @brief returns arguments that point the rack at a fresh state file.
+/// @brief returns arguments that point the rack at a fresh state file, without TLS as
+/// the test Core runs.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
     std::filesystem::remove(RACK_STATE_PATH);
-    std::vector<std::string> argv{"program", "--state-file", RACK_STATE_PATH};
+    std::vector<std::string> argv{
+        "program",
+        "--state-file",
+        RACK_STATE_PATH,
+        "--insecure",
+        "true",
+    };
     argv.insert(argv.end(), extra.begin(), extra.end());
     return x::args::Parser(argv);
 }
@@ -157,19 +175,29 @@ const x::breaker::Config UNLIMITED_RETRY{
     .max_interval = x::telem::MILLISECOND * 50,
 };
 
-/// @returns arguments for a rack that cannot reach the Core, with retry as the retry
-/// settings of its config file.
-x::args::Parser unreachable_args(const std::string &retry) {
+/// @returns arguments for a rack that cannot reach the Core through the paused pipe,
+/// with retry as the retry settings of its config file. A closed port is not enough:
+/// Windows tries a refused connect again for about 2 s.
+x::args::Parser unreachable_args(const CorePipe &pipe, const std::string &retry) {
     const std::string config_path = RACK_DIR + "/config.json";
     std::filesystem::create_directories(RACK_DIR);
     std::ofstream(config_path) << R"({"retry": )" << retry << "}";
-    return fresh_args({"--port", "1", "--config", config_path});
+    return fresh_args({
+        "--host",
+        "127.0.0.1",
+        "--port",
+        std::to_string(pipe.port),
+        "--config",
+        config_path,
+    });
 }
 
 /// @brief it should stop once the startup timeout of its config file passes when it
 /// cannot reach the Core before its first run.
 TEST_F(RackTest, StopsAfterTheStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0.3})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0.3})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -180,7 +208,9 @@ TEST_F(RackTest, StopsAfterTheStartupTimeout) {
 /// @brief it should keep waiting for the Core before its first run when the startup
 /// timeout is zero.
 TEST_F(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
-    auto args = unreachable_args(R"({"startup_timeout": 0})");
+    CorePipe pipe(test_client_config().port);
+    pipe.pause();
+    auto args = unreachable_args(pipe, R"({"startup_timeout": 0})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
@@ -199,16 +229,128 @@ TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.pause();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
     pipe.resume();
     ASSERT_NIL(r.stop());
+}
+
+/// @brief the time within which the Driver says that it stops.
+const auto STOP_LIMIT = 5 * x::telem::SECOND;
+
+/// @brief stops r, which must report no error.
+/// @returns how long the stop took.
+x::telem::TimeSpan time_stop(Rack &r) {
+    const auto start = x::telem::Timestamp::now();
+    EXPECT_NIL(r.stop());
+    const auto took = x::telem::Timestamp::now() - start;
+    testing::Test::RecordProperty("stop_ms", took.milliseconds());
+    return took;
+}
+
+/// @brief it should give the closing calls 3 s, and 1 s after the tasks stopped when
+/// that is later.
+TEST(ClosingDeadlineTest, FollowsTheStopOfTheTasks) {
+    using std::chrono::milliseconds;
+    const auto stop = std::chrono::steady_clock::now();
+    EXPECT_EQ(closing_deadline(stop, stop), stop + milliseconds(3000));
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(2000)),
+        stop + milliseconds(3000)
+    );
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(2600)),
+        stop + milliseconds(3600)
+    );
+    EXPECT_EQ(
+        closing_deadline(stop, stop + milliseconds(9000)),
+        stop + milliseconds(10000)
+    );
+}
+
+/// @brief it should stop within its limit while it connects to a Core that does not
+/// answer.
+TEST_F(RackTest, StopsSoonWhileItReconnectsToASilentCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("silent reconnect rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.hold();
+    ASSERT_EVENTUALLY_GE(pipe.held(), 1);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+}
+
+/// @brief it should stop within its limit while the Core refuses its connections.
+TEST_F(RackTest, StopsSoonAfterACoreKill) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("killed core rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+}
+
+/// @brief it should stop within its limit when its connections went silent and it has
+/// not found the loss.
+TEST_F(RackTest, StopsSoonAfterASilentLossOfTheCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("silent loss rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.stall();
+    // A heartbeat is now in flight with no answer.
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(pipe.lost(), 1, TIMEOUT, INTERVAL);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+}
+
+/// @brief it should stop within its limit while its first load waits for a Core that
+/// does not answer.
+TEST_F(RackTest, StopsSoonWhileItsFirstLoadWaitsForASilentCore) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("silent load rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    pipe.hold();
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_GE(pipe.held(), 1);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+}
+
+/// @brief it should write the last status of each task when it stops while the Core
+/// answers.
+TEST_F(RackTest, WritesTheLastStatusesOnAStop) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("healthy stop rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    Rack r(FAST_RETRY);
+    r.start(args, [] {});
+    const auto tasks = [&] {
+        return ASSERT_NIL_P(rack.tasks.retrieve(
+            synnax::task::Where{},
+            synnax::task::RetrieveOptions{.include_status = true}
+        ));
+    };
+    const auto count_running = [&] {
+        return std::ranges::count_if(tasks(), [](const auto &t) {
+            return t.status.has_value() && t.status->details.running;
+        });
+    };
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(count_running(), 2, TIMEOUT, INTERVAL);
+    EXPECT_LT(time_stop(r), STOP_LIMIT);
+    EXPECT_EQ(count_running(), 0);
 }
 
 /// @brief it should keep running when the Core resets its streams.
@@ -220,11 +362,7 @@ TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(client, rack),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
     pipe.reset();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ASSERT_FALSE(shut_down);
@@ -253,8 +391,8 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
             const auto t = scanner();
             return t.status.has_value() && t.status->details.running;
         }(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     pipe.pause();
     ASSERT_NIL(client.tasks.dispatch(
@@ -267,12 +405,104 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
             const auto t = scanner();
             return t.status.has_value() && t.status->message == "Scanner disabled";
         }(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
+        TIMEOUT,
+        INTERVAL
     );
     const auto status = scanner().status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_FALSE(status.details.running);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief returns the HTTP scanner task of rack with its status, or an empty task when
+/// the rack has none yet.
+synnax::task::Task http_scanner(const synnax::rack::Rack &rack) {
+    auto tasks = ASSERT_NIL_P(rack.tasks.retrieve(
+        synnax::task::Where{.type = http::SCAN_TASK_TYPE},
+        synnax::task::RetrieveOptions{.include_status = true}
+    ));
+    EXPECT_LE(tasks.size(), 1);
+    return tasks.empty() ? synnax::task::Task{} : tasks[0];
+}
+
+/// @brief returns the message of the status of rack, or an empty string when it has
+/// none.
+std::string rack_message(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const auto [remote, err] = client.racks.retrieve(
+        rack.key,
+        synnax::rack::RetrieveOptions{.include_status = true}
+    );
+    return err || !remote.status.has_value() ? "" : remote.status->message;
+}
+
+/// @brief counts the error lines that contain text while in scope.
+class ErrorCounter final : public absl::LogSink {
+    const std::string text;
+    std::atomic<size_t> lines = 0;
+
+public:
+    explicit ErrorCounter(std::string text): text(std::move(text)) {
+        absl::AddLogSink(this);
+    }
+
+    ~ErrorCounter() override { absl::RemoveLogSink(this); }
+
+    void Send(const absl::LogEntry &entry) override {
+        if (entry.log_severity() == absl::LogSeverity::kError &&
+            entry.text_message().contains(this->text))
+            ++this->lines;
+    }
+
+    [[nodiscard]] size_t count() const { return this->lines.load(); }
+};
+
+/// @brief it should keep a running task through a reconnect to a Core on another minor,
+/// report that the Driver needs an update, and run as before once the Core is
+/// compatible again.
+TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("new minor rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    std::atomic shut_down = false;
+    std::atomic<size_t> checks = 0;
+    Rack r(FAST_RETRY, [&](const std::string &) {
+        ++checks;
+        return compatible.load();
+    });
+    r.start(args, [&] { shut_down = true; });
+    const auto scanner_running = [&] {
+        const auto t = http_scanner(rack);
+        return t.status.has_value() && t.status->details.running;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(scanner_running(), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    // The rack waits between the checks of a Core on another minor without a log
+    // line for each check.
+    const ErrorCounter retries("retry");
+    const auto checked = checks.load();
+    ASSERT_EVENTUALLY_GE(checks.load(), checked + 5);
+    ASSERT_EQ(retries.count(), 0);
+    ASSERT_FALSE(shut_down);
+    ASSERT_TRUE(scanner_running());
+    compatible = true;
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        "Driver is running",
+        TIMEOUT,
+        INTERVAL
+    );
+    ASSERT_TRUE(scanner_running());
+    ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
 }
 
@@ -348,11 +578,7 @@ void expect_outbox_failure(const std::string &fix) {
                remote.status->description.contains("or use ranges fail to start") &&
                remote.status->details.running;
     };
-    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        reported(),
-        std::chrono::seconds(30),
-        std::chrono::milliseconds(100)
-    );
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
     ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
 }
@@ -385,10 +611,126 @@ TEST_F(RackTest, RunsWithoutDataDirectory) {
     expect_outbox_failure("Make sure that the Driver can write to");
 }
 
-/// @brief returns a config for the test Core whose state directory is new.
+/// @brief it should report the outbox calls of another cluster that it deleted in the
+/// rack status.
+TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
+    auto args = core_args();
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{
+            {"rack_key", rack.key},
+            {"cluster_key", client.connectivity->check().cluster_key}
+        }.dump()
+    ));
+    const auto dir = outbox_dir();
+    std::filesystem::remove_all(dir);
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    {
+        const auto outbox = ASSERT_NIL_P(
+            outbox::Outbox::open({
+                .dir = dir,
+                .cluster = x::uuid::create(),
+                .check_cluster = [] { return freighter::UNREACHABLE; },
+            })
+        );
+        ASSERT_NIL(
+            outbox->end_range(x::uuid::create(), x::telem::Timestamp::now(), nullptr)
+        );
+    }
+    Rack r;
+    r.start(args, [] {});
+    const auto reported = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->message == OUTBOX_LOST_MSG &&
+               remote.status->description.contains("deleted 1 Arc status sets");
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief it should drain its spool to the Core, and report the spooled frames that
+/// the Core refuses in the rack status.
+TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
+    auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("spool rack"));
+    const auto [index, data] = create_indexed_pair(client);
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
+    auto args = core_args();
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+    const auto dir = std::filesystem::path(RACK_STATE_PATH).parent_path() / DATA_DIR /
+                     SPOOL_DIR;
+    constexpr size_t frames = 5;
+    {
+        std::filesystem::create_directories(dir);
+        const auto spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+        const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+        // The Core stores the first segment and refuses the second as an overlap.
+        for (int segment = 0; segment < 2; segment++) {
+            const auto writer = ASSERT_NIL_P(spool->open_writer({
+                .cluster = cluster,
+                .channels = {index.key, data.key},
+                .indexes = {index.key, index.key},
+                .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+                .subject = {.key = "rack_test", .name = "rack_test"},
+            }));
+            for (size_t i = 0; i < frames; i++) {
+                x::telem::Frame fr;
+                fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
+                fr.emplace(data.key, x::telem::Series(1.5f));
+                ASSERT_NIL(writer->write(fr));
+            }
+            ASSERT_NIL(writer->close());
+        }
+    }
+    Rack r;
+    r.start(args);
+    const auto reported = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->message == "Dropped spooled frames" &&
+               remote.status->description.starts_with(
+                   "The Core refused " + std::to_string(frames) + " spooled frames"
+               );
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(reported(), TIMEOUT, INTERVAL);
+    ASSERT_NIL(r.stop());
+    for (const auto &entry: std::filesystem::directory_iterator(dir))
+        ASSERT_NE(entry.path().extension(), ".seg");
+}
+
+/// @brief returns a config for the test Core and its cluster whose state directory is
+/// new.
 Config open_outbox_config() {
     Config cfg;
     cfg.connection = test_client_config();
+    cfg.remote_info.cluster_key = ASSERT_NIL_P(
+        x::uuid::UUID::parse(new_test_client().connectivity->check().cluster_key)
+    );
     cfg.state_dir = std::filesystem::temp_directory_path() /
                     ("open_outbox_" + x::uuid::create().to_string());
     return cfg;
@@ -553,5 +895,118 @@ TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
     ASSERT_FALSE(w.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto reached = t0 + x::telem::MILLISECOND;
     ASSERT_TRUE(w.reached(reached).at(reached).empty());
+}
+
+/// @brief returns the API key saved in the rack state file, or an empty string.
+std::string saved_api_key() {
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    std::string params;
+    if (kv->get("conn_params", params)) return "";
+    return x::json::json::parse(params).value("api_key", "");
+}
+
+/// @brief it should save the key it rotates to its state file, and log in with it.
+TEST_F(RackTest, SavesRotatedKeyToStateFile) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("rotating rack"));
+    // Rotation comes halfway through the lifetime, two seconds in.
+    const auto key = ASSERT_NIL_P(client.api_keys.create(
+        "rotating key",
+        synnax::rack::resource_id(rack.key),
+        4 * x::telem::SECOND
+    ));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    auto conn = test_client_config();
+    conn.port = pipe.port;
+    conn.username.clear();
+    conn.password.clear();
+    conn.api_key = key.token;
+    ASSERT_NIL(Config::save_api_key(args, conn));
+    auto run_args = x::args::Parser(
+        std::vector<std::string>{
+            "program",
+            "--state-file",
+            RACK_STATE_PATH,
+            "--renew-lead",
+            "0.5",
+        }
+    );
+    Rack r;
+    r.start(run_args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        saved_api_key() != key.token && !saved_api_key().empty(),
+        std::chrono::seconds(15),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    auto rotated_conn = test_client_config();
+    rotated_conn.username.clear();
+    rotated_conn.password.clear();
+    rotated_conn.api_key = saved_api_key();
+    const auto rotated = synnax::Synnax(rotated_conn);
+    ASSERT_NIL(rotated.auth->authenticate());
+}
+
+/// @brief it should show an API key warning from the key renewer on the rack status.
+TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("expiring rack"));
+    // A key from a flag is not saved, so the renewer warns at the renew time, three
+    // seconds in.
+    const auto key = ASSERT_NIL_P(client.api_keys.create(
+        "expiring key",
+        synnax::rack::resource_id(rack.key),
+        x::telem::MINUTE
+    ));
+    const auto conn = test_client_config();
+    auto args = fresh_args({
+        "--host",
+        conn.host,
+        "--port",
+        std::to_string(conn.port),
+        "--api-key",
+        key.token,
+        "--renew-lead",
+        "0.95",
+    });
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{
+            {"rack_key", rack.key},
+            {"cluster_key", client.connectivity->check().cluster_key}
+        }.dump()
+    ));
+    Rack r;
+    r.start(args, [] {});
+    const auto warned = [&] {
+        const synnax::rack::RetrieveOptions opts{.include_status = true};
+        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+        return !err && remote.status.has_value() &&
+               remote.status->variant == synnax::status::VARIANT_WARNING &&
+               remote.status->message == "API key expires soon";
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        warned(),
+        std::chrono::seconds(15),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    ASSERT_NIL(client.api_keys.del({key.key.key}));
 }
 }

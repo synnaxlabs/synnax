@@ -21,8 +21,8 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -33,8 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -51,7 +49,6 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
-	node        disttestutil.Node
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -85,32 +82,10 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = disttestutil.NewNode(ctx)
-	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	fixture := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	}))
-	root, _ = MustSucceed2(user.ProvisionRoot(
-		ctx,
-		userSvc,
-		passwordSvc,
-		creds,
-		fixture.RBAC.Builtin.OwnerKey,
-	))
-	rbacSvc, rackSvc = fixture.RBAC, fixture.Rack
+	services := authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, userSvc = services.Password, services.User
+	apiKeySvc, rbacSvc, rackSvc = services.APIKey, services.RBAC, services.Rack
 	provider = testutil.NewProvider()
 	DeferCleanup(provider.Close)
 	clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
@@ -132,22 +107,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			},
 		},
 	}))
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: auth.Authenticators{
-			Password: passwordSvc,
-			APIKey:   apiKeySvc,
-			OIDC:     oidcSvc,
-		},
-	}))
+	StartRun(oidcSvc.Run)
+	authSvc = services.OpenAuth(ctx, oidcSvc)
 	apiSvc = newService(authSvc)
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		IdempotencySecret: []byte("secret"),
-		Holders:           taskconfig.NewHolders(),
-		DB:                db,
-		RBAC:              rbacSvc,
-		Held:              apiauth.HeldTables(),
-	}))
+	binder := services.NewBinder()
 	linkOIDC = bind.WritePrepared(binder, apiSvc.PrepareLink, apiSvc.Link)
 	retrieveOIDCLinks = bind.Read(binder, func(
 		ctx context.Context,
@@ -168,12 +131,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteInvites = bind.Write(binder, apiSvc.DeleteInvites)
 })
 
+// configuredRoot is the root username of the test Core, which no user holds.
+const configuredRoot = "configured-root"
+
 func newService(svc *auth.Service) *apioidc.Service {
 	GinkgoHelper()
 	return MustSucceed(apioidc.NewService(apioidc.ServiceConfig{
-		Auth:   svc,
-		OIDC:   oidcSvc,
-		Invite: inviteSvc,
+		Auth:         svc,
+		OIDC:         oidcSvc,
+		Invite:       inviteSvc,
+		Password:     passwordSvc,
+		RootUsername: configuredRoot,
 		Session: MustSucceed(session.NewService(session.ServiceConfig{
 			DB:       db,
 			Auth:     svc,

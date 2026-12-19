@@ -33,6 +33,23 @@ describe("Kafka.Cluster.Select", async () => {
     await waitFor(() => expect(trigger.textContent).toContain(cluster.name));
   });
 
+  it("should bracket an IPv6 broker host before the port", async () => {
+    const cluster = await createTypedCluster(client, rack.key, {
+      brokers: [
+        { host: "fe80::1", port: 9093 },
+        { host: "kafka.example.com", port: 9092 },
+      ],
+    });
+    await renderWithDeviceForm(<Kafka.Cluster.Select />, { deviceKey: "", client });
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.change(await screen.findByPlaceholderText(/Search/), {
+      target: { value: cluster.name },
+    });
+    const name = await screen.findByText(cluster.name);
+    const item = name.closest("[class*='kafka-cluster-select__item']");
+    expect(item?.textContent).toContain("[fe80::1]:9093");
+  });
+
   it("should open the connect form from the footer", async () => {
     await renderWithDeviceForm(
       <>

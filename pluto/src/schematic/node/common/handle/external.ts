@@ -10,6 +10,21 @@
 export * from "@/schematic/node/common/handle/Boundary";
 export * from "@/schematic/node/common/handle/Handle";
 export * from "@/schematic/node/common/handle/Linear";
-export { occupiedOf, OccupiedProvider } from "@/schematic/node/common/handle/occupied";
+export {
+  EndsProvider,
+  type Held,
+  type HeldLine,
+  occupiedOf,
+  OccupiedProvider,
+  useEnds,
+  useHeld,
+  useTubes,
+} from "@/schematic/node/common/handle/occupied";
 export * from "@/schematic/node/common/handle/position";
 export * from "@/schematic/node/common/handle/Rectangle";
+export {
+  createStarts,
+  type Starts,
+  StartsProvider,
+  useReportStarts,
+} from "@/schematic/node/common/handle/starts";

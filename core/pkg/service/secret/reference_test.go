@@ -22,16 +22,16 @@ import (
 var _ = Describe("NewReference", func() {
 	var (
 		e       *env
-		devices *gorp.Table[string, device]
+		devices *gorp.Table[string, *device]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		e = newEnv(ctx)
 		// Each device runs on the Core's rack.
-		devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, device]{
+		devices = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *device]{
 			DB:   e.db,
 			Name: "device",
-			References: []gorp.Reference[string, device]{
-				secret.NewReference(e.svc, secret.ReferenceConfig[string, device]{
+			References: []gorp.Reference[string, *device]{
+				secret.NewReference(e.svc, secret.ReferenceConfig[string, *device]{
 					Name: "password",
 					Targets: func(d *device) []secret.Key {
 						return []secret.Key{d.Password}

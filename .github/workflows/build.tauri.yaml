@@ -166,7 +166,9 @@ jobs:
           fi
           APP_VERSION="${APP_VERSION/-rc./-}"
           BASE='{}'
-          BUILD="$(jq -r .build.beforeBuildCommand src-tauri/tauri.conf.json)"
+          # On Windows, jq ends its line with CRLF.
+          BUILD="$(jq -r .build.beforeBuildCommand src-tauri/tauri.conf.json |
+            tr -d '\r')"
           if [ "$PRODUCT" = desktop ]; then
             BASE="$(cat src-tauri/tauri.desktop.conf.json)"
           fi

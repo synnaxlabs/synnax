@@ -20,7 +20,7 @@ stage = "stage" name? ("(" params ")")? "{" item* "}"
 ```arc channels="start_cmd, abort_cmd, press_vlv_cmd, vent_vlv_cmd, tank_pt, tank_alarm" bodies="press, pressurize, hold, vent, abort, monitor"
 import time
 
-sequence press {
+sequence press() {
     stage pressurize {
         abort_cmd => abort
         tank_pt > 500 => abort
@@ -45,7 +45,7 @@ stage monitor(pressure chan f32, limit f32, alarm chan bool) {
     pressure > limit -> alarm
 }
 
-start_cmd => press
+start_cmd => press()
 start_cmd => monitor(tank_pt, 450, tank_alarm)
 ```
 
@@ -70,11 +70,11 @@ true in the same cycle, the first one in the code wins. See
 
 ## Transitions
 
-| Transition | Effect                                                                    |
-| ---------- | ------------------------------------------------------------------------- |
-| `=> next`  | Moves to the next step, or completes the sequence from its last step.     |
-| `=> name`  | Moves to the named step of the same sequence, also an earlier step.       |
-| `=> other` | Stops this sequence, then starts the top-level sequence or stage `other`. |
+| Transition   | Effect                                                                    |
+| ------------ | ------------------------------------------------------------------------- |
+| `=> next`    | Moves to the next step, or completes the sequence from its last step.     |
+| `=> name`    | Moves to the named step of the same sequence, also an earlier step.       |
+| `=> other()` | Stops this sequence, then starts the top-level sequence or stage `other`. |
 
 A stage of a different sequence is not a valid target: `undefined symbol: name`. A
 `=> next` in the last stage completes the sequence, in the same way as a last write,
@@ -83,15 +83,15 @@ does.
 
 A transition to a top-level target stops the whole top-level sequence or stage that
 holds it, including all nested items. To run the target inside this stage, write
-`=> inline other`. The target then stops when this stage stops.
+`=> inline other()`. The target then stops when this stage stops.
 
 <Divider.Divider x />
 
 ## Top-level stages
 
-A named top-level stage runs only after a `=> name` starts it. A stage with no name at
-the top level is written `inline stage { }`. It runs for as long as the automation runs.
-A named top-level stage can take
+A named top-level stage has `()` after its name and runs only after a `=> name()` starts
+it. A stage with no name at the top level is written `inline stage { }`. It runs for as
+long as the automation runs. A named top-level stage can take
 [parameters](/reference/control/arc/reference/flow#stage-and-sequence-parameters).
 
 ```arc channels="tank_pt, alarm_cmd" bodies="alarm"

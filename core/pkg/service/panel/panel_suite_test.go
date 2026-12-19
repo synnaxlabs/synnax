@@ -66,10 +66,7 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        node.DB,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, node.DB)
 	db = node.DB
 	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
 		DB:    node.DB,
@@ -81,18 +78,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: node.DB,
 	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      node.DB,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
+	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      node.DB,
 		Channel: channelSvc,
+		Framer:  node.Framer,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
@@ -127,9 +117,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
 	plotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:    node.DB,
-		ImEx:  imex.NewService(),
-		Color: colorSvc,
+		DB:      node.DB,
+		ImEx:    imex.NewService(),
+		Color:   colorSvc,
+		Channel: channelSvc,
 		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 			DB:    node.DB,
 			Group: groupSvc,

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -95,7 +96,7 @@ var _ = Describe("MigrateArc", func() {
 			"func f(n i32) {} {\n    for i := range(i64(n), i64(100)) {}\n}",
 		))
 		diag := analyze(ctx, got)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should keep a stored program that does not parse", func(ctx SpecContext) {
@@ -192,17 +193,17 @@ func migrateFromV3(ctx SpecContext, seed v3.Arc, cfgs ...parser.Config) v4.Arc {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, v3.Arc]{DB: db}))
-	Expect(gorp.NewCreate[v3.Key, v3.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v3.Key, *v3.Arc]{DB: db}))
+	Expect(gorp.NewCreate[v3.Key, *v3.Arc]().Entry(&seed).Exec(ctx, db)).To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
 		Namespace:  "Arc",
 		Migrations: []gorp.Migration{v4.NewMigration(parser.ConfigOf(cfgs...))},
 	})).To(Succeed())
 	var got v4.Arc
-	Expect(gorp.NewRetrieve[v4.Key, v4.Arc]().
-		Where(gorp.MatchKeys[v4.Key, v4.Arc](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v4.Key, *v4.Arc]().
+		Where(gorp.MatchKeys[v4.Key, *v4.Arc](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 
@@ -211,7 +212,7 @@ var _ = Describe("NewRootMigration", func() {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		root, sub := uuid.New(), uuid.New()
-		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Arc]{
+		table := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Arc]{
 			DB: db,
 		}))
 		orphan := v4.Arc{Variant: v4.AutomationArc{
@@ -240,9 +241,8 @@ var _ = Describe("NewRootMigration", func() {
 		directoryOf := func(key v4.Key) *uuid.UUID {
 			GinkgoHelper()
 			var a v4.Arc
-			Expect(gorp.NewRetrieve[v4.Key, v4.Arc]().
-				Where(gorp.MatchKeys[v4.Key, v4.Arc](key)).
-				Entry(&a).
+			Expect(gorp.BindValue(gorp.NewRetrieve[v4.Key, *v4.Arc]().
+				Where(gorp.MatchKeys[v4.Key, *v4.Arc](key)), &a).
 				Exec(ctx, db)).To(Succeed())
 			return a.Base().Directory
 		}
@@ -263,7 +263,7 @@ var _ = Describe("Name migrations", func() {
 				Name:   name,
 				Source: v4.Source{Variant: v4.TextSource{}},
 			}}}
-			Expect(gorp.NewCreate[v4.Key, v4.Arc]().Entry(&in).Exec(ctx, db)).
+			Expect(gorp.NewCreate[v4.Key, *v4.Arc]().Entry(&in).Exec(ctx, db)).
 				To(Succeed())
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				DB:         db,
@@ -271,9 +271,9 @@ var _ = Describe("Name migrations", func() {
 				Migrations: []gorp.Migration{mig},
 			})).To(Succeed())
 			var out v4.Arc
-			Expect(gorp.NewRetrieve[v4.Key, v4.Arc]().
-				Where(gorp.MatchKeys[v4.Key, v4.Arc](key)).
-				Entry(&out).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(gorp.NewRetrieve[v4.Key, *v4.Arc]().
+				Where(gorp.MatchKeys[v4.Key, *v4.Arc](key)),
+				&out).Exec(ctx, db)).To(Succeed())
 			Expect(out.Base().Name).To(Equal(expected))
 		},
 		Entry("v62 empty name", v4.NameMigration, "", "Arc 1a2b3c4d"),

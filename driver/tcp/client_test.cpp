@@ -78,7 +78,7 @@ TEST(Client, ReadAndWrite) {
     const auto chunk = ASSERT_NIL_P(client->read(TIMEOUT));
     EXPECT_EQ(text(chunk), "hello");
     EXPECT_GT(chunk.time, x::telem::Timestamp(0));
-    ASSERT_NIL(client->write(bytes("world"), TIMEOUT));
+    ASSERT_NIL(client->write(bytes("world"), transport::FrameKind::BINARY, TIMEOUT));
     std::array<char, 5> got{};
     asio::read(s.peer, asio::buffer(got));
     EXPECT_EQ(std::string_view(got.data(), got.size()), "world");
@@ -104,7 +104,8 @@ TEST(Client, FailWhenPeerCloses) {
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(err.data(), "failed to read from 127.0.0.1:" + port + ": End of file");
     ASSERT_OCCURRED_AS_P(client->read(TIMEOUT), transport::UNREACHABLE_ERROR);
-    const auto written = client->write(bytes("x"), TIMEOUT);
+    const auto written = client
+                             ->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT);
     ASSERT_OCCURRED_AS(written, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(written.data(), err.data());
 }
@@ -119,15 +120,27 @@ TEST(Client, FailWriteAtTimeout) {
     s.acceptor.set_option(asio::socket_base::receive_buffer_size(64 * 1024));
     auto client = s.connect();
     const std::vector<std::uint8_t> big(std::size_t{64} * 1024 * 1024);
-    auto err = client->write(big, 50 * x::telem::MILLISECOND);
-    if (!err) err = client->write(big, 50 * x::telem::MILLISECOND);
+    auto err = client->write(
+        big,
+        transport::FrameKind::BINARY,
+        50 * x::telem::MILLISECOND
+    );
+    if (!err)
+        err = client->write(
+            big,
+            transport::FrameKind::BINARY,
+            50 * x::telem::MILLISECOND
+        );
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
     EXPECT_EQ(
         err.data(),
         "failed to write to 127.0.0.1:" + std::to_string(s.port()) + ": " +
             std::make_error_code(std::errc::timed_out).message()
     );
-    EXPECT_EQ(client->write(bytes("x"), TIMEOUT).data(), err.data());
+    EXPECT_EQ(
+        client->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT).data(),
+        err.data()
+    );
 }
 
 /// @brief it should fail to connect to a port with no listener.
@@ -149,7 +162,7 @@ TEST(Client, ConnectThroughHostName) {
     Server s;
     auto client = ASSERT_NIL_P(Client::connect("localhost", s.port(), CONNECT_TIMEOUT));
     s.acceptor.accept(s.peer);
-    ASSERT_NIL(client->write(bytes("x"), TIMEOUT));
+    ASSERT_NIL(client->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT));
     std::array<char, 1> got{};
     asio::read(s.peer, asio::buffer(got));
     EXPECT_EQ(got[0], 'x');
@@ -174,7 +187,7 @@ TEST(Client, FailWhenPeerResets) {
     reset();
     x::errors::Error written;
     for (int i = 0; i < 100 && !written; i++)
-        written = writer->write(bytes("x"), TIMEOUT);
+        written = writer->write(bytes("x"), transport::FrameKind::BINARY, TIMEOUT);
     ASSERT_OCCURRED_AS(written, transport::UNREACHABLE_ERROR);
     EXPECT_TRUE(written.data().starts_with(prefix("write to"))) << written.data();
 }

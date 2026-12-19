@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { withMotion } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { scheduler } from "@synnaxlabs/x";
@@ -283,6 +283,22 @@ describe("Layers.Panel", () => {
       await waitFor(() => expect(queryLayer("c")).toBeNull());
       expect(isOpen("g")).toBe(false);
       expect(selectedIn(store, key)).toEqual(["c"]);
+    });
+
+    it("should show the strong drop highlight on a group a symbol is over", async () => {
+      await renderLayers();
+      const target = getLayer("g");
+      const { left, top, width, height } = target.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const middle = {
+        dataTransfer,
+        clientX: left + width / 2,
+        clientY: top + height / 2,
+      };
+      fireEvent.dragStart(getLayer("c"), { dataTransfer });
+      fireEvent.dragEnter(target, middle);
+      fireEvent.dragOver(target, middle);
+      await waitFor(() => expect(dropHighlight(target)).toBe("strong"));
     });
 
     it("should not drag a locked symbol or the members of a locked group", async () => {

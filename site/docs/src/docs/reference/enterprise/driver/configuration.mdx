@@ -124,7 +124,7 @@ upper case. The integrations and the secrets folder have no variable.
 SYNNAX_DRIVER_HOST=10.0.0.45
 SYNNAX_DRIVER_PORT=9090
 SYNNAX_DRIVER_API_KEY=syk_...
-SYNNAX_DRIVER_SECURE=false
+SYNNAX_DRIVER_INSECURE=false
 SYNNAX_DRIVER_CORRECT_SKEW=true
 SYNNAX_DRIVER_KEEPALIVE_TIME=10
 SYNNAX_DRIVER_KEEPALIVE_TIMEOUT=20
@@ -146,10 +146,30 @@ SYNNAX_DRIVER_POLL_INTERVAL=1
 SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
+SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY=0.1
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_RENEW_LEAD=0.2
+SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10s
+SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL=10m
+SYNNAX_DRIVER_QUEUE_SIZE=268435456
+SYNNAX_DRIVER_DRAIN_TIMEOUT=5
+SYNNAX_DRIVER_DROP_REPORT_INTERVAL=5
+SYNNAX_DRIVER_REOPEN_INTERVAL=1
+SYNNAX_DRIVER_MAX_REOPEN_INTERVAL=60
+SYNNAX_DRIVER_SPOOL_SIZE=10GB
+SYNNAX_DRIVER_SPOOL_MIN_FREE=1GB
+SYNNAX_DRIVER_SPOOL_SEGMENT_SIZE=1GiB
+SYNNAX_DRIVER_SPOOL_SYNC_SIZE=64MB
+SYNNAX_DRIVER_SPOOL_SYNC_INTERVAL=1
+SYNNAX_DRIVER_SPOOL_COMMIT_SIZE=4MB
+SYNNAX_DRIVER_SPILL_SIZE=67108864
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
+
+The embedded Driver of a Core ignores the variables that set the connection: `HOST`,
+`PORT`, `USERNAME`, `PASSWORD`, `API_KEY`, `INSECURE`, `SECURE`, and `CA_CERT`, each
+with the `SYNNAX_DRIVER_` prefix. It always connects to its own Core.
 
 ### Environment file
 
@@ -184,7 +204,7 @@ The file cannot hold comments.
     "host": "10.0.0.45",
     "port": 9090,
     "api_key": "syk_...",
-    "secure": false
+    "insecure": false
   },
   "timing": {
     "correct_skew": true
@@ -207,7 +227,19 @@ The file cannot hold comments.
     "outbox_max_retry_interval": 5,
     "outbox_sync_interval": 1,
     "outbox_stuck_after": 300,
-    "outbox_status_keys": 1024
+    "outbox_status_keys": 1024,
+    "queue_size": 268435456,
+    "drain_timeout": 5,
+    "drop_report_interval": 5,
+    "reopen_interval": 1,
+    "max_reopen_interval": 60,
+    "spill_size": 67108864,
+    "spool_size": "10GB",
+    "spool_min_free": "1GB",
+    "spool_segment_size": "1GiB",
+    "spool_sync_size": "64MB",
+    "spool_sync_interval": 1,
+    "spool_commit_size": "4MB"
   },
   "manager": {
     "op_timeout": 60,
@@ -216,25 +248,32 @@ The file cannot hold comments.
     "worker_count": 4,
     "core_warning_delay": 30
   },
+  "arc": {
+    "calculation_reload_delay": 0.1
+  },
+  "api_key": {
+    "renew_lead": 0.2,
+    "renew_retry_base_interval": "10s",
+    "renew_retry_max_interval": "10m"
+  },
   "integrations": [
     "arc",
-    "can",
     "ethercat",
     "file",
     "http",
-    "labjack",
-    "modbus",
-    "ni",
     "opc",
     "serial",
     "tcp",
-    "udp"
+    "udp",
+    "websocket"
   ],
   "secrets_dir": "/etc/synnax/secrets"
 }
 ```
 
-The `integrations` list replaces the default list.
+The `integrations` list replaces the default list. The Driver does not start when the
+list names a value that is not an integration. It logs a warning for, and skips, an
+integration that the Driver for your platform does not have.
 
 A Driver with no API key logs in once with `username` and `password`, registers itself
 in the Core, creates its API key, and saves the key in the state file. An upgraded
@@ -242,6 +281,17 @@ Driver that registered before does this at its first start and keeps its registr
 If that user cannot create Drivers, the Driver keeps logging in with the password and
 tries again at each start. Once a key is saved, the Driver ignores a username and
 password and logs a warning.
+
+### API key renewal
+
+When the key in the state file has an expiry, the Driver gives it a new secret before it
+expires and saves it in the state file. Running tasks continue. The Driver does not
+renew a key from the configuration file, `SYNNAX_DRIVER_API_KEY`, or `--api-key`. Before
+such a key expires, the rack status shows the warning "API key expires soon". Replace
+the key, or run `login` so the Driver saves a key that it renews. If a renewal fails,
+the rack status shows a warning and the Driver tries again. If the Driver cannot save
+the renewed key, the rack status shows a warning. If the key expires first, it shows an
+error.
 
 <Divider.Divider x />
 
@@ -275,20 +325,21 @@ names.
   Ignored when an API key is set.
 </Field.Item>
 
-<Field.Item name="secure" default="false">
-  Connect to the Core over TLS. With `ca_cert` set and `secure` not set, the Driver uses
-  TLS. With `ca_cert` set and `secure` false in the same source, the Driver fails to
-  connect.
+<Field.Item name="insecure" default="false">
+  Connect to the Core without TLS. Set it to `true` for a Core that runs with
+  `--insecure`. With `ca_cert` set and `insecure` true in the same source, the Driver
+  fails to connect. `secure`, its inverse, still works in 0.63 with a warning, and stops
+  working in 0.64.
 </Field.Item>
 
 <Field.Item name="ca_cert">
   The path to a PEM file of the CA certificates that sign the certificate of the Core.
-  Without it, the Driver uses the system trust store. `secure` and `ca_cert` go
+  Without it, the Driver uses the system trust store. `insecure` and `ca_cert` go
   together: the first source that sets either one, in the order command line,
   environment, config file, and saved state, gives both. When the Driver enrolls, it
   saves both with the API key, so a CA stays in use after you remove it from a higher
-  source. To stop using a saved CA, set `secure` in a higher source, run `login` again,
-  or run [`clear`](/reference/enterprise/driver/cli-reference#clear).
+  source. To stop using a saved CA, set `insecure` in a higher source, run `login`
+  again, or run [`clear`](/reference/enterprise/driver/cli-reference#clear).
 </Field.Item>
 
 <Field.Item name="correct_skew" default="true">
@@ -299,8 +350,10 @@ names.
 <Field.Item name="clock_skew_threshold" default="1000000000">
   The difference between the clock of the computer and the clock of the Core above which
   the Driver status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
-  number is in nanoseconds. In the configuration file, it goes in `connection`.
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). The
+  network delay hides a small difference, so a slow connection raises this limit by half
+  of its round trip time. A plain number is in nanoseconds. In the configuration file,
+  it goes in `connection`.
 </Field.Item>
 
 <Field.Item name="keepalive_time" default="10">
@@ -418,25 +471,128 @@ names.
 </Field.Item>
 
 <Field.Item name="core_warning_delay" default="30">
-  The number of seconds that a task or the Driver retries a Core error before its status
-  warns "Failed to reach the Core". That warning clears once the Core has answered for
-  that long again. A missing or expired license warns "Waiting for a license" at once,
-  but the Core accepts the status only after a license is active. Use a value more than
-  0 and at most 3600. In the configuration file, it goes in `manager`.
+  The time, or number of seconds, that a task or the Driver retries a Core error before
+  its status warns "Failed to reach the Core". That warning clears once the Core has
+  answered for that long again. A missing or expired license warns "Waiting for a
+  license" at once, but the Core accepts the status only after a license is active. Use
+  a value more than 0 and at most 3600 seconds. In the configuration file, it goes in
+  `manager`.
 </Field.Item>
 
 <Field.Item name="startup_timeout" default="10800">
-  The number of seconds that the Driver retries before its first run when the Core is
-  unreachable, has no valid license, or drops the connection. It then exits. Set it to
-  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
-  limit. In the configuration file, it goes in `retry`.
+  The time, or number of seconds, that the Driver retries before its first run when the
+  Core is unreachable, has no valid license, or drops the connection. It then exits. Set
+  it to `0` to retry with no limit. After its first run, the Driver waits for the Core
+  with no limit. In the configuration file, it goes in `retry`.
+</Field.Item>
+
+<Field.Item name="renew_lead" default="0.2">
+  The part of the API key's lifetime that is left when the Driver renews the key. It
+  must be greater than 0 and less than 1. In the configuration file, it goes in
+  `api_key`.
+</Field.Item>
+
+<Field.Item name="renew_retry_base_interval" default="10s">
+  How long, or how many seconds, the Driver waits after the first failed renewal. Each
+  next wait is two times as long. In the configuration file, it goes in `api_key`.
+</Field.Item>
+
+<Field.Item name="renew_retry_max_interval" default="10m">
+  How long, or how many seconds, the Driver waits at most between two renewal attempts.
+  In the configuration file, it goes in `api_key`.
+</Field.Item>
+
+<Field.Item name="queue_size" default="268435456">
+  The number of bytes of frames that wait for the Core while it is slow or unreachable,
+  for all tasks together. When it is full, new frames go to the spool on the disk, and
+  reach the Core in order after the frames before them. Without a spool, tasks wait for
+  the Core while it is reachable, and drop new frames and show the count on their status
+  while it is unreachable. While the spool refuses frames, such as when it is full,
+  tasks also wait for a reachable Core. A task also waits, for a few milliseconds at
+  most, while the Core still sends the frames queued since the Core was last reached. In
+  the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drain_timeout" default="5">
+  The number of seconds that a stopping task sends the frames that wait for the Core.
+  The task drops the rest. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drop_report_interval" default="5">
+  The smallest number of seconds between two task status reports of a new count of
+  dropped frames. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="reopen_interval" default="1">
+  The number of seconds that a task waits before it first tries again to reach an
+  unreachable Core. Each next wait is 1.1 times longer. In the configuration file, it
+  goes in `outage`.
+</Field.Item>
+
+<Field.Item name="max_reopen_interval" default="60">
+  The largest number of seconds that a task waits between two tries to reach an
+  unreachable Core. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spill_size" default="67108864">
+  The number of bytes of frames that each task holds in memory on their way to the spool
+  while `queue_size` is full. Past it, the task waits for the disk. Use a value greater
+  than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_size" default="10GB">
+  The number of bytes of frames that the Driver keeps on the disk while the Core is
+  unreachable. It sends them to the Core when the Core is reachable again. When the
+  spool is full, new frames wait in memory, up to `queue_size`. When that is full too,
+  tasks drop new frames and show the count on their status. Use a value greater than 0.
+  In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_min_free" default="1GB">
+  The number of bytes that the spool leaves free on its disk. The spool is full when a
+  frame would leave less, also below `spool_size`. Use a value greater than 0. In the
+  configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_segment_size" default="1GiB">
+  The largest number of bytes in one spool file. The Driver starts a new file when a
+  frame would make the file larger, so it frees space as files reach the Core. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_size" default="64MB">
+  The number of bytes of frames that the Driver writes to a spool file before it writes
+  them to the disk. Use a value greater than 0. In the configuration file, it goes in
+  `outage`.
+</Field.Item>
+
+<Field.Item name="spool_sync_interval" default="1">
+  The longest time, or number of seconds, between a frame that goes to the spool and the
+  time the Driver writes it to the disk. A power loss can lose the frames of this time.
+  Use a value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="spool_commit_size" default="4MB">
+  The number of bytes of spooled frames that the Driver sends to the Core before it
+  marks them as sent. After a restart, the Driver can send these bytes again. Use a
+  value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="calculation_reload_delay" default="0.1">
+  The time, or number of seconds, that an Arc task waits after a calculated channel
+  changes before it loads its calculations again. Changes in that time load once. Use
+  zero or more. In the configuration file, it goes in `arc`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `can`, `ethercat`, `file`, `http`, `labjack`,
-  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
-  that the Driver for your platform has. Only Linux and NI Linux Real-Time have `can`.
-  macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, `udp`, and `websocket`. The default is every
+  integration that the Driver for your platform has. Only Linux and NI Linux Real-Time
+  have `can`. macOS has no `ni`, and NI Linux Real-Time has no `labjack` or `modbus`.
+  The Driver does not start when the list names a value that is not an integration. It
+  logs a warning for, and skips, an integration that it does not have. The
+  `--enable-integrations` and `--disable-integrations` flags are stricter: the Driver
+  does not start when they name an integration that it does not have.
 </Field.Item>
 
 <Field.Item name="secrets_dir">

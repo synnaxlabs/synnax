@@ -9,7 +9,6 @@
 
 import type { Rule } from "eslint";
 
-// The Zod entries whose z namespace the rule checks.
 const ZOD_SOURCES = new Set(["zod"]);
 
 // TypeScript nodes that hold a value, unlike the others, which hold only types.

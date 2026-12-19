@@ -11,10 +11,11 @@ import { box, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, type Mock, vi } from "vitest";
-import { page, userEvent } from "vitest/browser";
+import { page } from "vitest/browser";
 
 import { useResize, type UseResizeHandler } from "@/hooks";
 import { renderThemed } from "@/styletest";
+import { clickInPage } from "@/testutil";
 
 const BOX = { width: 100, height: 50 };
 
@@ -123,14 +124,14 @@ describe("useResize", () => {
     const onResize = vi.fn();
     await renderThemed(<Swap onResize={onResize} />);
     await expectReports(onResize, 1);
-    await userEvent.click(page.getByRole("button", { name: "Swap" }));
+    await clickInPage(page.getByRole("button", { name: "Swap" }));
     await expectReports(onResize, 2);
   });
 
   it("should drop a pending report when the element changes", async () => {
     const onResize = vi.fn();
     await renderThemed(<Move onResize={onResize} />);
-    await userEvent.click(page.getByRole("button", { name: "Move" }));
+    await clickInPage(page.getByRole("button", { name: "Move" }));
     expect(onResize).not.toHaveBeenCalled();
     await expect.poll(() => onResize.mock.calls.length, { timeout: 3000 }).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -148,7 +149,7 @@ describe("useResize", () => {
       const onResize = vi.fn();
       await renderThemed(<Nested onResize={onResize} />);
       await expectReports(onResize, 1);
-      await userEvent.click(page.getByRole("button", { name: "Grow" }));
+      await clickInPage(page.getByRole("button", { name: "Grow" }));
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await new Promise((resolve) => requestAnimationFrame(resolve));
       expect(errors).toEqual([]);
@@ -160,7 +161,7 @@ describe("useResize", () => {
   it("should not call the handler when it is disabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled={false} />);
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
     await nextFrames();
     expect(onResize).not.toHaveBeenCalled();
   });
@@ -169,8 +170,8 @@ describe("useResize", () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled />);
     await expectReports(onResize, 1);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
     await nextFrames();
     expect(onResize).toHaveBeenCalledTimes(1);
   });
@@ -178,9 +179,9 @@ describe("useResize", () => {
   it("should call the handler after it is enabled", async () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled={false} />);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
     await expectReports(onResize, 1);
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
     await expectReports(onResize, 2);
   });
 
@@ -188,9 +189,9 @@ describe("useResize", () => {
     const onResize = vi.fn();
     await renderThemed(<Toggle onResize={onResize} enabled />);
     await expectReports(onResize, 1);
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
-    await userEvent.click(page.getByRole("button", { name: "Grow" }));
-    await userEvent.click(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
+    await clickInPage(page.getByRole("button", { name: "Grow" }));
+    await clickInPage(page.getByRole("button", { name: "Toggle" }));
     await expectReports(onResize, 2);
     expect(box.width(onResize.mock.calls[1][0])).toBe(BOX.width + 10);
   });

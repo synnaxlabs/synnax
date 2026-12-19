@@ -17,6 +17,7 @@ import type { Line } from "@/schematic/edge/common/lines/layout";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import { Route } from "@/schematic/edge/common/route";
 import type { Glyph, Stroke } from "@/schematic/edge/spec";
+import { GroupBox } from "@/schematic/node/groupBox";
 
 /** BASE is the stroke width the sizes below are given at. */
 const BASE = 2;
@@ -37,13 +38,10 @@ const STEP = 40;
 const DASH = 10;
 const GAP = 5;
 
-/** SLASH is the height of each pneumatic slash across the line. A pair's centers sit
- * half a slash apart. */
-const SLASH = 10;
-
-/** STEM and FOOT are the parts of the hydraulic L, across and along the line. */
-const STEM = 10;
+/** Fluid power marks reach beyond each wall. */
+const REACH = 3;
 const FOOT = 5;
+const SPACING = 5;
 
 /** CIRCLE is the diameter of a data circle, which keeps CIRCLE_CLEAR from the line. */
 const CIRCLE = 6;
@@ -54,7 +52,11 @@ const CROSS = 8;
 
 /** END is the length at each end of a line, under and beside its symbol, that holds no
  * glyph. */
-export const END = Route.TUCK + 6;
+const END = Route.TUCK + 6;
+
+/** Ribs and signal marks stop short of bends, tapers and the bore they join. */
+export const clearOf = (end?: joints.End): number =>
+  Math.max(END, end?.bend?.radius ?? 0, end?.stop ?? 0, end?.reach ?? 0);
 
 /** CLEAR is the space a glyph keeps from corners, crossings, and labels. */
 const CLEAR = 4;
@@ -70,8 +72,8 @@ const parallel = (a: number, b: number): boolean => {
 /** restsOf returns the spans of a part where no glyph may sit. */
 const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
   const rests: Strokes.Span[] = [
-    [-Infinity, part.first ? END : CLEAR],
-    [part.length - (part.last ? END : CLEAR), Infinity],
+    [-Infinity, part.first ? clearOf(line.joint?.ends[0]) : CLEAR],
+    [part.length - (part.last ? clearOf(line.joint?.ends[1]) : CLEAR), Infinity],
   ];
   const near = (p: xy.XY, reach: number, half: number): void => {
     const d = xy.sub(p, part.from);
@@ -84,6 +86,18 @@ const restsOf = (line: Line, part: Strokes.Part): Strokes.Span[] => {
   for (const g of line.gaps)
     near(g.at, 1, (g.over / 2 + joints.GAP) / sin(g.direction) + CLEAR);
   for (const b of line.bridges) near(b.at, 1, b.under / 2 / sin(b.direction) + CLEAR);
+  // A wall's mark covers the line from its inside end to its outside end.
+  for (const { at, out, mark, depth } of line.wallCrossings ?? []) {
+    const d = xy.sub(at, part.from);
+    if (Math.abs(-d.x * part.u.y + d.y * part.u.x) >= 1) continue;
+    const t = d.x * part.u.x + d.y * part.u.y;
+    const [lo, hi] = GroupBox.reachOf(mark, depth);
+    rests.push(
+      xy.dot(out, part.u) >= 0
+        ? [t + lo - CLEAR, t + hi + CLEAR]
+        : [t - hi - CLEAR, t - lo + CLEAR],
+    );
+  }
   // A label's baseline sits at most its size past the gap beside the line.
   for (const label of line.labels)
     if (parallel(label.angle, part.angle))
@@ -104,28 +118,6 @@ interface Shape {
 
 const shapeOf = (glyph: Glyph, scale: number, pen: number): Shape => {
   switch (glyph) {
-    case "slash": {
-      const h = SLASH * scale;
-      const s = h / 2;
-      return {
-        extent: h + s + pen,
-        body: (
-          <>
-            {[-s / 2, s / 2].map((c) => (
-              <line key={c} x1={c - h / 2} y1={h / 2} x2={c + h / 2} y2={-h / 2} />
-            ))}
-          </>
-        ),
-      };
-    }
-    case "foot": {
-      const m = STEM * scale;
-      const f = FOOT * scale;
-      return {
-        extent: f + pen,
-        body: <path d={`M${-f / 2},${-m / 2}L${-f / 2},${m / 2}L${f / 2},${m / 2}`} />,
-      };
-    }
     case "cross": {
       const z = (CROSS * scale) / 2;
       return {
@@ -136,19 +128,94 @@ const shapeOf = (glyph: Glyph, scale: number, pen: number): Shape => {
     case "circle": {
       const r = (CIRCLE * scale) / 2;
       const c = CIRCLE_CLEAR * scale;
-      const hub = CSS.BE("lines", "hub");
+      const ground = CSS.BE("lines", "ground");
       return {
         extent: 2 * (r + c) + pen,
         body: (
           <>
-            <circle r={r + c} className={hub} stroke="none" />
-            <circle r={r} className={hub} />
+            <circle r={r + c} className={ground} stroke="none" />
+            <circle r={r} className={ground} />
           </>
         ),
       };
     }
   }
 };
+
+const marks = (
+  line: Line,
+  ps: Strokes.Part[],
+  shape: Shape,
+  step: number,
+): ReactElement[] => {
+  const glyphs: ReactElement[] = [];
+
+  const at = (p: Strokes.Part, t: number): void => {
+    const c = xy.translate(p.from, xy.scale(p.u, t));
+    glyphs.push(
+      <g key={glyphs.length} transform={`translate(${c.x},${c.y}) rotate(${p.angle})`}>
+        {shape.body}
+      </g>,
+    );
+  };
+  const room = ([a, b]: Strokes.Span): number => b - a;
+  let best: { part: Strokes.Part; span: Strokes.Span } | null = null;
+  for (const p of ps)
+    for (const span of Strokes.free(p.length, restsOf(line, p))) {
+      for (const t of Strokes.spread(span, shape.extent, step)) at(p, t);
+      if (best == null || room(span) > room(best.span)) best = { part: p, span };
+    }
+  // A line too short for even spacing still shows what it is, if one glyph fits.
+  if (glyphs.length === 0 && best != null && room(best.span) >= shape.extent)
+    at(best.part, (best.span[0] + best.span[1]) / 2);
+  return glyphs;
+};
+
+interface TubeMarksProps {
+  line: Line;
+  radius: number;
+  kind: "hydraulic" | "pneumatic";
+  ink: string;
+}
+
+export const TubeMarks = ({
+  line,
+  radius,
+  kind,
+  ink,
+}: TubeMarksProps): ReactElement => {
+  const h = line.width / 2 + REACH;
+  const shape: Shape =
+    kind === "hydraulic"
+      ? {
+          extent: FOOT + PEN,
+          body: <path d={`M${-FOOT / 2},${-h}V${h}h${FOOT}`} />,
+        }
+      : {
+          extent: SPACING + 2 * h + PEN,
+          body: (
+            <>
+              {[-SPACING / 2, SPACING / 2].map((x) => (
+                <line key={x} x1={x - h} y1={h} x2={x + h} y2={-h} />
+              ))}
+            </>
+          ),
+        };
+  return (
+    <g
+      stroke={ink}
+      strokeWidth={PEN}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {marks(line, Strokes.parts(line.drawn ?? line.points, radius), shape, STEP)}
+    </g>
+  );
+};
+
+export const penWidth = (line: Line): number =>
+  line.variant === "power" ? line.width : (PEN * line.strokeWidth) / BASE;
 
 export interface SignalProps {
   line: Line;
@@ -166,14 +233,14 @@ export interface SignalProps {
  */
 export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElement => {
   const scale = Math.sqrt(line.strokeWidth / BASE);
-  const pen = (PEN * line.strokeWidth) / BASE;
-  const ps = Strokes.parts(line.points, radius);
+  const pen = penWidth(line);
+  const ps = Strokes.parts(line.drawn ?? line.points, radius);
   let base: ReactElement;
   if (stroke.dashed !== true) base = <path d={d} />;
   else {
     const dash = DASH * scale;
     const gap = GAP * scale;
-    const arcs = Strokes.corners(line.points, radius);
+    const arcs = Strokes.corners(line.drawn ?? line.points, radius);
     base = (
       <>
         <path d={d} opacity={UNDERTONE} />
@@ -196,31 +263,6 @@ export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElem
       </>
     );
   }
-  const glyphs: ReactElement[] = [];
-  if (stroke.glyph != null) {
-    const shape = shapeOf(stroke.glyph, scale, pen);
-    const at = (p: Strokes.Part, t: number): void => {
-      const c = xy.translate(p.from, xy.scale(p.u, t));
-      glyphs.push(
-        <g
-          key={glyphs.length}
-          transform={`translate(${c.x},${c.y}) rotate(${p.angle})`}
-        >
-          {shape.body}
-        </g>,
-      );
-    };
-    const room = ([a, b]: Strokes.Span): number => b - a;
-    let best: { part: Strokes.Part; span: Strokes.Span } | null = null;
-    for (const p of ps)
-      for (const span of Strokes.free(p.length, restsOf(line, p))) {
-        for (const t of Strokes.spread(span, shape.extent, STEP * scale)) at(p, t);
-        if (best == null || room(span) > room(best.span)) best = { part: p, span };
-      }
-    // A line too short for even spacing still shows what it is, if one glyph fits.
-    if (glyphs.length === 0 && best != null && room(best.span) >= shape.extent)
-      at(best.part, (best.span[0] + best.span[1]) / 2);
-  }
   return (
     <g
       stroke={ink}
@@ -230,7 +272,8 @@ export const Signal = ({ line, stroke, d, radius, ink }: SignalProps): ReactElem
       strokeLinejoin="round"
     >
       {base}
-      {glyphs}
+      {stroke.glyph != null &&
+        marks(line, ps, shapeOf(stroke.glyph, scale, pen), STEP * scale)}
     </g>
   );
 };

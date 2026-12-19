@@ -123,9 +123,11 @@ func Analyze(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateNonNilRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
+	validateSamplesPerReadRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -168,9 +170,11 @@ func AnalyzeSeeded(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateNonNilRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
 	validateIncreasingRules(table, diag)
+	validateSamplesPerReadRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
@@ -439,6 +443,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 	validateDeadOutputs(c, types)
 	validateNoVersionTag(c, types)
 	validateImex(c, types)
+	validateMigrate(c, types)
 	validateKeyTypes(c, types)
 	validateFieldOmits(c, types)
 	validateImportPlacement(c)
@@ -465,6 +470,8 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
 		validateRemovedMembers(c, typ)
+		validateUnknownDrop(c, typ)
+		validateUnknownDropFields(c, typ)
 		validateImexRemovedReach(c, typ)
 		validateFieldOverrides(c, typ)
 	}
@@ -1898,8 +1905,7 @@ func collectVariantDecl(
 		}
 		if body := v.UnionVariantBody(); body != nil {
 			for _, d := range body.AllDomain() {
-				de := collectDomain(c, d)
-				variant.Domains[de.Name] = de
+				addDomain(variant.Domains, collectDomain(c, d))
 			}
 		}
 		return variantDecl{variant: variant}
@@ -2126,25 +2132,7 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 			form.IsIntEnum = vals[0].INT_LIT() != nil
 		}
 		for _, v := range vals {
-			member := v.IDENT().GetText()
-			if !form.Narrows() {
-				checkEnumValueKind(c, name, vals[0], v)
-			}
-			if bare := v.EQUALS() == nil; bare != form.Narrows() {
-				format := "enum %s: member %s needs a value"
-				if !bare {
-					format = "enum %s: member %s takes its value from the narrowed enum"
-				}
-				c.report(diagnostics.Errorf(v, format, name, member))
-			}
-			if form.Exclusion && v.EnumValueBody() != nil {
-				c.report(diagnostics.Errorf(
-					v,
-					"enum %s: omitted member %s takes no domains",
-					name,
-					member,
-				))
-			}
+			checkEnumMember(c, name, form, vals[0], v)
 			form.Values = append(form.Values, collectEnumValue(c, v))
 		}
 		for _, d := range body.AllDomain() {
@@ -2166,6 +2154,35 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumMember reports member v of enum name when its value or body does not fit
+// form. first is the enum's first member.
+func checkEnumMember(
+	c *analysisCtx,
+	name string,
+	form resolution.EnumForm,
+	first, v parser.IEnumValueContext,
+) {
+	member := v.IDENT().GetText()
+	if !form.Narrows() {
+		checkEnumValueKind(c, name, first, v)
+	}
+	if bare := v.EQUALS() == nil; bare != form.Narrows() {
+		format := "enum %s: member %s needs a value"
+		if !bare {
+			format = "enum %s: member %s takes its value from the narrowed enum"
+		}
+		c.report(diagnostics.Errorf(v, format, name, member))
+	}
+	if form.Exclusion && v.EnumValueBody() != nil {
+		c.report(diagnostics.Errorf(
+			v,
+			"enum %s: omitted member %s takes no domains",
+			name,
+			member,
+		))
+	}
 }
 
 // checkEnumValueKind reports member v of enum name when its value is not of the same
@@ -2213,8 +2230,7 @@ func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.Enu
 	}
 	if body := v.EnumValueBody(); body != nil {
 		for _, d := range body.AllDomain() {
-			de := collectDomain(c, d)
-			ev.Domains[de.Name] = de
+			addDomain(ev.Domains, collectDomain(c, d))
 		}
 	}
 	return ev
@@ -2790,7 +2806,9 @@ func finalizeActions(c *analysisCtx) {
 					actions[ai].Domains["doc"] = d
 				}
 			} else if len(actions[ai].Extends) > 0 {
+				own := len(actions[ai].Fields)
 				actions[ai].Fields = unifyActionFields(c, actions[ai])
+				actions[ai].Inherited = len(actions[ai].Fields) - own
 			}
 		}
 	}
@@ -2913,6 +2931,12 @@ func validateUnionEnum(c *analysisCtx, typ resolution.Type, form resolution.Unio
 		))
 		return
 	}
+	if resolution.DropsUnknown(enumType) {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"union %s borrows enum %s, which has @unknown drop; a reader cannot drop "+
+				"the discriminator of a variant", typ.Name, enumType.Name))
+		return
+	}
 	if _, removes := enumType.Domains["removed"]; removes {
 		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
 			"union %s borrows enum %s, which has @removed; stored values of the "+
@@ -2998,6 +3022,125 @@ func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
 					"its stored values", typ.Name, expr.Name))
 		}
 	}
+}
+
+// validateUnknownDrop checks the `@unknown` domain of typ: only a string enum can
+// carry it, and its one expression is a bare drop.
+func validateUnknownDrop(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["unknown"]
+	if !ok {
+		return
+	}
+	form, isEnum := typ.Form.(resolution.EnumForm)
+	if !isEnum || form.IsIntEnum {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @unknown, but only a string enum can drop unknown values",
+			typ.Name))
+		return
+	}
+	if len(dom.Expressions) != 1 || dom.Expressions[0].Name != "drop" ||
+		len(dom.Expressions[0].Values) != 0 {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"enum %s has @unknown, whose one form is @unknown drop", typ.Name))
+	}
+}
+
+// validateUnknownDropFields refuses a field of typ that holds an enum with
+// `@unknown drop` anywhere but as the element of the field's own `T[]` list, and a
+// base or union variant that holds one. A reader drops an unknown value from a list,
+// but a single value or a map key has nothing to drop to.
+func validateUnknownDropFields(c *analysisCtx, typ resolution.Type) {
+	var bases, variants []resolution.TypeRef
+	var fields []resolution.Field
+	switch form := typ.Form.(type) {
+	case resolution.StructForm:
+		bases, fields = form.Extends, form.Fields
+	case resolution.UnionForm:
+		bases = form.Extends
+		for _, v := range form.Variants {
+			variants = append(variants, v.Type)
+		}
+	default:
+		return
+	}
+	for _, ref := range append(bases, variants...) {
+		if enum, ok := reachUnknownDrop(ref, c.table, make(set.Set[string])); ok {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"%s takes its shape from a type that holds enum %s, which has "+
+					"@unknown drop; only a list %s[] can hold it",
+				typ.Name, enum.Name, enum.Name))
+		}
+	}
+	for _, f := range fields {
+		if typ.Filter != nil && filterOperatorOverEnum(f.Type, c.table) {
+			continue
+		}
+		if enum, ok := resolution.DropUnknownElem(f.Type, c.table); ok {
+			if len(f.Domains["validate"].Expressions) > 0 {
+				c.report(diagnostics.Errorf(ruleCtx(f.AST),
+					"field %s of %s is a list of enum %s, which has @unknown drop; "+
+						"it cannot have @validate rules, since a reader can drop "+
+						"elements", f.Name, typ.Name, enum.Name))
+			}
+			continue
+		}
+		enum, ok := reachUnknownDrop(f.Type, c.table, make(set.Set[string]))
+		if !ok {
+			continue
+		}
+		c.report(diagnostics.Errorf(ruleCtx(f.AST),
+			"field %s of %s holds enum %s, which has @unknown drop; only a list "+
+				"%s[] can hold it", f.Name, typ.Name, enum.Name, enum.Name))
+	}
+}
+
+// filterOperatorOverEnum reports whether ref is a filter operator over an enum with
+// `@unknown drop`. An operator holds query values, and a reader matches an unknown
+// value against nothing, so it needs no drop.
+func filterOperatorOverEnum(ref resolution.TypeRef, table *resolution.Table) bool {
+	if !strings.HasPrefix(ref.Name, resolution.FilterNamespace+".") ||
+		len(ref.TypeArgs) != 1 {
+		return false
+	}
+	enum, _, ok := resolution.Dealias(ref.TypeArgs[0], table)
+	return ok && resolution.DropsUnknown(enum)
+}
+
+// reachUnknownDrop returns the enum with `@unknown drop` that ref holds, through its
+// type arguments, aliases, and distinct types. It does not walk the fields of a
+// struct, since the analyzer checks each struct on its own.
+func reachUnknownDrop(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	visited set.Set[string],
+) (resolution.Type, bool) {
+	for _, arg := range ref.TypeArgs {
+		if enum, ok := reachUnknownDrop(arg, table, visited); ok {
+			return enum, true
+		}
+	}
+	if ref.IsTypeParam() {
+		return resolution.Type{}, false
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok || visited.Contains(resolved.QualifiedName) {
+		return resolution.Type{}, false
+	}
+	if resolution.DropsUnknown(resolved) {
+		return resolved, true
+	}
+	visited.Add(resolved.QualifiedName)
+	switch form := resolved.Form.(type) {
+	case resolution.AliasForm:
+		target := resolution.SubstituteTypeRef(
+			form.Target,
+			resolution.TypeArgMap(form.TypeParams, ref.TypeArgs),
+		)
+		return reachUnknownDrop(target, table, visited)
+	case resolution.DistinctForm:
+		return reachUnknownDrop(form.Base, table, visited)
+	}
+	return resolution.Type{}, false
 }
 
 // validateImexRemovedReach refuses an `@go imex` type that reaches an enum with
@@ -3097,7 +3240,7 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 	baseFields := unionBaseFields(c, typ, form)
 	reportInheritedFieldConflicts(c, "union "+typ.Name, form.Extends, nil)
 
-	if baseFields.Contains(form.Discriminator) {
+	if _, ok := baseFields[form.Discriminator]; ok {
 		d := diagnostics.Errorf(
 			nil,
 			"union %s base struct declares the discriminator field %q, which is owned by the union",
@@ -3107,7 +3250,7 @@ func validateUnion(c *analysisCtx, typ resolution.Type) {
 		c.report(d)
 	}
 
-	if baseFields.Contains("variant") {
+	if _, ok := baseFields["variant"]; ok {
 		d := diagnostics.Errorf(
 			nil,
 			"union %s base struct declares a field named \"variant\", which is reserved for the union's generated protobuf oneof",
@@ -3149,12 +3292,13 @@ func validateVariantValues(
 	}
 }
 
-// unionBaseFields returns the names of the fields that a union's base structs
-// contribute, reporting each base that does not resolve to a struct.
+// unionBaseFields returns the fields that a union's base structs contribute, keyed by
+// name, reporting each base that does not resolve to a struct. The first base wins a
+// name collision.
 func unionBaseFields(
 	c *analysisCtx, typ resolution.Type, form resolution.UnionForm,
-) set.Set[string] {
-	baseFields := set.New[string]()
+) map[string]resolution.Field {
+	baseFields := make(map[string]resolution.Field)
 	for i, baseRef := range form.Extends {
 		base, _, ok := resolution.Dealias(baseRef, c.table)
 		if !ok {
@@ -3172,7 +3316,9 @@ func unionBaseFields(
 			continue
 		}
 		for _, f := range resolution.UnifiedFields(base, c.table) {
-			baseFields.Add(f.Name)
+			if _, seen := baseFields[f.Name]; !seen {
+				baseFields[f.Name] = f
+			}
 		}
 	}
 	return baseFields
@@ -3185,7 +3331,7 @@ func validateVariant(
 	typ resolution.Type,
 	form resolution.UnionForm,
 	variant resolution.UnionVariant,
-	baseFields set.Set[string],
+	baseFields map[string]resolution.Field,
 ) {
 	derived := casing.VariantTypeName(typ.Name, variant.Name)
 	if existing, exists := c.table.Get(c.namespace + "." + derived); exists &&
@@ -3207,7 +3353,8 @@ func validateVariant(
 		c.report(d)
 		return
 	}
-	if _, isStruct := variantType.Form.(resolution.StructForm); !isStruct {
+	variantForm, isStruct := variantType.Form.(resolution.StructForm)
+	if !isStruct {
 		d := diagnostics.Errorf(nil,
 			"union %s variant %q must reference a struct type, got: %s",
 			typ.Name, variant.Name, variantType.QualifiedName)
@@ -3215,6 +3362,17 @@ func validateVariant(
 		return
 	}
 	for _, f := range resolution.UnifiedFields(variantType, c.table) {
+		if conflictsWithBase(f, variant, variantForm, baseFields) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(variant.AST),
+				"union %s variant %q (%s) declares field %q, which a base of the "+
+					"union also declares",
+				typ.Name,
+				variant.Name,
+				variantType.QualifiedName,
+				f.Name,
+			))
+		}
 		if f.Name == form.Discriminator {
 			d := diagnostics.Errorf(
 				nil,
@@ -3231,6 +3389,25 @@ func validateVariant(
 	validateVariantOmissions(c, typ, form, variant, variantType, baseFields)
 }
 
+// conflictsWithBase reports whether field f of a variant reaches the variant from a
+// different declaration than the union base field of the same name. An inline variant
+// overrides a base field it declares itself.
+func conflictsWithBase(
+	f resolution.Field,
+	variant resolution.UnionVariant,
+	variantForm resolution.StructForm,
+	baseFields map[string]resolution.Field,
+) bool {
+	base, ok := baseFields[f.Name]
+	if !ok {
+		return false
+	}
+	if _, declared := variantForm.Field(f.Name); declared {
+		return !variant.Inline
+	}
+	return f.AST != base.AST
+}
+
 // validateVariantOmissions checks that every field a variant drops with `-name` is
 // one it actually inherits, from the union's bases or the variant's own extends.
 func validateVariantOmissions(
@@ -3239,13 +3416,13 @@ func validateVariantOmissions(
 	form resolution.UnionForm,
 	variant resolution.UnionVariant,
 	variantType resolution.Type,
-	baseFields set.Set[string],
+	baseFields map[string]resolution.Field,
 ) {
 	variantForm, ok := variantType.Form.(resolution.StructForm)
 	if !ok || len(variantForm.OmittedFields) == 0 {
 		return
 	}
-	inherited := baseFields.Copy()
+	inherited := set.New(lo.Keys(baseFields)...)
 	for _, ext := range variantForm.Extends {
 		parent, _, ok := resolution.Dealias(ext, c.table)
 		if !ok {

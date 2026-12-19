@@ -8,11 +8,12 @@
 # included in the file licenses/APL.txt.
 
 # Sorts the CI jobs that failed since the last successful sweep in the merge queue,
-# Nightly, and pushes to main. It reruns the failed jobs of a run that only infra faults
-# stopped, files or updates one `flake` issue per failed test, and posts one Slack
-# digest when a person needs to see something. .github/scripts/triage_failures.py
-# tells how. It starts no agent: the open `flake` issues, and the issues.json artifact
-# of each run, are where an agent takes the work.
+# Nightly, pushes to main, Test - HITL, and Merge - Auto. It reruns the failed jobs of
+# a run that only infra faults stopped, files or updates one `flake` issue per failed
+# test outside Test - HITL and Merge - Auto, and posts one Slack digest when a person
+# needs to see something. .github/scripts/triage_failures.py tells how. It starts
+# Agent - Flake for one issue per test file that it files or comments on, at most three
+# a sweep, and that workflow gates the agent.
 
 name: Report - CI failures
 # The next sweep starts where the last successful Sweep started, not a Dry run.
@@ -96,7 +97,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # A GITHUB_TOKEN issue event starts no workflow, so the sweep dispatches the
+      # agents itself. Agent - Flake runs apart, so a long agent never holds the next
+      # sweep.
+      - name: Start the flake agents
+        if: steps.sort.outcome == 'success' && !inputs.dry-run
+        continue-on-error: true
+        env:
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 .github/scripts/flake_agent.py dispatch \
+            "$RUNNER_TEMP/triage/issues.json" --ref "$REF"
+
       - name: Post the digest to Slack
+        id: post
         if: steps.sort.outcome == 'success' && !inputs.dry-run
         continue-on-error: true
         env:
@@ -109,6 +123,20 @@ jobs:
           curl --fail --silent --show-error --max-time 30 \
             --header "Content-Type: application/json" \
             --data @"$RUNNER_TEMP/triage/slack.json" "$SLACK_WEBHOOK_URL"
+
+      # The next sweep reads the posted failures from this notice, so a digest that
+      # did not reach Slack posts its failures again.
+      - name: Keep the posted failures
+        if: steps.sort.outcome == 'success'
+        continue-on-error: true
+        env:
+          SENT: ${{ steps.post.outcome == 'success' }}
+        run: |
+          notice="$RUNNER_TEMP/triage/posts.txt"
+          if [ "$SENT" = true ] && [ -f "$RUNNER_TEMP/triage/posts.sent.txt" ]; then
+            notice="$RUNNER_TEMP/triage/posts.sent.txt"
+          fi
+          if [ -f "$notice" ]; then cat "$notice"; fi
 
   relay-failure:
     name: Relay the failure

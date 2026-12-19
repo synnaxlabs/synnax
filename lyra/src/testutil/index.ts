@@ -12,4 +12,5 @@ export * from "@/testutil/act";
 export * from "@/testutil/clipboard";
 export * from "@/testutil/dom";
 export * from "@/testutil/drag";
+export * from "@/testutil/query";
 export * from "@/testutil/renders";

@@ -10,12 +10,12 @@
 """Tree navigation utilities for Console UI automation."""
 
 import time
+from collections.abc import Callable
 from typing import Protocol
 
 from playwright.sync_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
 from console.context_menu import ContextMenu
-from console.notifications import click_past
 
 _CONTAINER = ".lyra-tree"
 _VIRTUALIZER = ".lyra-list__virtualizer"
@@ -66,7 +66,6 @@ class Layout(Protocol):
 
     page: Page
     ctx_menu: ContextMenu
-    MODAL_SELECTOR: str
 
     def press_key(self, key: str) -> None: ...
 
@@ -77,6 +76,8 @@ class Layout(Protocol):
     def type_text(self, text: str) -> None: ...
 
     def drag(self, source: Locator, target: Locator) -> None: ...
+
+    def confirm_change(self, verb: str, landed: Callable[[], bool]) -> None: ...
 
 
 class Tree:
@@ -259,7 +260,6 @@ class Tree:
         :param item: The Locator for the tree item.
         :returns: The text content.
         """
-        # Try editable text element first (common in resource tree items)
         text_element = item.locator("p.lyra-text--editable")
         if text_element.count() > 0:
             return text_element.inner_text().strip()
@@ -302,14 +302,14 @@ class Tree:
         self.page.locator(f"div[id^='{prefix}']").first.wait_for(
             state="visible", timeout=5000
         )
-        # The tree is windowed, so the node must be swept into the DOM before
-        # it can be expanded.
+        # The tree is windowed, so the node must be swept into the DOM before it can be
+        # expanded.
         item = self.wait_for_name(prefix, name)
         item.scroll_into_view_if_needed()
-        # An expanded node's caret carries lyra--location-bottom (caret down);
-        # collapsed is lyra--location-right. The drawer remounts the tree each
-        # time it is reopened, so an expand click issued before the freshly
-        # mounted tree settles is silently dropped; retry until the caret flips.
+        # An expanded node's caret carries lyra--location-bottom (caret down); collapsed
+        # is lyra--location-right. The drawer remounts the tree each time it is
+        # reopened, so an expand click issued before the freshly mounted tree settles is
+        # silently dropped; retry until the caret flips.
         caret = item.locator(".lyra--location-bottom")
         for _ in range(4):
             try:
@@ -389,27 +389,43 @@ class Tree:
         item = self.get_group(old_name)
         self.rename(item, new_name)
 
-    def group(self, items: list[Locator], group_name: str) -> None:
+    def group(self, items: list[Locator], group_name: str) -> str:
         """Group multiple tree items into a new group via multi-select and context menu.
 
         :param items: List of Locators for the tree items to group.
         :param group_name: Name for the new group.
+        :returns: The key of the new group.
+        :raises ValueError: If items is empty.
         """
         if not items:
-            return
+            raise ValueError("At least 1 item is required to create a group")
         items[0].click()
         for item in items[1:]:
             item.click(modifiers=["ControlOrMeta"])
         last_item = items[-1]
         self.ctx_menu.action(last_item, "Group selection")
-        # "Group selection" creates a group but doesn't enter name edit mode.
-        # The newly created group gets the "selected" class.
+        # "Group selection" creates a group but doesn't enter name edit mode. The newly
+        # created group gets the "selected" class.
         new_group = self.page.locator("div.lyra--selected[id^='group:']").first
         new_group.wait_for(state="visible", timeout=5000)
+        key = self.key_of(new_group)
         new_group.locator("p.lyra-text--editable").dblclick()
         self.layout.press_key("ControlOrMeta+a")
         self.layout.type_text(group_name)
         self.layout.press_enter()
+        return key
+
+    def key_of(self, item: Locator) -> str:
+        """Get the key of the resource that a tree item shows.
+
+        :param item: The Locator for the tree item.
+        :returns: The key, the part of the item's ID after its type.
+        :raises ValueError: If the item has no ID of the form type:key.
+        """
+        item_id = item.get_attribute("id")
+        if item_id is None or ":" not in item_id:
+            raise ValueError(f"Tree item has no resource ID: {item_id}")
+        return item_id.split(":", 1)[1]
 
     def delete_group(self, item: Locator | str, *, only_if_empty: bool = False) -> None:
         """Delete/ungroup a group via context menu.
@@ -438,43 +454,23 @@ class Tree:
             self.ctx_menu.close()
             return
         self.ctx_menu.click_option(verb)
-        self._confirm_plan(item, verb)
+        self.layout.confirm_change(verb, lambda: item.count() == 0)
 
-    def _confirm_plan(self, item: Locator, verb: str) -> None:
-        """Press the button of the dialog that a group change opens, if one opens.
-
-        The change applies with no dialog when it touches nothing, so the group leaves
-        the tree. A dialog shows when the change touches deleted channels or when its
-        apply is slow; the button is enabled only once the dialog waits for the user.
-
-        :param item: The Locator for the group.
-        :param verb: The label of the dialog's button.
-        :raises PlaywrightTimeoutError: If neither the dialog nor the change ends.
-        """
-        modal = self.page.locator(self.layout.MODAL_SELECTOR)
-        button = modal.get_by_role("button", name=verb, exact=True)
-        deadline = time.monotonic() + _DEFAULT_TIMEOUT_MS / 1000
-        while time.monotonic() < deadline:
-            if button.count() > 0 and button.is_enabled():
-                click_past(button)
-                modal.wait_for(state="hidden", timeout=_DEFAULT_TIMEOUT_MS)
-                return
-            if item.count() == 0 and modal.count() == 0:
-                return
-            self.page.wait_for_timeout(_POLL_MS)
-        raise PlaywrightTimeoutError(f"{verb} did not end within the timeout")
-
-    def move_to_group(self, source: Locator, group_name: str) -> None:
+    def move_to_group(self, source: Locator, group_name: str) -> str:
         """Move a tree item into a group via drag-and-drop.
 
         :param source: Locator for the item to move.
         :param group_name: Name of the target group.
+        :returns: The key of the target group.
+        :raises ValueError: If no group with that name shows in the tree.
         """
         target = self.find_by_name("group:", group_name)
         if target is None:
             raise ValueError(f"Group '{group_name}' not found")
+        key = self.key_of(target)
         self.layout.drag(source, target)
         self.page.wait_for_timeout(300)
+        return key
 
     def get_group(self, name: str) -> Locator:
         """Get a group Locator by name, waiting for it to appear and scrolling into

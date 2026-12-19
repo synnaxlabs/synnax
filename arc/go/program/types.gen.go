@@ -27,7 +27,7 @@ type Program struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Program) Validate() error {
-	v := validate.New("Program")
+	v := validate.New()
 	v.Exec(p.IR.Validate)
 	return v.Error()
 }

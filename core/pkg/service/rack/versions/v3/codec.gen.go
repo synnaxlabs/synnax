@@ -14,6 +14,7 @@ package v3
 import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"slices"
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
@@ -25,7 +26,7 @@ func (rv Rack) EncodeOrc(w *orc.Writer) error {
 	if rv.Integrations != nil {
 		w.Uint32(uint32(len(rv.Integrations)))
 		for i := range rv.Integrations {
-			w.String(rv.Integrations[i])
+			w.String(string(rv.Integrations[i]))
 		}
 	}
 	if rv.Version != nil {
@@ -70,12 +71,17 @@ func (rv *Rack) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			rv.Integrations = make([]string, n)
+			rv.Integrations = make([]Integration, n)
 			for i := range rv.Integrations {
-				if rv.Integrations[i], err = r.String(); err != nil {
-					return err
+				{
+					rawV, err := r.String()
+					if err != nil {
+						return err
+					}
+					rv.Integrations[i] = Integration(rawV)
 				}
 			}
+			rv.Integrations = slices.DeleteFunc(rv.Integrations, func(v Integration) bool { return !v.IsValid() })
 		}
 	}
 	{

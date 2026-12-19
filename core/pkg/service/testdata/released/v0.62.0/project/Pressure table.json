@@ -1,0 +1,35 @@
+{
+  "columns": [
+    {
+      "key": "col-0",
+      "size": 100
+    }
+  ],
+  "name": "Pressure table",
+  "rows": [
+    {
+      "key": "row-0",
+      "size": 30,
+      "cells": [
+        {
+          "key": "c1",
+          "config": {
+            "variant": "value",
+            "channel": 1048583,
+            "rolling_average": 1,
+            "notation": "standard",
+            "redline": {
+              "bands": [],
+              "smooth": false
+            },
+            "level": "h5",
+            "units": "",
+            "staleness_timeout": 5
+          }
+        }
+      ]
+    }
+  ],
+  "type": "table",
+  "version": 6
+}

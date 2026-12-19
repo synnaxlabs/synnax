@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, type observe, zod } from "@synnaxlabs/x";
+import { array, type observe, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
@@ -48,13 +48,11 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/user/where.gen";
+import { util } from "@/util";
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
-  filter.requestInputZ(
-    retrieveRequestZ,
-    retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-  ),
+  util.requestInputZ(retrieveRequestZ, retrieveInputZ),
 ]);
 
 const keyRetrieveRequestZ = z
@@ -123,11 +121,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, User, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/user/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -197,7 +191,9 @@ export class Client extends query.Retriever<
    * @throws {NotFoundError} if the user has no password.
    * @throws {AuthError} if another user holds the username.
    * @throws {AccessDeniedError} if the caller cannot retrieve or update the user.
-   * @throws {ValidationError} if the username is empty.
+   * @throws {ValidationError} if the username breaks the username rule of the Core.
+   * @throws {Error} if the username is empty, has more than 64 characters, or holds a
+   * space, a control character, or an invisible character.
    */
   async changeUsername(key: Key, username: string): Promise<void> {
     const { passwords } = this.cfg.auth;

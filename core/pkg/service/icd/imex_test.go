@@ -39,6 +39,10 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.Match(map[string]any{"messages": []any{}})).To(BeFalse())
 	})
 
+	It("Should not require its channel links", func() {
+		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
 	It("Should round trip an ICD through export and import", func(ctx SpecContext) {
 		ic := icd.ICD{
 			Name: "Exported",

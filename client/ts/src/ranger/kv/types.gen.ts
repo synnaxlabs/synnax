@@ -12,12 +12,7 @@
 import * as z from "zod";
 
 import * as ranger from "@/ranger/types.gen";
-
-/**
- * Pair is a key-value metadata pair associated with a specific range, enabling
- * arbitrary metadata storage on time ranges.
- */
-export const pairZ = z.object({
+const pairZSchema = z.object({
   /** range is the unique identifier of the range owning this key-value pair. */
   range: ranger.keyZ,
   /** key is the metadata key name. */
@@ -25,4 +20,11 @@ export const pairZ = z.object({
   /** value is the metadata value stored as a string for flexibility. */
   value: z.string(),
 });
+type PairZSchema = typeof pairZSchema;
+export interface PairZ extends PairZSchema {}
+/**
+ * Pair is a key-value metadata pair associated with a specific range, enabling
+ * arbitrary metadata storage on time ranges.
+ */
+export const pairZ: PairZ = pairZSchema;
 export interface Pair extends z.infer<typeof pairZ> {}

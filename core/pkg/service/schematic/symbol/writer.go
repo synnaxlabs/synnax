@@ -27,7 +27,7 @@ import (
 // method.
 type Writer struct {
 	tx            gorp.Tx
-	table         *gorp.Table[Key, Symbol]
+	table         *gorp.Table[Key, *Symbol]
 	dispatcher    actions.Dispatcher[Key, Action]
 	removeOrphans func(context.Context, gorp.Tx, Symbol) error
 }
@@ -82,35 +82,34 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var saved Symbol
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Symbol](key)).
-		ChangeErr(func(_ gorp.Context, s Symbol) (Symbol, error) {
-			next, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Symbol](key)).
+		ChangeErr(func(_ gorp.Context, s *Symbol) (*Symbol, error) {
+			next, err := Reduce(*s, acts...)
 			if err != nil {
-				return Symbol{}, err
+				return nil, err
 			}
 			saved = next
-			if err = next.Validate(); err != nil {
-				return Symbol{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			if err = validateScale(&s, next); err != nil {
-				return Symbol{}, err
+			if err := validateScale(s, next); err != nil {
+				return nil, err
 			}
-			if err = checkSpec(next.Data); err != nil {
-				return Symbol{}, err
+			if err := checkSpec(next.Data); err != nil {
+				return nil, err
 			}
-			if lo.FromPtr(next.Group) == lo.FromPtr(s.Group) {
-				return next, nil
+			if lo.FromPtr(next.Group) != lo.FromPtr(s.Group) {
+				if err := group.CheckMember(
+					ctx,
+					w.tx,
+					next.Group,
+					resource.TypeSchematicSymbol,
+					nil,
+				); err != nil {
+					return nil, err
+				}
 			}
-			if err = group.CheckMember(
-				ctx,
-				w.tx,
-				next.Group,
-				resource.TypeSchematicSymbol,
-				nil,
-			); err != nil {
-				return Symbol{}, err
-			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -172,6 +171,6 @@ func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 // Delete deletes the symbols with the given keys.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Symbol](keys...)).
+		Where(gorp.MatchKeys[Key, *Symbol](keys...)).
 		Exec(ctx, w.tx)
 }

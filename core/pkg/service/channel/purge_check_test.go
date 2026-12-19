@@ -30,7 +30,7 @@ var _ = Describe("Purge check", func() {
 	nodeOn := func(ctx SpecContext) testutil.Node {
 		GinkgoHelper()
 		base := DeferClose(storagetestutil.OpenLayer(ctx))
-		tsDB := DeferClose(
+		tsDB := DeferCloseContext(
 			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem()))),
 		)
 		StartRun(tsDB.Run)

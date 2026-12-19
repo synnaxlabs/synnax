@@ -165,6 +165,18 @@ class TestDelete:
             github.delete(RUNNER)
 
 
+class TestRuns:
+    """Tests for reading a run and rerunning its failed jobs."""
+
+    def test_should_read_a_run(self, github: GitHub, server: Server) -> None:
+        server.runs[7] = {"status": "completed"}
+        assert github.run(7) == {"status": "completed"}
+
+    def test_should_rerun_the_failed_jobs(self, github: GitHub, server: Server) -> None:
+        github.rerun_failed(7)
+        assert server.reruns == [7]
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         body = json.dumps({"path": self.path}).encode()

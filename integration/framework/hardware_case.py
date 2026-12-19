@@ -36,11 +36,14 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
     """Returns the client of each type of record that stops the delete of its rack. A
     master deletes its slaves and a chassis its NI devices, so each comes first."""
     return [
+        client.can.buses,
         client.ethercat.masters,
         client.ethercat.slaves,
         client.http.servers,
+        client.kafka.clusters,
         client.labjack.devices,
         client.modbus.servers,
+        client.mqtt.brokers,
         client.ni.chassis,
         client.ni.devices,
         client.opcua.servers,
@@ -48,6 +51,7 @@ def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
         client.sift.environments,
         client.tcp.servers,
         client.udp.sockets,
+        client.websocket.servers,
     ]
 
 
@@ -74,7 +78,7 @@ class HardwareCase(TestCase):
         self._test_icd_keys: list[sy.icd.Key] = []
 
     def create_test_rack(
-        self, name: str, *, integrations: list[str] | None = None
+        self, name: str, *, integrations: list[sy.rack.Integration] | None = None
     ) -> sy.Rack:
         """Create a rack that teardown deletes.
 

@@ -12,6 +12,8 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/synnax.h"
+
 #include "driver/errors/errors.h"
 #include "driver/pipeline/control.h"
 
@@ -51,6 +53,8 @@ Control::Control(
 
 void Control::interrupt() {
     std::lock_guard lock{this->streamer_mu};
+    // A close_send alone lets a silent Core hold the pipeline until it answers.
+    if (this->canceler != nullptr) this->canceler->cancel();
     if (this->streamer != nullptr) this->streamer->close_send();
 }
 
@@ -77,11 +81,13 @@ void Control::waiting(const x::errors::Error &err) {
 
 bool Control::run_once() {
     synnax::framer::StreamerConfig config;
+    const auto canceler = this->start_open();
     {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
+        this->canceler = canceler;
     }
-    auto [s, open_err] = this->factory->open_streamer(config, this->start_open());
+    auto [s, open_err] = this->factory->open_streamer(config, canceler);
     const bool cancelled = this->end_open();
     x::errors::Error set_err;
     {
@@ -141,8 +147,7 @@ bool Control::run_once() {
         // channels of the next open.
         this->streamer = nullptr;
     }
-    // A stop that came as the streamer opened cancels the streamer as well.
-    if (cancelled && close_err.matches(x::errors::CANCELLED))
+    if (canceler->is_cancelled() && close_err.matches(x::errors::CANCELLED))
         close_err = x::errors::NIL;
     if (!sink_err && this->wait_for_core(close_err, true)) return true;
     if (sink_err)

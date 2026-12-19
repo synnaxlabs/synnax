@@ -22,7 +22,10 @@ export const KINDS = [
   "uuid",
   "bytes",
 ] as const;
-export const kindZ = z.enum(KINDS);
+const kindZSchema = z.enum(KINDS);
+type KindZSchema = typeof kindZSchema;
+export interface KindZ extends KindZSchema {}
+export const kindZ: KindZ = kindZSchema;
 export type Kind = z.infer<typeof kindZ>;
 
 export const TIME_FORMATS = [
@@ -32,86 +35,120 @@ export const TIME_FORMATS = [
   "unix_us",
   "unix_ns",
 ] as const;
-export const timeFormatZ = z.enum(TIME_FORMATS);
+const timeFormatZSchema = z.enum(TIME_FORMATS);
+type TimeFormatZSchema = typeof timeFormatZSchema;
+export interface TimeFormatZ extends TimeFormatZSchema {}
+export const timeFormatZ: TimeFormatZ = timeFormatZSchema;
 export type TimeFormat = z.infer<typeof timeFormatZ>;
 
 export const JSON_TYPES = ["number", "string", "boolean"] as const;
-export const jsonTypeZ = z.enum(JSON_TYPES);
+const jsonTypeZSchema = z.enum(JSON_TYPES);
+type JSONTypeZSchema = typeof jsonTypeZSchema;
+export interface JSONTypeZ extends JSONTypeZSchema {}
+export const jsonTypeZ: JSONTypeZ = jsonTypeZSchema;
 export type JSONType = z.infer<typeof jsonTypeZ>;
 
 export const SCALAR_TYPES = ["number", "string", "boolean", "null"] as const;
-export const scalarTypeZ = z.enum(SCALAR_TYPES);
+const scalarTypeZSchema = z.enum(SCALAR_TYPES);
+type ScalarTypeZSchema = typeof scalarTypeZSchema;
+export interface ScalarTypeZ extends ScalarTypeZSchema {}
+export const scalarTypeZ: ScalarTypeZ = scalarTypeZSchema;
 export type ScalarType = z.infer<typeof scalarTypeZ>;
 
 export const GENERATOR_TYPES = ["uuid", "timestamp"] as const;
-export const generatorTypeZ = z.enum(GENERATOR_TYPES);
+const generatorTypeZSchema = z.enum(GENERATOR_TYPES);
+type GeneratorTypeZSchema = typeof generatorTypeZSchema;
+export interface GeneratorTypeZ extends GeneratorTypeZSchema {}
+export const generatorTypeZ: GeneratorTypeZ = generatorTypeZSchema;
 export type GeneratorType = z.infer<typeof generatorTypeZ>;
 
 export const FORMATS = ["json", "text", "binary"] as const;
-export const formatZ = z.enum(FORMATS);
+const formatZSchema = z.enum(FORMATS);
+type FormatZSchema = typeof formatZSchema;
+export interface FormatZ extends FormatZSchema {}
+export const formatZ: FormatZ = formatZSchema;
 export type Format = z.infer<typeof formatZ>;
-
-/** StringEntry maps a payload label to a string channel value. */
-export const stringEntryZ = z.object({
+const stringEntryZSchema = z.object({
   /** label is the label in the payload. */
   label: z.string(),
   /** value is the channel value the label maps to. */
   value: z.string(),
 });
+type StringEntryZSchema = typeof stringEntryZSchema;
+export interface StringEntryZ extends StringEntryZSchema {}
+/** StringEntry maps a payload label to a string channel value. */
+export const stringEntryZ: StringEntryZ = stringEntryZSchema;
 export interface StringEntry extends z.infer<typeof stringEntryZ> {}
-
-/**
- * EnumEntry maps a string label in a payload to a numeric channel value for enum-style
- * parsing (e.g. "ON" -> 1, "OFF" -> 0).
- */
-export const enumEntryZ = z.object({
+const enumEntryZSchema = z.object({
   /** label is the string label in the payload. */
   label: z.string().default(""),
   /** value is the numeric channel value the label maps to. */
   value: z.number().default(0),
 });
+type EnumEntryZSchema = typeof enumEntryZSchema;
+export interface EnumEntryZ extends EnumEntryZSchema {}
+/**
+ * EnumEntry maps a string label in a payload to a numeric channel value for enum-style
+ * parsing (e.g. "ON" -> 1, "OFF" -> 0).
+ */
+export const enumEntryZ: EnumEntryZ = enumEntryZSchema;
 export interface EnumEntry extends z.infer<typeof enumEntryZ> {}
 
 export const pointerZ = z.string();
 export type Pointer = z.infer<typeof pointerZ>;
 
-/** NumberScalar is a JSON number. */
-export const numberScalarZ = z.object({
+const numberScalarZSchema = z.object({
   type: z.literal("number"),
   /** value is the number. */
   value: z.number(),
 });
+type NumberScalarZSchema = typeof numberScalarZSchema;
+export interface NumberScalarZ extends NumberScalarZSchema {}
+/** NumberScalar is a JSON number. */
+export const numberScalarZ: NumberScalarZ = numberScalarZSchema;
 export interface NumberScalar extends z.infer<typeof numberScalarZ> {}
 
-/** StringScalar is a JSON string. */
-export const stringScalarZ = z.object({
+const stringScalarZSchema = z.object({
   type: z.literal("string"),
   /** value is the string. */
   value: z.string(),
 });
+type StringScalarZSchema = typeof stringScalarZSchema;
+export interface StringScalarZ extends StringScalarZSchema {}
+/** StringScalar is a JSON string. */
+export const stringScalarZ: StringScalarZ = stringScalarZSchema;
 export interface StringScalar extends z.infer<typeof stringScalarZ> {}
 
-/** BooleanScalar is a JSON boolean. */
-export const booleanScalarZ = z.object({
+const booleanScalarZSchema = z.object({
   type: z.literal("boolean"),
   /** value is the boolean. */
   value: z.boolean(),
 });
+type BooleanScalarZSchema = typeof booleanScalarZSchema;
+export interface BooleanScalarZ extends BooleanScalarZSchema {}
+/** BooleanScalar is a JSON boolean. */
+export const booleanScalarZ: BooleanScalarZ = booleanScalarZSchema;
 export interface BooleanScalar extends z.infer<typeof booleanScalarZ> {}
 
-/** NullScalar is JSON null. */
-export const nullScalarZ = z.object({
+const nullScalarZSchema = z.object({
   type: z.literal("null"),
 });
+type NullScalarZSchema = typeof nullScalarZSchema;
+export interface NullScalarZ extends NullScalarZSchema {}
+/** NullScalar is JSON null. */
+export const nullScalarZ: NullScalarZ = nullScalarZSchema;
 export interface NullScalar extends z.infer<typeof nullScalarZ> {}
 
-/** Scalar is a JSON scalar: a number, a string, a boolean, or null. */
-export const scalarZ = z.discriminatedUnion("type", [
+const scalarZSchema = z.discriminatedUnion("type", [
   numberScalarZ,
   stringScalarZ,
   booleanScalarZ,
   nullScalarZ,
 ]);
+type ScalarZSchema = typeof scalarZSchema;
+export interface ScalarZ extends ScalarZSchema {}
+/** Scalar is a JSON scalar: a number, a string, a boolean, or null. */
+export const scalarZ: ScalarZ = scalarZSchema;
 export type Scalar = NumberScalar | StringScalar | BooleanScalar | NullScalar;
 
 export const SCALAR_SCHEMAS: {

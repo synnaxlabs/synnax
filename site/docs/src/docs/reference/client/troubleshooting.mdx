@@ -3,7 +3,6 @@ title: "Troubleshooting"
 description:
   "Fix common errors of the Python and TypeScript clients: install problems, version
   warnings, connection errors, and rejected writes."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -125,16 +124,16 @@ Error [ERR_REQUIRE_ESM]: require() of ES Module
 <Problem.Body>
 <Problem.Cause>
 
-The TypeScript client needs Node.js 22.20 or later on line 22, or 24.5 or later on
-line 24. On Node.js 21 or earlier, `connect` does not return, and reads, writes, and
-streamers throw these errors. On Node.js 22.0 to 22.11, `require()` of the client fails
-with `ERR_REQUIRE_ESM`.
+The TypeScript client needs Node.js 22.20 or later on line 22, 24.5 or later on line 24,
+or 26 or later. It does not support Node.js 23 or 25. On Node.js 21 or earlier,
+`connect` does not return, and reads, writes, and streamers throw these errors. On
+Node.js 22.0 to 22.11, `require()` of the client fails with `ERR_REQUIRE_ESM`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Update Node.js to version 22.20, 24.5, or later from [nodejs.org](https://nodejs.org).
-To see your version, run `node --version`.
+Update Node.js to version 22.20, 24.5, 26, or later from
+[nodejs.org](https://nodejs.org). To see your version, run `node --version`.
 
 </Problem.Fix>
 </Problem.Body>
@@ -170,9 +169,55 @@ import { Synnax } from "@synnaxlabs/client";
 
 <Divider.Divider x />
 
+## process is not defined
+
+```
+ReferenceError: process is not defined
+```
+
+<Problem.Body>
+<Problem.Cause>
+
+A page that Rollup bundles runs Immer, a dependency of the client, which reads
+`process.env.NODE_ENV`. Vite, webpack, esbuild, and Next.js replace that value, but
+Rollup does not. Rollup also does not read the `browser` field of a package unless you
+set `browser: true`. Without it, Rollup adds 1.7 MB of Node.js code to the output.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Install `@rollup/plugin-node-resolve` and `@rollup/plugin-replace`, and set both options
+in `rollup.config.mjs`:
+
+```javascript
+import { nodeResolve } from "@rollup/plugin-node-resolve";
+import replace from "@rollup/plugin-replace";
+
+export default {
+  input: "src/main.js",
+  output: { dir: "dist", format: "es" },
+  plugins: [
+    nodeResolve({ browser: true }),
+    replace({
+      preventAssignment: true,
+      "process.env.NODE_ENV": JSON.stringify("production"),
+    }),
+  ],
+};
+```
+
+</Problem.Fix>
+</Problem.Body>
+
+<Divider.Divider x />
+
 ## Old Core version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -212,7 +257,11 @@ The major and minor version of the client is newer than the Core.
 [Upgrade the Core](/reference/enterprise/upgrade), or install the client version that
 matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -241,7 +290,11 @@ matches the Core:
 
 ## Old client version
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -280,7 +333,11 @@ The client is older than the Core.
 
 Install the client version that matches the Core:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -397,7 +454,11 @@ Synchronize both clocks with a time server, for example with NTP.
 
 ## Cannot reach the Core
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -510,7 +571,7 @@ Ask an administrator to give your user a role that allows the action. See
 
 <Divider.Divider x />
 
-## No connection parameters were given
+## No host was given
 
 ```
 ValidationError: No host was given and no Core is saved. Give a host, set SYNNAX_CLIENT_HOST, or log in with `sy login`.
@@ -635,7 +696,11 @@ session with no keychain, set `SYNNAX_CLIENT_HOST` and `SYNNAX_CLIENT_API_KEY` i
 
 ## Channel not found
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "This section is about errors of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 

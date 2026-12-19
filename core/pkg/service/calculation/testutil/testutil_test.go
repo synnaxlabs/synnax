@@ -18,7 +18,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,8 +25,9 @@ import (
 
 var _ = Describe("Creator", Ordered, func() {
 	var (
-		creator Creator
-		input   string
+		creator  Creator
+		input    string
+		inputKey channel.Key
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -35,25 +35,18 @@ var _ = Describe("Creator", Ordered, func() {
 		statusSvc := MustOpen(
 			status.OpenService(ctx, status.ServiceConfig{DB: dist.DB}),
 		)
-		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB:        dist.DB,
-			NameRules: channeltestutil.NameRules(),
-		}))
-		svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-			Channel: dist.Channel,
-			TS:      dist.Storage.TS,
-			Framer:  dist.Framer,
-			DB:      dist.DB,
-			HostKey: dist.Identity.HostKey,
-			Status:  statusSvc,
-			Group:   groupSvc,
-		}))
+		groupSvc := channeltestutil.OpenGroups(ctx, dist.DB)
+		svc := channeltestutil.OpenService(ctx, dist, statusSvc, groupSvc)
 		creator = Creator{
 			DB:      dist.DB,
 			Channel: svc,
 			Calculation: MustOpen(calculation.OpenService(
 				ctx,
-				calculation.ServiceConfig{DB: dist.DB, Channel: svc},
+				calculation.ServiceConfig{
+					DB:      dist.DB,
+					Channel: svc,
+					Framer:  dist.Framer,
+				},
 			)),
 		}
 		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, dist.DB, svc, 1))
@@ -62,7 +55,7 @@ var _ = Describe("Creator", Ordered, func() {
 			Where(channel.MatchKeys(keys...)).
 			Entry(&ch).
 			Exec(ctx, dist.DB)).To(Succeed())
-		input = ch.Name
+		input, inputKey = ch.Name, ch.Key()
 	})
 
 	Describe("Create", func() {
@@ -105,6 +98,15 @@ var _ = Describe("Creator", Ordered, func() {
 				Expect(out.DataType).To(Equal(telem.Float64T))
 			},
 		)
+		It("Should store the named primary input", func(ctx SpecContext) {
+			out := MustSucceed(creator.Create(ctx, Calculation{
+				Name:       channeltestutil.UniqueChannelName(),
+				Expression: "return " + input + " * 2",
+				Primary:    new(inputKey),
+			}))
+			Expect(MustSucceed(creator.CalculationOf(ctx, out.Key())).Primary).
+				To(HaveValue(Equal(inputKey)))
+		})
 		It(
 			"Should return the error of a calculation that does not compile",
 			func(ctx SpecContext) {

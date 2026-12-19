@@ -36,6 +36,15 @@ type entryV1 struct {
 
 func (e entryV1) GorpKey() int32 { return e.ID }
 
+// entryV1Key is an entryV1 stored with no data field.
+type entryV1Key struct {
+	ID int32 `json:"id" msgpack:"id"`
+}
+
+func (e entryV1Key) GorpKey() int32 { return e.ID }
+
+func (entryV1Key) CustomTypeName() string { return "entryV1" }
+
 const testNamespace = "test"
 
 func migrateWithEntryV1(
@@ -283,6 +292,34 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
+	DescribeTable("Absent fields",
+		func(ctx SpecContext, migration gorp.Migration) {
+			testDB := OpenGorpMsgpackDB()
+			defer func() { Expect(testDB.Close()).To(Succeed()) }()
+			Expect(gorp.WrapWriter[int32, *entryV1](testDB).
+				Set(ctx, &entryV1{ID: 1, Data: "one"})).To(Succeed())
+			Expect(gorp.WrapWriter[int32, *entryV1Key](testDB).
+				Set(ctx, &entryV1Key{ID: 2})).To(Succeed())
+			Expect(
+				migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration}),
+			).To(Succeed())
+			r := gorp.WrapReader[int32, *entryV1](testDB)
+			Expect(MustSucceed(r.Get(ctx, 1)).Data).To(Equal("one"))
+			Expect(MustSucceed(r.Get(ctx, 2)).Data).To(BeEmpty())
+		},
+		Entry("Should not carry a field to an entry without it in NewEntry",
+			migrate.NewEntry(
+				"entry_absent",
+				func(_ context.Context, old entryV1) (entryV1, error) {
+					return old, nil
+				},
+			),
+		),
+		Entry("Should not carry a field to an entry without it in Codec",
+			migrate.Codec[int32, entryV1]("codec_absent"),
+		),
+	)
+
 	DescribeTable("Progress logging",
 		func(ctx SpecContext, migration gorp.Migration) {
 			testDB := OpenGorpMsgpackDB()
@@ -345,7 +382,7 @@ var _ = Describe("Migrate", func() {
 				},
 			)
 			Expect(migrateWithEntryV1(ctx, testDB, []gorp.Migration{migration})).
-				To(MatchError(ContainSubstring("decode")))
+				To(MatchError(ContainSubstring("%x (decode)", key)))
 		})
 	})
 })

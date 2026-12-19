@@ -100,6 +100,17 @@ describe("Core.Badge", () => {
     ).toBeTruthy();
   });
 
+  it("should show code in the description in the tooltip as code", async () => {
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: { ...UNREACHABLE, description: "Cannot reach `localhost:9090`." },
+    });
+    const { container } = render(<Core.Badge />, { wrapper });
+    hoverCoreBadge(container);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(within(tooltip).getByText("localhost:9090").tagName).toBe("CODE");
+  });
+
   it.each<[string, connection.Status]>([
     ["Unreachable", UNREACHABLE],
     ["Unlicensed", UNLICENSED_STATUS],

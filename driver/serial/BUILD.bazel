@@ -95,6 +95,7 @@ cc_library(
         ":ports",
         ":serial",
         "//client/cpp:synnax",
+        "//client/cpp/rack",
         "//client/cpp/serial",
         "//client/cpp/serial/port",
         "//client/cpp/status",
@@ -196,6 +197,7 @@ cc_test(
         "//driver/bus:tasks",
         "//driver/bus/testutil",
         "//driver/common",
+        "//driver/common:testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
         "//driver/transport",
@@ -211,7 +213,10 @@ cc_test(
 cc_test(
     name = "configure_test",
     srcs = ["configure_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":tasks",
         "//client/cpp/bus",
@@ -240,7 +245,10 @@ cc_test(
         "factory_test.cpp",
         "pty.h",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     # The test plays the device on a pseudo-terminal, which Windows lacks.
     target_compatible_with = select({
         "@platforms//os:windows": ["@platforms//:incompatible"],

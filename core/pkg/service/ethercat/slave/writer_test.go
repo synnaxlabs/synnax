@@ -21,7 +21,6 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -44,10 +43,7 @@ var _ = Describe("Writer", func() {
 		m          master.Master
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -355,7 +351,7 @@ var _ = Describe("Writer", func() {
 					"sync0_cycle":     int64(cycle),
 				}))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("op_mode.sync_0_cycle")),
+					MatchError(ContainSubstring("op_mode.sync0_cycle")),
 				))
 			},
 			Entry("a zero cycle", telem.TimeSpan(0)),

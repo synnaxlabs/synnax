@@ -35,7 +35,7 @@ func (t *calculationUpdaterTransform) transform(
 	ctx context.Context,
 	req Request,
 ) (framer.StreamerRequest, bool, error) {
-	v := validate.New("streamer.request")
+	v := validate.New()
 	validateUntimed(v, req.Keys, req.UntimedKeys)
 	if err := v.Error(); err != nil {
 		return framer.StreamerRequest{}, false, err
@@ -54,9 +54,17 @@ func (t *calculationUpdaterTransform) Flow(
 	ctx signal.Context,
 	opts ...confluence.Option,
 ) {
-	t.LinearTransform.Flow(ctx, append(opts, confluence.Defer(func() {
-		if err := t.calcManager.Close(); err != nil {
-			t.L.Error("failed to close calculation", zap.Error(err))
-		}
-	}))...)
+	t.LinearTransform.Flow(ctx, append(opts, confluence.Defer(t.closeCalculations))...)
+}
+
+// Run implements confluence.Runner. It closes the calculations on return.
+func (t *calculationUpdaterTransform) Run(ctx context.Context) error {
+	defer t.closeCalculations()
+	return t.LinearTransform.Run(ctx)
+}
+
+func (t *calculationUpdaterTransform) closeCalculations() {
+	if err := t.calcManager.Close(); err != nil {
+		t.L.Error("failed to close calculation", zap.Error(err))
+	}
 }

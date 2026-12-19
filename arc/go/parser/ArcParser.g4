@@ -13,8 +13,8 @@ options {
     tokenVocab = ArcLexer;
 }
 
-// The lexer never makes these tokens. The fast parse shows a '(' or '[' after a postfix
-// expression to prediction as one of them, so prediction stops at that token.
+// The lexer never makes these tokens. The parser marks a '(' that touches its operand,
+// and the fast parse shows a '[' after a postfix expression to prediction as the other.
 tokens {
     CALL_LPAREN,
     INDEX_LBRACKET
@@ -105,7 +105,7 @@ outputType
     ;
 
 multiOutputBlock
-    : LPAREN namedOutput (COMMA namedOutput)* COMMA? RPAREN
+    : (LPAREN | CALL_LPAREN) namedOutput (COMMA namedOutput)* COMMA? RPAREN
     ;
 
 namedOutput
@@ -205,7 +205,7 @@ routingKey
 // stay two items. The guard is a left-edge predicate so prediction sees it.
 flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
-    | function
+    | function memberPath?  // A call, or a new copy that starts at a member
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
@@ -223,6 +223,11 @@ function
     | {p.CalleeTouchesParen()}? IDENTIFIER inputValues
     ;
 
+// The .three of tour().three
+memberPath
+    : (DOT IDENTIFIER)+
+    ;
+
 // AUTHORITY is a lexer keyword but also a valid module name
 // (authority.set). FOR is a lexer keyword but also a valid module
 // member name (stable.for). Without these alternatives the lexer
@@ -234,9 +239,9 @@ qualifiedIdentifier
     ;
 
 inputValues
-    : LPAREN RPAREN                      // Empty inputs
-    | LPAREN namedInputValues RPAREN     // All named
-    | LPAREN anonymousInputValues RPAREN // All anonymous
+    : CALL_LPAREN RPAREN                      // Empty inputs
+    | CALL_LPAREN namedInputValues RPAREN     // All named
+    | CALL_LPAREN anonymousInputValues RPAREN // All anonymous
     ;
 
 namedInputValues
@@ -280,8 +285,14 @@ variableDeclaration
     ;
 
 localVariable
-    : IDENTIFIER DECLARE expression
+    : IDENTIFIER DECLARE (expression | variableBody)
     | IDENTIFIER type DECLARE expression
+    ;
+
+// The sequence { items... } of main := sequence { items... }
+variableBody
+    : sequenceDeclaration
+    | stageDeclaration
     ;
 
 statefulVariable
@@ -437,7 +448,7 @@ indexOrSlice
     ;
 
 functionCallSuffix
-    : (LPAREN | CALL_LPAREN) argumentList? RPAREN
+    : CALL_LPAREN (namedInputValues | argumentList)? RPAREN
     ;
 
 primaryExpression
@@ -449,7 +460,7 @@ primaryExpression
     ;
 
 typeCast
-    : type LPAREN expression RPAREN
+    : type (LPAREN | CALL_LPAREN) expression RPAREN
     ;
 
 // =============================================================================

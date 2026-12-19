@@ -13,8 +13,9 @@
 # must not reach the AWS role or the build bots. Other workflows run pull request code
 # on the build bots, some of it from approved forks, and the bots keep their disks, so
 # only jobs on GitHub runners hold the AWS role. Nothing runs until the PREVIEW_*
-# variables exist. PREVIEW_DEVICES set to true adds the embedded Driver and the
-# simulated devices, which need the host script and settings of this checkout.
+# variables exist. PREVIEW_DEVICES set to true, or the preview/devices label on the pull
+# request, adds the embedded Driver and the simulated devices, which need the host
+# script and settings of this checkout.
 
 name: Preview
 
@@ -24,14 +25,16 @@ on:
     # deploy in the same group and cancel one of them.
     types: [synchronize, reopened, labeled, unlabeled, closed]
 
-# A new push or the close cancels the run it replaces. A removed label, or an added one
-# other than preview, gets a group of its own, so it never cancels a deploy or a
-# teardown.
+# A new push or the close cancels the run it replaces. A change to the preview/devices
+# label on an open pull request redeploys. Any other label change, except an added
+# preview label, gets a group of its own, so it never cancels a deploy or a teardown.
 concurrency:
   group:
     preview-${{ github.event.pull_request.number }}${{ (github.event.action ==
-    'unlabeled' || (github.event.action == 'labeled' && github.event.label.name !=
-    'preview')) && format('-{0}', github.run_id) || '' }}
+    'unlabeled' || github.event.action == 'labeled') && !(github.event.action ==
+    'labeled' && github.event.label.name == 'preview') &&
+    !(github.event.pull_request.state == 'open' && github.event.label.name ==
+    'preview/devices') && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions: {}
@@ -45,10 +48,11 @@ jobs:
   build:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.PREVIEW_INSTANCE_ID != '' && github.event.action != 'closed' &&
-      github.event.action != 'unlabeled' &&
+      vars.PREVIEW_INSTANCE_ID != '' && github.event.pull_request.state == 'open' &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
-      (github.event.action != 'labeled' || github.event.label.name == 'preview')
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+      github.event.label.name == 'preview' || github.event.label.name ==
+      'preview/devices')
     # A build bot has 8 cores and keeps the Go build and module caches on its disk
     # between jobs.
     runs-on: ubuntu-build-bot
@@ -56,9 +60,13 @@ jobs:
       # The Driver comes from the artifacts of an integration run.
       actions: read
       contents: read
+      # The hold reads the approvals of the head.
+      pull-requests: read
     timeout-minutes: 30
     env:
-      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+      DEVICES:
+        ${{ vars.PREVIEW_DEVICES == 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'preview/devices') }}
     outputs:
       commit: ${{ steps.copy.outputs.commit }}
       driver_found: ${{ steps.driver.outputs.found }}
@@ -67,6 +75,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      # A later push to the branch can change its scripts, so the hold runs the default
+      # branch's.
+      - name: Checkout the default branch scripts
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        # Knip takes a checkout with a path and no repository as the root of the steps
+        # after it, so this names the repository.
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.repository.default_branch }}
+          path: .default-scripts
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Hold an issue agent's head until a maintainer approves it
+        id: hold
+        if: startsWith(github.event.pull_request.head.ref, 'agent/issue-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          .default-scripts/.github/scripts/hold_issue_branch.sh "$PR" "$HEAD_SHA" \
+            "$HEAD_REF"
 
       # A bot runs many jobs under one user. The shared Docker config can hold an
       # expired GHCR token from another job, and GHCR denies it even for a public image.
@@ -122,7 +156,7 @@ jobs:
         continue-on-error: true
         if:
           steps.core.outputs.image != '' && vars.PREVIEW_SKIP_CORE_BUILD == 'true' &&
-          vars.PREVIEW_DEVICES != 'true'
+          env.DEVICES != 'true'
         env:
           SOURCE: ${{ steps.core.outputs.image }}
           COMMIT: ${{ steps.core.outputs.commit }}
@@ -234,9 +268,12 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    timeout-minutes: 15
+    # The deploy waits up to 35 minutes on the host, and the notices up to 10.
+    timeout-minutes: 55
     env:
-      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+      DEVICES:
+        ${{ vars.PREVIEW_DEVICES == 'true' ||
+        contains(github.event.pull_request.labels.*.name, 'preview/devices') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -313,11 +350,13 @@ jobs:
           DRIVER_NOTE: ${{ steps.push.outputs.driver_note }}
         run: |
           if [ "$DRIVER_FOUND" = true ]; then
-            text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
-          TCP, HTTP, and MQTT devices. Each has a stopped read task, with data
-          saving off. Start a task from the Console to stream live data. The NI devices (a cDAQ-9178 with three modules, and a
-          USB-6289) and the LabJack T4, T7, and T8 are records only: their device and
-          task forms open, but no hardware backs them, so their tasks do not run.
+            text="It runs the embedded Driver, connected to five devices each of
+          simulated OPC UA, Modbus TCP, HTTP, and MQTT. Each has a stopped read task,
+          with data saving off. Start a task from the Console to stream live data. The
+          NI devices (a cDAQ-9178 with three modules, and a USB-6289) and the LabJack
+          T4, T7, and T8 are records only, and most have a stopped read task. Their
+          device and task forms open, but no hardware backs them, so their tasks do not
+          run.
           $DRIVER_NOTE"
           elif [ "$DEVICES" = true ]; then
             text="It has no Driver, so it has no hardware tasks. $DRIVER_NOTE"
@@ -342,7 +381,7 @@ jobs:
 
             Open it in a browser and sign in with a GitHub account in the
             `synnaxlabs` organization. Then log in with username `synnax` and password
-            `seldon`. Synnax Desktop cannot connect, because it cannot pass the GitHub
+            `synnax-test-password`. Synnax Desktop cannot connect, because it cannot pass the GitHub
             login. The preview is a throwaway Core with in-memory storage, and a push
             rebuilds it from empty. ${{ steps.hardware.outputs.text }}
 
@@ -375,7 +414,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: read
-    timeout-minutes: 10
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -410,7 +450,8 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    timeout-minutes: 10
+    # The host command waits up to 35 minutes behind a burst of deploys.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -423,9 +464,13 @@ jobs:
 
       - name: Remove the preview
         env:
-          COMMAND: /usr/local/bin/preview down ${{ env.PR }}
+          CLOSED_AT: ${{ github.event.pull_request.closed_at }}
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
-        run: .github/scripts/run_preview_command.sh
+        run: |
+          closed=$(jq -rn --arg at "$CLOSED_AT" '$at | fromdate')
+          COMMAND="/usr/local/bin/preview down $PR $closed"
+          export COMMAND
+          .github/scripts/run_preview_command.sh
 
       - name: Comment the removal
         env:

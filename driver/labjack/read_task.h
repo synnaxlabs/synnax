@@ -452,7 +452,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         common::BaseReadTaskConfig(parser, timing_cfg),
         device(parser.field<std::optional<synnax::labjack::device::Key>>("device")),
-        samples_per_chan(sample_rate / stream_rate),
+        samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
             [&](x::json::Parser &ch_cfg)
@@ -537,6 +537,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
                 "sample_rate",
                 "A T8 task with thermocouples samples at 250 Hz or less"
             );
+        check_read_size(parser, this->samples_per_chan, this->registers.size());
         auto scale_transform = std::make_unique<transform::Scale>();
         for (const auto &ch: this->channels)
             if (const auto *scale = ch->scale())
@@ -744,6 +745,7 @@ public:
                 res.error) {
                 if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR))
                     this->dev.reset();
+                fr.clear();
                 return res;
             }
             const auto end = x::telem::Timestamp::now();
@@ -752,8 +754,10 @@ public:
                     this->values.data(),
                     res.warning
                 );
-                res.error)
+                res.error) {
+                fr.clear();
                 return res;
+            }
             for (size_t j = 0; j < n_channels; ++j)
                 fr.series->at(j).write_casted(&this->values[j], 1);
             const auto time = x::telem::Timestamp(end - (end - start) / 2);
@@ -762,7 +766,7 @@ public:
         }
         if (res.warning.empty() && this->dev->calibration_invalid())
             res.warning = DEFAULT_CALIBRATION_WARNING;
-        res.error = this->cfg.transform.transform(fr);
+        if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
 
@@ -971,6 +975,7 @@ public:
             );
             res.error) {
             if (res.error.matches(errors::TEMPORARY_HARDWARE_ERROR)) this->stop();
+            fr.clear();
             return res;
         }
         if (this->dev->calibration_invalid()) res.warning = DEFAULT_CALIBRATION_WARNING;
@@ -990,11 +995,13 @@ public:
             fr.clear();
             return res;
         }
-        if (res.error = this->convert_thermocouples(n_scans, res.warning); res.error)
+        if (res.error = this->convert_thermocouples(n_scans, res.warning); res.error) {
+            fr.clear();
             return res;
+        }
         common::transfer_buf(this->deinterleave(n_scans), fr, n_channels, n_scans);
         this->write_index(fr, start, end);
-        res.error = this->cfg.transform.transform(fr);
+        if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }
 };

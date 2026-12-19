@@ -30,7 +30,7 @@ var _ = Describe("Target walks", func() {
 	write := func(ctx SpecContext, targets ...int32) {
 		GinkgoHelper()
 		h := &refBenchHolder{Key: 1, Targets: targets}
-		Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
+		Expect(holders.NewCreate().Entry(h).Exec(ctx, db)).To(Succeed())
 	}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
@@ -48,9 +48,9 @@ var _ = Describe("Target walks", func() {
 				Table:    "ref_target",
 				OnDelete: gorp.Restrict,
 				Kind:     gorp.Use,
-				Targets: func(h **refBenchHolder) []int32 {
+				Targets: func(h *refBenchHolder) []int32 {
 					walks.Add(1)
-					return (*h).Targets
+					return h.Targets
 				},
 			},
 		)

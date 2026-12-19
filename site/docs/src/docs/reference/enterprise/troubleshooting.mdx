@@ -19,13 +19,14 @@ other parts of Synnax, see [client troubleshooting](/reference/client/troublesho
 
 ## Read the log
 
-The Core writes its log to its terminal and to the file set by `--log-file-path`:
+The Core writes its log to its terminal, and also to the file that `--log-file-path`
+sets:
 
 - **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
 - **systemd** -> `journalctl -u synnax -a`.
 - **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
   `synnax service status` for the last errors.
-- **Other** -> `./synnax-logs/synnax.log` in the folder where the Core started.
+- **Other** -> the terminal, or the file that `--log-file-path` sets.
 
 For more detail, start the Core with `--verbose`.
 
@@ -201,8 +202,33 @@ The Console cannot reach the Core. Hover over the status to see the reason, such
 <Problem.Fix>
 
 Check that the Core runs, the host and port are correct, and a firewall allows the port.
-For a Core with TLS, turn on **Secure**, and
+For a Core with TLS, set **Security** to **TLS**, and
 [install its certificate](/reference/enterprise/certificates) if it is self-signed.
+
+</Problem.Fix>
+</Problem.Body>
+
+### CNSA 2.0 proxy not running
+
+<Problem.Body>
+<Problem.Cause>
+
+The desktop Console reaches a `cnsa2` Core through its TLS proxy. The proxy does not
+start when the Console cannot read the file that `SYNNAX_CLIENT_CA_CERT` names, when a
+PEM block in that file is damaged, or when the file has no PEM certificate. **Security**
+then has a warning border, or a red border when **TLS (CNSA 2.0)** is selected. A
+`cnsa2` Core shows **Unreachable**, and its status tooltip says "CNSA 2.0 proxy not
+running". Hold the pointer on **Security**, or on the status of the Core, to see the
+reason. The login form and the startup screen of a `cnsa2` Core also show it. The
+Console in a browser never offers **TLS (CNSA 2.0)**.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the path in `SYNNAX_CLIENT_CA_CERT` is correct, that the Console can read
+the file, and that each `-----BEGIN CERTIFICATE-----` block is whole. Then restart the
+Console. If you do not need a private CA, remove the variable. See
+[connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 </Problem.Fix>
 </Problem.Body>
@@ -262,8 +288,12 @@ older one. See [Upgrade the Core](/reference/enterprise/upgrade).
 <Problem.Body>
 <Problem.Fix>
 
-A standalone Driver on another minor version starts no tasks. See
+A standalone Driver that starts on another minor version than the Core starts no tasks.
+See
 [`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
+When the Core changes version while the Driver runs, the Driver shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update)
+instead.
 
 </Problem.Fix>
 </Problem.Body>

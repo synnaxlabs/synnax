@@ -10,6 +10,7 @@
 import { type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -674,11 +675,7 @@ describe("Read", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toMatchObject({
-      serverConnection: { endpoint: device.connection.endpoint },
-      nodeId: folder.nodeId,
-    });
-    expect(args).not.toHaveProperty("device");
+    expect(args).toEqual({ device: device.key, nodeId: folder.nodeId });
     await screen.findByText(`Add 1 variable from ${folder.name}?`);
     expect(statuses).toContainEqual(
       expect.objectContaining({
@@ -957,6 +954,27 @@ describe("Read", () => {
     );
   });
 
+  it("should highlight the channel list while a node drags over it", async () => {
+    const node = createVariableNode("float64");
+    const { scan } = await renderWithNode(node, [createReadChannel()]);
+    const read = await answerNextCommand(client, scan, {
+      type: OPCUA.Device.READ_NODE_COMMAND_TYPE,
+      data: { node, nodeClass: "Variable", browseName: node.name, readable: true },
+    });
+    fireEvent.click(await screen.findByText(node.name));
+    await read.answered;
+    await screen.findByText(node.nodeId);
+    const list = document.querySelector(".console-channel-list");
+    if (list == null) throw new Error("channel list not rendered");
+    expect(dropHighlight(list)).toBe("none");
+    fireEvent.dragStart(screen.getAllByText(node.name)[1], {
+      dataTransfer: new DataTransfer(),
+    });
+    await waitFor(() => expect(dropHighlight(list)).toBe("light"));
+    fireEvent.dragEnter(list);
+    await waitFor(() => expect(dropHighlight(list)).toBe("strong"));
+  });
+
   it("should report an imported CSV row without a node ID and add nothing", async () => {
     const statuses: Status.NotificationSpec[] = [];
     const dev = await createOPCServer(client);
@@ -979,6 +997,34 @@ describe("Read", () => {
       ),
     );
     expect(await retrieveChannels(draft.key)).toEqual([held]);
+  });
+});
+
+describe("Read malformed node IDs", () => {
+  it("should import a node ID whose namespace URI holds a bare percent", async () => {
+    const dev = await createOPCServer(client);
+    const held = createReadChannel();
+    const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
+    const index = await client.channels.create({
+      name: uniqueName("opcua_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const bound = await client.channels.create({
+      name: uniqueName("opcua_ch"),
+      dataType: "float32",
+      index: index.key,
+    });
+    const after = deep.copy(bindings);
+    after.reads.push({ node: held.nodeId, field: "", channel: bound.key });
+    await OPCUA.Device.writeBindings(client, dev.key, bindings, after);
+    const draft = await createDraft(client, createReadConfig(dev.key, [held]));
+    await renderRead({ client, taskKey: draft.key });
+    await screen.findByText(new RegExp(held.nodeName));
+    const nodeId = "nsu=urn:100%;s=Level";
+    await importCSV(["name,node_id", `,${nodeId}`]);
+    await screen.findByText(`Level ${nodeId}`);
+    expect(screen.getByText(new RegExp(held.nodeName))).toBeTruthy();
   });
 });
 

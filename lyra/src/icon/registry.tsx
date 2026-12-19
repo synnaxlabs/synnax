@@ -210,6 +210,7 @@ import {
   PiCaretRight,
   PiCaretUpBold,
   PiDownloadSimple,
+  PiFileArrowDown,
   PiFileCsv,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
@@ -434,6 +435,7 @@ export const Bolt = wrapSVGIcon(HiLightningBolt, "bolt");
 export const Import = wrapSVGIcon(PiUploadSimple, "import");
 export const Export = wrapSVGIcon(PiDownloadSimple, "export");
 export const Download = wrapSVGIcon(PiDownloadSimple, "download");
+export const DownloadData = wrapSVGIcon(PiFileArrowDown, "download-data");
 export const Range = wrapSVGIcon(MdOutlineTimelapse, "range");
 export const Redline = wrapSVGIcon(TbBaselineDensitySmall, "redline");
 export const Node = wrapSVGIcon(MdOutlineDeviceHub, "node");
@@ -491,15 +493,13 @@ export const Logo = {
   Keycloak: withBrandColor(wrapSVGIcon(SiKeycloak, "logo-keycloak"), {
     light: "#00B8E3",
   }),
-  LabJack: withBrandColor(LabJack, { light: "#8D0200", dark: "#E26050" }),
-  LinkedIn: withBrandColor(wrapSVGIcon(AiFillLinkedin, "logo-linkedin"), {
-    light: "#0A66C2",
-  }),
+  LabJack,
+  LinkedIn: wrapSVGIcon(AiFillLinkedin, "logo-linkedin"),
   Linux: wrapSVGIcon(FaLinux, "logo-linux"),
   Microsoft,
   Modbus,
-  MQTT: withBrandColor(wrapSVGIcon(SiMqtt, "logo-mqtt"), { light: "#660066" }),
-  NI: withBrandColor(NI, "#03B585"),
+  MQTT: wrapSVGIcon(SiMqtt, "logo-mqtt"),
+  NI,
   Okta: wrapSVGIcon(SiOkta, "logo-okta"),
   OneLogin,
   OpenID: withBrandColor(wrapSVGIcon(SiOpenid, "logo-openid"), { light: "#F7931E" }),
@@ -509,10 +509,7 @@ export const Logo = {
   PingIdentity: withBrandColor(PingIdentity, { light: "#D20E0F", dark: "#F84337" }),
   Salesforce: withBrandColor(wrapSVGIcon(FaSalesforce, "logo-salesforce"), "#00B3FF"),
   Sift,
-  Windows: withBrandColor(wrapSVGIcon(FaWindows, "logo-windows"), {
-    light: "#0078D4",
-    dark: "#2F92F0",
-  }),
+  Windows: wrapSVGIcon(FaWindows, "logo-windows"),
   EtherCAT,
   Zitadel: withBrandColor(Zitadel, "#FF8F00"),
   // Crops the view box to the mark, which fills only a thin strip of the original.
@@ -788,6 +785,7 @@ const icons = {
   Reference,
   Bolt,
   Download,
+  DownloadData,
   Import,
   Export,
   Range,

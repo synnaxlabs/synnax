@@ -24,6 +24,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
 #include "x/cpp/telem/time_span.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus::server {
 
@@ -150,6 +151,7 @@ inline x::json::json BaseLocation::to_json() const {
 
 inline Read Read::parse(x::json::Parser parser) {
     return Read{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .location = parse_location(parser.child("location")),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
@@ -158,6 +160,7 @@ inline Read Read::parse(x::json::Parser parser) {
 
 inline x::json::json Read::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["location"] = ::synnax::modbus::server::to_json(this->location);
     j["index"] = this->index;
     j["channel"] = this->channel;
@@ -166,6 +169,7 @@ inline x::json::json Read::to_json() const {
 
 inline Write Write::parse(x::json::Parser parser) {
     return Write{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .location = parse_write_location(parser.child("location")),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
@@ -173,6 +177,7 @@ inline Write Write::parse(x::json::Parser parser) {
 
 inline x::json::json Write::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["location"] = ::synnax::modbus::server::to_json(this->location);
     j["channel"] = this->channel;
     return j;
@@ -244,6 +249,14 @@ inline Server Server::parse(x::json::Parser parser) {
             result.reads,
             [](const auto &item) { return item.channel; }
         );
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "key",
+            result.reads,
+            [](const auto &item) { return item.key; }
+        );
     if (!parser.field_has_err("writes"))
         x::json::check_unique(
             parser,
@@ -251,6 +264,14 @@ inline Server Server::parse(x::json::Parser parser) {
             "channel",
             result.writes,
             [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "key",
+            result.writes,
+            [](const auto &item) { return item.key; }
         );
     return result;
 }

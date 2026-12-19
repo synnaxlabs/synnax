@@ -35,7 +35,10 @@ var _ = Describe("Sealed share check", func() {
 			GinkgoHelper()
 			id := MustSucceed(w.NewSegment(5))
 			n := MustSucceed(w.NewAlignment())
-			Expect(w.Commit(commit(1, n, 0, at, at, slot(id, 8)))).To(Succeed())
+			Expect(
+				w.Commit(nil, commit(1, n, 0, at, at, slot(id, 8))),
+			).Error().
+				To(Succeed())
 		}
 		// Five sealed views leave room in their array, so the seal of the open segment
 		// of early into the middle of it could change it in place.
@@ -67,7 +70,7 @@ var _ = Describe("Sealed share check", func() {
 		kept := MustSucceed(w.NewSegment(5))
 		n := MustSucceed(w.NewAlignment())
 		cm := commit(1, n, 0, 0, 0, slot(kept, 8))
-		Expect(w.Commit(cm)).To(Succeed())
+		Expect(w.Commit(nil, cm)).Error().To(Succeed())
 		sealKept := MustSucceed(w.Seal(5))
 		buried := MustSucceed(w.NewSegment(5))
 		sealBuried := MustSucceed(w.Seal(5))

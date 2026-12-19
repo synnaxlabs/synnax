@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Icon } from "@synnaxlabs/lyra/icon";
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { List } from "@synnaxlabs/lyra/list";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -68,9 +68,7 @@ const ListItem = ({
     {...props}
   >
     <Text.Text gap="medium">
-      <span className={CSS.BE("palette", "icon")}>
-        <Icon.Colored>{icon}</Icon.Colored>
-      </span>
+      <span className={CSS.BE("palette", "icon")}>{icon}</span>
       {name}
     </Text.Text>
     {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}

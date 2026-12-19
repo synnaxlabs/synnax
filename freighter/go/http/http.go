@@ -58,14 +58,14 @@ func subprotocolToken(header string) (string, bool) {
 	return "", false
 }
 
-// parseRequest builds the server context of a request that net/http serves.
+// parseRequest builds the server context of a request that net/http serves. The caller
+// sets its Context.
 func parseRequest(
 	r *http.Request,
 	target address.Address,
 	stream bool,
 ) freighter.Context {
 	ctx := freighter.Context{
-		Context:  r.Context(),
 		Protocol: lo.Ternary(stream, streamProtocol, unaryProtocol),
 		Target:   target,
 		Remote:   address.Address(r.RemoteAddr),
@@ -129,15 +129,21 @@ type tlsConnKey struct{}
 // ConnContext is an http.Server ConnContext that keeps the TLS connection under a
 // connection that a cmux listener accepts. net/http sets no TLS state on a request
 // whose connection it did not open with TLS itself, so without it a handler behind the
-// multiplexer cannot tell that the request came over TLS.
+// multiplexer cannot tell that the request came over TLS. It also unwraps a connection
+// that has a NetConn method, as *tls.Conn does.
 func ConnContext(ctx context.Context, conn net.Conn) context.Context {
-	if mux, ok := conn.(*cmux.MuxConn); ok {
-		conn = mux.Conn
+	for {
+		switch c := conn.(type) {
+		case *tls.Conn:
+			return context.WithValue(ctx, tlsConnKey{}, c)
+		case *cmux.MuxConn:
+			conn = c.Conn
+		case interface{ NetConn() net.Conn }:
+			conn = c.NetConn()
+		default:
+			return ctx
+		}
 	}
-	if tlsConn, ok := conn.(*tls.Conn); ok {
-		return context.WithValue(ctx, tlsConnKey{}, tlsConn)
-	}
-	return ctx
 }
 
 // setResponseHeaders copies the string params of ctx into h. A string slice param

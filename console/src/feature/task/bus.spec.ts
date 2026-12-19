@@ -20,6 +20,8 @@ import { TCP } from "@/feature/tcp";
 import { createServer } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createSocket } from "@/feature/udp/testutil";
+import { WebSocket } from "@/feature/websocket";
+import { createServer as createWebSocketServer } from "@/feature/websocket/testutil";
 import type { Command } from "@/platform/command";
 import type { Task } from "@/platform/task";
 import { Session } from "@/session";
@@ -58,6 +60,12 @@ const MAKES: Make[] = [
     sentenceName: "UDP",
     task: UDP.Task,
     createDevice: createSocket,
+  },
+  {
+    name: "WebSocket",
+    sentenceName: "WebSocket",
+    task: WebSocket.Task,
+    createDevice: createWebSocketServer,
   },
 ];
 

@@ -82,7 +82,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
-	v := validate.New("service.framer.writer")
+	v := validate.New()
 	v.NotNil("framer", cfg.Framer)
 	v.NotNil("channel", cfg.Channel)
 	v.NotNil("db", cfg.DB)
@@ -97,7 +97,7 @@ type Service struct{ cfg ServiceConfig }
 // configuration overrides the one in the previous configuration. If the configuration
 // is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(false)}, cfgs...)
+	cfg, err := config.New(ServiceConfig{PointerLogEnabled: new(true)}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

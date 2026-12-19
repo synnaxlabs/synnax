@@ -70,7 +70,9 @@ Python, and TypeScript, and refuses any other.
   `Receiver::create` frames a poll query (`driver/bus/receiver.cpp:161-171`).
 - **Frame kind**: On WebSocket, the start request and the poll query of an entry go out
   in the frame kind of the entry's first message: a text frame for JSON or text, a
-  binary frame for binary, and a text frame for an entry with no message (decision 9).
+  binary frame for binary, and a text frame for an entry with no message (decision 9). A
+  COBS, SLIP, or sync framing makes the frame binary: the bytes it adds are not UTF-8,
+  and a server closes the connection with code 1007 on a text frame that is not UTF-8.
   The Console keeps the messages of one task in one format (`entryFormats`,
   `console/src/platform/icd/Entries.tsx:91-99`).
 - **Checks**: An entry with a `start_request` needs `check_send` to pass, as an entry
@@ -162,12 +164,12 @@ types in `schemas/synnax/status.oracle:109`, as `tcp_server` did.
   `Chunk::dropped`, and the receiver turns it into a task warning, as it does for
   `Chunk::errors` (`driver/bus/receiver.cpp:45-56`).
 - **Write**: Sends one message per call, under a lock that the I/O thread also takes for
-  each curl call: a text frame for a JSON or text ICD message, a binary frame for a
-  binary one. `Transport::write` gains a frame kind, which the byte transports ignore.
-  The CAN way, a `bus::Header` that puts a message's metadata in its bytes
-  (`driver/bus/sender.h:44-51`), was not used: it fits the SocketCAN frame layout, but
-  here it would make up a byte layout, and the receiver's start and poll sends do not
-  pass through it.
+  each curl call: a text frame for a JSON or text ICD message in a framing that adds
+  only UTF-8 (§3.0), and a binary frame otherwise. `Transport::write` gains a frame
+  kind, which the byte transports ignore. The CAN way, a `bus::Header` that puts a
+  message's metadata in its bytes (`driver/bus/sender.h:44-51`), was not used: it fits
+  the SocketCAN frame layout, but here it would make up a byte layout, and the
+  receiver's start and poll sends do not pass through it.
 - **Liveness**: curl's automatic pong waits until a later read returns a data message
   (`lib/ws.c:1664-1696` at `curl-8_23_0`). A server that pings a quiet client and waits
   for the pong then drops it. The transport sets `CURLWS_NOAUTOPONG`, and the I/O thread

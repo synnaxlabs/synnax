@@ -55,9 +55,14 @@ class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
 
+class _MethodsResponse(BaseModel):
+    api_key_max_lifetime: TimeSpan = TimeSpan.ZERO
+
+
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
+_METHODS_ENDPOINT = "/auth/methods"
 
 
 class Client:
@@ -95,6 +100,14 @@ class Client:
             _CreateResponse,
         )
         return res.token, res.key
+
+    def retrieve_max_lifetime(self) -> TimeSpan | None:
+        """Retrieves the Core's limit on the lifetime of a new API key.
+
+        :returns: The limit, or None when the Core sets none.
+        """
+        res = self._client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse)
+        return None if res.api_key_max_lifetime == 0 else res.api_key_max_lifetime
 
     def retrieve(self, subjects: list[resource.ID] | None = None) -> list[APIKey]:
         """Lists the caller's API keys, or those of the given subjects when the caller

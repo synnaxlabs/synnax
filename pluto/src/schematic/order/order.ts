@@ -424,6 +424,34 @@ export const stackNew = (
     stack.splice(at, 0, node.key);
     kinds.set(node.key, kind);
   }
+  // The jacket sits immediately behind its vessel, even on a tank already in the
+  // drawing. Let settleStack make space if the vessel has no free level below it.
+  const jackets = sorted.filter(
+    (n) =>
+      n.parent != null &&
+      n.config.variant === "tank" &&
+      n.config.jacketCoverage != null,
+  );
+  if (jackets.length > 0) {
+    const { next } = schematic.reduceAll(current, actions);
+    const assemblies = new Set(
+      next.nodes
+        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
+        .map((n) => n.key),
+    );
+    for (const jacket of jackets) {
+      if (!assemblies.has(jacket.parent!)) continue;
+      const host = next.nodes.find(
+        (n) =>
+          n.parent === jacket.parent &&
+          n.config.variant === "tank" &&
+          n.config.jacketCoverage == null,
+      );
+      if (host == null || !stack.includes(host.key)) continue;
+      stack.splice(stack.indexOf(jacket.key), 1);
+      stack.splice(stack.indexOf(host.key), 0, jacket.key);
+    }
+  }
   const values = new Map(current.nodes.map((n) => [n.key, n.zIndex]));
   const placed = settleStack(stack, values, new Set(added.keys()));
   const replaced = new Set<string>();

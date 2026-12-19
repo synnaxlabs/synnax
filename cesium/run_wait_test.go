@@ -23,8 +23,9 @@ import (
 
 var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 	var db *cesium.DB
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(
+		db = MustOpenContext(
 			cesium.Open(
 				ctx,
 				"",
@@ -33,7 +34,7 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
-		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) })
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: 1, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -65,14 +66,14 @@ var _ = Describe("Calls on a pointer-log DB that does not run", func() {
 
 	It(
 		"Should return ErrDBClosed from a Delete that waits for Run, at a Close",
-		func() {
+		func(ctx SpecContext) {
 			deleted := make(chan error, 1)
 			go func() { deleted <- db.Delete([]cesium.ChannelKey{1}) }()
 			Consistently(
 				deleted,
 			).WithTimeout(100 * time.Millisecond).
 				ShouldNot(Receive())
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			Eventually(deleted).Should(Receive(MatchError(cesium.ErrDBClosed)))
 		},
 	)

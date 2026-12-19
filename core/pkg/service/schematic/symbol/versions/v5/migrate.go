@@ -83,8 +83,8 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err error) {
 			var (
 				intern = cfg.Intern(tx)
-				reader = gorp.WrapReader[Key, v4.Symbol](tx)
-				writer = gorp.WrapWriter[Key, Symbol](tx)
+				reader = gorp.WrapReader[Key, *v4.Symbol](tx)
+				writer = gorp.WrapWriter[Key, *Symbol](tx)
 			)
 			iter, err := reader.OpenIterator(gorp.IterOptions{})
 			if err != nil {
@@ -93,14 +93,14 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 			defer func() { err = errors.Combine(err, iter.Close()) }()
 			for iter.First(); iter.Valid(); iter.Next() {
 				old := iter.Value()
-				if err = iter.Error(); err != nil {
+				if err := iter.Error(); err != nil {
 					return err
 				}
 				var s Symbol
 				if s, err = migrateStored(ctx, *old, intern, ins); err != nil {
 					return errors.Wrapf(err, "symbol %v", old.Key)
 				}
-				if err = writer.Set(ctx, s); err != nil {
+				if err := writer.Set(ctx, &s); err != nil {
 					return err
 				}
 			}

@@ -26,8 +26,21 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/api/task/pb/task.pb.h"
-#include "core/pkg/transport/grpc/task/task.pb.h"
+namespace api::task::pb {
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::task {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+class RetrieveRequest;
+}
 
 namespace synnax::task {
 
@@ -170,7 +183,6 @@ public:
     }
 
 private:
-    /// @brief Key of rack that this client belongs to.
     rack::Key rack{};
     std::shared_ptr<CreateClient> task_create_client;
     std::shared_ptr<RetrieveClient> task_retrieve_client;

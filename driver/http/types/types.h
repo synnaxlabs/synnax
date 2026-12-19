@@ -22,6 +22,8 @@
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/curl/curl.h"
+
 namespace driver::http {
 /// @brief supported HTTP methods. QUERY_METHOD is QUERY, renamed because a system
 /// header defines QUERY as a macro.
@@ -96,6 +98,12 @@ constexpr bool has_response_body(const Method m) {
     return m != Method::HEAD;
 }
 
+/// @brief returns true if sending a request of the method twice has the same effect
+/// as sending it once (RFC 9110 §9.2.2). POST and PATCH are not idempotent.
+constexpr bool is_idempotent(const Method m) {
+    return m != Method::POST && m != Method::PATCH;
+}
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.
@@ -116,23 +124,12 @@ constexpr std::size_t DEFAULT_MAX_CONCURRENT_REQUESTS = 6;
 /// @brief default cap on the size of a response body in bytes.
 constexpr std::int64_t DEFAULT_MAX_RESPONSE_SIZE = std::int64_t{16} * 1024 * 1024;
 
-/// @brief the TLS settings of a request.
-struct TLSConfig {
-    /// @brief accepts any server certificate and host name.
-    bool verification_disabled = false;
-    /// @brief the PEM certificates that the server certificate must chain to, in place
-    /// of the system roots. Empty trusts the system roots.
-    std::string certificate_authority;
-    /// @brief the PEM certificate chain that the Driver presents. Empty presents none.
-    std::string certificate;
-    /// @brief the PEM private key of certificate. Empty reads the key from certificate.
-    std::string private_key;
-};
-
 /// @brief a fully resolved HTTP request.
 struct Request {
     /// @brief fully resolved URL (base + path + query params).
     std::string url;
+    /// @brief url without the query parameters that carry the credentials.
+    std::string public_url;
     /// @brief device base URL, the key for the processor's in-flight cap.
     std::string base_url;
     /// @brief cap on in-flight requests sharing base_url.
@@ -144,12 +141,21 @@ struct Request {
     /// @brief request timeout.
     x::telem::TimeSpan timeout;
     /// @brief the TLS settings of an HTTPS request.
-    TLSConfig tls;
+    curl::TLSConfig tls;
     /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the
     /// auth header, and the Content-Type of the request when no header sets one.
     std::vector<std::string> headers;
     /// @brief request body.
     std::string body;
+    /// @brief true when sending the request twice has the same effect as once, even
+    /// though its method is not idempotent. The processor then follows a 301 or 302
+    /// with the same method and body.
+    bool idempotent = false;
+
+    /// @returns the method and public URL of the request, to name it in a status.
+    [[nodiscard]] std::string describe() const {
+        return std::string(to_string(this->method)) + " " + this->public_url;
+    }
 };
 
 /// @brief the most bytes of text that excerpt keeps.
@@ -174,6 +180,9 @@ struct Response {
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
+    /// @brief true when any byte of the request reached the wire, so the server may
+    /// have acted on it even when the request failed.
+    bool sent = false;
 
     /// @brief returns the excerpt of the body.
     [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }

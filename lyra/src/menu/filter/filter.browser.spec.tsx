@@ -16,31 +16,10 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Menu } from "@/menu";
+import { Labels } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-
-const Labels = (): ReactElement => (
-  <Menu.Sub itemKey="labels" textValue="Labels">
-    <Menu.SubTrigger>Labels</Menu.SubTrigger>
-    <Select.Frame<string, undefined>
-      multiple
-      data={["alpha", "beta"]}
-      value={[]}
-      onChange={() => {}}
-    >
-      <Select.Dialog surface="menu" aria-label="Labels">
-        <Select.Body<string> resourceName="label" onSearch={() => {}}>
-          {({ key, ...p }) => (
-            <Select.Item key={key} {...p}>
-              {key}
-            </Select.Item>
-          )}
-        </Select.Body>
-      </Select.Dialog>
-    </Select.Frame>
-  </Menu.Sub>
-);
 
 const items = (onChange: (key: string) => void): ReactElement => (
   <Menu.Menu onChange={onChange}>
@@ -50,7 +29,7 @@ const items = (onChange: (key: string) => void): ReactElement => (
     <Menu.Item itemKey="remove">Remove</Menu.Item>
     <Menu.Divider />
     <Menu.Item itemKey="favorite">Favorite</Menu.Item>
-    <Labels />
+    <Labels data={["alpha", "beta"]} />
   </Menu.Menu>
 );
 
@@ -112,6 +91,11 @@ const openContextMenu = async (
   await expect.poll(() => document.activeElement).toBe(menu);
   return menu;
 };
+
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickMenuItem = (name: string): Promise<void> =>
+  userEvent.click(page.getByRole("menuitem", { name }), { force: true });
 
 const displays = (selector: string): string[] =>
   Array.from(document.querySelectorAll(selector)).map((el) => computed(el, "display"));
@@ -289,7 +273,7 @@ describe("menu filter", () => {
 
     it("should leave the keys typed into a picker's search to the picker", async () => {
       await openContextMenu();
-      await userEvent.click(page.getByRole("menuitem", { name: "Labels" }));
+      await clickMenuItem("Labels");
       const search = page.getByPlaceholder("Search labels...");
       await userEvent.click(search);
       await userEvent.keyboard("alp");
@@ -642,26 +626,13 @@ describe("menu filter", () => {
           return (
             <Menu.Menu>
               <Menu.Item itemKey="rename">Rename</Menu.Item>
-              <Menu.Sub itemKey="labels" textValue="Labels">
-                <Menu.SubTrigger>Labels</Menu.SubTrigger>
-                <Select.Frame<string, undefined>
-                  multiple
-                  value={[]}
-                  onChange={onChange}
-                  data={data}
-                >
-                  <Select.Dialog surface="menu" filtered aria-label="Labels">
-                    <Select.Body<string> resourceName="label" onSearch={handleSearch}>
-                      {({ key, ...p }) => (
-                        <Select.Item<string> key={key} {...p}>
-                          <Icon.Label />
-                          {p.itemKey}
-                        </Select.Item>
-                      )}
-                    </Select.Body>
-                  </Select.Dialog>
-                </Select.Frame>
-              </Menu.Sub>
+              <Labels
+                data={data}
+                onChange={onChange}
+                onSearch={handleSearch}
+                filtered
+                icon={<Icon.Label />}
+              />
             </Menu.Menu>
           );
         };

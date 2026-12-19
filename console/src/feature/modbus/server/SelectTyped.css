@@ -9,7 +9,7 @@
  * included in the file licenses/APL.txt.
  */
 
-/* ITEM_HEIGHT in SelectTyped.tsx matches the height. */
+/* ITEM_HEIGHT in Device.createTypedList matches the height. */
 .console-modbus-server-select__item {
     gap: 1.5rem;
     height: 8rem;

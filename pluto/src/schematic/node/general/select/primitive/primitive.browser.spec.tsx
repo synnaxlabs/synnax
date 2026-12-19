@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Primitive } from "@/schematic/node/general/select/primitive";
@@ -24,13 +25,17 @@ describe("select symbol draft", () => {
       .querySelector(".pluto-select-symbol")
       ?.classList.contains("pluto--dirty") ?? false;
 
+  // The clicks run in the page. A Playwright click waits on the Vitest server, which a
+  // busy machine can hold for the whole spec timeout.
   const sendB = async (onSend: (value: number) => void) => {
     const r = await renderThemed(
       <Primitive.Select value="a" options={OPTIONS} onSend={onSend} />,
     );
-    await r.getByText("A", { exact: true }).click();
-    await r.getByText("B", { exact: true }).click();
-    await r.getByText("Set", { exact: true }).click();
+    fireEvent.click(r.getByText("A", { exact: true }).element());
+    const b = r.getByText("B", { exact: true });
+    await expect.element(b).toBeInTheDocument();
+    fireEvent.click(b.element());
+    fireEvent.click(r.getByText("Set", { exact: true }).element());
     return r;
   };
 

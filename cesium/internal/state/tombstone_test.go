@@ -11,11 +11,14 @@ package state_test
 
 import (
 	"context"
+	"math/rand/v2"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -155,6 +158,562 @@ var _ = Describe("Tombstone", func() {
 			[]state.Pointer{pointer(1, 0, 10, 10, 0, 8, 1)},
 			[]state.Pointer{pointer(1, 0, 10, 10, 0, 4, 1)}),
 	)
+
+	DescribeTable("Should count the Tombstones of one key whose ranges fall from the "+
+		"first one", func(ts []*log.Tombstone, want int) {
+		Expect(state.Falling(ts)).To(Equal(want))
+	},
+		Entry("with none", nil, 0),
+		Entry("with one", []*log.Tombstone{{Key: 6, Start: 30, End: 40}}, 1),
+		Entry("when each ends at the start of the one before it",
+			[]*log.Tombstone{
+				{Key: 6, Start: 30, End: 40},
+				{Key: 6, Start: 20, End: 30},
+				{Key: 6, Start: 10, End: 20},
+			}, 3),
+		Entry("when one ends at the right cut of the one before it",
+			[]*log.Tombstone{
+				{Key: 6, Start: 30, End: 60, Right: cutOf(2, 50)},
+				{Key: 6, Start: 20, End: 50},
+			}, 2),
+		Entry("up to one that starts after the one before it",
+			[]*log.Tombstone{
+				{Key: 6, Start: 30, End: 40},
+				{Key: 6, Start: 20, End: 30},
+				{Key: 6, Start: 25, End: 30},
+			}, 2),
+		Entry("up to one that ends past the end of the one before it",
+			[]*log.Tombstone{
+				{Key: 6, Start: 107, End: 108},
+				{Key: 6, Start: 107, End: 112},
+			}, 1),
+		Entry("up to one that ends past the right cut of the one before it",
+			[]*log.Tombstone{
+				{Key: 6, Start: 30, End: 60, Right: cutOf(2, 50)},
+				{Key: 6, Start: 20, End: 55},
+			}, 1),
+	)
+
+	Describe("A cut of a pointer whose clock fell back", func() {
+		// fallen is converted() with the stamps 10, 50, 20, 60, 30, and 70. Key 6 has
+		// them in two pointers, and the first ends at 30, the stamp of its last sample.
+		fallen := func(edits ...func(*state.Segment)) *state.Snapshot {
+			snap := converted(append([]func(*state.Segment){func(s *state.Segment) {
+				s.Length = 24
+				s.Pointers = state.NewPointers(
+					pointer(1, 0, 10, 30, 0, 20, 5),
+					pointer(1, 5, 70, 70, 20, 4, 1),
+				)
+			}}, edits...)...)
+			clock := segments(snap.Channels[0])
+			clock[0].Length = 48
+			clock[0].Pointers = state.NewPointers(pointer(1, 0, 10, 70, 0, 48, 6))
+			snap.Channels[0] = state.NewChannel(5, clock...)
+			return snap
+		}
+		// first and second are the Tombstones of key 6 for the two falls, at 20 and at
+		// 30.
+		first := func() *log.Tombstone {
+			return &log.Tombstone{
+				Key: 6, Start: 30, End: 60, Left: cutOf(2, 50), Right: cutOf(3, 60),
+			}
+		}
+		second := func() *log.Tombstone {
+			return &log.Tombstone{Key: 6, Start: 30, End: 70, Left: cutOf(4, 60)}
+		}
+		versionOne := func(s *state.Segment) { s.Version, s.File = 1, 0 }
+		// want are the pointers of key 6 after both.
+		want := []state.Pointer{
+			pointer(1, 0, 10, 50, 0, 8, 2),
+			pointer(1, 3, 60, 60, 12, 4, 1),
+			pointer(1, 5, 70, 70, 20, 4, 1),
+		}
+
+		DescribeTable(
+			"Should end each piece at the last stamp that it keeps, the same "+
+				"from a live entry and from a replay of it",
+			func(entries [][]*log.Tombstone, edits ...func(*state.Segment)) {
+				live := &appended{seq: converted().Sequence}
+				s := MustSucceed(state.Open(oldConfig(live), fallen(edits...)))
+				live.s = s
+				run(s)
+				for _, ts := range entries {
+					d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 10, 71))
+					Expect(d.Log(ts)).To(Succeed())
+				}
+				got := segments(s.Channel(6))
+				Expect(got).To(HaveLen(1))
+				Expect(pointerList(got[0].Pointers)).To(Equal(want))
+				again := MustSucceed(
+					state.Open(oldConfig(&appended{}), fallen(edits...)),
+				)
+				for i, records := range live.all() {
+					Expect(again.Replay(converted().Sequence+1+uint64(i), records)).
+						To(Succeed())
+				}
+				run(again)
+				MustSucceed(again.Snapshot())
+				Expect(segments(again.Channel(6))).To(Equal(got))
+				// A head that holds the pieces loads.
+				MustSucceed(state.Open(
+					oldConfig(&appended{}),
+					MustSucceed(s.Snapshot()),
+				))
+			},
+			Entry("in a segment with no check file",
+				[][]*log.Tombstone{{second()}, {first()}}),
+			Entry("in a segment with its check file",
+				[][]*log.Tombstone{{second()}, {first()}}, checked),
+			Entry("in a version 1 segment",
+				[][]*log.Tombstone{{second()}, {first()}}, versionOne),
+			Entry("in one entry for both cuts",
+				[][]*log.Tombstone{{second(), first()}}),
+		)
+
+		DescribeTable(
+			"Should keep each sample whose stamp rises when the cuts go last "+
+				"first, in one entry and in an entry for each",
+			func(stored []state.Pointer, ts []*log.Tombstone, want []state.Pointer) {
+				snapshot := func() *state.Snapshot {
+					snap := converted(func(s *state.Segment) {
+						s.Length, s.Pointers = 28, state.NewPointers(stored...)
+					})
+					clock := segments(snap.Channels[0])
+					clock[0].Length = 56
+					clock[0].Pointers = state.NewPointers(
+						pointer(1, 0, 10, 140, 0, 56, 7),
+					)
+					snap.Channels[0] = state.NewChannel(5, clock...)
+					return snap
+				}
+				together := make([]log.Record, len(ts))
+				for i, t := range ts {
+					together[i] = t
+				}
+				for _, entries := range [][][]log.Record{
+					{together},
+					slices.Collect(slices.Chunk(together, 1)),
+				} {
+					s := MustSucceed(
+						state.Open(oldConfig(&appended{}), snapshot()),
+					)
+					for i, records := range entries {
+						Expect(s.Replay(10+uint64(i), records)).To(Succeed())
+					}
+					run(s)
+					MustSucceed(s.Snapshot())
+					Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
+						To(Equal(want))
+				}
+			},
+			Entry(
+				"of the stamps 10, 50, 20, 60, 30, 40, and 80, where the first pointer "+
+					"ends in the last fall",
+				[]state.Pointer{
+					pointer(1, 0, 10, 30, 0, 20, 5),
+					pointer(1, 5, 40, 80, 20, 8, 2),
+				},
+				[]*log.Tombstone{
+					{
+						Key: 6, Start: 30, End: 80,
+						Left: cutOf(4, 60), Right: cutOf(6, 80),
+					},
+					{
+						Key: 6, Start: 30, End: 60,
+						Left: cutOf(2, 50), Right: cutOf(3, 60),
+					},
+				},
+				[]state.Pointer{
+					pointer(1, 0, 10, 50, 0, 8, 2),
+					pointer(1, 3, 60, 60, 12, 4, 1),
+					pointer(1, 6, 80, 80, 24, 4, 1),
+				},
+			),
+			Entry(
+				"of the stamps 70, 50, 120, 80, 110, 140, and 110, where the second "+
+					"pointer starts and ends inside the first range",
+				[]state.Pointer{
+					pointer(1, 0, 70, 80, 0, 16, 4),
+					pointer(1, 4, 110, 110, 16, 12, 3),
+				},
+				[]*log.Tombstone{
+					{Key: 6, Start: 110, End: 141, Left: cutOf(6, 140)},
+					{
+						Key: 6, Start: 80, End: 140,
+						Left: cutOf(3, 120), Right: cutOf(5, 140),
+					},
+					{
+						Key: 6, Start: 71, End: 120,
+						Left: cutOf(1, 70), Right: cutOf(2, 120),
+					},
+				},
+				[]state.Pointer{
+					pointer(1, 0, 70, 70, 0, 4, 1),
+					pointer(1, 2, 120, 120, 8, 4, 1),
+					pointer(1, 5, 140, 140, 20, 4, 1),
+				},
+			),
+			Entry(
+				"of the stamps 20, 20, 60, and 70, where the pointer starts at the "+
+					"second 20",
+				[]state.Pointer{pointer(1, 1, 20, 70, 4, 12, 3)},
+				[]*log.Tombstone{{Key: 6, Start: 20, End: 60, Right: cutOf(2, 60)}},
+				[]state.Pointer{pointer(1, 2, 60, 70, 8, 8, 2)},
+			),
+		)
+
+		It(
+			"Should raise the last stamp of a pointer to the stamp of its right cut",
+			func() {
+				s := MustSucceed(state.Open(oldConfig(&appended{}), fallen()))
+				// The search of a delete up to 25 finds the sample at 60.
+				Expect(s.Replay(10, []log.Record{
+					&log.Tombstone{Key: 6, Start: 0, End: 25, Right: cutOf(3, 60)},
+				})).To(Succeed())
+				run(s)
+				MustSucceed(s.Snapshot())
+				Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
+					To(Equal([]state.Pointer{
+						pointer(1, 3, 60, 60, 12, 8, 2),
+						pointer(1, 5, 70, 70, 20, 4, 1),
+					}))
+			},
+		)
+
+		DescribeTable("Should refuse a cut stamp that reaches a later stamp of the key",
+			func(t *log.Tombstone, side string, edits ...func(*state.Segment)) {
+				s := MustSucceed(state.Open(oldConfig(&appended{}), fallen(edits...)))
+				Expect(s.Replay(10, []log.Record{t})).To(SatisfyAll(
+					refused(),
+					MatchError(
+						ContainSubstring("tombstone of key 6 has a "+side+" cut"),
+					),
+					MatchError(ContainSubstring("outside its pointer from 10 to 30")),
+				))
+			},
+			Entry("at a left cut that reaches the next pointer",
+				&log.Tombstone{Key: 6, Start: 30, End: 70, Left: cutOf(4, 70)},
+				"left"),
+			Entry("at a left cut of a version 1 segment that reaches the next pointer",
+				&log.Tombstone{Key: 6, Start: 30, End: 70, Left: cutOf(4, 70)},
+				"left", versionOne),
+			Entry("at a right cut that reaches the next pointer",
+				&log.Tombstone{Key: 6, Start: 0, End: 60, Right: cutOf(3, 70)},
+				"right"),
+			Entry("at a right cut of a version 1 segment that reaches the next pointer",
+				&log.Tombstone{Key: 6, Start: 0, End: 60, Right: cutOf(3, 70)},
+				"right", versionOne),
+			Entry("at a left cut that reaches the right cut",
+				&log.Tombstone{
+					Key: 6, Start: 30, End: 60, Left: cutOf(2, 60), Right: cutOf(3, 60),
+				}, "left"),
+		)
+
+		Describe("Beside a pointer of another segment in the time of a raise", func() {
+			// beside is fallen() with segment 4 of key 6, which holds the stamp 40.
+			// raise takes out only the sample at 30, and its left cut raises the first
+			// pointer of segment 3 to 60, past the stamp 40 that its range leaves.
+			raise := func() *log.Tombstone {
+				return &log.Tombstone{Key: 6, Start: 30, End: 31, Left: cutOf(4, 60)}
+			}
+			beside := func() *state.Snapshot {
+				snap := fallen()
+				six := append(segments(snap.Channels[1]), state.Segment{
+					ID: 4, Clock: 5, DataType: 4, Sealed: true, File: 1, Length: 4,
+					Pointers: state.NewPointers(pointer(2, 0, 40, 40, 0, 4, 1)),
+				})
+				snap.Channels[1] = state.NewChannel(6, six...)
+				return snap
+			}
+			fell := SatisfyAll(
+				MatchError(ContainSubstring("tombstone of key 6 has a left cut")),
+				MatchError(ContainSubstring("outside its pointer from 10 to 30")),
+			)
+			// open runs a state of beside() that logs.
+			open := func() *state.State {
+				GinkgoHelper()
+				live := &appended{seq: converted().Sequence}
+				s := MustSucceed(state.Open(oldConfig(live), beside()))
+				live.s = s
+				run(s)
+				return s
+			}
+
+			It("Should refuse the raise in a replay", func() {
+				s := MustSucceed(state.Open(oldConfig(&appended{}), beside()))
+				Expect(s.Replay(10, []log.Record{raise()})).
+					To(SatisfyAll(refused(), fell))
+			})
+
+			It("Should refuse the raise of a delete with a FallError", func() {
+				s := open()
+				d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 10, 71))
+				Expect(d.Log([]*log.Tombstone{raise()})).To(SatisfyAll(
+					refused(),
+					fell,
+					WithTransform(func(err error) bool {
+						_, ok := errors.AsType[state.FallError](err)
+						return ok
+					}, BeTrue()),
+				))
+			})
+
+			It("Should answer the raise of the cuts of a check as stale", func() {
+				s := open()
+				d := MustSucceed(s.BeginCuts([]uint32{6}, s.Drops(), 10, 71))
+				Expect(d.Log([]*log.Tombstone{raise()})).To(SatisfyAll(
+					MatchError(state.ErrStale),
+					Not(MatchError(state.ErrRefused)),
+					fell,
+				))
+			})
+		})
+
+		Describe("In a raise that a later Tombstone of the entry splits", func() {
+			// entry takes out the sample at 30 and raises the first pointer of segment
+			// 3 to last. Its second Tombstone then takes out sample 2 of that pointer.
+			entry := func(last int64) []*log.Tombstone {
+				return []*log.Tombstone{
+					{Key: 6, Start: 30, End: 31, Left: cutOf(4, last)},
+					{
+						Key:   6,
+						Start: 30,
+						End:   31,
+						Left:  cutOf(2, 40),
+						Right: cutOf(3, 50),
+					},
+				}
+			}
+			// open runs a state of fallen() that logs.
+			open := func() *state.State {
+				GinkgoHelper()
+				live := &appended{seq: converted().Sequence}
+				s := MustSucceed(state.Open(oldConfig(live), fallen()))
+				live.s = s
+				run(s)
+				return s
+			}
+
+			It("Should take the raise when its pieces reach no other pointer", func() {
+				s := open()
+				d := MustSucceed(s.BeginCuts([]uint32{6}, s.Drops(), 10, 71))
+				Expect(d.Log(entry(60))).To(Succeed())
+				got := segments(s.Channel(6))
+				Expect(got).To(HaveLen(1))
+				Expect(pointerList(got[0].Pointers)).To(Equal([]state.Pointer{
+					pointer(1, 0, 10, 40, 0, 8, 2),
+					pointer(1, 3, 50, 60, 12, 4, 1),
+					pointer(1, 5, 70, 70, 20, 4, 1),
+				}))
+			})
+
+			It(
+				"Should answer as stale when the piece after the split reaches the next "+
+					"pointer",
+				func() {
+					s := open()
+					d := MustSucceed(s.BeginCuts([]uint32{6}, s.Drops(), 10, 76))
+					Expect(d.Log(entry(75))).To(SatisfyAll(
+						MatchError(state.ErrStale),
+						MatchError(
+							ContainSubstring("outside its pointer from 10 to 30"),
+						),
+					))
+				},
+			)
+		})
+	})
+
+	Describe("Several Tombstones of one key in one entry", func() {
+		const samples = 60
+		// spread is converted() with samples stamps in clock 5, 10 apart from 10, and
+		// with a sample of key 6 at each, in pointers that start at the samples starts.
+		spread := func(starts ...int) *state.Snapshot {
+			ps := make([]state.Pointer, 0, len(starts))
+			for i, from := range starts {
+				to := samples
+				if i+1 < len(starts) {
+					to = starts[i+1]
+				}
+				n := uint32(to - from)
+				ps = append(
+					ps,
+					pointer(1, uint32(from), int64(10*from+10), int64(10*to),
+						uint32(4*from), 4*n, n),
+				)
+			}
+			snap := converted(func(s *state.Segment) {
+				s.Length, s.Pointers = 4*samples, state.NewPointers(ps...)
+			})
+			clock := segments(snap.Channels[0])
+			clock[0].Length = 8 * samples
+			clock[0].Pointers = state.NewPointers(
+				pointer(1, 0, 10, 10*samples, 0, 8*samples, samples),
+			)
+			snap.Channels[0] = state.NewChannel(5, clock...)
+			return snap
+		}
+		// tombstoneOf returns the Tombstone of key, whose pointers start at the samples
+		// starts, for the samples from from to below to.
+		tombstoneOf := func(key uint32, starts []int, from, to int) *log.Tombstone {
+			cut, inside := cutOf, func(i int) bool {
+				return i < samples && !slices.Contains(starts, i)
+			}
+			if key == 5 {
+				cut = clockCut
+			}
+			t := &log.Tombstone{
+				Key:   key,
+				Start: int64(10*from + 1),
+				End:   int64(10*to + 1),
+			}
+			if inside(from) {
+				t.Left = cut(uint32(from), int64(10*from))
+			}
+			if inside(to) {
+				t.Right = cut(uint32(to), int64(10*to+10))
+			}
+			return t
+		}
+
+		It("Should leave the pointers that an entry for each of them leaves", func() {
+			r := rand.New(rand.NewPCG(uint64(GinkgoRandomSeed()), 0))
+			for range 50 {
+				starts := []int{0}
+				for i := 1; i < samples; i++ {
+					if r.IntN(6) == 0 {
+						starts = append(starts, i)
+					}
+				}
+				var data, clock []log.Record
+				for from := r.IntN(4); from < samples; {
+					to := min(from+1+r.IntN(8), samples)
+					data = append(data, tombstoneOf(6, starts, from, to))
+					clock = append(clock, tombstoneOf(5, []int{0}, from, to))
+					from = to + 1 + r.IntN(4)
+				}
+				slices.Reverse(data)
+				slices.Reverse(clock)
+				one := MustSucceed(
+					state.Open(oldConfig(&appended{}), spread(starts...)),
+				)
+				for i, six := range data {
+					Expect(one.Replay(10+uint64(i), []log.Record{six, clock[i]})).
+						To(Succeed())
+				}
+				all := MustSucceed(
+					state.Open(oldConfig(&appended{}), spread(starts...)),
+				)
+				Expect(all.Replay(10, slices.Concat(data, clock))).To(Succeed())
+				run(one)
+				run(all)
+				want, got := MustSucceed(one.Snapshot()), MustSucceed(all.Snapshot())
+				for i, ch := range want.Channels {
+					Expect(segments(got.Channels[i])).To(Equal(segments(ch)),
+						"pointers of key 6 from samples %v", starts)
+				}
+			}
+		})
+
+		It("Should log them in one entry, the data before its clock", func() {
+			live := &appended{seq: converted().Sequence}
+			s := MustSucceed(state.Open(oldConfig(live), spread(0, 20)))
+			live.s = s
+			run(s)
+			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, s.Drops(), 10, 601))
+			Expect(d.Log([]*log.Tombstone{
+				tombstoneOf(6, []int{0, 20}, 15, 30),
+				tombstoneOf(6, []int{0, 20}, 5, 8),
+				tombstoneOf(5, []int{0}, 15, 30),
+				tombstoneOf(5, []int{0}, 5, 8),
+			})).To(Succeed())
+			Expect(live.all()).To(HaveLen(1))
+			Expect(pointerList(segments(s.Channel(6))[0].Pointers)).
+				To(Equal([]state.Pointer{
+					pointer(1, 0, 10, 50, 0, 20, 5),
+					pointer(1, 8, 90, 150, 32, 28, 7),
+					pointer(1, 30, 310, 600, 120, 120, 30),
+				}))
+		})
+
+		DescribeTable("Should refuse the entry of a delete, and cut nothing",
+			func(msg string, cuts func() []*log.Tombstone) {
+				live := &appended{seq: converted().Sequence}
+				s := MustSucceed(state.Open(oldConfig(live), spread(0)))
+				live.s = s
+				run(s)
+				d := MustSucceed(s.BeginDelete([]uint32{6, 5}, s.Drops(), 10, 601))
+				Expect(d.Log(cuts())).
+					To(SatisfyAll(refused(), MatchError(ContainSubstring(msg))))
+				Expect(live.all()).To(BeEmpty())
+				Expect(segments(s.Channel(6))[0].Pointers.Len()).To(Equal(1))
+			},
+			Entry(
+				"when a range starts after the one before it",
+				"key 6 from 151 to 301 comes after one that starts at 51 and keeps the "+
+					"samples from 401 on",
+				func() []*log.Tombstone {
+					return []*log.Tombstone{
+						tombstoneOf(6, []int{0}, 5, 40),
+						tombstoneOf(6, []int{0}, 15, 30),
+					}
+				},
+			),
+			Entry(
+				"when a range ends past the end of the one before it",
+				"key 6 from 51 to 411 comes after one that starts at 151 and keeps the "+
+					"samples from 401 on",
+				func() []*log.Tombstone {
+					return []*log.Tombstone{
+						tombstoneOf(6, []int{0}, 15, 40),
+						tombstoneOf(6, []int{0}, 5, 41),
+					}
+				},
+			),
+			Entry(
+				"when a range ends past the right cut of the one before it",
+				"key 6 from 51 to 251 comes after one that starts at 151 and keeps the "+
+					"samples from 200 on",
+				func() []*log.Tombstone {
+					first := tombstoneOf(6, []int{0}, 15, 30)
+					first.Right.Stamp = 200
+					return []*log.Tombstone{first, tombstoneOf(6, []int{0}, 5, 25)}
+				},
+			),
+			Entry("when a left cut reaches the samples that the one before it keeps",
+				"key 6 has a left cut at offset 20",
+				func() []*log.Tombstone {
+					second := tombstoneOf(6, []int{0}, 5, 15)
+					second.Left.Stamp, second.Right = 310, nil
+					return []*log.Tombstone{tombstoneOf(6, []int{0}, 15, 30), second}
+				}),
+			Entry("when the second one has a stale cut",
+				"key 6 has a stale right cut in segment 3",
+				func() []*log.Tombstone {
+					second := tombstoneOf(6, []int{0}, 5, 8)
+					second.Right = cutOf(16, 90)
+					return []*log.Tombstone{tombstoneOf(6, []int{0}, 15, 30), second}
+				}),
+			Entry("when the Tombstones of a key lie apart",
+				"tombstones of key 6 lie apart in their entry",
+				func() []*log.Tombstone {
+					return []*log.Tombstone{
+						tombstoneOf(6, []int{0}, 15, 30),
+						tombstoneOf(5, []int{0}, 15, 30),
+						tombstoneOf(6, []int{0}, 5, 8),
+					}
+				}),
+			Entry("when a key keeps a sample in the second range of its clock",
+				"clock 5 from 151 to 301, which key 6 uses from 90 to 600",
+				func() []*log.Tombstone {
+					return []*log.Tombstone{
+						tombstoneOf(6, []int{0}, 5, 8),
+						tombstoneOf(5, []int{0}, 15, 30),
+						tombstoneOf(5, []int{0}, 5, 8),
+					}
+				}),
+		)
+	})
 
 	It("Should refuse a clock tombstone that leaves a sample of a key that it times "+
 		"past its cut by alignment", func() {
@@ -343,10 +902,44 @@ var _ = Describe("Tombstone", func() {
 			To(Succeed())
 	})
 
-	It("Should release a delete that claims no key once the state stops", func() {
+	It("Should let a writer delete over its own claim, and refuse it over the claim "+
+		"of another writer or a delete", func() {
 		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		other := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 7, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		d := MustSucceed(w.BeginDelete([]uint32{6}, s.Drops(), 35, 45))
+		Expect(w.BeginDelete([]uint32{6}, s.Drops(), 39, 40)).Error().To(MatchError(
+			ContainSubstring("reaches the claim of a delete from 35"),
+		))
+		Expect(d.Release()).To(Succeed())
+		Expect(w.BeginDelete([]uint32{6, 7}, s.Drops(), 35, 45)).Error().To(SatisfyAll(
+			held(
+				7,
+				telem.TimeRange{Start: 40, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 40, End: 45},
+				false,
+				BeNil(),
+			),
+			MatchError(
+				ContainSubstring("reaches the claim of another writer from 40"),
+			),
+		))
+		Expect(other.Close()).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should release a delete that claims no key once the state stops", func() {
+		stop := run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{7}, s.Drops(), 0, 100))
-		Expect(s.Close()).To(Succeed())
+		stop()
 		Expect(d.Release()).To(Succeed())
 	})
 
@@ -420,7 +1013,33 @@ var _ = Describe("Tombstone", func() {
 				&log.Intent{Key: 6},
 				&log.Drop{Key: 6},
 			}),
+			Entry("with a Drop and a create of the key again", []log.Record{
+				&log.Intent{Key: 6},
+				&log.Drop{Key: 6},
+				&log.Create{Segment: 9, Key: 6, Clock: 5, Version: 1, DataType: 8},
+			}),
 		)
+
+		It("Should refuse a Tombstone of a key that the delete does not claim, with "+
+			"nothing logged", func() {
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 35))
+			Expect(d.Log(both(6, 5))).To(SatisfyAll(
+				MatchError(channel.ErrNotFound),
+				MatchError(ContainSubstring("channel <5>")),
+			))
+			Expect(a.tombstones()).To(BeEmpty())
+			released(6, 5)
+		})
+
+		It("Should refuse a Tombstone of a key that only another delete claims, with "+
+			"nothing logged", func() {
+			other := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 0, 35))
+			d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 0, 35))
+			Expect(d.Log(both(6, 5))).To(MatchError(channel.ErrNotFound))
+			Expect(a.tombstones()).To(BeEmpty())
+			Expect(other.Release()).To(Succeed())
+			released(6, 5)
+		})
 
 		It("Should end a delete with no Tombstone at once", func() {
 			d := MustSucceed(s.BeginDelete([]uint32{6, 5}, s.Drops(), 0, 35))
@@ -456,7 +1075,7 @@ var _ = Describe("Tombstone", func() {
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			// The writer writes against the stamp of clock 5 at 40.
 			backfill := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(backfill)).To(SatisfyAll(
+			Expect(w.Commit(nil, backfill)).Error().To(SatisfyAll(
 				held(
 					6,
 					telem.TimeRange{Start: 35, End: 45},
@@ -466,7 +1085,106 @@ var _ = Describe("Tombstone", func() {
 				MatchError(ContainSubstring("reaches the claim of a delete from 35")),
 			))
 			Expect(d.Release()).To(Succeed())
-			Expect(w.Commit(backfill)).To(Succeed())
+			Expect(w.Commit(nil, backfill)).Error().To(Succeed())
+		},
+	)
+
+	Describe("A BeginCuts in flight", func() {
+		// waits runs call beside a BeginCuts of keys 5 and 6 from 35 to 45, and expects
+		// it to wait for the release.
+		waits := func(call func() error) {
+			GinkgoHelper()
+			d := MustSucceed(s.BeginCuts([]uint32{6, 5}, s.Drops(), 35, 45))
+			ended := make(chan error, 1)
+			go func() { ended <- call() }()
+			Consistently(ended).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(ended).Should(Receive(BeNil()))
+		}
+		BeforeEach(func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			a.s, a.seq = s, sample().Sequence
+			run(s)
+		})
+
+		It("Should make a delete that reaches its range wait", func() {
+			waits(func() error {
+				d, err := s.BeginDelete([]uint32{6}, s.Drops(), 40, 50)
+				if err != nil {
+					return err
+				}
+				return d.Release()
+			})
+		})
+
+		It("Should make a commit that reaches its range wait", func() {
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 300,
+			}))
+			seg, ok := MustSucceed2(w.Held(6))
+			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+			waits(func() error {
+				_, err := w.Commit(
+					nil,
+					commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)),
+				)
+				return err
+			})
+		})
+
+		It("Should make a writer against the stored stamps of its clock wait when the "+
+			"writer starts before its end", func() {
+			open := func(start telem.TimeStamp) (*state.Writer, error) {
+				return s.OpenWriter(context.Background(), state.WriterConfig{
+					Keys:    []state.WriterKey{{Key: 7, DataType: 4}},
+					Clock:   5,
+					Start:   start,
+					Bounded: true,
+				})
+			}
+			waits(func() error {
+				w, err := open(20)
+				if err != nil {
+					return err
+				}
+				return w.Close()
+			})
+			d := MustSucceed(s.BeginCuts([]uint32{6, 5}, s.Drops(), 35, 45))
+			Expect(MustSucceed(open(45)).Close()).To(Succeed())
+			Expect(d.Release()).To(Succeed())
+		})
+	})
+
+	It(
+		"Should refuse a BeginCuts while a writer against the stored stamps of its clock "+
+			"is open from before its end",
+		func() {
+			a.s, a.seq = s, sample().Sequence
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:    []state.WriterKey{{Key: 7, DataType: 4}},
+				Clock:   5,
+				Start:   20,
+				Bounded: true,
+			}))
+			Expect(s.BeginCuts([]uint32{5}, s.Drops(), 35, 45)).Error().To(SatisfyAll(
+				MatchError(claim.ErrHeld),
+				MatchError(
+					ContainSubstring("reaches the claim of another writer from 20"),
+				),
+			))
+			Expect(MustSucceed(s.BeginCuts([]uint32{5}, s.Drops(), 15, 20)).Release()).
+				To(Succeed())
+			// A delete of the same range takes out only stamps that the claim does not
+			// reach.
+			Expect(
+				MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 35, 45)).Release(),
+			).
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
 		},
 	)
 
@@ -481,7 +1199,9 @@ var _ = Describe("Tombstone", func() {
 		}))
 		seg, ok := MustSucceed2(w.Held(6))
 		Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
-		Expect(w.Commit(commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(d.Release()).To(Succeed())
 	})
@@ -491,9 +1211,12 @@ var _ = Describe("Tombstone", func() {
 			W   *state.Writer
 			Err error
 		}
-		var d *state.Delete
+		var (
+			d    *state.Delete
+			stop func()
+		)
 		BeforeEach(func() {
-			run(s)
+			stop = run(s)
 			d = MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
 		})
 
@@ -566,7 +1289,7 @@ var _ = Describe("Tombstone", func() {
 		It("Should end the wait when the state closes", func() {
 			ch := open(context.Background(), 150, true)
 			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
-			Expect(s.Close()).To(Succeed())
+			stop()
 			Eventually(ch).Should(Receive(HaveField(
 				"Err",
 				MatchError(ContainSubstring("state is closed")),
@@ -577,7 +1300,10 @@ var _ = Describe("Tombstone", func() {
 	Describe("A delete of a key with another delete in flight", func() {
 		// seq is the sequence of the last entry that the spec made durable. The log of
 		// the spec keeps each entry until the spec applies it.
-		var seq uint64
+		var (
+			seq  uint64
+			stop func()
+		)
 		// clockCut returns a cut of segment 2 of clock 5 in sample() at sample index i,
 		// whose stamps are 10, 20, and 30 at offsets 0, 8, and 16, with stamp.
 		clockCut := func(i uint32, stamp int64) *log.Cut {
@@ -622,7 +1348,7 @@ var _ = Describe("Tombstone", func() {
 		}
 		BeforeEach(func() {
 			seq = sample().Sequence
-			run(s)
+			stop = run(s)
 		})
 
 		It("Should begin once the other delete ends, from the durable view that it "+
@@ -760,7 +1486,7 @@ var _ = Describe("Tombstone", func() {
 				Consistently(begun).
 					WithTimeout(200 * time.Millisecond).
 					ShouldNot(BeClosed())
-				Expect(s.Close()).To(Succeed())
+				stop()
 				Eventually(begun).Should(BeClosed())
 			})
 	})
@@ -780,7 +1506,7 @@ var _ = Describe("Tombstone", func() {
 			seg, ok := MustSucceed2(w.Held(6))
 			Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
 			c := commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))
-			Expect(w.Commit(c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			seal := MustSucceed(w.Seal(6))
 			Expect(a.durable([]log.Record{
 				&log.Tombstone{Key: 6, Start: 0, End: 35},
@@ -876,6 +1602,15 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(HaveExactElements(seal))
 		})
 
+		It("Should not go to the log at a switch while its key has a live delete "+
+			"intent", func() {
+			sealRefused()
+			Expect(s.Durable(10, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+		})
+
 		It("Should go to the log at once when a delete emptied its segment while a "+
 			"writer held it, and wait for the next log when the log refuses it again",
 			func() {
@@ -903,6 +1638,24 @@ var _ = Describe("Tombstone", func() {
 				Eventually(a.switched).Should(HaveLen(1))
 				Expect(a.seals()).To(HaveExactElements(seal, seal))
 			})
+
+		It("Should not go back to the log at once, nor at a switch, when a Tombstone "+
+			"emptied its segment and its key now has a live delete intent", func() {
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			run(s)
+			Expect(s.Durable(10, []log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 100},
+			})).To(Succeed())
+			seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
+			Eventually(a.seals).Should(Equal([]log.Seal{seal}))
+			Expect(s.Durable(11, []log.Record{&log.Intent{Key: 6}})).To(Succeed())
+			Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+				To(Succeed())
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(HaveExactElements(seal))
+		})
 
 		It("Should go to the log once, in the first entry of the next log", func() {
 			seal := sealRefused()
@@ -959,7 +1712,9 @@ var _ = Describe("Tombstone", func() {
 		Expect(a.durable([]log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		Expect(w.Commit(commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+		Expect(
+			w.Commit(nil, commit(1, 2, 0, 40, 40, slot(seg.ID, seg.Length+4))),
+		).Error().
 			To(Succeed())
 		Expect(w.SealEmpty()).To(BeEmpty())
 		_, held = MustSucceed2(w.Held(6))

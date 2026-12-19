@@ -10,7 +10,7 @@
 import { sift, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
@@ -19,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -29,25 +30,28 @@ import { resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
+const renderEnvironment = async (environment: sift.environment.Environment) =>
+  await renderLiveTree({
+    client,
+    root: HOST_ID,
+    items: {
+      ...createHostItems((c) => [
+        Tree.createSource(
+          c.sift.environments,
+          { where: { key: { eq: environment.key } } },
+          Tree.toResource("sift_environment"),
+        ),
+      ]),
+      ...Sift.TREE_ITEMS,
+    },
+  });
+
 describe("Sift environment tree context menu", async () => {
   const rack = await createRack(client);
 
   it("should open the connect form from Edit connection", async () => {
     const environment = await createEnvironment(client, rack.key);
-    await renderLiveTree({
-      client,
-      root: HOST_ID,
-      items: {
-        ...createHostItems((c) => [
-          Tree.createSource(
-            c.sift.environments,
-            { where: { key: { eq: environment.key } } },
-            Tree.toResource("sift_environment"),
-          ),
-        ]),
-        ...Sift.TREE_ITEMS,
-      },
-    });
+    await renderEnvironment(environment);
     await openTreeRowContextMenu(environment.name);
     const edit = await screen.findByText("Edit connection");
     await act(async () => {
@@ -109,5 +113,18 @@ describe("Sift environment tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Create stream task")).toBeNull();
+  });
+});
+
+describe("Sift environment tree row", async () => {
+  const rack = await createRack(client);
+
+  it("should bracket an IPv6 host before the port", async () => {
+    const environment = await createEnvironment(client, rack.key, {
+      address: { host: "fe80::1", port: 443 },
+    });
+    await renderEnvironment(environment);
+    const row = await findTreeRow(environment.name);
+    await waitFor(() => expect(row.textContent).toContain("[fe80::1]:443"));
   });
 });

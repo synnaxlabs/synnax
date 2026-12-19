@@ -2,8 +2,7 @@
 title: "Visualizations in code"
 description:
   "Create projects, line plots, logs, and panels from a Python or TypeScript script,
-  edit logs, and find, rename, and delete visualizations."
-clients: ["python", "typescript"]
+  edit them, and find, rename, and delete visualizations."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -26,7 +25,11 @@ The examples use a client that is connected to a Synnax Core. See
 
 Each visualization that a script creates belongs to a project.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -55,7 +58,11 @@ The project shows in the project selector of the Console.
 Set the channels of each axis and the [ranges](/reference/ranges) that the plot shows.
 The Core adds a line for each channel.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -107,7 +114,11 @@ row. See [choose a time range](/reference/visualize/line-plots#choose-a-time-ran
 Give each channel of the log a fixed color or a named color. An alias of up to 64
 characters shows in place of the channel name.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -166,7 +177,11 @@ const events = await client.logs.create({
 Send actions to `dispatch` to change the channels of a log and what each line shows. The
 Core applies the actions in order, in one transaction.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -228,12 +243,70 @@ timestamp format of a channel, and hide the timestamps or channel names of each 
 
 <Divider.Divider x />
 
+## Edit other visualizations
+
+Projects, panels, line plots, schematics, and tables also have `dispatch`, each with its
+own actions. This example adds a channel to a line plot and labels its axis:
+
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+flow = client.channels.retrieve("fuel_flow")
+
+client.line_plots.dispatch(
+    plot.key,
+    [
+        sy.lineplot.add_channel(
+            sy.lineplot.AddChannelPayload(axis_key="y2", channel=flow.key)
+        ),
+        sy.lineplot.set_axis_label(
+            sy.lineplot.SetAxisLabelPayload(key="y2", label="Fuel flow")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+For a line plot, schematic, table, or panel, `dispatch` throws a `NotCachedError` when
+the record is not in the cache of the client, so retrieve the record first. A record
+that the client created is in the cache. A project does not need to be in the cache.
+
+```typescript
+import { lineplot } from "@synnaxlabs/client";
+
+const flow = await client.channels.retrieve("fuel_flow");
+
+await client.lineplots.dispatch(plot.key, [
+  lineplot.addChannel({ axisKey: "y2", channel: flow.key }),
+  lineplot.setAxisLabel({ key: "y2", label: "Fuel flow" }),
+]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+<Divider.Divider x />
+
 ## Show visualizations in a panel
 
 A [panel](/reference/visualize/panels) arranges tabs. Give the panel one tab for each
 visualization that it shows.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -255,8 +328,6 @@ client.panels.create(
   <Fragment slot="typescript">
 
 ```typescript
-import { lineplot, log } from "@synnaxlabs/client";
-
 await client.panels.create({
   name: "Burn 2",
   project: project.key,
@@ -294,7 +365,11 @@ Each kind of visualization has its own client, with the same `retrieve`, `rename
 | Table     | `client.tables`     | `client.tables`     |
 | Log       | `client.logs`       | `client.logs`       |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 

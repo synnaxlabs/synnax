@@ -8,16 +8,19 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Device as PDevice } from "@synnaxlabs/pluto";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, it } from "vitest";
 
 import { Device } from "@/platform/device";
-import { createTestDevice, renderWithDeviceForm } from "@/platform/device/testutil";
+import {
+  createTestDevice,
+  renderWithDeviceForm,
+  useTestDeviceResult,
+} from "@/platform/device/testutil";
 
 const client = createTestClient();
 
-const useFromConfig = Device.createUseFromConfig(PDevice.useResult);
+const useFromConfig = Device.createUseFromConfig(useTestDeviceResult);
 
 const DeviceName = () => <span>{useFromConfig()?.name ?? "no device"}</span>;
 

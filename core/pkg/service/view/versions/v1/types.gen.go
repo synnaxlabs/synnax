@@ -36,7 +36,7 @@ type Base struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b Base) Validate() error {
-	v := validate.New("Base")
+	v := validate.New()
 	v.NotEmptyString("name", b.Name)
 	return v.Error()
 }
@@ -82,7 +82,7 @@ func (RangeView) isViewVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RangeView) Validate() error {
-	v := validate.New("RangeView")
+	v := validate.New()
 	v.Exec(r.Base.Validate)
 	return v.Error()
 }
@@ -99,7 +99,7 @@ func (StatusView) isViewVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StatusView) Validate() error {
-	v := validate.New("StatusView")
+	v := validate.New()
 	v.Exec(s.Base.Validate)
 	return v.Error()
 }
@@ -192,7 +192,7 @@ func (u View) Type() ViewType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u View) Validate() error {
-	v := validate.New("View")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case RangeView:

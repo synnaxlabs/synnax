@@ -9,14 +9,11 @@
 
 package status
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of statuses.
-func (s *Service) Resources() *resource.TableProvider[Key, Status[any]] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Status[any]]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Status[any]] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Status[any]]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -28,9 +25,4 @@ func (s *Service) Resources() *resource.TableProvider[Key, Status[any]] {
 // ResourceID returns the resource ID of the status with key.
 func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypeStatus, Key: k}
-}
-
-// KeysFromResourceIDs converts a slice of resource IDs to a slice of keys.
-func KeysFromResourceIDs(ids []resource.ID) []Key {
-	return lo.Map(ids, func(id resource.ID, _ int) Key { return id.Key })
 }

@@ -54,8 +54,7 @@ func quarantineDuplicateSerials(
 	statuses *status.Service,
 ) error {
 	var devices []v2.Device
-	if err := gorp.NewRetrieve[v2.Key, v2.Device]().
-		Entries(&devices).
+	if err := gorp.BindValues(gorp.NewRetrieve[v2.Key, *v2.Device](), &devices).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -143,10 +142,10 @@ func quarantineDevice(
 	if err != nil {
 		return err
 	}
-	if err = tx.Set(ctx, []byte(quarantinePrefix+d.Key.String()), b); err != nil {
+	if err := tx.Set(ctx, []byte(quarantinePrefix+d.Key.String()), b); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[v2.Key, v2.Device](tx).Delete(ctx, d.Key); err != nil {
+	if err := gorp.WrapWriter[v2.Key, *v2.Device](tx).Delete(ctx, d.Key); err != nil {
 		return err
 	}
 	return statuses.NewWriter(tx).DeleteOwned(ctx, ResourceID(d.Key))

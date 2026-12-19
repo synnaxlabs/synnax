@@ -411,6 +411,7 @@ BaseLocation::from_proto(const ::service::modbus_server::pb::BaseLocation &pb) {
 inline std::pair<::service::modbus_server::pb::Read, x::errors::Error>
 Read::to_proto() const {
     ::service::modbus_server::pb::Read pb;
+    pb.set_key(this->key);
     {
         auto [v, err] = ::synnax::modbus::server::to_proto(this->location);
         if (err) return {{}, err};
@@ -424,6 +425,7 @@ Read::to_proto() const {
 inline std::pair<Read, x::errors::Error>
 Read::from_proto(const ::service::modbus_server::pb::Read &pb) {
     Read cpp;
+    cpp.key = pb.key();
     {
         auto [v, err] = ::synnax::modbus::server::location_from_proto(pb.location());
         if (err) return {{}, err};
@@ -437,6 +439,7 @@ Read::from_proto(const ::service::modbus_server::pb::Read &pb) {
 inline std::pair<::service::modbus_server::pb::Write, x::errors::Error>
 Write::to_proto() const {
     ::service::modbus_server::pb::Write pb;
+    pb.set_key(this->key);
     {
         auto [v, err] = ::synnax::modbus::server::to_proto(this->location);
         if (err) return {{}, err};
@@ -449,6 +452,7 @@ Write::to_proto() const {
 inline std::pair<Write, x::errors::Error>
 Write::from_proto(const ::service::modbus_server::pb::Write &pb) {
     Write cpp;
+    cpp.key = pb.key();
     {
         auto [v, err] = ::synnax::modbus::server::write_location_from_proto(
             pb.location()

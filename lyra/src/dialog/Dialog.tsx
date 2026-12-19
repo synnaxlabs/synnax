@@ -15,7 +15,6 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type SyntheticEvent,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -95,14 +94,6 @@ const Modal = ({
       notifyModalChange();
     };
   }, []);
-  // A pending modal draws nothing, so the user clicks the page they see. The page is
-  // inert under the modal, so the click cancels the modal instead.
-  useEffect(() => {
-    if (!pending) return;
-    const handlePointerDown = (): void => onClose();
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [pending, onClose]);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;

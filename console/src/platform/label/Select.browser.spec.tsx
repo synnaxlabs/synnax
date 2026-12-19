@@ -19,6 +19,7 @@ import { Label } from "@/platform/label";
 import { createTestLabel, createTestLabelName } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
 import {
+  awaitOptionCount,
   createConsoleWrapper,
   createTestClientWithGrants,
   findDialogTrigger,
@@ -246,7 +247,7 @@ describe("Label.Select edit", () => {
   // Moves the hover onto the one option the search lists, once the list settles on it.
   const hoverOnly = async (name: string): Promise<void> => {
     await screen.findByRole("option", { name });
-    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    await awaitOptionCount(1);
     const search = screen.getByPlaceholderText("Search labels...");
     fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
     fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });

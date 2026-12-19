@@ -62,7 +62,6 @@ const fromServer = (server: opcua.server.Server): Target => ({
   rack: server.rack,
   configured: true,
   bindings: toBindings(server),
-  connection: server.connection,
   readNodeTimeout: readNodeTimeout(server.connection),
 });
 
@@ -132,17 +131,27 @@ export const writeBindings = async (
   const actions = [
     ...reads.unbound.flatMap((ch) => [remove("reads", ch), remove("unresolved", ch)]),
     ...writes.unbound.flatMap((ch) => [remove("writes", ch), remove("unresolved", ch)]),
-    ...reads.bound.map((b) => {
+    // A bound channel goes first, as a binding that another write stored since before
+    // can hold it.
+    ...reads.bound.flatMap((b) => {
       const read = { ...b, key: String(b.channel), index: indexes.get(b.channel) ?? 0 };
-      return isUnresolved(read)
-        ? insert("unresolved", { ...read, kind: "read" })
-        : insert("reads", read);
+      return [
+        remove("reads", b.channel),
+        remove("unresolved", b.channel),
+        isUnresolved(read)
+          ? insert("unresolved", { ...read, kind: "read" })
+          : insert("reads", read),
+      ];
     }),
-    ...writes.bound.map(({ node, channel }) => {
+    ...writes.bound.flatMap(({ node, channel }) => {
       const write = { key: String(channel), node, channel };
-      return isUnresolved(write)
-        ? insert("unresolved", { ...write, kind: "write" })
-        : insert("writes", write);
+      return [
+        remove("writes", channel),
+        remove("unresolved", channel),
+        isUnresolved(write)
+          ? insert("unresolved", { ...write, kind: "write" })
+          : insert("writes", write),
+      ];
     }),
   ];
   if (actions.length > 0) await client.opcua.servers.dispatch(key, actions);
@@ -159,6 +168,15 @@ const normalizeIdentifier = (body: string): string => {
   return `${type}=${identifier}`;
 };
 
+// Decodes each run of %XX escapes as UTF-8 with U+FFFD for bad bytes, and keeps any
+// other '%' as written, as Python's unquote does.
+const decodeNamespace = (encoded: string): string =>
+  encoded.replace(/(?:%[0-9a-fA-F]{2})+/g, (run) =>
+    new TextDecoder().decode(
+      Uint8Array.from(run.slice(1).split("%"), (h) => parseInt(h, 16)),
+    ),
+  );
+
 // The form that the Core stores a node ID in: no namespace for namespace 0, nsu=<uri>
 // for a namespace URI, and ns=<index> only while the binding is unresolved.
 const normalizeNode = (id: string): string => {
@@ -166,7 +184,7 @@ const normalizeNode = (id: string): string => {
   const prefix = cut === -1 ? "" : id.slice(0, cut).toLowerCase();
   const body = normalizeIdentifier(id.slice(cut + 1));
   if (prefix.startsWith("nsu=")) {
-    const uri = decodeURIComponent(id.slice(4, cut));
+    const uri = decodeNamespace(id.slice(4, cut));
     if (uri === CORE_NAMESPACE) return body;
     return `nsu=${uri.replaceAll("%", "%25").replaceAll(";", "%3B")};${body}`;
   }

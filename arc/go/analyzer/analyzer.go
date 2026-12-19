@@ -13,6 +13,7 @@ package analyzer
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -118,6 +119,7 @@ func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
 func collectDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 	function.CollectDeclarations(ctx)
 	body.CollectDeclarations(ctx)
+	statement.CollectBodyCopies(ctx)
 }
 
 // propagateCallChannels runs a fixpoint loop over recorded call edges to ensure
@@ -269,41 +271,58 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 		root      = ctx.Scope.Root()
 		callGraph = make(map[string][]callEdgeInfo)
 		adj       = make(map[string][]string)
-		nouns     = make(map[string]string)
+		keys      = make(map[*symbol.Symbol]string)
+		bodies    = make(map[string]*symbol.Symbol)
 	)
-	for _, holder := range root.Children() {
-		if !holder.IsTemplate() {
-			continue
+	// Two bodies that variables declare can have one name, so a key is a number.
+	key := func(body *symbol.Symbol) string {
+		k, ok := keys[body]
+		if !ok {
+			k = strconv.Itoa(len(keys))
+			keys[body], bodies[k] = k, body
 		}
-		nouns[holder.Name] = flow.BodyNoun(holder)
-		bodyUses(ctx, root, holder.AST, func(
-			callee *symbol.Symbol,
-			site antlr.ParserRuleContext,
-		) {
-			if callee.Parent != root {
-				return
-			}
-			callGraph[holder.Name] = append(
-				callGraph[holder.Name],
-				callEdgeInfo{callee: callee.Name, callSite: site},
-			)
-			adj[holder.Name] = append(adj[holder.Name], callee.Name)
-		})
+		return k
 	}
+	bodyUses(ctx, root, nil, ctx.AST, func(
+		holder, callee *symbol.Symbol,
+		site antlr.ParserRuleContext,
+	) {
+		if holder == nil ||
+			(callee.Parent != root && parser.BodyVariable(callee.AST) == nil) {
+			return
+		}
+		from, to := key(holder), key(callee)
+		callGraph[from] = append(
+			callGraph[from],
+			callEdgeInfo{callee: to, callSite: site},
+		)
+		adj[from] = append(adj[from], to)
+	})
 	for _, scc := range graph.TarjanSCC(adj) {
 		cycle, site := findCycleInSCC(scc, set.New(scc...), callGraph)
 		if site == nil {
 			continue
 		}
+		names := lo.Map(cycle, func(k string, _ int) string {
+			return bodyName(bodies[k])
+		})
 		d := codes.CircularCall.Atf(
 			site, "%s '%s' cannot hold an inline copy of itself",
-			nouns[cycle[0]], cycle[0],
+			flow.BodyNoun(bodies[cycle[0]]), names[0],
 		)
 		if len(cycle) > 2 {
-			d = d.WithNote("call chain: " + strings.Join(cycle, " -> "))
+			d = d.WithNote("call chain: " + strings.Join(names, " -> "))
 		}
 		ctx.Diagnostics.Add(d)
 	}
+}
+
+// bodyName returns the name that an error shows for body.
+func bodyName(body *symbol.Symbol) string {
+	if declared := parser.BodyVariable(body.AST); declared != nil {
+		return declared.IDENTIFIER().GetText()
+	}
+	return body.Name
 }
 
 // bodyUses calls visit with each named stage or sequence that a line under node holds
@@ -311,31 +330,54 @@ func rejectBodyCallCycles(ctx acontext.Context[parser.IProgramContext]) {
 // holds it. A name after an arrow is no use, because the line leaves for its copy.
 func bodyUses(
 	ctx acontext.Context[parser.IProgramContext],
-	scope *symbol.Symbol,
+	scope, holder *symbol.Symbol,
 	node antlr.Tree,
-	visit func(callee *symbol.Symbol, site antlr.ParserRuleContext),
+	visit func(holder, callee *symbol.Symbol, site antlr.ParserRuleContext),
 ) {
 	var use antlr.ParserRuleContext
 	switch n := node.(type) {
+	case parser.IFunctionDeclarationContext:
+		return
 	case parser.ISequenceDeclarationContext:
-		scope = declaredScope(scope, n)
+		scope, holder = declaredBody(scope, holder, n)
 	case parser.IStageDeclarationContext:
-		scope = declaredScope(scope, n)
+		scope, holder = declaredBody(scope, holder, n)
 	case parser.IInlineBodyContext:
 		if fn := n.Function(); fn != nil {
 			use = fn
 		} else if id := n.Identifier(); id != nil {
 			use = id
 		}
+	case parser.ILocalVariableContext:
+		if n.Expression() == nil {
+			break
+		}
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
+		if callee != nil {
+			visit(holder, callee, n)
+		}
 	}
 	if use != nil {
-		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {
-			visit(callee, use)
+		if callee, _, _ := flow.InlinedBody(ctx.WithScope(scope), use); callee != nil {
+			visit(holder, callee, use)
 		}
 	}
 	for i := range node.GetChildCount() {
-		bodyUses(ctx, scope, node.GetChild(i), visit)
+		bodyUses(ctx, scope, holder, node.GetChild(i), visit)
 	}
+}
+
+// declaredBody returns the scope of decl, and the body that holds the lines in it.
+func declaredBody(
+	scope, holder *symbol.Symbol,
+	decl antlr.ParserRuleContext,
+) (*symbol.Symbol, *symbol.Symbol) {
+	own := declaredScope(scope, decl)
+	// A named body in a body is a part of its holder.
+	if own != scope && (own.IsTemplate() || parser.BodyVariable(decl) != nil) {
+		holder = own
+	}
+	return own, holder
 }
 
 // declaredScope returns the scope that decl declares under scope, or scope when it
@@ -609,7 +651,7 @@ func analyzeDeclarations(ctx acontext.Context[parser.IProgramContext]) {
 		} else if inline := item.InlineBody(); inline != nil {
 			flow.AnalyzeInline(ctx.Child(inline))
 		} else if varDecl := item.VariableDeclaration(); varDecl != nil {
-			statement.AnalyzeVariableDeclaration(ctx.Child(varDecl))
+			body.AnalyzeVariableDeclaration(ctx.Child(varDecl))
 		} else if assign := item.Assignment(); assign != nil {
 			analyzeTopLevelAssignment(ctx.Child(assign))
 		}

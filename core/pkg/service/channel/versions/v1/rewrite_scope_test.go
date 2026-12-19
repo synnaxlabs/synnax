@@ -350,9 +350,9 @@ var _ = Describe("Rewriter", func() {
 			program("flag => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 			"flag_2 => inline stage {\n\tMetrics -> log\n}\nMetrics := \"a\""),
 		Entry("an inline stage in a named sequence",
-			program("sequence main {\n\tstage a {\n\t\tflag => inline stage {\n"+
+			program("sequence main() {\n\tstage a {\n\t\tflag => inline stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
-			"sequence main {\n\tstage a {\n\t\tflag_2 => inline stage {\n"+
+			"sequence main() {\n\tstage a {\n\t\tflag_2 => inline stage {\n"+
 				"\t\t\tMetrics -> log\n\t\t}\n\t}\n}\nMetrics := \"a\""),
 		Entry("an inline sequence",
 			program("flag => inline sequence {\n\tMetrics -> log\n}\nMetrics := \"a\""),

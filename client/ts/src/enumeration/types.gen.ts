@@ -16,11 +16,12 @@ import { color } from "@/color";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Entry is one state of an enumeration: a value with a name and a color. */
-export const entryZ = z.object({
+const entryZSchema = z.object({
   /** key is the key of the entry, unique in its enumeration. */
   key: z.string().min(1, "Key is required"),
   /**
@@ -35,20 +36,21 @@ export const entryZ = z.object({
   /** color is the color of the entry. When absent, the symbol picks the color. */
   color: zod.nullToUndefined(color.refZ),
 });
+type EntryZSchema = typeof entryZSchema;
+export interface EntryZ extends EntryZSchema {}
+/** Entry is one state of an enumeration: a value with a name and a color. */
+export const entryZ: EntryZ = entryZSchema;
 export interface Entry extends z.infer<typeof entryZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of enumerations. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Enumeration is a set of states that maps exact values to names and colors. A record
- * that shows states holds its key, so an edit to the enumeration changes each user.
- */
-export const enumerationZ = z.object({
+const enumerationZSchema = z.object({
   /** key is the key of the enumeration. */
   key: keyZ.default(uuid.create),
   /** name is the name of the enumeration. */
@@ -61,6 +63,13 @@ export const enumerationZ = z.object({
    */
   uses: zod.nullToUndefined(resource.idZ.array()),
 });
+type EnumerationZSchema = typeof enumerationZSchema;
+export interface EnumerationZ extends EnumerationZSchema {}
+/**
+ * Enumeration is a set of states that maps exact values to names and colors. A record
+ * that shows states holds its key, so an edit to the enumeration changes each user.
+ */
+export const enumerationZ: EnumerationZ = enumerationZSchema;
 export interface Enumeration extends z.infer<typeof enumerationZ> {}
 
 /** Where is a filter that selects enumerations. */
@@ -80,12 +89,7 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of enumerations: the sort value and the key of a
- * enumeration.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the enumeration at the position. */
   key: keyZ,
   /**
@@ -93,18 +97,25 @@ export const cursorZ = z.object({
    */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of enumerations: the sort value and the key of a
+ * enumeration.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof enumerationZ> {}
-
-/** RetrieveResponse holds the enumerations a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** enumerations are the enumerations the request selects. */
   enumerations: enumerationZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the enumerations a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve enumerations. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the enumerations that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the enumerations. An absent order returns them in no set order. */
@@ -114,6 +125,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeUses includes the uses of each record. */
   includeUses: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve enumerations. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("enumeration");

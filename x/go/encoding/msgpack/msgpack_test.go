@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"math"
 	"reflect"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -425,6 +426,18 @@ var _ = Describe("UnmarshalUint32", func() {
 		Entry("uint64 overflow", uint64(5000000000)),
 		Entry("int64 overflow", int64(5000000000)),
 		Entry("float64 overflow", float64(5000000000)),
+		Entry("float64 at 2^32", float64(1<<32)),
+		Entry("float32 at 2^32", float32(1<<32)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+	)
+	DescribeTable("Should return an error for NaN",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint32(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint32 range")))
+		},
+		Entry("float64", math.NaN()),
+		Entry("float32", float32(math.NaN())),
 	)
 })
 
@@ -472,4 +485,21 @@ var _ = Describe("UnmarshalUint64", func() {
 		Entry("negative float64", float64(-1.5)),
 		Entry("negative float32", float32(-1.5)),
 	)
+	DescribeTable("Should return an error for a float outside the uint64 range",
+		func(value any) {
+			Expect(xmsgpack.UnmarshalUint64(decoderOf(value))).Error().
+				To(MatchError(ContainSubstring("out of uint64 range")))
+		},
+		Entry("float64 at 2^64", math.Pow(2, 64)),
+		Entry("float64 above 2^64", float64(1e20)),
+		Entry("float64 positive infinity", math.Inf(1)),
+		Entry("float64 NaN", math.NaN()),
+		Entry("float32 at 2^64", float32(math.Pow(2, 64))),
+		Entry("float32 positive infinity", float32(math.Inf(1))),
+		Entry("float32 NaN", float32(math.NaN())),
+	)
+	It("Should decode the largest float64 below 2^64", func() {
+		Expect(xmsgpack.UnmarshalUint64(decoderOf(math.Nextafter(math.Pow(2, 64), 0)))).
+			To(Equal(uint64(math.MaxUint64 - 2047)))
+	})
 })

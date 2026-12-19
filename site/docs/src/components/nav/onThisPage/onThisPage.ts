@@ -21,9 +21,10 @@ const LABEL = "[data-item-label]";
 const READING_LINE = 120;
 const READING_LIMIT = 150;
 
-const findReading = (selector: string): string | null => {
+// A heading the outline does not list, such as the title of a component, never counts.
+const findReading = (selector: string, listed: ReadonlySet<string>): string | null => {
   const headings = [...document.querySelectorAll(selector)].filter(
-    (heading) => heading.closest("[hidden]") == null,
+    (heading) => listed.has(heading.id) && heading.closest("[hidden]") == null,
   );
   let reading: Element | null = null;
   let closest = Infinity;
@@ -44,6 +45,7 @@ const findReading = (selector: string): string | null => {
 const follow = (menu: HTMLElement, signal: AbortSignal): void => {
   const headings = menu.dataset.outline ?? "";
   const items = [...menu.querySelectorAll<HTMLAnchorElement>("[data-item-key]")];
+  const listed = new Set(items.map((item) => item.dataset.itemKey ?? ""));
   const indicator = menu.querySelector<HTMLElement>("[data-outline-indicator]");
   const current = menu.closest(BAR)?.querySelector(CURRENT);
   const panel = menu.closest<HTMLElement>("[popover]");
@@ -75,17 +77,20 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     return active;
   };
 
+  const activateReading = (): HTMLElement | undefined =>
+    activate(findReading(headings, listed));
+
   const hideTabbedAway = (): void => {
     for (const item of items) {
       const heading = document.getElementById(item.dataset.itemKey ?? "");
       item.hidden = heading?.closest("[hidden]") != null;
     }
-    activate(findReading(headings));
+    activateReading();
   };
 
   hideTabbedAway();
   document.addEventListener(sync.CHANGE_EVENT, hideTabbedAway, { signal });
-  window.addEventListener("scroll", () => activate(findReading(headings)), {
+  window.addEventListener("scroll", activateReading, {
     passive: true,
     signal,
   });
@@ -101,7 +106,7 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     { signal },
   );
   // Opening or closing a group moves the entries below it.
-  menu.addEventListener("toggle", () => activate(findReading(headings)), {
+  menu.addEventListener("toggle", activateReading, {
     capture: true,
     signal,
   });
@@ -111,7 +116,7 @@ const follow = (menu: HTMLElement, signal: AbortSignal): void => {
     "toggle",
     (e) => {
       if (!(e instanceof ToggleEvent) || e.newState !== "open") return;
-      const active = activate(findReading(headings));
+      const active = activateReading();
       if (active == null) return;
       panel.scrollTop = menu.offsetTop + active.offsetTop - panel.clientHeight / 2;
     },

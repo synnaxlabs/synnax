@@ -56,12 +56,6 @@ variable "repository" {
   default     = "synnaxlabs/synnax"
 }
 
-variable "oidc_provider_arn" {
-  description = "ARN of an existing GitHub Actions OIDC provider. Empty creates one."
-  type        = string
-  default     = ""
-}
-
 variable "license_parameter" {
   description = "SSM SecureString parameter that holds the Core license key."
   type        = string
@@ -390,17 +384,12 @@ resource "aws_route53_record" "previews" {
   records = [aws_eip.host.public_ip]
 }
 
-resource "aws_iam_openid_connect_provider" "github" {
-  count          = var.oidc_provider_arn == "" ? 1 : 0
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
-}
-
-locals {
-  oidc_provider_arn = coalesce(
-    var.oidc_provider_arn,
-    one(aws_iam_openid_connect_provider.github[*].arn),
-  )
+# The account's one GitHub Actions OIDC provider is shared with other configs, so it
+# stays out of this state and a destroy cannot delete it. A new account creates it once:
+#   aws iam create-open-id-connect-provider --client-id-list sts.amazonaws.com \
+#     --url https://token.actions.githubusercontent.com
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
 }
 
 # GitHub gives an OIDC token to a pull request workflow only for a branch in this
@@ -410,7 +399,7 @@ data "aws_iam_policy_document" "ci_trust" {
     actions = ["sts:AssumeRoleWithWebIdentity"]
     principals {
       type        = "Federated"
-      identifiers = [local.oidc_provider_arn]
+      identifiers = [data.aws_iam_openid_connect_provider.github.arn]
     }
     condition {
       test     = "StringEquals"
@@ -452,7 +441,7 @@ resource "aws_ssm_document" "preview" {
           "up [0-9]+ ${local.image} ${local.image}-sample (human|none) [0-9]+",
           "( ${local.image}-devices)?",
           "|mark [0-9]+ (human|none) [0-9]+",
-          "|down [0-9]+",
+          "|down [0-9]+( [0-9]+)?",
           "|notices",
           "|ack( [0-9]+ ${local.notice_time})+",
           ")$",

@@ -12,6 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status as LyraStatus } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
@@ -38,10 +39,10 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.TYPED_ADAPTER);
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
-  adapter: Device.TYPED_ADAPTER,
+  adapter: Device.ADAPTER,
   icon: "Logo.NI",
 });
 
@@ -71,6 +72,7 @@ const createTaskItem = ({
   multiDevice,
 }: TaskItemConfig): TaskItem => {
   const Item: TaskItem = ({ deviceKeys, beforeCreate }) => {
+    const handleError = LyraStatus.useErrorHandler();
     const createTask = useCreate();
     const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
@@ -79,9 +81,9 @@ const createTaskItem = ({
         createTask({ deviceKey: deviceKeys[0] });
         return;
       }
-      void (async () => {
+      handleError(async () => {
         if (await configureMany(deviceKeys)) createTask({ deviceKeys });
-      })();
+      }, "Failed to create task");
     };
     return (
       <PlatformTask.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
@@ -155,7 +157,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const configureIfNeeded = () => {
     const dev = props.client.ni.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier == null)
-      configure({ deviceKey: ids[0].key, hardware: Device.TYPED_HARDWARE });
+      configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
   };
   return (
     <ContextMenu.Menu>
@@ -164,7 +166,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <ConfigureMenuItem
             {...props}
             onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: Device.TYPED_HARDWARE })
+              configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
           <ChangeIdentifierMenuItem {...props} />

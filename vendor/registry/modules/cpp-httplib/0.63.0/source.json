@@ -3,7 +3,7 @@
   "strip_prefix": "cpp-httplib-0.63.0",
   "url": "https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.63.0.tar.gz",
   "overlay": {
-    "BUILD.bazel": "sha256-z7R56Sxwa5pcRmr1NhnYkTqe4ucd15jnocTll7/oJXk=",
-    "MODULE.bazel": "sha256-zJP/ExYcbrk1m+1ddEsA1jbiDJez7zunlS/zHcKU+qU="
+    "BUILD.bazel": "sha256-2EljdSq0sDeWmh3jOwUMZV1E9ZHDMvJqH0yLjbai67M=",
+    "MODULE.bazel": "sha256-ecP3YMP4mjl8VNASnigaI3OlKkduI4X2QlBznpUxSJE="
   }
 }

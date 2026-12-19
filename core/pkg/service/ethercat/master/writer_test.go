@@ -181,7 +181,7 @@ var _ = Describe("Writer", func() {
 					Master:      owner,
 				}
 				Expect(
-					gorp.NewCreate[slave.Key, slave.Slave]().Entry(&s).Exec(ctx, tx),
+					gorp.NewCreate[slave.Key, *slave.Slave]().Entry(&s).Exec(ctx, tx),
 				).
 					To(Succeed())
 				return s

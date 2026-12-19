@@ -57,8 +57,8 @@ const TimeStampField = ({ path, label }: KindFieldProps<"timestamp">): ReactElem
   <Form.Field<TimeStamp> path={deep.present(path)} label={label} padHelpText={false}>
     {({ value, onChange, preview }) => (
       <Input.DateTime
-        value={value.nanoseconds}
-        onChange={(ns: number) => onChange(new TimeStamp(ns))}
+        value={String(value.valueOf())}
+        onChange={(ns) => onChange(new TimeStamp(BigInt(ns)))}
         preview={preview}
       />
     )}

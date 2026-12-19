@@ -44,12 +44,11 @@ var _ = Describe("IndexGroupMigration", func() {
 	) *uuid.UUID {
 		GinkgoHelper()
 		var ch v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Channel](v1.Channel{
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Channel](v1.Channel{
 				Leaseholder: lo.FirstOr(leaseholder, node.KeyFree),
 				LocalKey:    localKey,
-			}.Key())).
-			Entry(&ch).
+			}.Key())), &ch).
 			Exec(ctx, db)).To(Succeed())
 		return ch.Group
 	}
@@ -73,25 +72,25 @@ var _ = Describe("IndexGroupMigration", func() {
 					Group:       grp,
 				}
 			}
-			Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(
+			Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(
 				ctx,
-				free("a_time", 1, 1, "", nil),
-				free("a", 2, 1, "return x", &g),
-				free("b_time", 3, 3, "", &user),
-				free("b", 4, 3, "return y", &g),
-				free("c_time", 5, 5, "", nil),
-				free("c", 6, 5, "return z", nil),
-				free("renamed_time", 7, 7, "", nil),
-				free("d", 8, 7, "return w", &g),
-				free("e_time", 9, 9, "", nil),
-				free("f_time", 10, 10, "", nil),
-				free("f", 11, 10, "return v", &g),
-				free("data", 12, 10, "", nil),
-				free("h", 14, 13, "return u", &g),
-				free("a2_time", 15, 15, "", nil),
-				free("renamed_a2", 16, 15, "return t", &g),
-				free("a2", 17, 15, "return s", &g),
-				v1.Channel{
+				new(free("a_time", 1, 1, "", nil)),
+				new(free("a", 2, 1, "return x", &g)),
+				new(free("b_time", 3, 3, "", &user)),
+				new(free("b", 4, 3, "return y", &g)),
+				new(free("c_time", 5, 5, "", nil)),
+				new(free("c", 6, 5, "return z", nil)),
+				new(free("renamed_time", 7, 7, "", nil)),
+				new(free("d", 8, 7, "return w", &g)),
+				new(free("e_time", 9, 9, "", nil)),
+				new(free("f_time", 10, 10, "", nil)),
+				new(free("f", 11, 10, "return v", &g)),
+				new(free("data", 12, 10, "", nil)),
+				new(free("h", 14, 13, "return u", &g)),
+				new(free("a2_time", 15, 15, "", nil)),
+				new(free("renamed_a2", 16, 15, "return t", &g)),
+				new(free("a2", 17, 15, "return s", &g)),
+				&v1.Channel{
 					Name:        "sensor_time",
 					Leaseholder: 1,
 					LocalKey:    13,
@@ -124,16 +123,16 @@ var _ = Describe("NameMigration", func() {
 		GinkgoHelper()
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		Expect(gorp.WrapWriter[v1.Key, v1.Channel](db).Set(ctx, in)).To(Succeed())
+		Expect(gorp.WrapWriter[v1.Key, *v1.Channel](db).Set(ctx, &in)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Channel",
 			Migrations: []gorp.Migration{v1.NameMigration},
 		})).To(Succeed())
 		var out v1.Channel
-		Expect(gorp.NewRetrieve[v1.Key, v1.Channel]().
-			Where(gorp.MatchKeys[v1.Key, v1.Channel](in.Key())).
-			Entry(&out).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[v1.Key, *v1.Channel]().
+			Where(gorp.MatchKeys[v1.Key, *v1.Channel](in.Key())),
+			&out).Exec(ctx, db)).To(Succeed())
 		return out
 	}
 	DescribeTable(

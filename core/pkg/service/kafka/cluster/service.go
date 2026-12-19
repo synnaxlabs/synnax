@@ -78,7 +78,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("kafka.cluster")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
@@ -91,7 +91,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Cluster]
+	table   *gorp.Table[Key, *Cluster]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -109,7 +109,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Cluster]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Cluster]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: s.indexes.all(),
@@ -152,7 +152,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Observe returns an observable that notifies callers of changes to clusters.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Cluster]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Cluster]] {
 	return s.table.Observe()
 }
 

@@ -17,10 +17,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"go.uber.org/zap"
 	"golang.org/x/sys/windows"
 )
@@ -28,54 +28,18 @@ import (
 // syncDir does nothing, because Windows cannot flush a directory opened for reading.
 func syncDir(string) error { return nil }
 
-// The local service runs as SYSTEM, and an administrator can take ownership of any
-// file, so the two accounts get no access to a key file that they could not get.
-const (
-	systemSID = "S-1-5-18"
-	adminsSID = "S-1-5-32-544"
-)
-
-// trustedSIDs returns SYSTEM, the local Administrators group, the user of this process,
-// and the extra SIDs, each once.
-func trustedSIDs(extra ...*windows.SID) ([]string, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return nil, err
-	}
-	sids := []string{systemSID, adminsSID}
-	for _, sid := range append([]*windows.SID{user.User.Sid}, extra...) {
-		if s := sid.String(); !slices.Contains(sids, s) {
-			sids = append(sids, s)
-		}
-	}
-	return sids, nil
-}
-
-// protectedDescriptor returns a security descriptor with a protected DACL that gives
-// full access to sids and to no one else.
-func protectedDescriptor(sids []string) (*windows.SECURITY_DESCRIPTOR, error) {
-	var sddl strings.Builder
-	sddl.WriteString("D:P")
-	for _, sid := range sids {
-		sddl.WriteString("(A;;FA;;;" + sid + ")")
-	}
-	return windows.SecurityDescriptorFromString(sddl.String())
-}
-
 // createTemp creates a new file in dir whose name starts with prefix. From the moment
 // the file exists, only SYSTEM, the local Administrators group, and the user of this
 // process can open it.
 func createTemp(dir, prefix string) (*os.File, error) {
-	sids, err := trustedSIDs()
+	sids, err := xfs.TrustedSIDs()
 	if err != nil {
 		return nil, err
 	}
-	sd, err := protectedDescriptor(sids)
+	sa, err := xfs.SecurityAttributes(sids, "")
 	if err != nil {
 		return nil, err
 	}
-	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
-	sa.Length = uint32(unsafe.Sizeof(*sa))
 	name := filepath.Join(dir, prefix+rand.Text()+".tmp")
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
@@ -142,7 +106,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	sids, err := trustedSIDs(owner)
+	sids, err := xfs.TrustedSIDs(owner)
 	if err != nil {
 		return false, false, err
 	}
@@ -150,7 +114,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	trusted, err := protectedDescriptor(sids)
+	trusted, err := xfs.ProtectedDescriptor(sids, "")
 	if err != nil {
 		return false, false, err
 	}
@@ -170,7 +134,7 @@ func restrictDACL(path string) (changed, explicit bool, err error) {
 			return false, false, err
 		}
 	}
-	if err = windows.SetNamedSecurityInfo(
+	if err := windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
@@ -193,7 +157,7 @@ func untrustedAccess(
 ) (inherited, explicit bool, err error) {
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
-		if err = windows.GetAce(dacl, i, &ace); err != nil {
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
 			return false, false, err
 		}
 		switch ace.Header.AceType {

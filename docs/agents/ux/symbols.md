@@ -33,6 +33,625 @@
 - A value shows its enumeration color as a dot before its name, in the strip, the badge,
   and the "Changes in" buttons. A value with no color shows no dot.
 
+## Schematic lines
+
+- Pipes join as fittings do, with no disc where they meet.
+- The main of a tee is the two arms that line up. At a cross, it is the wider pair, then
+  the more level one.
+- Each inside corner of a tee or cross rounds with a 3 px fillet in the branch's color.
+  The branch's tint stops at the main's bore.
+- Where two sizes meet, the thin line tapers from the wide size over 6 px.
+- Two lines that meet at a corner with nothing else draw as one bend.
+- Line widths 1 to 4 draw pipes 6, 10, 14, and 20 px wide.
+- The pipe, tank, cylinder and nozzle share one wall thickness of 1.5 px. Scaling a
+  symbol leaves the connected pipe's width and wall thickness alone.
+- A port defaults to size 2. The dilution unit's condensing line, the radiation shield's
+  coolant line and the impulse tubes on differential pressure transmitters and meters
+  use size 1. If the mounting block is too small, the impulse tube's bore and walls
+  narrow together. Each pipe still meets the transmitter at its full width.
+- Where a pipe meets a tank or a cylinder, the wall opens between the pipe walls, and
+  each pipe wall turns into the vessel wall through a 5 px fillet in the vessel's color.
+  A box, a wire, and the valve of a cylinder never open a wall. A jacketed pipe opens
+  the wall across its inner tube only, so the inner tube runs into the vessel.
+- How pipes join a part is its ends look: plain, welded, flanged, socket weld, tri
+  clamp, grooved, or compression. A symbol or tank sets it, or takes the schematic's. A
+  pipe draws the look at a symbol, just outside its outline. A tank draws its nozzle's
+  flange itself, in its own color, clear of the fillets.
+- A nozzle's neck is part of its tank. Both walls of the neck run on from their fillets
+  to the nozzle's face, 2.5 px past the fillet that ends furthest out, in the tank's
+  color, and the pipe begins at the face. A flanged nozzle's flange stands on the face.
+- A tee or cross draws its ends look on every arm, past the fillets. An olet tee flares
+  its branch out of the run's wall, and a block tee draws a block over the joint. A thin
+  run's look starts past its taper, at its own size. A look draws only on an arm that
+  runs straight far enough to hold it, clear of a corner and of the look at its other
+  end. Two pipes at a tee draw no look, but a block draws while any pipe meets it. A
+  block tee stays while any pipe meets it and goes with its last one. An olet tee closes
+  up as a T or a cross does, since with no branch it is only a run.
+- At a tank nozzle, a pipe draws every look but flanged in its own color, from the
+  nozzle's face, where the tank's flange would stand.
+- A valve body's flat ends are its flange faces. So a flanged pipe draws only its own
+  ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
+  draws the whole flange.
+- A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
+  the level, or darker where the level is already light.
+
+## Live lines
+
+- A line with no source keeps its static look. In Telemetry, set a state to a local
+  value or read it from a channel. Tubes show State and Rate together before Contents.
+  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
+  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
+  electric signal and connection take Rate. Data takes Messages.
+- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
+  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+- The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
+  px/s at nominal and follow the square root of the fraction of nominal. Motion stops
+  below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
+  higher rate. Packets already in flight finish their trip.
+- A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
+  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
+  while the line moves. Off removes it.
+
+## Line parts
+
+- A line part sits on its pipe and takes the width of the widest pipe at its ports. It
+  draws for a 10 px pipe when no pipe holds it. The pipe runs on under it from each
+  handle to its center, with no seam. Only a tube runs on: a line with no tube, such as
+  a signal or connection line, stops at the part's handle.
+- A part draws in the symbol's color. A closed body, such as a filter, fills its inside
+  with the ground, so no flow shows in it.
+- A flange is two solid rings 2.5 px thick, with a 2.5 px seam in the ground between
+  them, that stand 3 px out of the pipe walls. Every flange takes this drawing: on a
+  part, at the end of a pipe, on a tee's arm, and on a tank's nozzle.
+- A flame arrestor is a drum three times the pipe across and four times along, with
+  tapered shoulders, as a DN 100 arrestor is.
+- The vent is a gooseneck that ends open, so it does not read as a cap.
+
+## Valves
+
+- A valve is a body, a mark at its center that names its type, and an actuator on a stem
+  above it. Each of the ten grid bodies (gate, ball, globe, butterfly, plug, diaphragm,
+  needle, angle, three way, and three way ball) takes each of the eight actuators, and
+  each pair is its own built-in, such as `globe_valve_pneumatic`. The check, breather,
+  and four way bodies take no actuator, and the mass flow controller takes only its own
+  head.
+- Every actuator sits on the same stem. The solenoid is wider than tall. The
+  proportional mark is one arrow across the coil, with its head out past the top corner.
+- The actuators are none, solenoid, pneumatic (a diaphragm), piston, positioner, motor,
+  proportional, cryogenic, and hand wheel.
+- A piston actuator is a barrel between two end caps. Its piston rides at the top of its
+  stroke, with air under it, while the valve is open, and at the bottom while it is
+  shut. Its air enters the side of the barrel under the piston.
+- A positioner is a box beside a diaphragm actuator. Its bar fills while the valve is
+  commanded open, a link carries air into the dome, and an arm feeds back the stem. Its
+  signal enters the left side of the box.
+- A dome-loaded regulator is a regulator with a pilot line on its dome, not its own
+  kind. A regulator's sense line leaves the side of its dome and meets the pipe past the
+  body.
+- Each type has one drawing. The old names of one type, such as the two check valves and
+  the two reliefs, draw the same valve and keep their handle keys. The ISO check valve
+  stays in the ISO set.
+- The symbols toolbar offers one item per drawing. An old name that draws the same as
+  another item with the same handles, such as `valve` or `check_valve_with_arrow`, stays
+  valid for the nodes that store it but has no item. `ALIASES` in `valves/symbols.ts`
+  names each one. Change symbol marks the item that the old name draws, and Select same
+  kind takes it as that item's kind. The electric regulator with a motor keeps its own
+  item, since its handles differ.
+- The Style tab of a grid valve starts with a Valve section: a Body select and an
+  Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
+  them too, since each draws a pair of the grid. A pick swaps the built-in name to the
+  new pair, as one undo step. The node keeps each binding whose state the new valve has
+  and drops the rest. A label that still reads the old valve's label takes the new
+  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+- With several items selected, the Valve section edits each grid valve, and says "N of
+  M" when other items are selected too. A part that the valves do not share shows Mixed.
+  A pick sets that part on each valve, and each keeps its other part.
+- A Body pick never moves a pipe: Body lists only the bodies whose ports sit where the
+  ports of every selected valve sit, and is disabled when those differ. Change symbol
+  changes the port layout.
+- A valve sizes to its pipe: each line port stands 1.75 pipe widths from the body's
+  center. It keeps the box valves had before, so a stored position keeps its meaning,
+  and its body's center stays put as its pipe changes width. While a person views the
+  schematic, only the drawing takes a press: a press beside it, in its box, reaches the
+  pipe or canvas under the box. While a person edits, a press anywhere in the box
+  selects and moves the valve, and no press sends it a command.
+- A valve is at least 30 px across with a driven actuator, and 26 px for a hand, check,
+  or self-acting valve, so one on the thinnest pipe still reads and takes a click.
+- The body of an open valve fills at 40% of its color, and its actuator fills while it
+  is driven, so a normally open valve fills only its body while open and only its
+  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
+  unless its shut state has a color of its own. A valve whose channel has no data draws
+  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
+  state has no source draws hollow in its color, a normally open valve too, so it reads
+  as neither open nor shut. Its Default field shows no entry, and an entry that a person
+  picks there draws instead, as the default of a custom symbol does.
+
+## Pumps
+
+- State turns a pump on and moves its mechanism at nominal speed. An optional Rate sets
+  speed and direction while State is on. A negative rate reverses the motion. Rate alone
+  never turns a pump on. Default sets only the static appearance. Show both sources
+  together before the enumeration and default. The casing and ports stay still.
+
+- A pump's casing is its pipe: the pipe walls swell around the part that works, through
+  3 px fillets, and meet the walls of its pipe at any width and scale. Each port opens
+  to the pipe on its handle, so suction and discharge can differ in size, and a port
+  with no pipe opens to the widest pipe the pump holds. A casing that cannot hold a wide
+  pipe keeps its size.
+- A centrifugal pump is a volute. The pipe curls around the impeller and leaves at a
+  tangent 18 px above suction, with the impeller in the middle of the casing. Other
+  pumps take a round, long, or chambered casing, with both ports on the suction line.
+- Each kind shows the part that moves in the real machine, as its own part: an impeller,
+  a rotor, screws, a piston, a diaphragm, or a jet.
+- A pump draws at 1.1 times the sizes in these rules, so it reads larger than its lines.
+  It keeps the box pumps had before, centered on the suction line, so a stored position
+  keeps its meaning.
+- A running pump fills its casing at 40% of its color and draws its moving part in the
+  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
+  line gray with an empty casing, unless its stopped state has a color of its own. An
+  ejector's jet shows only while it runs.
+
+## Sensors
+
+- A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a
+  thermowell, a probe through a gland, two impulse tubes, or the flange on a top nozzle.
+  A switch has a square head, and its window shows the contact.
+- An inline sensor sits on the pipe wall. The pipe continues under the sensor, and its
+  tap stays on the wall when the sensor changes size.
+- A differential pressure transmitter has two independent inputs. A pipe ends at its own
+  port and narrows into that impulse tube. A connection line meets the tube directly.
+  Either input can take either kind of line, at its own width.
+- A sensor on a body (a beam, a shaft, a wall, a valve stem) draws a short stub of the
+  body, in a darker steel than the sensor, with wavy ends where it breaks off.
+- Steel is in the theme's grays: gray l4 with a gray l6 edge and a gray l8 lit line, and
+  gray l2 with a gray l5 edge and a gray l7 lit line for a body.
+- A sensor that measures a value holds it in a number state. Its display bar fills from
+  the left over the state's range, in the node's color, over a quiet gray track. With no
+  value, only the track shows. A displacement sensor's core moves 4 px each way from its
+  middle with the value.
+- A process or position switch reads the switch enumeration and takes no command. A
+  process switch's contact is open while normal and closed when tripped. A position
+  switch's light is lit while made. Both take the color of the state's entry.
+- Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
+  bar take the node's color. Nothing else on a sensor does.
+- An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
+  tag, shaped by where its function lives. A circle is in the field, a circle with a
+  line is on the main panel, a circle in a square is in a DCS or PLC, a hexagon is in a
+  computer, and a diamond in a square is in a safety system. Each host is its own
+  built-in.
+- The node's label is the tag, on the bubble's face, on one line. A new bubble starts
+  with its label inside and a tag such as PT 101. The face holds a tag of that size at
+  the default label size. The panel bubble's line runs under the tag.
+- A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
+  Change symbol moves a label that reads the old symbol's label inside a bubble, and
+  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
+  above the node.
+- A field bubble joins its process through a connection line to the top of an instrument
+  tap, the tap's handle 3, and the line stops at the top of the tap.
+
+## Test stands
+
+- A test stand part draws the real machine, simplified, at its real proportion: a thrust
+  chamber with a contraction ratio of 4.7 and an expansion ratio of 12, a composite
+  bottle at 1:3, a steel bottle at 1:6, and a stack at 1:21.
+- Steel is in the sensors' grays. The node's color shows only where a medium is inside:
+  propellant, gas, or a fluid. A part with two propellants fills both in that color.
+  Burning gas is in the theme's grays.
+- A line ends under the body. A port into a vessel's wall, such as an igniter's chamber
+  or a chiller's evaporator, opens it through 5 px fillets, as a pipe meets a tank. A
+  casing that is its pipe, such as a turbopump's housing, joins its pipe through 3 px
+  fillets, as a pump's does. A pipe into a cabinet crosses its steel to the part inside.
+- The thruster keeps the box it had before, with its injector end and its axis where
+  they were, so a stored position keeps its meaning. The longer engine reaches past the
+  box downstream. It keeps a fuel port on each side of its manifold, as it had.
+- The thruster, a gas generator, an igniter, and a solid or hybrid motor read the switch
+  enumeration, with Turn off and Turn on and no click. While on, the chamber burns, a
+  plume shows past the exit, and an igniter's spark jumps. A flare stack reads the
+  switch enumeration with no command, and its flame shows while lit.
+- A machine that runs reads the pump enumeration and clicks to start and stop, as a pump
+  does. While it runs, its moving part and its heater draw in the theme's brightest ink.
+  A casing that is its pipe, on a turbopump's pumps and an axial fan, takes the color of
+  its state and fills while it runs, as a pump's does.
+- A quick disconnect and an axial fan are line parts. A quick disconnect reads the
+  switch enumeration, on while mated, and takes no command. Mated, its halves meet and
+  its poppets stand open. Demated, the halves stand apart and each poppet seals its
+  face.
+- A linear actuator holds its position in a number state. Its piston, rod, and rod eye
+  move 9 px each way from the middle with it.
+- Rotors, fan blades, couplings, flow, and sprays stay still until a state turns them.
+- A vehicle, a thrust stand, a purge panel, an umbilical plate, a bank of bottles, and a
+  spray header are containers of built-ins, not built-ins.
+
+## Vacuum and cryogenics
+
+- A vacuum has no color. A vacuum space has a hollow wall, gray l7 as the wall of a
+  vacuum line, around an inside of gray l1, and its flanges take the same gray. The
+  node's color shows only where a medium is: helium in a cold head, nitrogen in a dewar,
+  or the mixture in a dilution unit. A part with two media fills both in it.
+- Solid parts are steel in the sensors' grays: plates, shields, magnets, and housings.
+  Frost is the theme's brightest ink at 20%.
+- A port opens a vessel's wall through 5 px fillets, as a tank's does. A flanged port
+  meets its line at the seam of its flange pair, as a radar does. A blind port stands 12
+  px out of the wall to the seam of its blind flange, as a tank's does.
+- Pipe ends apply to the helium fittings on a cryopump and the nitrogen neck on a cold
+  trap. Both symbols draw their own flanges on the vacuum ports.
+- A cryopump, an ion pump, a leak detector, and a cold head read the pump enumeration
+  and click to start and stop. While one runs, a cryopump's arrays frost, an ion pump's
+  cells glow, and the leak detector's turbo and the cold head's displacer draw in the
+  brightest ink.
+- A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
+  dilution unit read the switch enumeration and click to turn on and off. While on, a
+  heater draws in the brightest ink, the analyzer's filament glows and its spectrum
+  lights, and helium fills a heat switch's gap and its capillary.
+- A superconducting magnet reads the switch enumeration with no command. While it
+  carries current, its field shows and its persistent switch's heater is lit.
+- A vacuum gauge holds its reading in a number state. Its display lights from the left
+  over the state's range. One gauge serves Pirani, ion, cold cathode, and capacitance.
+- A bake-out heater is a line part: its jacket wraps a pipe of any width.
+- Nothing moves yet: a displacer, a turbo, boiling nitrogen, and flow stay still.
+- A dilution refrigerator or another cryostat is a container of built-ins: stages, a
+  cold head, a heat switch, and a dilution unit. Its vacuum can is a sealed wall and its
+  stage cooled shields are shield walls. A chamber with its pumps is a container too.
+
+## Flowmeters
+
+- A flowmeter's body is its pipe. The pipe walls swell into a short spool around the
+  part that measures, through 3 px fillets, and meet the walls of its pipe at any width
+  and scale while the body holds them. On a node scaled below that, the walls narrow to
+  what the body holds: below about 70% on a default pipe, or about 47% for the ring
+  piston and the venturi. Each kind reads by its inside: coils, a rotor, a bluff bar, a
+  sound path, a heated tube, oval gears, a ring piston, a float, a cone, or a
+  restriction.
+- Every meter but the rotameter carries the sensors' round steel head. Its display bar
+  fills from the left with the flow, a number state, over a quiet track. The orifice,
+  the flow nozzle, and the venturi run two impulse tubes from taps up to a capsule block
+  under the head.
+- A Coriolis meter's line climbs through a bent tube as wide as its pipe while its bends
+  hold it. On a node scaled below that, about 83% on a default pipe, the tube narrows to
+  its bends, so it never folds over one or leaves its housing. A venturi is the pipe
+  itself, narrowing to a throat.
+- A rotameter stands upright at the default orientation. Its pipe runs in at the bottom,
+  at handles 1 and 4, and out at the top, at handles 2 and 3. A rotation turns it as it
+  turns every symbol, so a float sensor stored with a rotation lies on its side until it
+  is turned back. Its float rises 22 px from its seat over the range of the flow. A
+  variable area meter's cone moves 7 px downstream over that range.
+- Rotors, gears, the ring piston, vortices, sound pulses, and flow in a meter stay still
+  until a rate state turns them.
+- A meter keeps the box it had before, 71 by 36 units, or 72 by 36 for the oval gear and
+  the orifice, with its pipe through the middle, so a stored position keeps its meaning.
+  The ultrasonic and thermal mass meters take the general meter's box. On a pipe wider
+  than 10 px a meter grows with the pipe, as a valve does.
+- The general, electromagnetic, turbine, vortex, ultrasonic, thermal mass, variable
+  area, and flow nozzle meters share one box and the ports of their pipe, handles 1 and
+  2, so a change of symbol between them moves no pipe on those handles. Every other
+  meter sets its own ports, so a change to or from it moves the pipe ends.
+- A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
+  pipe joins the meter with no seam.
+- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
+  the node's color. Steel is in the sensors' grays.
+- A meter has no flange face of its own. A flanged pipe draws the whole flange at a
+  meter, just past the fillets of its spool, as it does at every symbol but a valve.
+- `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
+  keep their names and draw a vortex, an oval gear, and a rotameter meter. The toolbar
+  calls them Vortex, Oval gear, and Rotameter, and calls the nozzle Flow nozzle.
+
+## Heat exchangers
+
+- An exchanger is cut open: one medium sits inside the other, and the outline names the
+  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+- A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
+  the shell side, with three U tubes or six straight tubes and four baffles inside. The
+  tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
+- Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
+  5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
+  gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
+  spiral's winding) tints its bore at 28%, as a pipe does.
+- Both media take the node's color, as a part with two media does elsewhere. The pipes
+  on the nozzles show which medium is on which side.
+- A plate and frame exchanger flanges its four ports itself, as the board draws them.
+  Its pipes draw no ends look there, and its node takes no ends.
+- A kettle's weir holds its liquid over the tubes, and the liquid past the weir stands
+  lower. Condensate fills the lower half of its steam head. Bubbles stay out until a
+  state shows it boiling.
+- The spiral's two center passages meet their windings at the same width. They pass over
+  the other turns with 3 px of clearance on each side at scale 1. The turns and gaps
+  narrow as the symbol shrinks, leaving at least 1 px inside each tube. The spiral and
+  bath coil show fewer turns when the walls would overlap. Their ports stay in place.
+- The spiral, the coil in a bath and the general exchanger taper each passage to the
+  width of its own pipe over the last 6 drawing units.
+- A vaporizer's line is liquid up to the bend between its second and third legs, and gas
+  past it. Frost, the theme's brightest ink at 20%, covers the first leg and the top
+  half of the second.
+- An air cooler reads the pump enumeration and clicks to start and stop. While it runs,
+  its fan's blades draw in the brightest ink. Every other exchanger shows no state.
+- Steel is in the sensors' grays, and a part that holds no medium, such as a plate fin's
+  core or a spiral's rim, is Line gray.
+- `heat_exchanger_general`, `heat_exchanger_m`, and `heat_exchanger_straight_tube` keep
+  their handle keys and the boxes they had, 66 by 66 and 199 by 48 units, with the
+  center of the drawing in the middle of the box. `heat_exchanger_m` draws the U tube
+  with its head on the right, where the M's tubes met their pipes. A kept handle with no
+  nozzle on the drawing sits at the apex of a head, on its axis. The toolbar calls them
+  General, U tube, and Fixed tube sheet.
+
+## Control
+
+- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+  module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
+  stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
+- Hardware is solid steel, seen from the front at its real proportion, in the sensors'
+  grays. A module's face is a step lighter: gray l5 with a gray l7 edge and a gray l9
+  lit line.
+- Words on a face are part of it and keep their own type. What a device prints by a lamp
+  or a port, such as RUN, ERR, OP, or a module's AI, and a display, are in the code
+  face. A legend that names a choice or a service, such as SAFE and ARM, and the
+  interlock's I, are in the sans face, spaced out. The theme styles every text, so a
+  word sets its fill and type in its own style.
+- A wire ends in a jack on the steel, and each jack, terminal, and port is a handle.
+  Every jack draws its plug, since a built-in does not know which handles hold a line.
+- A lamp is gray l7 while off. Lit, it takes the color of IEC 60073: green is success,
+  amber is warning, and red is error. Safety paint keeps its standard colors in both
+  themes: the red of an emergency stop on safety yellow, and a safety controller's
+  yellow face.
+- Hardware reads the switch enumeration, on while it runs, and takes no command. While
+  on, its status lamps and display words light. The point lamps of a PLC and of a remote
+  I/O node stay dark, since they would show states that the device's state does not
+  hold.
+- A safety device reads the switch enumeration and takes no command. It is on while it
+  trips: an emergency stop while pressed, a guard switch while its door is open, and an
+  interlock or a safety controller while it trips. An arm switch is on while armed, and
+  a horn while it sounds. With no state, each draws its normal state.
+- An emergency stop is a red mushroom on a yellow collar, seen from the side. Released,
+  its head stands high over a green band. Pressed, it drops onto the collar.
+- A guard switch's door and tongue stand 14 px away while open. Its lamp is green while
+  closed and amber while open. An arm switch's key turns 45° to SAFE or to ARM, and the
+  chosen side is bright. An interlock and a safety controller are lit while they permit.
+- A stack light has red, amber, and green tiers from the top down, and each tier reads a
+  light state of its own. A dark tier shows its glass at 40% of its color.
+- The light is one tier of a stack light. Its glass is tinted in the color of its state
+  and glows while on. It keeps its 64 unit box, with its drawing centered in it, and its
+  four handles: the sides of its glass, the top of its cap, and its foot.
+- A beacon reads the light enumeration. While on, its amber dome glows and its reflector
+  shows. A horn's waves show while it sounds. Both stay still until a rate state can
+  move them.
+- A DAQ module draws 8 channels and a network switch 8 ports. A count of channels or
+  ports would need a stored property, so each has one size.
+
+## Power
+
+- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+  battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
+  bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
+  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+- A device is a steel case in the sensors' grays, with a dark window that holds its IEC
+  60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
+  as a line with no tube, so a wire meets them with no step. Each end of a conductor is
+  a handle.
+- Where the board tints the two sides of a converter or a transformer in two media, both
+  take the node's color until color inheritance arrives.
+- A device reads the switch enumeration, on while energized, and takes no command. While
+  on, the marks and words in its window and a converter's tint take the color of its
+  state, and a fan's blades draw in the theme's brightest ink. While off, the marks are
+  gray l7. Fans stay still until a rate state can turn them.
+- A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
+  does, and are on while closed. A disconnect switch is worked by hand and only reports.
+  Closed, a blade lies on its axis and its qualifier is lit. Open, the blade swings up
+  32° and the load side is dead, in gray l6. A contactor's coil fills in the brightest
+  ink while on, as a valve's actuator fills.
+- A fuse is on while blown: its element parts at its neck and its load side is dead.
+- A battery holds its state of charge in a number state. Its charge fills from the left
+  over the state's range, and the line along its front moves with it. Its negative end,
+  positive terminal, and sense harness are handles. A cycler has its AC side on the left
+  and the positive and negative of its DC side on the right.
+- A drawout breaker's plug-in contacts reach 11 px past its case, under the chevrons of
+  the one-line standards.
+- A utility source, a transformer, a bus, and a ground show no state.
+- A ground's earth bars draw in gray l9, as the board draws them, and do not take the
+  node's color.
+- A count or a quantity would need a stored property, so each draws one: a battery of
+  four cells, a load bank of three steps, a meter of kW, and a bus with one incomer and
+  four feeders.
+
+## Agitators
+
+- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+  turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
+  a line part in the process group. A jacketed reactor is a vessel with an agitator on
+  it, not a built-in.
+- An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
+  pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
+  does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
+  nozzle's neck, and it runs straight when the handle stands over the nozzle.
+- An agitator dropped or dragged with its handle within 20 screen px of the wall it
+  faces joins that wall in one undo step: it takes a free nozzle or default point there,
+  or forms a nozzle as a pipe end does, moves to stand one grid step out from it, and a
+  neck pipe joins the two. A nozzle in use leaves the agitator where it lands.
+- The drive stands on the flange: a stool with a window on the shaft, a gearbox, and a
+  motor with ribs and a fan cowl, in solid steel in the sensors' grays. The flange pair
+  takes the node's color and fits the width and scale of the neck's pipe. The agitator
+  draws its own flange, so the pipe draws no ends where it meets it.
+- An agitator draws the board's agitator at half its size: its box, the box agitators
+  had before, is half as wide as the board's 140 px vessel. Its impellers take the
+  board's sizes and depths in a vessel of the board's proportion, 180 by 140 and 210 by
+  120 for two impellers, that reaches the bottom of the box. The flange keeps its full
+  size, as every flange does. Strokes keep their width on the page: the shaft 1.5 px and
+  the bars of anchors, gates, and ribbons 2 px. A person scales the agitator to the
+  vessel it stands on.
+- Each kind reads by its impeller, in gray l9: blades behind the shaft at 65%, and each
+  blade in front over a 1 px edge in the ground. Anchors, gates, and ribbons follow the
+  wall 5 to 7 board px in from it. The shaft is gray l9 at 80%: 3.9:1 on a blue liquid
+  in the dark theme, and 3:1 in the light theme. A side entry agitator is a propeller 18
+  px past the wall, with its drive outside.
+- An agitator reads the pump enumeration and starts and stops with a click. While it
+  runs, its impeller draws in the theme's brightest ink, and the drive stays steel. A
+  white fill on a built-in draws in the theme's brightest ink, as a white stroke does.
+  Impellers stand still at a 24° turn until a rate state can turn them.
+- Wall baffles are left out, since an agitator does not know where its vessel's wall is.
+- Each agitator keeps a box that holds its shaft and impellers: 87 units square, and 88
+  by 86 for `agitator`, the boxes agitators had before. Handle "4" sits where it sat on
+  `main`, at the middle of the box's top (0.5 and 0.01 of the box for `agitator`, 0.51
+  and 0.02 for the other old names, 0.5 and 0.02 for the new ones), so a stored agitator
+  keeps its shaft and impellers in its tank. The drive stands above the box. A side
+  entry agitator's box reaches right into its vessel from a handle on its left edge. A
+  pipe that leaves a handle on the face behind it, into its own symbol's box, as the
+  neck does, leaves by the plain stub and runs straight. A pipe from a handle inside a
+  symbol, as on an actuator, still runs clear of the symbol.
+- `agitator`, `propeller_agitator`, `flat_blade_agitator`, `paddle_agitator`,
+  `cross_beam_agitator`, and `helical_agitator` draw the pitched blade turbine, the
+  propeller, the flat blade turbine, the paddle, the gate, and the helical ribbon, and
+  keep handle "4".
+- The inline rotor stator, `rotary_mixer`, sits on a line and draws as a pump does: a
+  round casing that the pipe swells into, a ring of fixed teeth, and a toothed rotor. It
+  keeps its handles "1" and "2" and its 50 by 33 unit box, centered on its line.
+
+## Vessels
+
+- A tank stands up, lies down, or is a sphere. A sphere fills its box, so it is a circle
+  in a square box.
+- Heads close the ends of a tank: at the top and bottom when it stands, and at the left
+  and right when it lies down. Flat heads have 8 px corners. Dished heads are 2:1
+  ellipses, a quarter of the width deep. Round heads are half spheres. A cone has a
+  dished head at the top and a straight cone at the bottom, 0.9 of half the width tall,
+  that ends in a 12 px flat for a drain. A tank that lies down draws a cone as dished
+  heads. Heads that are too deep for the tank get shallower until both fit.
+- A tank with no heads draws its corners from its border radius, as before heads.
+  Properties show the border radius only while the tank has no heads, and show no heads
+  and no border radius for a sphere.
+- The level, its line, the fill, and the selection tint follow the outline. The level of
+  a tank that lies down rises across its round section, and the level line of a sphere
+  is a chord.
+- The wall opens where a pipe meets it on every shape and head, and every nozzle sits on
+  the outline, on heads and cones too.
+- A tank with no nozzles keeps its eight default points: the middle of each side, and a
+  quarter of the width in from each end of the top and the bottom, keyed "1" to "8". The
+  first nozzle a tank gets also keeps each default point that holds a pipe, under its
+  key, so no pipe comes loose. The free points go.
+- A nozzle forms where a pipe end drops on the wall, on the side the pointer is nearest.
+  It snaps to the middle of the side within 8 screen px of it, else to the 6 px grid
+  while snap is on. It sits only where the wall turns at most 45° from its side, with
+  its whole pipe on that run, and leaves square to the side. A 45° wall, such as a
+  narrow cone, belongs to the top or the bottom.
+- A drop within 8 screen px of a free default point takes that point. A drop near a
+  nozzle, closer than both half pipes and two fillets, takes the nozzle: a free blind
+  nozzle holds the pipe, and a nozzle in use joins its pipe in a tee. A tank's handles
+  take no connection of their own, so the pen joins every pipe that ends on a tank.
+- A nozzle leaves with its pipe unless it is blind, in the same undo step. A nozzle that
+  holds no pipe leaves when it stops being blind.
+- A blind nozzle that no pipe holds stands 12 px out of the wall, to the seam of a blind
+  flange when its ends are flanged, else closed with a round cap, in the tank's color.
+  Supports give way to it as they do to a pipe.
+- A nozzle's own ends override the tank's, which override the schematic's. Properties ›
+  Style lists the nozzles of a tank that has some, by side and then along it, each named
+  by its side and place ("Top 25%"), with its pipe ends (Tank default first) and a Blind
+  switch.
+- When a tank lies down or stands up in Properties, its box and its corners turn a
+  quarter turn. A sphere squares its box to its shorter side. A tank that lies down
+  offers no cone, and takes dished heads in place of one.
+- A tank that stands up stands on legs, a skirt, or lugs, a sphere on legs or a skirt,
+  and a tank that lies down on saddles. Supports a shape does not take draw as the
+  nearest that it does: saddles on a tank that lies down, else legs. Properties offers
+  only the supports of the shape, and a change of shape writes the nearest fit.
+- Supports are steel in the theme's grays, so they read in both themes: members in front
+  fill gray l4 with a gray l6 edge, members behind the tank fill gray l2 with a gray l4
+  edge, and a gray l8 line marks each lit upper edge. A skirt's door fills with the
+  ground.
+- Supports draw behind the tank: nothing of them shows inside its outline. A pipe that
+  leaves the tank passes in front of them, as they give way across its width. A skirt's
+  door moves clear of the pipes that leave the bottom, or hides when none fits.
+- Legs and a skirt stand 18 px below the tank, and saddles 16 px. The node's box grows
+  down by that much and keeps its top left, so a stored position keeps its meaning, the
+  handles stay on the tank, and a bottom label sits under the supports. A resize changes
+  the tank, not its supports. Lugs, and feet and base rings that reach past the sides,
+  stay outside the box. Lines keep clear of every support.
+- Legs have a pad 26 px above the bottom head, or 4 px above the middle of a sphere, and
+  rear legs under the head braced to them. A sphere's skirt is 0.7 of its width. Lugs
+  sit 0.12 of the height above the middle, at least 24 px above it so a side pipe passes
+  under them, and below the top head. Saddles sit 0.28 of the length from the middle, on
+  the shell clear of the heads.
+
+## Containers
+
+- A group with a wall is a container. The wall sets its size, so it does not fit its
+  members as a group does, and a resize changes the wall.
+- A part joins a container when a drag puts its center inside the wall, or a drop puts
+  its top left corner there, and leaves when a drag puts its center outside, in the undo
+  step of the drag or the drop. A drop of channels counts. Where walls nest, the nearest
+  container wins: the one inside the most groups, then the smallest. A member of a group
+  that is not a container stays in its group.
+- A container selects as a group does: a click takes it, its members, and its lines, and
+  a double-click goes inside.
+- Convert to container is on the menu of one box or one group. The container keeps the
+  size the box draws at and the box's label as its name, and takes in each part beside
+  it whose center its wall holds. It starts as a scope with the box outline.
+- Properties show Wall (Sealed, Shield, Enclosure, Scope) and Outline (Box, Can,
+  Cabinet, Custom symbol). A custom outline shows a Symbol picker. A pick of a wall kind
+  moves a built-in outline that is the outline of the old kind to that of the new kind:
+  a can for Sealed, a box for Shield and Scope, and a cabinet for Enclosure. In the
+  Style tab of a selection that holds one container, Container is the first section.
+- The box is a thin steel wall: a 1.6 px gray l4 line on a 3.6 px gray l6 edge, with 10
+  px corners. The can hangs from a 10 px steel top plate that reaches 12 px past each
+  side, and its wall is Rest at half strength, 1.5 px, with bottom corners up to 30 px.
+  The cabinet is a 5 px sheet steel wall (a gray l4 core on a gray l6 edge) with 5 px
+  corners and a gray l8 lit top line, filled with the ground, with a mounting plate 10
+  px inside in gray l2 on a gray l4 edge, and two door hinges on the left.
+- A scope has no wall: its outline draws as a dashed line in Rest at 70%, 1.25 px, with
+  7 px dashes and 5 px gaps.
+- A custom outline stretches to the container, and its strokes keep their width. It
+  fills only the shapes that set a fill, as a symbol drawing does. A missing outline
+  draws the box.
+- The parts inside a container draw over the face of its outline, so a tank's level
+  shows inside a cabinet or a filled custom outline.
+- Where a line passes through a wall, the wall's kind sets the mark: a sealed wall draws
+  a port for a pipe and a feedthrough for a wire, an enclosure draws a port for a pipe
+  and a gland for a wire, and a shield and a scope draw none. A wire is an electric
+  signal or a data link. Every other line carries fluid, so it takes a port.
+- A port is a flange pair in gray l7 on the outside face of the wall. A feedthrough is a
+  stub with a gray l7 flange and an alumina insulator that the pins pass through; on a
+  plate it stands on the plate. A gland is a steel lock nut inside the wall, and a hex
+  body and a dome cap outside it. Wires that pass a wall side by side, closer than their
+  marks are wide, share one mark.
+- Marks are computed from the lines on each layout, never stored, so they stay on the
+  wall when a line or a container moves. A custom outline marks lines where they cross
+  the drawn edge of its shapes, which the schematic traces as the outline draws. A shape
+  inside another, such as a window in a hull, marks nothing.
+- The outlines are the built-ins `outline_box`, `outline_can`, and `outline_cabinet`.
+  They draw only as walls, so the symbols tab does not list them.
+- A look can paint with a gray of the theme by its role: Ground, Box, Wall, Quiet, Line,
+  Rest, Text, or Key, which are gray l0, l1, l6, l7, l8, l9, l10, and l11. The symbol
+  editor offers it as Theme gray. A theme gray never takes the band of the theme.
+- A container draws its name above its wall, from its left edge, as a symbol draws its
+  label. A container with no name draws none, and shows Container in the layers panel.
+
+## ISO set
+
+- The library holds two sets of symbols: the full design, which is the default, and the
+  ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
+  Console remembers the pick for each schematic in its session. No setting changes the
+  set of a schematic, a symbol, or a viewer.
+- The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
+  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
+  Both sets start with the General group.
+- An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
+  filled with the ground, on lines that keep the full look. A solid mark takes the
+  symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
+  its F mark.
+- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
+  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
+  the colors of its entries never show. A symbol drawn in lines alone, such as an
+  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
+  fills its valve while open and its coil while energized.
+- The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
+  number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
+  symbol's color at the surface. Each keeps a tank's eight default points.
+- An ISO name is `iso_` and the name of the drawing it comes from, such as
+  `iso_ball_valve`. The check valve, cap, filter, and burst disc keep the names a
+  release shipped, such as `iso_check_valve`. No name in the set says ISO.
+- A pick of a set keeps the selected group when the set holds it, or a group of custom
+  symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
+  looks through the picked set.
+
 ## Schematic editing
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
@@ -85,6 +704,20 @@
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- A dimension grip edits one length. The Style tab shows that length in pixels at the
+  current scale. In a selection, a drag adds the same distance to each eligible symbol
+  until one reaches a limit. A typed value sets each length within its limits. Use whole
+  pixels for edits and readouts at every zoom. Keep fractional coordinates for centers
+  and connections.
+- Keep the mount in place when changing blade height, the inlet in place when changing
+  stack height and the pipe in place when raising a sensor. Space the ports of a
+  differential pressure transmitter about its center. Adjust the span and depth of an
+  immersion coil inside its frame, with both ports fixed. A tank sets the scale of a
+  fitted coil. A detached coil or one in an ordinary group has its own Scale control.
+- Junctions, vents, caps, drains, flanges, unions and instrument taps take their size
+  from the pipe. Omit Scale for these symbols, including in a mixed selection and when
+  pasting style. Preserve the scale of existing drawings. Changing another symbol into a
+  fitting resets its scale to 100%.
 - A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
   and the tab stays open. The next one lands right of it by its width plus 24 px, center
   aligned, while it has not moved. At the edge of the view, the next one starts a new
@@ -117,10 +750,14 @@
   comes first, then the handle nearest the grab point.
 - In Partner mode, a handle within one grid step of the line through the handle at the
   other end of its line snaps to that line, off the grid if necessary. A dashed guide
-  shows the match during the drag.
+  shows the match during the drag. For a straight chain of tees, the guide follows the
+  pipe through the tees to the far port.
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
+- Selection and resize grips follow the symbol's body. The opposite grip stays put
+  during a resize. A moving part keeps room for its travel. Effects such as sound waves
+  leave the grips in place, and labels stay clear of the effects.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
   without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
@@ -141,18 +778,27 @@
   copy.
 - The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
   junction the grip takes the press.
-- A junction shows only its tee grip: a ring on hover, a filled dot when selected. A
-  drag on the tee moves the junction, and every arm stays square. Hover on a tee tints
-  the lines that follow it, in the hover blue of a line.
+- A loose tee shows open pipe arms. Drag it by its body. The first two pipes replace the
+  arms they join. The third pipe hides any unused arm on a block tee.
+- A loose cross shows four open arms. Once a pipe joins it, the cross shows only
+  connected arms, just like a junction formed on a line.
+- The tee grip shows a ring on hover and a filled dot when selected. A drag on the grip
+  moves the junction and keeps the arms square. Hover on a tee tints the lines that
+  follow it in the hover blue of a line.
 - A selected line's end grip sits 16 px back from a tee, so the tee grip shows beside
   it. A drag on the end grip pulls the end off the tee.
 - A pulled end starts from the corners the line shows. A pulled end let go on empty
   canvas goes back. A new line let go there places a corner, and the pen goes on.
-- A connection point holds one line. A line dropped on a connection point in use joins
-  that point's line through a new tee 24 px out, one major grid step.
+- A connection point holds one line. Handles of one symbol at one point are one
+  connection point. A line dropped on a connection point in use joins that point's line
+  through a new tee 24 px out, one major grid step.
 - An old schematic's shared connection points become tees 24 px out when an editor first
   turns on edit mode, in one change that undo does not take back. A viewer never
   converts.
+- Drag a free port to a straight pipe or the open side of a rounded elbow to form a tee.
+  The preview shows the joint. A crossing alone makes no connection.
+- A small offset between facing ports eases into the pipe. Both ends stay square to
+  their ports. A larger offset leaves room for a bend away from the tee.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.

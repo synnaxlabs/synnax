@@ -277,10 +277,10 @@ var _ = Describe("ReadMigration", func() {
 			Key:      uuid.New(),
 			Channels: []v2.ReadChannel{str("short", 0), str("ok", 8), str("long", 400)},
 		}
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.ReadConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.ReadConfig]{
 			DB: db,
 		}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *v2.ReadConfig]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		core, logs := observer.New(zapcore.WarnLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -293,9 +293,9 @@ var _ = Describe("ReadMigration", func() {
 			Migrations:      []gorp.Migration{v3.ReadMigration},
 		})).To(Succeed())
 		var got v3.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.ReadConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.ReadConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		lengths := make([]uint16, len(got.Channels))
 		for i, ch := range got.Channels {
 			str, ok := ch.Variant.(v3.InputRegisterStringReadChannel)
@@ -359,10 +359,10 @@ var _ = Describe("WriteMigration", func() {
 				BaseWriteChannel: v2.BaseWriteChannel{Key: "reg"},
 			}}},
 		}
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.WriteConfig]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.WriteConfig]{
 			DB: db,
 		}))
-		Expect(gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
+		Expect(gorp.NewCreate[uuid.UUID, *v2.WriteConfig]().
 			Entry(&stored).Exec(ctx, db)).To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -370,9 +370,9 @@ var _ = Describe("WriteMigration", func() {
 			Migrations: []gorp.Migration{v3.WriteMigration},
 		})).To(Succeed())
 		var got v3.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.WriteConfig](stored.Key)).
-			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.WriteConfig](stored.Key)),
+			&got).Exec(ctx, db)).To(Succeed())
 		Expect(got.Channels).To(Equal([]v3.WriteChannel{
 			{Variant: v3.HoldingRegisterWriteChannel{
 				BaseWriteChannel: v3.BaseWriteChannel{Key: "reg"},

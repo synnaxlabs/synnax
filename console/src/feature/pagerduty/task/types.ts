@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { pagerduty, type task } from "@synnaxlabs/client";
+import { pagerduty, rack, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
-export const PREFIX = "pagerduty";
+export const PREFIX = rack.integrationZ.enum.pagerduty;
 export const ALERT_TYPE = `${PREFIX}_alert`;
 
 export interface AlertConfig extends pagerduty.Alert {}

@@ -153,14 +153,35 @@ class TestSeverableProxy:
             assert target.received == [b"ping"]
 
     def test_should_drop_a_link_whose_target_refuses(self) -> None:
+        # The proxy takes its port before the target port is freed, so the OS cannot
+        # give the proxy the target port. A proxy that dials itself never drops a link.
+        proxy = SeverableProxy(target_host="127.0.0.1", target_port=0)
         with socket.create_server(("127.0.0.1", 0)) as closed:
-            port = int(closed.getsockname()[1])
-        proxy = SeverableProxy(target_host="127.0.0.1", target_port=port)
+            proxy.target_port = int(closed.getsockname()[1])
         try:
             with _connect(proxy) as conn:
                 _expect_closed(conn)
         finally:
             proxy.close()
+
+    def test_should_stop_every_thread_when_closed(self) -> None:
+        """Should leave no thread behind once close returns."""
+        # A listener with no accept thread completes connects from its backlog, so
+        # the proxy is the only code here that starts threads.
+        with socket.create_server(("127.0.0.1", 0)) as target:
+            baseline = threading.active_count()
+            proxy = SeverableProxy(
+                target_host="127.0.0.1", target_port=target.getsockname()[1]
+            )
+            conns = [_connect(proxy) for _ in range(3)]
+            proxy.stall()
+            conns.append(_connect(proxy))
+            for conn in conns:
+                conn.sendall(b"ping")
+            proxy.close()
+            assert threading.active_count() == baseline
+            for conn in conns:
+                conn.close()
 
     def test_should_drop_a_link_held_by_a_stall_when_severed(
         self, proxy: SeverableProxy, target: Target
@@ -217,6 +238,26 @@ class TestSeverableProxy:
                 assert _round_trip(conn, b"ping") == b"ping"
         finally:
             proxy.close()
+
+    def test_should_replace_bytes_from_the_target(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        """Should change the replies of the target, but not the requests, until keep."""
+        proxy.replace(b"0.2.0", b"0.1.0")
+        with socket.create_connection(("127.0.0.1", proxy.port)) as s:
+            s.sendall(b"v0.2.0")
+            assert s.recv(64) == b"v0.1.0"
+            assert target.received == [b"v0.2.0"]
+            proxy.keep()
+            s.sendall(b"v0.2.0")
+            assert s.recv(64) == b"v0.2.0"
+
+    def test_should_refuse_to_replace_with_another_length(
+        self, proxy: SeverableProxy
+    ) -> None:
+        """Should raise when the new bytes would break the framing."""
+        with pytest.raises(ValueError, match="differ in length"):
+            proxy.replace(b"0.2.0", b"0.10.0")
 
 
 def _external_host() -> str | None:

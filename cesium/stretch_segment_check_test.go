@@ -15,7 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -29,11 +29,13 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		stop              func()
 		idx, narrow, wide cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	second := func(n telem.TimeStamp) telem.TimeStamp { return n * telem.SecondTS }
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		}, opts...)...))
@@ -45,9 +47,9 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		GinkgoHelper()
 		fs = xfs.NewMem()
 		open(ctx, opts...)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 		})
 		idx = GenerateChannelKey()
 		narrow, wide = GenerateChannelKey(), GenerateChannelKey()
@@ -61,7 +63,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		open(ctx, opts...)
 	}
 	// frame holds a sample of each of keys at each of stamps. A data sample holds the
@@ -121,7 +123,7 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		GinkgoHelper()
 		w := writerAt(ctx, keys, stamps[0], false)
 		commit(ctx, w, keys, stamps...)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// alignments returns the alignment of each stored stamp of the index, and checks
 	// that each data sample has the alignment of the stamp of its second.
@@ -161,16 +163,16 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 			commit(ctx, a, keys, second(10), second(11), second(12))
 			commit(ctx, c, keys, second(20), second(21), second(22))
 			if aFirst {
-				Expect(a.Close()).To(Succeed())
-				Expect(c.Close()).To(Succeed())
+				Expect(a.Close(ctx)).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
 			} else {
-				Expect(c.Close()).To(Succeed())
-				Expect(a.Close()).To(Succeed())
+				Expect(c.Close(ctx)).To(Succeed())
+				Expect(a.Close(ctx)).To(Succeed())
 			}
 			if between {
 				b := writerAt(ctx, keys, second(13), true)
 				commit(ctx, b, keys, second(13))
-				Expect(b.Close()).To(Succeed())
+				Expect(b.Close(ctx)).To(Succeed())
 			}
 			session(ctx, keys, second(23), second(24))
 			of := alignments(ctx)
@@ -219,33 +221,92 @@ var _ = Describe("Check: the open segment that a session goes on with", func() {
 		Expect(alignments(ctx)).To(Equal(of))
 	})
 
-	It("Should go on with the stretch when a file size cap sealed the segment of a "+
-		"data channel and not the segment of the clock, and store nothing of a writer "+
-		"of the data channel alone that starts in its gap, where the clock has no "+
-		"stamp", func(ctx SpecContext) {
-		// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill
-		// 32 bytes of its segment.
-		capped := cesium.WithFileSizeCap(32)
-		create(ctx, capped)
-		keys := []cesium.ChannelKey{idx, wide}
-		session(ctx, keys, second(10), second(11))
-		session(ctx, keys, second(13), second(14))
-		of := alignments(ctx)
-		Expect(of).To(HaveLen(4))
-		Expect(of[second(13)]).To(Equal(of[second(10)].AddSamples(2)))
-		Expect(of[second(14)]).To(Equal(of[second(10)].AddSamples(3)))
-		gap := []cesium.ChannelKey{wide}
-		w := writerAt(ctx, gap, second(12), true)
-		MustSucceed2(w.Write(ctx, frame(gap, second(12)), nil))
-		noStamp := SatisfyAll(
-			MatchError(index.ErrDiscontinuous),
-			MatchError(ContainSubstring("does not exist in the index")),
-		)
-		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
-		Expect(w.Commit(ctx, nil)).Error().To(noStamp)
-		Expect(w.Close()).To(noStamp)
-		Expect(alignments(ctx)).To(Equal(of))
-		reopen(ctx, capped)
-		Expect(alignments(ctx)).To(Equal(of))
-	})
+	// Two stamps fill 16 bytes of the clock's segment, and two samples of wide fill 32
+	// bytes of its segment, so the cap seals only the segment of wide.
+	DescribeTable("Should go on with the stretch of a clock in its open segment, and "+
+		"refuse a writer of a data channel alone that starts between two samples "+
+		"where the clock has no stamp",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			create(ctx, opts...)
+			keys := []cesium.ChannelKey{idx, wide}
+			session(ctx, keys, second(10), second(20))
+			session(ctx, keys, second(34), second(44))
+			of := alignments(ctx)
+			Expect(of).To(HaveLen(4))
+			Expect(of[second(34)]).To(Equal(of[second(10)].AddSamples(2)))
+			Expect(of[second(44)]).To(Equal(of[second(10)].AddSamples(3)))
+			refuse := func() {
+				GinkgoHelper()
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{wide},
+					Clock:    idx,
+					Start:    second(27),
+					Bounded:  true,
+				})).Error().To(SatisfyAll(
+					MatchError(domain.ErrWriteConflict),
+					MatchError(ContainSubstring(
+						"writer of key %d starts at %d, inside its stored data",
+						wide,
+						second(27),
+					)),
+				))
+				Expect(alignments(ctx)).To(Equal(of))
+			}
+			refuse()
+			reopen(ctx, opts...)
+			refuse()
+		},
+		Entry("when one segment holds both samples"),
+		Entry(
+			"when a file size cap sealed the segment of the first one",
+			cesium.WithFileSizeCap(32),
+		),
+	)
+
+	DescribeTable("Should store the sample of a data channel alone between two others "+
+		"when the clock has its stamp, and a file size cap sealed the segment of the "+
+		"first one",
+		func(ctx SpecContext, deleted bool) {
+			capped := cesium.WithFileSizeCap(32)
+			create(ctx, capped)
+			keys := []cesium.ChannelKey{idx, wide}
+			session(ctx, keys, second(10), second(20))
+			if deleted {
+				session(ctx, keys, second(30), second(40))
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{wide},
+					nil,
+					second(30).SpanRange(telem.Second),
+				)).To(Succeed())
+			} else {
+				session(ctx, []cesium.ChannelKey{idx}, second(30))
+				session(ctx, keys, second(40))
+			}
+			seconds := func() []byte {
+				GinkgoHelper()
+				var out []byte
+				for _, s := range MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, wide),
+				).Get(wide).Series {
+					for i := range int(s.Len()) {
+						out = append(out, s.Data[16*i])
+					}
+				}
+				return out
+			}
+			Expect(seconds()).To(Equal([]byte{10, 20, 40}))
+			of := alignments(ctx)
+			w := writerAt(ctx, []cesium.ChannelKey{wide}, second(30), true)
+			commit(ctx, w, []cesium.ChannelKey{wide}, second(30))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(seconds()).To(Equal([]byte{10, 20, 30, 40}))
+			Expect(alignments(ctx)).To(Equal(of))
+			reopen(ctx, capped)
+			Expect(seconds()).To(Equal([]byte{10, 20, 30, 40}))
+			Expect(alignments(ctx)).To(Equal(of))
+		},
+		Entry("after a delete of it", true),
+		Entry("after a session of the clock alone", false),
+	)
 })

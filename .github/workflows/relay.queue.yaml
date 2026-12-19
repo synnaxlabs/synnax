@@ -8,8 +8,10 @@
 # included in the file licenses/APL.txt.
 
 # Requeues the pull request of a merge group for which GitHub started no workflow, so
-# the queue does not wait 120 minutes for checks that never come. Then removes the first
-# entry that cannot merge, and comments why, so no person must find and pull it.
+# the queue does not wait 120 minutes for checks that never come, or reruns a failed
+# Relay - Merge group run, which leaves its group with no Review gate. Then removes the
+# first entry that cannot merge, and comments why, so no person must find and pull it,
+# or reruns its CI run when only an infrastructure job failed.
 # requeue_stalled.py and pull_unmergeable.py hold the rules. It runs apart from Relay -
 # Sweep, which runs only every 15 minutes.
 
@@ -31,6 +33,12 @@ jobs:
     name: Requeue stalled merge groups
     runs-on: [self-hosted, control]
     timeout-minutes: 10
+    # Lets GITHUB_TOKEN rerun the failed jobs of a merge group, as Merge - Rerun does,
+    # and mark a group commit with the Relay alert status. This file runs from the
+    # default branch, so the queued commit cannot edit the step that posts it.
+    permissions:
+      actions: write
+      statuses: write
     steps:
       # A queue add by GITHUB_TOKEN starts no workflow for the new merge group.
       - name: Create an App token
@@ -51,11 +59,13 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts
 
-      - name: Requeue the first stalled merge group
+      - name: Requeue a stalled merge group or rerun a failed relay
         # An explicit bash sets pipefail, so tee keeps the script's exit code.
         shell: bash
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          RERUN_TOKEN: ${{ github.token }}
+          RELAY_ALERT_SHAS: ${{ runner.temp }}/relay_alert_shas
         run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
 
       # A removal by the App token starts Cancel - Merge group, which frees the runners
@@ -65,14 +75,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          RERUN_TOKEN: ${{ github.token }}
         run:
           python3 -I .github/scripts/pull_unmergeable.py | tee -a
           "$RUNNER_TEMP/line.txt"
 
-      # It also runs after a failure, which can print the pull request it left out of
-      # the queue. Each line ends with its own link.
-      - name: Post the requeue and the removal to Slack
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+      # The removal script prints only a line that a person must act on, since its
+      # comment tells the author of a removal. This step also runs after a failure,
+      # which can print the pull request it left out of the queue, and after a failed
+      # sweep, which keeps the alert lines it printed. Each line ends with its own
+      # link.
+      - name: Post the lines to Slack
+        id: slack
+        if: ${{ always() && github.event_name == 'schedule' }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
@@ -81,6 +96,24 @@ jobs:
           jq --null-input --arg text "$line" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+      # The mark stops later sweeps from sending the alert again, so it goes on only
+      # once Slack has the line. When Slack fails, the next sweep sends it again.
+      - name: Mark the alerted merge group commits
+        if: ${{ always() && steps.slack.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          shas="$RUNNER_TEMP/relay_alert_shas"
+          [ -s "$shas" ] || exit 0
+          sort -u "$shas" | while read -r sha; do
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state=failure \
+              -f context="Relay alert" -f description="Sent to Slack" \
+              -f target_url="$RUN_URL" > /dev/null
+          done
 
   relay-failure:
     name: Relay the failure

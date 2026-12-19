@@ -45,7 +45,7 @@ func (h bindingHolder) GorpKey() string { return h.Key }
 // holderRef returns the weak, retargetable link of an E to the channel that ch points
 // at.
 func holderRef[E gorp.Entry[string]](
-	ch func(*E) *channel.Key,
+	ch func(E) *channel.Key,
 ) *gorp.KeyReference[string, E, channel.Key] {
 	type config = gorp.KeyReferenceConfig[string, E, channel.Key]
 	return gorp.NewKeyReference(config{
@@ -53,11 +53,11 @@ func holderRef[E gorp.Entry[string]](
 		Table:    "channel",
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
-		Targets:  func(h *E) []channel.Key { return []channel.Key{*ch(h)} },
+		Targets:  func(h E) []channel.Key { return []channel.Key{*ch(h)} },
 		Retarget: func(
 			_ context.Context,
 			_ gorp.Tx,
-			h *E,
+			h E,
 			to map[channel.Key]channel.Key,
 		) error {
 			if t, ok := to[*ch(h)]; ok {
@@ -74,8 +74,8 @@ var _ = Describe("Heal", func() {
 		svc      *channel.Service
 		groupSvc *group.Service
 		// displays retarget in a heal, and bindings keep the deleted key.
-		displays *gorp.Table[string, healHolder]
-		bindings *gorp.Table[string, bindingHolder]
+		displays *gorp.Table[string, *healHolder]
+		bindings *gorp.Table[string, *bindingHolder]
 	)
 	BeforeEach(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -86,20 +86,24 @@ var _ = Describe("Heal", func() {
 		cfg, groupSvc = serviceConfig(ctx, testutil.NewNode(ctx), db)
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
-		bindings = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, bindingHolder]{
-			DB:   db,
-			Name: "binding",
-			References: []gorp.Reference[string, bindingHolder]{
-				holderRef(func(h *bindingHolder) *channel.Key { return &h.Channel }),
-			},
-		}))
+		bindings = MustOpen(
+			gorp.OpenTable(ctx, gorp.TableConfig[string, *bindingHolder]{
+				DB:   db,
+				Name: "binding",
+				References: []gorp.Reference[string, *bindingHolder]{
+					holderRef(
+						func(h *bindingHolder) *channel.Key { return &h.Channel },
+					),
+				},
+			}),
+		)
 	})
 
 	createFolder := func(ctx SpecContext) group.Group {
@@ -134,9 +138,8 @@ var _ = Describe("Heal", func() {
 	held := func(ctx SpecContext, key string) channel.Key {
 		GinkgoHelper()
 		var h healHolder
-		Expect(displays.NewRetrieve().
-			Where(gorp.MatchKeys[string, healHolder](key)).
-			Entry(&h).
+		Expect(gorp.BindValue(displays.NewRetrieve().
+			Where(gorp.MatchKeys[string, *healHolder](key)), &h).
 			Exec(ctx, db)).To(Succeed())
 		return h.Channel
 	}
@@ -149,9 +152,10 @@ var _ = Describe("Heal", func() {
 	tombstoneKeys := func(ctx SpecContext) []channel.Key {
 		GinkgoHelper()
 		var ts []channel.Tombstone
-		Expect(gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-			Entries(&ts).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Tombstone](), &ts).
+				Exec(ctx, db),
+		).To(Succeed())
 		keys := make([]channel.Key, len(ts))
 		for i, t := range ts {
 			keys[i] = t.Key
@@ -389,9 +393,8 @@ var _ = Describe("Heal", func() {
 			del(ctx, dead.Key())
 			live := create(ctx, dead.Name, g)
 			Expect(held(ctx, display)).To(Equal(live.Key()))
-			Expect(bindings.NewRetrieve().
-				Where(gorp.MatchKeys[string, bindingHolder](binding.Key)).
-				Entry(&binding).
+			Expect(gorp.BindValue(bindings.NewRetrieve().
+				Where(gorp.MatchKeys[string, *bindingHolder](binding.Key)), &binding).
 				Exec(ctx, db)).To(Succeed())
 			Expect(binding.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
@@ -645,10 +648,10 @@ var _ = Describe("Heals with name validation off", func() {
 		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
 		cfg.ValidateNames = new(false)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
@@ -692,10 +695,10 @@ var _ = Describe("Heal across starts", func() {
 				Expect(first.Close()).To(Succeed())
 			}
 		})
-		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *healHolder]{
 			DB:   db,
 			Name: "display",
-			References: []gorp.Reference[string, healHolder]{
+			References: []gorp.Reference[string, *healHolder]{
 				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
 			},
 		}))
@@ -731,9 +734,8 @@ var _ = Describe("Heal across starts", func() {
 		second := MustOpen(channel.OpenService(ctx, cfg))
 		Expect(declare(second).Key()).To(Equal(builtin.Key()))
 		Expect(second.Heal(ctx)).To(Succeed())
-		Expect(displays.NewRetrieve().
-			Where(gorp.MatchKeys[string, healHolder](display.Key)).
-			Entry(&display).
+		Expect(gorp.BindValue(displays.NewRetrieve().
+			Where(gorp.MatchKeys[string, *healHolder](display.Key)), &display).
 			Exec(ctx, db)).To(Succeed())
 		Expect(display.Channel).To(Equal(builtin.Key()))
 	})

@@ -20,12 +20,14 @@ import (
 	"strings"
 	"time"
 
+	ws "github.com/fasthttp/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,14 +38,12 @@ var _ = Describe("HTTP", func() {
 	)
 	// serve serves the router and fallback on a new insecure server.
 	serve := func(
-		ctx context.Context,
 		fallback http.Handler,
 		debug bool,
 		configure ...func(*server.SecureHTTPBranch),
 	) *server.SecureHTTPBranch {
 		GinkgoHelper()
 		router = MustSucceed(fhttp.NewRouter(
-			ctx,
 			fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 		))
 		router.NewUnaryServer[int, int]("/api/basic").BindHandler(
@@ -54,12 +54,12 @@ var _ = Describe("HTTP", func() {
 			c(branch)
 		}
 		srv := MustOpen(server.Serve(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Debug:     new(debug),
 			Branches:  []server.Branch{branch},
 		}))
-		base = "http://" + srv.Addresses()[0].String()
+		base = "http://" + xnet.HostPort(srv.Addresses()[0], 0)
 		return branch
 	}
 	do := func(ctx context.Context, method, path string, header http.Header) *http.Response {
@@ -79,7 +79,7 @@ var _ = Describe("HTTP", func() {
 	}
 
 	It("Should serve the router under /api/", func(ctx context.Context) {
-		serve(ctx, nil, false)
+		serve(nil, false)
 		res := do(ctx, http.MethodPost, "/api/basic", jsonHeader())
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		var got int
@@ -90,7 +90,7 @@ var _ = Describe("HTTP", func() {
 	It(
 		"Should send a request outside /api/ to the fallback",
 		func(ctx context.Context) {
-			serve(ctx, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			serve(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusTeapot)
 			}), false)
 			Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
@@ -101,7 +101,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should answer 404 outside /api/ without a fallback", func(ctx context.Context) {
-		serve(ctx, nil, false)
+		serve(nil, false)
 		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
 			To(Equal(http.StatusNotFound))
 	})
@@ -109,11 +109,11 @@ var _ = Describe("HTTP", func() {
 	Describe("Timeouts", func() {
 		It("Should end a request whose body stalls", func(ctx context.Context) {
 			readErr := make(chan error, 1)
-			serve(ctx, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			serve(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 				_, err := io.ReadAll(r.Body)
 				readErr <- err
 			}), false, func(b *server.SecureHTTPBranch) {
-				b.BodyReadTimeout = 50 * time.Millisecond
+				b.ReadTimeout = 50 * time.Millisecond
 			})
 			conn := MustSucceed(net.Dial("tcp", strings.TrimPrefix(base, "http://")))
 			DeferCleanup(conn.Close)
@@ -125,7 +125,7 @@ var _ = Describe("HTTP", func() {
 		})
 
 		It(
-			"Should not end a handler that runs past the body timeout",
+			"Should not end a handler that runs past the read timeout",
 			func(ctx context.Context) {
 				var (
 					read     = make(chan struct{})
@@ -133,7 +133,6 @@ var _ = Describe("HTTP", func() {
 					release  = make(chan struct{})
 				)
 				serve(
-					ctx,
 					http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						MustSucceed(io.ReadAll(r.Body))
 						close(read)
@@ -146,7 +145,7 @@ var _ = Describe("HTTP", func() {
 					}),
 					false,
 					func(b *server.SecureHTTPBranch) {
-						b.BodyReadTimeout = 50 * time.Millisecond
+						b.ReadTimeout = 50 * time.Millisecond
 					},
 				)
 				sent := make(chan *http.Response, 1)
@@ -172,7 +171,6 @@ var _ = Describe("HTTP", func() {
 					done    = make(chan struct{})
 				)
 				branch := serve(
-					ctx,
 					http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 						defer close(done)
 						close(started)
@@ -211,7 +209,7 @@ var _ = Describe("HTTP", func() {
 		It(
 			"Should let a page on any origin read a response",
 			func(ctx context.Context) {
-				serve(ctx, nil, false)
+				serve(nil, false)
 				header := jsonHeader()
 				header.Set("Origin", "https://example.com")
 				res := do(ctx, http.MethodPost, "/api/basic", header)
@@ -221,7 +219,7 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should answer a preflight request", func(ctx context.Context) {
-			serve(ctx, nil, false)
+			serve(nil, false)
 			res := do(ctx, http.MethodOptions, "/api/basic", http.Header{
 				"Origin":                         {"https://example.com"},
 				"Access-Control-Request-Method":  {"POST"},
@@ -238,7 +236,7 @@ var _ = Describe("HTTP", func() {
 
 	DescribeTable("Should serve pprof only in debug mode",
 		func(ctx context.Context, debug bool, status int) {
-			serve(ctx, nil, debug)
+			serve(nil, debug)
 			Expect(do(ctx, http.MethodGet, "/debug/pprof/", nil).StatusCode).
 				To(Equal(status))
 		},
@@ -247,7 +245,7 @@ var _ = Describe("HTTP", func() {
 	)
 
 	It("Should interrupt a request in flight when it stops", func(ctx context.Context) {
-		branch := serve(ctx, nil, false)
+		branch := serve(nil, false)
 		entered := make(chan struct{})
 		router.NewUnaryServer[int, int]("/api/wait").BindHandler(
 			func(ctx context.Context, _ int) (int, error) {
@@ -277,5 +275,35 @@ var _ = Describe("HTTP", func() {
 		var pld errors.Payload
 		Expect(json.UnmarshalRead(got.Body, &pld)).To(Succeed())
 		Expect(pld.Type).To(Equal("freighter.interrupted"))
+	})
+
+	It("Should end an open stream on Stop while the router runs", func(
+		ctx SpecContext,
+	) {
+		branch := serve(nil, false)
+		var (
+			entered = make(chan struct{})
+			ended   = make(chan error, 1)
+		)
+		router.NewStreamServer[int, int]("/api/stream").BindHandler(func(
+			ctx context.Context,
+			_ freighter.ServerStream[int, int],
+		) error {
+			close(entered)
+			<-ctx.Done()
+			ended <- context.Cause(ctx)
+			return nil
+		})
+		StartRun(router.Run)
+		conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+			ctx,
+			"ws"+strings.TrimPrefix(base, "http")+"/api/stream",
+			jsonHeader(),
+		))
+		Expect(res.Body.Close()).To(Succeed())
+		DeferCleanup(conn.Close)
+		Eventually(entered).Should(BeClosed())
+		branch.Stop()
+		Eventually(ended).Should(Receive(MatchError(context.Canceled)))
 	})
 })

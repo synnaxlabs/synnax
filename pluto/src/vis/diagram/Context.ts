@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import type { xy } from "@synnaxlabs/x";
 
 import { Viewport } from "@/viewport";
 import { diagram } from "@/vis/diagram/aether";
@@ -34,6 +35,9 @@ export interface ContextValue {
   /** How drags snap, or undefined when the diagram does not snap. */
   snap?: snap.State;
   onSnapChange: (state: snap.State) => void;
+  /** Overrides the node position from React Flow when a resize changes a different
+   * box than the node's. */
+  setResizePosition: (key: string, position: xy.XY | null) => void;
 }
 
 export const [Context, useContext] = context.create<ContextValue>({
@@ -48,6 +52,7 @@ export const [Context, useContext] = context.create<ContextValue>({
     onSnapChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},
+    setResizePosition: () => {},
     viewportMode: "select",
     visible: true,
     zoom: () => {},

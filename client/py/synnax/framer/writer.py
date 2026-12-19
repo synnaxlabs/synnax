@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from enum import Enum
 from typing import Literal, NoReturn, TypeAlias, overload, override
 from uuid import uuid4
@@ -18,9 +21,12 @@ from pydantic import BaseModel
 import synnax.channel.payload as channel
 from freighter import (
     EOF,
+    AsyncStream,
+    AsyncStreamClient,
     ExceptionPayload,
     Stream,
     StreamClient,
+    StreamClosed,
 )
 from freighter.transport import P
 from freighter.websocket import Message
@@ -36,6 +42,8 @@ from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
+
+_ENDPOINT = "/frame/write"
 
 
 class WriterCommand(int, Enum):
@@ -151,6 +159,65 @@ def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
 class WriterClosed(Error): ...
 
 
+def open_config(
+    *,
+    keys: list[channel.Key],
+    start: CrudeTimestamp | None,
+    name: str,
+    group: int,
+    authorities: CrudeAuthority | list[CrudeAuthority],
+    mode: CrudeWriterMode,
+    err_on_unauthorized: bool,
+    enable_auto_commit: bool,
+    auto_index_persist_interval: TimeSpan,
+    auto_index: bool,
+) -> WriterConfig:
+    """Returns the config that opens a writer under a new control subject."""
+    return WriterConfig(
+        control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
+        keys=keys,
+        start=None if start is None else Timestamp(start),
+        authorities=normalize(authorities),
+        mode=_parse_writer_mode(mode),
+        err_on_unauthorized=err_on_unauthorized,
+        enable_auto_commit=enable_auto_commit,
+        auto_index_persist_interval=auto_index_persist_interval,
+        auto_index=auto_index,
+    )
+
+
+def _authority_request(
+    adapter: WriteFrameAdapter,
+    value: (
+        dict[channel.Key | str | channel.Payload, CrudeAuthority]
+        | channel.Key
+        | str
+        | CrudeAuthority
+    ),
+    authority: CrudeAuthority | None,
+) -> WriterRequest:
+    if isinstance(value, int) and authority is None:
+        cfg = WriterConfig(keys=[], authorities=[value])
+    else:
+        auth_map: dict[channel.Key | str | channel.Payload, CrudeAuthority]
+        if isinstance(value, (channel.Key, str)):
+            if authority is None:
+                raise ValueError(
+                    "authority must be provided when setting a single channel"
+                )
+            auth_map = {value: authority}
+        elif isinstance(value, dict):
+            auth_map = value
+        else:
+            raise ValueError(f"unexpected authority value type: {type(value)}")
+        resolved = adapter.adapt_dict_keys(auth_map)
+        cfg = WriterConfig(
+            keys=list(resolved.keys()),
+            authorities=list(resolved.values()),
+        )
+    return WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg)
+
+
 class Writer:
     """A writer is used to write telemetry to a set of channels in time order. It
     should not be constructed directly, and should instead be created using the Synnax
@@ -220,13 +287,14 @@ class Writer:
         self._adapter = adapter
         self._registry = registry
         client = client.with_codec(_WSWriterCodec(adapter.codec))
-        self._stream = client.stream("/frame/write", WriterRequest, WriterResponse)
-        config = WriterConfig(
-            control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
+        self._stream = client.stream(_ENDPOINT, WriterRequest, WriterResponse)
+        config = open_config(
             keys=self._adapter.keys,
-            start=None if self.start is None else Timestamp(self.start),
-            authorities=normalize(authorities),
-            mode=_parse_writer_mode(mode),
+            start=start,
+            name=name,
+            group=group,
+            authorities=authorities,
+            mode=mode,
             err_on_unauthorized=err_on_unauthorized,
             enable_auto_commit=enable_auto_commit,
             auto_index_persist_interval=auto_index_persist_interval,
@@ -273,7 +341,8 @@ class Writer:
             4. A dictionary of channel ids to series i.e. write the series for the
             given channel id.
             5. A pandas DataFrame where the columns are the channel ids and the rows
-            are the series to write.
+            are the series to write. A blank or NaN cell raises a ValueError, except a
+            None for a JSON channel. To store NaN, use a dictionary.
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
@@ -380,26 +449,7 @@ class Writer:
         """
         if self._close_exc is not None:
             raise self._close_exc
-        if isinstance(value, int) and authority is None:
-            cfg = WriterConfig(keys=[], authorities=[value])
-        else:
-            auth_map: dict[channel.Key | str | channel.Payload, CrudeAuthority]
-            if isinstance(value, (channel.Key, str)):
-                if authority is None:
-                    raise ValueError(
-                        "authority must be provided when setting a single channel"
-                    )
-                auth_map = {value: authority}
-            elif isinstance(value, dict):
-                auth_map = value
-            else:
-                raise ValueError(f"unexpected authority value type: {type(value)}")
-            resolved = self._adapter.adapt_dict_keys(auth_map)
-            cfg = WriterConfig(
-                keys=list(resolved.keys()),
-                authorities=list(resolved.values()),
-            )
-        self._exec(WriterRequest(command=WriterCommand.SET_AUTHORITY, config=cfg))
+        self._exec(_authority_request(self._adapter, value, authority))
 
     def commit(self) -> Timestamp:
         """Commits the written frames to the database, and returns once the Core
@@ -480,3 +530,281 @@ class Writer:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+class AsyncWriter:
+    """An asynchronous version of the Writer class. Do not instantiate it directly. Use
+    the open_async_writer method of the framer Client instead.
+
+    Await each call before you make the next one: a call made while another one runs
+    raises a RuntimeError. A canceled write leaves the writer usable, but the Core may
+    still receive its data. After a canceled commit, commit_result, or set_authority,
+    such as one in an asyncio.timeout that expires, each later call raises a
+    RuntimeError. Close the writer and open a new one.
+
+    Another task can close the writer while a call waits. The waiting call gets its
+    reply, or raises WriterClosed when the stream ends first. Each later call raises
+    WriterClosed.
+    """
+
+    _client: AsyncStreamClient
+    _stream: AsyncStream[WriterRequest, WriterResponse]
+    _adapter: WriteFrameAdapter
+    _registry: Registry
+    _close_exc: Exception | None
+    # _busy is True while a call runs. A canceled call that has a reply leaves it True,
+    # because the next command would read the reply of the canceled one.
+    _busy: bool
+    _closed: bool
+    # _reading is held by the one task that reads the stream: a command or the close.
+    _reading: asyncio.Lock
+
+    def __init__(
+        self,
+        *,
+        client: AsyncStreamClient,
+        adapter: WriteFrameAdapter,
+        registry: Registry,
+    ) -> None:
+        self._client = client
+        self._adapter = adapter
+        self._registry = registry
+        self._close_exc = None
+        self._busy = False
+        self._closed = False
+        self._reading = asyncio.Lock()
+
+    async def _open(self, config: WriterConfig) -> None:
+        client = self._client.with_codec(_WSWriterCodec(self._adapter.codec))
+        self._stream = await client.stream(_ENDPOINT, WriterRequest, WriterResponse)
+        try:
+            await self._stream.send(
+                WriterRequest(command=WriterCommand.OPEN, config=config)
+            )
+            await self._stream.receive()
+        except BaseException:
+            await self._drop()
+            raise
+
+    @overload
+    async def write(
+        self,
+        channels_or_data: channel.Params,
+        series: CrudeSeries | list[CrudeSeries],
+    ) -> None: ...
+
+    @overload
+    async def write(
+        self,
+        channels_or_data: CrudeFrame[K],
+    ) -> None: ...
+
+    async def write(
+        self,
+        channels_or_data: channel.Params | CrudeFrame[K],
+        series: CrudeSeries | list[CrudeSeries] | None = None,
+    ) -> None:
+        """Writes the given data to the database. Takes the formats, and follows the
+        rules, of Writer.write. Returns before the Core has written the data.
+
+        :raises: If the writer has accumulated an error. Once write throws, all
+            subsequent calls to write and/or commit will also fail. At this point, the
+            writer must be closed and re-opened in order to continue writing.
+        """
+        with self._call(has_reply=False):
+            if not self._adapter.is_cached(channels_or_data):
+                await asyncio.to_thread(self._adapter.resolve, channels_or_data, series)
+            # A conversion warning names the caller only when adapt runs here.
+            frame = self._adapter.adapt(channels_or_data, series)
+            with suppress(TimeoutError):
+                await self._exec(
+                    WriterRequest(
+                        command=WriterCommand.WRITE, frame=frame.to_payload()
+                    ),
+                    0,
+                )
+
+    @overload
+    async def set_authority(self, value: CrudeAuthority) -> None: ...
+
+    @overload
+    async def set_authority(
+        self,
+        value: channel.Key | str,
+        *,
+        authority: CrudeAuthority,
+    ) -> None: ...
+
+    @overload
+    async def set_authority(
+        self,
+        value: dict[channel.Key | str | channel.Payload, CrudeAuthority],
+    ) -> None: ...
+
+    async def set_authority(
+        self,
+        value: (
+            dict[channel.Key | str | channel.Payload, CrudeAuthority]
+            | channel.Key
+            | str
+            | CrudeAuthority
+        ),
+        *,
+        authority: CrudeAuthority | None = None,
+    ) -> None:
+        """Sets the control authority for channels the writer is writing to, with the
+        call signatures of Writer.set_authority.
+
+        :param value: Either an authority level (int) to apply to all channels, a
+            channel key/name to set authority for a single channel, or a dictionary
+            mapping channels to their authority levels.
+        :param authority: The authority level when setting for a single channel.
+            Required when value is a channel key or name, ignored otherwise.
+        :raises ValueError: If a single channel is specified without an authority value.
+        :raises: Any accumulated error from previous writer operations.
+        """
+        with self._call(has_reply=True):
+            if isinstance(value, int) or self._adapter.is_cached(value):
+                req = _authority_request(self._adapter, value, authority)
+            else:
+                req = await asyncio.to_thread(
+                    _authority_request, self._adapter, value, authority
+                )
+            await self._exec(req)
+
+    async def commit(self) -> Timestamp:
+        """Commits the written frames to the database, and returns once the Core
+        answers.
+
+        :returns: The end of the committed time range. Zero if the commit lacked control
+            or the writer writes only virtual channels. Use commit_result to learn
+            whether the Core refused data.
+        :raises: An exception if the commit fails or any calls to previous writer
+            methods have thrown an exception. Once commit fails, the writer must be
+            closed and re-opened to continue use.
+        """
+        return (await self.commit_result()).end
+
+    async def commit_result(self) -> CommitResult:
+        """Commits like commit, and also reports whether the Core refused data.
+
+        :returns: The result of the commit.
+        :raises WriterClosed: If the writer was closed before the commit.
+        :raises EOF: If the Core ends the stream during the commit.
+        :raises ValidationError: If the Core rejects the commit.
+        """
+        with self._call(has_reply=True):
+            res = await self._exec(WriterRequest(command=WriterCommand.COMMIT))
+        return CommitResult(end=res.end, authorized=res.authorized)
+
+    async def close(self) -> None:
+        """Closes the writer, raising any accumulated error encountered during
+        operation. A writer MUST be closed after use, also after a canceled call. We
+        recommend using the writer as an async context manager to ensure that it is
+        closed properly.
+
+        It is safe to close while another task waits in a call: the close waits until
+        that call ends. The connection is always freed, also when the close raises or is
+        canceled.
+        """
+        self._closed = True
+        try:
+            if self._close_exc is None:
+                # A receive finds the error of a stream that the Core ended.
+                with suppress(EOF):
+                    await self._stream.close_send()
+            async with self._reading:
+                while self._close_exc is None:
+                    exc: Exception | None
+                    try:
+                        exc = self._registry.decode((await self._stream.receive()).err)
+                    except EOF:
+                        exc = WriterClosed()
+                    except Exception as recv_exc:
+                        exc = recv_exc
+                    # A canceled close in another task sets it and drops the connection.
+                    if self._close_exc is None:
+                        self._close_exc = exc
+        except asyncio.CancelledError:
+            if self._close_exc is None:
+                self._close_exc = WriterClosed()
+            await self._drop()
+            raise
+        finally:
+            if self._close_exc is None:
+                self._close_exc = WriterClosed()
+            await self._stream.close()
+        if not isinstance(self._close_exc, WriterClosed):
+            raise self._close_exc
+
+    async def _drop(self) -> None:
+        # Skips the wait for the closing handshake, which a Core that does not answer
+        # makes long.
+        with suppress(TimeoutError):
+            async with asyncio.timeout(0):
+                await self._stream.close()
+
+    def _check_open(self) -> None:
+        if self._close_exc is not None:
+            raise self._close_exc
+        if self._closed:
+            raise WriterClosed
+
+    @contextmanager
+    def _call(self, *, has_reply: bool) -> Generator[None]:
+        self._check_open()
+        if self._busy:
+            raise RuntimeError(
+                "another call on this writer has not finished: await each call before "
+                "the next, and after a canceled commit or set_authority, close the "
+                "writer and open a new one"
+            )
+        self._busy = True
+        try:
+            yield
+        except asyncio.CancelledError:
+            self._busy = has_reply
+            raise
+        except Exception:
+            self._busy = False
+            raise
+        self._busy = False
+
+    async def _exec(
+        self, req: WriterRequest, wait: float | None = None
+    ) -> WriterResponse:
+        async with self._reading:
+            # The writer can close while the call retrieves a channel.
+            self._check_open()
+            try:
+                await self._stream.send(req)
+            except Exception as send_exc:
+                await self._fail(send_exc)
+            while True:
+                try:
+                    res = await self._stream.receive(timeout=wait)
+                except TimeoutError:
+                    raise
+                except Exception as recv_exc:
+                    await self._fail(recv_exc)
+                decoded_exc = self._registry.decode(res.err)
+                if decoded_exc is not None:
+                    await self._fail(decoded_exc)
+                if res.command == req.command:
+                    return res
+
+    async def _fail(self, exc: Exception) -> NoReturn:
+        # A canceled close drops the connection under the call that it waited for.
+        if isinstance(self._close_exc, WriterClosed):
+            raise self._close_exc
+        if self._closed and isinstance(exc, (EOF, StreamClosed)):
+            exc = WriterClosed()
+        self._close_exc = exc
+        await self._stream.close_send()
+        raise exc
+
+    async def __aenter__(self) -> AsyncWriter:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()

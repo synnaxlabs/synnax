@@ -185,6 +185,33 @@ keeps the data in a Docker volume named `synnax-data`. The license is bound to t
 `--mac-address`, so keep the same address when you recreate or upgrade the container. To
 start the same container again later, run `docker start synnax`.
 
+To use Docker Compose instead, put this in a `docker-compose.yml` file:
+
+```yaml
+services:
+  synnax:
+    image: synnaxlabs/synnax
+    container_name: synnax
+    mac_address: 02:5a:00:00:00:01
+    ports:
+      - 9090:9090
+    volumes:
+      - synnax-data:/synnax/synnax-data
+    command: ["--listen=localhost:9090", "--insecure"]
+
+volumes:
+  synnax-data:
+    name: synnax-data
+```
+
+Then run `docker compose up` in the same folder. The `name` key keeps the volume name
+`synnax-data`, so the volume is the same as with `docker run`. If you started the Core
+with `docker run` before, first remove that container with
+`docker stop synnax && docker rm synnax`. The volume and its data stay. To start the
+Core again when Docker starts, add `restart: unless-stopped`, and add
+`stop_grace_period: 30s` so that the Core shuts down cleanly. See
+[Run the Core as a service](/reference/enterprise/service).
+
 </Fragment>
 
 <Fragment slot="Linux">
@@ -218,9 +245,9 @@ synnax start --listen=localhost:9090 --insecure
 | `--listen=localhost:9090` | The address of the Core.               |
 | `--insecure`              | Run without TLS. Use it to learn only. |
 
-The Core keeps its data in a `synnax-data` folder and its logs in a `synnax-logs`
-folder, in the folder where you ran the command. It listens on port 9090 of every
-network interface of the computer, so other computers on your network can reach it. Your
+The Core keeps its data in a `synnax-data` folder in the folder where you ran the
+command, and writes its logs to the terminal. It listens on port 9090 of every network
+interface of the computer, so other computers on your network can reach it. Your
 firewall can ask you to allow the connection.
 
 To stop the Core, press **Ctrl+C** in the terminal. For other flags, see the
@@ -236,8 +263,9 @@ The Core serves the Synnax Console to your web browser. When the Core starts wit
 license, its log prints the address to open.
 
 1. In a web browser on the same computer, go to `http://localhost:9090`.
-2. Enter the username `synnax` and the password `seldon`. These are the credentials of
-   the root user of a new Core.
+2. Enter the username `synnax` and the password in the `root-password` file of the
+   `synnax-data` folder. The Core made this random password for its root user at the
+   first start. With Docker, run `docker exec synnax cat synnax-data/root-password`.
 3. Click **Log in**.
 
 The Console shows **This Core needs a license**. The Core refuses all other requests
@@ -254,6 +282,9 @@ The Console is also a desktop application for Windows and macOS. To use it, see
 2. Select the license, enter a **Machine name**, and click **Activate**.
 3. Go back to the Console. It gets the license key from the portal and shows
    **Projects**.
+4. Give the root user a new password, as in
+   [Set a password](/reference/enterprise/users#set-a-password). Then delete the
+   `root-password` file.
 
 The Core stores the key in its data folder, so it stays active after a restart. To give
 the key at start instead, click **Download key file** on the portal, and pass the file

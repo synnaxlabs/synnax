@@ -34,6 +34,10 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, opts, failing, db, stop = nil, nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		d := MustSucceed(
@@ -42,12 +46,12 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				"",
 				append(
 					opts,
-					cesium.WithFS(fs),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithLogFileSize(minLogFileSize),
 				)...,
 			),
 		)
-		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
+		DeferCleanup(func(ctx SpecContext) { Expect(d.Close(ctx)).To(Succeed()) })
 		db, stop = d, StartRun(d.Run)
 	}
 	// setup opens a database on a disk in memory whose segment syncs fail while failing
@@ -106,22 +110,22 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 		return values(iter.Value())
 	}
 	// rest returns the samples of each later chunk of iter.
-	rest := func(iter *cesium.Iterator) []int64 {
+	rest := func(ctx context.Context, iter *cesium.Iterator) []int64 {
 		GinkgoHelper()
 		var got []int64
-		for iter.Next(cesium.AutoSpan) {
+		for iter.Next(ctx, cesium.AutoSpan) {
 			got = append(got, chunk(iter)...)
 		}
 		return got
 	}
-	openIterator := func(chunk int64) *cesium.Iterator {
+	openIterator := func(ctx context.Context, chunk int64) *cesium.Iterator {
 		GinkgoHelper()
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:        telem.TimeRangeMax,
 			Channels:      []cesium.ChannelKey{data},
 			AutoChunkSize: chunk,
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		return iter
 	}
 
@@ -133,7 +137,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			w0 := writer(ctx, 13_500)
 			MustSucceed2(w0.Write(ctx, frame(13_500), nil))
 			MustSucceed2(w0.Commit(ctx, nil))
-			Expect(w0.Close()).To(Succeed())
+			Expect(w0.Close(ctx)).To(Succeed())
 			w := writer(ctx, 10_000)
 			MustSucceed2(w.Write(ctx, frame(10_000, 11_000, 12_000, 13_000), nil))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -141,8 +145,8 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			Expect(read(ctx)).To(Equal(first))
 			// An iterator that loads its view before the next commit reads the samples
 			// of that view, each once and in order, while the next commit lands.
-			iter := openIterator(3)
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			iter := openIterator(ctx, 3)
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			got := chunk(iter)
 			MustSucceed2(w.Write(ctx, frame(14_000, 15_000, 16_000, 17_000), nil))
 			refused := SatisfyAll(
@@ -155,13 +159,13 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 			// A read of the whole key runs before the iterator reads on, as a read can
 			// grow the offset tables of the ranges that the iterator reads.
 			full := read(ctx)
-			got = append(got, rest(iter)...)
+			got = append(got, rest(ctx, iter)...)
 			Expect(iter.Close()).To(Succeed())
 			Expect(got).To(Equal(first))
 			Expect(full).To(Equal(first))
-			Expect(w.Close()).To(refused)
+			Expect(w.Close(ctx)).To(refused)
 			stop()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			open(ctx)
 			Expect(read(ctx)).To(Equal(first))
 		},
@@ -179,22 +183,22 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				MustSucceed2(w.Write(ctx, frame(start, start+1), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Sync(ctx)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 				want = append(want, start, start+1)
 			}
 			w := writer(ctx, 50)
 			MustSucceed2(w.Write(ctx, frame(50, 51), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			iter := openIterator(2)
-			Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+			iter := openIterator(ctx, 2)
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 			Expect(chunk(iter)).To(Equal([]int64{50, 51}))
 			failing.Store(true)
 			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
-			Expect(rest(iter)).To(Equal(want))
+			Expect(rest(ctx, iter)).To(Equal(want))
 			Expect(iter.Close()).To(Succeed())
 			Expect(read(ctx)).To(Equal(want))
 			failing.Store(false)
-			Expect(w.Close()).To(MatchError(errTakeBackSync))
+			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
 		},
 		Entry("with two durable stretches after it", int64(100), int64(300)),
 		Entry("with three durable stretches after it",

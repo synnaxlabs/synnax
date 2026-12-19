@@ -148,26 +148,12 @@ describe("useSelect", () => {
       });
     });
 
-    it("should select the clicked item on shift when the anchor left the order", () => {
+    it.each([
+      ["select the clicked item", {}],
+      ["not replace", { replaceOnSingle: true }],
+    ])("should %s on shift when the anchor left the order", (_, props) => {
       let data = ["1", "2", "3"];
-      const { result, rerender } = renderMultiple({}, [], () => data);
-      act(() => result.current.onSelect("1"));
-      act(() => {
-        data = ["2", "3", "4"];
-        rerender();
-      });
-      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
-      act(() => result.current.onSelect("3"));
-      expect(result.current.value).toEqual(["1", "3"]);
-    });
-
-    it("should not replace on shift when the anchor left the order", () => {
-      let data = ["1", "2", "3"];
-      const { result, rerender } = renderMultiple(
-        { replaceOnSingle: true },
-        [],
-        () => data,
-      );
+      const { result, rerender } = renderMultiple(props, [], () => data);
       act(() => result.current.onSelect("1"));
       act(() => {
         data = ["2", "3", "4"];

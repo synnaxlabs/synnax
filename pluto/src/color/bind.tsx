@@ -40,6 +40,10 @@ export const useBinding = (
   const client = Synnax.use();
   const canCreate = Access.useCreateGranted(color.TYPE_RESOURCE_ID);
   const canCreatePalette = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
+  // Made apart from the library, so they keep their identity when a color changes.
+  const onNamedChange = (key: color.Key): void => onChange({ type: "named", key });
+  const hasSwatchMenu = (key: color.Key): boolean =>
+    Access.updateGranted({ client, id: color.resourceID(key) });
   return {
     value: resolve(value),
     onChange: (c) => onChange(c == null ? undefined : { type: "fixed", value: c }),
@@ -49,11 +53,10 @@ export const useBinding = (
         : {
             palettes,
             named: value?.type === "named" ? value.key : undefined,
-            onNamedChange: (key) => onChange({ type: "named", key }),
+            onNamedChange,
             paletteEnd: canCreate ? <CreateSwatch /> : undefined,
             swatchMenu: <SwatchMenu />,
-            hasSwatchMenu: (key) =>
-              Access.updateGranted({ client, id: color.resourceID(key) }),
+            hasSwatchMenu,
             footer: canCreate && canCreatePalette ? <CreatePalette /> : undefined,
             customFooter: canCreate ? <SaveToLibrary /> : undefined,
           },

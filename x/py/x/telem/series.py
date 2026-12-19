@@ -47,11 +47,18 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.data_type import CrudeDataType, DataType
 from x.telem.size import Size
-from x.telem.time_range import TimeRange
+from x.telem.time_range import CrudeTimeRange, TimeRange
 from x.telem.time_span import TimeSpan
 from x.telem.timestamp import Timestamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
+# NumPy wraps a datetime64 of these units that overflows nanoseconds instead of raising:
+# years and months in every release, and each unit coarser than nanoseconds before 2.5.
+_WRAPPING_UNITS = (
+    {"Y", "M"}
+    if np.lib.NumpyVersion(np.__version__) >= "2.5.0"
+    else {"Y", "M", "W", "D", "h", "m", "s", "ms", "us"}
+)
 
 SampleValue: TypeAlias = (
     np.number | np.bool_ | uuid.UUID | Timestamp | bytes | JsonValue
@@ -313,7 +320,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         data: CrudeSeries | MultiSeries,
         *,
         data_type: CrudeDataType | None = None,
-        time_range: TimeRange | None = None,
+        time_range: CrudeTimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
         clock: int | None = None,
@@ -372,7 +379,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             else:
                 data_type = data_type or DataType(arr.dtype)
                 if arr.dtype.kind == "M":
-                    arr = arr.astype("datetime64[ns]")
+                    arr = _to_nanoseconds(arr)
                 if data_type.has_np:
                     data_ = arr.astype(data_type.np).tobytes()
                 else:
@@ -392,7 +399,11 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             data_ = data
         self.data_type = data_type
         self.data = data_
-        self.time_range = time_range
+        self.time_range = (
+            time_range
+            if time_range is None or isinstance(time_range, TimeRange)
+            else TimeRange(time_range)
+        )
         self.alignment = Alignment(0) if align is None else align
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
@@ -560,14 +571,16 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             upper=int(self.alignment) + len(self) * self.alignment_multiple,
         )
 
-    def astype(self, data_type: DataType) -> Series:
+    def astype(self, data_type: CrudeDataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
         each other. They and STRING convert to JSON, where each sample is a JSON number,
         boolean, or string.
 
         :raises TypeError: When the Series cannot convert to data_type.
-        :raises ValueError: When a sample converted to JSON is NaN or infinity.
+        :raises ValueError: When data_type names no data type, or when a sample
+            converted to JSON is NaN or infinity.
         """
+        data_type = DataType(data_type)
         data: list[Any] | np.ndarray
         if self.data_type.has_np and data_type.has_np:
             data = self.__array__().astype(data_type.np)
@@ -615,6 +628,15 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
     if isinstance(np_dtype, np.dtype):
         return data.to_numpy(dtype=np_dtype), None
     return data.to_numpy(dtype=object), None
+
+
+def _to_nanoseconds(arr: np.ndarray) -> np.ndarray:
+    out = arr.astype("datetime64[ns]")
+    if np.datetime_data(arr.dtype)[0] in _WRAPPING_UNITS:
+        present = ~np.isnat(arr)
+        if (out[present].astype(arr.dtype) != arr[present]).any():
+            raise OverflowError("Overflow when converting between datetime64 units")
+    return out
 
 
 def _missing_values(data: object) -> ValueError:
@@ -676,6 +698,20 @@ _CrudeSampleList: TypeAlias = (
     | list[uuid.UUID]
     | list[Timestamp]
     | list[np.datetime64]
+    # list is invariant, so each NumPy scalar type that DataType supports needs its
+    # own member. list[np.number] takes a typed list that mixes them.
+    | list[np.float64]
+    | list[np.float32]
+    | list[np.int64]
+    | list[np.int32]
+    | list[np.int16]
+    | list[np.int8]
+    | list[np.uint64]
+    | list[np.uint32]
+    | list[np.uint16]
+    | list[np.uint8]
+    | list[np.bool_]
+    | list[np.number[Any]]
 )
 
 type CrudeSeries = (

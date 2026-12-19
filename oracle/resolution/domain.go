@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/oracle/parser"
 )
 
-// Domain represents a domain annotation on a struct or field.
-// The AST can be IDomainContext, IInlineDomainContext, or IFileDomainContext.
+// Domain represents a domain annotation on a struct or field. The AST can be
+// IDomainContext, IInlineDomainContext, or IFileDomainContext.
 type Domain struct {
 	AST         antlr.ParserRuleContext
 	Name        string

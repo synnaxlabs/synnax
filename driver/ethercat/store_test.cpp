@@ -311,7 +311,11 @@ TEST(Store, KeepBoundPDOsKeepsStoredPDOs) {
     const auto &status = found[0].status.value();
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_EQ(status.message, "PDO map changed");
-    ASSERT_FALSE(status.description.empty());
+    ASSERT_EQ(
+        status.description,
+        "The slave no longer has PDO entries that its channels use. Reconfigure the "
+        "slave to use its new PDO map."
+    );
 }
 
 /// @brief it should keep the stored PDOs when the found PDOs leave out an entry that a

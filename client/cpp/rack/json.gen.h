@@ -40,10 +40,17 @@ inline Rack Rack::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .embedded = parser.field<bool>("embedded", false),
         .status = parser.field<std::optional<Status>>("status"),
-        .integrations = parser.field<std::vector<std::string>>(
-            "integrations",
-            std::vector<std::string>{}
-        ),
+        .integrations =
+            [&] {
+                auto values = parser.field<std::vector<std::string>>(
+                    "integrations",
+                    std::vector<std::string>{}
+                );
+                std::erase_if(values, [](const std::string &v) {
+                    return !is_integration(v);
+                });
+                return values;
+            }(),
         .version = parser.field<std::optional<std::string>>("version"),
     };
 }

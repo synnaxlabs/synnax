@@ -21,6 +21,7 @@ import {
 import {
   createTestClient,
   createTestClientWithPolicy,
+  newCalculatedChannel,
   SyntheticCore,
   type SyntheticCoreProps,
 } from "@synnaxlabs/client/testutil";
@@ -156,18 +157,18 @@ describe("StreamMultiChannelLog", () => {
     expect(stampsOf(live)).toEqual(timesOf(core, 10));
   });
 
-  it("should count the lines that stream in after the first read", async () => {
+  it("should report lines that stream in after the first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a] });
     await settle(log, HISTORY);
-    expect(log.streamedLines).toBe(0);
+    expect(log.arrived()).toBe(false);
     core.advance(TimeSpan.seconds(1));
     await settle(log, HISTORY + 10);
-    expect(log.streamedLines).toBe(10);
+    expect(log.arrived()).toBe(true);
   });
 
-  it("should not count history that loads after a failed first read", async () => {
+  it("should not report history that loads after a failed first read", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     let failed = true;
@@ -182,10 +183,10 @@ describe("StreamMultiChannelLog", () => {
     });
     const log = open(core, client, { channels: [a] });
     await settle(log, HISTORY);
-    expect(log.streamedLines).toBe(0);
+    expect(log.arrived()).toBe(false);
   });
 
-  it("should count the lines that stream in after a first read that failed for good", async () => {
+  it("should report lines that stream in after a first read that failed for good", async () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const client = connect(core, {
@@ -199,7 +200,7 @@ describe("StreamMultiChannelLog", () => {
     await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
     core.advance(TimeSpan.seconds(1));
     await settle(log, 10);
-    expect(log.streamedLines).toBe(10);
+    expect(log.arrived()).toBe(true);
   });
 
   it("should show stored samples of any age", async () => {
@@ -978,7 +979,7 @@ describe("StreamMultiChannelLog", () => {
       expect(valuesOf(entriesOf(log), a).at(-1)).toBe(textOf(core, a, 1)[0]);
     });
 
-    it("should count each line that streamed past it while not live once", async () => {
+    it("should report lines that streamed past it while not live", async () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       let streaming = false;
@@ -999,13 +1000,15 @@ describe("StreamMultiChannelLog", () => {
         () => log.loadOlder(),
         () => !log.live,
       );
+      log.arrived();
       streaming = true;
       await until(
         () => log.loadNewer(),
         () => log.live,
       );
       streaming = false;
-      await expect.poll(() => log.streamedLines, POLL).toBe(streamed);
+      expect(streamed).toBeGreaterThan(0);
+      await expect.poll(() => log.arrived(), POLL).toBe(true);
     });
 
     it("should find samples that passed in one burst while not live", async () => {
@@ -1044,12 +1047,12 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let failed = true;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (failed) {
             failed = false;
             throw new Unreachable();
           }
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1064,7 +1067,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let empty = true;
       const client = connect(core, {
-        readFirst: async (keys) => (empty ? new framer.Frame() : core.readFirst(keys)),
+        readEarliest: async (keys, count, tr) =>
+          empty ? new framer.Frame() : core.readEarliest(keys, count, tr),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1089,7 +1093,7 @@ describe("StreamMultiChannelLog", () => {
       const core = deep();
       const [a] = core.data.map((c) => c.key);
       const client = connect(core, {
-        readFirst: async (keys) => core.readLatest(keys, 1),
+        readEarliest: async (keys) => core.readLatest(keys, 1),
       });
       const log = open(core, client, { channels: [a] });
       await settle(log, PAGE);
@@ -1122,7 +1126,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           return new framer.Frame();
         },
@@ -1145,10 +1149,10 @@ describe("StreamMultiChannelLog", () => {
       const { promise: released, resolve: release } = Promise.withResolvers<void>();
       let reads = 0;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (++reads === 1) {
             await released;
-            return core.readFirst(keys);
+            return core.readEarliest(keys, count, tr);
           }
           throw new AccessDeniedError("no access");
         },
@@ -1168,9 +1172,9 @@ describe("StreamMultiChannelLog", () => {
       const [a, b] = core.data.map((c) => c.key);
       let denied = false;
       const client = connect(core, {
-        readFirst: async (keys) => {
+        readEarliest: async (keys, count, tr) => {
           if (denied) throw new AccessDeniedError("no access");
-          return core.readFirst(keys);
+          return core.readEarliest(keys, count, tr);
         },
       });
       const log = open(core, client, { channels: [a] });
@@ -1186,7 +1190,7 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       let reads = 0;
       const client = connect(core, {
-        readFirst: async () => {
+        readEarliest: async () => {
           reads++;
           throw new AccessDeniedError("no access");
         },
@@ -1718,10 +1722,14 @@ describe("StreamMultiChannelLog", () => {
   it("should post the error of a channel it cannot retrieve", async () => {
     const core = createCore();
     const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    vi.spyOn(client.channels, "retrieve").mockRejectedValue(
+      new AccessDeniedError("no access to the channel"),
+    );
     const log = open(
       core,
-      connect(core),
-      { channels: [999] },
+      client,
+      { channels: [core.data[0].key] },
       { onStatusChange: (s) => statuses.push(s) },
     );
     log.value();
@@ -1729,8 +1737,71 @@ describe("StreamMultiChannelLog", () => {
     expect(statuses[0]).toMatchObject({
       variant: "error",
       message: "Failed to read channel data",
-      description: "channel 999 not found",
+      description: "You do not have permission to do that. no access to the channel",
     });
+  });
+
+  it("should show the channels beside a deleted one and post nothing", async () => {
+    const core = createCore();
+    const [a] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const client = connect(core);
+    const retrieve = vi.spyOn(client.channels, "retrieve");
+    const log = open(
+      core,
+      client,
+      { channels: [999, a] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    expect(statuses).toEqual([]);
+    // A deleted channel never comes back, so the log does not retrieve it again.
+    expect(retrieve).toHaveBeenCalledTimes(2);
+  });
+
+  it("should drop a channel deleted while it streams and go on with the others", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const statuses: cstatus.Crude[] = [];
+    const log = open(
+      core,
+      connect(core),
+      { channels: [a, b] },
+      { onStatusChange: (s) => statuses.push(s) },
+    );
+    await settle(log, 2 * HISTORY);
+    core.delete(a);
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), a)).toEqual([]);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
+    core.advance(TimeSpan.seconds(1));
+    await settle(log, HISTORY + 10);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY + 10));
+    expect(statuses).toEqual([]);
+  });
+
+  it("should drop a channel deleted while another one still resolves", async () => {
+    const core = createCore();
+    const [a, b] = core.data.map((c) => c.key);
+    const client = connect(core);
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { retrieve } = client.channels;
+    const resolved = vi.fn();
+    vi.spyOn(client.channels, "retrieve").mockImplementation(async (key) => {
+      if (key === b) await released;
+      const ch = await retrieve(key);
+      resolved(key);
+      return ch;
+    });
+    const log = open(core, client, { channels: [a, b] });
+    log.value();
+    await expect.poll(() => resolved.mock.calls, POLL).toEqual([[a]]);
+    core.delete(a);
+    release();
+    await settle(log, HISTORY);
+    expect(valuesOf(entriesOf(log), b)).toEqual(textOf(core, b, HISTORY));
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
   });
 
   it("should report the worst status of its channels", async () => {
@@ -1738,14 +1809,8 @@ describe("StreamMultiChannelLog", () => {
     const [a, b] = core.data.map((c) => c.key);
     const log = open(core, connect(core), { channels: [a, 999, b] });
     expect(log.value().status.variant).toBe("loading");
-    await expect
-      .poll(() => log.value().status, POLL)
-      .toMatchObject({
-        variant: "error",
-        message: "Failed to read channel data",
-        description: "channel 999 not found",
-      });
     await settle(log, 2 * HISTORY);
+    expect(log.value().status).toBe(telem.DELETED_STATUS);
     log.setChannels([a, b]);
     await expect.poll(() => log.value().status.variant, POLL).toBe("success");
   });
@@ -1794,12 +1859,7 @@ describe("StreamMultiChannelLog with a Core", () => {
       dataType: DataType.FLOAT64,
       index: time.key,
     });
-    const output = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await admin.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
@@ -1818,8 +1878,8 @@ describe("StreamMultiChannelLog with a Core", () => {
       actions: ["retrieve"],
     });
     const seen = await reader.channels.retrieve(output.key);
-    expect(seen.expression).toBe("");
-    expect(seen.isCalculated).toBe(true);
+    expect(seen.calculated).toBe(true);
+    expect(seen.payload.calculation).toBeUndefined();
     const log = open(reader, [output.key]);
     await expect
       .poll(() => log.timeRange?.start.valueOf(), { timeout: 10_000, interval: 20 })

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, filter } from "@synnaxlabs/x";
+import { array, deep } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
@@ -24,6 +24,7 @@ import {
   set,
 } from "@/rack/actions.gen";
 import {
+  type Integration,
   type Key,
   keyZ,
   type New,
@@ -54,10 +55,7 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_rack_action_set";
 export const DELETE_CHANNEL_NAME = "sy_rack_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 export const rackZ = payloadZ;
 
 const singleRetrieveParamsZ = z.union([
@@ -137,6 +135,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -153,11 +153,7 @@ export class Client extends query.Retriever<
     const dispatcher = new actions.Controller<Key, Omit<Payload, "status">, Action>({
       store,
       listed: (action) => actions.changesField(action, LIST_FIELDS),
-      onError: cache.onError,
-      onEpoch: (callback) => cache.onEpoch(callback),
-      onStreamDown: (callback) => cache.onStreamDown(callback),
-      onMissed: (callback) => cache.onMissed(callback),
-      applied: async () => await cache.applied(),
+      ...actions.cacheHooks(cache),
       send: actions.sender(cfg.unary, "/rack/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -214,6 +210,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/rack/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
@@ -358,7 +355,7 @@ export class Rack {
   key: Key;
   name: string;
   status?: Status;
-  integrations: string[];
+  integrations: Integration[];
   embedded: boolean;
   version?: string;
   group?: group.Key;
@@ -371,7 +368,7 @@ export class Rack {
     role: role.Key,
     taskClient: task.Client,
     status?: Status,
-    integrations: string[] = [],
+    integrations: Integration[] = [],
     embedded: boolean = false,
     version?: string,
     groupKey?: group.Key,

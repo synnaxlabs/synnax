@@ -52,47 +52,22 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 	}
 
-	It("Should publish server sets and deletes", func(ctx SpecContext) {
-		sets := env.OpenStreamer(ctx, "sy_tcp_server_set")
-		deletes := env.OpenStreamer(ctx, "sy_tcp_server_delete")
-		d := newServer()
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveSetKey(sets)).To(Equal(d.Key))
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Delete(ctx, d.Key)
-		})).To(Succeed())
-		Expect(svctestutil.ReceiveDeletedKeys(deletes)).
-			To(ContainElement(d.Key))
-	})
-
-	It("Should publish create and dispatched actions with their dispatch key", func(
-		ctx SpecContext,
-	) {
-		d := newServer()
-		acts := env.OpenStreamer(ctx, "sy_tcp_server_action_set")
-		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, d.Key)
-			})).To(Succeed())
-		})
-		svctestutil.ExpectDispatchedActions(acts, d.Key, func(name string) error {
-			return env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
-					ctx,
-					d.Key,
-					server.NewSetAction(server.SetPayload{
-						Path:  []string{"name"},
-						Value: name,
-					}),
-				)
-			})
-		})
-	})
+	svctestutil.ItPublishesEntries(
+		"server",
+		func() svctestutil.Entries[server.Server, server.Action, server.Writer] {
+			return svctestutil.Entries[server.Server, server.Action, server.Writer]{
+				Signals:   env,
+				Channel:   "sy_tcp_server",
+				NewWriter: svc.NewWriter,
+				New:       newServer,
+				SetName: func(name string) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
 
 	It("Should publish a group clear with no dispatch key on a rack move", func(
 		ctx SpecContext,
@@ -106,7 +81,7 @@ var _ = Describe("Signals", Ordered, func() {
 		}
 		other := rack.Rack{Name: "Other"}
 		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := gorp.NewCreate[group.Key, group.Group]().
+			if err := gorp.NewCreate[group.Key, *group.Group]().
 				Entry(&g).
 				Exec(ctx, tx); err != nil {
 				return err

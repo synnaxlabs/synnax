@@ -388,28 +388,28 @@ trig -> f"v={q}" -> log`, "v=14.7"),
 			Entry("variable value at the top level", `v := 1.23
 msg := f"{v}"
 msg -> log`, "1.23"),
-			Entry("variable value in a sequence", `sequence main {
+			Entry("variable value in a sequence", `sequence main() {
     v := 1.23
     msg := f"{v}"
     msg -> log
 }
-trig => main`, "1.23"),
-			Entry("variable value in a stage", `sequence main {
+trig => main()`, "1.23"),
+			Entry("variable value in a stage", `sequence main() {
     stage s1 {
         v := 1.23
         msg := f"{v}"
         msg -> log
     }
 }
-trig => main`, "1.23"),
-			Entry("stateful variable value", `sequence main {
+trig => main()`, "1.23"),
+			Entry("stateful variable value", `sequence main() {
     v := 1.23
     msg str $= f"{v}"
     stage s1 {
         msg -> log
     }
 }
-trig => main`, "1.23"),
+trig => main()`, "1.23"),
 			Entry("function input", `func show(s str) {
     log = s
 }
@@ -446,13 +446,13 @@ trig -> show()`, "7"),
     log = s
 }
 trig -> show()`, "1.23"),
-			Entry("assignment in a sequence", `sequence main {
+			Entry("assignment in a sequence", `sequence main() {
     x := 1.23
     s := "a"
     s = f"{x}"
     s -> log
 }
-trig => main`, "1.23"),
+trig => main()`, "1.23"),
 			Entry("named function input", `func show(s str) {
     log = s
 }
@@ -461,7 +461,7 @@ trig -> show(s=f"{x}")`, "1.23"),
 		)
 
 		It("Should take a transition on a placeholder string", func(ctx SpecContext) {
-			Expect(runSensor(ctx, `sequence main {
+			Expect(runSensor(ctx, `sequence main() {
     stage s1 {
         f"{sensor}" => next
     }
@@ -469,7 +469,7 @@ trig -> show(s=f"{x}")`, "1.23"),
         "moved" -> log
     }
 }
-true => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
+true => main()`, 1.5, 2.5)).To(Equal([]string{"moved"}))
 		})
 
 		DescribeTable("follows a channel",
@@ -501,12 +501,12 @@ sensor -> tag(f"p{sensor}") -> log`, []string{"p1.5|", "p2.5|"}),
     log = s
 }
 f"{sensor}" -> show()`, []string{"1.5", "2.5"}),
-			Entry("reassigned variable value", `sequence main {
+			Entry("reassigned variable value", `sequence main() {
     msg := "a"
     msg = f"{sensor}"
     msg -> log
 }
-trig => main`, []string{"1.5", "2.5"}),
+trig => main()`, []string{"1.5", "2.5"}),
 			Entry("format string in a placeholder", "f\"a{f`{sensor}`}\" -> log",
 				[]string{"a1.5", "a2.5"}),
 			Entry("assignment in a function", `func show() {
@@ -532,14 +532,14 @@ f"{x}" -> log`, []string{"1.5", "2.5", "3.5"}),
 			Entry("channel-read variable in a variable value", `x := sensor * 2.0
 msg := f"{x}"
 msg -> log`, []string{"3", "5", "7"}),
-			Entry("flow write to a variable in a stage", `sequence main {
+			Entry("flow write to a variable in a stage", `sequence main() {
     stage s1 {
         s := "a"
         f"{sensor}" -> s
         s -> log
     }
 }
-trig => main`, []string{"a", "1.5", "2.5", "3.5"}),
+trig => main()`, []string{"a", "1.5", "2.5", "3.5"}),
 			Entry("inside a larger expression", `f"{sensor}" + "!" -> log`,
 				[]string{"1.5!", "2.5!", "3.5!"}),
 			Entry("function input", `func show(s str) {
@@ -576,14 +576,14 @@ trig -> f"{x}" -> log`),
 		It("Should follow a channel through an assignment in a stage", func(
 			ctx SpecContext,
 		) {
-			logged := run(ctx, `sequence main {
+			logged := run(ctx, `sequence main() {
     stage s1 {
         s := "a"
         s = f"{sensor}"
         s -> log
     }
 }
-trig => main`, fire, value(1.5), value(2.5), value(3.5))
+trig => main()`, fire, value(1.5), value(2.5), value(3.5))
 			// The assignment runs on each pass, so each value repeats.
 			Expect(slices.Compact(logged)).To(Equal(
 				[]string{"a", "0", "1.5", "2.5", "3.5"},
@@ -593,13 +593,13 @@ trig => main`, fire, value(1.5), value(2.5), value(3.5))
 		It("Should follow a channel through a string joined to a format string", func(
 			ctx SpecContext,
 		) {
-			logged := run(ctx, `sequence main {
+			logged := run(ctx, `sequence main() {
     stage s1 {
         s2 := "const" + text + f" {text}"
         s2 -> log
     }
 }
-trig => main`, fire, say("x"), say("y"), say("z"))
+trig => main()`, fire, say("x"), say("y"), say("z"))
 			Expect(logged).To(Equal([]string{"constx x", "consty y", "constz z"}))
 		})
 
@@ -640,14 +640,14 @@ true => inline sequence {
 			"Should render the entry value and then the reassigned value on a timer",
 			func(ctx SpecContext) {
 				logged := runSensor(ctx, `import time
-sequence main {
+sequence main() {
     stage s1 {
         v := 0.5
         v = 1.23
         time.interval(2ms) -> f"{v}" -> log
     }
 }
-true => main`, 1.5)
+true => main()`, 1.5)
 				Expect(logged).To(Equal([]string{"0.5", "1.23", "1.23"}))
 			},
 		)
@@ -655,12 +655,12 @@ true => main`, 1.5)
 		It(
 			"Should read a reassigned variable inside a larger expression",
 			func(ctx SpecContext) {
-				logged := runSensor(ctx, `sequence main {
+				logged := runSensor(ctx, `sequence main() {
     v := 0.5
     v = 1.23
     f"{v}" + "!" -> log
 }
-trig => main`, 1.5)
+trig => main()`, 1.5)
 				Expect(logged).To(Equal([]string{"1.23!"}))
 			},
 		)

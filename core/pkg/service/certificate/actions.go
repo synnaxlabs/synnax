@@ -27,7 +27,7 @@ func (CreatePayload) Handle(Certificate) (Certificate, error) {
 func (p ReplacePemPayload) Handle(c Certificate) (Certificate, error) {
 	stored, ok := c.Variant.(StoredCertificate)
 	if !ok {
-		v := validate.New("certificate")
+		v := validate.New()
 		v.Ternary("source", true, "must be stored to replace the PEM")
 		return Certificate{}, v.Error()
 	}
@@ -41,7 +41,7 @@ func (p ReplacePemPayload) Handle(c Certificate) (Certificate, error) {
 			return Certificate{}, err
 		}
 		if !samePublicKey(prevLeaf.PublicKey, leaf.PublicKey) {
-			v := validate.New("certificate")
+			v := validate.New()
 			v.Ternary("pem", true, "must match the saved private key")
 			return Certificate{}, v.Error()
 		}

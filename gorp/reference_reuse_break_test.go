@@ -58,7 +58,7 @@ var _ = Describe("Reused links", func() {
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, *refDevice]().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, pre)).To(Succeed())
 			codec := &decodeHookCodec{Codec: msgpack.Codec}
 			db := DeferClose(gorp.Wrap(kvs, gorp.WithCodec(codec)))
@@ -94,7 +94,7 @@ var _ = Describe("Reused links", func() {
 			}
 			codec.hook.Store(&hook)
 			Expect(devices.NewCreate().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(codec.hook.Load()).To(BeNil())
 			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(SatisfyAll(
@@ -130,14 +130,14 @@ var _ = Describe("Reused links", func() {
 				Entries(&[]*refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, db)).To(Succeed())
 			Expect(devices.NewCreate().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, db)).To(Succeed())
 			tx := DeferClose(db.OpenTx())
 			Expect(gorp.NewCreate[string, *refDeviceRack]().
-				Entry(new(&refDeviceRack{Key: "d", Rack: 2})).
+				Entry(&refDeviceRack{Key: "d", Rack: 2}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(devices.NewCreate().
-				Entry(new(&refDevice{Key: "d", Rack: 1})).
+				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(SatisfyAll(
 				HaveField("Kind", gorp.ChangeUpdate),

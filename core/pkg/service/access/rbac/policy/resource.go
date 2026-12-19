@@ -9,14 +9,11 @@
 
 package policy
 
-import (
-	"github.com/samber/lo"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/resource"
 
 // Resources returns the resource.Provider of policies.
-func (s *Service) Resources() *resource.TableProvider[Key, Policy] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Policy]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Policy] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Policy]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
@@ -28,11 +25,4 @@ func (s *Service) Resources() *resource.TableProvider[Key, Policy] {
 // ResourceID constructs a unique resource.ID for the Policy with the given key.
 func ResourceID(k Key) resource.ID {
 	return resource.ID{Type: resource.TypePolicy, Key: k.String()}
-}
-
-// KeysFromResourceIDs extracts the Policy keys from the given resource.IDs.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return resource.ParseUUIDKey(id)
-	})
 }

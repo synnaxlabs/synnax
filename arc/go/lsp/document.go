@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/x/debounce"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
@@ -55,7 +54,6 @@ type document struct {
 	// analyzed is the content that IR and Diagnostics come from.
 	analyzed  string
 	Version   int32
-	debouncer *debounce.Debouncer
 	wordChars lsp.WordChars
 	// tokens is shared by every snapshot of the document.
 	tokens *tokenCache
@@ -237,6 +235,13 @@ func (d *document) resolveSymbolAtPosition(
 		if err == nil && sym.Kind == symbol.KindChannel {
 			return sym, nil
 		}
+		if member := copyMember(ctx, scope, p.prefixAt(pos)); member != nil {
+			// The declaration of a member of a module is in the text of the module.
+			if member.Root() != d.IR.Symbols {
+				return nil, nil
+			}
+			return member, nil
+		}
 	}
 	word := d.getWordAtPosition(pos)
 	if word == "" {
@@ -247,6 +252,41 @@ func (d *document) resolveSymbolAtPosition(
 		parser.Name{Head: word, Callee: d.calleeAt(pos)},
 		symbol.WithoutUsageTracking,
 	)
+}
+
+// channelReads returns the range of each token of lexed, in code and in the
+// placeholders of format strings, that reads a channel by the bare name. analysis is
+// the analysis of the content of lexed, a block when block is true.
+func channelReads(
+	ctx context.Context,
+	lexed contentTokens,
+	analysis ir.IR,
+	block bool,
+	name string,
+) []protocol.Range {
+	var ranges []protocol.Range
+	for _, tokens := range append([][]antlr.Token{lexed.tokens}, lexed.placeholders...) {
+		paths := pathChannelIdents(ctx, tokens, text.ImportNames(tokens), analysis)
+		for i, t := range tokens {
+			if t.GetTokenType() != parser.ArcLexerIDENTIFIER || t.GetText() != name ||
+				paths.Contains(i) {
+				continue
+			}
+			start := diagnostics.TokenStart(t)
+			sym, err := findScopeAt(analysis.Symbols, block, start).ResolveName(
+				ctx,
+				parser.Name{Head: name, Callee: text.CalleeAt(tokens, i)},
+				symbol.WithoutUsageTracking,
+			)
+			if err == nil && sym.Kind == symbol.KindChannel {
+				ranges = append(
+					ranges,
+					protocol.Range{Start: start, End: diagnostics.TokenEnd(t)},
+				)
+			}
+		}
+	}
+	return ranges
 }
 
 // calleeAt reports whether a call follows the name of code that holds pos.

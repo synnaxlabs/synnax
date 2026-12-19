@@ -37,7 +37,7 @@ type Group struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g Group) Validate() error {
-	v := validate.New("Group")
+	v := validate.New()
 	v.Ternaryf("scope", !g.Scope.IsValid(), "invalid scope: %v", g.Scope)
 	v.NotEmptyString("name", g.Name)
 	if g.Parent != nil {

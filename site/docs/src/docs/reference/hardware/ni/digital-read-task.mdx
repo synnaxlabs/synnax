@@ -126,25 +126,24 @@ await task.start();
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                                    |
-| ------------- | ---------------------- | ------- | ------------------------------------------------------------------------ |
-| Sample rate   | `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
-| Stream rate   | `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).                |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.                             |
+| Field                  | Default | Notes                                                                    |
+| ---------------------- | ------- | ------------------------------------------------------------------------ |
+| `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
+| `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                             |
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Each channel has a `channel`, the Synnax channel that records the value as `uint8`. The
-table shows the Console label of each setting, with its Python field under it.
+Each channel has a `channel`, the Synnax channel that records the value as `uint8`.
 
-| Setting                        | Default | Notes                     |
-| ------------------------------ | ------- | ------------------------- |
-| Device <small>`device`</small> |         | The key of the NI device. |
-| Port <small>`port`</small>     | `0`     | The port.                 |
-| Line <small>`line`</small>     | `0`     | The line in the port.     |
+| Field    | Default | Notes                     |
+| -------- | ------- | ------------------------- |
+| `device` |         | The key of the NI device. |
+| `port`   | `0`     | The port.                 |
+| `line`   | `0`     | The line in the port.     |
 
 <Divider.Divider x />
 

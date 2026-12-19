@@ -23,17 +23,84 @@ StatusDetails struct {
 
 Status = status.Status<StatusDetails>
 
+Integration enum {
+    arc       = "arc" {
+        @doc value "runs Arc programs."
+    }
+    can       = "can" {
+        @doc value "reads and writes CAN buses."
+    }
+    ethercat  = "ethercat" {
+        @doc value "reads and writes EtherCAT networks."
+    }
+    file      = "file" {
+        @doc value "reads and writes files."
+    }
+    http      = "http" {
+        @doc value "reads and writes HTTP servers."
+    }
+    kafka     = "kafka" {
+        @doc value "reads and writes Kafka clusters."
+    }
+    labjack   = "labjack" {
+        @doc value "reads and writes LabJack devices."
+    }
+    modbus    = "modbus" {
+        @doc value "reads and writes Modbus devices."
+    }
+    mqtt      = "mqtt" {
+        @doc value "reads and writes MQTT brokers."
+    }
+    ni        = "ni" {
+        @doc value "reads and writes National Instruments hardware."
+    }
+    opc       = "opc" {
+        @doc value "reads and writes OPC UA servers."
+    }
+    pagerduty = "pagerduty" {
+        @doc value "sends alerts to PagerDuty."
+    }
+    serial    = "serial" {
+        @doc value "reads and writes serial ports."
+    }
+    sift      = "sift" {
+        @doc value "uploads data to Sift."
+    }
+    tcp       = "tcp" {
+        @doc value "reads and writes TCP servers."
+    }
+    udp       = "udp" {
+        @doc value "reads and writes UDP sockets."
+    }
+    websocket = "websocket" {
+        @doc value "reads and writes WebSocket servers."
+    }
+
+    @doc value    """
+        is a hardware integration that a rack can run. A reader drops a value it does
+        not know, so a newer Driver can report an integration that an older Core does
+        not have.
+    """
+    @unknown drop
+}
+
 Rack struct extends v2.Rack {
-    version string?    {
+    integrations Integration[] = [] {
+        @doc value """
+            is the list of hardware integrations this rack supports. An empty list means
+            the rack supports no integrations.
+        """
+    }
+    version      string?       {
         @doc value """
             is the version of the Driver that runs the rack, written at each connect.
             Absent until a Driver reports it.
         """
     }
-    group   group.Key? {
+    group        group.Key?    {
         @doc value "is the group the rack sits in, if any."
     }
-    role    role.Key   {
+    role         role.Key      {
         @doc value "is the role that grants the rack its permissions."
     }
 }

@@ -10,12 +10,17 @@
 import "@/schematic/node/vessels/Junction.css";
 
 import type { schematic } from "@synnaxlabs/client";
+import { box, xy } from "@synnaxlabs/x";
+import { useNodeId } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Custom } from "@/schematic/node/common/custom";
+import { Lines } from "@/schematic/edge/common/lines";
+import { Route } from "@/schematic/edge/common/route";
+import { Grid } from "@/schematic/node/common/grid";
+import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
-import { BUILTINS } from "@/schematic/node/vessels/symbols";
+import { BUILTINS, TEE_BODIES } from "@/schematic/node/vessels/symbols";
 
 /** JUNCTIONS are the built-in symbols where lines meet at the center. */
 export const JUNCTIONS: ReadonlySet<string> = new Set(Object.keys(BUILTINS));
@@ -37,15 +42,58 @@ export interface JunctionProps {
 export const Junction = ({
   config: { spec, orientation, scale },
 }: JunctionProps): ReactElement | null => {
+  const loose = Handle.useHeld(useNodeId()).size === 0;
   const drawing =
     spec.type === "builtin" ? BUILTINS[spec.name as keyof typeof BUILTINS] : undefined;
   if (drawing == null) return null;
   return (
     <Primitive.Div
-      className={CSS.B("junction")}
+      className={CSS.cls(CSS.B("junction"), loose && Grid.DRAG_HANDLE_CLASS)}
       style={{ [SIZE]: `${JUNCTION_SIZE * scale}px` }}
     >
-      <Custom.Drawing spec={drawing} builtin orientation={orientation} scale={scale} />
+      <Handle.Boundary orientation={orientation}>
+        {drawing.handles.map(({ key, orientation: side }) => (
+          <Handle.Handle
+            key={key}
+            id={key}
+            location={side}
+            orientation={orientation}
+            left={side === "left" ? 0 : side === "right" ? 100 : 50}
+            top={side === "top" ? 0 : side === "bottom" ? 100 : 50}
+          />
+        ))}
+      </Handle.Boundary>
     </Primitive.Div>
+  );
+};
+
+/** JunctionPreview draws an open junction in the symbol list and during a drag. */
+export const JunctionPreview = ({
+  name,
+  orientation,
+  scale,
+  ends,
+}: Pick<schematic.SymbolNodeConfig, "orientation" | "scale" | "ends"> & {
+  name: string;
+}): ReactElement => {
+  const { handles } = BUILTINS[name as keyof typeof BUILTINS];
+  const body: Lines.Body = {
+    key: name,
+    box: box.construct(xy.ZERO, { width: JUNCTION_SIZE, height: JUNCTION_SIZE }),
+    routing: "center",
+    keepouts: [],
+    arms: handles.map((h) => Handle.smart(h.orientation, orientation)),
+    fitting: TEE_BODIES.get(name) ?? ends,
+  };
+  const lines = Lines.layout({
+    bodies: new Map([[name, body]]),
+    pipes: [],
+    cache: Route.createCache(),
+  });
+  const size = JUNCTION_SIZE * scale;
+  return (
+    <svg viewBox={`0 0 ${JUNCTION_SIZE} ${JUNCTION_SIZE}`} width={size} height={size}>
+      <Lines.Paths lines={lines} drawOf={() => "tube"} />
+    </svg>
   );
 };

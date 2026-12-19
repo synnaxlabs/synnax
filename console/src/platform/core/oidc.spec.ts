@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
   invoke: vi.fn(async (cmd: string, args?: unknown): Promise<unknown> => {
@@ -18,21 +18,31 @@ const tauri = vi.hoisted(() => ({
   }),
   calls: [] as Array<{ cmd: string; args: unknown }>,
   proofs: [] as unknown[],
+  tokenless: [] as unknown[],
   opened: [] as string[],
   state: "",
   query: undefined as string | undefined,
 }));
-const runtime = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
+const runtime = vi.hoisted((): { engine: "web" | "tauri"; tlsProxy?: string } => ({
+  engine: "tauri",
+}));
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, runtime);
 });
 vi.mock("@synnaxlabs/client", async (importOriginal) => {
-  const client = await importOriginal<{ auth: object }>();
+  const client = await importOriginal<{
+    auth: { createTokenlessClient: (params: unknown) => unknown };
+  }>();
   return {
     ...client,
     auth: {
       ...client.auth,
+      createTokenlessClient: (params: unknown) => {
+        tauri.tokenless.push(params);
+        return client.auth.createTokenlessClient(params);
+      },
+      redeemInviteWithPassword: async () => ({ token: "sys_token" }),
       createSession: async (_: unknown, proof: unknown) => {
         tauri.proofs.push(proof);
         return { token: "sys_token", session: {} };
@@ -52,6 +62,7 @@ vi.mock("@/platform/runtime/openExternal", () => ({
 }));
 
 import { Core } from "@/platform/core";
+import { TLS_PROXY } from "@/testutil";
 
 const LOGIN = {
   provider: "idp",
@@ -118,6 +129,20 @@ describe("oidc", () => {
       });
     });
 
+    it("should open the session of a CNSA 2.0 Core through the TLS proxy", async () => {
+      runtime.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        runtime.tlsProxy = undefined;
+      });
+      await Core.logInDesktop({ ...core, insecure: false, cnsa2: true }, LOGIN);
+      expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
+        host: "localhost",
+        port: 9090,
+        insecure: false,
+        tlsProxy: TLS_PROXY,
+      });
+    });
+
     it("should reject a redirect for another login", async () => {
       tauri.query = "code=abc&state=other";
       await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
@@ -141,6 +166,26 @@ describe("oidc", () => {
       await expect(Core.logInDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
         "must use HTTPS or HTTP",
       );
+    });
+  });
+
+  describe("redeemInviteWithPassword", () => {
+    it("should redeem on a CNSA 2.0 Core through the TLS proxy", async () => {
+      runtime.tlsProxy = TLS_PROXY;
+      onTestFinished(() => {
+        runtime.tlsProxy = undefined;
+      });
+      const core = { key: "alpha", host: "localhost", port: 9090, insecure: false };
+      await Core.redeemInviteWithPassword({ ...core, cnsa2: true }, "invite", {
+        username: "ada",
+        password: "secret",
+      });
+      expect(tauri.tokenless[tauri.tokenless.length - 1]).toEqual({
+        host: "localhost",
+        port: 9090,
+        insecure: false,
+        tlsProxy: TLS_PROXY,
+      });
     });
   });
 
@@ -175,6 +220,18 @@ describe("oidc", () => {
     });
   });
 
+  describe("beginBrowserInvite", () => {
+    it("should keep the invite code for the page the provider returns to", async () => {
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      const pending = JSON.parse(sessionStorage.getItem("synnax-oidc-login") ?? "{}");
+      expect(pending).toMatchObject({
+        purpose: "invite",
+        invite: "syi_code",
+        core: "alpha",
+      });
+    });
+  });
+
   describe("pendingPurpose", () => {
     it("should report no purpose when no login is in progress", () => {
       expect(Core.pendingPurpose()).toBeUndefined();
@@ -185,6 +242,8 @@ describe("oidc", () => {
       expect(Core.pendingPurpose()).toBe("login");
       await Core.beginBrowserLogin("alpha", LOGIN, { subject: "user" });
       expect(Core.pendingPurpose()).toBe("link");
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      expect(Core.pendingPurpose()).toBe("invite");
     });
 
     it("should give no purpose for a saved login that is not valid", () => {
@@ -255,6 +314,19 @@ describe("oidc", () => {
       pending("s", "link");
       window.history.replaceState(null, "", "/?code=abc&state=s");
       expect(Core.completeBrowserLogin()?.purpose).toBe("link");
+    });
+
+    it("should hand back the invite code of an invite", async () => {
+      await Core.beginBrowserInvite("alpha", LOGIN, "syi_code");
+      const { state } = JSON.parse(
+        sessionStorage.getItem("synnax-oidc-login") ?? "{}",
+      ) as { state: string };
+      window.history.replaceState(null, "", `/?code=abc&state=${state}`);
+      expect(Core.completeBrowserLogin()).toMatchObject({
+        purpose: "invite",
+        invite: "syi_code",
+      });
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
     });
 
     it("should reject a redirect for another login", () => {

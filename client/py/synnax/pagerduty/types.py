@@ -39,11 +39,8 @@ class AlertTask(
         auto_start: bool = False,
         alerts: list[Alert] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = TaskConfig.model_validate(internal.config)
+        if self._wrap(internal, name, TaskConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = TaskConfig(
             routing_key=routing_key,
             auto_start=auto_start,

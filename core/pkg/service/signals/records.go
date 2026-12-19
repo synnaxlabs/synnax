@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // RecordOf returns the resource of the record that one sample of a change channel
@@ -54,11 +55,15 @@ func (p *Provider) Publishes(key channel.Key) bool {
 }
 
 // UnmarshalEntryKey returns the key of the entry that a JSON sample holds. Use it as
-// TableConfig.SetKey when the key field of the JSON is not the key of the entry.
+// TableConfig.SetKey when the key field of the JSON is not the key of the entry. It
+// returns a validation error for a null sample, which holds no entry.
 func UnmarshalEntryKey[K gorp.Key, E gorp.Entry[K]](sample []byte) (K, error) {
 	var e E
 	if err := json.Unmarshal(sample, &e); err != nil {
 		return *new(K), err
+	}
+	if any(e) == any(*new(E)) {
+		return *new(K), errors.Wrap(validate.ErrValidation, "sample holds null")
 	}
 	return e.GorpKey(), nil
 }

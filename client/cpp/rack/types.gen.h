@@ -11,9 +11,11 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,18 +28,93 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 
-#include "core/pkg/api/rack/pb/rack.pb.h"
-#include "core/pkg/service/rack/pb/rack.pb.h"
+namespace api::rack::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::rack::pb {
+class Rack;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::rack {
 
 struct StatusDetails;
-struct Where;
 struct Cursor;
+struct Where;
 struct Order;
 struct Rack;
 struct RetrieveRequest;
 struct RetrieveResponse;
+
+constexpr const char *INTEGRATION_ARC = "arc";
+constexpr const char *INTEGRATION_CAN = "can";
+constexpr const char *INTEGRATION_ETHERCAT = "ethercat";
+constexpr const char *INTEGRATION_FILE = "file";
+constexpr const char *INTEGRATION_HTTP = "http";
+constexpr const char *INTEGRATION_KAFKA = "kafka";
+constexpr const char *INTEGRATION_LABJACK = "labjack";
+constexpr const char *INTEGRATION_MODBUS = "modbus";
+constexpr const char *INTEGRATION_MQTT = "mqtt";
+constexpr const char *INTEGRATION_NI = "ni";
+constexpr const char *INTEGRATION_OPC = "opc";
+constexpr const char *INTEGRATION_PAGERDUTY = "pagerduty";
+constexpr const char *INTEGRATION_SERIAL = "serial";
+constexpr const char *INTEGRATION_SIFT = "sift";
+constexpr const char *INTEGRATION_TCP = "tcp";
+constexpr const char *INTEGRATION_UDP = "udp";
+constexpr const char *INTEGRATION_WEBSOCKET = "websocket";
+/// @brief INTEGRATION_VALUES holds the value of each Integration member.
+inline constexpr std::array<std::string_view, 17> INTEGRATION_VALUES = {
+    INTEGRATION_ARC,
+    INTEGRATION_CAN,
+    INTEGRATION_ETHERCAT,
+    INTEGRATION_FILE,
+    INTEGRATION_HTTP,
+    INTEGRATION_KAFKA,
+    INTEGRATION_LABJACK,
+    INTEGRATION_MODBUS,
+    INTEGRATION_MQTT,
+    INTEGRATION_NI,
+    INTEGRATION_OPC,
+    INTEGRATION_PAGERDUTY,
+    INTEGRATION_SERIAL,
+    INTEGRATION_SIFT,
+    INTEGRATION_TCP,
+    INTEGRATION_UDP,
+    INTEGRATION_WEBSOCKET,
+};
+
+/// @brief is_integration returns true when v is the value of one of the
+/// Integration members. A reader drops a value for which it returns false.
+constexpr bool is_integration(const std::string_view v) {
+    switch (v.size()) {
+        case 2:
+            return v == INTEGRATION_NI;
+        case 3:
+            return v == INTEGRATION_ARC || v == INTEGRATION_CAN ||
+                   v == INTEGRATION_OPC || v == INTEGRATION_TCP || v == INTEGRATION_UDP;
+        case 4:
+            return v == INTEGRATION_FILE || v == INTEGRATION_HTTP ||
+                   v == INTEGRATION_MQTT || v == INTEGRATION_SIFT;
+        case 5:
+            return v == INTEGRATION_KAFKA;
+        case 6:
+            return v == INTEGRATION_MODBUS || v == INTEGRATION_SERIAL;
+        case 7:
+            return v == INTEGRATION_LABJACK;
+        case 8:
+            return v == INTEGRATION_ETHERCAT;
+        case 9:
+            return v == INTEGRATION_PAGERDUTY || v == INTEGRATION_WEBSOCKET;
+        default:
+            return false;
+    }
+}
 
 constexpr const char *ORDER_FIELD_NAME = "name";
 
@@ -60,6 +137,25 @@ struct StatusDetails {
     static std::pair<StatusDetails, x::errors::Error>
     from_proto(const ::service::rack::pb::StatusDetails &pb);
 };
+
+/// @brief Cursor is a position in an order of racks: the sort value and the key of a
+/// rack.
+struct Cursor {
+    /// @brief key is the key of the rack at the position.
+    Key key = 0;
+    /// @brief name is the name of the rack at the position, when the order sorts by it.
+    std::optional<std::string> name;
+
+    static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::rack::pb::Cursor;
+    [[nodiscard]] std::pair<::api::rack::pb::Cursor, x::errors::Error> to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::rack::pb::Cursor &pb);
+};
+
+using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief Where is a filter that selects racks.
 struct Where {
@@ -113,25 +209,6 @@ struct Where {
     from_proto(const ::service::rack::pb::Where &pb);
 };
 
-/// @brief Cursor is a position in an order of racks: the sort value and the key of a
-/// rack.
-struct Cursor {
-    /// @brief key is the key of the rack at the position.
-    Key key = 0;
-    /// @brief name is the name of the rack at the position, when the order sorts by it.
-    std::optional<std::string> name;
-
-    static Cursor parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::rack::pb::Cursor;
-    [[nodiscard]] std::pair<::api::rack::pb::Cursor, x::errors::Error> to_proto() const;
-    static std::pair<Cursor, x::errors::Error>
-    from_proto(const ::api::rack::pb::Cursor &pb);
-};
-
-using Status = ::synnax::status::Status<StatusDetails>;
-
 /// @brief Order is a sort of racks.
 struct Order {
     /// @brief field is the field to sort by. Records with equal values sort in storage
@@ -162,9 +239,8 @@ struct Rack {
     bool embedded = false;
     /// @brief status is the current operational status of the rack.
     std::optional<Status> status;
-    /// @brief integrations is the list of hardware integrations this rack supports
-    /// (e.g., "ni", "opc", "labjack"). An empty or nil list means the rack supports no
-    /// integrations.
+    /// @brief integrations is the list of hardware integrations this rack supports. An
+    /// empty list means the rack supports no integrations.
     std::vector<std::string> integrations = {};
     /// @brief version is the version of the Driver that runs the rack, written at each
     /// connect. Absent until a Driver reports it.

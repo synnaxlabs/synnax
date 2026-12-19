@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -28,7 +29,7 @@ var _ = Describe("Migration", func() {
 	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, v4.Arc]{DB: db}))
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v4.Key, *v4.Arc]{DB: db}))
 		dir := uuid.New()
 		textSource := func(raw string) v4.Source {
 			return v4.Source{
@@ -50,7 +51,10 @@ var _ = Describe("Migration", func() {
 			{Variant: v4.AutomationArc{Base: automation}},
 			{Variant: v4.ModuleArc{Base: module}},
 		}
-		Expect(gorp.NewCreate[v4.Key, v4.Arc]().Entries(&arcs).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[v4.Key, *v4.Arc]().Entries(new(lo.ToSlicePtr(arcs))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -58,7 +62,9 @@ var _ = Describe("Migration", func() {
 			Migrations: []gorp.Migration{v5.Migration},
 		})).To(Succeed())
 		var out []v5.Arc
-		Expect(gorp.NewRetrieve[v5.Key, v5.Arc]().Entries(&out).Exec(ctx, db)).
+		Expect(
+			gorp.BindValues(gorp.NewRetrieve[v5.Key, *v5.Arc](), &out).Exec(ctx, db),
+		).
 			To(Succeed())
 		Expect(out).To(HaveLen(2))
 		for _, a := range out {

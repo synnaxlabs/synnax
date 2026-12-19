@@ -103,7 +103,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("calculate")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("writer", c.Writer)
@@ -176,6 +176,10 @@ var errStopped = errors.New("calculation service stopped")
 
 // errCanceled is the error of a request that ends before Run takes it.
 var errCanceled = errors.New("calculation request canceled before it started")
+
+// errNotStarted marks the error of a request whose calculations the service holds but
+// could not start.
+var errNotStarted = errors.New("calculation request held but not started")
 
 // OpenService opens the service with the provided configuration. The service must be
 // closed when it is no longer needed.
@@ -304,7 +308,7 @@ func (s *Service) handleChange(ctx context.Context, reader calcgraph.Changes) {
 	var changed []channel.Channel
 	for cg := range reader {
 		if cg.Kind != gorp.ChangeDelete {
-			changed = append(changed, cg.Value)
+			changed = append(changed, *cg.Value)
 		}
 	}
 	if len(changed) == 0 {
@@ -394,10 +398,22 @@ func (s *Service) update(
 	case err == nil:
 		s.acceptDefinition(ctx, ch.Key())
 	case errors.Is(err, resolver.ErrLookupsChanged):
-		s.state.retries.Trigger(ch.Key())
+		s.retryLater(ch.Key())
 	// A cancelled compile says nothing about the definition of ch.
 	case ctx.Err() == nil:
 		s.rejectDefinition(ctx, ch, "Failed to compile calculation", err)
+	}
+}
+
+// retryLater schedules a retry of key. A retry scheduled while Run stops is dropped
+// with the rest of the work of Run.
+func (s *Service) retryLater(key channel.Key) {
+	if err := errors.Skip(
+		s.state.retries.Trigger(key),
+		debounce.ErrStopped,
+	); err != nil {
+		s.cfg.L.Error("failed to schedule calculation retry",
+			zap.Error(err), zap.Stringer("channel", key))
 	}
 }
 
@@ -419,7 +435,7 @@ func (s *Service) request(
 		}
 		if errors.Is(err, resolver.ErrLookupsChanged) {
 			s.state.pending[ch.Key()] += n - added
-			s.state.retries.Trigger(ch.Key())
+			s.retryLater(ch.Key())
 			return
 		}
 		s.state.rejected[ch.Key()] += n - added
@@ -566,7 +582,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 		if !errors.Is(err, query.ErrNotFound) && ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
 				zap.Error(err), zap.Stringer("channel", key))
-			s.state.retries.Trigger(key)
+			s.retryLater(key)
 		}
 		return
 	}
@@ -575,7 +591,7 @@ func (s *Service) retry(ctx context.Context, key channel.Key) {
 		if ctx.Err() == nil {
 			s.cfg.L.Error("failed to retry calculation",
 				zap.Error(err), zap.Stringer("channel", key))
-			s.state.retries.Trigger(key)
+			s.retryLater(key)
 		}
 		return
 	}
@@ -619,7 +635,24 @@ func (s *Service) openCalculator(
 	if err != nil {
 		return nil, err
 	}
-	calc, err := calculator.Open(ctx, calculator.Config{Module: mod, Failed: failed})
+	calc, err := calculator.Open(
+		ctx,
+		calculator.Config{
+			Module: mod,
+			Failed: failed,
+			Load: func(
+				ctx context.Context,
+				ch channel.Channel,
+			) (telem.Series, telem.Series, error) {
+				return calculation.LastSamples(
+					ctx,
+					s.cfg.Framer,
+					ch,
+					telem.TimeStampMax,
+				)
+			},
+		},
+	)
 	if err != nil {
 		return nil, errors.Wrapf(
 			err, "failed to open calculator for channel %s", mod.Channel,
@@ -674,7 +707,7 @@ func sameOperation(a, b calculation.Operation) bool {
 }
 
 func sameWindow(a, b calculation.Window) bool {
-	return a.Duration == b.Duration && samePointee(a.Reset, b.Reset)
+	return samePointee(a.Duration, b.Duration) && samePointee(a.Reset, b.Reset)
 }
 
 func samePointee[T comparable](a, b *T) bool {
@@ -706,7 +739,7 @@ func (s *Service) updateGroup(
 	for i, m := range mods {
 		calc, err := s.openCalculator(ctx, m)
 		if err != nil {
-			return errors.Join(err, calculator.Group(calculators[:i]).Close())
+			return errors.Join(err, calculator.Group(calculators[:i]).Close(ctx))
 		}
 		calculators[i] = calc
 	}
@@ -767,7 +800,7 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		return err
 	}
 	defer s.guard.End()
-	if s.state.retries, err = debounce.NewKeyed(ctx, debounce.KeyedConfig[channel.Key]{
+	if s.state.retries, err = debounce.NewKeyed(debounce.KeyedConfig[channel.Key]{
 		Delay:    s.cfg.RetryDelay.Duration(),
 		MaxDelay: s.cfg.RetryDelay.Duration() * 4,
 		Callback: func(ctx context.Context, key channel.Key) {
@@ -779,6 +812,13 @@ func (s *Service) Run(ctx context.Context) (err error) {
 	}); err != nil {
 		return err
 	}
+	retriesCtx, stopRetries := context.WithCancelCause(ctx)
+	retriesDone := make(chan error, 1)
+	go func() { retriesDone <- s.state.retries.Run(retriesCtx) }()
+	defer func() {
+		stopRetries(errStopped)
+		err = errors.Join(err, <-retriesDone)
+	}()
 	s.mu.Lock()
 	s.mu.started = true
 	queued := s.mu.queued
@@ -797,7 +837,6 @@ func (s *Service) Run(ctx context.Context) (err error) {
 			s.retry(ctx, key)
 		case <-ctx.Done():
 			s.stopStopped()
-			err = s.state.retries.Close()
 			for k, g := range s.state.groups {
 				delete(s.state.groups, k)
 				// The end of ctx stops each pipeline with context.Canceled.
@@ -914,7 +953,7 @@ func (s *Service) applyRequests(
 		}
 	}
 	if err := s.start(ctx, running); err != nil {
-		return err
+		return errors.Mark(err, errNotStarted)
 	}
 	if len(channels) > 0 {
 		s.cfg.L.Debug(
@@ -942,16 +981,21 @@ type RequestManager struct {
 func (r *RequestManager) Set(ctx context.Context, keys channel.Keys) error {
 	keys = keys.Unique()
 	added, removed := lo.Difference(keys, r.currKeys)
-	if err := r.svc.updateRequests(ctx, added, removed); err != nil {
-		return err
+	err := r.svc.updateRequests(ctx, added, removed)
+	// The service holds the requests of a start that failed, so Close must release
+	// them.
+	if err == nil || errors.Is(err, errNotStarted) {
+		r.currKeys = keys
 	}
-	r.currKeys = keys
-	return nil
+	return err
 }
 
 // Close removes the requests of the RequestManager.
 func (r *RequestManager) Close() error {
 	keys := r.currKeys
+	if len(keys) == 0 {
+		return nil
+	}
 	err := r.svc.do(nil, func(ctx context.Context) error {
 		return r.svc.applyRequests(ctx, nil, keys)
 	})

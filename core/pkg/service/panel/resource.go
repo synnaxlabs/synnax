@@ -15,8 +15,8 @@ import (
 )
 
 // Resources returns the resource.Provider of panels.
-func (s *Service) Resources() *resource.TableProvider[Key, Panel] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Panel]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Panel] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Panel]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

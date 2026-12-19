@@ -12,6 +12,7 @@
 package v3
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	ranger "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	color "github.com/synnaxlabs/x/color/versions/v2"
@@ -109,6 +110,20 @@ func (vv View) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+	case ChannelView:
+		w.String("channel")
+		if err := v.Base.EncodeOrc(w); err != nil {
+			return err
+		}
+		if v.Where != nil {
+			w.Bool(true)
+			if err := v.Where.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
+		w.String(string(v.Layout))
 	default:
 		return errors.Newf("View: nil or unknown variant %T", vv.Variant)
 	}
@@ -172,6 +187,32 @@ func (vv *View) DecodeOrc(r *orc.Reader) error {
 				}
 				v.Where = &hv
 			}
+		}
+		vv.Variant = v
+	case "channel":
+		var v ChannelView
+		if err := v.Base.DecodeOrc(r); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv channel.Where
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.Where = &hv
+			}
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Layout = ChannelLayout(rawV)
 		}
 		vv.Variant = v
 	default:

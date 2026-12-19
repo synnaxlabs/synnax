@@ -13,7 +13,6 @@ import type {
   WebSocketClient,
 } from "@synnaxlabs/freighter";
 import {
-  type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
   errors,
@@ -23,7 +22,7 @@ import {
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import type { ChannelRetriever } from "@/framer/adapter";
+import type { ChannelRetriever, CrudeSamples } from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -119,31 +118,32 @@ export class Client {
       openStreamer: async (config) => await this.openStreamer(config),
       readLatest: async (keys, count, tr) =>
         await this.readLatestNFrame(keys, count, tr),
-      readFirst: async (keys) =>
-        await this.reader.read(TimeRange.MAX, keys, { earliest: 1 }),
+      readEarliest: async (keys, count, tr) =>
+        await this.reader.read(tr, keys, { earliest: count }),
     });
   }
 
   async write(
     start: CrudeTimeStamp,
     channel: channel.Key | channel.Name,
-    data: CrudeSeries,
+    data: CrudeSamples,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
     channels: channel.Key[] | channel.Name[],
-    data: CrudeSeries[],
+    data: CrudeSamples[],
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    data: Record<channel.Key | channel.Name, CrudeSeries>,
+    data: Record<channel.Key | channel.Name, CrudeSamples>,
   ): Promise<void>;
 
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
-   * and closes before it returns, so the samples land on disk.
+   * and closes before it returns, so the samples land on disk. The data takes the same
+   * forms as in {@link Writer.write}.
    *
    * @param start - The timestamp of the first sample.
    * @throws {NotFoundError} if a channel does not exist.
@@ -152,14 +152,14 @@ export class Client {
    */
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
-    data?: CrudeSeries | CrudeSeries[],
+    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    data?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     const isRecord = data == null;
     const w = await this.openWriter({
       start,
       channels: isRecord
-        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
+        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSamples>)
         : (channels as channel.Params),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
@@ -167,7 +167,7 @@ export class Client {
     });
     try {
       if (isRecord)
-        await w.write(channels as Record<channel.Key | channel.Name, CrudeSeries>);
+        await w.write(channels as Record<channel.Key | channel.Name, CrudeSamples>);
       else await w.write(channels as channel.Params, data);
     } catch (err) {
       // The write error is the cause; a close error would only hide it.

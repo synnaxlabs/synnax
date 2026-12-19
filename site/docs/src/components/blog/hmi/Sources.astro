@@ -1,0 +1,118 @@
+---
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import Details from "@/components/details/Details.astro";
+
+interface Props {
+    count: number;
+}
+
+const { count } = Astro.props;
+---
+
+<Details>
+    <h2 slot="summary" id="sources" class="hmi-sources__title">
+        Sources <span class="hmi-sources__count">{count}</span>
+    </h2>
+    <slot />
+</Details>
+
+<script>
+    import { sources } from "@/components/blog/hmi/sources";
+
+    sources.start();
+</script>
+
+<style>
+    /* Sources: a closed pane at the end of the post, in small text. */
+    :global(.docs-article .docs-details:has(> summary > .hmi-sources__title)) {
+        margin-top: 6rem;
+    }
+
+    :global(.docs-details.hmi-sources--instant::details-content) {
+        transition: none;
+    }
+
+    :global(.docs-article summary) > .hmi-sources__title {
+        margin: 0;
+        font-size: var(--pluto-p-size);
+        line-height: var(--pluto-p-line-height);
+        font-weight: 500;
+        letter-spacing: normal;
+    }
+
+    .hmi-sources__count {
+        margin-left: 1rem;
+        font-weight: 400;
+        color: var(--pluto-gray-l7);
+    }
+
+    :global(article.docs-article ol.hmi-sources) {
+        margin: 0;
+        padding-left: 2.75rem;
+        list-style: decimal;
+        color: var(--pluto-gray-l9);
+
+        & > :global(li) {
+            margin: 0 0 1rem;
+            padding: 0 0 0 0.5rem;
+            font-size: var(--pluto-small-size);
+            line-height: var(--pluto-small-line-height);
+
+            &:last-child {
+                margin-bottom: 0;
+            }
+
+            &::before,
+            &::after {
+                display: none;
+            }
+
+            &::marker {
+                font: 500 12px/1 var(--pluto-code-font-family);
+                color: var(--pluto-gray-l7);
+            }
+        }
+
+        & :global(p) {
+            margin: 0;
+            font-size: inherit;
+            line-height: inherit;
+            color: inherit;
+        }
+
+        & :global(a) {
+            overflow-wrap: anywhere;
+        }
+
+        & :global(.hmi-sources__back) {
+            margin-left: 0.5rem;
+            text-decoration: none;
+        }
+    }
+
+    :global(article.docs-article sup.hmi-cite) {
+        line-height: 0;
+
+        & > :global(a) {
+            margin-left: 0.1em;
+            font-size: 0.75em;
+            font-weight: 500;
+            text-decoration: none;
+        }
+    }
+
+    /* A citation link lands its target clear of the top bar. */
+    .hmi-sources__title,
+    :global(ol.hmi-sources > li),
+    :global(sup.hmi-cite > a) {
+        scroll-margin-top: 12rem;
+    }
+</style>

@@ -17,7 +17,6 @@ import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Box } from "@/schematic/node/general/box/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank";
 
@@ -41,6 +40,7 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -59,15 +59,25 @@ export const Symbol = ({
   );
 };
 
-/** Renders the box in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the box in the symbol list and in a thumbnail, with its colors resolved for
+ * the theme.
+ */
 export const Preview = ({
   strokeColor,
   fillColor,
+  borderRadius = Border.DEFAULT_BOX_RADIUS,
   dimensions: _dimensions,
   ...rest
 }: schematic.BoxNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Box {...rest} strokeColor={resolve(strokeColor)} fillColor={resolve(fillColor)} />
+    <Tank.Primitive
+      {...rest}
+      preview
+      boxBorderRadius={borderRadius}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+    />
   );
 };

@@ -41,7 +41,7 @@ var _ = Describe("Folder rule", func() {
 		})).To(Succeed())
 		stored := group.Group{Key: uuid.New(), Name: name, Scope: resource.TypeChannel}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, stored)
+			return gorp.WrapWriter[group.Key, *group.Group](tx).Set(ctx, &stored)
 		})).To(Succeed())
 		svc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        db,

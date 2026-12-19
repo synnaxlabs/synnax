@@ -20,7 +20,7 @@ import (
 // Writer wraps a transaction to create, update, and delete labels.
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Label]
+	table      *gorp.Table[Key, *Label]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -69,16 +69,16 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 	return w.table.
 		NewUpdate().
-		Where(gorp.MatchKeys[Key, Label](key)).
-		ChangeErr(func(_ gorp.Context, l Label) (Label, error) {
-			next, err := Reduce(l, acts...)
+		Where(gorp.MatchKeys[Key, *Label](key)).
+		ChangeErr(func(_ gorp.Context, l *Label) (*Label, error) {
+			next, err := Reduce(*l, acts...)
 			if err != nil {
-				return Label{}, err
+				return nil, err
 			}
 			if err = next.Validate(); err != nil {
-				return Label{}, err
+				return nil, err
 			}
-			return next, nil
+			return &next, nil
 		}).
 		Exec(ctx, w.tx)
 }
@@ -98,6 +98,6 @@ func (w Writer) CreateMany(ctx context.Context, labels *[]Label) error {
 // an error if the label does not exist.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Label](keys...)).
+		Where(gorp.MatchKeys[Key, *Label](keys...)).
 		Exec(ctx, w.tx)
 }

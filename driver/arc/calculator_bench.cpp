@@ -11,7 +11,6 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "benchmark/benchmark.h"
@@ -48,32 +47,17 @@ Chain create_chain(const std::int64_t depth) {
     std::string prev = base.name;
     synnax::channel::Key last = base.key;
     for (std::int64_t i = 0; i < depth; i++) {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("bench_calc"),
-            .data_type = x::telem::INT64_T,
-            .is_virtual = true,
-            .expression = "return " + prev + " + 1",
-        };
-        must(client->channels.create(ch));
+        auto [ch, ch_err] = create_calculated_channel(
+            *client,
+            make_unique_channel_name("bench_calc"),
+            "return " + prev + " + 1"
+        );
+        must(ch_err);
         prev = ch.name;
         last = ch.key;
     }
-    auto [out, out_err] = client->channels.create(
-        make_unique_channel_name("bench_out"),
-        x::telem::INT64_T,
-        true
-    );
-    must(out_err);
-    synnax::arc::Arc arc = synnax::arc::AutomationArc{{
-        .name = make_unique_channel_name("bench_calculator"),
-        .source = synnax::arc::TextSource{.text = {.raw = prev + " -> " + out.name}},
-    }};
-    must(client->arcs.create(arc));
-    auto [retrieved, retrieve_err] = client->arcs.retrieve(
-        synnax::arc::base(arc).key,
-        synnax::arc::RetrieveOptions{.include_program = true}
-    );
-    must(retrieve_err);
+    auto [calculations, calculations_err] = client->arcs.calculations({last});
+    must(calculations_err);
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
             -> std::pair<
@@ -89,7 +73,7 @@ Chain create_chain(const std::int64_t depth) {
         .report = [](const std::string &, const std::string &) {},
     };
     auto [calculator, load_err] = Calculator::load(
-        std::get<synnax::arc::AutomationArc>(retrieved).calculations,
+        calculations.calculations,
         cfg,
         ::arc::runtime::scheduler::noop_handler
     );

@@ -65,7 +65,7 @@ type Handle struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h Handle) Validate() error {
-	v := validate.New("Handle")
+	v := validate.New()
 	v.Ternaryf("orientation", !h.Orientation.IsValid(), "invalid orientation: %v", h.Orientation)
 	return v.Error()
 }
@@ -117,7 +117,7 @@ func (s *Spec) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Spec) Validate() error {
-	v := validate.New("Spec")
+	v := validate.New()
 	v.NotEmptyString("svg", s.SVG)
 	v.NotEmptyString("variant", s.Variant)
 	for i := range s.Handles {
@@ -164,7 +164,7 @@ func (s *Symbol) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Symbol) Validate() error {
-	v := validate.New("Symbol")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()
 }

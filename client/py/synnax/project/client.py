@@ -12,8 +12,10 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, UnaryClient
+from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
 from synnax import group as group_, imex
+from synnax.exceptions import TooLargeError, _too_large
+from synnax.group import member as group_member
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
     Cursor,
@@ -49,8 +51,8 @@ class _ImportResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, deleting, exporting, and importing projects on
-    a Synnax cluster.
+    """Client for creating, retrieving, editing, deleting, exporting, and importing
+    projects on a Synnax cluster.
 
     A project is a named, persistable container that groups the panels of the Console
     application.
@@ -114,14 +116,37 @@ class Client:
             "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves projects into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the projects into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/project/dispatch", keys, group)
+
     def rename(self, key: Key, name: str) -> None:
         """Rename a project.
 
         :param key: The key of the project to rename.
         :param name: The new name for the project.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a project, in order, in one transaction.
+
+        :param key: The key of the project.
+        :param actions: The actions to apply, such as ``project.set``.
+        :raises NotFoundError: If no project has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/project/dispatch", req, Empty)
 
     def export(
@@ -151,13 +176,18 @@ class Client:
 
         :param source: The path of the bundle. It must have a ``.zip`` extension.
         :returns: The created project.
+        :raises TooLargeError: If the client, the Core or a proxy refuses the file
+            because of its size.
         :raises ValidationError: If the manifest is missing, malformed, or of another
             bundle kind, if two member names collide, or if a member cannot be
             imported.
         """
-        return self._file_transport.upload(
-            "/project/import", source, _ImportResponse
-        ).project
+        try:
+            return self._file_transport.upload(
+                "/project/import", source, _ImportResponse
+            ).project
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("file", e)) from e
 
     @overload
     def retrieve(

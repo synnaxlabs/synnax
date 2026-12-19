@@ -3,7 +3,6 @@ title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
   writers, auto-commit, writer modes, auto-index, and the rules of writes."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -28,7 +27,7 @@ that `time` indexes. To create channels like these, see
 
 `write` stores samples that you already have, such as data from a file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
   <Fragment slot="python">
 
@@ -78,7 +77,11 @@ to the Core. Use a writer instead.
 A writer stays open and writes many frames to its channels. Open it with the channels it
 writes to. Each index starts at the first timestamp written to it:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -174,7 +177,11 @@ writer mode sets which of the two the Core does:
 of an index, it must hold samples for all the channels of the writer that share that
 index, as [Rule 1](#rule-1) says.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -196,7 +203,8 @@ writer.write({
 # A list of channels and a list of samples.
 writer.write(["time", "temperature"], [[now], [22.5]])
 
-# A DataFrame, with one column for each channel.
+# A DataFrame, with one column for each channel. A blank or NaN cell raises a
+# ValueError. To store NaN, use a dictionary.
 writer.write(pd.DataFrame({"time": [now], "temperature": [22.5]}))
 
 # A frame.
@@ -237,13 +245,53 @@ await writer.write(
 );
 ```
 
+An array holds many samples, one for each item. An object that you write to a `json`
+channel is one sample, and so is a `Uint8Array` that you write to a `bytes` channel. To
+write one `json` sample that is an array, wrap it in a list. A `json` value that `at` or
+`latest` returns can be an array, so write it back as `[value]`.
+
+In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
+Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the
+writes need no index:
+
+```typescript
+await using writer = await client.openWriter({ channels: ["valve_state", "packet"] });
+
+// One sample.
+await writer.write("valve_state", { valve: "open" });
+await writer.write("packet", new Uint8Array([255, 0, 254]));
+
+// Two samples.
+await writer.write("valve_state", [{ valve: "open" }, { valve: "closed" }]);
+
+// One sample that is an array.
+await writer.write("valve_state", [[1, 2]]);
+```
+
   </Fragment>
 
 </Client.Tabs>
 
 Channels with the `string` or `json` data type take strings and objects in the same
-writes. For more about frames, see
-[Series and frames](/reference/client/series-and-frames).
+writes. The clients keep the keys of `json` samples as you write them. For more about
+frames, see [Series and frames](/reference/client/series-and-frames).
+
+In TypeScript, a `json` sample stores `null` as `null`, and these values in another
+form:
+
+| Value                              | Stored as            |
+| ---------------------------------- | -------------------- |
+| `bigint`                           | A string.            |
+| `NaN`, `Infinity`, and `-Infinity` | A string.            |
+| `Uint8Array`                       | A string in base64.  |
+| `BigInt64Array`, `BigUint64Array`  | An array of strings. |
+| Other typed arrays                 | An array of numbers. |
+
+These forms are the same as in the protobuf JSON format. A read gives back the stored
+form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
+back. To get a `bigint` again, parse the sample with a schema such as
+`z.coerce.bigint()`. Zod number schemas refuse `NaN` and infinite values, so turn those
+strings back with `Number`, such as `z.enum(["NaN", "Infinity"]).transform(Number)`.
 
 ### Errors
 
@@ -252,8 +300,31 @@ writes. For more about frames, see
 more writes: close it, and open a new writer.
 
 After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Python and
-`framer.WriterClosedError` in TypeScript. When the Core ends the stream first, Python
-raises `EOF`, and in TypeScript the next `write` returns with no error.
+`framer.WriterClosedError` in TypeScript. When the Core ends the stream first with no
+error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
+TypeScript.
+
+### Write with asyncio in Python
+
+`open_async_writer` gives a writer for `asyncio` code. It has the same options and
+methods as `open_writer`, and you await each method:
+
+```python
+import asyncio
+
+async with await client.open_async_writer(
+    channels=["time", "temperature"],
+) as writer:
+    for i in range(100):
+        await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
+        await asyncio.sleep(0.1)
+```
+
+Make one call at a time: a call made while another one runs raises a `RuntimeError`.
+When a `write` is canceled, for example by `asyncio.timeout`, the writer stays usable,
+but the Core can still receive the samples. After a canceled `commit`, `commit_result`,
+or `set_authority`, each later call raises a `RuntimeError`. Close the writer and open a
+new one.
 
 <Divider.Divider x />
 
@@ -271,9 +342,12 @@ the samples it wrote to that channel before it lost control, with two limits:
 - When the writer also writes the index of that channel and keeps control of the index,
   the Core stores only the samples whose timestamps the writer committed. It drops the
   others with no error.
-- When another writer writes the index of that channel and has not yet committed a
-  timestamp for each of those samples, the Core stores none of them, and `close` raises
-  an error.
+- When another writer writes the index of that channel, the Core stores only the samples
+  that the other writer committed timestamps for by the time the last writer of the
+  channel closes. It drops the others, and reports them as a status instead of an error
+  from `close`. When the writer's `start` falls between two timestamps that the other
+  writer already committed, the Core stores none of the samples, and `close` raises an
+  error.
 
 That close can also store the samples that the writer in control wrote to the channel
 and has not committed. To keep every sample, commit before another writer can take
@@ -286,7 +360,11 @@ refused a write since the last commit. When the commit itself lacked control, `e
 zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -340,14 +418,19 @@ Set <Client.Var py="mode" ts="mode" /> when you open the writer:
 - `persist` -> the Core stores the samples, but does not send them to streamers. Use it
   for historical data. A `persist` writer can fill a gap before a live writer's session
   while that writer runs: set <Client.Var py="start" ts="start" /> to the first
-  timestamp of the gap. It fails to open when another writer holds that time, and it
-  never takes control from another writer.
+  timestamp of the gap. It fails to open when another writer holds that time. With no
+  start, its first write or commit fails instead. It never takes control from another
+  writer.
 - `stream` -> the Core sends the samples to streamers, but does not store them. `commit`
   has no effect. Use it for data that you need only live.
 - <Client.Var py="persist_stream" ts="persistStream" /> -> the Core stores the samples
 and sends them to streamers. This is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -385,7 +468,11 @@ index channel, a write that includes it uses your timestamps.
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -425,16 +512,21 @@ read each sample.
 
 ## Writer options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 <Field.List>
 
 <Field.Item name="start" id="python-start" type="Timestamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write or commit fails instead. A writer on data channels without
   their index needs a start, and it must be a sample of that index.
 </Field.Item>
 
@@ -529,9 +621,10 @@ read each sample.
 <Field.List>
 
 <Field.Item name="start" id="typescript-start" type="TimeStamp">
-  The time from which the writer controls its channels. Defaults to the time the writer
-  opens on the Core. When you give a start that stored data holds, the writer fails to
-  open. With no start, the first write fails instead. A writer on data channels without
+  The time from which the writer holds its channels, so that no other writer fills that
+  time and no delete removes it. With no start, the writer holds no time until its first
+  write. When you give a start that stored data holds, the writer fails to open. With no
+  start, the first write or commit fails instead. A writer on data channels without
   their index needs a start, and it must be a sample of that index.
 </Field.Item>
 

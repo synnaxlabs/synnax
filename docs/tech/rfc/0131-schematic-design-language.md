@@ -106,20 +106,32 @@ One flange drawing serves every place a flange appears (D14): two rings 2.5 px w
 px out of the walls, with a ground seam. A flange in the middle of a pipe is a part.
 Dropping it on a pipe splits the pipe through `splice` (`pluto/src/schematic/tee`), and
 deleting it joins the pipe through `heal`. About 20 inline parts are added or redrawn
-(D19). Where a pipe meets a part with flanged ends, the part draws its ring in its color
-and the pipe draws the mating ring in its color, as PIP PIC001 §4.2.2.2 shows a mating
-flange at a nozzle. Flanges never draw at a size change, a bend, on a wire, or as state.
+(D19). Where a pipe meets a symbol with flanged ends, the pipe draws the flange in the
+pipe's color, as PIP PIC001 §4.2.2.2 shows a mating flange at a nozzle. A symbol's color
+shows its state (§4.3), so a ring in that color would read as state. At a valve, the
+flat end of the body is the flange face: it is part of the body and draws with it, not
+as a ring, so the pipe adds only its mating ring. At any other symbol the pipe draws
+both rings. A line part, such as the flange part, draws its own ends, so no ends look
+applies to it, the schematic's included. A tank draws both rings of the flange of each
+nozzle it opens, in its own color, since the nozzle is part of its wall, and the pipe
+adds no ring there. A blind nozzle (§4.4) with flanged ends is a blind flange: the tank
+draws the flange pair on the end of its stub, in its own color. A symbol's port with no
+pipe draws no ring. Flanges never draw at a size change, a bend, on a wire, or as state.
 
 The connection look is one optional field in three places:
 
 ```
 symbol  { ..., ends? Ends }      tees are symbols: t_junction, cross_junction
 tank    { ..., ends? Ends }      every nozzle; a nozzle may override it (§4.4)
-Schematic { ..., ends? Ends }    the default for a part with no setting
+Schematic { ..., ends? Ends }    the default for a symbol or tank with no setting
 Ends = plain | welded | flanged | socket_weld | tri_clamp | grooved | compression
 ```
 
-Olet and block are tee bodies, so they ship as built-in tees, not as `Ends` values.
+A line part (D19), such as the flange part, is a built-in `symbol` that splits its pipe
+in two at its ports. It stores `ends` like any symbol, but ignores it and the
+schematic's, and no form offers it, since the part draws the ends of the two pipes that
+meet its ports. Olet and block are tee bodies, so they ship as built-in tees, not as
+`Ends` values, and draw their body in place of an ends look.
 
 ### 4.3 Valves and pumps
 
@@ -138,9 +150,11 @@ someone scaled keeps its ratio.
 Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times brighter
 than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
 keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
-rotor is white while running. A rotor turns by a new number state on each pump, `rate`,
-whose `bounds.upper` is the nominal rate, as a line's is (§4.8). Until the decision in
-§9 is made, actuators draw from the state alone.
+rotor is white while running. A pump needs a State reading (`active`) that matches
+Running to turn. State alone turns the rotor at nominal speed. An optional signed `rate`
+controls speed and direction while State is on. The nominal rate comes from
+`bounds.upper`, as for a line (§4.8). Until the decision in §9 is made, actuators draw
+from the state alone.
 
 ### 4.4 Vessels
 
@@ -205,11 +219,13 @@ a custom symbol, so deleting that symbol is refused while a container uses it. T
 outlines join the Core's built-in list. The Core checks an outline's name and turns an
 imported outline that it does not have into `missing`, as it does for a symbol node's
 `spec` (`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets
-the mark where a line crosses it: a port or feedthrough, a gland, nothing, or a flag.
-Crossings are computed, as in §4.1. `theme { role }` paints by the guide's gray roles
-(Ground, Box, Wall, Quiet, Line, Rest, Text, Key), so a custom outline follows the
-theme. `box` stays a shape and gains "Convert to container". Three examples (a dilution
-refrigerator, an engine stand, and a vehicle) ship as schematics a customer copies.
+the mark where a line crosses it: a port or feedthrough, a gland, or nothing. A scope
+draws no mark until lines carry a flow direction (§4.8), because its flag points along
+the flow; SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in
+§4.1. `theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line,
+Rest, Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
+"Convert to container". Three examples (a dilution refrigerator, an engine stand, and a
+vehicle) ship as schematics a customer copies.
 
 ### 4.7 Values and states
 
@@ -242,10 +258,15 @@ SegmentedEdgeConfig extends StalenessConfig {   staleness_timeout, 5 s by defaul
 EdgeConfig += vacuum, power
 ```
 
-Each line kind names its states, as a built-in symbol does: tubes take `contents` and
-`rate`; vacuum, power, signal, and connection take `rate`; data takes `messages`; a
-capillary takes `contents`. `rate` and `messages` are number states. `contents` is an
-enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
+Each line kind names its states, as a built-in symbol does. Tubes take `active`, `rate`,
+and `contents`. State (`active`) uses the Switch enumeration. With State alone, On moves
+the bands at nominal speed from source to target. With Rate alone, the signed rate
+controls speed and direction. With both, Off stops the bands at any rate. Contents sets
+the tint independently, and Empty hides the bands.
+
+Vacuum, power, signal, and connection take `rate`. Data takes `messages`. A capillary
+takes `contents`. Both `rate` and `messages` are number states. The `contents` state is
+an enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
 and two phase, which set the bore tint (guide chapter 3). The Core lists each kind's
 states beside the built-in symbols, checks a line's bindings, and drops orphan bindings
 on import, as it does for a symbol node (`binding.go`, `imex.go`). The rate binding's

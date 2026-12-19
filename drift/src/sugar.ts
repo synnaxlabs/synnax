@@ -29,8 +29,6 @@ const desugarType = (type: string): [string, string] => {
 
 /**
  * Sugars an action, embedding the window label in the type.
- *
- * @returns - The sugared action.
  */
 export const sugar = <A extends BaseAction = UnknownAction>(
   action: A,
@@ -56,7 +54,7 @@ export const desugar = <A extends BaseAction = UnknownAction>(
 } => {
   const [type, emitter] = desugarType(action.type);
   return {
-    emitted: emitter != null && emitter.length > 0,
+    emitted: emitter.length > 0,
     emitter,
     action: { ...action, type },
   };

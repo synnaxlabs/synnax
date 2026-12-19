@@ -458,7 +458,7 @@ var _ = Describe("Context", func() {
 		It(
 			"Should resolve a named declaration by its identifier",
 			func(specCtx SpecContext) {
-				ast := MustSucceed(parser.Parse(`sequence main {}`))
+				ast := MustSucceed(parser.Parse(`sequence main() {}`))
 				ctx := analyzerContext.NewRoot(specCtx, ast, nil)
 				analyzer.AnalyzeProgram(ctx)
 				seqDecl := ast.AllTopLevelItem()[0].SequenceDeclaration()
@@ -474,7 +474,7 @@ var _ = Describe("Context", func() {
 			"Should resolve an anonymous declaration by its parser rule",
 			func(specCtx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
-				sequence main {
+				sequence main() {
 					inline stage {}
 				}
 			`))

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -64,10 +65,7 @@ var _ = Describe("Service", func() {
 		return channel.KeysFromChannels(chs)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -321,10 +319,10 @@ var _ = Describe("Service", func() {
 			Entry("no name", func(s *server.Server) { s.Name = "" }),
 			Entry("no host", func(s *server.Server) { s.Address.Host = "" }),
 			Entry("a bearer token with no secret", func(s *server.Server) {
-				s.Auth = server.Auth{Variant: server.BearerAuth{}}
+				s.Auth = auth.Auth{Variant: auth.BearerAuth{}}
 			}),
 			Entry("a missing secret", func(s *server.Server) {
-				s.Auth = server.Auth{Variant: server.BearerAuth{Token: uuid.New()}}
+				s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
 			Entry("a duplicate write with a reordered query", func(s *server.Server) {
@@ -402,7 +400,7 @@ var _ = Describe("Service", func() {
 				s *server.Server,
 				key secret.Key,
 			) {
-				s.Auth = server.Auth{Variant: server.APIKeyHeaderAuth{
+				s.Auth = auth.Auth{Variant: auth.APIKeyHeaderAuth{
 					Key:    key,
 					Header: "X Key",
 				}}
@@ -456,7 +454,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
-			s.Auth = server.Auth{Variant: server.APIKeyQueryParamAuth{
+			s.Auth = auth.Auth{Variant: auth.APIKeyQueryParamAuth{
 				Key:       createSecret(ctx),
 				Parameter: "api[key]",
 			}}
@@ -711,7 +709,7 @@ var _ = Describe("Service", func() {
 
 	It("Should store a server whose auth names a secret", func(ctx SpecContext) {
 		s := newServer()
-		s.Auth = server.Auth{Variant: server.BasicAuth{
+		s.Auth = auth.Auth{Variant: auth.BasicAuth{
 			Username: "admin",
 			Password: createSecret(ctx),
 		}}
@@ -720,10 +718,10 @@ var _ = Describe("Service", func() {
 	})
 
 	DescribeTable("Should refuse to delete a secret that a server uses",
-		func(ctx SpecContext, auth func(secret.Key) server.AuthVariant) {
+		func(ctx SpecContext, login func(secret.Key) auth.AuthVariant) {
 			key := createSecret(ctx)
 			s := newServer()
-			s.Auth = server.Auth{Variant: auth(key)}
+			s.Auth = auth.Auth{Variant: login(key)}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(secrets.NewWriter(tx).Delete(ctx, key)).To(MatchError(
 				ContainSubstring(
@@ -732,17 +730,17 @@ var _ = Describe("Service", func() {
 				),
 			))
 		},
-		Entry("bearer", func(k secret.Key) server.AuthVariant {
-			return server.BearerAuth{Token: k}
+		Entry("bearer", func(k secret.Key) auth.AuthVariant {
+			return auth.BearerAuth{Token: k}
 		}),
-		Entry("basic", func(k secret.Key) server.AuthVariant {
-			return server.BasicAuth{Username: "admin", Password: k}
+		Entry("basic", func(k secret.Key) auth.AuthVariant {
+			return auth.BasicAuth{Username: "admin", Password: k}
 		}),
-		Entry("API key header", func(k secret.Key) server.AuthVariant {
-			return server.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
+		Entry("API key header", func(k secret.Key) auth.AuthVariant {
+			return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
 		}),
-		Entry("API key query parameter", func(k secret.Key) server.AuthVariant {
-			return server.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
+		Entry("API key query parameter", func(k secret.Key) auth.AuthVariant {
+			return auth.APIKeyQueryParamAuth{Key: k, Parameter: "key"}
 		}),
 	)
 
@@ -756,7 +754,7 @@ var _ = Describe("Service", func() {
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
-		s.Auth = server.Auth{Variant: server.BearerAuth{Token: file.Base().Key}}
+		s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: file.Base().Key}}
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(
@@ -804,63 +802,40 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a server only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := server.NewSetAction(server.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					_, err := svc.NewWriter(tx).Apply(ctx, r.Key, act)
+	racktestutil.DescribeGroups(
+		"server",
+		func() racktestutil.Groups[server.Key, server.Action] {
+			return racktestutil.Groups[server.Key, server.Action]{
+				Tx:    tx,
+				Racks: rackSvc,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (server.Key, rack.Key, error) {
+					e := newServer()
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return uuid.Nil(), 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: func(
+					ctx context.Context,
+					key server.Key,
+					acts ...server.Action,
+				) error {
+					_, err := svc.NewWriter(tx).Apply(ctx, key, acts...)
 					return err
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got server.Server
-				Expect(svc.NewRetrieve().
-					Where(server.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				toOther := server.NewSetAction(server.SetPayload{
-					Path:  []string{"rack"},
-					Value: other.Key,
-				})
-				Expect(
-					svc.NewWriter(tx).Apply(ctx, r.Key, toOther),
-				).Error().
-					ToNot(HaveOccurred())
-				got = server.Server{}
-				Expect(svc.NewRetrieve().
-					Where(server.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+				},
+				Set: func(path string, value any) server.Action {
+					return server.NewSetAction(
+						server.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key server.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

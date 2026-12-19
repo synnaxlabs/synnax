@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/tls/Field";
+export * from "@/platform/tls/TransportField";

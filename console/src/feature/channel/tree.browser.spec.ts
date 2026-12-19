@@ -8,11 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type arc,
   channel as channelClient,
   DataType,
+  impact,
   lineplot,
   type resource,
   task as taskClient,
+  udp,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -35,11 +38,12 @@ import {
   within,
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import {
-  createPlot,
   createReadTask,
+  createSocket,
   createVirtualChannel,
   expectGone,
   findChoiceOf,
@@ -48,18 +52,25 @@ import {
   pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton, findSurface, isModalDrawn } from "@/platform/modals/testutil";
 import {
   createResource,
   findTreeRow,
+  findTreeRowIcon,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  createTestClientWithGrants,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -126,6 +137,31 @@ const createChannelUser = async (
     retrieve,
     grantRetrieve: async () => await grant("retrieve"),
   };
+};
+
+const programText = (path: string): string => `func a() f64 {\n    return ${path}\n}`;
+
+/** Creates a program whose text names the channel at path. */
+const createProgram = async (path: string): Promise<arc.Arc> =>
+  await client.arcs.create({
+    name: uniqueName("program"),
+    type: "automation",
+    source: { mode: "text", text: { raw: programText(path) } },
+  });
+
+const textOf = async (program: arc.Arc): Promise<string> => {
+  const { source } = await client.arcs.retrieve(program.key);
+  if (source.mode !== "text") throw new Error("expected a program written as text");
+  return source.text.raw;
+};
+
+/** Renames the tree row named from in the tree, and returns the new name. */
+const renameRow = async (from: string): Promise<string> => {
+  await openTreeRowContextMenu(from);
+  fireEvent.click(await screen.findByText("Rename"));
+  const renamed = uniqueName("renamed");
+  commitTextEdit(await awaitTextEditingElement(), renamed);
+  return renamed;
 };
 
 const renderChannelTree = async (host: ReturnType<typeof hostChannels>) =>
@@ -275,6 +311,14 @@ describe("channel/tree", () => {
       expect(await screen.findByText(ch.name)).toBeTruthy();
     });
 
+    it("leaves the data type out of the sidebar", async () => {
+      const ch = await createChannel();
+      await renderChannelTree(hostChannels(ch));
+      const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
+      expect(within(row).getByText(ch.name)).toBeVisible();
+      expect(within(row).getByText("Timestamp")).not.toBeVisible();
+    });
+
     it("renames a channel from the context menu", async () => {
       const ch = await createChannel();
       const host = hostChannels(ch);
@@ -287,6 +331,72 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
+    });
+
+    it("asks before a rename edits a program that names the channel", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText(`Rename channel ${ch.name} to ${renamed}`);
+      const edited = await screen.findByRole("region", {
+        name: "Text edited to the new name",
+      });
+      await within(edited).findByText(program.name);
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("notes a rename by another viewer while the dialog asks", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      const other = uniqueName("other");
+      const change = impact.renameChannel(ch.key, other);
+      const { token } = await client.impact.plan(change);
+      await client.impact.apply(change, { token });
+      fireEvent.click(findLastButton("Rename"));
+      await screen.findByText("These records changed. Check them again.");
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch.key)).name).toBe(other),
+      );
+      await within(screen.getByRole("dialog")).findByText(
+        `Rename channel ${other} to ${renamed}`,
+      );
+      await waitFor(() =>
+        expect(findLastButton("Rename").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Rename"));
+      await waitFor(async () => {
+        expect((await client.channels.retrieve(ch.key)).name).toBe(renamed);
+        expect(await textOf(program)).toBe(programText(renamed));
+      });
+    });
+
+    it("shows the old name again when the user cancels the rename", async () => {
+      const ch = await createVirtualChannel(client);
+      const program = await createProgram(ch.name);
+      await renderChannelTree(hostChannels(ch));
+      const renamed = await renameRow(ch.name);
+      await screen.findByRole("region", { name: "Text edited to the new name" });
+      expect(await findTreeRow(renamed)).toBeTruthy();
+      fireEvent.click(findLastButton("Cancel"));
+      expect(await findTreeRow(ch.name)).toBeTruthy();
+      expect(screen.queryByText(renamed)).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+      expect(await textOf(program)).toBe(programText(ch.name));
     });
 
     it("shows the rename key on Rename in the menu the tree opens", async () => {
@@ -440,16 +550,11 @@ describe("channel/tree", () => {
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
       );
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      const plot = await client.lineplots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-        channels: { y1: [ch.key] },
-      });
+      const socket = await createSocket(client, [ch.key]);
       await clickDelete();
       await screen.findByText("These records changed. Check them again.");
       await screen.findByText("Loses the channel");
-      await screen.findByText(plot.name);
+      await screen.findByText(socket.name);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
@@ -485,6 +590,24 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
+    // The device uses only the index, which the user opened the delete on.
+    it("names one channel to remove after Delete too picks a second", async () => {
+      const index = await createChannel();
+      await createLabJack(index);
+      const data = await createChannel({
+        dataType: DataType.FLOAT32,
+        isIndex: false,
+        index: index.key,
+      });
+      await openDelete(client, [index]);
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
+      );
+      await clickDelete();
+      await screen.findByText("1 record blocks the delete");
+      screen.getByText("Remove the channel from it, or cancel.");
+    });
+
     it("focuses the pick of the first blocker when the records arrive", async () => {
       const ch = await createChannel();
       const task = await createReadTask(client, [ch.key]);
@@ -495,7 +618,7 @@ describe("channel/tree", () => {
 
     it("keeps the focus off Delete when nothing blocks the delete", async () => {
       const ch = await createVirtualChannel(client);
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const del = findLastButton("Delete");
@@ -508,12 +631,13 @@ describe("channel/tree", () => {
 
     it("passes the scroll of a long list on to the dialog at its end", async () => {
       const ch = await createVirtualChannel(client);
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      await client.lineplots.create(
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      await client.udp.sockets.create(
         Array.from({ length: 9 }, () => ({
-          project: proj.key,
-          name: uniqueName("plot"),
-          channels: { y1: [ch.key] },
+          rack: rack.key,
+          name: uniqueName("socket"),
+          local: { port: 5020 },
+          reads: { "entry#message": { channels: { "/lat": ch.key } } },
         })),
       );
       await openDelete(client, [ch]);
@@ -633,13 +757,15 @@ describe("channel/tree", () => {
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
-      const kept = await createPlot(client, ch.key);
-      const gone = await createPlot(client, ch.key);
+      const kept = await createSocket(client, [ch.key]);
+      const gone = await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
-      await client.lineplots.delete(gone.key);
+      await client.udp.sockets.delete(gone.key);
       // The client's cache drops the record, and the dialog keeps the plan's name.
-      await expectGone(() => client.resources.retrieve(lineplot.resourceID(gone.key)));
+      await expectGone(() =>
+        client.resources.retrieve(udp.socket.resourceID(gone.key)),
+      );
       expect(screen.getByText(gone.name)).toBeVisible();
       expect(screen.queryByText(gone.key)).toBeNull();
       await clickDelete();
@@ -651,17 +777,64 @@ describe("channel/tree", () => {
     });
 
     it("opens the calculation editor for a calculated channel", async () => {
-      const calc = await createChannel({
-        isIndex: false,
-        virtual: true,
-        expression: "return 1",
-      });
+      const calc = await createTestCalculatedChannel(client);
       const host = hostChannels(calc);
       await renderChannelTree(host);
       await openTreeRowContextMenu(calc.name);
       const edit = await screen.findByText("Edit calculation");
       await act(async () => fireEvent.click(edit));
       expect(await screen.findByDisplayValue(calc.name)).toBeTruthy();
+    });
+
+    it("should show the calculation icon to a reader that cannot read the calculation", async () => {
+      const calc = await createTestCalculatedChannel(client);
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [channelClient.TYPE_RESOURCE_ID],
+      });
+      const read = await reader.channels.retrieve(calc.key);
+      expect(read.calculated).toBe(true);
+      expect(read.payload.calculation).toBeUndefined();
+      await renderLiveTree({
+        client: reader,
+        projectClient: client,
+        root: HOST_ID,
+        items: { ...Channel.TREE_ITEMS, ...hostChannels(calc) },
+      });
+      await waitFor(async () =>
+        expect(await findTreeRowIcon(calc.name, "calculation")).not.toBeNull(),
+      );
+    });
+
+    it("should show the message and description of a calculation's status", async () => {
+      const source = await createVirtualChannel(client);
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${source.name} * 2`,
+      });
+      // The Core writes an error status to the calculation once its input is gone.
+      await client.channels.delete(source.key);
+      const description = await waitFor(async () => {
+        const { status } = await client.calculations.retrieve({
+          key: calc.key,
+          includeStatus: true,
+        });
+        expect(status?.variant).toEqual("error");
+        expect(status?.description).toBeTruthy();
+        return status?.description ?? "";
+      });
+      const output = await client.channels.retrieve(calc.output);
+      await renderChannelTree(hostChannels(output));
+      const indicator = await waitFor(async () => {
+        const icon = await findTreeRowIcon(output.name, "status-concentric");
+        assertDefined(icon);
+        return icon;
+      });
+      await userEvent.hover(indicator);
+      const tooltip = await screen.findByRole("tooltip");
+      await waitFor(() => {
+        expect(tooltip.textContent).toContain("Failed to compile calculation");
+        expect(tooltip.textContent).toContain(description);
+      });
     });
 
     it("should offer Reload Console", async () => {

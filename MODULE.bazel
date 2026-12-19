@@ -15,18 +15,16 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0")
 # Xcode 27 SDK that the rules_cc default rejects. Other modules bring it in today.
 bazel_dep(name = "apple_support", version = "2.12.0")
 bazel_dep(name = "asio", version = "1.34.2.bcr.1")
-
-# The one TLS library. gRPC, curl, and cpp-httplib all use it by default. This is a
-# minimum: versions after it declare ASN1_STRING_get_length, which curl 8.23.0 also
-# defines, so a dependency that asks for a newer one fails to compile curl.
-bazel_dep(name = "boringssl", version = "0.20260929.0")
 bazel_dep(name = "cpp-httplib", version = "0.63.0")
 bazel_dep(name = "curl", version = "8.23.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 bazel_dep(name = "grpc", version = "1.85.1")
-bazel_dep(name = "mbedtls", version = "3.6.8")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
+
+# The TLS library of gRPC, curl, and cpp-httplib. curl asks for OpenSSL 4, and the
+# override keeps the 3.5 long-term release.
+bazel_dep(name = "openssl", version = "3.5.10.bcr.1")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.2")
 bazel_dep(name = "rules_cc", version = "0.2.28")
@@ -94,7 +92,7 @@ http_archive(
 
 # The Arc runtime embeds the wasmtime C API. Each release publishes a static library and
 # headers for every platform. Bazel fetches only the host's archive.
-WASMTIME_VERSION = "50.0.3"
+WASMTIME_VERSION = "51.0.1"
 
 WASMTIME_BUILD = """
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
@@ -127,10 +125,10 @@ cc_library(
         )],
     )
     for platform, sha256 in {
-        "aarch64-linux": "9e4c3efb75ffc85939bbe13bd2d901f278624d7dc25bce08d8ffd9ce73c497e4",
-        "aarch64-macos": "17d1bbcb9679cf22a5c948857e1b72e69da8b5360bf7dcbaffdc1e730f615226",
-        "x86_64-linux": "e46e022c3bf91494510199ed897639681cc02929636b8d690bc67612f52b344c",
-        "x86_64-windows": "b00badf321957e9f0031bbc91980c93a2fda1fc59da17b314f09dd71b5b095df",
+        "aarch64-linux": "5473bceff8baa3e8dea1ee9f2ff293caf46d0e6eaef2ded999bd3479d9c90bef",
+        "aarch64-macos": "2e1c42aa24d6079cf55ad2e536857761e3e4aace21b157699cf357ff7d2fd244",
+        "x86_64-linux": "a568e7d5e9beb8cd46960dd704409c7ca25d66933549601d3a4351daf4c64ede",
+        "x86_64-windows": "b400609c38922dc564aa1647e24f5da4937a9b78a1e93412dbfce2a0b2d2dc0d",
     }.items()
 ]
 
@@ -144,18 +142,21 @@ single_version_override(
         # inclusion. Declare the checked-in headers as inputs so the check passes.
         "//patches:grpc-declare-upb-gen-headers.patch",
         "//patches:grpc-add-upb-gen-headers-dep.patch",
+        # Two targets include openssl/ssl.h but depend only on libssl. OpenSSL declares
+        # that header in libcrypto, so the layering check rejects them.
+        "//patches:grpc-openssl-crypto-headers.patch",
+        # OpenSSL gives ML-KEM groups no NID, so gRPC leaves out the name of the group
+        # it agreed on. Take the name from OpenSSL.
+        "//patches:grpc-openssl-group-name.patch",
+        # Windows sends the SYN again after a refusal, so a connect to a closed port
+        # takes about 2 s. Keep one resend, timed from a 250 ms RTT estimate.
+        "//patches:grpc-windows-refused-connect.patch",
     ],
 )
 
 single_version_override(
-    module_name = "boringssl",
-    patch_strip = 1,
-    patches = [
-        # BoringSSL can verify ML-DSA certificates and handshake signatures, but its
-        # clients do not offer ML-DSA by default, and gRPC gives no way to set the
-        # list. Offer it, so a Driver connects to a Core that serves ML-DSA.
-        "//patches:boringssl-verify-ml-dsa.patch",
-    ],
+    module_name = "openssl",
+    version = "3.5.10.bcr.1",
 )
 
 # ESI registry blob from GitHub releases

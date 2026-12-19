@@ -10,6 +10,7 @@
 import { channel } from "@synnaxlabs/client";
 import { Access, Channel as PChannel } from "@synnaxlabs/pluto";
 
+import { Explorer } from "@/feature/channel/explorer";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { Command } from "@/platform/command";
 
@@ -31,4 +32,12 @@ const CreateCalculatedCommand = Command.create({
   useVisible,
 });
 
-export const COMMANDS = [CreateCommand, CreateCalculatedCommand];
+const OpenExplorerCommand = Command.create({
+  key: "channel_explorer_open",
+  name: "Open channel explorer",
+  icon: <PChannel.ExplorerIcon />,
+  useOnSelect: Explorer.useOpenTab,
+  useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
+});
+
+export const COMMANDS = [CreateCommand, CreateCalculatedCommand, OpenExplorerCommand];

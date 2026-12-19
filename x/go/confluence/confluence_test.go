@@ -39,13 +39,6 @@ func (s seg) Flow(sCtx signal.Context, opts ...Option) {
 }
 
 var _ = Describe("Confluence", func() {
-	Describe("EmptyFlow", func() {
-		It("Should do nothing", func() {
-			ctx, cancel := signal.Isolated()
-			defer cancel()
-			Expect(func() { NopFlow{}.Flow(ctx) }).ToNot(Panic())
-		})
-	})
 	Describe("Options", func() {
 		It("Should not close inlet on panic", func() {
 			ctx, _ := signal.Isolated()
@@ -67,8 +60,7 @@ var _ = Describe("Confluence", func() {
 			// this panics again, which makes the segment exit with an error
 			Expect(func() { i.Inlet() <- 1 }).ToNot(Panic())
 			Expect(ctx.Wait()).To(MatchError(ContainSubstring("got 1")))
-			_, ok := <-o.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(o.Outlet()).To(BeClosed())
 		})
 		It("Should close inlet on a panic-recovered error", func() {
 			ctx, _ := signal.Isolated()
@@ -79,8 +71,8 @@ var _ = Describe("Confluence", func() {
 			s.OutTo(o)
 			s.Flow(ctx, CloseOutputInletsOnExit(), RecoverWithErrOnPanic())
 			i.Inlet() <- 1
-			_, ok := <-o.Outlet()
-			Expect(ok).To(BeFalse())
+			Expect(ctx.Wait()).To(MatchError(ContainSubstring("got 1")))
+			Expect(o.Outlet()).To(BeClosed())
 		})
 		It("Should still run deferred methods after panic", func() {
 			ctx, _ := signal.Isolated()
@@ -97,9 +89,8 @@ var _ = Describe("Confluence", func() {
 				Defer(func() { a.Add(10) }),
 			)
 			i.Inlet() <- 1
-			_, ok := <-o.Outlet()
-			Expect(ok).To(BeFalse())
 			Expect(ctx.Wait()).To(MatchError(ContainSubstring("got 1")))
+			Expect(o.Outlet()).To(BeClosed())
 			Expect(a.Load()).To(BeEquivalentTo(10))
 		})
 	})

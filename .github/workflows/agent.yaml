@@ -89,6 +89,20 @@ on:
           file."
         type: string
         default: ""
+      pool:
+        description:
+          "Runner label that replaces the one of the agent. issue names the seats that
+          run no job with a token that can write to GitHub."
+        type: string
+        default: ""
+      handoff:
+        description:
+          "Artifact name. When set, the agent gets the read-only token of the job, and
+          no GitHub App. It writes files to the directory AGENT_HANDOFF, and the job
+          uploads them as this artifact, with the work of the agent as change.patch. A
+          later job of the caller delivers them. Needs output report."
+        type: string
+        default: ""
       transcript:
         description:
           "Artifact name. When set and the AGENT_TRANSCRIPT_PUBLIC_KEY variable holds a
@@ -112,6 +126,11 @@ on:
         description:
           "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
+      held:
+        description:
+          "When the agent changed .github/workflows, which no agent pushes, the note
+          that names the files and the command that pushes them"
+        value: ${{ jobs.run.outputs.held }}
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY:
         required: false
@@ -133,11 +152,13 @@ jobs:
     # A seat holds the login of one agent CLI, and its runners carry that agent's label.
     runs-on:
       - self-hosted
-      - agent-${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
+      - ${{ inputs.pool || format('agent-{0}', inputs.agent || vars.AGENT_DEFAULT ||
+        'claude') }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
       report: ${{ steps.agent.outputs.report }}
+      held: ${{ steps.agent.outputs.held }}
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
@@ -148,6 +169,7 @@ jobs:
       # This token serves the steps before the agent. The wrapper mints its own.
       - name: Mint the GitHub App token
         id: app
+        if: inputs.handoff == ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id:
@@ -164,6 +186,7 @@ jobs:
 
       - name: Resolve the bot identity
         id: bot
+        if: inputs.handoff == ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           SLUG: ${{ steps.app.outputs.app-slug }}
@@ -179,9 +202,25 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # A PR branch can predate the wrapper, so the job runs this revision's copy.
+      # The jobs of a seat share its disk, and a job that fills it loses its work. The
+      # Go build cache entries used in the last 5 hours stay, since a go command of
+      # another job can still read them. A cold Core build takes about 25 GB. The trim
+      # aims 2 GB above the floor, since the other jobs write while it runs.
+      - name: Free the disk
+        run: |
+          scripts/runners/go-cache-floor.sh 32 300
+          free=$(df -Pk . | awk 'NR == 2 {print int($4 / 1048576)}')
+          if [ "$free" -lt 30 ]; then
+            echo "::error::The disk has $free GB free, under the floor of 30 GB."
+            exit 1
+          fi
+
+      # A PR branch can predate the wrapper or the submodule script, so the job runs
+      # this revision's copies.
       - name: Keep the wrapper
-        run: cp -R scripts/agent "$RUNNER_TEMP/agent"
+        run: |
+          cp -R scripts/agent "$RUNNER_TEMP/agent"
+          cp .github/scripts/update_submodules.sh "$RUNNER_TEMP/update_submodules.sh"
 
       # The sandbox and the setup of a task install apt packages. This step comes before
       # the PR checkout, so a PR from before this step also waits.
@@ -194,13 +233,13 @@ jobs:
       - name: Install the agent CLIs
         run: |
           cp -R .github/agents/cli "$RUNNER_TEMP/cli"
-          npm ci --prefix "$RUNNER_TEMP/cli"
+          pnpm install --frozen-lockfile --dir "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
       # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
       - name: Install gh-stack
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
         run: |
           # Runners on one instance share the extension, so another job can install it
           # first.
@@ -258,6 +297,15 @@ jobs:
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
 
+      # The seats keep the checkout between jobs, and actions/checkout cleans only the
+      # superproject. This puts each submodule that an earlier job set up on the commit
+      # that the head records, so the wrapper finds a clean tree.
+      - name: Reset the submodules
+        run: |
+          "$RUNNER_TEMP/update_submodules.sh" --initialized
+          git submodule foreach --recursive --quiet \
+            'git reset --quiet --hard && git clean -ffdxq'
+
       # The caller's concurrency group holds the job by now, so no other run of the
       # same progress changes it before this run saves its own. The agent can change
       # the checkout, so the job keeps its own copy of the script. A failed read
@@ -305,15 +353,19 @@ jobs:
             vars.CLAUDE_CODE_CLIENT_ID }}
           # A private agent gets no token, so its wrapper mints none and uses GH_TOKEN.
           APP_KEY:
-            ${{ inputs.recipient == '' && (env.AGENT == 'codex' &&
-            secrets.CODEX_APP_PRIVATE_KEY || secrets.CLAUDE_CODE_APP_PRIVATE_KEY) || ''
-            }}
-          GH_TOKEN: ${{ inputs.recipient != '' && steps.app.outputs.token || '' }}
+            ${{ inputs.recipient == '' && inputs.handoff == '' && (env.AGENT == 'codex'
+            && secrets.CODEX_APP_PRIVATE_KEY || secrets.CLAUDE_CODE_APP_PRIVATE_KEY) ||
+            '' }}
+          GH_TOKEN:
+            ${{ inputs.handoff != '' && github.token || inputs.recipient != '' &&
+            steps.app.outputs.token || '' }}
+          AGENT_HANDOFF:
+            ${{ inputs.handoff != '' && format('{0}/handoff', runner.temp) || '' }}
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SYNNAX_LICENSE_KEY:
             ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
-          AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
-          AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
+          AGENT_GIT_NAME: ${{ steps.bot.outputs.name || 'agent' }}
+          AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email || 'agent@localhost' }}
           PROMPT: ${{ inputs.prompt }}
           AGENT_PROGRESS:
             ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
@@ -332,6 +384,11 @@ jobs:
           TRANSCRIPT_KEY:
             ${{ inputs.transcript != '' && inputs.recipient == '' &&
             vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          CHECK_RUN_ID: ${{ job.check_run_id }}
+          # Encrypts the change the wrapper saves, since the artifacts are public.
+          PATCH_KEY:
+            ${{ inputs.recipient == '' && inputs.handoff == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
         run: |
@@ -340,7 +397,10 @@ jobs:
             echo "::error::The report is private, but the recipient key is empty."
             exit 1
           fi
-          args=(--agent "$AGENT" --output "$OUTPUT" --prompt "$PROMPT")
+          # Off the command line, where a pkill -f in another job matches it.
+          printf '%s\n' "$PROMPT" > "$RUNNER_TEMP/prompt.md"
+          args=(--agent "$AGENT" --output "$OUTPUT")
+          args+=(--prompt-file "$RUNNER_TEMP/prompt.md")
           # Leave ten minutes to deliver.
           left=$((BUDGET - ($(date +%s) - STARTED) / 60))
           minutes=$((left > 20 ? left - 10 : left / 2))
@@ -359,8 +419,15 @@ jobs:
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
             args+=(--recipient "$RUNNER_TEMP/recipient.asc")
+          elif [ -n "$AGENT_HANDOFF" ]; then
+            mkdir -p "$AGENT_HANDOFF"
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
+          fi
+          if [ -n "$PATCH_KEY" ] && [ "$OUTPUT" != report ]; then
+            printf '%s\n' "$PATCH_KEY" > "$RUNNER_TEMP/patch-key.asc"
+            args+=(--patch "$RUNNER_TEMP/change")
+            args+=(--patch-key "$RUNNER_TEMP/patch-key.asc")
           fi
           # The repository is public, so its artifacts are too.
           if [ -n "$TRANSCRIPT_KEY" ]; then
@@ -371,6 +438,37 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # The wrapper saves the change, encrypted, when it holds back a workflow file. A
+      # failed push loses no work either. scripts/agent/apply_patch.py reads it.
+      - name: Upload the change
+        if: always() && (steps.agent.outputs.held != '' || failure())
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-change-${{ job.check_run_id }}
+          path: ${{ runner.temp }}/change
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # An agent that reaches its time limit can have finished its work before.
+      - name: Pack the change
+        if: always() && inputs.handoff != ''
+        env:
+          HANDOFF: ${{ runner.temp }}/handoff
+        run: |
+          mkdir -p "$HANDOFF"
+          git add --all
+          git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" \
+            > "$HANDOFF/change.patch"
+
+      - name: Upload the handoff
+        if: always() && inputs.handoff != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.handoff }}
+          path: ${{ runner.temp }}/handoff
+          overwrite: true
+          retention-days: 7
 
       # A stopped agent can still leave the progress it wrote before the stop. The
       # saved progress adds this run to the units that earlier runs finished.

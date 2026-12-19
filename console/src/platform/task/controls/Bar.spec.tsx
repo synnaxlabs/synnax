@@ -142,6 +142,16 @@ describe("Controls.Bar", () => {
       expect(screen.getAllByText("detailed diagnostics")).toHaveLength(1);
     });
 
+    it("should show code in the description as code, collapsed and expanded", async () => {
+      const stat = createTaskStatus({ description: "Check `Dev1/ai0`." });
+      await renderWithConsole(
+        <Task.Controls.Bar status={stat} running={false} onDeploy={vi.fn()} />,
+      );
+      expect(screen.getByText("Dev1/ai0").tagName).toBe("CODE");
+      fireEvent.click(screen.getByText("Running smoothly"));
+      expect(screen.getByText("Dev1/ai0").tagName).toBe("CODE");
+    });
+
     it("should fall back to fallbackMessage when the status message is empty", async () => {
       await renderWithConsole(
         <Task.Controls.Bar

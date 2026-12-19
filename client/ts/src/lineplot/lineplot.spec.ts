@@ -185,6 +185,7 @@ describe("store", () => {
       parent: project.resourceID(proj.key),
       name: "Line Plot",
     });
+    await waitForStreamLive(client.connection);
     await client.batch.send(client.lineplots.setGroupRequest(plot.key, g.key));
     await expect
       .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).group)
@@ -213,6 +214,7 @@ describe("store", () => {
   it("tombstones deletes from live delete signals", async () => {
     await client.connect();
     const plot = await seedPlot();
+    await waitForStreamLive(client.connection);
     await client.lineplots.delete(plot.key);
     await expect
       .poll(() => query.Deleted.matches(client.lineplots.watch(plot.key).getCached()))
@@ -229,6 +231,7 @@ describe("store", () => {
     try {
       await remote.connect();
       await client.connect();
+      await waitForStreamLive(remote.connection);
       const plot = await seedPlot();
       await expect
         .poll(() => query.isLive(remote.lineplots.watch(plot.key).getCached()))
@@ -240,25 +243,28 @@ describe("store", () => {
     }
   });
 
-  it("drops a deleted channel from the cached document", async () => {
+  it("keeps a deleted channel and moves to one made again with its name", async () => {
     await client.connect();
-    const ch = await client.channels.create({
-      name: `lineplot_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      virtual: true,
-    });
+    const name = `lineplot_${id.create()}`;
+    const createChannel = async () =>
+      await client.channels.create({ name, dataType: DataType.FLOAT32, virtual: true });
+    const dead = await createChannel();
     const proj = await client.projects.create({ name: `lp-${id.create()}` });
     const plot = await client.lineplots.create({
       project: proj.key,
       name: `plot-${id.create()}`,
-      channels: { y1: [ch.key] },
+      channels: { y1: [dead.key] },
     });
     expect(plot.lines).toHaveLength(1);
-    await client.channels.delete(ch.key);
-    await expect
-      .poll(() => expectLive(client.lineplots.watch(plot.key).getCached()).channels.y1)
-      .toEqual([]);
-    expect(expectLive(client.lineplots.watch(plot.key).getCached()).lines).toEqual([]);
+    await waitForStreamLive(client.connection);
+    await client.channels.delete(dead.key);
+    const stored = await client.lineplots.retrieve({ key: plot.key });
+    expect(stored.channels.y1).toEqual([dead.key]);
+    expect(stored.lines).toEqual(plot.lines);
+    const live = await createChannel();
+    const cached = () => expectLive(client.lineplots.watch(plot.key).getCached());
+    await expect.poll(() => cached().channels.y1).toEqual([live.key]);
+    expect(cached().lines.map(({ yChannel }) => yChannel)).toEqual([live.key]);
   });
 
   it("reduces broadcast dispatch frames into the cached document", async () => {

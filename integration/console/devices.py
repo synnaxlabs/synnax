@@ -42,6 +42,8 @@ class DevicesClient(ResourceClient):
 
     RACK_PREFIX = "rack:"
     MODBUS_SERVER_PREFIX = "modbus_server:"
+    NI_CHASSIS_PREFIX = "ni_chassis:"
+    NI_DEVICE_PREFIX = "ni_device:"
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax):
         super().__init__(layout)
@@ -51,21 +53,21 @@ class DevicesClient(ResourceClient):
         """Show the devices toolbar in the left sidebar."""
         self.layout.show_resource_toolbar("Devices")
 
-    def _find_item(self, prefix: str, name: str) -> Locator | None:
-        """Find an item in the tree by prefix and name."""
+    def _find_rack(self, name: str) -> Locator | None:
+        """Find a rack in the tree by name."""
         self.show_toolbar()
-        return self.tree.find_by_name(prefix, name, exact=False)
+        return self.tree.find_by_name(self.RACK_PREFIX, name, exact=False)
 
-    def _get_item(self, prefix: str, name: str, label: str = "Item") -> Locator:
-        """Get an item locator, raising if not found."""
-        item = self._find_item(prefix, name)
+    def _get_rack(self, name: str) -> Locator:
+        """Get a rack locator, raising if not found."""
+        item = self._find_rack(name)
         if item is None:
-            raise ValueError(f"{label} '{name}' not found")
+            raise ValueError(f"Item '{name}' not found")
         return item
 
     def rack_exists(self, name: str) -> bool:
         """Check if a rack exists in the devices panel."""
-        return self._find_item(self.RACK_PREFIX, name) is not None
+        return self._find_rack(name) is not None
 
     def wait_for_rack(self, name: str) -> None:
         """Wait for a rack to appear in the devices panel."""
@@ -82,7 +84,7 @@ class DevicesClient(ResourceClient):
     def rename_rack(self, *, old_name: str, new_name: str) -> None:
         """Rename a rack via context menu."""
         self.show_toolbar()
-        rack_item = self._get_item(self.RACK_PREFIX, old_name)
+        rack_item = self._get_rack(old_name)
         self.tree.rename(rack_item, new_name)
         self.layout.page.locator(f"div[id^='{self.RACK_PREFIX}']").filter(
             has_text=new_name
@@ -92,7 +94,7 @@ class DevicesClient(ResourceClient):
     def delete_rack(self, name: str) -> None:
         """Delete a rack via context menu."""
         self.show_toolbar()
-        rack_item = self._get_item(self.RACK_PREFIX, name)
+        rack_item = self._get_rack(name)
         self.layout.delete_with_confirmation(rack_item)
         self.wait_for_rack_removed(name)
 
@@ -103,7 +105,7 @@ class DevicesClient(ResourceClient):
         :returns: The copied rack.
         """
         self.show_toolbar()
-        rack_item = self._get_item(self.RACK_PREFIX, name)
+        rack_item = self._get_rack(name)
         self.ctx_menu.action(rack_item, "Copy as JSON")
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
@@ -137,7 +139,6 @@ class DevicesClient(ResourceClient):
         return self._find_server(name)
 
     def _find_server(self, name: str) -> Locator | None:
-        """Find a visible Modbus server item by name."""
         return self.tree.find_by_name(self.MODBUS_SERVER_PREFIX, name, exact=False)
 
     def _retrieve_rack_key(self, name: str) -> int | None:
@@ -164,12 +165,12 @@ class DevicesClient(ResourceClient):
         :returns: The status, with its variant and message.
         """
         self.show_toolbar()
-        item = self._get_item(self.RACK_PREFIX, name)
+        item = self._get_rack(name)
         status_icon = item.locator("svg.pluto-rack__heartbeat")
         status_icon.wait_for(state="visible", timeout=2000)
         status_icon.hover()
-        # A tooltip from a previously hovered item lingers with lyra--closing
-        # while it fades out, so exclude it to keep the lookup unambiguous.
+        # A tooltip from a previously hovered item lingers with lyra--closing while it
+        # fades out, so exclude it to keep the lookup unambiguous.
         tooltip = self.layout.page.locator(".lyra-tooltip:not(.lyra--closing)")
         tooltip.wait_for(state="visible", timeout=5000)
         message = tooltip.inner_text().strip()
@@ -196,7 +197,7 @@ class DevicesClient(ResourceClient):
     def connect_from_rack(self, name: str) -> None:
         """Open the connect picker from the "Connect device" action of a rack."""
         self.wait_for_rack(name)
-        self.ctx_menu.action(self._get_item(self.RACK_PREFIX, name), "Connect device")
+        self.ctx_menu.action(self._get_rack(name), "Connect device")
         self.modal.wait_for(state="visible", timeout=5000)
 
     def pick_integration(self, title: str) -> None:

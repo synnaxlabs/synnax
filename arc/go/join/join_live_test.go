@@ -294,14 +294,14 @@ var _ = Describe("Join", func() {
 				Expect(out.Settled).To(BeFalse())
 			})
 
-			It("Should refuse a load of the primary after its first live frame "+
-				"(Join.Load: only before the input's first live frame)", func() {
+			It("Should refuse a load of the primary after its first push "+
+				"(Join.Load: none after the input's first push of samples)", func() {
 				j := newLive(0, false)
 				now = secs(10)
 				Expect(j.Push(0, values(1), stamps(0, 10))).To(Succeed())
 				Expect(j.Load(0, values(2), stamps(1, 11))).
 					To(MatchError(ContainSubstring(
-						"input 0 loads after its first live frame",
+						"input 0 loads after its first push",
 					)))
 			})
 		})

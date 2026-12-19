@@ -31,7 +31,27 @@
   },
   {
     "module": "core",
+    "package": "./pkg/service/auth",
+    "bench": "^BenchmarkAuthenticate$"
+  },
+  {
+    "module": "core",
     "package": "./pkg/service/access/rbac",
     "bench": "^BenchmarkEnforce$"
+  },
+  {
+    "module": "cesium",
+    "package": ".",
+    "bench": "^Benchmark(Write|ReadDomains)$/^(fs=mem|domains=100)$/^(single|writer=open)$"
+  },
+  {
+    "module": "core",
+    "package": "./pkg/distribution/framer/codec",
+    "bench": "^Benchmark(EncodeShapes|DecodeShapes)$"
+  },
+  {
+    "module": "arc/go",
+    "package": "./runtime/scheduler",
+    "bench": "^BenchmarkTick(FlatParallel|FanoutChain|SequentialCascade)$"
   }
 ]

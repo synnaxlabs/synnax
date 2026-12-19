@@ -13,16 +13,20 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/rack/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
 #include "driver/serial/ports.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
 
+namespace synnax {
+class Synnax;
+}
+
 namespace driver::serial {
 /// @brief INTEGRATION_NAME is the name of the serial integration.
-const std::string INTEGRATION_NAME = "serial";
+const std::string INTEGRATION_NAME = ::synnax::rack::INTEGRATION_SERIAL;
 
 /// @brief READ_TASK_TYPE is the type of the task that reads ICD messages from a serial
 /// port.

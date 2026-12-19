@@ -152,8 +152,8 @@ var _ = Describe("Grants", func() {
 		It("Should return not found for a secret deleted after the grant",
 			func(ctx SpecContext) {
 				g := MustSucceed(e.svc.Grant(ctx, e.db, granted(rk, key)))
-				Expect(gorp.NewDelete[secret.Key, secret.Secret]().
-					Where(gorp.MatchKeys[secret.Key, secret.Secret](key)).
+				Expect(gorp.NewDelete[secret.Key, *secret.Secret]().
+					Where(gorp.MatchKeys[secret.Key, *secret.Secret](key)).
 					Exec(ctx, e.db)).To(Succeed())
 				Expect(e.svc.Resolve(ctx, rk, cmd.Task, g)).Error().
 					To(MatchError(query.ErrNotFound))
@@ -182,7 +182,7 @@ var _ = Describe("Grants", func() {
 			other := e.createStored(ctx, "Token", "t")
 			moved := password
 			moved.SetBase(other.Base())
-			Expect(gorp.NewCreate[secret.Key, secret.Secret]().
+			Expect(gorp.NewCreate[secret.Key, *secret.Secret]().
 				Entry(&moved).
 				Exec(ctx, e.db)).To(Succeed())
 			g := MustSucceed(e.svc.Grant(ctx, e.db, granted(rk, other.Base().Key)))
@@ -307,8 +307,7 @@ var _ = Describe("Grants", func() {
 func storedGrants(ctx SpecContext, e *env) []grant.Grant {
 	GinkgoHelper()
 	var grants []grant.Grant
-	Expect(gorp.NewRetrieve[grant.Key, grant.Grant]().
-		Entries(&grants).
+	Expect(gorp.BindValues(gorp.NewRetrieve[grant.Key, *grant.Grant](), &grants).
 		Exec(ctx, e.db)).To(Succeed())
 	return grants
 }

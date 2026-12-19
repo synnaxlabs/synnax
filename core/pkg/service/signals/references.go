@@ -125,7 +125,6 @@ func (f *referenceFeed) reset() {
 	clear(f.seen)
 }
 
-// addTarget records that a link to target changed.
 func (f *referenceFeed) addTarget(target gorp.Target) {
 	if !f.seen.Contains(target) {
 		f.seen.Add(target)
@@ -139,7 +138,6 @@ func (f *referenceFeed) records() map[channel.Key]Record {
 	return map[channel.Key]Record{f.ch.Key(): {Of: parseTarget}}
 }
 
-// parseTarget returns the resource ID that a sample of the channel holds.
 func parseTarget(sample []byte) (resource.ID, error) {
 	return resource.ParseID(string(sample))
 }

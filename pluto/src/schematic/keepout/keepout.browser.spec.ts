@@ -56,7 +56,24 @@ describe("Keepout.createStore", () => {
     store.report("a", createNode().el);
     expect(store.get().has("a")).toBe(false);
     frames.run();
-    expect(store.get().get("a")).toEqual([NAME]);
+    expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
+  });
+
+  it("should distinguish a drawing from a name in the same box", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const { el, name } = createNode();
+    store.report("a", el);
+    frames.run();
+    const frame = document.createElement("div");
+    frame.className = "pluto-custom-drawing__frame";
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.style.cssText = name.style.cssText;
+    frame.append(svg);
+    name.replaceWith(frame);
+    store.report("a", el);
+    frames.run();
+    expect(store.get().get("a")).toEqual([{ box: NAME, drawing: true }]);
   });
 
   it("should read many reports in one frame and notify once", () => {
@@ -90,6 +107,26 @@ describe("Keepout.createStore", () => {
     store.report("a", el);
     frames.run();
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should read each support of a tank", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const { el } = createNode();
+    const legs = document.createElement("div");
+    legs.className = "pluto-tank__support";
+    legs.style.cssText =
+      "position: absolute; left: -8px; top: 50px; width: 66px; height: 18px";
+    el.append(legs);
+    store.report("a", el);
+    frames.run();
+    expect(store.get().get("a")).toEqual([
+      { box: NAME, drawing: false },
+      {
+        box: box.construct({ x: -8, y: 50 }, { width: 66, height: 18 }),
+        drawing: false,
+      },
+    ]);
   });
 
   it("should forget a node when it is deleted", () => {

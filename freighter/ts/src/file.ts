@@ -67,6 +67,7 @@ export interface FileTransport extends Transport {
    * @param resSchema - The schema to validate the decoded response against.
    * @returns the decoded response.
    * @throws Unreachable: if the target cannot be reached.
+   * @throws RequestTooLarge: if the body is larger than the target takes.
    * @throws Error: if the server returns an error.
    */
   upload: <RS extends z.ZodType, P extends z.ZodType = z.ZodType>(

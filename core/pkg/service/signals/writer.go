@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // feed adds the samples that one commit gives its change channels to a frame.
@@ -89,39 +90,63 @@ func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
 // created, as one frame, until Close or until ctx ends. The committing goroutine writes
 // the frame, and waits while the writer is full. A commit before Run starts, or after
 // Run returns, writes nothing. On Close, Run writes the frames it holds before it
-// returns. When ctx ends first, Run drops them. Run returns the error of a failed
-// writer. A second Run, or a Run after Close, returns an error.
+// returns. When ctx ends first, Run drops them. Run also runs each pipeline of
+// PublishFromObservable, and stops and waits for all of them before it returns. When a
+// writer, its own or that of a pipeline, fails to open or stops with an error, Run
+// stops and returns the error. Run only logs an error response of a writer. A second
+// Run, or a Run after Close, returns an error.
 func (p *Provider) Run(ctx context.Context) (err error) {
-	runCtx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
 	defer p.markReady()
-	p.mu.Lock()
-	if p.mu.closed {
-		p.mu.Unlock()
-		return errors.New("run called after close")
-	}
-	if err = p.guard.Begin(); err != nil {
-		p.mu.Unlock()
-		return err
-	}
-	p.mu.stop = stop
-	p.mu.running.Add(1)
-	p.mu.Unlock()
-	defer p.mu.running.Done()
-	defer p.guard.End()
-	p.started.Store(true)
 	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
-		err = p.run(ctx, runCtx)
+		err = p.run(ctx)
 	})
 	return err
 }
 
-// run writes commits until runCtx ends. The writer runs on ctx, so that it writes the
-// frames it holds while ctx is live.
-func (p *Provider) run(ctx, runCtx context.Context) error {
+// begin marks the Provider running, and stores stop for Close to call. When it returns
+// no error, the caller must call end.
+func (p *Provider) begin(stop context.CancelCauseFunc) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.mu.closed {
+		return errors.New("run called after close")
+	}
+	if err := p.guard.Begin(); err != nil {
+		return err
+	}
+	p.mu.stop = stop
+	p.mu.running.Add(1)
+	p.started.Store(true)
+	return nil
+}
+
+func (p *Provider) end() {
+	p.guard.End()
+	p.mu.running.Done()
+}
+
+// run runs the writer on ctx, and gives it commits on a child of ctx that Close ends,
+// so that the writer writes the frames it holds while ctx is live.
+func (p *Provider) run(ctx context.Context) (err error) {
+	commitsCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	if err := p.begin(stop); err != nil {
+		return err
+	}
+	defer p.end()
+	var observers errgroup.Group
+	observers.Go(func() error {
+		err := p.runObserved(commitsCtx)
+		stop(err)
+		return err
+	})
+	defer func() {
+		stop(nil)
+		err = errors.Combine(err, observers.Wait())
+	}()
 	if len(p.feeds) == 0 {
 		p.markReady()
-		<-runCtx.Done()
+		<-commitsCtx.Done()
 		return nil
 	}
 	sCtx, cancel := signal.WithCancel(
@@ -129,6 +154,21 @@ func (p *Provider) run(ctx, runCtx context.Context) error {
 		signal.WithInstrumentation(p.cfg.Instrumentation),
 	)
 	defer cancel()
+	w, err := p.openWriter(sCtx)
+	if err != nil {
+		return err
+	}
+	p.writeCommits(commitsCtx, w)
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+// openWriter starts a writer on sCtx that runs until the returned changeWriter closes.
+// The writer then writes the frames it holds. When sCtx ends first, it drops them.
+func (p *Provider) openWriter(sCtx signal.Context) (*changeWriter, error) {
 	sw, err := p.cfg.Framer.NewStreamWriter(sCtx, framer.WriterConfig{
 		ControlSubject: control.Subject{Name: "Signals"},
 		Keys:           p.keys,
@@ -136,7 +176,7 @@ func (p *Provider) run(ctx, runCtx context.Context) error {
 		Authorities:    []control.Authority{control.AuthorityAbsolute},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	requests := confluence.NewStream[framer.WriterRequest](requestBufferSize)
 	responses := confluence.NewStream[framer.WriterResponse]()
@@ -158,32 +198,33 @@ func (p *Provider) run(ctx, runCtx context.Context) error {
 		}
 		return nil
 	}, signal.WithKey("responses"))
-	w := &changeWriter{
+	return &changeWriter{
 		feeds:    p.feeds,
 		L:        p.cfg.L,
 		requests: requests,
 		stopped:  sCtx.Stopped(),
-	}
+	}, nil
+}
+
+// writeCommits writes each commit to w until ctx ends or w stops, then closes w.
+func (p *Provider) writeCommits(ctx context.Context, w *changeWriter) {
 	disconnect := p.cfg.DB.Observe().OnChange(w.write)
 	p.markReady()
 	select {
-	case <-runCtx.Done():
-	case <-sCtx.Done():
+	case <-ctx.Done():
+	case <-w.stopped:
 	}
 	disconnect()
 	w.close()
-	err = sCtx.Wait()
-	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
-		return nil
-	}
-	return err
 }
 
-// Close makes a running Run write the frames it holds and return, and waits for it.
-// Close is safe to call concurrently with Run.
+// Close makes a running Run write the frames it holds and return, and waits for it. A
+// pipeline of PublishFromObservable that Run has not started drops its changes. Close
+// is safe to call concurrently with Run.
 func (p *Provider) Close() error {
 	p.mu.Lock()
 	p.mu.closed = true
+	p.endObservedLocked()
 	if p.mu.stop != nil {
 		p.mu.stop(errors.New("signals provider closed"))
 	}

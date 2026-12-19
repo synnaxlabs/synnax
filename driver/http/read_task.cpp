@@ -40,8 +40,7 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
         validate_request(ep, parser);
     if (cfg.endpoints.empty())
         parser.field_err("endpoints", "at least one enabled endpoint is required");
-    if (!parser.ok()) return {std::move(cfg), parser.error()};
-    return {std::move(cfg), x::errors::NIL};
+    return {std::move(cfg), parser.error()};
 }
 
 std::pair<Readers, x::errors::Error> build_readers(
@@ -138,13 +137,15 @@ ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
     std::vector<Request> requests,
-    Readers readers
+    Readers readers,
+    const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
     requests(std::move(requests)),
     readers(std::move(readers)),
-    sample_clock(this->cfg.rate) {
+    sample_clock(this->cfg.rate),
+    stalled_warning_delay(stalled_warning_delay) {
     for (const auto &reader: this->readers.endpoints)
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
 }
@@ -180,6 +181,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     std::size_t failed = 0;
     std::size_t rejected = 0;
     std::size_t unreachable = 0;
+    std::size_t unsupported = 0;
 
     for (std::size_t i = 0; i < this->requests.size(); i++) {
         const auto &[resp, req_err] = results[i];
@@ -193,17 +195,14 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (req_err) {
             failed++;
-            warnings.push_back(
-                std::string(to_string(req.method)) + " " + req.url +
-                " failed: " + req_err.data()
-            );
+            warnings.push_back(req.describe() + " failed: " + req_err.data());
             continue;
         }
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
-            auto msg = std::string(to_string(req.method)) + " " + req.url +
-                       " returned " + std::to_string(resp.status_code);
+            if (status_err.matches(errors::UNSUPPORTED_ERROR)) unsupported++;
+            auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
             continue;
@@ -243,12 +242,24 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
                     this->readers.channels.at(f.channel).name + ": " + f.error.data()
                 );
         }
+        if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
+            !stall.empty())
+            warnings.push_back(stall + " (" + ep.path + ")");
     }
     if (skipped > 0)
         warnings.push_back(
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
+    // A 501 or a 505 comes back on every tick, so its endpoint can never work.
+    if (unsupported > 0) {
+        fr.clear();
+        res.error = x::errors::Error(
+            errors::UNSUPPORTED_ERROR,
+            x::strings::join(warnings, "; ")
+        );
+        return res;
+    }
     // An error, not a warning, so the pipeline breaker backs off from a device that
     // rejects every request. Always temporary: a 401 during a token refresh or a 404
     // while a device reboots must not stop the task.
@@ -295,6 +306,8 @@ std::vector<Request> build_requests(
         if (!body.empty()) req_cfg.request_content_type = "application/json";
         auto req = device::build_request(conn, req_cfg);
         req.body = body;
+        // Every poll sends the same request.
+        req.idempotent = true;
         requests.push_back(std::move(req));
     }
     return requests;

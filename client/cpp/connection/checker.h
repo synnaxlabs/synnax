@@ -24,7 +24,10 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+namespace grpc::connectivity {
+class CheckRequest;
+class CheckResponse;
+}
 
 namespace synnax::connection {
 enum class Status { DISCONNECTED, CONNECTING, CONNECTED, FAILED };
@@ -37,9 +40,11 @@ struct State {
     std::string client_version;
     bool client_server_compatible = false;
     std::string node_version;
+    /// @brief the last clock skew that a check could tell from the network delay.
     x::telem::TimeSpan clock_skew = x::telem::TimeSpan::ZERO();
     bool clock_skew_exceeded = false;
-    /// @brief the largest clock skew that does not set clock_skew_exceeded.
+    /// @brief the largest clock skew that does not set clock_skew_exceeded. A check
+    /// adds half its round trip.
     x::telem::TimeSpan clock_skew_threshold = x::telem::TimeSpan::ZERO();
 };
 

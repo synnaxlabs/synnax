@@ -35,6 +35,7 @@ var expectedServiceNames = []string{
 	"grpc.auth.AuthAPIKeyCreateService",
 	"grpc.auth.AuthAPIKeyDeleteService",
 	"grpc.auth.AuthAPIKeyRetrieveService",
+	"grpc.auth.AuthAPIKeyRotateService",
 	"grpc.auth.AuthSessionCreateService",
 	"grpc.auth.AuthSessionDeleteService",
 	"grpc.can_bus.CANBusCreateService",
@@ -48,10 +49,6 @@ var expectedServiceNames = []string{
 	"grpc.channel.ChannelRetrieveService",
 	"grpc.connectivity.ConnectivityService",
 	"grpc.control.ControlRetrieveService",
-	"grpc.device.DeviceCreateService",
-	"grpc.device.DeviceDeleteService",
-	"grpc.device.DeviceDispatchService",
-	"grpc.device.DeviceRetrieveService",
 	"grpc.enumeration.EnumerationRetrieveService",
 	"grpc.ethercat_master.EtherCATMasterCreateService",
 	"grpc.ethercat_master.EtherCATMasterDeleteService",
@@ -61,6 +58,7 @@ var expectedServiceNames = []string{
 	"grpc.ethercat_slave.EtherCATSlaveDeleteService",
 	"grpc.ethercat_slave.EtherCATSlaveDispatchService",
 	"grpc.ethercat_slave.EtherCATSlaveRetrieveService",
+	"grpc.framer.FrameIteratorService",
 	"grpc.framer.FrameStreamerService",
 	"grpc.framer.FrameWriterService",
 	"grpc.http_server.HTTPServerCreateService",
@@ -109,6 +107,8 @@ var expectedServiceNames = []string{
 	"grpc.tcp_server.TCPServerRetrieveService",
 	"grpc.udp_socket.UDPSocketCreateService",
 	"grpc.udp_socket.UDPSocketRetrieveService",
+	"grpc.websocket_server.WebSocketServerCreateService",
+	"grpc.websocket_server.WebSocketServerRetrieveService",
 }
 
 var _ = Describe("GRPC", func() {

@@ -25,7 +25,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a crash while a read holds a deleted key", func() {
+var _ = Describe("Check: a crash while a call of a read holds a deleted key", func() {
 	dir := strconv.Itoa(int(breakData))
 	keysOf := func(db *cesium.DB) []cesium.ChannelKey {
 		GinkgoHelper()
@@ -48,7 +48,7 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			[]telem.Series{telem.NewSeriesSecondsTSV(s)},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	open := func(ctx context.Context, disk xfs.FS, opts ...cesium.Option) *cesium.DB {
 		GinkgoHelper()
@@ -76,23 +76,31 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{breakData},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
-		Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
-			Should(Equal([]cesium.ChannelKey{breakIdx}))
-		if covered {
-			// Two commits of the index make the log cover the record of the Delete, and
-			// every write reaches the disk.
-			writeIdx(ctx, db, 20)
-			writeIdx(ctx, db, 21)
-			disk.Writeback()
-		}
-		Expect(MustSucceed(disk.Exists(dir))).To(BeTrue(), "the read holds the files")
-		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		// A read holds the files of a key only during a call, so the crash comes
+		// during one.
+		var image *fault.FS
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
+			Expect(fr.Get(breakData).Len()).To(BeEquivalentTo(3))
+			Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+			Eventually(func() []cesium.ChannelKey { return keysOf(db) }).
+				Should(Equal([]cesium.ChannelKey{breakIdx}))
+			if covered {
+				// Two commits of the index make the log cover the record of the
+				// Delete, and every write reaches the disk.
+				writeIdx(ctx, db, 20)
+				writeIdx(ctx, db, 21)
+				disk.Writeback()
+			}
+			Expect(
+				MustSucceed(disk.Exists(dir)),
+			).To(BeTrue(), "the call holds the files")
+			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+			return nil
+		})).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 
 		var (
 			mu     sync.Mutex
@@ -104,17 +112,19 @@ var _ = Describe("Check: a crash while a read holds a deleted key", func() {
 			failed = append(failed, err)
 		}))
 		stopRe := StartRun(re.Run)
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			stopRe()
-			Expect(re.Close()).To(Succeed())
+			Expect(re.Close(ctx)).To(Succeed())
 		})
 		Eventually(func() []cesium.ChannelKey { return keysOf(re) }).
 			Should(Equal([]cesium.ChannelKey{breakIdx}))
 		Eventually(image.Exists).WithArguments(dir).Should(BeFalse())
-		Expect(re.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		Eventually(re.CreateChannel).
+			WithArguments(
+				ctx,
+				cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T},
+			).
+			Should(Succeed())
 		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
 		Expect(fr.Get(breakData).Len()).To(BeZero())
 		mu.Lock()

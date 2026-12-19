@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from scripts_common import write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_preview_command.sh"
 
@@ -22,14 +23,14 @@ FAKE_AWS = """#!/usr/bin/env bash
 echo "$*" >> "$FAKE_DIR/calls"
 case "$*" in
     *send-command*) echo command-1 ;;
-    *"--query Status"*)
+    *"--query [Status, StatusDetails]"*)
         status=$(head -n 1 "$FAKE_DIR/statuses")
         sed -i.bak 1d "$FAKE_DIR/statuses"
         if [[ $status == missing ]]; then
             echo "InvocationDoesNotExist" >&2
             exit 254
         fi
-        echo "${status:-InProgress}"
+        printf '%s\n' "${status:-InProgress}"
         ;;
     *) echo "host output" ;;
 esac
@@ -41,12 +42,7 @@ class Host:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for name, body in (("aws", FAKE_AWS), ("sleep", "#!/bin/sh\n")):
-            fake = bin_dir / name
-            fake.write_text(body)
-            fake.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"aws": FAKE_AWS, "sleep": "#!/bin/sh\n"})
         (path / "calls").touch()
         self.env = {
             **os.environ,
@@ -101,11 +97,20 @@ class TestRunPreviewCommand:
         assert "Status: Success" in result.stdout
 
     def test_timeout(self, host: Host) -> None:
+        host.env["WAIT_SECONDS"] = "0"
         result = host.run()
         assert result.returncode != 0
         assert "Status: InProgress" in result.stdout
-        polls = [c for c in host.calls() if "--query Status" in c]
-        assert len(polls) == 120
+        assert "--timeout-seconds 0 " in host.calls()[0]
+        polls = [c for c in host.calls() if "--query [Status" in c]
+        assert len(polls) == 1
+
+    def test_delayed(self, host: Host) -> None:
+        result = host.run("Pending\tDelayed", "Pending\tDelayed", "Success\tSuccess")
+        assert result.returncode == 0
+        assert result.stdout.count("Pending: Delayed after") == 1
+        assert "Success: Success after" in result.stdout
+        assert "Status: Success" in result.stdout
 
     @pytest.mark.parametrize("missing", ["COMMAND", "INSTANCE"])
     def test_missing_variable(self, host: Host, missing: str) -> None:

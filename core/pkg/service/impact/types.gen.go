@@ -86,8 +86,9 @@ type Entry struct {
 	Choices []Effect `json:"choices" msgpack:"choices"`
 	// Default is the pick that applies when the caller makes none.
 	Default *Effect `json:"default,omitzero" msgpack:"default,omitempty"`
-	// Path is the path of the deleted channel of a tombstone entry, with its segments
-	// joined by a dot. Absent on other entries.
+	// Path is the path of the channel that a tombstone entry or an import entry names,
+	// with its segments joined by a dot. Absent on other entries, and on an import
+	// entry whose path passes a group that the caller cannot retrieve.
 	Path *string `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Notes are what the plan notes about the record, empty when none.
 	Notes []Note `json:"notes" msgpack:"notes"`
@@ -96,7 +97,7 @@ type Entry struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e Entry) Validate() error {
-	v := validate.New("Entry")
+	v := validate.New()
 	v.Ternaryf("effect", !e.Effect.IsValid(), "invalid effect: %v", e.Effect)
 	if e.Default != nil {
 		v.Ternaryf("default", !e.Default.IsValid(), "invalid default: %v", *e.Default)
@@ -115,14 +116,15 @@ type Plan struct {
 	// Token is the hex form of a hash of the change and each entry, with the caller's
 	// picks. Apply refuses a token that no longer matches.
 	Token string `json:"token" msgpack:"token"`
-	// Records are the records that the change names.
+	// Records are the records that the change names, and after the apply of an import,
+	// the record that it made.
 	Records []resource.ID `json:"records" msgpack:"records"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p Plan) Validate() error {
-	v := validate.New("Plan")
+	v := validate.New()
 	for i := range p.Entries {
 		v.Exec(func() error { return validate.PathedError(p.Entries[i].Validate(), "entries", strconv.Itoa(i)) })
 	}

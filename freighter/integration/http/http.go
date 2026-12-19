@@ -35,12 +35,13 @@ type Server struct {
 	router *http.Router
 }
 
-// Stop ends the open streams and waits for their handlers to return.
-func (s *Server) Stop() { s.router.Stop() }
+// Run runs the streams of the Server until ctx ends, and then ends them and waits for
+// their handlers to return.
+func (s *Server) Run(ctx context.Context) error { return s.router.Run(ctx) }
 
-// New returns a Server for the integration endpoints. Streams end when life ends.
-func New(life context.Context) (*Server, error) {
-	router, err := http.NewRouter(life, http.RouterConfig{
+// New returns a Server for the integration endpoints. Run runs its streams.
+func New() (*Server, error) {
+	router, err := http.NewRouter(http.RouterConfig{
 		Instrumentation: testutil.Instrumentation("freighter-integration"),
 		Errors: errors.NewCodec(
 			freighter.ErrorProvider(),
@@ -151,9 +152,8 @@ func bindRawRoutes(mux *nethttp.ServeMux) {
 	mux.Handle("POST /unary/flakyUnavailable", flaky)
 	mux.Handle("POST /unary/flakyUnavailable/{$}", flaky)
 
-	// Bound as a raw route so it can return a 200 with a genuinely empty body, which a
-	// Freighter unary server would never produce; lets clients verify they reject an
-	// empty successful response rather than accepting it.
+	// Bound as a raw route so it can return a 200 with an empty body, which a Freighter
+	// unary server never produces. Clients must reject an empty successful response.
 	empty := func(w nethttp.ResponseWriter, _ *nethttp.Request) {
 		w.WriteHeader(nethttp.StatusOK)
 	}
@@ -167,11 +167,7 @@ type truncatingEncoder struct{}
 
 func (truncatingEncoder) ContentType() string { return "application/x-truncated" }
 
-func (truncatingEncoder) Encode(any) ([]byte, error) {
-	return nil, errors.New("truncating encoder only streams")
-}
-
-func (truncatingEncoder) EncodeStream(w io.Writer, v any) error {
+func (truncatingEncoder) EncodeStream(_ context.Context, w io.Writer, v any) error {
 	msg, ok := v.(message)
 	if !ok {
 		return errors.Newf("truncating encoder cannot encode %T", v)
@@ -320,12 +316,14 @@ func streamSlamMessages(
 	}
 }
 
+// streamEventuallyResponseWithMessage answers only after the client sends a second
+// message, so the client controls when the answer arrives.
 func streamEventuallyResponseWithMessage(_ context.Context, stream serverStream) error {
-	_, err := stream.Receive()
-	if err != nil {
-		return err
+	for range 2 {
+		if _, err := stream.Receive(); err != nil {
+			return err
+		}
 	}
-	time.Sleep(250 * time.Millisecond)
 	return stream.Send(message{Message: "hello", ID: 1})
 }
 

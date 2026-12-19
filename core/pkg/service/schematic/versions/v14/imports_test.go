@@ -88,13 +88,13 @@ var _ = Describe("ImportCustomNodes", func() {
 			},
 		}
 		Expect(
-			gorp.NewCreate[symbolv4.Key, symbolv4.Symbol]().Entry(&old).Exec(ctx, db),
+			gorp.NewCreate[symbolv4.Key, *symbolv4.Symbol]().Entry(&old).Exec(ctx, db),
 		).
 			To(Succeed())
 		enums := MustOpen(
 			enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}),
 		)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[symbol.Key, symbol.Symbol]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[symbol.Key, *symbol.Symbol]{
 			DB: db,
 			Migrations: []gorp.Migration{symbol.NewMigration(symbol.MigrationConfig{
 				Intern: func(tx gorp.Tx) symbol.Intern {
@@ -102,9 +102,8 @@ var _ = Describe("ImportCustomNodes", func() {
 				},
 			})},
 		}))
-		Expect(gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-			Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](old.Key)).
-			Entry(&src).
+		Expect(gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+			Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](old.Key)), &src).
 			Exec(ctx, db)).To(Succeed())
 		src.Data.Parts = append(src.Data.Parts, symbol.Part{
 			Key:       "b",
@@ -112,16 +111,17 @@ var _ = Describe("ImportCustomNodes", func() {
 			Selectors: []string{".b"},
 		})
 		src.Data.Looks = append(src.Data.Looks, nodePaint)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		state, ok := src.Data.States[0].Variant.(symbol.EnumerationState)
 		Expect(ok).To(BeTrue())
-		Expect(gorp.NewRetrieve[enumerationv0.Key, enumerationv0.Enumeration]().
-			Where(gorp.MatchKeys[enumerationv0.Key, enumerationv0.Enumeration](
-				*state.Enumeration,
-			)).
-			Entry(&enum).
-			Exec(ctx, db)).To(Succeed())
+		Expect(
+			gorp.BindValue(gorp.NewRetrieve[enumerationv0.Key, *enumerationv0.Enumeration]().
+				Where(gorp.MatchKeys[enumerationv0.Key, *enumerationv0.Enumeration](
+					*state.Enumeration,
+				)), &enum).
+				Exec(ctx, db),
+		).To(Succeed())
 	})
 
 	// importNodes imports a schematic named Panel with a node for each of cfgs, and
@@ -195,7 +195,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	stopActuating := func(ctx SpecContext) {
 		GinkgoHelper()
 		src.Data.Commands, src.Data.Interactions = nil, nil
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 	}
 	// newFill returns overrides with a fill that no entry carries.
@@ -262,7 +262,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			BaseState: symbol.BaseState{Key: "level", Name: "Level"},
 		}}
 		src.Data.States = append(src.Data.States, level)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, src.Key, states(
 			[2]*xcolor.Color{shade(3), shade(9)},
@@ -284,7 +284,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Part: new("ghost"),
 			Fill: &symbol.Paint{Variant: symbol.EntryPaint{State: "active"}},
 		}}, src.Data.Looks...)
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, src.Key, states(
 			[2]*xcolor.Color{shade(3), shade(3)},
@@ -299,7 +299,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	It("Should draw override i on value i when the entries are out of order",
 		func(ctx SpecContext) {
 			slices.Reverse(enum.Entries)
-			Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+			Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
 				Entry(&enum).
 				Exec(ctx, db)).To(Succeed())
 			run(ctx, src.Key, states(
@@ -334,7 +334,7 @@ var _ = Describe("ImportCustomNodes", func() {
 	It("Should leave a node on its symbol when its user cannot retrieve an "+
 		"enumeration that its copy keeps", func(ctx SpecContext) {
 		mode := enumerationv0.Enumeration{Key: uuid.New(), Name: "Mode"}
-		Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+		Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
 			Entry(&mode).
 			Exec(ctx, db)).To(Succeed())
 		src.Data.States = append(src.Data.States, symbol.State{
@@ -344,7 +344,7 @@ var _ = Describe("ImportCustomNodes", func() {
 				Match:       symbol.Matcher{Variant: symbol.ExactMatcher{}},
 			},
 		})
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&src).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&src).Exec(ctx, db)).
 			To(Succeed())
 		retrievable = func(id resource.ID) bool { return id != mode.ResourceID() }
 		n := run(ctx, src.Key, newFill())
@@ -396,7 +396,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Name:    "Tank",
 			Entries: []enumerationv0.Entry{{Key: "base", Value: 0, Name: "Base"}},
 		}
-		Expect(gorp.NewCreate[enumerationv0.Key, enumerationv0.Enumeration]().
+		Expect(gorp.NewCreate[enumerationv0.Key, *enumerationv0.Enumeration]().
 			Entry(&e).
 			Exec(ctx, db)).To(Succeed())
 		on := func(values ...float64) *symbol.Condition {
@@ -414,7 +414,7 @@ var _ = Describe("ImportCustomNodes", func() {
 			Looks: []symbol.Look{{Key: "look-1", When: on(0)}},
 			Scale: 1,
 		}}
-		Expect(gorp.NewCreate[symbol.Key, symbol.Symbol]().Entry(&tank).Exec(ctx, db)).
+		Expect(gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entry(&tank).Exec(ctx, db)).
 			To(Succeed())
 		run(ctx, tank.Key, nil)
 		Expect(created).To(HaveLen(1))

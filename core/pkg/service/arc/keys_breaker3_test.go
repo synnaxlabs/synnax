@@ -17,14 +17,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	arclang "github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -197,39 +194,11 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 		before, _ := deployed(ctx, key)
 		Expect(before).To(Equal([2][]channel.Key{{first.Key()}, {out.Key()}}))
 		var compiles atomic.Int32
-		racing := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-			Compile: func(
-				cctx context.Context,
-				a arc.AutomationArc,
-				root *symbol.Symbol,
-				opts ...arclang.Option,
-			) (arclang.Program, error) {
-				var (
-					prog arclang.Program
-					err  error
-				)
-				switch src := a.Source.Variant.(type) {
-				case arc.TextSource:
-					prog, err = arclang.CompileText(
-						cctx,
-						src.Text.Materialize(),
-						root,
-						opts...,
-					)
-				case arc.GraphSource:
-					prog, err = arclang.CompileGraph(cctx, src.Graph, root, opts...)
-				}
+		racing := openService(
+			ctx,
+			compileThen(func(cctx context.Context, a arc.AutomationArc) {
 				if cctx.Value(loopMarker{}) == nil || a.Key != key {
-					return prog, err
+					return
 				}
 				n := compiles.Add(1)
 				// Each compile ends with the read channel made again under its path.
@@ -256,9 +225,8 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 					}
 					return w.Create(cctx, &ch)
 				})).To(Succeed())
-				return prog, err
-			},
-		}))
+			}),
+		)
 		start := time.Now()
 		Expect(racing.DeployProgram(
 			context.WithValue(ctx, loopMarker{}, true),

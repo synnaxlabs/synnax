@@ -14,6 +14,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   createTestClient,
+  dispatchesTo,
   RoleClients,
   spyOnSend,
   waitForStreamLive,
@@ -239,7 +240,7 @@ describe("table/Toolbar", () => {
   });
 
   it("sends only the field that the edit changes", async () => {
-    await renderTable(TabToolbar, {
+    const { key } = await renderTable(TabToolbar, {
       table: { name: uniqueName("table"), ...createUncoloredGrid() },
       preloadedState: (key) =>
         createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
@@ -248,9 +249,7 @@ describe("table/Toolbar", () => {
     const send = spyOnSend(client);
     fireEvent.change(getHexInput("Fill"), { target: { value: "0000ff" } });
     await waitFor(() =>
-      expect(
-        send.mock.calls.find(([target]) => target === "/table/dispatch")?.[1],
-      ).toMatchObject({
+      expect(dispatchesTo(send, "/table/dispatch", key)[0]).toMatchObject({
         actions: ["a", "b"].map((key) => ({
           type: "set",
           set: { path: ["rows", ROW_KEY, "cells", key, "config", "fill_color"] },

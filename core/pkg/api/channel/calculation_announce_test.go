@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"encoding/json/v2"
-	"fmt"
 	"slices"
 	"time"
 	"uuid"
@@ -28,6 +27,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -78,6 +78,7 @@ var _ = Describe("Calculation announcements", func() {
 			APIKey:      layer.APIKey,
 			Password:    layer.Password,
 			Rack:        layer.Rack,
+			Task:        layer.Task,
 			Namer: MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 				DB:      db,
 				Channel: channelSvc,
@@ -172,18 +173,6 @@ var _ = Describe("Calculation announcements", func() {
 		}
 		return out
 	}
-	// expressions returns each expression that a set in batches holds.
-	expressions := func(batches []batch) []string {
-		var out []string
-		for _, b := range batches {
-			for _, a := range b.Actions {
-				if a.Set != nil && a.Set.Path[0] == "expression" {
-					out = append(out, fmt.Sprint(a.Set.Value))
-				}
-			}
-		}
-		return out
-	}
 	// sets returns the value of each set of field in batches, by channel.
 	sets := func(field string, batches []batch) map[channel.Key][]any {
 		out := map[channel.Key][]any{}
@@ -196,12 +185,17 @@ var _ = Describe("Calculation announcements", func() {
 		}
 		return out
 	}
-	createOld := func(ctx SpecContext, ch apichannel.Channel) apichannel.Channel {
+	createCalculated := func(ctx SpecContext, expression string) channel.Channel {
 		GinkgoHelper()
-		return MustSucceed(createChannels(
-			AuthedCtx(ctx, admin),
-			apichannel.CreateRequest{Channels: []apichannel.Channel{ch}},
-		)).Channels[0]
+		creator := calctestutil.Creator{
+			DB:          db,
+			Channel:     channelSvc,
+			Calculation: layer.Calculation,
+		}
+		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			Expression: expression,
+		}))
 	}
 	setOf := func(path string, value any) channel.Action {
 		return channel.NewSetAction(channel.SetPayload{
@@ -209,9 +203,7 @@ var _ = Describe("Calculation announcements", func() {
 			Value: value,
 		})
 	}
-	times := func(ch channel.Channel, n int) string {
-		return fmt.Sprintf("return %s * %d", ch.Name, n)
-	}
+	double := func(ch channel.Channel) string { return "return " + ch.Name + " * 2" }
 	calcOf := func(ctx SpecContext, output channel.Key) calculation.Calculation {
 		GinkgoHelper()
 		var c calculation.Calculation
@@ -223,7 +215,7 @@ var _ = Describe("Calculation announcements", func() {
 	}
 
 	It(
-		"Should send no hidden expression from a commit with two calculation creates",
+		"Should send no hidden calculation from a commit with two calculation creates",
 		func(ctx SpecContext) {
 			visible := createChannel(ctx, telem.Float32T)
 			secret := createChannel(ctx, telem.Float32T)
@@ -243,11 +235,11 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				hiddenCalc := calculation.Calculation{
 					Output:     open2.Key(),
-					Expression: times(secret, 3),
+					Expression: "return " + secret.Name + " * 3",
 				}
 				shownCalc := calculation.Calculation{
 					Output:     open1.Key(),
-					Expression: times(visible, 2),
+					Expression: double(visible),
 				}
 				if err := w.Create(ctx, &hiddenCalc); err != nil {
 					return err
@@ -260,7 +252,6 @@ var _ = Describe("Calculation announcements", func() {
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(Equal([]string{times(visible, 2)}))
 			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
 				open1.Key(): {calcOf(ctx, open1.Key()).Key.String()},
 			}))
@@ -290,7 +281,7 @@ var _ = Describe("Calculation announcements", func() {
 				w := layer.Calculation.NewWriter(tx)
 				c := calculation.Calculation{
 					Output:     output.Key(),
-					Expression: times(secret, 2),
+					Expression: double(secret),
 				}
 				if err := w.Create(ctx, &c); err != nil {
 					return err
@@ -299,7 +290,7 @@ var _ = Describe("Calculation announcements", func() {
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(BeEmpty())
+			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
 			}))
@@ -308,31 +299,21 @@ var _ = Describe("Calculation announcements", func() {
 	)
 
 	It(
-		"Should clear the calculated flag of every output and the fields only of "+
-			"the calculations a reader could read at a delete of several",
+		"Should clear the calculated flag of every output and the calculation only "+
+			"of the calculations a reader could read at a delete of several",
 		func(ctx SpecContext) {
 			visible := createChannel(ctx, telem.Float32T)
 			secret := createChannel(ctx, telem.Float32T)
 			witness := createChannel(ctx, telem.Float32T)
-			shownOut := createOld(ctx, apichannel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: times(visible, 2),
-			})
-			hiddenOut := createOld(ctx, apichannel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: times(secret, 2),
-			})
-			shown, hidden := calcOf(ctx, shownOut.Key), calcOf(ctx, hiddenOut.Key)
+			shownOut := createCalculated(ctx, double(visible))
+			hiddenOut := createCalculated(ctx, double(secret))
+			shown, hidden := calcOf(ctx, shownOut.Key()), calcOf(ctx, hiddenOut.Key())
 			s := reader(
 				ctx,
 				resource.ID{Type: resource.TypeCalculation},
 				channel.ResourceID(visible.Key()),
-				channel.ResourceID(shownOut.Key),
-				channel.ResourceID(hiddenOut.Key),
+				channel.ResourceID(shownOut.Key()),
+				channel.ResourceID(hiddenOut.Key()),
 				channel.ResourceID(witness.Key()),
 			)
 			open(ctx, s, witness)
@@ -343,55 +324,55 @@ var _ = Describe("Calculation announcements", func() {
 			rename(ctx, witness)
 			received := until(witness)
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
-				shownOut.Key:  {false},
-				hiddenOut.Key: {false},
+				shownOut.Key():  {false},
+				hiddenOut.Key(): {false},
 			}))
-			Expect(expressions(received)).To(Equal([]string{""}))
 			Expect(sets("calculation", received)).To(Equal(map[channel.Key][]any{
-				shownOut.Key: {nil},
+				shownOut.Key(): {nil},
 			}))
-			Expect(slices.ContainsFunc(received, func(b batch) bool {
-				return b.Key == hiddenOut.Key && slices.Contains(paths(b), "expression")
-			})).To(BeFalse())
 		},
 		SpecTimeout(60*time.Second),
 	)
 
 	It(
-		"Should send a reader the group set and no expression of an old API edit "+
-			"that makes the calculation read a hidden channel",
+		"Should send a reader the group set and no calculation of a commit that "+
+			"also makes the calculation read a hidden channel",
 		func(ctx SpecContext) {
 			visible := createChannel(ctx, telem.Float32T)
 			secret := createChannel(ctx, telem.Float32T)
 			witness := createChannel(ctx, telem.Float32T)
-			out := createOld(ctx, apichannel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: times(visible, 2),
-			})
+			out := createCalculated(ctx, double(visible))
 			g := createChannelGroup(ctx, "announce-check-"+uuid.New().String())
 			s := reader(
 				ctx,
 				resource.ID{Type: resource.TypeCalculation},
 				channel.ResourceID(visible.Key()),
-				channel.ResourceID(out.Key),
+				channel.ResourceID(out.Key()),
 				channel.ResourceID(witness.Key()),
 			)
 			open(ctx, s, witness)
-			Expect(dispatch(AuthedCtx(ctx, admin), apichannel.DispatchRequest{
-				Key:         out.Key,
-				DispatchKey: "announce-check",
-				Actions: []channel.Action{
-					setOf("expression", times(secret, 4)),
-					setOf("group", g.Key.String()),
-				},
-			})).Error().To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if _, err := layer.Calculation.NewWriter(tx).Apply(
+					ctx,
+					calcOf(ctx, out.Key()).Key,
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{
+						Expression: "return " + secret.Name + " * 4",
+					}),
+				); err != nil {
+					return err
+				}
+				_, err := apiSvc.Dispatch(ctx, tx, apichannel.DispatchRequest{
+					Key:         out.Key(),
+					DispatchKey: "announce-check",
+					Actions:     []channel.Action{setOf("group", g.Key.String())},
+				})
+				return err
+			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(BeEmpty())
+			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(slices.ContainsFunc(received, func(b batch) bool {
-				return b.Key == out.Key && slices.Contains(paths(b), "group")
+				return b.Key == out.Key() && slices.Contains(paths(b), "group")
 			})).To(BeTrue())
 		},
 		SpecTimeout(60*time.Second),
@@ -404,16 +385,11 @@ var _ = Describe("Calculation announcements", func() {
 			input := createChannel(ctx, telem.Float32T)
 			witness := createChannel(ctx, telem.Float32T)
 			open(ctx, reader(ctx, resource.ID{Type: resource.TypeChannel}), witness)
-			out := createOld(ctx, apichannel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: times(input, 2),
-			})
+			out := createCalculated(ctx, double(input))
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(BeEmpty())
-			Expect(sets("calculated", received)[out.Key]).To(Equal([]any{true}))
+			Expect(sets("calculation", received)).To(BeEmpty())
+			Expect(sets("calculated", received)[out.Key()]).To(Equal([]any{true}))
 		},
 		SpecTimeout(60*time.Second),
 	)
@@ -433,7 +409,7 @@ var _ = Describe("Calculation announcements", func() {
 			), witness)
 			c := calculation.Calculation{
 				Output:     output.Key(),
-				Expression: times(input, 2),
+				Expression: double(input),
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
@@ -443,7 +419,7 @@ var _ = Describe("Calculation announcements", func() {
 			})).To(Succeed())
 			rename(ctx, witness)
 			received := until(witness)
-			Expect(expressions(received)).To(BeEmpty())
+			Expect(sets("calculation", received)).To(BeEmpty())
 			Expect(sets("calculated", received)).To(Equal(map[channel.Key][]any{
 				output.Key(): {true, false},
 			}))
@@ -500,7 +476,7 @@ var _ = Describe("Calculation announcements", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				c := calculation.Calculation{
 					Output:     output.Key(),
-					Expression: times(input, 2),
+					Expression: double(input),
 				}
 				return layer.Calculation.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
@@ -529,14 +505,14 @@ var _ = Describe("Calculation announcements", func() {
 
 		It(
 			"Should send a calculation reader the data type, the calculated flag, "+
-				"then the calculation fields, in one frame",
+				"then the calculation, in one frame",
 			func(ctx SpecContext) {
 				Expect(retype(ctx, resource.ID{Type: resource.TypeCalculation})).
 					To(Equal([][][]string{
 						{
 							{"data_type"},
 							{"calculated"},
-							{"expression", "operations", "calculation"},
+							{"calculation"},
 						},
 					}))
 			},

@@ -1,0 +1,1116 @@
+---
+title:
+  "Does red mean closed? Or does it mean it's about to blow up? A brief history of the
+  HMI"
+description:
+  "How the industrial operator screen got its look, from a gallery of lamps in 1904 to
+  the touch screen on a destroyer."
+published: "2026-12-14"
+author: "Emiliano Bonilla"
+authorImage: "https://synnax.nyc3.cdn.digitaloceanspaces.com/eb_headshot.png"
+authorLink: "https://www.linkedin.com/in/emiliano-bonilla-8a0a95187/"
+image: "https://synnax.nyc3.cdn.digitaloceanspaces.com/docs/blog/history-of-the-hmi/og.jpg"
+cover:
+  image: "blog/history-of-the-hmi/1948_naca_lewis_central_control_room"
+  alt:
+    "A curved wall of mimic panels in a 1948 control room. One man marks the panel while
+    another sits at a desk console."
+  credit:
+    "Central control room, NACA Lewis engine research building, July 1948. NASA photo
+    C-21873."
+  kicker: "A brief history of the HMI"
+  lines:
+    - "Does red mean closed?"
+    - "Or does it mean it's about to blow up?"
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+
+import Sources from "@/components/blog/hmi/Sources.astro";
+import Image from "@/components/media/Image.astro";
+import { mdxOverrides } from "@/components/mdxOverrides";
+
+export const components = mdxOverrides;
+
+We all remember a seasonal argument from our middle and high school days. On the first
+day of math class, you sit down in your seat, rummage through your backpack and pull out
+a fresh red notebook your mom bought for you the week before. Yes, red. Every subject
+has a specific color according to the natural order: math is red, science is green,
+English is blue, history is yellow, and brown goes to whatever is left.
+
+Some of you sighed in relief that the colors I just listed fit your notion of all that
+is good with the world. Others of you are cringing because you think English should be
+yellow. You are wrong. But I digress.
+
+Nowadays I don't pay much attention to the colors of my notebooks, but I do pay a lot of
+attention to how colors (and shapes) tell a person what is going on inside a critical,
+potentially dangerous piece of machinery.
+
+Here the notebook debate has a different form: does red mean that something is closed,
+or that something is wrong? Controls engineers love to argue about this, endlessly.
+
+We're in the process of redesigning our HMI screens at
+[Synnax](https://www.synnaxlabs.com), and as part of that I went down the nerdy rabbit
+hole of how humans have interacted with large machines in the century and a bit since
+the second industrial revolution. I read old trade magazines, patents, accident reports,
+and the oral histories of the people who sat in front of these things all night.
+
+In short, almost nobody sat down and designed the HMI. Every convention we use today was
+picked by a specific person, for a specific reason, with the tools they had at the time,
+and then everyone after them copied it. Some of those reasons were good, and some came
+from a paint company's sales pitch. One was a lamp that a utility added after a problem
+with a relief valve, and a year later it helped cause the accident at Three Mile Island.
+
+The earliest record I found of the red question is from 1904. Lo and behold, people were
+already disagreeing about it then.
+
+<Divider.Divider x />
+
+## Control Moves into One Room
+
+One of the first records I could find of a real control room is from 1904, at the
+Electron hydro plant in Washington. Over the course of five years, Seattle and Tacoma
+grew from 130,000 people to more than 225,000. In response to the demand for
+electricity, the Puget Sound Power Company was formed in 1902 to build a new power plant
+on the Puyallup River. They diverted the river and carried its water ten miles in a
+flume to a reservoir on a plateau, where it then dropped 872 feet down steel pipes onto
+water wheels
+below.<sup class="hmi-cite"><a href="#source-je1904" id="cite-je1904-1" aria-label="Source 1">1</a></sup>
+
+In the initial build there were four 5,000-horsepower generator units with a Pelton
+wheel hung on each end of the shaft. When they were installed, they were the largest
+impulse wheel units to ever operate.
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1904_electron_water_wheels_placing"
+    extension="jpg"
+    themed={false}
+    alt="Workers placing a Pelton water wheel and generator shaft at Electron, 1904"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Installation of the water wheels at Electron. [Journal of Electricity, Power and Gas](https://archive.org/details/sim_electrical-west_1904-10_14_10), October 1904.</figcaption>
+</figure>
+
+The control gallery sat fourteen feet above the generator floor. There, each generator
+had a combination of several ammeters, voltmeters, wattmeters, and mechanical
+integrators. Additional panels also had early curve-drawing instruments that were
+capable of outputting 3 inches of line per hour to record voltage and current. Finally,
+they also installed a low-water alarm in the reservoir that was worked by three wires
+and a float.
+
+From this gallery, operators could start a water wheel, bring the generator up to
+voltage, synchronize it, cut in a transformer bank, and connect a transmission line.
+They could do this all "without the presence of a person in the room where the actual
+switching is
+done".<sup class="hmi-cite"><a href="#source-je1904" id="cite-je1904-2" aria-label="Source 1">1</a></sup>
+To monitor the current state of the switch, they used a lamp:
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1904_electron_red_lamp_closing_sentence"
+    extension="jpg"
+    themed={false}
+    alt="The 1904 sentence: a red lamp indicating the closing of a switch and a green lamp the opening"
+  />
+  {/* prettier-ignore */}
+  <figcaption>"The control of the plant is completely from the switchboard gallery." [Journal of Electricity, Power and Gas](https://archive.org/details/sim_electrical-west_1904-10_14_10), October 1904, p. 411.</figcaption>
+</figure>
+
+The case here was quite clear: a red lamp meant closed, while a green lamp meant open.
+However, this wasn't the only control room publication I found from this year, and
+another one I found directly contradicts this approach.
+
+Leonard Andrews was a British engineer who published
+[_Electricity Control: A Treatise on Electricity Switchgear and Systems of Transmission_](https://archive.org/details/electricitycontr017169mbp)
+in 1904. He looks at a New York streetcar power station, the Metropolitan Street Railway
+Company's plant at 96th Street. This station used a lamp that lit up when a generator
+failed, and Andrews complained that a lamp that only lights up when something goes wrong
+remains dark for months, and he was concerned that "on the very rare occasions when the
+failure of a generator should cause it to act, it may be out of working
+order."<sup class="hmi-cite"><a href="#source-andrews" id="cite-andrews-1" aria-label="Source 2">2</a></sup>
+
+His fix was to install two lamps:
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1904_andrews_two_lamps_sentence"
+    extension="jpg"
+    themed={false}
+    alt="Andrews, 1904: two lamps, one red and the other green"
+  />
+  {/* prettier-ignore */}
+  <figcaption>"So long as the generators are all working properly, the green lamp only should be incandesced." Leonard Andrews, [Electricity Control](https://archive.org/details/electricitycontr017169mbp), 1904, p. 105.</figcaption>
+</figure>
+
+His own design used a small transformer with no moving parts, which he depicts in the
+following diagram:
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1904_andrews_fig104_red_green_lamp"
+    extension="jpg"
+    themed={false}
+    alt="Andrews Fig. 104, with a red lamp and a green lamp"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Fig. 104, Andrews, [Electricity Control](https://archive.org/details/electricitycontr017169mbp), 1904.</figcaption>
+</figure>
+
+Two publications, both from 1904, used red to describe different meanings. The
+Washington Electron plant used it to mean "this switch is closed", while Andrews used
+red to indicate the failure of a generator. Neither of them explicitly cited why they
+picked red, but my guess is that red was the most visible lamp glass you could buy,
+_and_ that existing railway infrastructure already used it to mean stop.
+
+Andrews's decision to use an 'always-on' green lamp lies in direct contradiction to many
+modern HMI standards, although I personally resonate with the tactility of always
+knowing whether a process is active and not just broken.
+
+<Divider.Divider x />
+
+## A Wall of Gauges and a Room Full of Teenagers
+
+Roughly forty years later, the Manhattan Project was in full swing and engineers started
+building control rooms on a scale that nobody had seen before.
+
+At the Y-12 refinery in Oak Ridge, Tennessee, calutrons were used to separate uranium.
+They were manually regulated from within a "cubicle", a panel of various instruments and
+knobs. Young women comprised most of the operators that monitored and controlled these
+machines. To maintain secrecy, they weren't told what the machines actually did.
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1943_y12_calutron_operators"
+    extension="jpg"
+    themed={false}
+    alt="Calutron operators at Y-12, Oak Ridge"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Calutron operators at Y-12, about 1943 to 1945. Photo: Ed Westcott, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Y12_Calutron_Operators.jpg).</figcaption>
+</figure>
+
+[Ruth Huddleston](https://ahf.nuclearmuseum.org/voices/oral-histories/ruth-huddlestons-interview/)
+began her work at Y-12 as a teenager. "Most of them were eighteen or nineteen years
+old," she said in a 2018 interview. The instructions to operate the machine were simply
+stated: if the needle on the meter went too far to the right, turn the knob to adjust it
+back to the left, and vice versa. "Sometimes you just had to sit there and fool with
+it." She sat on a stool all shift, "because you were afraid to leave it." Decades later
+she wondered why she never asked what it was all for: "I don't remember ever even saying
+'I wonder what we are
+doing.'"<sup class="hmi-cite"><a href="#source-huddleston" id="cite-huddleston-1" aria-label="Source 3">3</a></sup>
+
+[Gladys Evans](https://ahf.nuclearmuseum.org/voices/oral-histories/gladys-evans-interview/)
+also operated a cubicle, a board "about ten feet tall" with "lots of gauges on it." Her
+job was to push a needle as high as it would go. Push too far and "the whole machine
+would pop off, and then you'd get a blue light, which was a high voltage
+light."<sup class="hmi-cite"><a href="#source-evans" id="cite-evans-1" aria-label="Source 4">4</a></sup>
+So the warning light at Oak Ridge was blue, not red. Unfortunately, I couldn't find any
+information on why blue was chosen.
+
+Across the country at Hanford, Washington, the plutonium reactors had a different
+problem: scale. Each reactor had 2,004 process tubes, and each tube had its own Panellit
+pressure gauge, so the operators faced a wall with thousands of tiny
+indicators.<sup class="hmi-cite"><a href="#source-haer-hanford" id="cite-haer-hanford-1" aria-label="Source 5">5</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1945_hanford_105f_panellit_gauge_wall"
+    extension="jpg"
+    themed={false}
+    alt="The Panellit gauge wall at the Hanford 105-F reactor, 1945"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The Panellit gauges at the 105-F reactor, February 1945, one per process tube. [Library of Congress, HAER WA-164](https://www.loc.gov/item/wa0703/).</figcaption>
+</figure>
+
+[Jack Miller](https://ahf.nuclearmuseum.org/voices/oral-histories/jack-millers-interview/)
+worked as an operator in that control room. In a 1986 interview, he reflected on his
+time there. "The worst thing about the control room job was staying alert," he said. "As
+a supervisor said, it was no job for a bonehead." There were always at least three
+people in the room, partly so they could keep each other
+awake.<sup class="hmi-cite"><a href="#source-miller" id="cite-miller-1" aria-label="Source 6">6</a></sup>
+No computer logged anything. Another operator,
+[Larry Denton](https://ahf.nuclearmuseum.org/voices/oral-histories/lawrence-dentons-interview/),
+remembered going "through the whole board" and calling off the numbers while someone
+else wrote them
+down.<sup class="hmi-cite"><a href="#source-denton" id="cite-denton-1" aria-label="Source 7">7</a></sup>
+
+The gauges were wired to scram the reactor if a tube's pressure went out of range. In
+practice, a worker "just bumping against the Panellit board" could trip a gauge and shut
+the whole reactor down (that line is from the
+[Library of Congress survey of the building](https://www.loc.gov/item/wa0703/)).<sup class="hmi-cite"><a href="#source-haer-hanford" id="cite-haer-hanford-2" aria-label="Source 5">5</a></sup>
+In a 2022 interview,
+[Roger Rohrbacher](https://ahf.nuclearmuseum.org/voices/oral-histories/roger-rohrbachers-interview/)
+said the reactor scrammed "sometimes a couple times a week," mostly from gauges drifting
+a little off scale. So the crews tried the obvious fix: "We can just do away with these
+panellit gauges and take them out of circuit." They ran that way for a few months, "and
+then they said, 'Gee, this is not too bright a thing to
+do.'"<sup class="hmi-cite"><a href="#source-rohrbacher" id="cite-rohrbacher-1" aria-label="Source 8">8</a></sup>
+
+This is one of the earliest examples of nuisance alarms that I've found. It followed the
+familiar pattern: too many false alarms, so people disconnect them, and eventually
+realize they disconnected an actually important one. In this control room, the fix that
+actually helped came a couple of years later, when they moved the gauge adjustment knob
+from behind the panel to the
+front.<sup class="hmi-cite"><a href="#source-rohrbacher" id="cite-rohrbacher-2" aria-label="Source 8">8</a></sup>
+
+The Hanford nuclear site didn't settle the red question either. On the rod panel, a
+green light meant a control rod was all the way in, and a red light meant it was all the
+way
+out.<sup class="hmi-cite"><a href="#source-haer-hanford" id="cite-haer-hanford-3" aria-label="Source 5">5</a></sup>
+When something unusual happened, "a red light flashed and a bell
+rang."<sup class="hmi-cite"><a href="#source-rohrbacher" id="cite-rohrbacher-3" aria-label="Source 8">8</a></sup>
+So, in the reactor's early years, red meant both a position (rod out) and an alarm
+(flashing), in the same room.
+
+<Divider.Divider x />
+
+## A Quick Word on Paint
+
+Control rooms are seafoam green or battleship gray for a reason, and not one that is
+strongly backed by scientific
+study.<sup class="hmi-cite"><a href="#source-mathews" id="cite-mathews-1" aria-label="Source 9">9</a></sup>
+
+Gray rooms came first. In a pre-1944 photo I found from the Tennessee Valley Authority,
+the caption says that "in more recent installations, control equipment is gray instead
+of black to reduce eye fatigue by lessening
+contrast."<sup class="hmi-cite"><a href="#source-tva" id="cite-tva-1" aria-label="Source 10">10</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1940_tva_chickamauga_dam_main_control_room_gray_panels"
+    extension="jpg"
+    themed={false}
+    alt="The main control room at TVA's Chickamauga Dam, with gray panels"
+  />
+  {/* prettier-ignore */}
+  <figcaption>TVA Chickamauga Dam control room, early 1940s. [Library of Congress, FSA/OWI](https://www.loc.gov/item/2017877240/).</figcaption>
+</figure>
+
+Green came second, when a color consultant named Faber Birren sold a theory called
+"color conditioning" to factories. He wrote that a wall meant for reducing operator
+fatigue "should advisedly be greenish or bluish in tone rather than yellow or
+red."<sup class="hmi-cite"><a href="#source-birren1942" id="cite-birren1942-1" aria-label="Source 11">11</a></sup>
+The theory caught on, and paint companies started running with it. In 1945, Pittsburgh
+Plate Glass was selling "Color Dynamics" with the promise that "workers' eye fatigue is
+reduced."<sup class="hmi-cite"><a href="#source-ppg" id="cite-ppg-1" aria-label="Source 12">12</a></sup>
+
+As it turns out, Birren himself wasn't actually convinced by his theory, and wrote that
+green "may be used ... because it is supposed to be easy on the eyes, whereas there may
+be no scientific basis for the
+conclusion."<sup class="hmi-cite"><a href="#source-birren1945" id="cite-birren1945-1" aria-label="Source 13">13</a></sup>
+
+Even so, a lot of control rooms from that era were painted green.
+
+<Divider.Divider x />
+
+## Roller Skates and Painted Pipes
+
+After the war, refineries kept growing, and so did their control boards. In September
+1949, David M. Boyd, Jr. of Universal Oil Products (UOP) gave a paper, "Process Control
+by Graphic Panel," at the Instrument Society of America's conference in St. Louis. He
+described control boards 100 and 150 feet long, with instruments "all looking very
+similar". He even joked: "Probably more than one plant superintendent considered putting
+roller skates on his control room
+men."<sup class="hmi-cite"><a href="#source-boyd-instruments" id="cite-boyd-instruments-1" aria-label="Source 14">14</a></sup>
+
+Boyd's answer was to draw the plant on the board itself, and his example was Rock Island
+Refining's plant in Indianapolis, "the first refinery using this
+system".<sup class="hmi-cite"><a href="#source-boyd-instruments" id="cite-boyd-instruments-2" aria-label="Source 14">14</a></sup>
+UOP and Panellit built its graphic panel, and it already had almost every convention
+you'll see on a screen
+today:<sup class="hmi-cite"><a href="#source-boyd-pp" id="cite-boyd-pp-1" aria-label="Source 15">15</a></sup>
+
+- Pipes painted in seven colors: gold for oil, yellow for vapor, orange for recycle,
+  blue for air, green for water, silver for instrument lines, and red for catalyst, a
+  third meaning for red.
+- Tank levels shown "like a liquid column gage, directly on the tank symbol".
+- Alarm plates "which light at the point of trouble".
+- The whole refinery on a board "only 25 ft. long, requiring a minimum of 'legwork'".
+
+The idea was that the "operator can stand in the center of the control room and see what
+is happening in all parts of the plant." In 1949, that was an overview screen built out
+of paint and lamps.
+
+Rules surrounding the proper design of alarm lamps emerged around the same time. In
+March 1950, Panalarm published a product notice: "in normal operations, red and white
+Panalarm lights are dim to indicate working order." The dim glow proved that the lamp
+itself worked, the same idea as Andrews's always-on green lamp 46 years earlier. When an
+alarm came in, the lamps went bright and a horn sounded, and the acknowledge button
+"stops horn and turns off white light leaving red light
+on."<sup class="hmi-cite"><a href="#source-panalarm" id="cite-panalarm-1" aria-label="Source 16">16</a></sup>
+
+In 1952, Robert Marmorstone filed a
+[patent](https://patents.google.com/patent/US2709250A/en), assigned to Panellit, that
+made the alarm flash until someone acknowledged it, then go
+steady.<sup class="hmi-cite"><a href="#source-marmorstone" id="cite-marmorstone-1" aria-label="Source 17">17</a></sup>
+By 1954, sequence annunciators (today we call them first-out alarms) marked which alarm
+tripped first "by causing first signal to be
+red."<sup class="hmi-cite"><a href="#source-ia1954" id="cite-ia1954-1" aria-label="Source 18">18</a></sup>
+Alarm lists on screens still work this way: silence the horn but keep the light, flash
+until acknowledged, and show which alarm tripped first.
+
+These types of graphic panels faced criticism from the start. In 1953, R. L. Nichols, an
+engineer at Magnolia Petroleum, wrote "The Case of the Graphic Panel", an essay
+comparing two ways to draw a process: one as a plain grid of indicators, and the other
+as a painted
+diagram.<sup class="hmi-cite"><a href="#source-nichols" id="cite-nichols-1" aria-label="Source 19">19</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1953_refinery_conventional_panel_same_process"
+    extension="jpg"
+    themed={false}
+    alt="The same refinery process as a plain recorder panel, 1953"
+  />
+</figure>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1953_refinery_graphic_panel_detailed"
+    extension="jpg"
+    themed={false}
+    alt="The same refinery process as a graphic panel, 1953"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The same process, before and after. R. L. Nichols, "The Case of the Graphic Panel", [Instruments, June 1953](https://archive.org/details/sim_instrumentation-control-systems-i-cs_1953-06_26_6), Figs. 5 and 4.</figcaption>
+</figure>
+
+He liked the picture, but he saw two problems that we still deal with today. First:
+"Operators tend to confuse the panel with the process." Second: "Designers become
+fascinated with the appearance of the panel, and sacrifice function for
+form."<sup class="hmi-cite"><a href="#source-nichols" id="cite-nichols-2" aria-label="Source 19">19</a></sup>
+
+<Divider.Divider x />
+
+## The Computer Shows Up as a Typewriter
+
+Shortly before 11 a.m. on March 12, 1959, at Texaco's Port Arthur refinery in Texas, "a
+veteran Texas Co. process operator named Marvin Voight flipped the switch." With that, a
+TRW RW-300 computer took over the setpoints of a polymerization unit. _Business Week_
+called it the first fully automatic, computer-controlled industrial
+process.<sup class="hmi-cite"><a href="#source-bw1959" id="cite-bw1959-1" aria-label="Source 20">20</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1959_texaco_port_arthur_closing_loop_switch"
+    extension="jpg"
+    themed={false}
+    alt="A hand on the guarded OUTPUT OFF switch at Texaco Port Arthur, 1959"
+  />
+  {/* prettier-ignore */}
+  <figcaption>"Closing the loop." The master switch at Port Arthur. [Business Week, April 4, 1959](https://archive.org/details/sim_business-week_1959-04-04_1544).</figcaption>
+</figure>
+
+The operator never saw this computer on a screen. It read 110 inputs and adjusted 16
+controllers every five minutes, and when something went off scale, it "yelps for help by
+sounding an alarm and setting an automatic typewriter clattering out the offscale
+reading."<sup class="hmi-cite"><a href="#source-bw1959" id="cite-bw1959-2" aria-label="Source 20">20</a></sup>
+The operator's only control over the computer was a guarded master switch marked "OUTPUT
+OFF."
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1959_texaco_port_arthur_rw300_typewriter"
+    extension="jpg"
+    themed={false}
+    alt="The RW-300 console and typewriter in the Port Arthur control room"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The typewriter was the computer's voice. [Business Week, April 4, 1959](https://archive.org/details/sim_business-week_1959-04-04_1544).</figcaption>
+</figure>
+
+I like this picture because it shows that the computer was installed next to the old
+panel, not in place of it. The 50 or so recorder-controllers and the semi-graphic strip
+stayed exactly where they were.
+
+For the operator, the control room looked almost the same as it did before the computer.
+
+<Divider.Divider x />
+
+## We Could Look at Our Data on Television
+
+One of the ways screens made it into the control room was through NASA.
+
+[Joe Roach](https://web.archive.org/web/20201101041836/https://historycollection.jsc.nasa.gov/JSCHistoryPortal/history/oral_histories/RoachJW/RoachJW_1-24-00.htm)
+laid out the design of Mission Control in Houston for the Gemini program. One of his
+problems was people leaning over the consoles and bumping switches, so they wanted
+covers on the command switches. Nobody knew how to make them, "so guys would take the
+plastic home and cook them in the oven," and that's how the first switch covers were
+made.<sup class="hmi-cite"><a href="#source-roach" id="cite-roach-1" aria-label="Source 21">21</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1965_nasa_mission_control_gemini5_overall"
+    extension="jpg"
+    themed={false}
+    alt="Mission Control in Houston during Gemini 5, 1965"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Mission Control during Gemini 5, 1965. [NASA, S65-45280](https://images.nasa.gov/details/s65-45280).</figcaption>
+</figure>
+
+Philco-Ford, the contractor, ran at least 42 studies on how a controller should work at
+a console, with titles like "Human Factor Evaluation of Color TV Displays" and "Methods
+for Resolving Cathode Ray Tube
+Glare."<sup class="hmi-cite"><a href="#source-haer-mcc" id="cite-haer-mcc-1" aria-label="Source 22">22</a></sup>
+[Gene Kranz](https://web.archive.org/web/20190821235350/https://historycollection.jsc.nasa.gov/JSCHistoryPortal/history/oral_histories/KranzEF/KranzEF_3-19-98.htm)
+remembered the jump from a couple dozen meters and two TVs to a screen at every desk:
+"We could look at our data on
+television."<sup class="hmi-cite"><a href="#source-kranz" id="cite-kranz-1" aria-label="Source 23">23</a></sup>
+
+And the color fight came right along with the TVs. Flight controller Jack Knight: "you
+argued about light color", green, yellow, white, red. "But you established some
+standards, like red was
+bad."<sup class="hmi-cite"><a href="#source-haer-mcc" id="cite-haer-mcc-2" aria-label="Source 22">22</a></sup>
+
+So in Houston, red was pretty clearly meant to indicate something was going wrong. But
+then the story goes AWOL when Philco-Ford's display group, the people who built Mission
+Control's color TV system, was bought by
+NARISCO.<sup class="hmi-cite"><a href="#source-denver" id="cite-denver-1" aria-label="Source 24">24</a></sup>
+
+They took NASA's tech to the power grid, and in 1969 they delivered
+[a design](https://www.osti.gov/biblio/6886668) for a new control center commissioned by
+the Bonneville Power Administration (BPA). The entire control center would be equipped
+with color screens, and they drew mockups of the various panels on graph
+paper:<sup class="hmi-cite"><a href="#source-bpa1969" id="cite-bpa1969-1" aria-label="Source 25">25</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1969_bpa_ross_control_center_crt_level1_power_flow_design"
+    themed={false}
+    alt="BPA 1969 design for the Level I Gross Power Flow screen, drawn on graph paper"
+  />
+  {/* prettier-ignore */}
+  <figcaption>"Level I Gross Power Flow", one of the first screen designs I found anywhere. [NARISCO for BPA, December 1969](https://www.osti.gov/biblio/6886668).</figcaption>
+</figure>
+
+These screens had various levels of detail. Level I represented the whole grid, while
+Levels II and III introduced degrees of additional information. Then they chose the
+colors in complete disregard for what NASA had established: "A normally energized line
+will be colored in red." A faulted line flashed green, and a de-energized line was
+steady
+green.<sup class="hmi-cite"><a href="#source-bpa1969" id="cite-bpa1969-2" aria-label="Source 25">25</a></sup>
+
+Same display technology, from the same people. In Houston, red was bad; at BPA, red was
+normal and the alarm was green. The reasoning for the choice was historical continuity.
+The power sector had always used red for "closed and live" since Electron in 1904, so
+they kept it here. Two years later, BPA's
+[ten-year plan](https://www.osti.gov/biblio/6779742) wrote one more line that stuck:
+"The integrated system was named
+SCADA."<sup class="hmi-cite"><a href="#source-bpa1971" id="cite-bpa1971-1" aria-label="Source 26">26</a></sup>
+
+<Divider.Divider x />
+
+## The Control Room on a Desk
+
+By 1969, Renzo Dallimonti had been doing instrumentation since the Manhattan Project at
+Oak Ridge. He worked at Honeywell's Industrial Division, and that year he asked his
+manager: "Do you want us to really push the level of technology and keep an open mind to
+anything?" The answer was yes. They called it Project 72, after "the hope that by 1972
+we could begin showing some of these
+products."<sup class="hmi-cite"><a href="#source-hof" id="cite-hof-1" aria-label="Source 27">27</a></sup>
+
+Before drawing a single screen, Dallimonti's team went and watched operators work, which
+is something I wish more of us did. Companies "allowed us to live in their control rooms
+and associate with operators and supervisors for weeks at a time on all shifts", in
+about a dozen plants: gas plants, ammonia, refineries,
+petrochemicals.<sup class="hmi-cite"><a href="#source-dallimonti1972" id="cite-dallimonti1972-1" aria-label="Source 28">28</a></sup>
+
+What they learned, in his own words, from
+1972:<sup class="hmi-cite"><a href="#source-dallimonti1972" id="cite-dallimonti1972-2" aria-label="Source 28">28</a></sup>
+
+- "The deviating red pointer (or equivalent) was used significantly by 90 percent of all
+  operators interviewed." Operators didn't read numbers. They scanned for the needle
+  that was out of line. He called it "operation by graphic pattern recognition."
+- "Graphic panels and other large mimic displays are of questionable value after the
+  initial learning period." In other words, the painted plant was mostly a training aid.
+- "Alarms will mushroom after a system is installed."
+- Most computer consoles "seem designed more from an engineer's viewpoint than from an
+  operator's."
+
+He summed up his design principle in one sentence: "The data and controls should come to
+the man and not the reverse." He also predicted the biggest obstacle: "The real hurdle
+will be acceptance of such a radically changed operator
+interface."<sup class="hmi-cite"><a href="#source-dallimonti1972" id="cite-dallimonti1972-3" aria-label="Source 28">28</a></sup>
+
+In 1975 Honeywell shipped it as the
+TDC 2000.<sup class="hmi-cite"><a href="#source-hof" id="cite-hof-2" aria-label="Source 27">27</a></sup>
+Dallimonti's [patent](https://patents.google.com/patent/US4001807A/en) shows a desk with
+three
+screens:<sup class="hmi-cite"><a href="#source-dallimonti-patent" id="cite-dallimonti-patent-1" aria-label="Source 29">29</a></sup>
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1975_honeywell_dallimonti_patent_three_crt_console"
+    themed={false}
+    alt="Dallimonti's patent drawing of a three-screen operator console"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The control room on a desk. R. Dallimonti, [US patent 4,001,807](https://patents.google.com/patent/US4001807A/en) (filed 1973, granted 1977).</figcaption>
+</figure>
+
+The screens didn't show any pictures of the plant. The overview is ten process groups
+drawn as lines of deviation marks, where each loop is a bar and you look for the one
+sticking out. It's the deviating red pointer, moved onto a screen.
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1975_honeywell_dallimonti_patent_overview_and_group_displays"
+    themed={false}
+    alt="Patent drawing of the overview and group displays: deviation bars, not plant pictures"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The overview and group displays. [US patent 4,001,807](https://patents.google.com/patent/US4001807A/en), sheet 4.</figcaption>
+</figure>
+
+Yokogawa shipped its CENTUM system at the same
+time.<sup class="hmi-cite"><a href="#source-yokogawa" id="cite-yokogawa-1" aria-label="Source 30">30</a></sup>
+Its console carried the classic aesthetic we've come to associate with Japanese product
+design. CRTs sat right next to a block of old panel instruments to mix both digital and
+analog representations of the system.
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1975_yokogawa_centum_console_two_crt_and_panel_instruments"
+    extension="jpg"
+    themed={false}
+    alt="Yokogawa CENTUM console, 1975, with two CRTs beside panel instruments"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Yokogawa CENTUM, 1975. [Yokogawa, "CENTUM History"](https://www.yokogawa.com/special/centum-50th/history.htm).</figcaption>
+</figure>
+
+Screens without pictures of the plant didn't last. Operators "lost the big picture," as
+Ian Nimmo later wrote, and "demanded more screens and alarms." Vendors added plant
+graphics, "but again these only provided a limited view. It was like looking at the
+world through a
+keyhole."<sup class="hmi-cite"><a href="#source-nimmo" id="cite-nimmo-1" aria-label="Source 31">31</a></sup>
+
+As a consequence of CRT monitors, backgrounds also went black. In 1985, the ISA-5.5
+standard for graphic symbols on process displays said that "Large background areas
+should be
+black."<sup class="hmi-cite"><a href="#source-isa55" id="cite-isa55-1" aria-label="Source 32">32</a></sup>
+Its color plan is directly built around the colors a CRT of the day could show: red for
+emergency, yellow for caution, and green for safe.
+
+In 2014, Bill Hollifield, an engineer at PAS, said that early CRTs "were only capable of
+black backgrounds with bright saturated colors on top of
+them."<sup class="hmi-cite"><a href="#source-ce2015" id="cite-ce2015-1" aria-label="Source 33">33</a></sup>
+Operators also turned down the lights to cut the glare on the screens. In Nimmo's words,
+"The black backgrounds drive the lights out in the control
+rooms."<sup class="hmi-cite"><a href="#source-nimmo" id="cite-nimmo-2" aria-label="Source 31">31</a></sup>
+
+<Divider.Divider x />
+
+## Beer Taps and a Light That Lied
+
+In 1976, a team from Lockheed reviewed the design of nuclear control rooms for the
+Electric Power Research Institute (EPRI). They visited five of them and
+[wrote down what they found](https://www.osti.gov/biblio/7318099):<sup class="hmi-cite"><a href="#source-epri" id="cite-epri-1" aria-label="Source 34">34</a></sup>
+
+On color: "in most cases red is reserved for a normal flow or closed circuit condition,
+whereas in other cases red is used to denote danger." So both meanings were in use in
+the same industry. On alarms: "None of the control rooms visited has fully resolved the
+problem of nuisance or false alarms that frequently cry wolf to the operator." They even
+found the word "pump" abbreviated four different
+ways.<sup class="hmi-cite"><a href="#source-epri" id="cite-epri-2" aria-label="Source 34">34</a></sup>
+
+Some operators had put tape on their boards to draw the flow lines that the panels
+didn't show:
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1976_epri_np309_tape_mimic_lines"
+    extension="jpg"
+    themed={false}
+    alt="Operators added tape lines to a control board to show the flow paths"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Tape mimic lines added by operators. [EPRI NP-309, 1976](https://www.osti.gov/biblio/7318099).</figcaption>
+</figure>
+
+The rod control switches all looked the same, so operators replaced the handles with
+beer tap handles to tell them apart by shape:
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1976_epri_np309_beer_tap_rod_controls"
+    extension="jpg"
+    themed={false}
+    alt="Rod control switches fitted with beer tap handles"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Before and after. [EPRI NP-309, 1976](https://www.osti.gov/biblio/7318099), Figs. 1-26 and 1-27.</figcaption>
+</figure>
+
+On March 28, 1979, the reactor at Three Mile Island Unit 2 lost cooling and partly
+melted down. Two problems in the control room made the accident worse.
+
+The first was the alarms. "During the first few minutes of the accident, more than 100
+alarms went off, and there was no system for suppressing the unimportant signals." The
+alarm printer fell more than two hours behind. And in normal operation, the
+[Kemeny Commission](https://archive.org/details/needforchangeleg00unitrich) found, there
+had "never been less than 52 alarms
+lit."<sup class="hmi-cite"><a href="#source-kemeny" id="cite-kemeny-1" aria-label="Source 35">35</a></sup>
+When having 52 alarms lit is normal, one more doesn't stand out.
+
+The second was one lamp. The pressure relief valve, the PORV, had stuck open. Its
+indicator was a single red light on Panel 4 with a hand-made
+label.<sup class="hmi-cite"><a href="#source-nureg1270" id="cite-nureg1270-1" aria-label="Source 36">36</a></sup>
+The utility had added it after a problem with the same valve a year earlier. But "the
+PORV indicator light in the control room showed only that the signal had been sent to
+close the PORV rather than the fact that the PORV remained open." So the light said the
+valve was closed when it was actually open, and the operators believed the light for
+more than two
+hours.<sup class="hmi-cite"><a href="#source-kemeny" id="cite-kemeny-2" aria-label="Source 35">35</a></sup>
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/1979_tmi_nureg_cr1270_porv_indicator_panel"
+    themed={false}
+    alt="The TMI-2 PORV indicator panel with its hand-made label"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The PORV indicator panel at TMI-2. [NUREG/CR-1270](https://www.osti.gov/biblio/5603680), 1980, Fig. 3.</figcaption>
+</figure>
+
+The [human factors review](https://www.osti.gov/biblio/5603680) after the accident
+quoted the military standard that the lamp broke: "Changes in display status shall
+signify changes in functional status rather than results of control actuation
+alone."<sup class="hmi-cite"><a href="#source-nureg1270" id="cite-nureg1270-2" aria-label="Source 36">36</a></sup>
+In plain words: show what the valve did, not what you told it to do.
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1979_tmi2_control_room_carter_thornburgh_denton"
+    extension="jpg"
+    themed={false}
+    alt="President Carter in the TMI-2 control room, April 1, 1979"
+  />
+  {/* prettier-ignore */}
+  <figcaption>President Carter, Governor Thornburgh, and the NRC's Harold Denton in the TMI-2 control room, April 1, 1979. NRC, via [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:President_Carter_in_the_TMI-2_Control_Room_%28cropped%29.jpg).</figcaption>
+</figure>
+
+<Divider.Divider x />
+
+## Reluctant Adoption of Microsoft Windows
+
+In September 1989, _Electronics_ magazine ran a short news item: "Windows-based package
+builds control-system operator
+interfaces."<sup class="hmi-cite"><a href="#source-electronics1989" id="cite-electronics1989-1" aria-label="Source 37">37</a></sup>
+The package was Wonderware's InTouch, and it was the first Windows-based HMI program.
+Now anyone with a keyboard and a mouse could build operator interfaces, and so emerged
+the entire _system integrator_ profession.
+
+As with any technology, there were people who weren't impressed. Don Allen of Wonderware
+remembered the launch in 1998: "When we introduced that first product, in August 1989,
+everyone laughed and said, 'Windows, that's a
+toy!'"<sup class="hmi-cite"><a href="#source-dn1998" id="cite-dn1998-1" aria-label="Source 38">38</a></sup>
+
+In the end, Windows still won. It also brought a new design aesthetic to the HMI.
+Wonderware's marketing VP, Dave Smith, described the pitch in 1994: people "would like
+to follow the process as it really operates, to see tanks filling, valves opening, pumps
+pumping, and so forth." That same year, _BYTE_ described a typical screen as "a factory
+diagram drawn in Harvard Graphics, with colorful cartoon fluids pouring into cutaway
+vats."<sup class="hmi-cite"><a href="#source-byte1994" id="cite-byte1994-1" aria-label="Source 39">39</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1994_wonderware_intouch_animated_process_screen_byte"
+    themed={false}
+    alt="An animated InTouch process screen from BYTE, 1994"
+  />
+  {/* prettier-ignore */}
+  <figcaption>"Cartoon fluids." An animated InTouch screen. [BYTE, October 1994](https://archive.org/details/eu_BYTE-1994-10_OCR).</figcaption>
+</figure>
+
+A few years later, 3-D graphics arrived on the scene. In Perrysburg, Ohio, a small
+company led by Steve Reichard made Symbol Factory, a library of "over 1200 wizards and
+pre-drawn objects for InTouch" by 1996, and "over 2,000 symbols" by 1997. Wonderware put
+it on the CD with InTouch 6.0. Shaded, gradient tanks and pumps became the default look
+of the industry, because they came in the box. (Reichard's website also had a page
+called "Embarrassing Photos of Steve Reichard," which I
+respect.)<sup class="hmi-cite"><a href="#source-reichard" id="cite-reichard-1" aria-label="Source 40">40</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/2000_reichard_symbol_factory_tanks_category"
+    themed={false}
+    alt="Symbol Factory tanks, around 2000"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Symbol Factory's tank category, about 2000. Reichard Software, via the [Internet Archive](https://web.archive.org/web/20000926101830/http://www.reichard.com:80/categories/tank_01.gif).</figcaption>
+</figure>
+
+By 1997, the InTouch brochure showed a spray dryer and a baghouse in front of a sky with
+mountains.<sup class="hmi-cite"><a href="#source-intouch1997" id="cite-intouch1997-1" aria-label="Source 41">41</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/1997_wonderware_intouch6_nt4_spray_dryer_baghouse_screen"
+    themed={false}
+    alt="InTouch 6 on Windows NT 4: a spray dryer screen with sky and mountains"
+  />
+  {/* prettier-ignore */}
+  <figcaption>Mountains. [InTouch 6.0 brochure](https://web.archive.org/web/19970611191044/http://www.wonderware.com:80/download/intouch.pdf), 1997. Wonderware.</figcaption>
+</figure>
+
+I wasn't actually able to find any operators who explicitly asked for this. It seems
+like vendors drew cool, marketing-oriented screens to sell software, and then plants
+just ended up copying the demos. I really can't think of a practical reason to draw a
+mountain in the background of an HMI.
+
+Hollifield and Perez wrote down this exact sentiment in 2012. They said that
+manufacturers made "very flashy example graphics which were used for marketing
+purposes." Then "many companies and projects, however, began to use those flashy
+examples."<sup class="hmi-cite"><a href="#source-pas2012" id="cite-pas2012-1" aria-label="Source 42">42</a></sup>
+
+As far as red goes, process screens followed ISA: red for alarm. Power remained in 1904
+and used red for a closed breaker. A US Army manual for utility SCADA from 2006 still
+says to use "red for breaker closed, green for breaker
+open."<sup class="hmi-cite"><a href="#source-tm5601" id="cite-tm5601-1" aria-label="Source 43">43</a></sup>
+
+<Divider.Divider x />
+
+## When the Screen Lies
+
+In the 1990s and 2000s, there were two major accidents where the HMIs themselves were
+direct contributors to the problem.
+
+On July 24, 1994, the Texaco refinery at Milford Haven in Wales exploded. In the last
+10.7 minutes before the blast, two operators "had to recognise, acknowledge and take
+appropriate action on 275 alarms." That's one every two to three seconds. Of about 2,040
+alarms in the system, 87% were set to high priority. "At times during the morning
+operators were doing nothing but acknowledging alarms." The alarm that mattered, a high
+level in the flare drum, came about 25 minutes before the explosion. "There is no
+evidence that it was seen." The control system also said a valve was open when it was
+shut.<sup class="hmi-cite"><a href="#source-hse" id="cite-hse-1" aria-label="Source 44">44</a></sup>
+
+The regulator's 1997
+[report](https://jesip.org.uk/uploads/media/incident_reports_and_inquiries/Texaco%20Refinery%20Explosion.pdf)
+criticized the screens because they "did not make use of colour and intensity to
+highlight process data." At the time, the fix for a bad screen was more color, not
+less.<sup class="hmi-cite"><a href="#source-hse" id="cite-hse-2" aria-label="Source 44">44</a></sup>
+
+On March 23, 2005, during a startup at the BP Texas City refinery, a 170-foot
+distillation tower overfilled. The explosion that followed killed 15 people and
+injured 180. As it turns out, the level transmitter only measured the bottom nine feet
+of the tower. This meant that when, at 1:04 p.m., the liquid in the tower was 158 feet
+high, the board only showed 78% and
+falling.<sup class="hmi-cite"><a href="#source-csb" id="cite-csb-1" aria-label="Source 45">45</a></sup>
+
+<figure>
+  <Image
+    id="blog/history-of-the-hmi/2005_texas_city_tower_level_actual_vs_board_illustration"
+    themed={false}
+    alt="CSB drawing: the actual level of 158 feet beside the 78% the board showed"
+  />
+  {/* prettier-ignore */}
+  <figcaption>What was in the tower, and what the screen said. [US Chemical Safety Board, 2007](https://www.csb.gov/assets/1/20/csbfinalreportbp.pdf), Fig. 6.</figcaption>
+</figure>
+
+Another mistake was that the flows going in and out of the tower were on completely
+separate screens. This made it impossible to understand the combination of inflow and
+outflow at a glance.
+
+The [investigators](https://www.csb.gov/assets/1/20/csbfinalreportbp.pdf) were pretty
+direct in their examination, calling it "Poor Computerized Control Board Display." Their
+recommendation was simply to "Configure control board displays to clearly indicate
+material balance for distillation towers." They also noted that the plant at Milford
+Haven had the same
+problem.<sup class="hmi-cite"><a href="#source-csb" id="cite-csb-2" aria-label="Source 45">45</a></sup>
+
+<Divider.Divider x />
+
+## The Gray Screen Fight
+
+On October 23, 1989, a polyethylene plant on the Houston Ship Channel in Pasadena, Texas
+blew up, and 23 people died. A task force of petrochemical companies that Honeywell had
+pulled together to talk about alarm overload was already meeting. The accident pushed
+the group to look at the bigger picture, and it became the Abnormal Situation Management
+(ASM) Consortium, with $8.5 million from the members and $8.1 million from the US
+government.<sup class="hmi-cite"><a href="#source-hp2014" id="cite-hp2014-1" aria-label="Source 46">46</a></sup>
+Their first public paper in 1996 had a great title: "Can a Pilot's Associate Crack
+Crude?"<sup class="hmi-cite"><a href="#source-cochran" id="cite-cochran-1" aria-label="Source 47">47</a></sup>
+
+Out of that work came what we know today as the "high performance HMI". These designs
+are characterized by gray backgrounds, muted equipment, analog bars with operating
+ranges, and bright colors only for abnormal states.
+
+Hollifield became one of the largest advocates for the high performance HMI. In a 2014
+panel, he explained black screens like this: "to solve a specific technological
+limitation, we brought the lights down in control rooms ... We stayed on that path for
+years and years because of
+inertia."<sup class="hmi-cite"><a href="#source-ce2015" id="cite-ce2015-2" aria-label="Source 33">33</a></sup>
+
+Operators pushed back against the gray screens. They repeatedly said, "We don't want
+grayscale. We're happy with what we've
+got."<sup class="hmi-cite"><a href="#source-abb" id="cite-abb-1" aria-label="Source 48">48</a></sup>
+Power engineers also complained. Hollifield: "The power industry is the absolute worst
+about giving up this red/green paradigm." And even Hollifield got tired of the cartoon
+version of his own idea: "most people think HP-HMI is where you take all the color out
+and make everything gray-scale. That's not accurate. It's about using color effectively,
+not getting rid of
+it."<sup class="hmi-cite"><a href="#source-ce2015" id="cite-ce2015-3" aria-label="Source 33">33</a></sup>
+
+Studies examining these principles weren't particularly well grounded, and produced
+thinner results than either the gray or colored screen sides claim. Several studies
+changed multiple variables at once, so "grayness" wasn't properly isolated as a factor.
+A notable [2025 study](https://www.osti.gov/biblio/2527247) of nuclear operators
+discovered that the operators gave faster answers when indicators illuminated in red or
+green. This was, however, "at the cost of a lower accuracy". They ultimately concluded
+that "the results did not provide strong evidence for or against using a particular
+color
+scheme."<sup class="hmi-cite"><a href="#source-inl" id="cite-inl-1" aria-label="Source 49">49</a></sup>
+
+ISA-101 emerged in 2015 as a new standard for HMIs, and it doesn't explicitly pick a
+preference on color schemes. Instead, it requires every site to write their own style
+guide and build a display hierarchy containing several fidelities. It doesn't require
+gray.<sup class="hmi-cite"><a href="#source-isa101" id="cite-isa101-1" aria-label="Source 50">50</a></sup>
+
+So there's still no agreed answer on what color an HMI screen should be.
+
+<Divider.Divider x />
+
+## Touch Screens on a Destroyer
+
+This last, recent example shows how easily old lessons from previous disasters get
+forgotten.
+
+On August 21, 2017, the destroyer USS John S. McCain collided with a tanker near
+Singapore, and ten sailors died. The Navy had replaced the ship's physical throttles and
+helm with an integrated touch screen
+system.<sup class="hmi-cite"><a href="#source-ntsb" id="cite-ntsb-1" aria-label="Source 51">51</a></sup>
+
+<figure className="article-portrait">
+  <Image
+    id="blog/history-of-the-hmi/2017_usnavy_ibns_throttles_gang_ntsb_mar1901"
+    extension="jpg"
+    themed={false}
+    alt="The touch screen throttle controls on the USS John S. McCain"
+  />
+  {/* prettier-ignore */}
+  <figcaption>The touch screen throttle display. [NTSB MAR-19/01](https://www.ntsb.gov/investigations/AccidentReports/Reports/MAR1901.pdf), 2019.</figcaption>
+</figure>
+
+The [NTSB](https://www.ntsb.gov/investigations/AccidentReports/Reports/MAR1901.pdf) put
+the main blame on oversight, training, and procedures. But it also found that the
+"touch-screen steering and thrust control system increased the likelihood of the
+operator errors that led to the collision." It cited a design standard that says "all
+critical and emergency controls shall be identifiable both visually and by
+touch."<sup class="hmi-cite"><a href="#source-ntsb" id="cite-ntsb-2" aria-label="Source 51">51</a></sup>
+That's exactly the problem the beer tap handles solved in 1976.
+
+In 2019 the Navy said it would go back to "a physical throttle and traditional helm
+control system," after surveys where "the fleet overwhelmingly said they prefer
+mechanical controls." Rear Adm. Bill Galinis, who ran the Navy's ship programs, put it
+plainly: "We really made the helm control system ... just overly complex, with the touch
+screens under
+glass."<sup class="hmi-cite"><a href="#source-usni" id="cite-usni-1" aria-label="Source 52">52</a></sup>
+
+<Divider.Divider x />
+
+## So, Does Red Mean Closed?
+
+For over 100 years it has depended on who you ask. In power plants and grids, red
+usually means closed and live, the same as at the Electron plant, BPA, and the Army
+manual. Industrial, chemical, and manufacturing processes typically use red to indicate
+that something is wrong, like NASA Mission Control and ISA-5.5. If you were in a
+mid-'70s nuclear control room, what the colors meant depended on the plant. And if you
+were part of the Manhattan Project's refinement program, the warning light was blue.
+
+These color and interface choices were mostly a matter of circumstance, and later of
+accumulated inertia. Black screens came from CRTs, green walls came from a color
+consultant who doubted his own advice, and 3-D tanks came from a CD that shipped with
+InTouch. Very few people did what Dallimonti did and spent time on painstaking user
+research.
+
+I do think that there are a few important lessons that really stuck with me, regardless
+of whether they are relevant today:
+
+- An indicator lamp should show that it works, the way Andrews's green lamp stayed lit
+  and Panalarm's lamps stayed dim.
+- An indicator should show what the equipment actually did, which the PORV light at
+  Three Mile Island didn't.
+- Values that depend on each other, like the flow into and out of the tower at Texas
+  City, belong on the same screen.
+- Operators disconnect alarms that go off for no reason, as the crews at Hanford did
+  with their Panellit gauges.
+- Operators look for the value that's out of line instead of reading every number, as
+  Dallimonti found in 1972.
+- Operators can mistake a drawing of the plant for the plant itself, as Nichols warned
+  in 1953.
+
+At Synnax we're redesigning our HMI screens for the modern era. We think our job is to
+provide guidance and carefully crafted principles by which to design HMIs that are both
+functional and beautiful. We also don't want to impose arbitrary rules, so if you want
+to use red to mean the entire system is happy and healthy, you're welcome to do so,
+although we don't recommend it.
+
+English is definitely blue, though.
+
+<Sources count={52}>
+
+{/* prettier-ignore */}
+<ol class="hmi-sources">
+<li id="source-je1904">
+"The Puyallup River Water Power Development," _Journal of Electricity, Power and Gas_, October 1904; the lamp sentence is on p. 411. [Internet Archive](https://archive.org/details/sim_electrical-west_1904-10_14_10). <a class="hmi-sources__back" href="#cite-je1904-1" aria-label="Back to citation 1">↩</a>
+</li>
+<li id="source-andrews">
+Leonard Andrews, _Electricity Control: A Treatise on Electricity Switchgear and Systems of Transmission_, 1904, p. 105. [Internet Archive](https://archive.org/details/electricitycontr017169mbp). <a class="hmi-sources__back" href="#cite-andrews-1" aria-label="Back to citation 2">↩</a>
+</li>
+<li id="source-huddleston">
+Ruth Huddleston, "Ruth Huddleston's Interview," 2018, _Voices of the Manhattan Project_, Atomic Heritage Foundation. [Nuclear Museum](https://ahf.nuclearmuseum.org/voices/oral-histories/ruth-huddlestons-interview/). <a class="hmi-sources__back" href="#cite-huddleston-1" aria-label="Back to citation 3">↩</a>
+</li>
+<li id="source-evans">
+Gladys Evans, "Gladys Evans' Interview," 2005, _Voices of the Manhattan Project_, Atomic Heritage Foundation. [Nuclear Museum](https://ahf.nuclearmuseum.org/voices/oral-histories/gladys-evans-interview/). <a class="hmi-sources__back" href="#cite-evans-1" aria-label="Back to citation 4">↩</a>
+</li>
+<li id="source-haer-hanford">
+Historic American Engineering Record, _B Reactor (105-B Building), Hanford Site_, HAER WA-164, National Park Service. Photo WA-164-29 shows the 105-F gauges in February 1945; the rod lights are on p. 140 of the data pages. [Library of Congress](https://www.loc.gov/item/wa0703/); [data pages (PDF)](https://tile.loc.gov/storage-services/master/pnp/habshaer/wa/wa0700/wa0703/data/wa0703data.pdf). <a class="hmi-sources__back" href="#cite-haer-hanford-1" aria-label="Back to citation 5">↩</a>
+</li>
+<li id="source-miller">
+Jack Miller, "Jack Miller's Interview," 1986, _Voices of the Manhattan Project_, Atomic Heritage Foundation. [Nuclear Museum](https://ahf.nuclearmuseum.org/voices/oral-histories/jack-millers-interview/). <a class="hmi-sources__back" href="#cite-miller-1" aria-label="Back to citation 6">↩</a>
+</li>
+<li id="source-denton">
+Lawrence Denton, "Lawrence Denton's Interview," 2003, _Voices of the Manhattan Project_, Atomic Heritage Foundation. [Nuclear Museum](https://ahf.nuclearmuseum.org/voices/oral-histories/lawrence-dentons-interview/). <a class="hmi-sources__back" href="#cite-denton-1" aria-label="Back to citation 7">↩</a>
+</li>
+<li id="source-rohrbacher">
+Roger Rohrbacher, "Roger Rohrbacher's Interview," 2022, _Voices of the Manhattan Project_, Atomic Heritage Foundation. [Nuclear Museum](https://ahf.nuclearmuseum.org/voices/oral-histories/roger-rohrbachers-interview/). <a class="hmi-sources__back" href="#cite-rohrbacher-1" aria-label="Back to citation 8">↩</a>
+</li>
+<li id="source-mathews">
+Beth Mathews, "Why So Many Control Rooms Were Seafoam Green," Substack. [Substack](https://bethmathews.substack.com/p/why-so-many-control-rooms-were-seafoam). <a class="hmi-sources__back" href="#cite-mathews-1" aria-label="Back to citation 9">↩</a>
+</li>
+<li id="source-tva">
+Tennessee Valley Authority, "Chickamauga Dam and powerhouse. Main control room," photo K 2313, caption sheet entry, Farm Security Administration and Office of War Information collection, transferred 1944. [Library of Congress](https://www.loc.gov/item/2017877240/). <a class="hmi-sources__back" href="#cite-tva-1" aria-label="Back to citation 10">↩</a>
+</li>
+<li id="source-birren1942">
+Faber Birren, "Color for Production," _Architectural Forum_, July 1942, p. 85 ff. [Internet Archive](https://archive.org/details/usmodernist-AF-1942-07). <a class="hmi-sources__back" href="#cite-birren1942-1" aria-label="Back to citation 11">↩</a>
+</li>
+<li id="source-ppg">
+Pittsburgh Plate Glass Company, "Color Dynamics" advertisement, _Architectural Forum_, February 1945. [Internet Archive](https://archive.org/details/usmodernist-AF-1945-02). <a class="hmi-sources__back" href="#cite-ppg-1" aria-label="Back to citation 12">↩</a>
+</li>
+<li id="source-birren1945">
+Faber Birren, _Selling with Color_, McGraw-Hill, 1945, p. 127. [Internet Archive](https://archive.org/details/sellingwithcolor00birrrich). <a class="hmi-sources__back" href="#cite-birren1945-1" aria-label="Back to citation 13">↩</a>
+</li>
+<li id="source-boyd-instruments">
+David M. Boyd, Jr., "Process Control by Graphic Panel," _Instruments_, vol. 22, November 1949, p. 1054 ff. Given on September 14, 1949, at the Instrument Society of America's Fourth National Instrument Conference and Exhibit, St. Louis. [Internet Archive](https://archive.org/details/sim_instrumentation-control-systems-i-cs_1949-11_22_11). <a class="hmi-sources__back" href="#cite-boyd-instruments-1" aria-label="Back to citation 14">↩</a>
+</li>
+<li id="source-boyd-pp">
+David M. Boyd, Jr., "One Instrument Panel Controls All Refinery Process Units," _Petroleum Processing_, September 1949, pp. 979 to 980. [Internet Archive](https://archive.org/details/sim_petroleum-processing_1949-09_4_9). <a class="hmi-sources__back" href="#cite-boyd-pp-1" aria-label="Back to citation 15">↩</a>
+</li>
+<li id="source-panalarm">
+Panalarm Products, "Alarm Signal System," new products notice, _Manufacturers Record_, March 1950, p. 114. [Internet Archive](https://archive.org/details/sim_site-selection_1950-03_119_3). <a class="hmi-sources__back" href="#cite-panalarm-1" aria-label="Back to citation 16">↩</a>
+</li>
+<li id="source-marmorstone">
+Robert J. Marmorstone, "Alarm and Annunciator System," US Patent 2,709,250, filed November 14, 1952, granted May 24, 1955, assigned to Panellit, Inc. [Google Patents](https://patents.google.com/patent/US2709250A/en). <a class="hmi-sources__back" href="#cite-marmorstone-1" aria-label="Back to citation 17">↩</a>
+</li>
+<li id="source-ia1954">
+"Sequence Annunciator," new products notice, _Instruments and Automation_, January 1954. [Internet Archive](https://archive.org/details/sim_instrumentation-control-systems-i-cs_1954-01_27_1). <a class="hmi-sources__back" href="#cite-ia1954-1" aria-label="Back to citation 18">↩</a>
+</li>
+<li id="source-nichols">
+R. L. Nichols, "The Case of the Graphic Panel," _Instruments_, vol. 26, June 1953; the quotes are on p. 902. [Internet Archive](https://archive.org/details/sim_instrumentation-control-systems-i-cs_1953-06_26_6). <a class="hmi-sources__back" href="#cite-nichols-1" aria-label="Back to citation 19">↩</a>
+</li>
+<li id="source-bw1959">
+"Texaco Closes the Loop," _Business Week_, April 4, 1959, p. 44 ff. [Internet Archive](https://archive.org/details/sim_business-week_1959-04-04_1544). <a class="hmi-sources__back" href="#cite-bw1959-1" aria-label="Back to citation 20">↩</a>
+</li>
+<li id="source-roach">
+Jones W. Roach, oral history interview by Carol Butler, January 24, 2000, NASA Johnson Space Center Oral History Project. [Internet Archive](https://web.archive.org/web/20201101041836/https://historycollection.jsc.nasa.gov/JSCHistoryPortal/history/oral_histories/RoachJW/RoachJW_1-24-00.htm). <a class="hmi-sources__back" href="#cite-roach-1" aria-label="Back to citation 21">↩</a>
+</li>
+<li id="source-haer-mcc">
+Douglas Jerolimov, _Johnson Space Center, Apollo Mission Control_, HAER TX-109-C, National Park Service, 2011, pp. 17 to 19. Jack Knight is quoted from a 2007 interview. [Library of Congress](https://www.loc.gov/item/tx1134/); [data pages (PDF)](https://tile.loc.gov/storage-services/master/pnp/habshaer/tx/tx1100/tx1134/data/tx1134data.pdf). <a class="hmi-sources__back" href="#cite-haer-mcc-1" aria-label="Back to citation 22">↩</a>
+</li>
+<li id="source-kranz">
+Eugene F. Kranz, oral history interview by Roy Neal, March 19, 1998, NASA Johnson Space Center Oral History Project. [Internet Archive](https://web.archive.org/web/20190821235350/https://historycollection.jsc.nasa.gov/JSCHistoryPortal/history/oral_histories/KranzEF/KranzEF_3-19-98.htm). <a class="hmi-sources__back" href="#cite-kranz-1" aria-label="Back to citation 23">↩</a>
+</li>
+<li id="source-denver">
+Denver Research Institute, _Applications of Aerospace Technology in the Electric Power Industry_, NASA CR-138947, August 1973, pp. 64 to 65. [NASA Technical Reports Server](https://ntrs.nasa.gov/citations/19740020424). <a class="hmi-sources__back" href="#cite-denver-1" aria-label="Back to citation 24">↩</a>
+</li>
+<li id="source-bpa1969">
+North American Rockwell Information Systems Company (NARISCO), _Advanced Control and Dispatch Program: Real-Time Dispatch, Control and Applications Processor Design Considerations for the Ross Control Center_, for the Bonneville Power Administration, December 1969, DOE/TIC-11314. [OSTI](https://www.osti.gov/biblio/6886668). <a class="hmi-sources__back" href="#cite-bpa1969-1" aria-label="Back to citation 25">↩</a>
+</li>
+<li id="source-bpa1971">
+George S. Bingham, Bonneville Power Administration, _A Ten Year Development Plan for the Power System Control Program_, August 1971, DOE/TIC-11337. [OSTI](https://www.osti.gov/biblio/6779742). <a class="hmi-sources__back" href="#cite-bpa1971-1" aria-label="Back to citation 26">↩</a>
+</li>
+<li id="source-hof">
+"2009 Process Automation Hall of Fame," _Control_, February 2009. [Control Global](https://www.controlglobal.com/home/article/11382019/2009-process-automation-hall-of-fame). <a class="hmi-sources__back" href="#cite-hof-1" aria-label="Back to citation 27">↩</a>
+</li>
+<li id="source-dallimonti1972">
+Renzo Dallimonti, "Future Operator Consoles for Improved Decision-Making and Safety," _Instrumentation Technology_, August 1972, reprinted in DTIC report ADA036454. [Internet Archive](https://archive.org/details/DTIC_ADA036454). <a class="hmi-sources__back" href="#cite-dallimonti1972-1" aria-label="Back to citation 28">↩</a>
+</li>
+<li id="source-dallimonti-patent">
+Renzo Dallimonti, "Concurrent Overview and Detail Display System Having Process Control Capabilities," US Patent 4,001,807, priority August 16, 1973, granted January 4, 1977, assigned to Honeywell Inc. [Google Patents](https://patents.google.com/patent/US4001807A/en). <a class="hmi-sources__back" href="#cite-dallimonti-patent-1" aria-label="Back to citation 29">↩</a>
+</li>
+<li id="source-yokogawa">
+Yokogawa Electric, "CENTUM History." [Yokogawa](https://www.yokogawa.com/special/centum-50th/history.htm). <a class="hmi-sources__back" href="#cite-yokogawa-1" aria-label="Back to citation 30">↩</a>
+</li>
+<li id="source-nimmo">
+Ian Nimmo, "Operator Consoles: Growing Old Together," _Hydrocarbon Engineering_, January 2005, pp. 45 to 50. [ASM Consortium reprint (PDF)](https://process.honeywell.com/content/dam/process/en/documents/document-lists/doc_asm-consortium/publications/March%203%202005%20-%20Operator%20Console%20Growing%20Old%20Together.pdf). <a class="hmi-sources__back" href="#cite-nimmo-1" aria-label="Back to citation 31">↩</a>
+</li>
+<li id="source-isa55">
+International Society of Automation, _ISA-5.5-1985: Graphic Symbols for Process Displays_, 1985. [ISA committee page, Internet Archive](https://web.archive.org/web/20230122220451/https://www.isa.org/standards-and-publications/isa-standards/isa-standards-committees/isa5-5). <a class="hmi-sources__back" href="#cite-isa55-1" aria-label="Back to citation 32">↩</a>
+</li>
+<li id="source-ce2015">
+"High-Performance HMIs: Designs to Improve Operator Effectiveness," _Control Engineering_, 2015, an edited transcript of an ISA panel in Houston on October 7, 2014, with Bill Hollifield of PAS. [Internet Archive](https://web.archive.org/web/20190818154323/https://www.controleng.com/articles/high-performance-hmis-designs-to-improve-operator-effectiveness/). <a class="hmi-sources__back" href="#cite-ce2015-1" aria-label="Back to citation 33">↩</a>
+</li>
+<li id="source-epri">
+J. L. Seminara, W. R. Gonzalez, and S. O. Parsons, Lockheed Missiles and Space Company, _Human Factors Review of Nuclear Power Plant Control Room Design: Summary Report_, EPRI NP-309-SY, Electric Power Research Institute, November 1976. [OSTI](https://www.osti.gov/biblio/7318099). <a class="hmi-sources__back" href="#cite-epri-1" aria-label="Back to citation 34">↩</a>
+</li>
+<li id="source-kemeny">
+President's Commission on the Accident at Three Mile Island (the Kemeny Commission), _The Need for Change: The Legacy of TMI_, October 1979, pp. 11, 27 to 28, and 44 to 46. [Internet Archive](https://archive.org/details/needforchangeleg00unitrich). <a class="hmi-sources__back" href="#cite-kemeny-1" aria-label="Back to citation 35">↩</a>
+</li>
+<li id="source-nureg1270">
+T. B. Malone and others, Essex Corporation, _Human Factors Evaluation of Control Room Design and Operator Performance at Three Mile Island-2_, NUREG/CR-1270, vol. 1, US Nuclear Regulatory Commission, January 1980, Fig. 3. [OSTI](https://www.osti.gov/biblio/5603680). <a class="hmi-sources__back" href="#cite-nureg1270-1" aria-label="Back to citation 36">↩</a>
+</li>
+<li id="source-electronics1989">
+"Windows-Based Package Builds Control-System Operator Interfaces," _Electronics_, September 1989, p. 21. [Internet Archive](https://archive.org/details/electronics-1989_09). <a class="hmi-sources__back" href="#cite-electronics1989-1" aria-label="Back to citation 37">↩</a>
+</li>
+<li id="source-dn1998">
+Don Allen, director of corporate communications at Wonderware, quoted in _Design News_, November 2, 1998. [Internet Archive](https://archive.org/details/design_news-1998_11_02). <a class="hmi-sources__back" href="#cite-dn1998-1" aria-label="Back to citation 38">↩</a>
+</li>
+<li id="source-byte1994">
+Mark Clarkson, "Process Control's New Face," _BYTE_, October 1994. Dave Smith was Wonderware's vice president of marketing. [Internet Archive](https://archive.org/details/eu_BYTE-1994-10_OCR). <a class="hmi-sources__back" href="#cite-byte1994-1" aria-label="Back to citation 39">↩</a>
+</li>
+<li id="source-reichard">
+Reichard Controls (later Reichard Software), Perrysburg, Ohio, company website, as saved by the Internet Archive: [home page, December 18, 1996](https://web.archive.org/web/19961218223951/http://www.reichard.com:80/); [Symbol Factory page, July 8, 1997](https://web.archive.org/web/19970708132459/http://www.reichard.com:80/symfac.htm); ["Embarrassing Steve Photos," May 23, 2000](https://web.archive.org/web/20000523063922/http://www.reichard.com:80/fun/embarassing.htm). <a class="hmi-sources__back" href="#cite-reichard-1" aria-label="Back to citation 40">↩</a>
+</li>
+<li id="source-intouch1997">
+Wonderware, _InTouch for Process Automation_, brochure for InTouch 6.0 on Windows NT 4.0, 1997. [Internet Archive (PDF)](https://web.archive.org/web/19970611191044/http://www.wonderware.com:80/download/intouch.pdf). <a class="hmi-sources__back" href="#cite-intouch1997-1" aria-label="Back to citation 41">↩</a>
+</li>
+<li id="source-pas2012">
+Bill Hollifield and Hector Perez, _High Performance Graphics to Maximize Operator Effectiveness_, version 2.0, PAS, 2012, pp. 3 to 4. [Internet Archive (PDF)](https://web.archive.org/web/20250214023243/https://www.isa.org/getmedia/06130a38-f7af-4b35-8c9c-2c34f25c1977/The-High-Performance-HMI-Overview-v2-01.pdf). <a class="hmi-sources__back" href="#cite-pas2012-1" aria-label="Back to citation 42">↩</a>
+</li>
+<li id="source-tm5601">
+US Department of the Army, _Supervisory Control and Data Acquisition (SCADA) Systems for C4ISR Facilities_, Technical Manual TM 5-601, January 2006. [Internet Archive](https://archive.org/details/ost-military-engineering-tm5_601). <a class="hmi-sources__back" href="#cite-tm5601-1" aria-label="Back to citation 43">↩</a>
+</li>
+<li id="source-hse">
+Health and Safety Executive, _The Explosion and Fires at the Texaco Refinery, Milford Haven, 24 July 1994_, HSE Books, 1997. [JESIP (PDF)](https://jesip.org.uk/uploads/media/incident_reports_and_inquiries/Texaco%20Refinery%20Explosion.pdf). <a class="hmi-sources__back" href="#cite-hse-1" aria-label="Back to citation 44">↩</a>
+</li>
+<li id="source-csb">
+US Chemical Safety and Hazard Investigation Board, _Investigation Report: Refinery Explosion and Fire, BP Texas City, Texas, March 23, 2005_, Report No. 2005-04-I-TX, March 2007, Fig. 6. [CSB (PDF)](https://www.csb.gov/assets/1/20/csbfinalreportbp.pdf). <a class="hmi-sources__back" href="#cite-csb-1" aria-label="Back to citation 45">↩</a>
+</li>
+<li id="source-hp2014">
+T. Williams, "Improve Safety and Performance: Abnormal Situation Management Consortium Celebrates 20 Years," _Hydrocarbon Processing_, October 1, 2014. [ASM Consortium reprint (PDF)](https://process.honeywell.com/content/dam/process/en/documents/document-lists/doc_asm-consortium/white-papers/October%201%202014%20-%20Improve%20safety%20and%20performance%20Abnormal%20Situation%20Management%20Consortium%20celebrates%2020%20years.pdf). <a class="hmi-sources__back" href="#cite-hp2014-1" aria-label="Back to citation 46">↩</a>
+</li>
+<li id="source-cochran">
+Edward L. Cochran, Chris Miller, and Peter Bullemer, "Abnormal Situation Management in Petrochemical Plants: Can a Pilot's Associate Crack Crude?," Honeywell Technology Center, February 1996. [ASM Consortium (PDF)](https://process.honeywell.com/content/dam/process/en/documents/document-lists/doc_asm-consortium/white-papers/February%2019%201996%20-%20Abnormal%20Situation%20Management%20in%20Petrochemical%20Plants.pdf). <a class="hmi-sources__back" href="#cite-cochran-1" aria-label="Back to citation 47">↩</a>
+</li>
+<li id="source-abb">
+ABB, "How a High Performance HMI Can Lead to Greater Awareness, Faster Response and Better Decisions," white paper, 2018. [ABB (PDF)](https://library.e.abb.com/public/d62da22416d94dbf9b60a4dd3efc1471/8VZZ000576T0000_High_Performance_HMI_WP_v3.pdf). <a class="hmi-sources__back" href="#cite-abb-1" aria-label="Back to citation 48">↩</a>
+</li>
+<li id="source-inl">
+Katya L. Le Blanc, Casey R. Kovesdi, Chloe San Miguel, Zachary A. Spielman, and Rachael A. Hill, "Evaluation of Color in Digital Nuclear Power Plant Control Room Displays," _Applied Ergonomics_, vol. 125, 2025. [OSTI](https://www.osti.gov/biblio/2527247). <a class="hmi-sources__back" href="#cite-inl-1" aria-label="Back to citation 49">↩</a>
+</li>
+<li id="source-isa101">
+International Society of Automation, _ANSI/ISA-101.01-2015: Human Machine Interfaces for Process Automation Systems_, 2015. [ISA committee page, Internet Archive](https://web.archive.org/web/20261124083721/https://www.isa.org/standards-and-publications/isa-standards/isa-standards-committees/isa101). <a class="hmi-sources__back" href="#cite-isa101-1" aria-label="Back to citation 50">↩</a>
+</li>
+<li id="source-ntsb">
+National Transportation Safety Board, _Collision between US Navy Destroyer John S McCain and Tanker Alnic MC, Singapore Strait, 5 Miles Northeast of Horsburgh Lighthouse, August 21, 2017_, Marine Accident Report NTSB/MAR-19/01, adopted June 19, 2019. [NTSB (PDF)](https://www.ntsb.gov/investigations/AccidentReports/Reports/MAR1901.pdf). <a class="hmi-sources__back" href="#cite-ntsb-1" aria-label="Back to citation 51">↩</a>
+</li>
+<li id="source-usni">
+Megan Eckstein, "Navy Reverting DDGs Back to Physical Throttles, After Fleet Rejects Touchscreen Controls," _USNI News_, August 9, 2019. [Internet Archive](https://web.archive.org/web/20190811044533/https://news.usni.org/2019/08/09/navy-reverting-ddgs-back-to-physical-throttles-after-fleet-rejects-touchscreen-controls). <a class="hmi-sources__back" href="#cite-usni-1" aria-label="Back to citation 52">↩</a>
+</li>
+</ol>
+
+</Sources>

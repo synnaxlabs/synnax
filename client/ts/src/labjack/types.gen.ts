@@ -17,11 +17,12 @@ import { labjackDevice } from "@/labjack/device";
 import { task } from "@/task";
 
 export const TEMPERATURE_UNITS = ["C", "F", "K"] as const;
-export const temperatureUnitsZ = z.enum(TEMPERATURE_UNITS);
+const temperatureUnitsZSchema = z.enum(TEMPERATURE_UNITS);
+type TemperatureUnitsZSchema = typeof temperatureUnitsZSchema;
+export interface TemperatureUnitsZ extends TemperatureUnitsZSchema {}
+export const temperatureUnitsZ: TemperatureUnitsZ = temperatureUnitsZSchema;
 export type TemperatureUnits = z.infer<typeof temperatureUnitsZ>;
-
-/** BaseReadChannel carries the fields every LabJack read channel shares. */
-export const baseReadChannelZ = z.object({
+const baseReadChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** name is the human-readable channel name. */
@@ -33,10 +34,12 @@ export const baseReadChannelZ = z.object({
   /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default(""),
 });
+type BaseReadChannelZSchema = typeof baseReadChannelZSchema;
+export interface BaseReadChannelZ extends BaseReadChannelZSchema {}
+/** BaseReadChannel carries the fields every LabJack read channel shares. */
+export const baseReadChannelZ: BaseReadChannelZ = baseReadChannelZSchema;
 export interface BaseReadChannel extends z.infer<typeof baseReadChannelZ> {}
-
-/** BaseWriteChannel carries the fields every LabJack write channel shares. */
-export const baseWriteChannelZ = z.object({
+const baseWriteChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
   /** disabled is true when the channel is excluded from the task. */
@@ -52,44 +55,63 @@ export const baseWriteChannelZ = z.object({
   /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default(""),
 });
+type BaseWriteChannelZSchema = typeof baseWriteChannelZSchema;
+export interface BaseWriteChannelZ extends BaseWriteChannelZSchema {}
+/** BaseWriteChannel carries the fields every LabJack write channel shares. */
+export const baseWriteChannelZ: BaseWriteChannelZ = baseWriteChannelZSchema;
 export interface BaseWriteChannel extends z.infer<typeof baseWriteChannelZ> {}
 
-export const scanConfigZ = task.scanConfigZ.extend({
+const scanConfigZSchema = task.scanConfigZ.extend({
   tcpScanMultiplier: z.uint32().min(1).default(10),
 });
+type ScanConfigZSchema = typeof scanConfigZSchema;
+export interface ScanConfigZ extends ScanConfigZSchema {}
+export const scanConfigZ: ScanConfigZ = scanConfigZSchema;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
 export const thermocoupleTypeZ = thermocouple.typeZ;
 export type ThermocoupleType = z.infer<typeof thermocoupleTypeZ>;
 
-/** AnalogWriteChannel drives an analog output on a DAC port. */
-export const analogWriteChannelZ = baseWriteChannelZ.extend({
+const analogWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("analog"),
   /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default("DAC0"),
 });
+type AnalogWriteChannelZSchema = typeof analogWriteChannelZSchema;
+export interface AnalogWriteChannelZ extends AnalogWriteChannelZSchema {}
+/** AnalogWriteChannel drives an analog output on a DAC port. */
+export const analogWriteChannelZ: AnalogWriteChannelZ = analogWriteChannelZSchema;
 export interface AnalogWriteChannel extends z.infer<typeof analogWriteChannelZ> {}
 
-/** DigitalWriteChannel drives a digital output line on a DIO port. */
-export const digitalWriteChannelZ = baseWriteChannelZ.extend({
+const digitalWriteChannelZSchema = baseWriteChannelZ.extend({
   type: z.literal("digital"),
   /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default("DIO4"),
 });
+type DigitalWriteChannelZSchema = typeof digitalWriteChannelZSchema;
+export interface DigitalWriteChannelZ extends DigitalWriteChannelZSchema {}
+/** DigitalWriteChannel drives a digital output line on a DIO port. */
+export const digitalWriteChannelZ: DigitalWriteChannelZ = digitalWriteChannelZSchema;
 export interface DigitalWriteChannel extends z.infer<typeof digitalWriteChannelZ> {}
 
 export const WRITE_CHANNEL_TYPES = ["analog", "digital"] as const;
-export const writeChannelTypeZ = z.enum(WRITE_CHANNEL_TYPES);
+const writeChannelTypeZSchema = z.enum(WRITE_CHANNEL_TYPES);
+type WriteChannelTypeZSchema = typeof writeChannelTypeZSchema;
+export interface WriteChannelTypeZ extends WriteChannelTypeZSchema {}
+export const writeChannelTypeZ: WriteChannelTypeZ = writeChannelTypeZSchema;
 export type WriteChannelType = z.infer<typeof writeChannelTypeZ>;
 
+const writeChannelZSchema = z.discriminatedUnion("type", [
+  analogWriteChannelZ,
+  digitalWriteChannelZ,
+]);
+type WriteChannelZSchema = typeof writeChannelZSchema;
+export interface WriteChannelZ extends WriteChannelZSchema {}
 /**
  * WriteChannel is a single LabJack write channel. The type field selects the output
  * mode.
  */
-export const writeChannelZ = z.discriminatedUnion("type", [
-  analogWriteChannelZ,
-  digitalWriteChannelZ,
-]);
+export const writeChannelZ: WriteChannelZ = writeChannelZSchema;
 export type WriteChannel = AnalogWriteChannel | DigitalWriteChannel;
 
 export const WRITE_CHANNEL_SCHEMAS: {
@@ -99,8 +121,7 @@ export const WRITE_CHANNEL_SCHEMAS: {
   digital: digitalWriteChannelZ,
 };
 
-/** AnalogReadChannel reads a voltage from an analog input port. */
-export const analogReadChannelZ = baseReadChannelZ.extend({
+const analogReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("analog"),
   /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default("AIN0"),
@@ -113,22 +134,28 @@ export const analogReadChannelZ = baseReadChannelZ.extend({
    * negChan is the AIN port of the negative input for a differential reading on T7
    * devices. When absent, the channel reads against ground.
    */
-  negChan: zod.uint16.max(127).optional(),
+  negChan: zod.nullToUndefined(zod.uint16.max(127)),
   /** scale is the scale applied to raw samples after acquisition. */
   scale: task.scaleZ.prefault({ type: "none" }),
 });
+type AnalogReadChannelZSchema = typeof analogReadChannelZSchema;
+export interface AnalogReadChannelZ extends AnalogReadChannelZSchema {}
+/** AnalogReadChannel reads a voltage from an analog input port. */
+export const analogReadChannelZ: AnalogReadChannelZ = analogReadChannelZSchema;
 export interface AnalogReadChannel extends z.infer<typeof analogReadChannelZ> {}
 
-/** DigitalReadChannel reads a digital input line. */
-export const digitalReadChannelZ = baseReadChannelZ.extend({
+const digitalReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("digital"),
   /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default("DIO4"),
 });
+type DigitalReadChannelZSchema = typeof digitalReadChannelZSchema;
+export interface DigitalReadChannelZ extends DigitalReadChannelZSchema {}
+/** DigitalReadChannel reads a digital input line. */
+export const digitalReadChannelZ: DigitalReadChannelZ = digitalReadChannelZSchema;
 export interface DigitalReadChannel extends z.infer<typeof digitalReadChannelZ> {}
 
-/** ThermocoupleReadChannel reads temperature from a thermocouple. */
-export const thermocoupleReadChannelZ = baseReadChannelZ.extend({
+const thermocoupleReadChannelZSchema = baseReadChannelZ.extend({
   type: z.literal("thermocouple"),
   /** port is the AIN port the thermocouple's positive lead is wired to. */
   port: z.string().default("AIN0"),
@@ -138,7 +165,7 @@ export const thermocoupleReadChannelZ = baseReadChannelZ.extend({
    * negChan is the AIN port of the thermocouple's negative lead on T7 devices. When
    * absent, the channel reads against ground.
    */
-  negChan: zod.uint16.max(127).optional(),
+  negChan: zod.nullToUndefined(zod.uint16.max(127)),
   /**
    * cjcSource selects the cold-junction-compensation source: the device sensor
    * ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
@@ -155,23 +182,34 @@ export const thermocoupleReadChannelZ = baseReadChannelZ.extend({
   /** scale is the scale applied to raw samples after acquisition. */
   scale: task.scaleZ.prefault({ type: "none" }),
 });
+type ThermocoupleReadChannelZSchema = typeof thermocoupleReadChannelZSchema;
+export interface ThermocoupleReadChannelZ extends ThermocoupleReadChannelZSchema {}
+/** ThermocoupleReadChannel reads temperature from a thermocouple. */
+export const thermocoupleReadChannelZ: ThermocoupleReadChannelZ =
+  thermocoupleReadChannelZSchema;
 export interface ThermocoupleReadChannel extends z.infer<
   typeof thermocoupleReadChannelZ
 > {}
 
 export const READ_CHANNEL_TYPES = ["analog", "digital", "thermocouple"] as const;
-export const readChannelTypeZ = z.enum(READ_CHANNEL_TYPES);
+const readChannelTypeZSchema = z.enum(READ_CHANNEL_TYPES);
+type ReadChannelTypeZSchema = typeof readChannelTypeZSchema;
+export interface ReadChannelTypeZ extends ReadChannelTypeZSchema {}
+export const readChannelTypeZ: ReadChannelTypeZ = readChannelTypeZSchema;
 export type ReadChannelType = z.infer<typeof readChannelTypeZ>;
 
-/**
- * ReadChannel is a single LabJack read channel. The type field selects the input mode
- * and the fields that accompany it.
- */
-export const readChannelZ = z.discriminatedUnion("type", [
+const readChannelZSchema = z.discriminatedUnion("type", [
   analogReadChannelZ,
   digitalReadChannelZ,
   thermocoupleReadChannelZ,
 ]);
+type ReadChannelZSchema = typeof readChannelZSchema;
+export interface ReadChannelZ extends ReadChannelZSchema {}
+/**
+ * ReadChannel is a single LabJack read channel. The type field selects the input mode
+ * and the fields that accompany it.
+ */
+export const readChannelZ: ReadChannelZ = readChannelZSchema;
 export type ReadChannel =
   AnalogReadChannel | DigitalReadChannel | ThermocoupleReadChannel;
 
@@ -183,17 +221,36 @@ export const READ_CHANNEL_SCHEMAS: {
   thermocouple: thermocoupleReadChannelZ,
 };
 
-export const writeConfigZ = task.persistConfigZ.extend({
-  device: labjackDevice.keyZ.optional(),
-  stateRate: z.number().gt(0).default(10),
+const writeConfigZSchema = task.persistConfigZ.extend({
+  device: zod.nullToUndefined(labjackDevice.keyZ),
+  stateRate: z.number().gt(0).max(1000000000).default(10),
   channels: writeChannelZ.array().default(() => []),
 });
+type WriteConfigZSchema = typeof writeConfigZSchema;
+export interface WriteConfigZ extends WriteConfigZSchema {}
+export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-export const readConfigZ = task.readConfigZ.extend({
-  device: labjackDevice.keyZ.optional(),
-  channels: readChannelZ.array().default(() => []),
-  deviceScanBacklogWarnOnCount: z.uint32().min(1).optional(),
-  ljmScanBacklogWarnOnCount: z.uint32().min(1).optional(),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: zod.nullToUndefined(labjackDevice.keyZ),
+    channels: readChannelZ.array().default(() => []),
+    deviceScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
+    ljmScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      message:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
+type ReadConfigZSchema = typeof readConfigZSchema;
+export interface ReadConfigZ extends ReadConfigZSchema {}
+export const readConfigZ: ReadConfigZ = readConfigZSchema;
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}

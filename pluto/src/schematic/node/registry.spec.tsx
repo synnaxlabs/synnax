@@ -61,6 +61,78 @@ describe("Schematic.Node.isConfig", () => {
   });
 });
 
+const createBuiltin = (
+  name: string,
+  ends?: schematic.Ends,
+): schematic.SymbolNodeConfig =>
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name },
+    ends,
+  });
+
+describe("Schematic.Node.teeLookOf", () => {
+  it.each([
+    ["olet_tee", "olet"],
+    ["block_tee", "block"],
+  ])("should draw the body of %s over its own ends", (name, body) => {
+    expect(Node.teeLookOf(createBuiltin(name, "flanged"), "welded")).toBe(body);
+  });
+
+  it("should draw the ends look of the tee", () => {
+    expect(Node.teeLookOf(createBuiltin("t_junction", "flanged"), "welded")).toBe(
+      "flanged",
+    );
+  });
+
+  it("should draw the schematic's ends look at a tee with none", () => {
+    expect(Node.teeLookOf(createBuiltin("cross_junction"), "welded")).toBe("welded");
+  });
+});
+
+describe("Schematic.Node.takesEnds", () => {
+  it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
+    expect(Node.takesEnds(createBuiltin(name))).toBe(true);
+  });
+
+  it.each([
+    "olet_tee",
+    "block_tee",
+    "union",
+    "agitator",
+    "side_entry_agitator",
+    "heat_exchanger_plate",
+    "vacuum_chamber",
+    "ion_pump",
+    "vacuum_gauge",
+    "residual_gas_analyzer",
+    "leak_detector",
+  ])("should take no ends on %s, which draws its own", (name) =>
+    expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  );
+
+  it.each([
+    ["cryopump", ["1"], ["2", "3"]],
+    ["cold_trap", ["1", "2"], ["3"]],
+  ] as const)(
+    "should take ends only on the unflanged ports of %s",
+    (name, fixed, open) => {
+      const config = createBuiltin(name);
+      expect(Node.takesEnds(config)).toBe(true);
+      for (const port of fixed) expect(Node.takesEnds(config, port)).toBe(false);
+      for (const port of open) expect(Node.takesEnds(config, port)).toBe(true);
+    },
+  );
+
+  it("should take ends on a tank", () => {
+    expect(Node.takesEnds(Node.createConfig({ variant: "tank" }))).toBe(true);
+  });
+
+  it("should take no ends on a variant that pipes do not join", () => {
+    expect(Node.takesEnds(createSetpoint())).toBe(false);
+  });
+});
+
 describe("Schematic.Node.createConfig", () => {
   it("should fill the schema defaults for the variant", () => {
     const config = Node.createConfig({ variant: "value" });
@@ -249,6 +321,34 @@ describe("Schematic.Node.changeConfig", () => {
       variant: "value",
     });
     expect(changed.inlineSize).toBe(70);
+  });
+
+  it("should keep only dimensions supported by the replacement symbol", () => {
+    const double = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "two_impeller_agitator" },
+      shaftLength: 65,
+      impellerDiameter: 30,
+      impellerSpacing: 20,
+    });
+    const single = Node.changeConfig(double, {
+      variant: "symbol",
+      spec: { type: "builtin", name: "anchor_agitator" },
+    });
+    expect(single).toMatchObject({ shaftLength: 65, impellerDiameter: 30 });
+    expect(single.impellerSpacing).toBeUndefined();
+    expect(double.impellerSpacing).toBe(20);
+    const restored = Node.changeConfig(single, {
+      variant: "symbol",
+      spec: double.spec,
+    });
+    expect(restored.impellerSpacing).toBeUndefined();
+    const custom = Node.changeConfig(single, {
+      variant: "symbol",
+      spec: { type: "custom", key: uuid.create() },
+    });
+    expect(custom.shaftLength).toBeUndefined();
+    expect(custom.impellerDiameter).toBeUndefined();
   });
 
   it("should take the spec of the new symbol node and keep its bindings", () => {

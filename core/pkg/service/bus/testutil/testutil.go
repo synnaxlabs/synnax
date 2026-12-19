@@ -70,6 +70,7 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 		Status:  s.Status,
 		Group:   s.Group,
 	}))
+	testutil.StartRun(s.Channel.Run)
 	s.Enumeration = testutil.MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: s.DB},
@@ -84,13 +85,13 @@ func OpenServices(ctx context.Context, node disttestutil.Node) Services {
 
 // DescribeService describes the bus service of deviceMake that open returns. services
 // runs before each spec, after the suite setup.
-func DescribeService[R, W gorp.Entry[uuid.UUID]](
+func DescribeService[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]](
 	deviceMake string,
 	services func() Services,
-	open func(ctx context.Context, s Services) *bus.Service[R, W],
+	open func(ctx context.Context, s Services) *bus.Service[R, W, PR, PW],
 ) bool {
 	ginkgo.GinkgoHelper()
-	sp := &serviceSpecs[R, W]{deviceMake: deviceMake}
+	sp := &serviceSpecs[R, W, PR, PW]{deviceMake: deviceMake}
 	return ginkgo.Describe("Service", func() {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
 			sp.s = services()
@@ -108,14 +109,14 @@ func DescribeService[R, W gorp.Entry[uuid.UUID]](
 
 // serviceSpecs holds the service and the ICD that each spec of DescribeService starts
 // from.
-type serviceSpecs[R, W gorp.Entry[uuid.UUID]] struct {
+type serviceSpecs[R, W any, PR bus.TaskConfig[R], PW bus.TaskConfig[W]] struct {
 	deviceMake string
 	s          Services
-	svc        *bus.Service[R, W]
+	svc        *bus.Service[R, W, PR, PW]
 	ic         icd.ICD
 }
 
-func (sp *serviceSpecs[R, W]) itStores() {
+func (sp *serviceSpecs[R, W, PR, PW]) itStores() {
 	ginkgo.It("Should store the configs of read and write tasks", func() {
 		gomega.Expect(sp.svc.Read.Type()).To(gomega.Equal(sp.deviceMake + "_read"))
 		gomega.Expect(sp.svc.Write.Type()).To(gomega.Equal(sp.deviceMake + "_write"))
@@ -135,7 +136,7 @@ func (sp *serviceSpecs[R, W]) itStores() {
 	})
 }
 
-func (sp *serviceSpecs[R, W]) itChecksReads() {
+func (sp *serviceSpecs[R, W, PR, PW]) itChecksReads() {
 	ginkgo.It("Should check each entry of a read task config against its ICD", func(
 		ctx ginkgo.SpecContext,
 	) {
@@ -155,7 +156,7 @@ func (sp *serviceSpecs[R, W]) itChecksReads() {
 	})
 }
 
-func (sp *serviceSpecs[R, W]) itChecksWrites() {
+func (sp *serviceSpecs[R, W, PR, PW]) itChecksWrites() {
 	ginkgo.It("Should check each target of a write task config against its ICD", func(
 		ctx ginkgo.SpecContext,
 	) {

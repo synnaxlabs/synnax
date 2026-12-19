@@ -20,10 +20,12 @@ const CompleteBrowserLogin = (): null => {
 
 export const Guard = ({ children }: PropsWithChildren): ReactNode => {
   const core = Session.Core.useSelectSelected();
+  // An invite logs in as the invited user, so it replaces the session.
+  const invited = Session.Link.useSelectInvite() != null;
   return (
     <>
       <CompleteBrowserLogin />
-      {core != null && Core.hasLogin(core) ? children : <Login />}
+      {core != null && Core.hasLogin(core) && !invited ? children : <Login />}
     </>
   );
 };

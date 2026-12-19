@@ -25,6 +25,7 @@
 
 #include "driver/common/factory.h"
 #include "driver/pipeline/base.h"
+#include "driver/rack/gate/gate.h"
 #include "driver/task/task.h"
 
 namespace driver::rack::status {
@@ -119,6 +120,38 @@ with_alerts(const Health &health, const std::vector<std::shared_ptr<Alert>> &ale
     return health;
 }
 
+/// @brief returns the health that the first raised notice of notices raised when health
+/// is a success. That health, or an error health, gets the description of each other
+/// raised notice, so it cannot hide them. Other healths are returned unchanged.
+inline Health
+with_notices(const Health &health, const std::vector<std::shared_ptr<Alert>> &notices) {
+    if (health.variant != ::synnax::status::VARIANT_SUCCESS &&
+        health.variant != ::synnax::status::VARIANT_ERROR)
+        return health;
+    auto out = health;
+    for (const auto &notice: notices) {
+        const auto raised = notice->get();
+        if (!raised) continue;
+        if (out.variant == ::synnax::status::VARIANT_SUCCESS)
+            out = *raised;
+        else
+            out.description += " " + raised->description;
+    }
+    return out;
+}
+
+/// @brief what the heartbeat needs while the rack holds the Core calls of its tasks.
+struct Hold {
+    /// @brief writes the rack status, and no gate holds it. Null writes with the client
+    /// of the task context.
+    std::shared_ptr<synnax::Synnax> client;
+    /// @brief holds the Core calls of tasks. While it is closed, the heartbeat writes
+    /// only the rack status.
+    std::shared_ptr<gate::Gate> gate = std::make_shared<gate::Gate>();
+    /// @brief the health that the heartbeat reports over every other health.
+    std::shared_ptr<Alert> update = std::make_shared<Alert>();
+};
+
 class Source final : public driver::pipeline::Base {
     /// @brief the key of the rack the heartbeat is for.
     const synnax::rack::Key rack_key;
@@ -128,6 +161,8 @@ class Source final : public driver::pipeline::Base {
     std::shared_ptr<task::Context> ctx;
     const Health health;
     std::vector<std::shared_ptr<Alert>> alerts;
+    std::vector<std::shared_ptr<Alert>> notices;
+    Hold hold;
 
 public:
     Source(
@@ -135,7 +170,9 @@ public:
         synnax::task::Task task,
         const std::shared_ptr<task::Context> &ctx,
         Health health,
-        std::vector<std::shared_ptr<Alert>> alerts
+        std::vector<std::shared_ptr<Alert>> alerts,
+        std::vector<std::shared_ptr<Alert>> notices,
+        Hold hold
     ):
         Base(
             x::breaker::Config{
@@ -152,7 +189,11 @@ public:
         loop(x::loop::Timer(EMISSION_RATE)),
         ctx(ctx),
         health(std::move(health)),
-        alerts(std::move(alerts)) {}
+        alerts(std::move(alerts)),
+        notices(std::move(notices)),
+        hold(std::move(hold)) {
+        if (this->hold.client == nullptr) this->hold.client = ctx->client;
+    }
 
     /// @brief writes the started status, then starts the heartbeat. The status is in
     /// place when this returns, so a status that the last run left is never kept.
@@ -167,12 +208,15 @@ public:
         auto last_beat = x::telem::Timestamp::now();
         while (breaker.running()) {
             this->loop.wait(breaker);
-            const auto health = with_clock_skew(
-                with_warning(
-                    with_alerts(this->health, this->alerts),
-                    this->ctx->rack_warning()
-                ),
-                this->ctx->client->connectivity->state()
+            const auto health = with_notices(
+                this->hold.update->get().value_or(with_clock_skew(
+                    with_warning(
+                        with_alerts(this->health, this->alerts),
+                        this->ctx->rack_warning()
+                    ),
+                    this->ctx->client->connectivity->state()
+                )),
+                this->notices
             );
             synnax::rack::Status status{
                 .name = this->ctx->rack_name(),
@@ -183,9 +227,15 @@ public:
                 .details = synnax::rack::StatusDetails{.running = true},
                 .owner = synnax::rack::resource_id(this->rack_key),
             };
-            if (const auto err = this->ctx->client->statuses.set(status); err) {
+            if (const auto err = this->hold.client->statuses.set(status); err) {
+                // The Driver stops, and the stop of this task comes next.
+                if (err.matches(x::errors::CANCELLED)) continue;
                 LOG(ERROR) << "[rack_status] error updating status: " << err;
                 // Task status writes also fail while the Core is out of reach.
+                resend_pending = true;
+                continue;
+            }
+            if (this->hold.gate->closed()) {
                 resend_pending = true;
                 continue;
             }
@@ -259,9 +309,19 @@ public:
         const synnax::task::Task &task,
         const std::shared_ptr<task::Context> &ctx,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {},
+        Hold hold = {}
     ):
-        pipe(rack, task, ctx, std::move(health), std::move(alerts)) {
+        pipe(
+            rack,
+            task,
+            ctx,
+            std::move(health),
+            std::move(alerts),
+            std::move(notices),
+            std::move(hold)
+        ) {
         this->pipe.start();
     }
 
@@ -276,7 +336,9 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {},
+        Hold hold = {}
     ) {
         auto rack_key = task.rack;
         auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
@@ -296,7 +358,9 @@ public:
             task,
             ctx,
             std::move(health),
-            std::move(alerts)
+            std::move(alerts),
+            std::move(notices),
+            std::move(hold)
         );
     }
 };
@@ -307,12 +371,22 @@ struct Factory final : task::Factory {
     /// @brief the healths that the heartbeat reports over a health that is a success,
     /// the first raised one first.
     const std::vector<std::shared_ptr<Alert>> alerts;
+    /// @brief the healths that the heartbeat reports only when nothing else, the clock
+    /// skew included, makes it report another health. An error adds their descriptions.
+    const std::vector<std::shared_ptr<Alert>> notices;
+    /// @brief what the heartbeat needs while the rack holds the Core calls of tasks.
+    const Hold hold;
 
     explicit Factory(
         Health health = {},
-        std::vector<std::shared_ptr<Alert>> alerts = {}
+        std::vector<std::shared_ptr<Alert>> alerts = {},
+        std::vector<std::shared_ptr<Alert>> notices = {},
+        Hold hold = {}
     ):
-        health(std::move(health)), alerts(std::move(alerts)) {}
+        health(std::move(health)),
+        alerts(std::move(alerts)),
+        notices(std::move(notices)),
+        hold(std::move(hold)) {}
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
@@ -321,7 +395,17 @@ struct Factory final : task::Factory {
         x::breaker::Breaker &cancel
     ) override {
         if (task.type == TASK_TYPE)
-            return {Task::configure(ctx, task, this->health, this->alerts), true};
+            return {
+                Task::configure(
+                    ctx,
+                    task,
+                    this->health,
+                    this->alerts,
+                    this->notices,
+                    this->hold
+                ),
+                true
+            };
         return {nullptr, false};
     }
 

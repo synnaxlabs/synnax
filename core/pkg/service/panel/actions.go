@@ -164,10 +164,9 @@ func (p InsertTabsPayload) Handle(state Panel) (Panel, error) {
 		}
 		changed = true
 	}
-	if !changed {
-		return state, nil
+	if changed {
+		collapseEmptyLeaves(&state.Root)
 	}
-	collapseEmptyLeaves(&state.Root)
 	return state, nil
 }
 
@@ -216,7 +215,7 @@ func insertTabClamped(
 	if index != nil && *index >= 0 && *index <= at {
 		at = *index
 	}
-	if err = insertTabAt(root, leafPath, tab, at); err != nil {
+	if err := insertTabAt(root, leafPath, tab, at); err != nil {
 		return nil, err
 	}
 	if index != nil {
@@ -272,9 +271,9 @@ func (p RemoveTabPayload) Handle(state Panel) (Panel, error) {
 // own leaf is a no-op (the result would be the tab beside an empty pane). A
 // center Location places the tab directly in the target leaf, equivalent to
 // absent. Index counts the moved tab as still present, so a same-leaf move
-// decrements it past the tab's own slot to stay valid after the remove. Errors
-// when no tab matches the key, when the target path is bad, when the adjusted
-// index is out of range, or when Location cannot produce a split.
+// decrements it past the tab's own slot to stay valid after the remove. An index
+// outside the leaf appends the tab. Errors when no tab matches the key, when the
+// target path is bad, or when Location cannot produce a split.
 func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 	srcLeaf, srcIdx, ok := findTab(state.Root, p.Key)
 	if !ok {
@@ -312,8 +311,10 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 					idx--
 				}
 			}
+			// An index past the leaf's end is a drop position invalidated between the
+			// gesture and the dispatch. It clamps to the end.
 			if idx < 0 || idx > len(leaf.Tabs) {
-				return LeafNode{}, errIndexOutOfRange
+				idx = len(leaf.Tabs)
 			}
 			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
 			tabs = append(tabs, leaf.Tabs[:idx]...)
@@ -400,12 +401,12 @@ func (p SetTabResourcePayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ResourceTab{Key: p.Key, Resource: p.Resource}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil
@@ -418,12 +419,12 @@ func (p SetTabViewPayload) Handle(state Panel) (Panel, error) {
 	if !ok {
 		return Panel{}, errTabNotFound
 	}
-	if err := updateLeafAt(&state.Root, path, func(leaf LeafNode) (LeafNode, error) {
-		tabs := append([]Tab{}, leaf.Tabs...)
-		tabs[idx] = Tab{Variant: ViewTab{Key: p.Key, View: p.View}}
-		leaf.Tabs = tabs
-		return leaf, nil
-	}); err != nil {
+	if err := replaceTab(
+		&state.Root,
+		path,
+		idx,
+		Tab{Variant: ViewTab{Key: p.Key, View: p.View}},
+	); err != nil {
 		return Panel{}, err
 	}
 	return state, nil

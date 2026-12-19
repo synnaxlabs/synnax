@@ -144,7 +144,7 @@ class FormMixin:
             value = console_label(value)
             # A single-option dropdown (e.g. sound pressure units) already shows its
             # only value, and opening it renders no selectable list, so selecting the
-            # value it already holds would hang. Skip when it already matches.
+            # value it already holds would hang.
             if self.layout.get_dropdown_value(label) != value:
                 self.layout.click_btn(label)
                 self.layout.select_from_dropdown(value, exact=True)

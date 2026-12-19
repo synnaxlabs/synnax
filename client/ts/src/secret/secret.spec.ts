@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -25,11 +25,13 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
+  expectUsesFetchOnlyOnMatch,
   holdResponses,
   PushStreamer,
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -559,49 +561,18 @@ describe("Secret", () => {
       "should fetch a list that reads uses again only for a foreign secret it matches",
       { retry: RECONCILE_RETRY },
       async () => {
-        const prefix = id.create();
-        const otherName = id.create();
-        const client = createTestClient();
+        const [prefix, otherName] = [id.create(), id.create()];
         const writer = createTestClient();
-        await waitForStreamLive(client.connection);
-        const list = client.secrets.watch({
-          name: { startsWith: prefix },
-          includeUses: true,
+        const create = async (name: string) =>
+          (await writer.secrets.create({ name, source: "stored", value: "abc" })).key;
+        await expectUsesFetchOnlyOnMatch({
+          route: "/secret/retrieve",
+          watchMatched: (c) =>
+            c.secrets.watch({ name: { startsWith: prefix }, includeUses: true }),
+          watchForeign: (c) => c.secrets.watch({ name: { eq: otherName } }),
+          createMatched: async () => await create(`${prefix}-0`),
+          createForeign: async () => await create(otherName),
         });
-        // Lists the foreign secret that the list with uses does not match.
-        const others = client.secrets.watch({ name: { eq: otherName } });
-        const offs = [list.onChange(() => {}), others.onChange(() => {})];
-        try {
-          await list.retrieve();
-          await others.retrieve();
-          const count = await countRequests(client);
-          const other = await writer.secrets.create({
-            name: otherName,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() => others.getCached()?.records.map(({ key }) => key))
-            .toEqual([other.key]);
-          // Past the debounce of a refetch that the secret could start.
-          await sleep.sleep(TimeSpan.milliseconds(250));
-          const listFetches = count
-            .to("/secret/retrieve")
-            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
-          expect(listFetches).toHaveLength(0);
-          const matched = await writer.secrets.create({
-            name: `${prefix}-0`,
-            source: "stored",
-            value: "abc",
-          });
-          await expect
-            .poll(() =>
-              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
-            )
-            .toEqual([{ key: matched.key, uses: [] }]);
-        } finally {
-          offs.forEach((off) => off());
-        }
       },
     );
 
@@ -707,11 +678,15 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        // Long enough for the task change to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         held.release();
         await fetched;
-        await vi.waitFor(() => expect(usesOf()).toEqual([task.resourceID(t.key)]));
+        await observe.until(
+          list,
+          () => list.getCached(),
+          () => usesOf()?.length === 1,
+        );
+        expect(usesOf()).toEqual([task.resourceID(t.key)]);
       } finally {
         off();
       }
@@ -738,13 +713,23 @@ describe("Secret", () => {
         });
         await held.responded;
         await client.tasks.delete(t.key);
-        // Long enough for the deletion to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
+        const watch = client.secrets.watch(q);
+        let used = false;
+        const ordered = observe.until(
+          watch,
+          () => watch.getCached(),
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
@@ -867,6 +852,7 @@ describe("Secret", () => {
         if (w != null) seen.push(w.records.map((s) => s.name));
       });
       try {
+        await waitForStreamLive(client.connection);
         await createTestClient().secrets.create({
           name: `${prefix} watched`,
           source: "stored",
@@ -1218,6 +1204,8 @@ describe("Secret", () => {
   describe("uses refetch", () => {
     const PAST_DEBOUNCE = TimeSpan.seconds(1).milliseconds;
     const PAST_GRACE = TimeSpan.seconds(6).milliseconds;
+    // A failed refetch is reported after its three retries, 1 s, 2 s, and 4 s apart.
+    const PAST_RETRIES = TimeSpan.seconds(1 + 2 + 4).milliseconds;
 
     const useFakeTimers = (): void => {
       vi.useFakeTimers({
@@ -1385,6 +1373,8 @@ describe("Secret", () => {
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(secrets.watch(q).getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1403,6 +1393,8 @@ describe("Secret", () => {
       core.failure = new Error("failed to retrieve uses");
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1504,6 +1496,8 @@ describe("Secret", () => {
       onTestFinished(list.onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(list.getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
           message: "Failed to keep a view current",

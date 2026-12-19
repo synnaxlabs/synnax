@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * as query from "@/query/external";
+export * as selection from "@/query/selection";

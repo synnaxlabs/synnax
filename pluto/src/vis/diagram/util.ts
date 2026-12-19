@@ -43,10 +43,12 @@ const NODE_CONTENT_SELECTOR = ".react-flow__node, .react-flow__node *";
 const SELECTED_CONTENT_SELECTOR =
   ".react-flow__node.selected, .react-flow__node.selected *, .react-flow__edge.selected path";
 
-/// @returns the screen bounds of every node under root and everything rendered inside
-/// it, or null when no node is rendered. React Flow only measures a node's own box,
-/// which misses content positioned outside it (a label). With selected, the bounds span
-/// only the selected nodes and edges.
+/**
+ * @returns the screen bounds of every node under root and everything rendered inside
+ * it, or null when no node is rendered. React Flow only measures a node's own box,
+ * which misses content positioned outside it (a label). With selected, the bounds span
+ * only the selected nodes and edges.
+ */
 export const selectNodesScreenBounds = (
   root: HTMLElement,
   selected: boolean = false,
@@ -58,12 +60,14 @@ export const selectNodesScreenBounds = (
   return rects.length === 0 ? null : box.bound(rects);
 };
 
-/// @returns the viewport zoom held in React Flow's store.
+/** @returns the viewport zoom held in React Flow's store. */
 export const selectZoom = ({ transform }: ViewportStore): number => transform[2];
 
-/// @returns the box, in flow coordinates, occupied by the given react-flow internal
-/// node. Returns box.ZERO when the node is null or has not been measured yet, which is
-/// the case for the connection target while the user is dragging over empty space.
+/**
+ * @returns the box, in flow coordinates, occupied by the given react-flow internal
+ * node. Returns box.ZERO when the node is null or has not been measured yet, which is
+ * the case for the connection target while the user is dragging over empty space.
+ */
 export const internalNodeBox = (node: InternalNode | null): box.Box => {
   if (node == null) return box.ZERO;
   const { width, height } = node.measured;
@@ -253,20 +257,24 @@ export const calculateCursorPosition = (
 };
 
 export interface PartitionedNodeChanges {
-  /// @brief changes that should be forwarded to the diagram's onNodesChange handler.
+  /** @brief changes that should be forwarded to the diagram's onNodesChange handler. */
   passthrough: RFNodeChange[];
-  /// @brief finalized measured dimensions keyed by node id. Excludes in-progress
-  /// resizes and zero-area measurements, which react-flow emits before a node has
-  /// actually been laid out.
+  /**
+   * @brief finalized measured dimensions keyed by node id. Excludes in-progress
+   * resizes and zero-area measurements, which react-flow emits before a node has
+   * actually been laid out.
+   */
   sizes: [string, dimensions.Dimensions][];
-  /// @brief ids of removed nodes, whose stale measurements should be discarded.
+  /** @brief ids of removed nodes, whose stale measurements should be discarded. */
   removed: string[];
 }
 
-/// @brief splits raw react-flow node changes into measured dimensions, removals, and
-/// the changes that should be passed through to the diagram. Dimension changes that are
-/// still resizing or report a zero width or height are dropped, since react-flow emits
-/// those before a node has settled into its final layout.
+/**
+ * @brief splits raw react-flow node changes into measured dimensions, removals, and
+ * the changes that should be passed through to the diagram. Dimension changes that are
+ * still resizing or report a zero width or height are dropped, since react-flow emits
+ * those before a node has settled into its final layout.
+ */
 export const partitionNodeChanges = (
   changes: Iterable<RFNodeChange>,
 ): PartitionedNodeChanges => {

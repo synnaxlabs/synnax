@@ -14,8 +14,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <random>
 #include <set>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -52,7 +55,9 @@ struct SlaveConfig {
     std::unordered_map<int, x::telem::SampleValue> holding_registers;
     std::unordered_map<int, x::telem::SampleValue> input_registers;
     std::string host = "127.0.0.1";
-    int port = 1502;
+    /// @brief the TCP port to listen on. 0 picks a free port, which port() returns
+    /// after start.
+    int port = 0;
     /// @brief function codes the slave answers with an illegal function exception.
     std::set<int> reject_function_codes;
     /// @brief units the slave never answers, as if they were offline.
@@ -153,6 +158,29 @@ class Slave {
         return max_addr;
     }
 
+    /// @brief formats each of values below count into the registers of table that
+    /// start at its address.
+    static void fill_registers(
+        const std::string &label,
+        const std::unordered_map<int, x::telem::SampleValue> &values,
+        const int count,
+        uint16_t *table
+    ) {
+        for (const auto &[addr, value]: values) {
+            if (addr >= count) continue;
+            auto dt = x::telem::DataType::infer(value);
+            LOG(INFO) << label << "[" << addr << "]: inferred type=" << dt.name()
+                      << " density=" << dt.density()
+                      << " dest_size=" << ((dt.density() + 1) / 2);
+            std::vector<uint16_t> dest((dt.density() + 1) / 2);
+            if (const auto
+                    err = util::format_register(value, dest.data(), dt, false, false))
+                LOG(FATAL) << err;
+            for (size_t i = 0; i < dest.size(); i++)
+                table[addr + i] = dest[i];
+        }
+    }
+
     /// @returns a mapping that holds the configured values, or nullptr on failure.
     modbus_mapping_t *create_mapping() {
         const int max_coil_addr = get_max_address(this->config.coils);
@@ -217,45 +245,18 @@ class Slave {
         for (const auto &[addr, value]: this->config.discrete_inputs)
             if (addr < nb_input_bits) mb_mapping->tab_input_bits[addr] = value ? 1 : 0;
 
-        for (const auto &[addr, value]: this->config.holding_registers)
-            if (addr < nb_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Holding register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_registers[addr + i] = dest[i];
-            }
-
-        for (const auto &[addr, value]: this->config.input_registers)
-            if (addr < nb_input_registers) {
-                auto dt = x::telem::DataType::infer(value);
-                LOG(INFO) << "Input register[" << addr
-                          << "]: inferred type=" << dt.name()
-                          << " density=" << dt.density()
-                          << " dest_size=" << ((dt.density() + 1) / 2);
-                std::vector<uint16_t> dest((dt.density() + 1) / 2);
-                if (const auto err = util::format_register(
-                        value,
-                        dest.data(),
-                        dt,
-                        false,
-                        false
-                    ))
-                    LOG(FATAL) << err;
-                for (size_t i = 0; i < dest.size(); i++)
-                    mb_mapping->tab_input_registers[addr + i] = dest[i];
-            }
+        fill_registers(
+            "Holding register",
+            this->config.holding_registers,
+            nb_registers,
+            mb_mapping->tab_registers
+        );
+        fill_registers(
+            "Input register",
+            this->config.input_registers,
+            nb_input_registers,
+            mb_mapping->tab_input_registers
+        );
         return mb_mapping;
     }
 
@@ -495,6 +496,15 @@ public:
                     std::string(modbus_strerror(errno))
                 );
             }
+            sockaddr_in addr{};
+            socklen_t len = sizeof(addr);
+            if (getsockname(listen_socket, reinterpret_cast<sockaddr *>(&addr), &len) !=
+                0) {
+                close_socket(listen_socket);
+                listen_socket = -1;
+                return x::errors::Error("Failed to read the port of the modbus socket");
+            }
+            this->port_number = ntohs(addr.sin_port);
         }
 
         modbus_set_debug(ctx, FALSE);
@@ -532,8 +542,8 @@ public:
     /// @brief Get the IP address this slave is bound to
     std::string ip_address() const { return this->host; }
 
-    /// @brief Get the port this slave is listening on
-    int port() const { return port_number; }
+    /// @returns the TCP port the slave listens on, valid after start.
+    std::uint16_t port() const { return static_cast<std::uint16_t>(port_number); }
 
     /// @returns the path a client opens to reach a serial slave, valid after start.
     std::string serial_port() const { return this->terminal.path(); }
@@ -657,4 +667,26 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 };
+
+/// @brief the first port that an OS can give to a client socket. Linux starts its
+/// ephemeral range at 32768, and macOS and Windows start theirs at 49152.
+constexpr int EPHEMERAL_PORT_START = 32768;
+
+/// @brief starts a slave on a random port below the ephemeral range of every OS and
+/// writes that port to config.port. No client socket can take such a port, so a spec
+/// can stop the slave and start a new one from config on the same port. Tries other
+/// ports when a port is in use.
+inline std::pair<std::unique_ptr<Slave>, x::errors::Error>
+start_restartable(SlaveConfig &config) {
+    std::mt19937 rng(std::random_device{}());
+    std::uniform_int_distribution pick(20000, EPHEMERAL_PORT_START - 1);
+    x::errors::Error err;
+    for (int attempt = 0; attempt < 100; attempt++) {
+        config.port = pick(rng);
+        auto slave = std::make_unique<Slave>(config);
+        err = slave->start();
+        if (!err) return {std::move(slave), x::errors::NIL};
+    }
+    return {nullptr, err};
+}
 }

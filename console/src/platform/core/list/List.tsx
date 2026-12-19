@@ -19,6 +19,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { url } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Clipboard } from "@/platform/clipboard";
@@ -54,19 +55,19 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const handleCopyAddress = (key: string): void => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
-    copy(`${core.host}:${core.port}`, "Core address", core.name);
+    copy(url.formatAddress(core.host, core.port), "Core address", core.name);
   };
 
   const handleRetest = async (key: string): Promise<void> => {
     const core = cores.find((c) => c.key === key);
     if (core == null) return;
     setTesting(key);
-    const status = await connection.check({
-      host: core.host,
-      port: core.port,
-      insecure: core.insecure,
-      name: core.name,
-    });
+    const status =
+      Session.Core.proxyStatusOf(core.cnsa2) ??
+      (await connection.check({
+        ...Session.Core.reachParamsOf(core),
+        name: core.name,
+      }));
     setTesting(null);
     if (status.variant === "success")
       addStatus({ variant: "success", name: core.name, message: "Connected to Core" });

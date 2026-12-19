@@ -108,7 +108,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("rack")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("status", c.Status)
@@ -121,7 +121,7 @@ type Service struct {
 	closer          xio.MultiCloser
 	localKeyCounter *kv.AtomicInt64Counter
 	monitor         *monitor
-	table           *gorp.Table[Key, Rack]
+	table           *gorp.Table[Key, *Rack]
 	state           *actions.State[Key, Action]
 	indexes         indexes
 	// guard orders Run against Close.
@@ -147,7 +147,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Rack]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Rack]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -192,7 +192,7 @@ func OpenService(
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
 // Changes returns the changes that c made to racks.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Rack] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Rack] {
 	return s.table.Changes(c)
 }
 
@@ -244,7 +244,7 @@ func (s *Service) retrieveEmbedded(
 	switch {
 	case err == nil:
 		q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
-		if err = closer.Close(); err != nil {
+		if err := closer.Close(); err != nil {
 			return r, err
 		}
 	case errors.Is(err, query.ErrNotFound):
@@ -279,16 +279,16 @@ func (s *Service) RetrieveOrCreateEmbedded(
 			if r, err = Reduce(Rack{Name: name, Embedded: true}, acts...); err != nil {
 				return err
 			}
-			if err = w.Create(ctx, &r); err != nil {
+			if err := w.Create(ctx, &r); err != nil {
 				return err
 			}
 		case err != nil:
 			return err
 		case len(acts) > 0:
-			if err = w.Apply(ctx, r.Key, acts...); err != nil {
+			if err := w.Apply(ctx, r.Key, acts...); err != nil {
 				return err
 			}
-			if err = s.NewRetrieve().
+			if err := s.NewRetrieve().
 				Where(MatchKeys(r.Key)).
 				Entry(&r).
 				Exec(ctx, tx); err != nil {
@@ -367,7 +367,7 @@ func newDriverRoleMigration(s *Service) gorp.Migration {
 				Where(gorp.Match(func(_ gorp.Context, r *Rack) (bool, error) {
 					return r.Role == uuid.Nil(), nil
 				})).
-				Change(func(_ gorp.Context, r Rack) Rack {
+				Change(func(_ gorp.Context, r *Rack) *Rack {
 					r.Role = s.DriverRole
 					return r
 				}).

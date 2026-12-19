@@ -9,7 +9,7 @@
 
 import { type resource, status } from "@synnaxlabs/client";
 import { Access, Synnax } from "@synnaxlabs/pluto";
-import { semver } from "@synnaxlabs/x";
+import { semver, url } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check, Update } from "@tauri-apps/plugin-updater";
@@ -55,6 +55,8 @@ export interface Target {
   version: string;
   /** True when the Console connects to the Core over TLS. */
   secure: boolean;
+  /** True when the Console reaches the Core through its CNSA 2.0 proxy. */
+  cnsa2: boolean;
   /** True when the user may take the Console past the minor version of the Core. */
   latestGranted: boolean;
 }
@@ -67,9 +69,10 @@ export const useTarget = (): Target | null => {
   if (core == null || nodeVersion == null) return null;
   const scheme = core.insecure ? "http" : "https";
   return {
-    endpoint: `${scheme}://${core.host}:${core.port}${MANIFEST_PATH}`,
+    endpoint: `${scheme}://${url.formatAddress(core.host, core.port)}${MANIFEST_PATH}`,
     version: nodeVersion,
     secure: !core.insecure,
+    cnsa2: core.cnsa2,
     latestGranted,
   };
 };
@@ -93,6 +96,7 @@ export const find = async (
     endpoint: target.endpoint,
     coreVersion: target.version,
     secure: target.secure,
+    cnsa2: target.cnsa2,
   });
   if (served != null) {
     const update = new Update(served);

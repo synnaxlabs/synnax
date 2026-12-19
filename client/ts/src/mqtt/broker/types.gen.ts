@@ -22,14 +22,12 @@ import { status } from "@/status";
 import { tls } from "@/tls";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/**
- * EdgeCommand binds a tag that the Core publishes as an edge node to its command
- * channel.
- */
-export const edgeCommandZ = z.object({
+const edgeCommandZSchema = z.object({
   /** group is the Sparkplug group ID of the edge node. */
   group: z.string().min(1, "Group is required"),
   /** edgeNode is the Sparkplug edge node ID that the Core publishes as. */
@@ -39,37 +37,58 @@ export const edgeCommandZ = z.object({
   /** channel is the command channel of the tag. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type EdgeCommandZSchema = typeof edgeCommandZSchema;
+export interface EdgeCommandZ extends EdgeCommandZSchema {}
+/**
+ * EdgeCommand binds a tag that the Core publishes as an edge node to its command
+ * channel.
+ */
+export const edgeCommandZ: EdgeCommandZ = edgeCommandZSchema;
 export interface EdgeCommand extends z.infer<typeof edgeCommandZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of brokers. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** NoneAuth sends no credentials. */
-export const noneAuthZ = z.object({
+const noneAuthZSchema = z.object({
   type: z.literal("none"),
 });
+type NoneAuthZSchema = typeof noneAuthZSchema;
+export interface NoneAuthZ extends NoneAuthZSchema {}
+/** NoneAuth sends no credentials. */
+export const noneAuthZ: NoneAuthZ = noneAuthZSchema;
 export interface NoneAuth extends z.infer<typeof noneAuthZ> {}
 
-/** UsernameAuth sends a user name and an optional password. */
-export const usernameAuthZ = z.object({
+const usernameAuthZSchema = z.object({
   type: z.literal("username"),
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent sends no password. */
-  password: secret.keyZ.optional(),
+  password: zod.nullToUndefined(secret.keyZ),
 });
+type UsernameAuthZSchema = typeof usernameAuthZSchema;
+export interface UsernameAuthZ extends UsernameAuthZSchema {}
+/** UsernameAuth sends a user name and an optional password. */
+export const usernameAuthZ: UsernameAuthZ = usernameAuthZSchema;
 export interface UsernameAuth extends z.infer<typeof usernameAuthZ> {}
 
 export const AUTH_TYPES = ["none", "username"] as const;
-export const authTypeZ = z.enum(AUTH_TYPES);
+const authTypeZSchema = z.enum(AUTH_TYPES);
+type AuthTypeZSchema = typeof authTypeZSchema;
+export interface AuthTypeZ extends AuthTypeZSchema {}
+export const authTypeZ: AuthTypeZ = authTypeZSchema;
 export type AuthType = z.infer<typeof authTypeZ>;
 
+const authZSchema = z.discriminatedUnion("type", [noneAuthZ, usernameAuthZ]);
+type AuthZSchema = typeof authZSchema;
+export interface AuthZ extends AuthZSchema {}
 /** Auth holds the credentials that the Core connects to a broker with. */
-export const authZ = z.discriminatedUnion("type", [noneAuthZ, usernameAuthZ]);
+export const authZ: AuthZ = authZSchema;
 export type Auth = NoneAuth | UsernameAuth;
 
 export const AUTH_SCHEMAS: {
@@ -79,29 +98,41 @@ export const AUTH_SCHEMAS: {
   username: usernameAuthZ,
 };
 
-/** PassiveSparkplugMode subscribes to Sparkplug B topics as an observer. */
-export const passiveSparkplugModeZ = z.object({
+const passiveSparkplugModeZSchema = z.object({
   type: z.literal("passive"),
 });
+type PassiveSparkplugModeZSchema = typeof passiveSparkplugModeZSchema;
+export interface PassiveSparkplugModeZ extends PassiveSparkplugModeZSchema {}
+/** PassiveSparkplugMode subscribes to Sparkplug B topics as an observer. */
+export const passiveSparkplugModeZ: PassiveSparkplugModeZ = passiveSparkplugModeZSchema;
 export interface PassiveSparkplugMode extends z.infer<typeof passiveSparkplugModeZ> {}
 
-/** PrimarySparkplugMode publishes the state of a primary host application. */
-export const primarySparkplugModeZ = z.object({
+const primarySparkplugModeZSchema = z.object({
   type: z.literal("primary"),
   /** hostId is the ID that the Core publishes its host application state as. */
   hostId: z.string().min(1, "Host ID is required"),
 });
+type PrimarySparkplugModeZSchema = typeof primarySparkplugModeZSchema;
+export interface PrimarySparkplugModeZ extends PrimarySparkplugModeZSchema {}
+/** PrimarySparkplugMode publishes the state of a primary host application. */
+export const primarySparkplugModeZ: PrimarySparkplugModeZ = primarySparkplugModeZSchema;
 export interface PrimarySparkplugMode extends z.infer<typeof primarySparkplugModeZ> {}
 
 export const SPARKPLUG_MODE_TYPES = ["passive", "primary"] as const;
-export const sparkplugModeTypeZ = z.enum(SPARKPLUG_MODE_TYPES);
+const sparkplugModeTypeZSchema = z.enum(SPARKPLUG_MODE_TYPES);
+type SparkplugModeTypeZSchema = typeof sparkplugModeTypeZSchema;
+export interface SparkplugModeTypeZ extends SparkplugModeTypeZSchema {}
+export const sparkplugModeTypeZ: SparkplugModeTypeZ = sparkplugModeTypeZSchema;
 export type SparkplugModeType = z.infer<typeof sparkplugModeTypeZ>;
 
-/** SparkplugMode is the role that the Core takes in a Sparkplug B system. */
-export const sparkplugModeZ = z.discriminatedUnion("type", [
+const sparkplugModeZSchema = z.discriminatedUnion("type", [
   passiveSparkplugModeZ,
   primarySparkplugModeZ,
 ]);
+type SparkplugModeZSchema = typeof sparkplugModeZSchema;
+export interface SparkplugModeZ extends SparkplugModeZSchema {}
+/** SparkplugMode is the role that the Core takes in a Sparkplug B system. */
+export const sparkplugModeZ: SparkplugModeZ = sparkplugModeZSchema;
 export type SparkplugMode = PassiveSparkplugMode | PrimarySparkplugMode;
 
 export const SPARKPLUG_MODE_SCHEMAS: {
@@ -111,8 +142,7 @@ export const SPARKPLUG_MODE_SCHEMAS: {
   primary: primarySparkplugModeZ,
 };
 
-/** PlainRead binds a value in the JSON payloads of a topic to a channel. */
-export const plainReadZ = z.object({
+const plainReadZSchema = z.object({
   type: z.literal("plain"),
   /** topic is the topic to subscribe to. It holds no wildcards. */
   topic: z.string().min(1, "Topic is required"),
@@ -127,10 +157,13 @@ export const plainReadZ = z.object({
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type PlainReadZSchema = typeof plainReadZSchema;
+export interface PlainReadZ extends PlainReadZSchema {}
+/** PlainRead binds a value in the JSON payloads of a topic to a channel. */
+export const plainReadZ: PlainReadZ = plainReadZSchema;
 export interface PlainRead extends z.infer<typeof plainReadZ> {}
 
-/** SparkplugRead binds a Sparkplug B tag to a channel. */
-export const sparkplugReadZ = z.object({
+const sparkplugReadZSchema = z.object({
   type: z.literal("sparkplug"),
   /** group is the Sparkplug group ID of the edge node. */
   group: z.string().min(1, "Group is required"),
@@ -145,14 +178,24 @@ export const sparkplugReadZ = z.object({
   /** channel is the channel that holds the samples of the tag. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type SparkplugReadZSchema = typeof sparkplugReadZSchema;
+export interface SparkplugReadZ extends SparkplugReadZSchema {}
+/** SparkplugRead binds a Sparkplug B tag to a channel. */
+export const sparkplugReadZ: SparkplugReadZ = sparkplugReadZSchema;
 export interface SparkplugRead extends z.infer<typeof sparkplugReadZ> {}
 
 export const READ_TYPES = ["plain", "sparkplug"] as const;
-export const readTypeZ = z.enum(READ_TYPES);
+const readTypeZSchema = z.enum(READ_TYPES);
+type ReadTypeZSchema = typeof readTypeZSchema;
+export interface ReadTypeZ extends ReadTypeZSchema {}
+export const readTypeZ: ReadTypeZ = readTypeZSchema;
 export type ReadType = z.infer<typeof readTypeZ>;
 
+const readZSchema = z.discriminatedUnion("type", [plainReadZ, sparkplugReadZ]);
+type ReadZSchema = typeof readZSchema;
+export interface ReadZ extends ReadZSchema {}
 /** Read binds a value that a broker delivers to a channel. */
-export const readZ = z.discriminatedUnion("type", [plainReadZ, sparkplugReadZ]);
+export const readZ: ReadZ = readZSchema;
 export type Read = PlainRead | SparkplugRead;
 
 export const READ_SCHEMAS: {
@@ -162,8 +205,7 @@ export const READ_SCHEMAS: {
   sparkplug: sparkplugReadZ,
 };
 
-/** PlainWrite binds a field of a message published to a topic to a channel. */
-export const plainWriteZ = z.object({
+const plainWriteZSchema = z.object({
   type: z.literal("plain"),
   /** topic is the topic to publish to. It holds no wildcards and no leading $. */
   topic: z.string().min(1, "Topic is required"),
@@ -174,10 +216,13 @@ export const plainWriteZ = z.object({
   /** channel is the channel whose commands publish the message. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type PlainWriteZSchema = typeof plainWriteZSchema;
+export interface PlainWriteZ extends PlainWriteZSchema {}
+/** PlainWrite binds a field of a message published to a topic to a channel. */
+export const plainWriteZ: PlainWriteZ = plainWriteZSchema;
 export interface PlainWrite extends z.infer<typeof plainWriteZ> {}
 
-/** SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it. */
-export const sparkplugWriteZ = z.object({
+const sparkplugWriteZSchema = z.object({
   type: z.literal("sparkplug"),
   /** group is the Sparkplug group ID of the edge node. */
   group: z.string().min(1, "Group is required"),
@@ -190,14 +235,24 @@ export const sparkplugWriteZ = z.object({
   /** channel is the channel whose commands write the tag. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
+type SparkplugWriteZSchema = typeof sparkplugWriteZSchema;
+export interface SparkplugWriteZ extends SparkplugWriteZSchema {}
+/** SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it. */
+export const sparkplugWriteZ: SparkplugWriteZ = sparkplugWriteZSchema;
 export interface SparkplugWrite extends z.infer<typeof sparkplugWriteZ> {}
 
 export const WRITE_TYPES = ["plain", "sparkplug"] as const;
-export const writeTypeZ = z.enum(WRITE_TYPES);
+const writeTypeZSchema = z.enum(WRITE_TYPES);
+type WriteTypeZSchema = typeof writeTypeZSchema;
+export interface WriteTypeZ extends WriteTypeZSchema {}
+export const writeTypeZ: WriteTypeZ = writeTypeZSchema;
 export type WriteType = z.infer<typeof writeTypeZ>;
 
+const writeZSchema = z.discriminatedUnion("type", [plainWriteZ, sparkplugWriteZ]);
+type WriteZSchema = typeof writeZSchema;
+export interface WriteZ extends WriteZSchema {}
 /** Write binds a channel to the value that its commands publish to a broker. */
-export const writeZ = z.discriminatedUnion("type", [plainWriteZ, sparkplugWriteZ]);
+export const writeZ: WriteZ = writeZSchema;
 export type Write = PlainWrite | SparkplugWrite;
 
 export const WRITE_SCHEMAS: {
@@ -206,9 +261,7 @@ export const WRITE_SCHEMAS: {
   plain: plainWriteZ,
   sparkplug: sparkplugWriteZ,
 };
-
-/** StatusDetails identifies the broker and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the broker belongs to. */
   rack: rack.keyZ,
   /** broker is the key of the broker. */
@@ -216,6 +269,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the Core is connected to the broker. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the broker and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects MQTT brokers. */
@@ -244,20 +301,20 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of brokers: the sort value and the key of a broker.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the broker at the position. */
   key: keyZ,
   /** name is the name of the broker at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of brokers: the sort value and the key of a broker.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** Sparkplug configures how the Core takes part in a Sparkplug B system. */
-export const sparkplugZ = z.object({
+const sparkplugZSchema = z.object({
   /** mode is the role that the Core takes in the Sparkplug B system. */
   mode: sparkplugModeZ.prefault({ type: "passive" }),
   /** groups are the Sparkplug group IDs that a browse lists. Empty lists all. */
@@ -266,13 +323,15 @@ export const sparkplugZ = z.object({
     .array()
     .default(() => []),
 });
+type SparkplugZSchema = typeof sparkplugZSchema;
+export interface SparkplugZ extends SparkplugZSchema {}
+/** Sparkplug configures how the Core takes part in a Sparkplug B system. */
+export const sparkplugZ: SparkplugZ = sparkplugZSchema;
 export interface Sparkplug extends z.infer<typeof sparkplugZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve brokers. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the brokers that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the brokers. An absent order returns them in no set order. */
@@ -282,10 +341,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve brokers. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Broker is an MQTT broker that a rack connects to. */
-export const brokerZ = z.object({
+const brokerZSchema = z.object({
   /** key uniquely identifies the broker. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack that connects to the broker. */
@@ -305,7 +366,7 @@ export const brokerZ = z.object({
    * clientId is the MQTT client ID. Absent derives one from the key of the broker. A
    * broker only has to accept IDs of 1 to 23 bytes.
    */
-  clientId: z.string().min(1, "Client ID is required").optional(),
+  clientId: zod.nullToUndefined(z.string().min(1, "Client ID is required")),
   /** keepAlive is the keep alive interval, in whole seconds. */
   keepAlive: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(65535000000000))
@@ -321,16 +382,22 @@ export const brokerZ = z.object({
   /** status is the current connection status of the broker. */
   status: statusZ.optional(),
   /** group is the group the broker sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type BrokerZSchema = typeof brokerZSchema;
+export interface BrokerZ extends BrokerZSchema {}
+/** Broker is an MQTT broker that a rack connects to. */
+export const brokerZ: BrokerZ = brokerZSchema;
 export interface Broker extends z.infer<typeof brokerZ> {}
 export interface New extends z.input<typeof brokerZ> {}
-
-/** RetrieveResponse holds the brokers a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** brokers are the brokers the request selects. */
   brokers: brokerZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the brokers a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("mqtt_broker");

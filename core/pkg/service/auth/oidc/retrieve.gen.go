@@ -21,7 +21,7 @@ import (
 // Retrieve is used to retrieve Link records from the database using a
 // builder pattern for constructing queries.
 type Retrieve struct {
-	gorp    gorp.Retrieve[LinkKey, Link]
+	gorp    gorp.Retrieve[LinkKey, *Link]
 	indexes indexes
 }
 
@@ -30,9 +30,9 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	issuer  *gorp.LookupIndex[LinkKey, Link, string]
-	account *gorp.LookupIndex[LinkKey, Link, string]
-	user    *gorp.KeyReference[LinkKey, Link, user.Key]
+	issuer  *gorp.LookupIndex[LinkKey, *Link, string]
+	account *gorp.LookupIndex[LinkKey, *Link, string]
+	user    *gorp.KeyReference[LinkKey, *Link, user.Key]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -40,15 +40,15 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
-		issuer: gorp.NewLookupIndex[LinkKey, Link, string](
+		issuer: gorp.NewLookupIndex[LinkKey, *Link, string](
 			"issuer",
 			func(e *Link) string { return e.Issuer },
 		),
-		account: gorp.NewLookupIndex[LinkKey, Link, string](
+		account: gorp.NewLookupIndex[LinkKey, *Link, string](
 			"account",
 			func(e *Link) string { return e.Account },
 		),
-		user: gorp.NewKeyReference(gorp.KeyReferenceConfig[LinkKey, Link, user.Key]{
+		user: gorp.NewKeyReference(gorp.KeyReferenceConfig[LinkKey, *Link, user.Key]{
 			Name:     "user",
 			Table:    "user",
 			OnDelete: gorp.Cascade,
@@ -73,8 +73,8 @@ func newIndexes() indexes {
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
-func (i indexes) all() []gorp.Index[LinkKey, Link] {
-	return []gorp.Index[LinkKey, Link]{
+func (i indexes) all() []gorp.Index[LinkKey, *Link] {
+	return []gorp.Index[LinkKey, *Link]{
 		i.issuer,
 		i.account,
 	}
@@ -82,8 +82,8 @@ func (i indexes) all() []gorp.Index[LinkKey, Link] {
 
 // references returns the references packaged for registration via
 // gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[LinkKey, Link] {
-	return []gorp.Reference[LinkKey, Link]{
+func (i indexes) references() []gorp.Reference[LinkKey, *Link] {
+	return []gorp.Reference[LinkKey, *Link]{
 		i.user,
 	}
 }
@@ -97,27 +97,27 @@ func (i indexes) references() []gorp.Reference[LinkKey, Link] {
 // composition helpers (Match / And / Or / Not) can be one-line wrappers
 // around their gorp.*Bound counterparts instead of re-emitting closure
 // plumbing per service.
-type Filter = gorp.BoundFilter[Retrieve, LinkKey, Link]
+type Filter = gorp.BoundFilter[Retrieve, LinkKey, *Link]
 
 // Match wraps a closure that needs the Retrieve into a Filter. The Retrieve
 // value is supplied by Retrieve.Where at evaluation time.
 func Match(f func(ctx gorp.Context, r Retrieve, e *Link) (bool, error)) Filter {
-	return gorp.MatchBound[Retrieve, LinkKey, Link](f)
+	return gorp.MatchBound[Retrieve, LinkKey, *Link](f)
 }
 
 // And returns a filter that matches when all provided filters match.
 func And(fs ...Filter) Filter {
-	return gorp.AndBound[Retrieve, LinkKey, Link](fs...)
+	return gorp.AndBound[Retrieve, LinkKey, *Link](fs...)
 }
 
 // Or returns a filter that matches when any provided filter matches.
 func Or(fs ...Filter) Filter {
-	return gorp.OrBound[Retrieve, LinkKey, Link](fs...)
+	return gorp.OrBound[Retrieve, LinkKey, *Link](fs...)
 }
 
 // Not returns a filter that inverts the provided filter.
 func Not(f Filter) Filter {
-	return gorp.NotBound[Retrieve, LinkKey, Link](f)
+	return gorp.NotBound[Retrieve, LinkKey, *Link](f)
 }
 
 // MatchKeys returns a filter that restricts results to
@@ -126,8 +126,8 @@ func Not(f Filter) Filter {
 // r.Where(MatchKeys(...))) dispatches Exec to the multi-get fast path; composing
 // inside Or / Not falls back to a full scan.
 func MatchKeys(keys ...LinkKey) Filter {
-	return func(Retrieve) gorp.Filter[LinkKey, Link] {
-		return gorp.MatchKeys[LinkKey, Link](keys...)
+	return func(Retrieve) gorp.Filter[LinkKey, *Link] {
+		return gorp.MatchKeys[LinkKey, *Link](keys...)
 	}
 }
 
@@ -135,7 +135,7 @@ func MatchKeys(keys ...LinkKey) Filter {
 // whose User matches any of the provided
 // values.
 func MatchUsers(vals ...user.Key) Filter {
-	return func(r Retrieve) gorp.Filter[LinkKey, Link] {
+	return func(r Retrieve) gorp.Filter[LinkKey, *Link] {
 		return r.indexes.user.Filter(vals...)
 	}
 }
@@ -144,7 +144,7 @@ func MatchUsers(vals ...user.Key) Filter {
 // links whose Issuer matches any of the
 // provided values.
 func MatchIssuers(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[LinkKey, Link] {
+	return func(r Retrieve) gorp.Filter[LinkKey, *Link] {
 		return r.indexes.issuer.Filter(vals...)
 	}
 }
@@ -153,7 +153,7 @@ func MatchIssuers(vals ...string) Filter {
 // links whose Account matches any of the
 // provided values.
 func MatchAccounts(vals ...string) Filter {
-	return func(r Retrieve) gorp.Filter[LinkKey, Link] {
+	return func(r Retrieve) gorp.Filter[LinkKey, *Link] {
 		return r.indexes.account.Filter(vals...)
 	}
 }
@@ -171,14 +171,14 @@ func (r Retrieve) Where(filter Filter) Retrieve {
 // query. If multiple links match, the first one is
 // used.
 func (r Retrieve) Entry(e *Link) Retrieve {
-	r.gorp = r.gorp.Entry(e)
+	r.gorp = gorp.BindValue(r.gorp, e)
 	return r
 }
 
 // Entries binds the provided slice of links as the
 // result container for the query.
 func (r Retrieve) Entries(es *[]Link) Retrieve {
-	r.gorp = r.gorp.Entries(es)
+	r.gorp = gorp.BindValues(r.gorp, es)
 	return r
 }
 

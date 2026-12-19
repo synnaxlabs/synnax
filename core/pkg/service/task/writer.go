@@ -33,11 +33,11 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Task]
+	table      *gorp.Table[Key, *Task]
 	configs    config.Registry
 	dispatcher actions.Dispatcher[Key, Action]
 	racks      rack.Writer
-	guardRack  gorp.GuardFunc[rack.Key, rack.Rack]
+	guardRack  gorp.GuardFunc[rack.Key, *rack.Rack]
 	rackOf     func(context.Context, gorp.Tx, gorp.Target) (rack.Key, bool, error)
 }
 
@@ -109,7 +109,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return configError(err)
 	}
 	placed := t.Rack
-	if err = w.place(ctx, t); err != nil {
+	if err := w.place(ctx, t); err != nil {
 		return err
 	}
 	// The hash also covers the records that the config references, which the write of
@@ -119,12 +119,12 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return err
 	}
 	if !rewritten && t.Rack != placed {
-		if err = w.writeRow(ctx, *t); err != nil {
+		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
 	}
 	t.Status = resolveStatus(t, providedStatus)
-	if err = w.status.Set(ctx, t.Status); err != nil {
+	if err := w.status.Set(ctx, t.Status); err != nil {
 		return err
 	}
 	reported, err := w.reportFit(ctx, *t, store)
@@ -184,9 +184,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 // of the new config hash, then a set of the rack when the task moves.
 func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, error) {
 	var prev Task
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Task](key)).
-		Entry(&prev).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Task](key)), &prev).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
@@ -198,7 +197,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	var computed []Action
@@ -207,7 +206,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 		placed := next.Rack
-		if err = w.place(ctx, &next); err != nil {
+		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
 		if next.Rack != placed {
@@ -217,11 +216,11 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			}))
 		}
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
-		if err = w.renameStatus(ctx, key, next.Name); err != nil {
+		if err := w.renameStatus(ctx, key, next.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -305,9 +304,8 @@ func configError(err error) error {
 // status of the task whether the config still fits.
 func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	var t Task
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Task](key)).
-		Entry(&t).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Task](key)), &t).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -322,7 +320,7 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, key); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -447,7 +445,7 @@ func (w Writer) reportFit(
 			next.Description = "Deploy the task to run the new config."
 		}
 	}
-	if err = w.status.Set(ctx, &next); err != nil {
+	if err := w.status.Set(ctx, &next); err != nil {
 		return nil, err
 	}
 	return &next, nil
@@ -466,9 +464,8 @@ func unfitDescription(unfit error, running bool) string {
 // withStore returns the task with the given key and the config store of its type.
 func (w Writer) withStore(ctx context.Context, key Key) (Task, config.Store, error) {
 	var t Task
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Task](key)).
-		Entry(&t).
+	if err := gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Task](key)), &t).
 		Exec(ctx, w.tx); err != nil {
 		return Task{}, nil, err
 	}
@@ -549,7 +546,7 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 // status.
 func (w Writer) Delete(ctx context.Context, key Key, allowInternal bool) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Task](key)).
+		Where(gorp.MatchKeys[Key, *Task](key)).
 		Exec(ctx, w.tx)
 }
 

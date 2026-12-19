@@ -29,6 +29,10 @@ STEP_RUNS_PER_CYCLE = 5
 # How often the queued set is rebuilt from the API, so a delivery GitHub never landed
 # cannot leave the scaler acting on a job that no longer exists.
 RESYNC_INTERVAL = 5 * sy.TimeSpan.MINUTE
+# A stop of a runner's instance this long after its job failed may have cut the job
+# short: the runner fails the job the moment the instance starts to shut down.
+CUT_WINDOW = 5 * sy.TimeSpan.MINUTE
+NO_WAIT = sy.TimeSpan(0)
 
 
 class Queued(NamedTuple):
@@ -135,6 +139,8 @@ class Jobs:
         self.ready = False
         # Deliveries applied while a resync reads, replayed over its older snapshot.
         self.pending: list[dict] = []
+        # The run of the last failed job of each runner, and when the job ended.
+        self.failed: dict[str, tuple[int, sy.TimeStamp]] = {}
 
     def queue(self, job: dict, *, action: object) -> None:
         if action == "queued":
@@ -166,6 +172,7 @@ class Jobs:
                 lines.append(started_line(current))
                 lines.extend(step_events(before=[], after=job["steps"]))
             elif action == "completed":
+                self.finish(job)
                 last = self.active.get(runner)
                 lines = events.setdefault(runner, [])
                 # A late completion of an earlier job leaves the current one active.
@@ -206,16 +213,47 @@ class Jobs:
         if job["status"] == "completed":
             # The completed delivery never arrived, so finish the job from the poll.
             del self.active[runner]
+            self.finish(job)
             lines.append(completed_line(job))
         else:
             self.active[runner] = view(job)
 
-    def counts(self) -> dict[Pool, int]:
-        """Queued jobs per pool, what the scaler starts instances against."""
+    def finish(self, job: dict) -> None:
+        """Keeps the run of a failed job, and drops an earlier failure of the runner
+        once any later job ends."""
+        if job.get("conclusion") == "failure" and job.get("completed_at"):
+            ended = sy.TimeStamp(datetime.fromisoformat(job["completed_at"]))
+            self.failed[job["runner_name"]] = (job["run_id"], ended)
+        else:
+            self.failed.pop(job["runner_name"], None)
+
+    def cut_short(
+        self, now: sy.TimeStamp
+    ) -> dict[str, tuple[int, sy.TimeStamp | None]]:
+        """The jobs that a stop of the runner's instance now would have cut short: the
+        run of each runner's job in progress, with no end, or of its job that failed
+        within CUT_WINDOW before now, with the time it ended."""
+        self.failed = {
+            r: (run, ended)
+            for r, (run, ended) in self.failed.items()
+            if now.span(ended) < CUT_WINDOW
+        }
+        active = {r: (job["run_id"], None) for r, job in self.active.items()}
+        return {**self.failed, **active}
+
+    def counts(
+        self,
+        *,
+        now: sy.TimeStamp | None = None,
+        waited: sy.TimeSpan = NO_WAIT,
+    ) -> dict[Pool, int]:
+        """Queued jobs per pool that have waited at least waited by now."""
         pools: Counter[Pool] = Counter()
         for job in self.queued.values():
             pool = pool_of(job.labels)
-            if pool is not None:
+            if pool is None:
+                continue
+            if now is None or now.span(job.since) >= waited:
                 pools[pool] += 1
         return dict(pools)
 

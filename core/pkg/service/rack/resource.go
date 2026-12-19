@@ -21,8 +21,8 @@ import (
 )
 
 // Resources returns the resource.Provider of racks.
-func (s *Service) Resources() *resource.TableProvider[Key, Rack] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Rack]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Rack] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Rack]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     Key.ResourceID,
@@ -59,12 +59,4 @@ func KeyFromResourceID(id resource.ID) (Key, error) {
 		return 0, errors.Wrapf(validate.ErrValidation, "invalid rack key %q", id.Key)
 	}
 	return Key(k), nil
-}
-
-// KeysFromResourceIDs returns the key of the rack that each ID names. A malformed key
-// is a validation error.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return KeyFromResourceID(id)
-	})
 }

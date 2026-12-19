@@ -37,7 +37,7 @@ func (s *Service) PlanRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, _, err := s.planRename(ctx, snap, key, name, pass, chosen)
+	p, _, _, err := s.planRename(ctx, snap, key, name, pass, chosen, opts.Allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) ApplyRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, t, err := s.planRename(ctx, tx, key, name, pass, chosen)
+	p, h, t, err := s.planRename(ctx, tx, key, name, pass, chosen, opts.Allowed)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -103,7 +103,8 @@ func (s *Service) PrepareRename(
 
 // planRename returns the plan of the rename of key to name with chosen, as PlanRename
 // describes, with no token, the heals that applying it makes, and its text part,
-// checked against pass.
+// checked against pass. Plan.Kept counts only the records that allowed accepts, or
+// each record when allowed is nil.
 func (s *Service) planRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -111,9 +112,10 @@ func (s *Service) planRename(
 	name string,
 	pass *TextPass,
 	chosen impact.Picks,
+	allowed func(resource.ID) (bool, error),
 ) (impact.Plan, healing, texting, error) {
 	renames := map[channel.Key]string{key: name}
-	h, err := s.planHeals(ctx, snap, nil, renames, &chosen)
+	h, err := s.planHeals(ctx, snap, nil, renames, &chosen, allowed)
 	if err != nil {
 		return impact.Plan{}, healing{}, texting{}, err
 	}

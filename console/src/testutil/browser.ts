@@ -10,6 +10,7 @@
 import "zod/compile";
 import "@synnaxlabs/lyra/dist/base.css";
 import "@synnaxlabs/pluto/dist/pluto.css";
+import "@/app/App.css";
 
 import { CSS } from "@synnaxlabs/lyra/css";
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
@@ -42,23 +43,18 @@ CSS.applyVars(
 
 // Testing Library unmounts each spec in an afterEach hook, which must run before the
 // pointer reset of setupBrowser. Hooks run last-in first-out, so it loads after.
-const { configure, prettyDOM } = await import("@testing-library/react");
+const { configure } = await import("@testing-library/react");
+// The Lyra testutil imports Testing Library, so it also loads after setupBrowser.
+const { createElementError, preloadMath, preloadTimeLanguage, stubClipboardWriteText } =
+  await import("@synnaxlabs/lyra/testutil");
 configure({
   // Waits allow 5 s, as in the jsdom setup.
   asyncUtilTimeout: 5000,
   // A browser has no DEBUG_PRINT_LIMIT, so a failed query prints the whole page.
-  getElementError: (message, container) => {
-    const dom = prettyDOM(container, Number.POSITIVE_INFINITY);
-    const error = new Error(`${message ?? ""}\n\n${dom === false ? "" : dom}`);
-    error.name = "TestingLibraryElementError";
-    return error;
-  },
+  getElementError: createElementError(Number.POSITIVE_INFINITY),
 });
-
-// The Lyra testutil imports Testing Library, so it also loads after setupBrowser.
-const { preloadTimeLanguage, stubClipboardWriteText } =
-  await import("@synnaxlabs/lyra/testutil");
 preloadTimeLanguage();
+preloadMath();
 // A fired event carries no user activation, so the browser refuses each clipboard
 // write. Monaco writes on each click in WebKit, so each spec gets a clipboard that
 // takes them.

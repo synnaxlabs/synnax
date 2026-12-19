@@ -17,3 +17,11 @@ article .docs-tabs__header {
     border-bottom: var(--pluto-border);
     background: var(--pluto-gray-l1);
 }
+
+/* A note for a missing tab is a band under the strip, the same as media in a pane. */
+article [data-tabs-missing] > .lyra-note {
+    margin: 0;
+    border: none;
+    border-bottom: var(--pluto-border);
+    border-radius: 0;
+}

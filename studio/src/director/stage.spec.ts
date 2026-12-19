@@ -75,6 +75,26 @@ describe("easeOutQuint", () => {
 });
 
 describe("stage", () => {
+  // Plans a portrait take that pans from the left mark to the right one.
+  const panFrames = (): Plane[] =>
+    planes(
+      stage(
+        edit([
+          {
+            type: "take",
+            from: "start",
+            to: "end",
+            beats: [
+              { at: "start", frame: "left", push: 0 },
+              { at: "right", push: 0 },
+            ],
+          },
+        ]),
+        timeline(MARKS),
+        "portrait",
+      ),
+    );
+
   it("should cut shots end to end, one sample per output frame", () => {
     const plan = stage(
       edit([
@@ -171,23 +191,7 @@ describe("stage", () => {
   });
 
   it("should move to a later beat and settle on it", () => {
-    const frames = planes(
-      stage(
-        edit([
-          {
-            type: "take",
-            from: "start",
-            to: "end",
-            beats: [
-              { at: "start", frame: "left", push: 0 },
-              { at: "right", push: 0 },
-            ],
-          },
-        ]),
-        timeline(MARKS),
-        "portrait",
-      ),
-    );
+    const frames = panFrames();
     expect(frames[299].cx).toBeCloseTo(300);
     expect(frames[330].cx).toBeGreaterThan(300);
     expect(frames[330].cx).toBeLessThan(1100);
@@ -197,44 +201,12 @@ describe("stage", () => {
   });
 
   it("should never overshoot a beat", () => {
-    const frames = planes(
-      stage(
-        edit([
-          {
-            type: "take",
-            from: "start",
-            to: "end",
-            beats: [
-              { at: "start", frame: "left", push: 0 },
-              { at: "right", push: 0 },
-            ],
-          },
-        ]),
-        timeline(MARKS),
-        "portrait",
-      ),
-    );
+    const frames = panFrames();
     for (const f of frames) expect(f.cx).toBeLessThanOrEqual(1100.001);
   });
 
   it("should lean into a pan and return to rest once the camera settles", () => {
-    const frames = planes(
-      stage(
-        edit([
-          {
-            type: "take",
-            from: "start",
-            to: "end",
-            beats: [
-              { at: "start", frame: "left", push: 0 },
-              { at: "right", push: 0 },
-            ],
-          },
-        ]),
-        timeline(MARKS),
-        "portrait",
-      ),
-    );
+    const frames = panFrames();
     expect(frames[299].tilt.z).toBeCloseTo(STAGE_REST.z);
     const leanest = Math.min(...frames.slice(300, 400).map((f) => f.tilt.z));
     expect(leanest).toBeLessThan(STAGE_REST.z - 1);

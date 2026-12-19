@@ -9,6 +9,7 @@
 
 from uuid import uuid4
 
+import pydantic
 import pytest
 
 import synnax as sy
@@ -275,6 +276,60 @@ class TestArc:
         with pytest.raises(ValueError, match="graph-mode Arc and has no text"):
             client.arcs.set_text(arc.key, "x := 1")
 
+    def test_rename(self, client: sy.Synnax) -> None:
+        """Should rename an Arc and keep its text."""
+        arc = client.arcs.create(
+            name=f"test-arc-{uuid4()}", mode="text", text=sy.Text(raw="x := 1")
+        )
+        name = f"test-arc-{uuid4()}"
+        client.arcs.rename(arc.key, name)
+        got = client.arcs.retrieve(key=arc.key)
+        assert got.name == name
+        assert text_of(got).raw == "x := 1"
+
+    def test_rename_module(self, client: sy.Synnax) -> None:
+        """Should refuse a module name that is not an identifier."""
+        name = f"mod_{uuid4().hex}"
+        module = client.arcs.create(name=name, type="module")
+        with pytest.raises(sy.ValidationError, match="letters, digits"):
+            client.arcs.rename(module.key, "not an identifier")
+        assert client.arcs.retrieve(key=module.key).name == name
+
+    def test_rename_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError when no Arc has the key."""
+        with pytest.raises(sy.NotFoundError):
+            client.arcs.rename(uuid4(), "missing")
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply several actions to the graph of an Arc."""
+        arc = client.arcs.create(name=f"test-arc-{uuid4()}", mode="graph")
+        source = sy.arc.GraphNode(key="source", position=sy.arc.Position(x=0, y=0))
+        sink = sy.arc.GraphNode(key="sink", position=sy.arc.Position(x=100, y=0))
+        edge = sy.arc.GraphEdge(
+            key="edge",
+            source=sy.arc.Handle(node="source", param="output"),
+            target=sy.arc.Handle(node="sink", param="input"),
+            kind=sy.arc.ir.EdgeKind.continuous,
+        )
+        moved = sy.arc.Position(x=200, y=50)
+        client.arcs.dispatch(
+            arc.key,
+            [
+                sy.arc.set_node(sy.arc.SetNodePayload(node=source)),
+                sy.arc.set_node(sy.arc.SetNodePayload(node=sink)),
+                sy.arc.add_edge(sy.arc.AddEdgePayload(edge=edge)),
+                sy.arc.set_node_position(
+                    sy.arc.SetNodePositionPayload(key="sink", position=moved)
+                ),
+            ],
+        )
+        graph = graph_of(client.arcs.retrieve(key=arc.key))
+        assert {n.key: n.position for n in graph.nodes} == {
+            "source": source.position,
+            "sink": moved,
+        }
+        assert [e.key for e in graph.edges] == ["edge"]
+
     def test_delete_single(self, client: sy.Synnax) -> None:
         """Should delete a single Arc."""
         name = f"test-arc-delete-{uuid4()}"
@@ -441,7 +496,6 @@ class TestArcTask:
         task = sy.arc.Task(name=f"Test Arc Task {uuid4()}", arc_key=arc.key)
         created = create_arc_task(client, task)
         retrieved = client.tasks.retrieve(key=created.key)
-        # Wrap the generic Task as an ArcTask
         arc_task = sy.arc.Task(internal=retrieved)
         assert arc_task.config.arc_key == arc.key
         assert arc_task.config.auto_start is False
@@ -460,12 +514,12 @@ class TestArcTask:
         assert config.hash != ""
 
     def test_update_task_unbinds(self, client: sy.Synnax) -> None:
-        """Should delete the task and return None for a rack of 0."""
+        """Should delete the task and return None for an unbind."""
         arc = client.arcs.create(name=f"test-arc-unbind-{uuid4()}", mode="text")
         rack = client.racks.create(name=f"test-arc-unbind-{uuid4()}")
         task = client.arcs.update_task(arc.key, rack=rack.key)
         assert task is not None
-        assert client.arcs.update_task(arc.key, rack=0) is None
+        assert client.arcs.update_task(arc.key, unbind=True) is None
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
@@ -482,6 +536,19 @@ class TestArcTask:
         config = sy.arc.Task(internal=task).config
         assert config.auto_start is True
         assert config.performance == "high"
+
+    def test_update_task_rejects_rack_zero(self, client: sy.Synnax) -> None:
+        """Should refuse a rack of 0 before it sends the request."""
+        arc = client.arcs.create(name=f"test-arc-rack-0-{uuid4()}", mode="text")
+        with pytest.raises(pydantic.ValidationError):
+            client.arcs.update_task(arc.key, rack=0)
+
+    def test_update_task_rejects_unbind_with_rack(self, client: sy.Synnax) -> None:
+        """Should raise ValidationError when unbinding and setting a rack."""
+        arc = client.arcs.create(name=f"test-arc-unbind-rack-{uuid4()}", mode="text")
+        rack = client.racks.create(name=f"test-arc-unbind-rack-{uuid4()}")
+        with pytest.raises(sy.ValidationError, match="must be empty when unbinding"):
+            client.arcs.update_task(arc.key, rack=rack.key, unbind=True)
 
     def test_update_task_rejects_module(self, client: sy.Synnax) -> None:
         """Should raise ValidationError when binding a module to a rack."""

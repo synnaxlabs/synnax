@@ -28,7 +28,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Port]
+	table      *gorp.Table[Key, *Port]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -92,12 +92,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Port
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Port](key)).
-		ChangeErr(func(_ gorp.Context, s Port) (Port, error) {
-			prev = s
-			updated, err := Reduce(s, acts...)
+		Where(gorp.MatchKeys[Key, *Port](key)).
+		ChangeErr(func(_ gorp.Context, s *Port) (*Port, error) {
+			prev = *s
+			updated, err := Reduce(*s, acts...)
 			if err != nil {
-				return Port{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				s.Rack.ResourceID(),
@@ -108,11 +108,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
-				return Port{}, err
+			if err := updated.Validate(); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -135,7 +135,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 // Delete removes the ports stored under keys with their statuses. Delete is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Port](keys...)).
+		Where(gorp.MatchKeys[Key, *Port](keys...)).
 		Exec(ctx, w.tx)
 }
 

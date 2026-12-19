@@ -42,6 +42,19 @@ if [ -d "$go_cache" ]; then
         | xargs -r rm -f
 fi
 
+# provision.sh writes the Bazel disk cache cap only on a new seat, so this sets it on
+# every seat. Bazel trims the cache to the cap when a server is idle.
+bazelrc=/home/runner/.bazelrc
+if [ -f "$bazelrc" ]; then
+    sed -i 's/^\(common --experimental_disk_cache_gc_max_size=\).*/\140G/' "$bazelrc"
+fi
+
+# A go test that a cancel or a time limit kills leaves its scratch in /tmp, up to
+# 26 GB, and a busy seat does not boot to clear it. No go command outlives the longest
+# agent job, so scratch unchanged for 5 hours is deleted.
+find /tmp -ignore_readdir_race -mindepth 1 -maxdepth 2 -type d -name 'go-build*' \
+    -mmin +300 -prune -exec rm -rf {} +
+
 # Bazel keeps an output base, about 4 GiB, for each workspace path it builds in, and
 # never deletes one. A worktree an agent made and removed leaves its base behind. A
 # base whose workspace is gone and that no server used for a day is deleted.

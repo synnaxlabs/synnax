@@ -11,6 +11,7 @@ package domain
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -42,7 +43,6 @@ func IterRange(tr telem.TimeRange) IteratorConfig { return IteratorConfig{Bounds
 // An Iterator does not iterate over a snapshot of the DB, and is not isolated from
 // writes that commit during its lifetime, so its position may shift unexpectedly.
 type Iterator struct {
-	// db is the DB that the iterator is iterating over.
 	db *DB
 	// idx is the index that the iterator moves over: the index of db, or a Version of
 	// it.
@@ -59,14 +59,8 @@ type Iterator struct {
 	readRange telem.TimeRange
 	// rewrites is the GC rewrite count of currPtr's file when the iterator reached it.
 	rewrites uint64
-	// valid stores whether the iterator is currently valid.
-	valid bool
-	// placed is true from a seek that found a domain until a seek that finds none,
-	// SetBounds, or Close. A step that finds no domain keeps the iterator placed on its
-	// domain, so a later step goes on from its read part.
-	placed bool
-	// closed is true once the iterator is closed.
-	closed bool
+	valid    bool
+	closed   bool
 	// moved is the last move of the iterator, and movedAt the stamp it started from,
 	// which reload repeats.
 	moved   move
@@ -99,7 +93,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) *Iterator {
 // valid until a seeking call is made.
 func (i *Iterator) SetBounds(bounds telem.TimeRange) {
 	i.Bounds = bounds
-	i.valid, i.placed, i.moved = false, false, movedNone
+	i.valid, i.moved = false, movedNone
 }
 
 // SeekFirst seeks to the first domain in the iterator's bounds. If no such domain
@@ -136,10 +130,9 @@ func (i *Iterator) SeekGE(ctx context.Context, stamp telem.TimeStamp) bool {
 // Next advances the iterator to the first domain that ends after the end of the part of
 // its domain that a read takes. A read then takes the new domain from that end, or from
 // its start when the start is after that end. If no such domain exists, Next returns
-// false and keeps the iterator on its domain, so a later Next or Prev goes on from the
-// same part. After a seek that found no domain, Next returns false.
+// false, and the iterator does not step again until a seek finds a domain.
 func (i *Iterator) Next() bool {
-	if !i.placed {
+	if !i.valid {
 		return false
 	}
 	i.moved, i.movedAt = movedNext, i.readRange.End
@@ -159,7 +152,7 @@ func (i *Iterator) next(from telem.TimeStamp) bool {
 // start, or up to its end when the end is before that start. Prev mirrors Next when no
 // such domain exists.
 func (i *Iterator) Prev() bool {
-	if !i.placed {
+	if !i.valid {
 		return false
 	}
 	i.moved, i.movedAt = movedPrev, i.readRange.Start
@@ -192,12 +185,12 @@ func (i *Iterator) reload(ctx context.Context) bool {
 		return i.load(i.idx.searchLE(ctx, i.movedAt))
 	case movedGE:
 		return i.load(i.idx.searchGE(ctx, i.movedAt))
+	default:
+		panic(fmt.Sprintf("domain iterator moved in unknown direction %d", i.moved))
 	}
-	return false
 }
 
-// Valid returns true if the iterator is currently pointing to a valid domain and has
-// not accumulated an error. Returns false otherwise.
+// Valid returns true if the iterator points to a domain within its bounds.
 func (i *Iterator) Valid() bool { return i.valid }
 
 // TimeRange returns the time interval occupied by current domain.
@@ -228,15 +221,14 @@ func (i *Iterator) Close() error {
 		return nil
 	}
 	i.closed = true
-	i.valid, i.placed = false, false
+	i.valid = false
 	i.db.unpin()
 	return nil
 }
 
 // load seeks the iterator to ptr at position.
 func (i *Iterator) load(position int, ptr pointer, rewrites uint64, ok bool) bool {
-	i.placed = i.loadRange(position, ptr, rewrites, ok, ptr.TimeRange)
-	return i.placed
+	return i.loadRange(position, ptr, rewrites, ok, ptr.TimeRange)
 }
 
 // loadRange loads ptr, of which a read takes read, when read overlaps the bounds of the

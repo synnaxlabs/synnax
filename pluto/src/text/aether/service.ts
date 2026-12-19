@@ -122,7 +122,7 @@ export class Service {
       );
     let left = Infinity;
     let right = -Infinity;
-    for (const char of useAtlas ? text : "") {
+    for (const char of text) {
       const glyph = layout.glyphs.get(char);
       if (glyph == null) {
         x += layout.digitAdvance;

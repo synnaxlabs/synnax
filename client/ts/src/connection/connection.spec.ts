@@ -10,11 +10,15 @@
 import {
   type Context,
   Interrupted,
+  KeyExchangeRefused,
   type Middleware,
+  NoTLS,
+  RequiresTLS,
   Timeout,
   type UnaryClient,
   unaryWithBreaker,
   Unreachable,
+  UntrustedCertificate,
 } from "@synnaxlabs/freighter";
 import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -27,6 +31,7 @@ import {
   AccessDeniedError,
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   DisconnectedError,
   ExpiredLicenseError,
   InProgressError,
@@ -536,6 +541,53 @@ describe("connection", () => {
       });
       expect(status.details.clockSkewExceeded).toBe(true);
     });
+
+    /** Folds a check for each skew and round trip, both in milliseconds. */
+    const applyChecks = (
+      config: connection.Config,
+      ...checks: [skew: number, roundTrip: number][]
+    ): connection.StatusDetails =>
+      apply(
+        config,
+        ...checks.map(([skew, roundTrip]): lifecycle.Event => ({
+          type: "check.success",
+          info: createInfo({
+            clockSkew: TimeSpan.milliseconds(skew),
+            roundTrip: TimeSpan.milliseconds(roundTrip),
+          }),
+        })),
+      ).details;
+
+    it("should keep the last skew after a stalled check", () => {
+      const details = applyChecks(createConfig(), [20, 2], [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(20));
+    });
+
+    it("should report no skew when the first check stalls", () => {
+      const details = applyChecks(createConfig(), [9500, 19000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.ZERO);
+    });
+
+    it("should keep excessive skew that a stalled check hides", () => {
+      const details = applyChecks(createConfig(), [9600, 2], [100, 19000]);
+      expect(details.clockSkewExceeded).toBe(true);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(9600));
+    });
+
+    it("should clear the skew of a slow link when the clocks agree again", () => {
+      const details = applyChecks(createConfig(), [3600000, 3000], [1200, 3000]);
+      expect(details.clockSkewExceeded).toBe(false);
+      expect(details.clockSkew).toEqual(TimeSpan.milliseconds(1200));
+    });
+
+    it("should flag and clear skew with a zero threshold", () => {
+      const config = createConfig({ clockSkewThreshold: TimeSpan.ZERO });
+      expect(applyChecks(config, [1, 4]).clockSkewExceeded).toBe(false);
+      expect(applyChecks(config, [10, 4]).clockSkewExceeded).toBe(true);
+      expect(applyChecks(config, [10, 4], [1, 4]).clockSkewExceeded).toBe(false);
+    });
   });
 
   describe("reduce", () => {
@@ -808,6 +860,63 @@ describe("connection", () => {
       );
       expect(reasonOf(status)).toEqual("auth");
       expect(status.description).toEqual("not running");
+    });
+
+    it("should keep checking when the Core is too busy to log in", () => {
+      const config = createConfig({ escalateAfter: 2 });
+      const error = new BusyError("too many password checks");
+      const busy = apply(config, { type: "check.failure", error, attempt: 1 });
+      expect(busy.variant).toEqual("loading");
+      expect(busy.details.error).toBe(error);
+      const parked = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(parked)).toEqual("unreachable");
+      expect(parked.message).toEqual("Core is busy");
+      expect(parked.description).toContain("too many passwords");
+    });
+
+    it("should say the Core is busy when an unreachable Core comes back busy", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const down = new Unreachable({ message: "server down" });
+      const unreachable = apply(config, {
+        type: "check.failure",
+        error: down,
+        attempt: 1,
+      });
+      expect(unreachable.message).toEqual("Cannot reach Core");
+      const error = new BusyError("too many password checks");
+      const busy = lifecycle.reduce(
+        unreachable,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(busy)).toEqual("unreachable");
+      expect(busy.message).toEqual("Core is busy");
+      expect(busy.description).toContain("too many passwords");
+      expect(busy.details.error).toBe(error);
+    });
+
+    it("should say the Core is unreachable when a busy Core goes down", () => {
+      const config = createConfig({ escalateAfter: 1 });
+      const busy = apply(config, {
+        type: "check.failure",
+        error: new BusyError("too many password checks"),
+        attempt: 1,
+      });
+      expect(busy.message).toEqual("Core is busy");
+      const error = new Unreachable({ message: "server down" });
+      const down = lifecycle.reduce(
+        busy,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(reasonOf(down)).toEqual("unreachable");
+      expect(down.message).toEqual("Cannot reach Core");
+      expect(down.description).toEqual("server down");
+      expect(down.details.error).toBe(error);
     });
 
     it("should store the session key on auth success", () => {
@@ -1432,6 +1541,29 @@ describe("connection", () => {
       await client.close();
     });
 
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new Timeout("timed out"),
+      new DisconnectedError("disconnected"),
+    ])("should not check without auth after a connection error: %s", async (err) => {
+      const unary: UnaryClient = {
+        send: vi.fn().mockRejectedValue(err),
+        use: vi.fn(),
+      };
+      const tokenless = mockUnary(() => TimeStamp.now());
+      const client = createClient(unary, { escalateAfter: 2, tokenless });
+      const status = await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "error",
+      );
+      expect(reasonOf(status)).toBe("unreachable");
+      expect(tokenless.send).not.toHaveBeenCalled();
+      await client.close();
+    });
+
     it("should not check without auth when the login is rejected", async () => {
       const unary: UnaryClient = {
         send: vi.fn().mockRejectedValue(new AuthError("bad password")),
@@ -1951,6 +2083,63 @@ describe("connection", () => {
         client.middleware()(createUnaryContext("/channel/retrieve"), next),
       ).rejects.toThrow(DisconnectedError);
       expect(next).not.toHaveBeenCalled();
+      await client.close();
+    });
+
+    it.each([
+      new NoTLS("no TLS"),
+      new RequiresTLS("uses TLS"),
+      new UntrustedCertificate("not trusted"),
+      new KeyExchangeRefused("refused"),
+    ])(
+      "should short-circuit with the TLS failure as the cause: $type",
+      async (error) => {
+        const unary = createScriptedUnary();
+        vi.mocked(unary.send).mockRejectedValue(error);
+        const client = createClient(unary, { escalateAfter: 1 });
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === "error" && s.details.reason === "unreachable",
+        );
+        const next = vi.fn(async (ctx: Context) => ctx);
+        const err = await client
+          .middleware()(createUnaryContext("/channel/retrieve"), next)
+          .catch((e: unknown) => e);
+        expect(DisconnectedError.matches(err)).toBe(true);
+        expect(err).toHaveProperty("message", "Cannot reach Core at localhost:9090");
+        expect(err).toHaveProperty("cause", error);
+        expect(next).not.toHaveBeenCalled();
+        await client.close();
+      },
+    );
+
+    it("should drop the TLS failure when the connection recovers", async () => {
+      const unary = createScriptedUnary();
+      const respond = vi.mocked(unary.send).getMockImplementation();
+      if (respond == null) throw new Error("the scripted unary has no response");
+      vi.mocked(unary.send).mockRejectedValue(new UntrustedCertificate("not trusted"));
+      const client = createClient(unary, { escalateAfter: 1 });
+      const until = async (variant: connection.Status["variant"]) =>
+        await observe.until(
+          client,
+          () => client.status,
+          (s) => s.variant === variant,
+        );
+      const request = async (): Promise<unknown> =>
+        await client
+          .middleware()(createUnaryContext("/channel/retrieve"), async (ctx) => ctx)
+          .catch((e: unknown) => e);
+      await until("error");
+      expect(await request()).toHaveProperty("cause");
+      vi.mocked(unary.send).mockImplementation(respond);
+      await until("success");
+      expect(client.status.details.error).toBeUndefined();
+      unary.setFailing(true);
+      await until("error");
+      const err = await request();
+      expect(DisconnectedError.matches(err)).toBe(true);
+      expect(err).not.toHaveProperty("cause");
       await client.close();
     });
 

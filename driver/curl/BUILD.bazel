@@ -1,0 +1,68 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "curl",
+    srcs = ["curl.cpp"],
+    hdrs = ["curl.h"],
+    visibility = ["//visibility:public"],
+    deps = ["@curl"],
+)
+
+cc_test(
+    name = "curl_test",
+    size = "small",
+    srcs = ["curl_test.cpp"],
+    deps = [
+        ":curl",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "secrets",
+    srcs = ["secrets.cpp"],
+    hdrs = ["secrets.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":curl",
+        "//client/cpp/http/auth",
+        "//client/cpp/tls",
+        "//driver/secret",
+        "//x/cpp/base64",
+        "//x/cpp/errors",
+    ],
+)
+
+cc_test(
+    name = "secrets_test",
+    srcs = ["secrets_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":secrets",
+        "//client/cpp:synnax",
+        "//client/cpp/http/auth",
+        "//client/cpp/testutil",
+        "//client/cpp/tls",
+        "//driver/secret",
+        "//driver/secret/testutil",
+        "//x/cpp/base64",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "//x/cpp/x509/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

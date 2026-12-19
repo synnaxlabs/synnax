@@ -57,7 +57,7 @@ func validateFields(c *Cluster) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	v := validate.New("Cluster")
+	v := validate.New()
 	brokers := make(set.Set[BrokerKey], len(c.Brokers))
 	for i, b := range c.Brokers {
 		k := NewBrokerKey(b)

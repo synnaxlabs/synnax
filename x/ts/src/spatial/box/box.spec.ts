@@ -70,6 +70,72 @@ describe("Box", () => {
       expect(box.bottomLeft(b)).toEqual({ x: 0, y: 10 });
       expect(box.bottomRight(b)).toEqual({ x: 10, y: 10 });
     });
+    test("from a box, as a new box", () => {
+      const b = box.construct(0, 0, 10, 10);
+      const b2 = box.construct(b);
+      expect(b2).not.toBe(b);
+      expect(box.equals(b2, b)).toBe(true);
+    });
+    test("from a box, with a new root", () => {
+      const b = box.construct(0, 0, 10, 10);
+      const b2 = box.construct(b, undefined, 0, 0, location.BOTTOM_LEFT);
+      expect(b2.root).toEqual(location.BOTTOM_LEFT);
+      expect(b.root).toEqual(location.TOP_LEFT);
+    });
+  });
+  describe("reading", () => {
+    const rect = { left: 2, top: 3, right: 12, bottom: 23 };
+    const FORMS: Array<[string, box.Crude]> = [
+      ["box", box.construct(rect)],
+      ["DOM rect", rect],
+      ["element", { getBoundingClientRect: () => rect }],
+    ];
+    describe.each(FORMS)("from a %s", (_, b) => {
+      it("should read its sides and size", () => {
+        expect(box.left(b)).toBe(2);
+        expect(box.top(b)).toBe(3);
+        expect(box.right(b)).toBe(12);
+        expect(box.bottom(b)).toBe(23);
+        expect(box.width(b)).toBe(10);
+        expect(box.height(b)).toBe(20);
+        expect(box.signedWidth(b)).toBe(10);
+        expect(box.signedHeight(b)).toBe(20);
+      });
+      it("should read its points and bounds", () => {
+        expect(box.center(b)).toEqual({ x: 7, y: 13 });
+        expect(box.topLeft(b)).toEqual({ x: 2, y: 3 });
+        expect(box.bottomRight(b)).toEqual({ x: 12, y: 23 });
+        expect(box.root(b)).toEqual({ x: 2, y: 3 });
+        expect(box.xBounds(b)).toEqual({ lower: 2, upper: 12 });
+        expect(box.yBounds(b)).toEqual({ lower: 3, upper: 23 });
+        expect(box.contains(b, { x: 7, y: 13 })).toBe(true);
+        expect(box.bound([b])).toEqual(box.construct(rect));
+      });
+    });
+    it("should read a frozen box without changing it", () => {
+      const b: box.Box = Object.freeze({
+        one: Object.freeze({ x: 0, y: 0 }),
+        two: Object.freeze({ x: 10, y: 20 }),
+        root: location.TOP_LEFT,
+      });
+      const other = box.construct(5, 5, 10, 10);
+      expect(box.dims(b)).toEqual({ width: 10, height: 20 });
+      expect(box.css(b)).toEqual({ top: 0, left: 0, width: 10, height: 20 });
+      expect(box.topRight(b)).toEqual({ x: 10, y: 0 });
+      expect(box.bottomLeft(b)).toEqual({ x: 0, y: 20 });
+      expect(box.edgePoints(b, "right")).toEqual([
+        { x: 10, y: 0 },
+        { x: 10, y: 20 },
+      ]);
+      expect(box.contains(b, other)).toBe(false);
+      expect(box.intersection(b, other)).toEqual(box.construct(5, 5, 5, 10));
+      expect(box.translate(b, { x: 1, y: 1 })).toEqual(box.construct(1, 1, 10, 20));
+      expect(box.resize(b, { width: 4, height: 4 })).toEqual(box.construct(0, 0, 4, 4));
+      expect(box.round(b)).toEqual(b);
+      expect(box.truncate(b, 0)).toEqual(b);
+      expect(box.positionInCenter(other, b)).toEqual(box.construct(0, 5, 10, 10));
+      expect(b).toEqual(box.construct(0, 0, 10, 20));
+    });
   });
   describe("zod schema", () => {
     const CASES: Array<[string, unknown]> = [
@@ -278,6 +344,21 @@ describe("Box", () => {
       expect(box.bottomLeft(b3)).toEqual({ x: 5, y: 10 });
       expect(box.bottomRight(b3)).toEqual({ x: 10, y: 10 });
     });
+    it("should intersect boxes rooted in the bottom left", () => {
+      expect(box.intersection(box.DECIMAL, box.DECIMAL)).toEqual(box.DECIMAL);
+      const a = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT);
+      const b = box.construct(5, 5, 10, 10, location.BOTTOM_LEFT);
+      expect(box.intersection(a, b)).toEqual(
+        box.construct(5, 5, 5, 5, location.BOTTOM_LEFT),
+      );
+    });
+    it("should intersect boxes rooted in the top right", () => {
+      const a = box.construct(0, 0, 10, 10, location.TOP_RIGHT);
+      const b = box.construct(5, 5, 10, 10, location.TOP_RIGHT);
+      expect(box.intersection(a, b)).toEqual(
+        box.construct(5, 5, 5, 5, location.TOP_RIGHT),
+      );
+    });
     it("should return a zero box if there is no intersection", () => {
       const b = box.construct(0, 0, 10, 10);
       const b2 = box.construct(15, 15, 20, 20);
@@ -317,6 +398,21 @@ describe("Box", () => {
     });
   });
   describe("contains", () => {
+    it("should contain a point in a box rooted in the bottom left", () => {
+      expect(box.contains(box.DECIMAL, { x: 0.5, y: 0.5 })).toBe(true);
+      expect(box.contains(box.DECIMAL, { x: 0.5, y: 1.5 })).toBe(false);
+    });
+    it("should contain a point in a box rooted in the top right", () => {
+      const b = box.construct(0, 0, 10, 10, location.TOP_RIGHT);
+      expect(box.contains(b, { x: 5, y: 5 })).toBe(true);
+      expect(box.contains(b, { x: 15, y: 5 })).toBe(false);
+    });
+    it("should contain a box in a box rooted in the bottom left", () => {
+      const b = box.construct(0, 0, 10, 10, location.BOTTOM_LEFT);
+      const inner = box.construct(2, 2, 5, 5, location.BOTTOM_LEFT);
+      expect(box.contains(b, inner)).toBe(true);
+      expect(box.contains(inner, b)).toBe(false);
+    });
     describe("inclusive of border", () => {
       it("should return true if the box completely contains the other box", () => {
         const b = box.construct(0, 0, 20, 20);
@@ -487,5 +583,31 @@ describe("Box", () => {
     it("should throw when given nothing to bound", () => {
       expect(() => box.bound([])).toThrow("cannot bound zero boxes or points");
     });
+  });
+
+  describe("crude inputs", () => {
+    const rect = { left: 0, top: 0, right: 10, bottom: 20 };
+    const el = { getBoundingClientRect: () => rect as DOMRect };
+    const b = box.construct(rect);
+    it("should copy a crude box", () => expect(box.copy(el)).toEqual(b));
+    it("should compare crude boxes", () =>
+      expect(box.equals(el, rect as DOMRect)).toBe(true));
+    it("should take the dimensions of a crude box", () => {
+      expect(box.dims(el)).toEqual({ width: 10, height: 20 });
+      expect(box.signedDims(el)).toEqual({ signedWidth: 10, signedHeight: 20 });
+    });
+    it("should take the css of a crude box", () =>
+      expect(box.css(el)).toEqual({ top: 0, left: 0, width: 10, height: 20 }));
+    it("should take the area and aspect of a crude box", () => {
+      expect(box.area(el)).toBe(200);
+      expect(box.areaIsZero(el)).toBe(false);
+      expect(box.aspect(el)).toBe(0.5);
+    });
+    it("should re-root a crude box", () =>
+      expect(box.reRoot(el, location.BOTTOM_LEFT).root).toEqual(location.BOTTOM_LEFT));
+    it("should intersect crude boxes", () =>
+      expect(box.intersection(el, { left: 5, top: 5, right: 15, bottom: 15 })).toEqual(
+        box.construct({ x: 5, y: 5 }, { x: 10, y: 15 }),
+      ));
   });
 });

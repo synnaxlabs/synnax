@@ -82,7 +82,7 @@ var _ = Describe("Table", func() {
 			var names []string
 			DeferCleanup(table.Observe().OnChange(func(
 				_ context.Context,
-				r gorp.TxReader[directory.Key, directory.Directory],
+				r gorp.TxReader[directory.Key, *directory.Directory],
 			) {
 				for ch := range r {
 					names = append(names, ch.Value.Name)

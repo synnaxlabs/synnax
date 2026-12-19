@@ -416,6 +416,19 @@ describe("Joins", () => {
       expect(store.raw(DATA, BLOCK).coveredEnd).toEqual(at(6).add(1));
     });
 
+    it("should place a data series that spans two index series", () => {
+      const { store, joins } = createJoined();
+      joins.write(createFrame([INDEX, createIndex([3, 4], 2n)]));
+      joins.write(createFrame([INDEX, createIndex([5, 6], 4n)]));
+      const { waiting } = joins.write(
+        createFrame([DATA, createData([30, 40, 50, 60], 2n)]),
+      );
+      expect(waiting).toEqual(new Set());
+      expect(joins.joined(DATA)).toBe(true);
+      expect(streamed(store, DATA)).toEqual([10, 20, 30, 40, 50, 60]);
+      expect(store.raw(DATA, BLOCK).count(INDEX)).toBe(6);
+    });
+
     it("should take the time range of data samples from their index samples", () => {
       const { store, joins } = createJoined();
       joins.write(createFrame([INDEX, createIndex([3, 4], 2n)]));
@@ -906,6 +919,39 @@ describe("Joins", () => {
         [1, 2].map((s) => at(s).valueOf()),
       ]);
       expect(held.map((h) => h.stretch)).toEqual([1n]);
+    });
+
+    it("should time held samples that span two held index series", () => {
+      const { joins } = createJoins();
+      joins.write(
+        createFrame(
+          [INDEX, createIndex([1, 2], 0n)],
+          [DATA, createData([10, 20, 30, 40], 0n)],
+        ),
+      );
+      joins.write(createFrame([INDEX, createIndex([3, 4], 2n)]));
+      expect(joins.held(DATA).map((h) => Array.from(h.time ?? []))).toEqual([
+        [1, 2, 3, 4].map((s) => at(s).valueOf()),
+      ]);
+    });
+
+    it("should cut the samples of a waiting member that span two index series", () => {
+      const { joins } = createJoined();
+      joins.flush(DATA);
+      joins.write(createFrame([INDEX, createIndex([3, 4], 2n)]));
+      joins.write(createFrame([INDEX, createIndex([5, 6], 4n)]));
+      joins.write(createFrame([DATA, createData([30, 40, 50, 60], 2n)]));
+      const held = joins.held(DATA);
+      expect(held.flatMap((h) => Array.from(h.series).map(Number))).toEqual([
+        30, 40, 50, 60,
+      ]);
+      expect(held.flatMap((h) => Array.from(h.time!))).toEqual(
+        [3, 4, 5, 6].map((s) => at(s).valueOf()),
+      );
+      expect(held.map((h) => h.series.alignment)).toEqual([
+        block.alignmentOf(BLOCK, 2),
+        block.alignmentOf(BLOCK, 4),
+      ]);
     });
   });
 

@@ -3,7 +3,6 @@ title: "Read data"
 description:
   "Read stored samples with the Python and TypeScript clients: a time range, the latest
   samples, fewer samples, CSV and TDMS exports, and large time ranges with an iterator."
-clients: ["python", "typescript"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -24,7 +23,11 @@ get samples as they arrive, [stream data](/reference/client/stream-data).
 Give `read` a time range and one or more channels. The time range includes its start and
 excludes its end, as [Time types](/reference/client/time-types#timerange) shows.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -100,7 +103,11 @@ key also finds a channel by its name. To work with the result, see
 
 ## Read the latest samples
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -149,7 +156,11 @@ a plot or a quick check.
 | Stride    | Every `factor`-th sample of each channel.    | `read`, iterators, and exports |
 | Limit     | About `point_limit` points for each channel. | `read` and iterators           |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -203,7 +214,11 @@ A limit does not reduce string, JSON, UUID, or bytes channels.
 
 The Core writes the CSV file, so your code never holds the whole export in memory:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a CSV file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -241,6 +256,10 @@ timestamp. An index channel that you give has no column of its own: its timestam
 in the `time` column. A channel named `time` takes its key after its name, as in
 `time (1048577)`. Lines end in `\n`.
 
+A channel name or a text cell that a spreadsheet would run as a formula has a `'` in
+front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that `'`. See
+[Export a range](/reference/ranges/export) for the full rule.
+
 To export fewer samples, give a stride as the `reduction`. An export does not take a
 limit. A channel with no index channel, such as a virtual channel, makes the export
 fail.
@@ -251,7 +270,7 @@ fail.
 
 Export samples to an NI TDMS file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console exports only CSV files." }}>
 
   <Fragment slot="python">
 
@@ -291,7 +310,11 @@ channels with no index work as in a [CSV export](#export-to-csv).
 An iterator reads a time range in chunks, so your code holds one chunk in memory at a
 time:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -326,7 +349,11 @@ block.
 Each chunk holds up to 100,000 samples of each channel by default. Set the chunk size
 when you open the iterator:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -368,7 +395,11 @@ a frame.
 With `sy.AUTO_SPAN` as the span, `next` and `prev` read one chunk. In TypeScript, the
 span is optional, and one chunk is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -400,9 +431,31 @@ This code reads the time range one minute at a time. The loop stops at the first
 that has no data. To read past gaps, use `sy.AUTO_SPAN` in Python, or no span in
 TypeScript.
 
+### Iterate with asyncio in Python
+
+`open_async_iterator` gives an iterator for `asyncio` code. It has the same options and
+methods as `open_iterator`, and you await each method:
+
+```python
+async with await client.open_async_iterator(tr, ["time", "temperature"]) as iterator:
+    async for frame in iterator:
+        print(len(frame["temperature"]))
+```
+
+Make one call at a time. When a call is canceled, for example by `asyncio.timeout`, the
+position of the iterator is unknown, so each later call raises a `RuntimeError`. Close
+the iterator and open a new one.
+
+Another task can close the iterator while a loop reads it. The loop then raises
+`sy.StreamClosed`, so it never looks complete when it is not.
+
 ### Iterator options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 

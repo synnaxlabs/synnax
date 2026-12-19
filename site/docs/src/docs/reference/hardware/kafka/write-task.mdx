@@ -227,31 +227,29 @@ task each time the Core starts.
 
 ## Target reference
 
-Each table shows the Console label of a setting, with its Python field under it. A
-target has these settings:
+A target has these settings:
 
-| Setting                                | Default | Notes                                                |
-| -------------------------------------- | ------- | ---------------------------------------------------- |
-| Topic <small>`topic`</small>           |         | The topic to send records to.                        |
-| Record key <small>`record_key`</small> | None    | The Kafka key of each record. Empty sends no key.    |
-| <small>`disabled`</small>              | `false` | Leaves the target out of the task.                   |
-| Message format <small>`icd`</small>    |         | The ICD that holds the message.                      |
-| <small>`message`</small>               |         | The message to send, and the bindings of its fields. |
+| Field        | Default | Notes                                                              |
+| ------------ | ------- | ------------------------------------------------------------------ |
+| `topic`      |         | The topic to send records to.                                      |
+| `record_key` | `""`    | The Kafka key of each record. Empty sends no key.                  |
+| `disabled`   | `false` | Leaves the target out of the task.                                 |
+| `icd`        |         | **Message format** in the Console. The ICD that holds the message. |
+| `message`    |         | The message to send, and the bindings of its fields.               |
 
 A binding fills one field of the message from a command channel or a fixed value. A
 field with no binding sends its default.
 
-| Setting                          | Default | Notes                                                               |
-| -------------------------------- | ------- | ------------------------------------------------------------------- |
-| <small>`type`</small>            |         | `channel` or `value`. **Channel** or **Value** in the Console.      |
-| <small>`field`</small>           |         | The field to fill.                                                  |
-| Channel <small>`channel`</small> |         | Channel bindings only. The command channel whose commands it sends. |
-| <small>`value`</small>           |         | Value bindings only. The fixed value that it sends.                 |
+| Field     | Default | Notes                                                               |
+| --------- | ------- | ------------------------------------------------------------------- |
+| `type`    |         | `channel` or `value`. **Channel** or **Value** in the Console.      |
+| `field`   |         | The field to fill.                                                  |
+| `channel` |         | Channel bindings only. The command channel whose commands it sends. |
+| `value`   |         | Value bindings only. The fixed value that it sends.                 |
 
 In code, a target is `kafka.WriteTarget`, and its message is `icd.WriteMessage`. A
 binding to a command channel is `icd.ChannelWriteBinding`, and a binding to a fixed
-value is `icd.ValueWriteBinding`. TypeScript uses the same fields in camel case, such as
-`recordKey`.
+value is `icd.ValueWriteBinding`.
 
 <Divider.Divider x />
 

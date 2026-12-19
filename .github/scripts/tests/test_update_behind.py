@@ -7,46 +7,43 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "update_behind.sh"
 BRANCH = "release/0.62"
 
 
-def pull(
-    number: int, *, auto_merge: bool = True, stacked: bool = False
-) -> dict[str, Any]:
-    pr: dict[str, Any] = {
+def pull(number: int, *, auto_merge: bool = True) -> dict[str, Any]:
+    return {
         "number": number,
         "head": {"sha": f"head{number}"},
         "auto_merge": {"enabled_by": {"login": "bot"}} if auto_merge else None,
     }
-    if stacked:
-        pr["stack"] = {"number": 3980, "position": 1, "size": 2}
-    return pr
+
+
+def stack(stack: dict[str, Any] | None) -> dict[str, Any]:
+    """The GraphQL answer for the stack of a pull request."""
+    return {"data": {"repository": {"pullRequest": {"stack": stack}}}}
 
 
 @pytest.fixture
 def gh(tmp_path: Path) -> FakeGH:
     gh = FakeGH(tmp_path)
     gh.serve("api */update-branch")
+    gh.serve("api graphql", stack(None))
     return gh
 
 
 @pytest.fixture
 def env(gh: FakeGH) -> dict[str, str]:
-    return {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        "GH_API_RETRY_DELAY": "0",
-    }
+    return stub_env(
+        gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax", GH_API_RETRY_DELAY="0"
+    )
 
 
 def run(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
@@ -89,7 +86,7 @@ class TestUpdateBehind:
         gh.serve("api */pulls", [pull(7)])
         gh.serve("api */compare/*", {"behind_by": 1})
         run(env)
-        listed, compared = gh.calls()[:2]
+        listed, _, compared = gh.calls()[:3]
         assert f"base={BRANCH}" in listed
         assert "state=open" in listed
         assert "--paginate" in listed
@@ -119,7 +116,8 @@ class TestUpdateBehind:
         self, gh: FakeGH, env: dict[str, str]
     ) -> None:
         """Should not update a pull request in a stack."""
-        gh.serve("api */pulls", [pull(7, stacked=True)])
+        gh.serve("api */pulls", [pull(7)])
+        gh.serve("api graphql", stack({"id": "PRS_1"}))
         out = run(env)
         assert out.stdout == "#7 unchanged: the pull request is in a stack\n"
         assert updates(gh) == []
@@ -156,6 +154,20 @@ class TestUpdateBehind:
         assert out.returncode != 0
         assert out.stdout == "#7 failed\n#8 updated\n"
         assert "expected head sha" in out.stderr
+
+    @pytest.mark.parametrize("read", ["api graphql", "api */compare/*"])
+    def test_fails_after_the_rest_when_a_read_fails(
+        self, gh: FakeGH, env: dict[str, str], read: str
+    ) -> None:
+        """Should update the other pull requests, then fail, when GitHub rejects the
+        read of the stack or the comparison of one."""
+        gh.serve("api */pulls", [pull(7), pull(8)])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.fail(read, "gh: Bad credentials (HTTP 401)")
+        out = run(env)
+        assert out.returncode != 0
+        assert out.stdout == "#7 failed\n#8 updated\n"
+        assert "Bad credentials" in out.stderr
 
     def test_does_nothing_without_pull_requests(
         self, gh: FakeGH, env: dict[str, str]

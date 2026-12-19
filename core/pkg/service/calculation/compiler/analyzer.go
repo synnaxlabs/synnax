@@ -43,6 +43,9 @@ type cachingResolver struct {
 	}
 	unresolved set.Set[string]
 	readErr    error
+	// resolved holds the key of each channel that the analysis resolved, in the order
+	// of its first use.
+	resolved channel.Keys
 }
 
 // Analyzer parses and type-checks the expressions of calculations. Later expressions
@@ -107,6 +110,23 @@ func (a *Analyzer) WithAllowed(allowed func(resource.ID) bool) *Analyzer {
 	return a
 }
 
+// reset readies r for an analysis that resolves channels through guard.
+func (r *cachingResolver) reset(guard *resolver.BareGuard) {
+	r.SymbolResolver = guard
+	r.unresolved = make(set.Set[string])
+	r.readErr = nil
+	r.resolved = nil
+}
+
+// textOrder returns the keys of reads in the order that the analysis first resolved
+// them.
+func (r *cachingResolver) textOrder(reads map[uint32]string) channel.Keys {
+	return lo.Filter(r.resolved, func(k channel.Key, _ int) bool {
+		_, ok := reads[uint32(k)]
+		return ok
+	})
+}
+
 func (r *cachingResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -122,6 +142,12 @@ func (r *cachingResolver) Resolve(
 	}
 	if resolveErr != nil {
 		return nil, resolveErr
+	}
+	if sym.Kind == symbol.KindChannel && !slices.Contains(
+		r.resolved,
+		channel.Key(sym.ID),
+	) {
+		r.resolved = append(r.resolved, channel.Key(sym.ID))
 	}
 	if t, ok := r.temp.stored[channel.Key(sym.ID)]; ok {
 		analyzed := *sym
@@ -147,13 +173,17 @@ func (a *Analyzer) analysisRoot() *symbol.Symbol {
 
 // newRoot returns the root that the expression of a calculation resolves in: the
 // channels that symbols gives and the standard library with no module that a program
-// can import, since a calculation imports none. cfg is how the expression is lexed. Its
-// diagnostics name no channel that the expression does not, since no reader filters
-// symbols.
-func newRoot(symbols arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+// can import, since a calculation imports none, and extra. cfg is how the expression is
+// lexed. Its diagnostics name no channel that the expression does not, since no reader
+// filters symbols.
+func newRoot(
+	symbols arc.SymbolResolver,
+	cfg parser.Config,
+	extra ...*symbol.Symbol,
+) *symbol.Symbol {
 	return symbol.NewRoot(
 		symbols,
-		calculationSymbols(),
+		append(calculationSymbols(), extra...),
 		symbol.WithParserConfig(cfg),
 		symbol.WithChannelNamesHidden(true),
 	)
@@ -167,17 +197,18 @@ func calculationSymbols() []*symbol.Symbol {
 
 // AnalysisResult holds the output of a calculation analysis. When the expression fails
 // analysis with diagnostics, Unresolved, Deps, and the scopes hold what the analysis
-// resolved, and the other fields are zero. An expression that returns no value holds
-// only its scopes.
+// resolved, and the other fields are zero. Other errors give a zero result.
 type AnalysisResult struct {
-	// ChanDataType is the inferred type of the expression when combined with
-	// operations. For example, a derivative operation will convert the channels return
-	// type to Float64.
+	// ChanDataType is the data type of the output: float64 for a derivative, else the
+	// return type of the expression.
 	ChanDataType telem.DataType
 	// ExpressionReturnType is the inferred type of the calculated expression itself.
 	ExpressionReturnType types.Type
 	// Deps lists the keys of channels read by the expression.
 	Deps channel.Keys
+	// TextOrder lists the keys of Deps in the order of their first use in the
+	// expression.
+	TextOrder channel.Keys
 	// Reads names each channel that the expression reads, by its key.
 	Reads map[uint32]string
 	// Unresolved lists symbol names that could not be resolved during analysis.
@@ -223,9 +254,7 @@ func (a *Analyzer) AnalyzeExpression(
 	if err != nil {
 		return AnalysisResult{}, err
 	}
-	a.resolver.SymbolResolver = guard
-	a.resolver.unresolved = make(set.Set[string])
-	a.resolver.readErr = nil
+	a.resolver.reset(guard)
 	t, parseErr := parser.ParseBody(expression, a.cfg)
 	if parseErr != nil {
 		return AnalysisResult{}, parser.UnwrapDiagnostics(parseErr, expression)
@@ -253,8 +282,10 @@ func (a *Analyzer) AnalyzeExpression(
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", output.Name,
 		))
-		return AnalysisResult{root: root},
-			parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
+		return AnalysisResult{
+			Deps: reads(aCtx, t),
+			root: root,
+		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
 	chanType := types.Chan(dataType)
 	if output.LocalKey != 0 {
@@ -269,6 +300,7 @@ func (a *Analyzer) AnalyzeExpression(
 	return AnalysisResult{
 		ChanDataType:         inferredDataType,
 		Deps:                 keysOf(readNames),
+		TextOrder:            a.resolver.textOrder(readNames),
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
 		root:                 root,
@@ -296,6 +328,7 @@ func (a *Analyzer) guard(
 		a.snap,
 		lookups,
 		resolver.NewConsistent(a.symbols),
+		nil,
 		kept,
 		a.allowed,
 	)
@@ -312,7 +345,7 @@ func refusal(
 	if !aCtx.Diagnostics.Ok() {
 		return aCtx.Diagnostics, nil
 	}
-	err := guard.Check(ctx)
+	err := guard.Check(ctx, nil)
 	if err == nil {
 		return nil, nil
 	}
@@ -336,14 +369,10 @@ func readsOf(
 	aCtx acontext.Context[parser.IBlockContext],
 	t parser.IBlockContext,
 ) map[uint32]string {
-	funcScope, err := aCtx.Scope.GetChildByParserRule(t)
-	if err != nil {
-		return nil
-	}
-	return funcScope.Channels.Read
+	return lo.Must(aCtx.Scope.GetChildByParserRule(t)).Channels.Read
 }
 
-// keysOf returns the keys of names, in order.
+// keysOf returns the keys of names, sorted.
 func keysOf(names map[uint32]string) channel.Keys {
 	keys := make(channel.Keys, 0, len(names))
 	for k := range names {

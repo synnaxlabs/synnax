@@ -141,7 +141,10 @@ var _ = Describe("Service", func() {
 	// createBroker creates a broker with key on a new rack that runs MQTT.
 	createBroker := func(ctx context.Context, key mqttbroker.Key) mqttbroker.Broker {
 		GinkgoHelper()
-		r := rack.Rack{Name: "MQTT", Integrations: []string{mqttbroker.Integration}}
+		r := rack.Rack{
+			Name:         "MQTT",
+			Integrations: []rack.Integration{mqttbroker.Integration},
+		}
 		b := mqttbroker.Broker{Key: key, Name: "Plant"}
 		b.SetDefaults()
 		b.Address.Host = "127.0.0.1"
@@ -219,6 +222,31 @@ var _ = Describe("Service", func() {
 			Entry("edge", func(s *mqtt.Service) config.Store { return s.Edge }),
 		)
 
+		It("Should keep an edge tag whose command channel is missing, with no command",
+			func(ctx SpecContext) {
+				data := MustSucceed(MustSucceed(svc.Edge.Decode(
+					ctx,
+					3,
+					msgpack.EncodedJSON{
+						"group":     "plant",
+						"edge_node": "synnax",
+						"tags": []any{map[string]any{
+							"key":  "tag-1",
+							"name": "pressure",
+							"command": map[string]any{
+								"type":    "channel",
+								"channel": 424242,
+							},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(data["tags"]).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("name", "pressure"),
+					HaveKeyWithValue("command", HaveKeyWithValue("type", "none")),
+				)))
+			},
+		)
+
 		It("Should import a v2 read config as the same config at v3", func(
 			ctx SpecContext,
 		) {
@@ -256,6 +284,31 @@ var _ = Describe("Service", func() {
 			Expect(
 				MustSucceed(svc.Read.Decode(ctx, 2, cfg)).Normalize(ctx, db),
 			).To(Equal(v3))
+		})
+
+		It("Should keep a Sparkplug target whose command channel is missing, with "+
+			"no command", func(ctx SpecContext) {
+			b := createBroker(ctx, uuid.New())
+			cfg := msgpack.EncodedJSON{"device": b.Key, "targets": []any{
+				map[string]any{
+					"key":       "valve",
+					"type":      "sparkplug",
+					"group":     "plant",
+					"edge_node": "line1",
+					"tag":       "valve",
+					"command":   map[string]any{"type": "channel", "channel": 999999},
+				},
+			}}
+			normalized := MustSucceed(
+				MustSucceed(svc.Write.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+			)
+			var got mqtt.WriteConfig
+			Expect(normalized.Unmarshal(&got)).To(Succeed())
+			Expect(got.Targets).To(HaveLen(1))
+			target, ok := got.Targets[0].Variant.(mqtt.SparkplugWriteTarget)
+			Expect(ok).To(BeTrue())
+			Expect(target.Tag).To(Equal("valve"))
+			Expect(target.Command.Variant).To(Equal(mqtt.NoneWriteCommand{}))
 		})
 	})
 
@@ -1673,13 +1726,35 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config whose rate the Core cannot run",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
+
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
+		ctx SpecContext,
+	) {
+		in := msgpack.EncodedJSON{"rate": 1e10}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"rate: must be less than or equal to 1e+09",
+		)))
+		current := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), in,
+		)).Normalize(ctx, db))
+		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
+		older := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version()-1, in,
+		)).Normalize(ctx, db))
+		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
 })

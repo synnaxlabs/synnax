@@ -90,11 +90,11 @@ describe("holdRequests", () => {
     });
     await client.connect();
     sent.length = 0;
-    const { release } = holdRequests(client, "/channel/retrieve");
+    const { release, sent: held } = holdRequests(client, "/channel/retrieve");
     const retrieving = client.channels.retrieve(["no-such-channel"]);
     const reachedCore = () =>
       sent.some((target) => target.endsWith("/channel/retrieve"));
-    await sleep.sleep(TimeSpan.milliseconds(50));
+    await expect.poll(held).toBe(1);
     expect(reachedCore()).toBe(false);
     release();
     await expect(retrieving).resolves.toEqual([]);
@@ -130,6 +130,17 @@ describe("rejectRequests", () => {
     onTestFinished(() => spy.mockRestore());
     await expect(client.ranges.retrieve({ searchTerm: "rng" })).rejects.toThrow("boom");
     await expect(client.channels.retrieve(["no-such-channel"])).resolves.toEqual([]);
+  });
+});
+
+describe("waitForCacheCurrent", () => {
+  it("should throw when the client closes first", async () => {
+    const client = createTestClient({ cache: false });
+    const waiting = expect(waitForCacheCurrent(client)).rejects.toThrow(
+      "the client closed before its cache was current",
+    );
+    await client.close();
+    await waiting;
   });
 });
 

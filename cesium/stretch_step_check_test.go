@@ -24,8 +24,10 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	const index, data cesium.ChannelKey = 1, 2
 	keys := []cesium.ChannelKey{index, data}
 	var db *cesium.DB
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
 			cesium.WithFS(xfs.NewMem()),
@@ -33,11 +35,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		DeferCleanup(StartRun(db.Run))
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: index, DataType: telem.Int64T},
-		)).To(Succeed())
+		createWithIndex(ctx, db, index, data, telem.Int64T)
 	})
 	// sessionFrom writes a sample of each key at each of the seconds in one writer that
 	// starts at second start, then commits and closes.
@@ -58,7 +56,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	// session writes as sessionFrom does, in a writer that starts at the first second.
 	session := func(ctx context.Context, seconds ...int) {
@@ -78,7 +76,7 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 		return of
 	}
 
-	DescribeTable("Should take a new number for a session more than 3 steps of the "+
+	DescribeTable("Should take a new number for a session more than 1.5 steps of the "+
 		"clock after a session of one stamp that a gap broke off", func(
 		ctx SpecContext,
 		broken, after int,
@@ -101,8 +99,8 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 		ctx SpecContext,
 		first int,
 	) {
-		session(ctx, 100, 101)
-		session(ctx, 10, 11, 12)
+		session(ctx, 1000, 1001)
+		session(ctx, 100, 110, 120)
 		var changes []cesium.HistoryChange
 		DeferCleanup(db.OnHistoryChange(
 			func(_ context.Context, c cesium.HistoryChange) {
@@ -111,26 +109,44 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 		))
 		session(ctx, first, first+1)
 		of := alignments(ctx)
-		Expect(of[first]).To(Equal(of[12].AddSamples(1)))
-		tr := (12*telem.SecondTS + 1).Range(telem.TimeStamp(first+1)*telem.SecondTS + 1)
+		Expect(of[first]).To(Equal(of[120].AddSamples(1)))
+		tr := (120*telem.SecondTS + 1).Range(
+			telem.TimeStamp(first+1)*telem.SecondTS + 1,
+		)
 		Expect(changes).To(ConsistOf(
 			cesium.HistoryChange{Key: index, TimeRange: tr},
 			cesium.HistoryChange{Key: data, TimeRange: tr},
 		))
 	},
-		Entry("one step after", 13),
-		Entry("3 steps after", 15),
+		Entry("one step after", 130),
+		Entry("less than 1.5 steps after", 134),
+	)
+
+	DescribeTable("Should take a new number for a session whose first stamp is 1.5 "+
+		"steps or more after the last stamp of the kept stretch", func(
+		ctx SpecContext,
+		start, first int,
+	) {
+		session(ctx, 100, 110, 120)
+		sessionFrom(ctx, start, first, first+1)
+		of := alignments(ctx)
+		Expect(of[first].SampleIndex()).To(BeZero())
+		Expect(of[first].DomainIndex()).ToNot(Equal(of[120].DomainIndex()))
+	},
+		Entry("1.5 steps after", 135, 135),
+		Entry("3 steps after", 150, 150),
+		Entry("1.5 steps after, from a writer that starts one step after", 130, 135),
 	)
 
 	It(
 		"Should go on with the kept stretch in a session whose writer starts in "+
 			"the gap before its first stamp",
 		func(ctx SpecContext) {
-			session(ctx, 10, 11, 12)
-			sessionFrom(ctx, 13, 14, 15)
+			session(ctx, 100, 110, 120)
+			sessionFrom(ctx, 125, 130, 140)
 			of := alignments(ctx)
-			Expect(of[14]).To(Equal(of[12].AddSamples(1)))
-			Expect(of[15]).To(Equal(of[12].AddSamples(2)))
+			Expect(of[130]).To(Equal(of[120].AddSamples(1)))
+			Expect(of[140]).To(Equal(of[120].AddSamples(2)))
 		},
 	)
 })

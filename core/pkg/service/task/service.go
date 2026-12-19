@@ -129,7 +129,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements xconfig.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("task")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)
@@ -141,14 +141,14 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg               ServiceConfig
 	closer            xio.MultiCloser
-	table             *gorp.Table[Key, Task]
+	table             *gorp.Table[Key, *Task]
 	indexes           indexes
 	state             *actions.State[Key, Action]
 	commandChannelKey channel.Key
 }
 
 // Observe returns an observable that notifies callers of changes to task entries.
-func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Task]] {
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Task]] {
 	return s.table.Observe()
 }
 
@@ -167,7 +167,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Task]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Task]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -243,7 +243,7 @@ func (s *Service) SyncConfigs(ctx context.Context) error {
 				zap.String("type", t.Type),
 			)
 			report := detachedStatus(t, names[t.Name] > 1)
-			if err = w.status.Set(ctx, &report); err != nil {
+			if err := w.status.Set(ctx, &report); err != nil {
 				return err
 			}
 		}
@@ -312,10 +312,10 @@ func (s *Service) createCommandChannel(ctx context.Context) (channel.Key, error)
 
 // publishSignals publishes the changes to tasks and their actions as signals.
 func (s *Service) publishSignals(ctx context.Context) error {
-	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Task]{
+	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Task]{
 		Changes:  s.table.Changes,
 		Resource: ResourceID,
-		MarshalSet: func(t Task) ([]byte, error) {
+		MarshalSet: func(t *Task) ([]byte, error) {
 			t.Config, t.Status = nil, nil
 			return signals.MarshalJSON(t)
 		},
@@ -374,7 +374,7 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-func (s *Service) guardRack(ctx gorp.Context, r rack.Rack) error {
+func (s *Service) guardRack(ctx gorp.Context, r *rack.Rack) error {
 	exists, err := s.NewRetrieve().
 		Where(And(MatchRacks(r.Key), MatchInternal(false))).
 		Exists(ctx, ctx.Snapshot)

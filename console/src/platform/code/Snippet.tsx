@@ -42,6 +42,8 @@ export interface SnippetProps {
   copy?: Lines;
   /** Fills and labels the copy button, for a snippet whose copy is the main action. */
   primary?: boolean;
+  /** Shows the code in the text font, for a value that is not code. */
+  plain?: boolean;
 }
 
 /** Shows colored code with a button that copies it. */
@@ -50,8 +52,13 @@ export const Snippet = ({
   code,
   copy = code,
   primary = false,
+  plain = false,
 }: SnippetProps): ReactElement => (
-  <Flex.Box x align="start" className={CSS.B("code-snippet")}>
+  <Flex.Box
+    x
+    align="start"
+    className={CSS.cls(CSS.B("code-snippet"), plain && CSS.M("plain"))}
+  >
     <pre aria-label={label}>
       {code.map((line, i) => (
         <Fragment key={i}>

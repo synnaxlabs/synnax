@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import device as device_, rack as rack_, status as status_
+from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -239,7 +239,9 @@ class ScanConfig(KeyedConfig):
         disabled: Is true when scanning is paused.
     """
 
-    rate: telem.Rate = Field(default=telem.Rate(0.200000), gt=0, allow_inf_nan=False)
+    rate: telem.Rate = Field(
+        default=telem.Rate(0.200000), gt=0, le=1000000000, allow_inf_nan=False
+    )
     disabled: bool = False
 
     @_override
@@ -339,22 +341,12 @@ class ReadConfig(PersistConfig):
         stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
     """
 
-    sample_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
-    stream_rate: telem.Rate = Field(default=telem.Rate(5), ge=0, allow_inf_nan=False)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class WriteConfig(PersistConfig):
-    """Carries the configuration fields shared by hardware control tasks.
-
-    Attributes:
-        device: Is the key of the device the task writes to.
-    """
-
-    device: device_.Key = ""
+    sample_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    stream_rate: telem.Rate = Field(
+        default=telem.Rate(5), ge=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:

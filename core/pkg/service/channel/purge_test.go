@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -72,7 +74,7 @@ var _ = Describe("Purge", func() {
 			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{
@@ -95,9 +97,9 @@ var _ = Describe("Purge", func() {
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})
-		Expect(gorp.WrapWriter[uuid.UUID, channel.PendingDrop](node.DB).Set(
+		Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](node.DB).Set(
 			ctx,
-			channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{pending}},
+			&channel.PendingDrop{Key: uuid.New(), Keys: []channel.Key{pending}},
 		)).To(Succeed())
 		kept := MustSucceed(channel.KeptData(ctx, node.DB, node.Storage.TS))
 		Expect(lo.Map(kept, func(k cesium.StoredKey, _ int) channel.Key {
@@ -118,6 +120,30 @@ var _ = Describe("Purge", func() {
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(recorded)))
 		})
 
+	It("Should pass over a directory that storage skipped when it checks indexes",
+		func(ctx SpecContext) {
+			fs := xfs.NewMem()
+			skipped := key(960)
+			MustSucceed(fs.Sub(strconv.Itoa(int(skipped))))
+			errs := make(chan error, 1)
+			ts := MustOpenContext(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			))
+			Expect(errs).To(Receive(MatchError(cesium.ErrMetaInvalid)))
+			Expect(ts.CreateChannel(ctx, cesium.Channel{
+				Key:      uint32(index),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(channel.Purge(ctx, node.DB, ts, []channel.Key{index})).To(BeEmpty())
+			Expect(ts.RetrieveChannel(ctx, uint32(index))).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(fs.Exists(strconv.Itoa(int(skipped)))).To(BeTrue())
+		})
+
 	It("Should return the keys that hold no data, and remove the data of the rest",
 		func(ctx SpecContext) {
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
@@ -130,7 +156,7 @@ var _ = Describe("Purge", func() {
 
 	It("Should refuse a channel whose data a pending drop holds, and remove nothing",
 		func(ctx SpecContext) {
-			Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+			Expect(gorp.NewCreate[uuid.UUID, *channel.PendingDrop]().
 				Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{data}}).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
@@ -142,6 +168,24 @@ var _ = Describe("Purge", func() {
 				)),
 			))
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(data)))
+		})
+
+	It("Should leave a clock with no channel out of the list, and refuse to purge it",
+		func(ctx SpecContext) {
+			clock := distchannel.NewKey(7, 9)
+			node, _ = openNodeWithClock(ctx, clock)
+			Expect(keptKeys(ctx)).To(BeEmpty())
+			stored := MustSucceed(node.Storage.TS.Keys())
+			Expect(channel.Purge(
+				ctx,
+				node.DB,
+				node.Storage.TS,
+				[]channel.Key{clock},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("is a clock that holds the stamps")),
+			))
+			Expect(node.Storage.TS.Keys()).To(Equal(stored))
 		})
 
 	DescribeTable("Should refuse a purge and remove nothing", func(

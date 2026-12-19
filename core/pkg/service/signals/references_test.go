@@ -91,23 +91,23 @@ func (h *refHolder) DecodeOrc(r *orc.Reader) (err error) {
 	return err
 }
 
-func refHolderReferences() []gorp.Reference[string, refHolder] {
-	return []gorp.Reference[string, refHolder]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refHolder, channel.Key]{
+func refHolderReferences() []gorp.Reference[string, *refHolder] {
+	return []gorp.Reference[string, *refHolder]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *refHolder, channel.Key]{
 			Name:     "channels",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets:  func(h *refHolder) []channel.Key { return h.Channels },
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refHolder, uuid.UUID]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *refHolder, uuid.UUID]{
 			Name:     "labels",
 			Table:    "label",
 			OnDelete: gorp.Cascade,
 			Kind:     gorp.Place,
 			Targets:  func(h *refHolder) []uuid.UUID { return h.Labels },
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, refHolder, channel.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, *refHolder, channel.Key]{
 			Name:     "output",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
@@ -123,10 +123,10 @@ func refHolderReferences() []gorp.Reference[string, refHolder] {
 }
 
 var _ = Describe("PublishReferenceChanges", Ordered, func() {
-	var holders *gorp.Table[string, refHolder]
+	var holders *gorp.Table[string, *refHolder]
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+		holders = MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:         db,
 			Name:       "signals_test_holder",
 			References: refHolderReferences(),
@@ -172,13 +172,15 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 	createLabel := func(ctx SpecContext) uuid.UUID {
 		GinkgoHelper()
 		l := label.Label{Key: uuid.New(), Name: nextName(), Color: labelColor}
-		Expect(gorp.NewCreate[uuid.UUID, label.Label]().Entry(&l).Exec(ctx, db)).
+		Expect(gorp.NewCreate[uuid.UUID, *label.Label]().Entry(&l).Exec(ctx, db)).
 			To(Succeed())
 		return l.Key
 	}
 	set := func(ctx SpecContext, hs ...refHolder) {
 		GinkgoHelper()
-		Expect(holders.NewCreate().Entries(&hs).Exec(ctx, db)).To(Succeed())
+		Expect(
+			holders.NewCreate().Entries(new(lo.ToSlicePtr(hs))).Exec(ctx, db),
+		).To(Succeed())
 	}
 	channelID := func(k channel.Key) string {
 		return resource.ID{Type: resource.TypeChannel, Key: gorp.FormatKey(k)}.String()
@@ -223,7 +225,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 		set(ctx, h)
 		Expect(changes()).To(ConsistOf(channelID(a)))
 		Expect(holders.NewDelete().
-			Where(gorp.MatchKeys[string, refHolder](h.Key)).
+			Where(gorp.MatchKeys[string, *refHolder](h.Key)).
 			Exec(ctx, db)).To(Succeed())
 		Expect(changes()).To(ConsistOf(channelID(a)))
 	})
@@ -298,16 +300,16 @@ var _ = Describe("PublishReferenceChanges with an unknown target table", func() 
 	) {
 		other := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(orc.Codec)))
 		StartRun(other.Run)
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, testUUIDEntry]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *testUUIDEntry]{
 			DB:   other,
 			Name: "signals_test_target",
 		}))
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:   other,
 			Name: "signals_test_holder",
-			References: []gorp.Reference[string, refHolder]{
+			References: []gorp.Reference[string, *refHolder]{
 				gorp.NewKeyReference(
-					gorp.KeyReferenceConfig[string, refHolder, channel.Key]{
+					gorp.KeyReferenceConfig[string, *refHolder, channel.Key]{
 						Name:     "channels",
 						Table:    "signals_test_target",
 						OnDelete: gorp.Restrict,
@@ -332,7 +334,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 	It("Should write the set and the reference change of one commit in one frame", func(
 		ctx SpecContext,
 	) {
-		holders := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+		holders := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:         db,
 			Name:       "signals_test_frame_holder",
 			References: refHolderReferences(),
@@ -344,7 +346,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 			Framer:  nodeFramer,
 		}))
 		setName := nextName()
-		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, refHolder]{
+		Expect(sigs.PublishTable(ctx, signals.TableConfig[string, *refHolder]{
 			Changes:    holders.Changes,
 			Resource:   testResource[string],
 			SetName:    setName,
@@ -411,7 +413,7 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 	It("Should free the room of a bulk commit once small commits follow", func(
 		ctx SpecContext,
 	) {
-		holders := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, refHolder]{
+		holders := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[string, *refHolder]{
 			DB:         db,
 			Name:       "signals_test_bulk_holder",
 			References: refHolderReferences(),
@@ -425,7 +427,10 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 			keys[i] = uuid.New()
 			labels[i] = label.Label{Key: keys[i], Name: nextName(), Color: labelColor}
 		}
-		Expect(gorp.NewCreate[uuid.UUID, label.Label]().Entries(&labels).Exec(ctx, db)).
+		Expect(
+			gorp.NewCreate[uuid.UUID, *label.Label]().Entries(new(lo.ToSlicePtr(labels))).
+				Exec(ctx, db),
+		).
 			To(Succeed())
 		bulk := refHolder{Key: nextName(), Labels: keys}
 		Expect(holders.NewCreate().Entry(&bulk).Exec(ctx, db)).To(Succeed())
@@ -444,11 +449,8 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 		responses := openStreamer(ctx, ref.Key())
 		// The bytes of the feed's own allocations leave out the store's room for the
 		// bulk delete, which the heap holds for as long as the store wants.
-		rate := runtime.MemProfileRate
-		runtime.MemProfileRate = 1
-		DeferCleanup(func() { runtime.MemProfileRate = rate })
 		Expect(holders.NewDelete().
-			Where(gorp.MatchKeys[string, refHolder](bulk.Key)).
+			Where(gorp.MatchKeys[string, *refHolder](bulk.Key)).
 			Exec(ctx, db)).To(Succeed())
 		Expect(receiveSamples(responses)).To(HaveLen(bulkTargets))
 		Expect(feedBytes()).To(BeNumerically(">", 1<<20))

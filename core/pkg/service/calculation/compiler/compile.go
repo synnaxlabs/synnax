@@ -16,10 +16,13 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	stljoin "github.com/synnaxlabs/arc/stl/join"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
@@ -28,7 +31,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/config"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -47,6 +52,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Calculation calculation.Calculation
+	// Unclocked holds the calculations among the reads of Calculation whose reads reach
+	// no stored channel. Such a read pairs by arrival, since nothing stores its stamps.
+	//
+	// [OPTIONAL]
+	Unclocked set.Set[channel.Key]
 }
 
 var _ config.Config[Config] = Config{}
@@ -55,11 +65,12 @@ func (c Config) Override(other Config) Config {
 	c.Channel = other.Channel
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
+	c.Unclocked = override.Nil(c.Unclocked, other.Unclocked)
 	return c
 }
 
 func (c Config) Validate() error {
-	v := validate.New("arc.runtime")
+	v := validate.New()
 	v.NonZero("channel.key", c.Channel.Key())
 	v.Ternaryf(
 		"calculation.output",
@@ -73,6 +84,7 @@ func (c Config) Validate() error {
 const (
 	calculationKey = "calculation"
 	writeKey       = "write"
+	joinKey        = "join"
 )
 
 // PreProcess compiles the channel's expression to discover channel references and infer
@@ -164,6 +176,9 @@ type Module struct {
 	Channel channel.Channel
 	// Calculation is the calculation this module was compiled from.
 	Calculation calculation.Calculation
+	// JoinInputs holds the channel of each input of the module's join node, in input
+	// order, or nothing when the module has no join node.
+	JoinInputs []channel.Channel
 }
 
 // Compile builds a full execution Module for the given calculated channel. The module
@@ -241,7 +256,11 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 	for i, o := range ops {
 		key := fmt.Sprintf("op_%d", i)
 		typ, w := operationNode(o)
-		addNode(g, key, typ, xmsgpack.EncodedJSON{"duration": w.Duration})
+		cfg := xmsgpack.EncodedJSON{}
+		if w.Duration != nil {
+			cfg["duration"] = *w.Duration
+		}
+		addNode(g, key, typ, cfg)
 		if w.Reset != nil {
 			resetKey := fmt.Sprintf("on_reset_%d", *w.Reset)
 			addNode(g, resetKey, "on", xmsgpack.EncodedJSON{"channel": *w.Reset})
@@ -270,32 +289,106 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 	}
 }
 
-// addReads adds an input to the calculation function of g for each channel in reads,
-// fed by a node that reads the channel.
-func addReads(
+// input is a channel that the expression of a calculation reads, with the parameter of
+// the calculation function that takes its samples.
+type input struct {
+	channel channel.Channel
+	param   types.Param
+}
+
+// inputsOf returns the channels that the calculation of cfg, which result analyzes,
+// reads, in the order of their first use in its expression.
+func inputsOf(
 	ctx context.Context,
-	g *arc.Graph,
+	snap gorp.Snapshot,
+	cfg Config,
 	symbols arc.SymbolResolver,
-	reads map[uint32]string,
-) error {
-	for k, v := range reads {
-		sym, err := symbols.Resolve(ctx, v)
+	result AnalysisResult,
+) ([]input, error) {
+	if len(result.TextOrder) == 0 {
+		return nil, nil
+	}
+	chs := make([]channel.Channel, 0, len(result.TextOrder))
+	if err := cfg.ChannelService.NewRetrieve().
+		Where(channel.MatchKeys(result.TextOrder...)).
+		Entries(&chs).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	byKey := lo.KeyBy(chs, channel.Channel.Key)
+	inputs := make([]input, len(result.TextOrder))
+	for i, k := range result.TextOrder {
+		sym, err := symbols.Resolve(ctx, result.Reads[uint32(k)])
 		if err != nil {
-			return err
+			return nil, err
 		}
-		g.Functions[0].Inputs = append(
-			g.Functions[0].Inputs,
-			types.Param{Name: sym.Name, Type: *sym.Type.Elem},
-		)
-		key := fmt.Sprintf("read_%d", k)
-		addNode(g, key, "on", xmsgpack.EncodedJSON{"channel": k})
-		addEdge(
-			g,
-			ir.Handle{Node: key, Param: ir.DefaultOutputParam},
-			ir.Handle{Node: calculationKey, Param: sym.Name},
+		inputs[i] = input{
+			channel: byKey[k],
+			param:   types.Param{Name: sym.Name, Type: *sym.Type.Elem},
+		}
+	}
+	return inputs, nil
+}
+
+// joinOf returns the symbol of the join node that pairs inputs by sample time, or nil
+// when the calculation of cfg pairs them with no join node: when it reads one channel,
+// or none of its channels has a clock, so its inputs pair by arrival, live only. A
+// channel has a clock when it has an index and cfg.Unclocked does not hold it. It
+// returns an error that names the calculation when the calculation has no primary input
+// among inputs.
+func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
+	clocked := func(in input) bool {
+		return in.channel.Index() != 0 && !cfg.Unclocked.Contains(in.channel.Key())
+	}
+	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
+		return nil, nil
+	}
+	primary := -1
+	if p := cfg.Calculation.Primary; p != nil {
+		primary = slices.IndexFunc(inputs, func(in input) bool {
+			return in.channel.Key() == *p
+		})
+	}
+	if primary < 0 {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"calculation %s reads %d channels and has no primary input among them",
+			cfg.Channel.Name,
+			len(inputs),
 		)
 	}
-	return nil
+	var (
+		dataTypes = make([]types.Type, len(inputs))
+		arrival   = make([]bool, len(inputs))
+	)
+	for i, in := range inputs {
+		dataTypes[i], arrival[i] = in.param.Type, !clocked(in)
+	}
+	return stljoin.Symbol(dataTypes, arrival, primary), nil
+}
+
+// addReads adds an input to the calculation function of g for each of inputs, fed by a
+// node that reads its channel. When join is not nil, a join node of that symbol sits
+// between the read nodes and the function.
+func addReads(g *arc.Graph, inputs []input, join *symbol.Symbol) {
+	if join != nil {
+		addNode(g, joinKey, join.Name, nil)
+	}
+	for i, in := range inputs {
+		g.Functions[0].Inputs = append(g.Functions[0].Inputs, in.param)
+		key := fmt.Sprintf("read_%d", in.channel.Key())
+		addNode(g, key, "on", xmsgpack.EncodedJSON{"channel": in.channel.Key()})
+		source := ir.Handle{Node: key, Param: ir.DefaultOutputParam}
+		if join != nil {
+			addEdge(
+				g,
+				source,
+				ir.Handle{Node: joinKey, Param: join.Type.Inputs[i].Name},
+			)
+			source = ir.Handle{Node: joinKey, Param: join.Type.Outputs[i].Name}
+		}
+		addEdge(g, source, ir.Handle{Node: calculationKey, Param: in.param.Name})
+	}
 }
 
 func compile(
@@ -343,16 +436,26 @@ func compileAnalyzed(
 	addNode(&g, calculationKey, calculationKey, nil)
 	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
 	addOperations(&g, cfg.Calculation.Operations)
-	if err := addReads(ctx, &g, symbols, result.Reads); err != nil {
+	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
+	if err != nil {
 		return Module{}, err
 	}
+	join, err := joinOf(cfg, inputs)
+	if err != nil {
+		return Module{}, err
+	}
+	addReads(&g, inputs, join)
 	parserCfg := parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(cfg.ChannelService),
+	}
+	var extra []*symbol.Symbol
+	if join != nil {
+		extra = append(extra, join)
 	}
 	program, err := arc.CompileGraph(
 		ctx,
 		g,
-		newRoot(symbols, parserCfg),
+		newRoot(symbols, parserCfg, extra...),
 		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
 	)
 	if err != nil {
@@ -362,10 +465,16 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	return Module{
+	mod := Module{
 		Channel:      cfg.Channel,
 		Calculation:  cfg.Calculation,
 		Dependencies: deps,
 		Program:      program,
-	}, nil
+	}
+	if join != nil {
+		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
+			return in.channel
+		})
+	}
+	return mod, nil
 }

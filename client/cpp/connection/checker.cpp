@@ -18,6 +18,8 @@
 #include "client/cpp/connection/checker.h"
 #include "x/cpp/telem/clock_skew.h"
 
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
+
 namespace synnax::connection {
 const std::string TROUBLESHOOTING_URL =
     "https://docs.synnaxlabs.com/reference/client/troubleshooting";
@@ -129,18 +131,25 @@ State Checker::check() {
         } else {
             this->replayable->update(res);
             skew_calc.end(x::telem::Timestamp(res.node_time()));
-            this->current_state.clock_skew = skew_calc.skew();
-            this->current_state.clock_skew_exceeded = skew_calc.exceeds(
-                this->clock_skew_threshold
-            );
-            if (this->current_state.clock_skew_exceeded) {
-                const auto *direction = skew_calc.skew() > x::telem::TimeSpan::ZERO()
-                                          ? "ahead of"
-                                          : "behind";
+            // The skew is off by up to half the round trip. A check too slow to tell
+            // whether the skew is excessive keeps the last skew, unless the two differ
+            // by more than the round trip.
+            const auto skew = skew_calc.skew();
+            const auto error = skew_calc.round_trip() / 2;
+            const bool exceeded = skew_calc.exceeds(this->clock_skew_threshold + error);
+            const bool in_sync = skew.abs() + error <= this->clock_skew_threshold;
+            const auto change = skew - this->current_state.clock_skew;
+            if (exceeded || in_sync || change.abs() > skew_calc.round_trip()) {
+                this->current_state.clock_skew = skew;
+                this->current_state.clock_skew_exceeded = exceeded;
+            }
+            if (exceeded && !prev_skew_exceeded) {
+                const auto *direction = skew > x::telem::TimeSpan::ZERO() ? "ahead of"
+                                                                          : "behind";
                 LOG(WARNING) << "Measured excessive clock skew between this host and "
                                 "the Synnax Core. This host is "
                              << direction << " the Synnax Core by approximately "
-                             << skew_calc.skew().abs() << ".";
+                             << skew.abs() << ".";
             }
             const auto &nv = res.node_version();
             this->versions->set_core(nv);

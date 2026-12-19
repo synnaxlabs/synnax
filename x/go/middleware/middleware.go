@@ -14,8 +14,8 @@ package middleware
 // Middleware is a function that can act on a request of type I, pass it on to the next
 // middleware, and process a response of type O.
 type Middleware[I, O any] interface {
-	// Exec executes the middleware on req. Call next to pass req to the next
-	// middleware in the chain.
+	// Exec executes the middleware on req. Call next to pass req to the next middleware
+	// in the chain.
 	Exec(req I, next func(req I) (O, error)) (O, error)
 }
 

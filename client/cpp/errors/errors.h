@@ -13,15 +13,9 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
-#include "client/cpp/auth/auth.h"
-#include "freighter/cpp/freighter.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/filter/describe.h"
 #include "x/cpp/json/json.h"
-
-#include "arc/cpp/errors/errors.h"
 
 namespace synnax::errors {
 /// @brief the base of every license error the Core returns.
@@ -56,41 +50,9 @@ enum class Kind {
 // TODO(SY-6843): use freighter::INTERRUPTED once it is on main.
 inline const x::errors::Error INTERRUPTED("freighter.interrupted", "Interrupted");
 
-/// @brief the kind of each error type. The first match wins, so a sub-type comes
-/// before its parent. A type that matches no row is a BUG.
-const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
-    {INTERRUPTED, Kind::INTERRUPTED},
-    {freighter::UNREACHABLE, Kind::TRANSIENT},
-    {freighter::TIMEOUT, Kind::TRANSIENT},
-    {freighter::TRANSPORT, Kind::TRANSIENT},
-    {freighter::CANCELLED, Kind::TRANSIENT},
-    {freighter::STREAM_CLOSED, Kind::TRANSIENT},
-    {freighter::ERR_EOF, Kind::TRANSIENT},
-    {LICENSE_MISSING, Kind::TRANSIENT},
-    {LICENSE_EXPIRED, Kind::TRANSIENT},
-    {IN_PROGRESS, Kind::TRANSIENT},
-    {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
-    {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
-    {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},
-    // gRPC sends it for a message over the size limit, which fails again on a retry.
-    {freighter::RESOURCE_EXHAUSTED, Kind::REJECTED},
-    {LICENSE, Kind::REJECTED},
-    {auth::ERR, Kind::REJECTED},
-    {x::errors::VALIDATION, Kind::REJECTED},
-    {x::errors::DECODE, Kind::REJECTED},
-    {x::errors::QUERY, Kind::REJECTED},
-    {x::errors::CONTROL, Kind::REJECTED},
-    {x::errors::NOT_SUPPORTED, Kind::REJECTED},
-    {::arc::errors::BASE, Kind::REJECTED},
-};
-
 /// @brief returns how a caller handles err.
 /// @param err a non-nil error that a request to the Core returned.
-inline Kind classify(const x::errors::Error &err) {
-    for (const auto &[type, kind]: KINDS)
-        if (err.matches(type)) return kind;
-    return Kind::BUG;
-}
+Kind classify(const x::errors::Error &err);
 
 inline x::errors::Error unexpected_missing_error(const std::string &name) {
     return x::errors::Error(
@@ -126,24 +88,12 @@ not_found_error(const std::string &resource_name, const std::string &query) {
 /// errors name it.
 /// @param count the number of records that the retrieve found.
 /// @returns NIL when count is 1, NOT_FOUND when it is 0, or MULTIPLE_RESULTS.
-inline x::errors::Error check_one(
+x::errors::Error check_one(
     const std::string &name,
     const x::json::json &where,
     const std::string &search_term,
-    const std::size_t count
-) {
-    if (count == 1) return x::errors::NIL;
-    const auto description = x::filter::describe(where);
-    std::string clause = description.empty() ? "" : " where " + description;
-    if (!search_term.empty())
-        clause = " matching " + x::json::json(search_term).dump() + clause;
-    if (count == 0)
-        return x::errors::Error(x::errors::NOT_FOUND, "Found no " + name + clause);
-    return x::errors::Error(
-        x::errors::MULTIPLE_RESULTS,
-        "Expected one " + name + clause + ", but found " + std::to_string(count)
-    );
-}
+    std::size_t count
+);
 
 /// @brief runs a query that must match exactly one record, and returns that record.
 /// @param name the name of the record kind, used in error messages.

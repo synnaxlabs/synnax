@@ -30,6 +30,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/serial/serial.h"
 #include "driver/task/status_cache.h"
@@ -42,17 +43,14 @@ using bus::testutil::create_lines;
 using bus::testutil::create_setpoints;
 
 /// @brief SerialConfigure configures serial tasks on a serial port of a live Core.
-class SerialConfigure : public ::testing::Test {
+class SerialConfigure
+    : public bus::testutil::
+          ConfigureFixture<synnax::serial::ReadConfig, synnax::serial::WriteConfig> {
 protected:
-    x::breaker::Breaker cancel;
-    std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
-        new_test_client()
-    );
-    std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
-        this->client
-    );
-    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::serial::port::Port port;
+
+    SerialConfigure():
+        ConfigureFixture("serial", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("serial_configure"));
@@ -64,56 +62,7 @@ protected:
         ASSERT_NIL(this->client->serial.ports.create(this->port));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with
-    /// entries, or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const std::vector<synnax::bus::ReadEntry> &entries,
-        const std::string &name = "serial read"
-    ) {
-        synnax::serial::ReadConfig cfg;
-        cfg.device = this->port.key;
-        cfg.entries = entries;
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = name,
-                .type = READ_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
-
-    /// @returns the status of a commanded configure of a read task with entries that
-    /// fails.
-    synnax::task::Status configure(const std::vector<synnax::bus::ReadEntry> &entries) {
-        EXPECT_EQ(this->configure_task(entries), nullptr);
-        const auto statuses = this->ctx->snapshot();
-        EXPECT_FALSE(statuses.empty());
-        return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
-
-    /// @returns the task of a commanded configure of a write task with targets, or
-    /// nullptr when the configure fails.
-    std::unique_ptr<task::Task>
-    configure_write_task(const std::vector<synnax::bus::WriteTarget> &targets) {
-        synnax::serial::WriteConfig cfg;
-        cfg.device = this->port.key;
-        cfg.targets = targets;
-        return bus::testutil::configure(
-            *this->factory,
-            this->ctx,
-            this->cancel,
-            synnax::task::Task{
-                .key = x::uuid::create(),
-                .name = "serial write",
-                .type = WRITE_TASK_TYPE,
-                .config = cfg.to_json(),
-            }
-        );
-    }
+    [[nodiscard]] x::uuid::UUID device() const override { return this->port.key; }
 
     /// @returns the description of the status of a commanded configure of a write task
     /// with targets that fails.
@@ -125,17 +74,6 @@ protected:
         if (statuses.empty()) return "";
         EXPECT_EQ(statuses.back().message, "Failed to configure task");
         return statuses.back().description;
-    }
-
-    /// @returns a virtual float64 channel that it creates.
-    synnax::channel::Channel channel() {
-        synnax::channel::Channel ch{
-            .name = make_unique_channel_name("serial_value"),
-            .data_type = x::telem::FLOAT64_T,
-            .is_virtual = true,
-        };
-        EXPECT_NIL(this->client->channels.create(ch));
-        return ch;
     }
 };
 }

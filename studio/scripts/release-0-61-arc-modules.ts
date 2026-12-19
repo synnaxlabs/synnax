@@ -15,7 +15,7 @@ import { controls } from "./common/sample";
 
 const AUTOMATION = "Tank pressurization";
 
-const AUTOMATION_TEXT = `sequence pressurize {
+const AUTOMATION_TEXT = `sequence pressurize() {
     stage fill {
         tank_pt > 300 => hold
     }

@@ -45,7 +45,7 @@ const validateEntries = ({ value: channels, issues }: z.core.ParsePayload<Channe
   });
 
 export const deployReadConfigZ = ethercat.readConfigZ
-  .extend({
+  .safeExtend({
     channels: ethercat.readConfigZ.shape.channels
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices)

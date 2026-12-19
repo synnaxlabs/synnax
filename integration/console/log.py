@@ -41,8 +41,6 @@ class Log(ConsolePage):
             self.set_channel(channel_name)
 
     def _pane(self) -> Locator:
-        if self.pane_locator is None:
-            raise RuntimeError("Log pane locator not available")
         return self.pane_locator
 
     def _channels(self) -> Locator:

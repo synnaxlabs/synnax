@@ -97,11 +97,10 @@ var _ = Describe("Check: logs while heads fail", func() {
 				OnFailed:   failed.on,
 				Executor:   goExec,
 			}))
-			ran := make(chan error, 1)
-			go func() { ran <- c.Run(context.Background()) }()
 			c.Head(generation, sample(2))
-			c.Close()
-			Eventually(ran).WithTimeout(fileTimeout).Should(Receive(BeNil()))
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			c.Run(ctx)
 			failed.mu.Lock()
 			defer failed.mu.Unlock()
 			for _, g := range failed.generations {
@@ -143,12 +142,7 @@ var _ = Describe("Check: logs while heads fail", func() {
 			OnFailed:   noFailure,
 			Executor:   goExec,
 		}))
-		ran := make(chan error, 1)
-		go func() { ran <- c.Run(context.Background()) }()
-		DeferCleanup(func() {
-			c.Close()
-			Eventually(ran).Should(Receive(BeNil()))
-		})
+		start(c)
 		// The log asks for log 2 at its start. At each switch it asks for the log after
 		// it, and no head is written, as when every head fails. It switches only to a
 		// file that is ready.

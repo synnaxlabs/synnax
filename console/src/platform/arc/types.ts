@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { rack } from "@synnaxlabs/client";
+
 /** The name a rack lists in its integrations when its Driver runs Arcs. */
-export const INTEGRATION_KEY = "arc";
+export const INTEGRATION_KEY = rack.integrationZ.enum.arc;

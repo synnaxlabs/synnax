@@ -41,8 +41,6 @@ func (s StringZ) Optional() StringZ { s.optional = true; return s }
 // Shape returns the base shape of the string schema.
 func (s StringZ) Shape() Shape { return s.baseZ }
 
-// validateDestinationValue validates that the destination is compatible with string
-// data.
 func (s StringZ) validateDestinationValue(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError(string(s.dataType), dest)
@@ -144,16 +142,9 @@ func (s StringZ) Parse(data, dest any) error {
 	}
 	strData, ok := data.(string)
 	if !ok {
-		if dataVal.Kind() == reflect.Pointer {
-			if dataVal.IsNil() {
-				return errors.WithStack(validate.ErrRequired)
-			}
-			dataVal = dataVal.Elem()
-		}
-		if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
-			strData = id.String()
-		} else if strData, ok = formatScalar(dataVal); !ok {
-			return invalidStringTypeError(dataVal)
+		var err error
+		if strData, err = formatString(dataVal); err != nil {
+			return err
 		}
 	}
 	destVal = destVal.Elem()
@@ -168,6 +159,23 @@ func (s StringZ) Parse(data, dest any) error {
 	}
 	destVal.SetString(strData)
 	return nil
+}
+
+// formatString converts a UUID or scalar value, or a pointer to one, to a string.
+func formatString(dataVal reflect.Value) (string, error) {
+	if dataVal.Kind() == reflect.Pointer {
+		if dataVal.IsNil() {
+			return "", errors.WithStack(validate.ErrRequired)
+		}
+		dataVal = dataVal.Elem()
+	}
+	if id, isUUID := reflect.TypeAssert[uuid.UUID](dataVal); isUUID {
+		return id.String(), nil
+	}
+	if str, ok := formatScalar(dataVal); ok {
+		return str, nil
+	}
+	return "", invalidStringTypeError(dataVal)
 }
 
 // setUUID parses str as a UUID and stores it in a string or UUID destination.

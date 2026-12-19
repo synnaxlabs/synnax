@@ -155,9 +155,24 @@ describe("Strokes.ribs", () => {
       10,
       3,
       4,
-      8,
+      [8, 8],
     );
     const xs = [...d.matchAll(/M([\d.]+),-3L/g)].map((m) => Number(m[1]));
     expect(xs).toEqual([10, 14, 18, 22, 26, 30]);
+  });
+
+  it("should keep each end clear by its own length", () => {
+    const d = Strokes.ribs(
+      [
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+      ],
+      10,
+      3,
+      4,
+      [8, 20],
+    );
+    const xs = [...d.matchAll(/M([\d.]+),-3L/g)].map((m) => Number(m[1]));
+    expect(xs).toEqual([10, 14, 18]);
   });
 });

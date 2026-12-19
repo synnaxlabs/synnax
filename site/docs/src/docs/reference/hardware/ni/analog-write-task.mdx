@@ -19,8 +19,11 @@ NI devices. For example, a setpoint on a schematic can drive a proportional valv
 
 Each output has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
-value of every output of the task in one call. A [function generator](#ao_func_gen) is
-different: it has no command or state channel, and it runs while the task runs.
+value of every output of the task in one call. Until an output gets its first command,
+each write gives it the value in its range nearest to 0, such as 4 mA for a range of 4
+to 20 mA, and its state channel starts at that value. A
+[function generator](#ao_func_gen) is different: it has no command or state channel, and
+it runs while the task runs.
 
 Before you start, you need a
 [configured device](/reference/hardware/ni/configure-device).
@@ -138,12 +141,12 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                                 |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------------------- |
-| State update rate | `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                                       |
-| Execution rate    | `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).             |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.                          |
+| Field                  | Default | Notes                                                                 |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                                       |
+| `execution_rate`       | 0 Hz    | 0 writes each command at once. See [execution rate](#execution-rate). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).             |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                          |
 
 ### Execution rate
 
@@ -159,17 +162,15 @@ outputs.
 
 Use a rate for fast control loops on a CompactRIO. A CompactDAQ chassis does not support
 this mode, so the task fails to start with a rate above 0. With a rate, the task writes
-all its outputs as one DAQmx task.
+all its outputs as one NI-DAQmx task.
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Every channel has a `device`, the key of the NI device (**Device**), a `port`
-(**Port**), a `cmd_channel`, and a `state_channel`.
-
-Each table shows the Console label of a setting, with its Python field under it. Voltage
-and current channels also have **Custom scaling**.
+Every channel has a `device`, the key of the NI device, a `port`, a `cmd_channel`, and a
+`state_channel`. Voltage and current channels also have a
+[`custom_scale`](#custom-scaling).
 
 NI-DAQmx uses **Range** to select the output range, and rejects a command outside it.
 With a [custom scale](#custom-scaling), the range is in the scaled units, and the
@@ -196,9 +197,9 @@ them.
 
 Outputs a voltage.
 
-| Setting                      | Default    | Notes     |
-| ---------------------------- | ---------- | --------- |
-| Range <small>`range`</small> | `0` to `1` | In volts. |
+| Field   | Default    | Notes     |
+| ------- | ---------- | --------- |
+| `range` | `0` to `1` | In volts. |
 
 </Channel.Type>
 
@@ -212,9 +213,9 @@ Outputs a voltage.
 
 Outputs a current.
 
-| Setting                      | Default    | Notes    |
-| ---------------------------- | ---------- | -------- |
-| Range <small>`range`</small> | `0` to `1` | In amps. |
+| Field   | Default    | Notes    |
+| ------- | ---------- | -------- |
+| `range` | `0` to `1` | In amps. |
 
 </Channel.Type>
 
@@ -234,12 +235,12 @@ Few NI devices support this channel type. On other devices, NI-DAQmx rejects the
 when the task starts. NI-DAQmx can also reject a task that has this channel type and
 other channel types. If it does, use a task for each type.
 
-| Setting                              | Default | Notes                                                        |
-| ------------------------------------ | ------- | ------------------------------------------------------------ |
-| Wave <small>`wave_type`</small>      | `Sine`  | `Sine`, `Triangle`, `Square`, `Sawtooth`.                    |
-| Frequency <small>`frequency`</small> | None    | Required. In hertz, greater than 0. The Console starts at 1. |
-| Amplitude <small>`amplitude`</small> | `0`     | From zero to peak, in volts.                                 |
-| Offset <small>`offset`</small>       | `0`     | In volts.                                                    |
+| Field       | Default  | Notes                                                        |
+| ----------- | -------- | ------------------------------------------------------------ |
+| `wave_type` | `"Sine"` | `Sine`, `Triangle`, `Square`, `Sawtooth`.                    |
+| `frequency` |          | Required. In hertz, greater than 0. The Console starts at 1. |
+| `amplitude` | `0`      | From zero to peak, in volts.                                 |
+| `offset`    | `0`      | In volts.                                                    |
 
 </Channel.Type>
 
@@ -252,16 +253,16 @@ A custom scale converts the commanded value (scaled) to the output value (pre-sc
 In the Console, select the scale in **Custom scaling**, in the **Scale** section of the
 channel. In code, set `custom_scale` to one of these scales:
 
-| Console option | Python class      | Fields                                                                                                                         |
-| -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| None           | `NoneScale`       | No scaling. This is the default.                                                                                               |
-| Linear         | `LinearScale`     | **Slope** (`slope`, 1) and **Y-intercept** (`y_intercept`, 0).                                                                 |
-| Map            | `MapScale`        | **Pre-scaled min** and **max** to **Scaled min** and **max** (`pre_scaled_min`, `pre_scaled_max`, `scaled_min`, `scaled_max`). |
-| Polynomial     | `PolynomialScale` | **Forward coefficients** (`forward_coeffs`) and **Reverse coefficients** (`reverse_coeffs`), from c0 up.                       |
-| Table          | `TableScale`      | **Pre-scaled** and **Scaled** pairs (`pre_scaled_vals`, `scaled_vals`). A CSV file can fill them.                              |
+| Type           | Python class      | Fields                                                                                                                |
+| -------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `"none"`       | `NoneScale`       | No scaling. This is the default.                                                                                      |
+| `"linear"`     | `LinearScale`     | `slope` (default `1`) and `y_intercept` (default `0`).                                                                |
+| `"map"`        | `MapScale`        | `pre_scaled_min` and `pre_scaled_max` (defaults `0` and `1`) to `scaled_min` and `scaled_max` (defaults `0` and `1`). |
+| `"polynomial"` | `PolynomialScale` | `forward_coeffs` and `reverse_coeffs` (default `[]`), from c0 up.                                                     |
+| `"table"`      | `TableScale`      | `pre_scaled_vals` and `scaled_vals` pairs (default `[]`). In the Console, a CSV file can fill them.                   |
 
-Every scale except **None** also has **Prescaled units** (`pre_scaled_units`, `Volts`)
-and **Scaled units** (`scaled_units`).
+Every scale except `"none"` also has `pre_scaled_units` and `scaled_units`, both with
+the default `"Volts"`.
 
 <Divider.Divider x />
 
@@ -272,10 +273,12 @@ and **Scaled units** (`scaled_units`).
 <Problem.Item symptom={"An output does not change after a command."}>
 <Problem.Cause>
 
-The command was outside the **Range** of its channel. NI-DAQmx rejects it with no
-message, and the task also drops each command sent with it in the same write. The
-outputs and their state channels keep the last values that were written. Later commands
-still write.
+The command was outside the **Range** of its channel. NI-DAQmx rejects it, and the task
+shows the warning "Skipped out-of-range command" with the channel and the value. The
+output and its state channel keep the last value that was written. With an execution
+rate of 0, the other commands in the same write still apply. With a rate above 0, the
+task also drops each command sent with it in the same write. The next command that
+writes clears the warning.
 
 </Problem.Cause>
 <Problem.Fix>

@@ -51,11 +51,6 @@ trustPolicyExclude:
 lockfile:
   includeResolutionSettings: true
 
-# Releases younger than pnpm's minimum age. Remove each one after it is a day old.
-minimumReleaseAgeExclude:
-  - playwright-core@1.66.0
-  - playwright@1.66.0
-
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
@@ -75,6 +70,9 @@ overrides:
   # then resolves Vite, and so Vitest, against it, which loads two copies of Vitest.
   # Lift when Remotion moves to esbuild 0.28.2 or later.
   '@remotion/bundler>esbuild': ^0.28.2
+  # CVE-2026-137201. @remotion/studio pins semver 7.5.3 up to its latest release. Lift
+  # when Remotion moves to semver 7.8.6 or later.
+  '@remotion/studio>semver': ^7.8.6
   # CVE-2026-144292 and CVE-2026-140391. @codingame/monaco-vscode-api pins dompurify
   # 3.4.17 up to its latest release. Lift when it moves to 3.5 or later.
   '@codingame/monaco-vscode-api>dompurify': ^3.5.1
@@ -130,9 +128,12 @@ catalog:
   '@remotion/bundler': ^4.0.545
   '@remotion/renderer': ^4.0.545
   '@rolldown/plugin-babel': ^0.3.1
+  '@rollup/plugin-node-resolve': ^16.0.3
+  '@rollup/plugin-replace': ^6.0.3
   '@stylistic/eslint-plugin': ^6.0.1
   '@synnaxlabs/alamos': workspace:^
   '@synnaxlabs/arc': workspace:^
+  '@synnaxlabs/bench': workspace:^
   '@synnaxlabs/client': workspace:^
   '@synnaxlabs/drift': workspace:^
   '@synnaxlabs/eslint-config': workspace:^
@@ -217,12 +218,6 @@ catalog:
   prettier-plugin-astro: ^1.1.2
   prettier-plugin-sh: ^0.20.2
   prettier-plugin-toml: ^4.1.0
-  # Pinned exactly, never with a caret: 2.0.3 is the last release on proxy-compare
-  # 2.4.0. 2.0.6 takes proxy-compare 2.6.0, which wraps a frozen property's value and so
-  # throws "'get' on proxy: ... read-only and non-configurable" against Drift's
-  # deep-frozen preloaded state, killing Console store subscriptions. The console/user
-  # role cases catch it; unit specs do not.
-  proxy-memoize: 2.0.3
   react: ^19.3.1
   react-dom: ^19.3.1
   react-icons: ^5.7.0
@@ -232,6 +227,7 @@ catalog:
   remotion: ^4.0.545
   resend: ^6.39.0
   rolldown: ~1.2.19
+  rollup: ^4.62.2
   satteri: ^0.11.7
   sharp: ^0.35.5
   shiki: ^4.5.0

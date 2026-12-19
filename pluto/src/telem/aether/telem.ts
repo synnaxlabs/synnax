@@ -43,7 +43,6 @@ export const sinkTransformerSpecZ = specZ.extend({
   variant: z.literal("sink-transformer"),
 });
 
-/** See {@link specZ}. */
 export type Spec = z.infer<typeof specZ>;
 
 export type SourceSpec<V extends string> = z.infer<typeof sourceSpecZ> & {

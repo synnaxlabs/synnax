@@ -32,7 +32,7 @@ var _ = Describe("Transactions that stage in turn", func() {
 		StartRun(db.Run)
 		lookup = gorp.NewLookupIndex[int32, *txItem, string](
 			"name",
-			func(e **txItem) string { return (*e).Name },
+			func(e *txItem) string { return e.Name },
 		)
 		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *txItem]{
 			DB:      db,
@@ -55,13 +55,13 @@ var _ = Describe("Transactions that stage in turn", func() {
 					// A commit waits for the readers of the commit before it, so the
 					// reader writes on a goroutine of its own.
 					go func() {
-						written <- items.NewCreate().Entry(new(&txItem{Key: 9, Name: "observer"})).
+						written <- items.NewCreate().Entry(&txItem{Key: 9, Name: "observer"}).
 							Exec(ctx, db)
 					}()
 				}),
 			)
 			Expect(
-				items.NewCreate().Entry(new(&txItem{Key: 1, Name: "a"})).Exec(ctx, db),
+				items.NewCreate().Entry(&txItem{Key: 1, Name: "a"}).Exec(ctx, db),
 			).
 				To(Succeed())
 			Eventually(written).Should(Receive(BeNil()))
@@ -74,17 +74,17 @@ var _ = Describe("Transactions that stage in turn", func() {
 		func(ctx SpecContext) {
 			tx := db.OpenTx()
 			Expect(
-				items.NewCreate().Entry(new(&txItem{Key: 1, Name: "a"})).Exec(ctx, tx),
+				items.NewCreate().Entry(&txItem{Key: 1, Name: "a"}).Exec(ctx, tx),
 			).
 				To(Succeed())
 			gorp.BeforeCommit(tx, func(context.Context) error { return errRefused })
 			Expect(tx.Commit(ctx)).To(MatchError(errRefused))
 			Expect(
-				items.NewCreate().Entry(new(&txItem{Key: 2, Name: "b"})).Exec(ctx, tx),
+				items.NewCreate().Entry(&txItem{Key: 2, Name: "b"}).Exec(ctx, tx),
 			).
 				To(MatchError(txEnded))
 			Expect(tx.Close()).To(Succeed())
-			c := new(&txItem{Key: 3, Name: "c"})
+			c := &txItem{Key: 3, Name: "c"}
 			Expect(func() {
 				Expect(items.NewCreate().Entry(c).Exec(ctx, db)).To(Succeed())
 			}).NotTo(Panic())

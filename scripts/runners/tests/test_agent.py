@@ -10,7 +10,10 @@
 import argparse
 import json
 import sys
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterable
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,15 +30,20 @@ import common
 import conftest
 from agent import (
     API_KEY_PARAMETER,
+    IMDS,
+    NOTICE_INTERVAL,
+    NOTICES,
     REGISTER_RETRY,
     REOPEN_DELAY,
     RETRY,
     SESSION_DELAY,
+    Notices,
     already_running,
     channel_name,
     close_quietly,
     connect,
     deprioritize,
+    posted,
     run,
     runner_name,
 )
@@ -150,10 +158,15 @@ class Control:
         self.sink: Sink | None = None
         self.ticks = 0
         self.listening = False
+        self.held: str | None = None
 
     def apply(self, enabled: bool, why: str) -> None:
         self.applied.append((enabled, why))
         self.state = enabled
+
+    def hold(self, why: str) -> None:
+        self.held = why
+        self.apply(False, why)
 
     def listen(self, client: object, name: str, state: str, sink: Sink) -> None:
         self.listened.append((name, state))
@@ -515,6 +528,7 @@ def session(
     client = Core()
     cores(monkeypatch, client)
     monkeypatch.setattr(sy, "Loop", lambda interval: Loop(2))
+    monkeypatch.setattr(agent, "Notices", lambda: Notices(posted=lambda path: False))
     monkeypatch.setattr(agent_log, "LOG_DIRS", (tmp_path,))
     return client
 
@@ -547,6 +561,16 @@ class TestRun:
         assert c.ticks == 2
         assert not c.listening
         assert session.written(NAMES["log"]) == [["[agent] agent connected"]]
+
+    def test_should_stop_the_runner_on_a_notice(
+        self, session: Core, store: Store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            agent, "Notices", lambda: Notices(posted=lambda path: path == REBALANCE)
+        )
+        c = running()
+        run(arguments(), NAMES, RUNNER, c, store)
+        assert c.applied == [(False, NOTICES[REBALANCE])]
 
     def test_should_open_a_new_writer_after_a_failed_write(
         self, session: Core, store: Store, sleeps: list[sy.TimeSpan]
@@ -581,6 +605,164 @@ class TestRun:
         assert session.written(NAMES["log"]) == [["[agent] agent connected"]]
         assert isinstance(c.sink, Log)
         assert c.sink is not c.sinks[0]
+
+
+REBALANCE = "events/recommendations/rebalance"
+INTERRUPTION = "spot/instance-action"
+
+
+class Metadata:
+    """Stands in for the instance metadata: holds the paths in posted, or fails every
+    read when broken, and counts the reads."""
+
+    def __init__(self, *posted: str, broken: bool = False) -> None:
+        self.posted = set(posted)
+        self.broken = broken
+        self.reads = 0
+
+    def __call__(self, path: str) -> bool:
+        self.reads += 1
+        if self.broken:
+            raise OSError("no instance metadata")
+        return path in self.posted
+
+
+class Monotonic:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def notices(metadata: Metadata, clock: Monotonic | None = None) -> Notices:
+    return Notices(posted=metadata, clock=clock or Monotonic())
+
+
+def running() -> Control:
+    c = Control()
+    c.state = True
+    return c
+
+
+class Response:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> "Response":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def read(self) -> bytes:
+        return self.body
+
+
+class Imds:
+    """Stands in for urlopen on the instance metadata: mints a token, then answers
+    the paths in posted and 404 for the rest, or fails reads with code."""
+
+    def __init__(self, *posted: str, code: int = 404) -> None:
+        self.posted = set(posted)
+        self.code = code
+        self.requests: list[urllib.request.Request] = []
+
+    def __call__(self, req: urllib.request.Request, timeout: float) -> Response:
+        self.requests.append(req)
+        if req.full_url == f"{IMDS}/api/token":
+            assert req.get_method() == "PUT"
+            return Response(b"token")
+        path = req.full_url.removeprefix(f"{IMDS}/meta-data/")
+        assert req.get_header("X-aws-ec2-metadata-token") == "token"
+        if path in self.posted:
+            return Response(b"{}")
+        raise urllib.error.HTTPError(req.full_url, self.code, "no", Message(), None)
+
+
+class TestPosted:
+    """Tests for reading a path of the instance metadata."""
+
+    def test_should_find_a_posted_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        imds = Imds(REBALANCE)
+        monkeypatch.setattr(agent.urllib.request, "urlopen", imds)
+        assert posted(REBALANCE)
+        assert len(imds.requests) == 2
+
+    def test_should_miss_a_path_that_is_not_posted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent.urllib.request, "urlopen", Imds())
+        assert not posted(INTERRUPTION)
+
+    def test_should_raise_any_other_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent.urllib.request, "urlopen", Imds(code=500))
+        with pytest.raises(urllib.error.HTTPError):
+            posted(INTERRUPTION)
+
+
+class TestNotices:
+    """Tests for stopping the runner on a notice that EC2 will reclaim the instance."""
+
+    @pytest.mark.parametrize("path", [INTERRUPTION, REBALANCE])
+    def test_should_stop_the_runner_on_a_notice(self, path: str) -> None:
+        c = running()
+        notices(Metadata(path)).step(c)
+        assert c.applied == [(False, NOTICES[path])]
+
+    def test_should_leave_the_runner_without_a_notice(self) -> None:
+        c = running()
+        notices(Metadata()).step(c)
+        assert c.applied == []
+
+    def test_should_hold_the_runner_stopped(self) -> None:
+        c = running()
+        notices(Metadata(INTERRUPTION)).step(c)
+        assert c.held == NOTICES[INTERRUPTION]
+
+    def test_should_hold_the_runner_once(self) -> None:
+        c = running()
+        n = notices(Metadata(INTERRUPTION))
+        n.step(c)
+        c.state = True
+        n.step(c)
+        assert c.applied == [(False, NOTICES[INTERRUPTION])]
+
+    def test_should_read_the_metadata_once_per_interval(self) -> None:
+        metadata = Metadata()
+        clock = Monotonic()
+        n = notices(metadata, clock)
+        c = running()
+        n.step(c)
+        clock.now = NOTICE_INTERVAL - 1
+        n.step(c)
+        assert metadata.reads == len(NOTICES)
+        clock.now = NOTICE_INTERVAL
+        metadata.posted.add(REBALANCE)
+        n.step(c)
+        assert c.applied == [(False, NOTICES[REBALANCE])]
+
+    def test_should_hold_a_stopped_runner(self) -> None:
+        c = Control()
+        c.state = False
+        notices(Metadata(INTERRUPTION)).step(c)
+        assert c.held == NOTICES[INTERRUPTION]
+
+    def test_should_warn_once_on_a_machine_without_metadata(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        clock = Monotonic()
+        n = notices(Metadata(broken=True), clock)
+        c = running()
+        n.step(c)
+        clock.now = NOTICE_INTERVAL
+        n.step(c)
+        assert c.applied == []
+        assert capsys.readouterr().out == (
+            "instance metadata failed: OSError: no instance metadata\n"
+        )
 
 
 class Sessions:

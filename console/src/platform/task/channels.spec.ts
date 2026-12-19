@@ -154,7 +154,7 @@ describe("channels", () => {
           namePrefix: prefix,
           indexKey: "",
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`index: channel "${prefix}_not_index"`);
       expect((await client.channels.retrieve(fields[0].channel)).name).toBe(
         `${prefix}_label`,
       );
@@ -739,7 +739,7 @@ describe("channels", () => {
       const onConfigured = vi.fn();
       await expect(
         Task.configureCommandChannels(client, {}, specs, onConfigured),
-      ).rejects.toThrow();
+      ).rejects.toThrow("0.data_type: required");
       expect(onConfigured).toHaveBeenCalledOnce();
       const [i, key] = onConfigured.mock.calls[0];
       expect(i).toBe(0);

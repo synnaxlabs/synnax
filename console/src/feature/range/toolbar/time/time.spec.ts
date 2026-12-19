@@ -61,3 +61,16 @@ describe("Time.formatStart", () => {
     expect(lastYear).toContain("2025");
   });
 });
+
+describe("crude inputs", () => {
+  it("should accept each instant as a Date", () => {
+    const start = NOW.sub(TimeSpan.seconds(32)).date();
+    expect(Time.formatSpan(start, NOW.date())).toBe("32s");
+    expect(Time.formatAgo(start, NOW.date())).toBe("Just now");
+    expect(Time.formatStart(start, NOW.date())).toBe(
+      Telem.Text.formatTime(NOW.sub(TimeSpan.seconds(32)), TimeSpan.MINUTE),
+    );
+    expect(Time.nextSecond(NOW.date())).toEqual(NOW.add(TimeSpan.SECOND));
+    expect(Time.nextMinute(NOW.date())).toEqual(NOW.add(TimeSpan.MINUTE));
+  });
+});

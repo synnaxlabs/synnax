@@ -16,7 +16,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Text } from "@synnaxlabs/lyra/text";
 import { License as PLicense, Synnax } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { strings, url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Handoff } from "@/feature/license/Handoff";
@@ -153,7 +153,7 @@ export const Info = (): ReactElement => {
   const consoleVersion = Session.Version.use();
   const fingerprint = info?.fingerprint ?? [];
   const lic = info?.license;
-  const address = core == null ? null : `${core.host}:${core.port}`;
+  const address = core == null ? null : url.formatAddress(core.host, core.port);
   const getDiagnostics = (): string =>
     JSON.stringify(
       {

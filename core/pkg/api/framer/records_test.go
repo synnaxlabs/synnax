@@ -864,10 +864,7 @@ var _ = Describe("Change channels", func() {
 				_, err := svc.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: expression,
-					}),
+					calculation.NewSetExpressionAction(calculation.SetExpressionPayload{Expression: expression}),
 				)
 				return err
 			})).To(Succeed())
@@ -1029,7 +1026,7 @@ var _ = Describe("Change channels", func() {
 			Entry("a calculation action", "sy_calculation_action_set"),
 		)
 
-		// A subject who can retrieve statuses gets every status, whatever its owner.
+		// A subject who can retrieve a status gets it, whatever its owner.
 		It("Should send the status of a calculation to a subject who can retrieve "+
 			"statuses but not the calculation", func(ctx SpecContext) {
 			in := virtual(ctx)
@@ -1039,15 +1036,20 @@ var _ = Describe("Change channels", func() {
 				Where(channel.MatchKeys(c.Output)).
 				Entry(&output).
 				Exec(ctx, db)).To(Succeed())
-			stream(ctx, "sy_status_set", resource.ID{Type: resource.TypeStatus})
 			st := calculation.StatusFromError(
 				c.Key,
 				output.Name,
 				errors.New("undefined symbol: "+in.Name),
 			)
+			// The Core writes other statuses at any time, such as runtime reports, so
+			// the subject can retrieve only this status.
+			key := uuid.New().String()
+			st.Key = key
+			stream(ctx, "sy_status_set", status.ResourceID(key))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Status.NewWriter(tx).Set(ctx, st)
 			})).To(Succeed())
+			Expect(st.Key).To(Equal(key), "the calculation already holds a status")
 			Expect(received()).To(Equal([]resource.ID{status.ResourceID(st.Key)}))
 		})
 
@@ -1100,10 +1102,10 @@ var _ = Describe("Change channels", func() {
 
 		Describe("Channel actions", func() {
 			type batch = actions.Scoped[channel.Key, channel.Action]
-			setsExpression := func(b batch) bool {
+			setsCalculation := func(b batch) bool {
 				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
 					return a.Set != nil &&
-						slices.Equal(a.Set.Path, []string{"expression"})
+						slices.Equal(a.Set.Path, []string{"calculation"})
 				})
 			}
 			createOn := func(ctx SpecContext, output, in channel.Channel) calculation.Key {
@@ -1185,7 +1187,7 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					var calculated []any
 					for _, b := range through(witness) {
-						Expect(setsExpression(b)).To(BeFalse())
+						Expect(setsCalculation(b)).To(BeFalse())
 						if b.Key != output.Key() {
 							continue
 						}
@@ -1216,14 +1218,14 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					Expect(through(witness)).To(ContainElement(SatisfyAll(
 						HaveField("Key", output.Key()),
-						Satisfy(setsExpression),
+						Satisfy(setsCalculation),
 					)))
 				},
 				SpecTimeout(30*time.Second),
 			)
 
 			It(
-				"Should send the create of a new output with no expression to a subject "+
+				"Should send the create of a new output with no calculation to a subject "+
 					"that cannot read its calculation",
 				func(ctx SpecContext) {
 					in, witness := virtual(ctx), virtual(ctx)
@@ -1233,12 +1235,12 @@ var _ = Describe("Change channels", func() {
 					received := through(witness)
 					Expect(received).To(ContainElement(SatisfyAll(
 						HaveField("Key", c.Output),
-						HaveField("Actions", ContainElement(HaveField(
-							"Create.Channel.Expression",
-							BeEmpty(),
-						))),
+						HaveField(
+							"Actions",
+							ContainElement(HaveField("Create", Not(BeNil()))),
+						),
 					)))
-					Expect(received).ToNot(ContainElement(Satisfy(setsExpression)))
+					Expect(received).ToNot(ContainElement(Satisfy(setsCalculation)))
 				},
 				SpecTimeout(30*time.Second),
 			)

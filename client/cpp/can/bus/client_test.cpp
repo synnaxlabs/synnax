@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <variant>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/synnax.h"
@@ -19,7 +21,7 @@ Bus new_bus(const rack::Key rack) {
     return Bus{
         .rack = rack,
         .name = "Engine bus",
-        .interface = "can0",
+        .adapter = SocketcanAdapter{.interface = "can0"},
         .bitrate = 250000,
         .fd = FD{.data_bitrate = 5000000},
     };
@@ -45,7 +47,7 @@ TEST(Client, CreatesBus) {
     ASSERT_FALSE(b.key.is_nil());
     const auto got = ASSERT_NIL_P(client.can.buses.retrieve(b.key));
     ASSERT_EQ(got.name, "Engine bus");
-    ASSERT_EQ(got.interface, "can0");
+    ASSERT_EQ(std::get<SocketcanAdapter>(got.adapter).interface, "can0");
     ASSERT_EQ(got.bitrate, 250000);
     ASSERT_TRUE(got.fd.has_value());
     ASSERT_EQ(got.fd.value_or(FD{}).data_bitrate, 5000000);
@@ -60,7 +62,7 @@ TEST(Client, RejectsInvalidBus) {
     auto r = rack::Rack{.name = "can_bus_rack"};
     ASSERT_NIL(client.racks.create(r));
     auto b = new_bus(r.key);
-    b.interface = "";
+    b.adapter = SocketcanAdapter{};
     ASSERT_OCCURRED_AS(client.can.buses.create(b), x::errors::VALIDATION);
 }
 

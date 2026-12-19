@@ -14,8 +14,8 @@ import type { StoreState } from "@/state";
 import { MAIN_WINDOW, type WindowProps } from "@/window";
 
 /**
- * In certain environments (such as the web browser), it is not really possible to spawn
- * new windows. NoopRuntime is intended to stand in for Drift in these environments.
+ * In some environments, such as the web browser, Drift cannot spawn new windows.
+ * NoopRuntime stands in for Drift in these environments.
  */
 export class NoopRuntime<
   S extends StoreState,

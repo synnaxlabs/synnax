@@ -57,15 +57,15 @@ var _ = Describe("ResourceNormalizeKeys", func() {
 			)
 			table := MustOpen(gorp.OpenTable(
 				ctx,
-				gorp.TableConfig[string, v0.Resource]{
+				gorp.TableConfig[string, *v0.Resource]{
 					DB:         db,
 					Migrations: []gorp.Migration{v0.ResourceNormalizeKeys},
 				},
 			))
 			var res v0.Resource
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[string, v0.Resource](e.GorpKey())).
-				Entry(&res).Exec(ctx, db)).To(Succeed())
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[string, *v0.Resource](e.GorpKey())),
+				&res).Exec(ctx, db)).To(Succeed())
 			Expect(res).To(Equal(e))
 			Expect(db.Get(legacy)).Error().To(MatchError(query.ErrNotFound))
 		},

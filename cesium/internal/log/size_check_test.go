@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -37,16 +36,14 @@ var _ = Describe("Log size check", func() {
 			DeleteReserve: deleteReserve,
 		}
 	}
-	// run runs l, and closes it, or returns err.
+	// run runs l and stops it, or returns err.
 	run := func(l *log.Log, err error) error {
 		if err != nil {
 			return err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		ran := make(chan error, 1)
-		go func() { ran <- l.Run(ctx) }()
-		return errors.Join(l.Close(), <-ran)
+		cancel()
+		return l.Run(ctx)
 	}
 	// startWith starts a log of size bytes at deleteReserve, runs it, and closes it.
 	startWith := func(size, deleteReserve int64) error {

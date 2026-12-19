@@ -15,21 +15,25 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
-import { box, unique, xy } from "@synnaxlabs/x";
-import type { IsValidConnection } from "@xyflow/react";
+import { box, type dimensions, unique, xy } from "@synnaxlabs/x";
+import { type IsValidConnection, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type MouseEvent,
   type ReactElement,
   type ReactNode,
+  type Ref,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
-import { Diagram, FocusContext } from "@/schematic/Diagram";
+import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
+import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -94,6 +98,13 @@ export interface SchematicProps extends Omit<
   /** Hides the tooltip that shows a symbol's configuration on hover. */
   tooltipsDisabled?: boolean;
 }
+
+/** Dragged is what a drag stop tells of each node that it moved. */
+interface Dragged {
+  id: string;
+  measured?: { width?: number; height?: number };
+}
+
 interface Hovered {
   nodeKey: string;
   anchor: HTMLElement;
@@ -125,6 +136,36 @@ export const useSelect = (): ((keys: string[]) => string[]) =>
 /** Convert puts tees at the shared connection points of a schematic a person edits. */
 const Convert = (): null => {
   useConvert();
+  return null;
+};
+
+/** Measured holds what only the diagram measures of each node. */
+interface Measured {
+  /** portsOf returns the handles of a node and where they meet pipes. */
+  portsOf: (node: string) => BaseDiagram.Port[];
+  /** sizeOf returns the size a node draws at, or null before it has one. */
+  sizeOf: (node: string) => dimensions.Dimensions | null;
+}
+
+/** Measures gives the schematic what the diagram measures of each node. Render it
+ * inside the diagram. */
+const Measures = ({ ref }: { ref: Ref<Measured> }): null => {
+  const { nodesStore } = useReactFlowStoreApi();
+  useImperativeHandle(
+    ref,
+    () => ({
+      portsOf: (node) => {
+        const internals = nodesStore.getState().nodeLookup.get(node)?.internals;
+        return internals == null ? [] : BaseDiagram.portsOf(internals);
+      },
+      sizeOf: (node) => {
+        const measured = nodesStore.getState().nodeLookup.get(node)?.measured;
+        if (measured?.width == null || measured.height == null) return null;
+        return { width: measured.width, height: measured.height };
+      },
+    }),
+    [nodesStore],
+  );
   return null;
 };
 
@@ -197,15 +238,16 @@ export const Schematic = ({
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
 
-  const isValidConnection: IsValidConnection = (c) =>
-    port.free(edgesRef.current, c.source, {
-      node: c.target,
-      param: c.targetHandle ?? "",
-    }) &&
-    port.free(edgesRef.current, c.target, {
-      node: c.source,
-      param: c.sourceHandle ?? "",
-    });
+  const measuredRef = useRef<Measured>(null);
+  const isValidConnection: IsValidConnection = (c) => {
+    const portsOf = (node: string) => measuredRef.current?.portsOf(node) ?? [];
+    const target = { node: c.target, param: c.targetHandle ?? "" };
+    const source = { node: c.source, param: c.sourceHandle ?? "" };
+    return (
+      port.free(edgesRef.current, c.source, target, portsOf(c.target)) &&
+      port.free(edgesRef.current, c.target, source, portsOf(c.source))
+    );
+  };
 
   // A lock keeps its items through a delete.
   const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) => {
@@ -250,7 +292,9 @@ export const Schematic = ({
     const channels = Channel.filterHaulItems(items);
     if (event == null) return [...valid, ...channels];
     const position = xy.truncate(calculateCursorPosition(event), 0);
-    valid.forEach(({ data }) => handleAddNode({ ...data, position }));
+    // A part dropped inside a container joins it.
+    const parent = Group.containerAt(nodesRef.current, position) ?? undefined;
+    valid.forEach(({ data }) => handleAddNode({ ...data, position, parent }));
     if (channels.length > 0) {
       const target = event.target instanceof Element ? event.target : null;
       const node =
@@ -267,7 +311,7 @@ export const Schematic = ({
   };
 
   // In view mode, a drop could rebind the channel of a symbol that runs hardware.
-  const dropProps = Haul.useDrop({
+  const dropProps = Haul.useDropTarget({
     type: "Schematic",
     key,
     canDrop: (props) =>
@@ -303,12 +347,15 @@ export const Schematic = ({
     onCut: handleClipboardSelect,
     onPaste: handleClipboardSelect,
     container: ref,
+    sizeOf: (node) => measuredRef.current?.sizeOf(node) ?? null,
   });
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
   const placerRef = useRef<Placement.PlacerHandle>(null);
   const handlePlace = (key: string) => {
-    onSelectionChange?.([key], { placed: true });
+    onSelectionChange?.(Group.withMembers([key], parentOfRef.current), {
+      placed: true,
+    });
     focusCanvas();
   };
   const duplicating = useDuplicate({
@@ -344,13 +391,14 @@ export const Schematic = ({
     if (freed != null) select(freed, null);
   };
 
+  const isJunction = (key: string): boolean => {
+    const config = configsRef.current[key];
+    return config != null && Node.isConfig(config) && Node.isJunction(config);
+  };
+
   // A press on a member takes its whole group, or inside a group the item of the group
   // that holds it. A junction is a grip of its lines, so a press takes it alone.
   const closureOf = (keys: string[]): string[] => {
-    const isJunction = (key: string): boolean => {
-      const config = configsRef.current[key];
-      return config != null && Node.isConfig(config) && Node.isJunction(config);
-    };
     const junctions = keys.filter(isJunction);
     const rest = keys.filter((k) => !isJunction(k));
     return unique.unique([
@@ -369,10 +417,29 @@ export const Schematic = ({
     item: string | null,
     shift: boolean,
     inBox: boolean,
+    before: readonly string[],
   ): boolean => {
     const current = selectedRef.current ?? [];
     const units = Group.unitsOf(current, parentOfRef.current, edgesRef.current);
     const multi = units.length > 1;
+    if (!shift && !multi && item != null && before.includes(item)) {
+      const parent = parentOfRef.current.get(item);
+      if (
+        parent != null &&
+        before.includes(parent) &&
+        isAssembly(configsRef.current[parent])
+      ) {
+        const drilled = Group.drillIn(
+          item,
+          parentOfRef.current,
+          Group.lockedOf(nodesRef.current),
+        );
+        if (drilled != null) {
+          select(drilled, parent);
+          return true;
+        }
+      }
+    }
     if (!inBox && (!multi || item == null || !current.includes(item))) return false;
     if (item == null) {
       if (!shift) select([]);
@@ -432,6 +499,32 @@ export const Schematic = ({
     clearHovered();
     duplicating.onDragStart(dragged, { copy: e.altKey });
   };
+  // A drag puts each part it moves in the container where the part lands, or takes it
+  // out of the container it left, in the undo step of the drag.
+  const settle = (dragged: readonly Dragged[]) => {
+    const sizes = new Map(dragged.map((n) => [n.id, n.measured]));
+    const positions = new Map(nodesRef.current.map((n) => [n.key, n.position]));
+    const actions = Group.settleActions({
+      nodes: nodesRef.current,
+      moved: dragged.map((n) => n.id),
+      centerOf: (key) => {
+        const size = sizes.get(key);
+        const at = positions.get(key);
+        if (size?.width == null || size.height == null || at == null) return null;
+        return { x: at.x + size.width / 2, y: at.y + size.height / 2 };
+      },
+    });
+    if (actions.length > 0) dispatch(actions);
+    duplicating.onDragStop();
+  };
+  const handleNodeDragStop: NonNullable<BaseDiagram.DiagramProps["onNodeDragStop"]> = (
+    _,
+    __,
+    dragged,
+  ) => settle(dragged);
+  const handleSelectionDragStop: NonNullable<
+    BaseDiagram.DiagramProps["onSelectionDragStop"]
+  > = (_, dragged) => settle(dragged);
   // A drag of the selection box is one undo step too, and ⌥ does not copy it.
   const handleSelectionDragStart: NonNullable<
     BaseDiagram.DiagramProps["onSelectionDragStart"]
@@ -621,86 +714,92 @@ export const Schematic = ({
   return (
     <Tooltip.HideProvider value={hideTooltip}>
       <FocusContext value={focused}>
-        <Diagram
-          ref={ref}
-          className={CSS.cls(
-            CSS.B("schematic"),
-            multi && CSS.BM("schematic", "multi"),
-            className,
-          )}
-          dragHandleSelector={DRAG_HANDLE_SELECTOR}
-          onNodesChange={handleNodesChange}
-          onEdgesChange={handleEdgesChange}
-          viewport={viewport}
-          onSelectionChange={handleSelectionChange}
-          edgesReconnectable={false}
-          elevateNodesOnSelect={false}
-          isValidConnection={isValidConnection}
-          onDelete={handleDelete}
-          editable={editable}
-          onDoubleClick={onDoubleClick}
-          onNodeDoubleClick={handleNodeDoubleClick}
-          onNodeMouseMove={handleNodeMouseMove}
-          onNodeMouseLeave={clearHovered}
-          onNodeDragStart={handleNodeDragStart}
-          onNodeDragStop={duplicating.onDragStop}
-          onSelectionDragStart={handleSelectionDragStart}
-          onSelectionDragStop={duplicating.onDragStop}
-          onContextMenu={handleContextMenu}
-          pointedNode={pointedAt}
-          onCopy={onCopy}
-          onCut={onCut}
-          onPaste={onPaste}
-          nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
-          edges={editable === true ? Group.pinLines(edges, pinned) : edges}
-          selected={selected}
-          {...dropProps}
-          {...props}
-        >
-          <Placement.Placer ref={placerRef} onLand={handlePlace} />
-          <Commands
-            onSelectAll={handleSelectAll}
-            onDuplicate={duplicating.duplicate}
-            onSelectKind={handleSelectKind}
-            onClearSelection={hasSelection ? handleClearSelection : undefined}
-            onUndo={undo}
-            onRedo={redo}
-            onGroup={handleGroup}
-            onUngroup={handleUngroup}
-            onToggleLock={handleToggleLock}
-            editable={editable}
-            menuKeys={editable ? (selected ?? []) : []}
-            onOpenMenu={menu == null ? undefined : handleOpenMenu}
-          />
-          <SelectionClicks
-            ref={hitsRef}
-            editable={editable === true}
-            onClick={handleSelectionClick}
-          />
-          <SelectContext value={handleSelect}>
-            <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
-          </SelectContext>
-          {editable && <Convert />}
-          {!editable &&
-            !tooltipsDisabled &&
-            hiders === 0 &&
-            hovered != null &&
-            !contextMenu.visible &&
-            hoveredConfig != null &&
-            Node.isConfig(hoveredConfig) && (
-              <Tooltip.Panel
-                key={hovered.nodeKey}
-                anchor={hovered.anchor}
-                config={hoveredConfig}
-              />
+        <SnapContext value={props.snap}>
+          <Diagram
+            ref={ref}
+            className={CSS.cls(
+              CSS.B("schematic"),
+              multi && CSS.BM("schematic", "multi"),
+              className,
             )}
-          {nodes.length === 0 && emptyContent != null && (
-            <Flex.Box center className={CSS.BE("schematic", "empty")}>
-              {emptyContent}
-            </Flex.Box>
-          )}
-          <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-        </Diagram>
+            dragHandleSelector={DRAG_HANDLE_SELECTOR}
+            onNodesChange={handleNodesChange}
+            onEdgesChange={handleEdgesChange}
+            viewport={viewport}
+            onSelectionChange={handleSelectionChange}
+            edgesReconnectable={false}
+            elevateNodesOnSelect={false}
+            isValidConnection={isValidConnection}
+            onDelete={handleDelete}
+            editable={editable}
+            onDoubleClick={onDoubleClick}
+            onNodeDoubleClick={handleNodeDoubleClick}
+            onNodeMouseMove={handleNodeMouseMove}
+            onNodeMouseLeave={clearHovered}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={handleNodeDragStop}
+            onSelectionDragStart={handleSelectionDragStart}
+            onSelectionDragStop={handleSelectionDragStop}
+            onContextMenu={handleContextMenu}
+            pointedNode={pointedAt}
+            isJunction={isJunction}
+            onCopy={onCopy}
+            onCut={onCut}
+            onPaste={onPaste}
+            nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
+            edges={editable === true ? Group.pinLines(edges, pinned) : edges}
+            selected={selected}
+            {...dropProps}
+            {...props}
+          >
+            <Placement.Placer ref={placerRef} onLand={handlePlace} />
+            <Measures ref={measuredRef} />
+            <Commands
+              onSelectAll={handleSelectAll}
+              onDuplicate={duplicating.duplicate}
+              onSelectKind={handleSelectKind}
+              onClearSelection={hasSelection ? handleClearSelection : undefined}
+              onUndo={undo}
+              onRedo={redo}
+              onGroup={handleGroup}
+              onUngroup={handleUngroup}
+              onToggleLock={handleToggleLock}
+              editable={editable}
+              menuKeys={editable ? (selected ?? []) : []}
+              onOpenMenu={menu == null ? undefined : handleOpenMenu}
+            />
+            {editable && selected != null && <DimensionGrips selected={selected} />}
+            <SelectionClicks
+              selected={selected}
+              ref={hitsRef}
+              editable={editable === true}
+              onClick={handleSelectionClick}
+            />
+            <SelectContext value={handleSelect}>
+              <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
+            </SelectContext>
+            {editable && <Convert />}
+            {!editable &&
+              !tooltipsDisabled &&
+              hiders === 0 &&
+              hovered != null &&
+              !contextMenu.visible &&
+              hoveredConfig != null &&
+              Node.isConfig(hoveredConfig) && (
+                <Tooltip.Panel
+                  key={hovered.nodeKey}
+                  anchor={hovered.anchor}
+                  config={hoveredConfig}
+                />
+              )}
+            {nodes.length === 0 && emptyContent != null && (
+              <Flex.Box center className={CSS.BE("schematic", "empty")}>
+                {emptyContent}
+              </Flex.Box>
+            )}
+            <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+          </Diagram>
+        </SnapContext>
       </FocusContext>
     </Tooltip.HideProvider>
   );

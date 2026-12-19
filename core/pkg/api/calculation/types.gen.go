@@ -49,7 +49,7 @@ type RetrieveResponse struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RetrieveResponse) Validate() error {
-	v := validate.New("RetrieveResponse")
+	v := validate.New()
 	for i := range r.Calculations {
 		v.Exec(func() error {
 			return validate.PathedError(r.Calculations[i].Validate(), "calculations", strconv.Itoa(i))

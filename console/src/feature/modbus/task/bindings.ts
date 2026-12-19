@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { caseconv, DataType, id, map } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -106,7 +106,7 @@ export const heldBy = (
 ): ((entry: Channel, key: channel.Key) => boolean) => {
   const held = new Map<channel.Key, string[]>();
   for (const c of holders)
-    if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
+    if (c.channel !== 0) map.getOrInsert(held, c.channel, () => []).push(c.key);
   return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
 };
 
@@ -142,50 +142,76 @@ const writesOverlap = (
 };
 
 export interface Bindings {
-  reads?: modbus.server.Read[];
-  writes?: modbus.server.Write[];
+  reads?: Omit<modbus.server.Read, "key">[];
+  writes?: Omit<modbus.server.Write, "key">[];
 }
+
+interface Binding {
+  key: string;
+  channel: channel.Key;
+}
+
+// Returns the actions that bind each wanted binding in the list at path, in order. A
+// binding that the list already holds gives no action. Each wanted binding needs a key
+// that no other binding ever had. With a reused key, the Core would skip the insert, or
+// a remove from a stale copy would delete a newer binding.
+const stage = <B extends Binding>(
+  path: "reads" | "writes",
+  stored: B[],
+  wanted: B[],
+  sameValue: (a: B, b: B) => boolean,
+  conflicts: (a: B, b: B) => boolean,
+): modbus.server.Action[] => {
+  const actions: modbus.server.Action[] = [];
+  let next = stored;
+  for (const w of wanted) {
+    if (next.some((b) => b.channel === w.channel && sameValue(b, w))) continue;
+    const replaced = next.filter((b) => b.channel === w.channel || conflicts(b, w));
+    actions.push(
+      ...replaced.map(({ key }) => modbus.server.remove({ path: [path], key })),
+      // The value takes the snake_case form that the Core stores. No entry has an empty
+      // key, so the binding goes last.
+      modbus.server.insert({
+        path: [path],
+        value: caseconv.camelToSnake(w),
+        after: "",
+      }),
+    );
+    next = [...next.filter((b) => !replaced.includes(b)), w];
+  }
+  return actions;
+};
+
+const sameRead = (a: modbus.server.Read, b: modbus.server.Read): boolean =>
+  a.index === b.index && locationKey(a.location) === locationKey(b.location);
 
 /**
  * Binds channels to their values on the server. A binding replaces the binding of the
  * same channel, a read binding of the same value and index, and a write binding that
  * sets one of its addresses. Sends nothing when the server already holds each binding.
+ * @throws {ValidationError} if another deploy bound the channel, or the value, of a
+ * binding since the server was read.
  */
 export const bind = async (
   client: Synnax,
   server: modbus.server.Server,
   { reads = [], writes = [] }: Bindings,
 ): Promise<void> => {
-  let nextReads = server.reads;
-  let readsChanged = false;
-  for (const r of reads) {
-    const key = locationKey(r.location);
-    const same = (b: modbus.server.Read) =>
-      locationKey(b.location) === key && b.index === r.index;
-    if (nextReads.some((b) => same(b) && b.channel === r.channel)) continue;
-    readsChanged = true;
-    nextReads = [...nextReads.filter((b) => b.channel !== r.channel && !same(b)), r];
-  }
-  let nextWrites = server.writes;
-  let writesChanged = false;
-  for (const w of writes) {
-    const key = locationKey(w.location);
-    if (
-      nextWrites.some((b) => locationKey(b.location) === key && b.channel === w.channel)
-    )
-      continue;
-    writesChanged = true;
-    nextWrites = [
-      ...nextWrites.filter(
-        (b) => b.channel !== w.channel && !writesOverlap(b.location, w.location),
-      ),
-      w,
-    ];
-  }
-  const actions: modbus.server.Action[] = [];
-  if (readsChanged)
-    actions.push(modbus.server.set({ path: ["reads"], value: nextReads }));
-  if (writesChanged)
-    actions.push(modbus.server.set({ path: ["writes"], value: nextWrites }));
+  const actions = [
+    ...stage(
+      "reads",
+      server.reads,
+      reads.map((r) => ({ ...r, key: id.create() })),
+      sameRead,
+      sameRead,
+    ),
+    ...stage(
+      "writes",
+      server.writes,
+      writes.map((w) => ({ ...w, key: id.create() })),
+      (a, b) => locationKey(a.location) === locationKey(b.location),
+      (a, b) => writesOverlap(a.location, b.location),
+    ),
+  ];
   if (actions.length > 0) await client.modbus.servers.dispatch(server.key, actions);
 };

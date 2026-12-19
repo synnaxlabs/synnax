@@ -13,23 +13,23 @@ import {
   color,
   type destructor,
   dimensions,
-  type GLBufferController,
   id,
   type runtime,
   scale,
   xy,
 } from "@synnaxlabs/x";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
+import { Buffers, GLData } from "@/vis/render/buffers";
 import { clear } from "@/vis/render/clear";
 import { GPUTimer } from "@/vis/render/gpu";
 import { Loop } from "@/vis/render/loop";
-import { createBufferController, Stats } from "@/vis/render/stats";
+import { createCountedGL, Stats } from "@/vis/render/stats";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -107,12 +107,16 @@ export class Context {
   readonly loop: Loop;
   /** Records what each frame draws while on. See {@link enableStats}. */
   readonly stats = new Stats();
+  /** The GL data of each series, shared by its buffer and the reduction of lines. */
+  readonly glData = new GLData();
   /** Buffers series data on the GL context, and counts each buffer in the stats. */
-  readonly buffers: GLBufferController;
+  readonly buffers: Buffers;
   /** See the @link{clear.Program} for why this is necessary. */
   private clearProgram?: clear.Program;
   private readonly os: runtime.OS;
-  private static readonly CONTEXT_KEY = CSS.B("render-context");
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    CSS.B("render-context"),
+  );
   private readonly addStatus: status.Adder;
   /** One key for the lost and restored statuses, so the restore replaces the loss. */
   private readonly statusKey = id.create();
@@ -181,7 +185,11 @@ export class Context {
     this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
 
     this.gl = gl;
-    this.buffers = createBufferController(this.stats, gl, () => this._generation);
+    this.buffers = new Buffers(
+      createCountedGL(this.stats, gl),
+      () => this._generation,
+      this.glData,
+    );
     this.configureGL();
     if (framePort != null) {
       const copy = new OffscreenCanvas(0, 0).getContext("2d");
@@ -221,11 +229,11 @@ export class Context {
   }
 
   static useOptional(ctx: aether.Context): Context | null {
-    return ctx.getOptional<Context>(Context.CONTEXT_KEY);
+    return ctx.getOptional(Context.CONTEXT_KEY);
   }
 
   static use(ctx: aether.Context): Context {
-    return ctx.get<Context>(Context.CONTEXT_KEY);
+    return ctx.get(Context.CONTEXT_KEY);
   }
 
   update(ctx: aether.Context): void {

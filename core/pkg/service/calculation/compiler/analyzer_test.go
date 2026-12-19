@@ -310,6 +310,7 @@ var _ = Describe("Analyze", func() {
 		Expect(err).To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
 		Expect(res.ChanDataType).To(BeZero())
 	})
 
@@ -325,6 +326,7 @@ var _ = Describe("Analyze", func() {
 			},
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
+		Expect(res.Deps).To(Equal(channel.Keys{}))
 		Expect(res.ChanDataType).To(BeZero())
 	})
 
@@ -431,6 +433,39 @@ var _ = Describe("Analyze", func() {
 			},
 		)
 	})
+
+	DescribeTable(
+		"TextOrder",
+		func(ctx SpecContext, expression string, order channel.Keys) {
+			names := []string{"a", "b", "c"}
+			r := make(StaticResolver, 0, len(names))
+			for i, name := range names {
+				r = append(r, symbol.Symbol{
+					Name: name,
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F64()),
+					ID:   30 - 10*i,
+				})
+			}
+			a := compiler.NewAnalyzer(r, nil)
+			res := MustSucceed(analyze(ctx, a, formula{
+				Name:       "calc",
+				Expression: expression,
+			}))
+			Expect(res.TextOrder).To(Equal(order))
+			Expect(res.Deps).To(ConsistOf(order))
+		},
+		Entry("against key order", "return a + b", channel.Keys{30, 20}),
+		Entry("with key order", "return b + a", channel.Keys{20, 30}),
+		Entry("for a repeated read", "return c * a + c", channel.Keys{10, 30}),
+		Entry("in parentheses", "return c + b * (a - c)", channel.Keys{10, 20, 30}),
+		Entry(
+			"across statements",
+			"x := b * 2.0\nreturn a + x",
+			channel.Keys{20, 30},
+		),
+		Entry("for no read", "return 1 + 2", channel.Keys{}),
+	)
 
 	Describe("Deps", func() {
 		It(
@@ -726,8 +761,30 @@ var _ = Describe("Analyze", func() {
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))
+			Expect(res.Deps).To(Equal(channel.Keys{}))
 			Expect(res.ChanDataType).To(BeZero())
 		})
+
+		It("Should return the channels that an expression with no value reads",
+			func(ctx SpecContext) {
+				r := StaticResolver{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   10,
+					},
+				}
+				a := compiler.NewAnalyzer(r, nil)
+				res, err := analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "x := sensor * 2.0",
+				})
+				Expect(err).To(MatchError(ContainSubstring(`"calc" returns no value`)))
+				Expect(res.Deps).To(Equal(channel.Keys{10}))
+				Expect(res.ChanDataType).To(BeZero())
+			},
+		)
 
 		It("Should not resolve program.exit, which stops an Arc task", func(
 			ctx SpecContext,

@@ -20,10 +20,6 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <csignal>
-
-#include <sys/resource.h>
 #endif
 
 #include "absl/crc/crc32c.h"
@@ -31,6 +27,7 @@
 
 #include "x/cpp/fs/file.h"
 #include "x/cpp/fs/fs.h"
+#include "x/cpp/fs/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -187,30 +184,6 @@ std::vector<Record> read_all(Reader &reader) {
 }
 }
 
-#ifndef _WIN32
-/// @brief makes each write of the process past limit bytes of a file fail with EFBIG
-/// until it is destroyed.
-class FileSizeLimit {
-    rlimit prev{};
-    void (*prev_handler)(int);
-
-public:
-    explicit FileSizeLimit(const rlim_t limit): prev_handler(signal(SIGXFSZ, SIG_IGN)) {
-        getrlimit(RLIMIT_FSIZE, &this->prev);
-        const rlimit next{.rlim_cur = limit, .rlim_max = this->prev.rlim_max};
-        setrlimit(RLIMIT_FSIZE, &next);
-    }
-
-    FileSizeLimit(const FileSizeLimit &) = delete;
-    FileSizeLimit &operator=(const FileSizeLimit &) = delete;
-
-    ~FileSizeLimit() {
-        setrlimit(RLIMIT_FSIZE, &this->prev);
-        signal(SIGXFSZ, this->prev_handler);
-    }
-};
-#endif
-
 class JournalTest : public ::testing::Test {
 protected:
     std::filesystem::path dir;
@@ -260,10 +233,10 @@ TEST_F(JournalTest, DropsTheBufferOfAFailedWrite) {
     ASSERT_EQ(writer->buffered(), 0);
     ASSERT_EQ(std::filesystem::file_size(this->path), flushed);
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(100, 'b')}));
-    ASSERT_GT(writer->buffered(), 0);
+    ASSERT_EQ(writer->buffered(), 109);
     x::errors::Error err;
     {
-        FileSizeLimit limit(flushed);
+        x::fs::FileSizeLimit limit(flushed);
         err = writer->write({.type = 1, .payload = std::string(200, 'c')});
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
@@ -292,7 +265,7 @@ TEST_F(JournalTest, CutsBackAPartWrittenBuffer) {
     const auto buffered = writer->buffered();
     x::errors::Error err;
     {
-        FileSizeLimit limit(flushed + buffered + 10);
+        x::fs::FileSizeLimit limit(flushed + buffered + 10);
         err = writer->write({.type = 1, .payload = std::string(200, 'c')});
     }
     ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
@@ -311,7 +284,7 @@ TEST_F(JournalTest, WritesItsBufferAtAClose) {
         Writer::open({.path = this->path, .magic = SEGMENT, .buffer_bytes = 256})
     );
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
-    ASSERT_GT(writer->buffered(), 0);
+    ASSERT_EQ(writer->buffered(), 19);
     ASSERT_NIL(writer->close());
     const auto records = read_all(*this->open_reader());
     ASSERT_EQ(records.size(), 1);
@@ -369,7 +342,7 @@ TEST_F(JournalTest, WritesItsBufferAtASync) {
     const auto start = std::filesystem::file_size(this->path);
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(10, 'a')}));
     ASSERT_NIL(writer->write({.type = 1, .payload = std::string(20, 'b')}));
-    EXPECT_GT(writer->buffered(), 0);
+    EXPECT_EQ(writer->buffered(), 48);
     EXPECT_GT(writer->pos(), start);
     EXPECT_EQ(std::filesystem::file_size(this->path), start);
     ASSERT_NIL(writer->sync());
@@ -482,7 +455,7 @@ TEST_F(JournalTest, RecordFromAnotherFileFailsChecksum) {
     append_file(this->path, read_file(other).substr(HEADER_SIZE));
     const auto reader = this->open_reader();
     EXPECT_EQ(read_all(*reader).size(), 1);
-    EXPECT_GT(reader->cut(), 0);
+    EXPECT_EQ(reader->cut(), 15);
 }
 
 /// @brief it should return CORRUPT for a file start with a flipped bit.

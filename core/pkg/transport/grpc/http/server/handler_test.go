@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/http/server/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/http/server/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -37,7 +38,7 @@ func newServer() svcserver.Server {
 		Address:               net.Address{Host: "api.local"},
 		Timeout:               telem.Second,
 		MaxConcurrentRequests: 6,
-		Auth:                  svcserver.Auth{Variant: svcserver.NoneAuth{}},
+		Auth:                  auth.Auth{Variant: auth.NoneAuth{}},
 		HealthCheck: svcserver.HealthCheck{
 			Method:      http.MethodGet,
 			Headers:     []http.Header{},

@@ -99,4 +99,69 @@ var _ = Describe("KeepTimed", func() {
 		filtered := telem.MultiFrame(keys, series).KeepTimed(set.New[uint32](3), nil)
 		Expect(filtered.KeysSlice()).To(Equal([]uint32{3, 1003}))
 	})
+
+	Describe("Many clocks", func() {
+		// clocked returns a frame of n data series, each on its own clock, and their
+		// time series, with a second data series on each of the first two clocks.
+		clocked := func(n uint32) telem.Frame[uint32] {
+			var (
+				keys   = make([]uint32, 0, 2*n+2)
+				series = make([]telem.Series, 0, 2*n+2)
+			)
+			for i := range n {
+				clock := 1000 + i
+				keys = append(keys, i, clock)
+				series = append(
+					series,
+					onClock(telem.NewSeriesV(float32(i)), clock),
+					onClock(telem.NewSeriesSecondsTSV(telem.TimeStamp(i)), clock),
+				)
+			}
+			for i := range uint32(2) {
+				keys = append(keys, 500+i)
+				series = append(series, onClock(telem.NewSeriesV(float32(i)), 1000+i))
+			}
+			return telem.MultiFrame(keys, series)
+		}
+
+		// timed returns the keys of a frame from clocked that KeepTimed keeps for
+		// the data keys up to n.
+		timed := func(n uint32, kept ...uint32) []uint32 {
+			out := make([]uint32, 0, 2*n+uint32(len(kept)))
+			for i := range n {
+				out = append(out, i, 1000+i)
+			}
+			return append(out, kept...)
+		}
+
+		It("Should keep the time series of many kept series", func() {
+			keys := set.New[uint32](500, 501)
+			for i := range uint32(12) {
+				keys.Add(i)
+			}
+			filtered := clocked(20).KeepTimed(keys, nil)
+			Expect(filtered.KeysSlice()).To(Equal(timed(12, 500, 501)))
+		})
+
+		It("Should keep the time series of many kept series in a large frame", func() {
+			keys := set.New[uint32](500, 501)
+			for i := range uint32(100) {
+				keys.Add(i)
+			}
+			filtered := clocked(130).KeepTimed(keys, nil)
+			Expect(filtered.KeysSlice()).To(Equal(timed(100, 500, 501)))
+		})
+
+		It("Should keep no time series that only untimed series name", func() {
+			keys := set.New[uint32]()
+			for i := range uint32(12) {
+				keys.Add(i)
+			}
+			filtered := clocked(20).KeepTimed(keys, set.New[uint32](0, 1))
+			Expect(filtered.KeysSlice()).To(Equal(append(
+				[]uint32{0, 1},
+				timed(12)[4:]...,
+			)))
+		})
+	})
 })

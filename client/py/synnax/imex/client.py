@@ -9,8 +9,9 @@
 
 from typing import Literal
 
-from freighter import FileTransport
+from freighter import FileTransport, RequestTooLarge
 from synnax import group, resource
+from synnax.exceptions import TooLargeError, _too_large
 from x.fs import FilePath
 
 Encoding = Literal["JSON"]
@@ -50,15 +51,20 @@ class Client:
             import back. Symbols take no parent.
         :param group: the group to put the imported resource in, if any.
         :returns: the new resource's resource ID.
+        :raises TooLargeError: If the client, the Core or a proxy refuses the file
+            because of its size.
         """
         params: dict[str, str] = {}
         if parent is not None:
             params["parent"] = str(parent)
         if group is not None:
             params["group"] = str(group)
-        return self._file_transport.upload(
-            "/imex/import", source, resource.ID, params=params
-        )
+        try:
+            return self._file_transport.upload(
+                "/imex/import", source, resource.ID, params=params
+            )
+        except RequestTooLarge as e:
+            raise TooLargeError(_too_large("file", e)) from e
 
     def export(self, id: resource.ID, dest: FilePath) -> None:
         """Exports the resource identified by id, streaming it into dest.

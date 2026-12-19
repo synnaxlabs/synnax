@@ -43,7 +43,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("label")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -60,7 +60,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Label]
+	table   *gorp.Table[Key, *Label]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -79,7 +79,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Label]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Label]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -87,7 +87,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Migrations: versions.Migrations,
 		// A named color delete puts its color in each label that uses it. No label
 		// write does that, so the service sets the color that the label keeps.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, l Label) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Label) error {
 			s.state.Dispatcher().Attach(
 				tx,
 				l.Key,
@@ -102,11 +102,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	return s, nil
 }
 
-// Close releases the resources of the service. Call it when the service is done.
+// Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
 
 // Changes returns the changes that c made to labels.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Label] {
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Label] {
 	return s.table.Changes(c)
 }
 

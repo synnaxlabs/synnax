@@ -26,8 +26,6 @@ import { MultiEdit } from "@/platform/multiedit";
 
 type Config = Schematic.ElementConfig;
 
-const SCALE_BOUNDS = { lower: 5, upper: 1000 };
-
 const SECONDARY_COLORS: Array<[Schematic.MainColorField, string]> = [
   ["strokeColor", "Stroke"],
   ["fillColor", "Fill"],
@@ -49,14 +47,68 @@ const colorsOf = (config: Config): boolean =>
     (f) => Category.FIELDS.get(config.variant)?.has(f) === true,
   );
 
-/** @returns whether the Style tab has a field for any of the configs. */
-export const hasStyle = (configs: Map<string, Config>): boolean =>
-  declaresTab(configs, "style") || linesOf(configs).size > 0;
+interface GridValve {
+  key: string;
+  config: schematic.SymbolNodeConfig;
+  /** The built-in name that the node draws. */
+  name: string;
+  pair: Schematic.Node.Valves.Pair;
+}
+
+const gridValvesOf = (configs: Map<string, Config>): GridValve[] =>
+  [...configs].flatMap(([key, config]) => {
+    if (config.variant !== "symbol" || config.spec.type !== "builtin") return [];
+    const { name } = config.spec;
+    const pair = Schematic.Node.Valves.pairOf(name);
+    return pair == null ? [] : [{ key, config, name, pair }];
+  });
+
+interface Container {
+  key: string;
+  config: schematic.GroupBoxNodeConfig;
+  wall: schematic.Wall;
+}
+
+const containersOf = (configs: Map<string, Config>): Container[] =>
+  [...configs].flatMap(([key, config]) =>
+    config.variant === Schematic.Node.GroupBox.VARIANT && config.wall != null
+      ? [{ key, config, wall: config.wall }]
+      : [],
+  );
 
 /**
- * The colors, the symbol size, and the line style of several elements. One Color field
- * sets the main color of each element. Stroke, Fill, and Text show for the elements
- * where they are not the main color.
+ * outerContainerOf returns the one container of the selection that no other container
+ * of it holds, as a click on a container selects the containers inside it too. It
+ * returns null when the selection holds no container, or two side by side.
+ */
+const outerContainerOf = (
+  configs: Map<string, Config>,
+  parentOf: ReadonlyMap<string, string>,
+): Container | null => {
+  const containers = containersOf(configs);
+  const keys = new Set(containers.map(({ key }) => key));
+  const outer = containers.filter(({ key }) => {
+    for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
+      if (keys.has(p)) return false;
+    return true;
+  });
+  return outer.length === 1 ? outer[0] : null;
+};
+
+/** @returns whether the Style tab has a field for any of the configs. */
+export const hasStyle = (
+  configs: Map<string, Config>,
+  parentOf: ReadonlyMap<string, string>,
+): boolean =>
+  declaresTab(configs, "style") ||
+  linesOf(configs).size > 0 ||
+  outerContainerOf(configs, parentOf) != null;
+
+/**
+ * The wall of a container, the valve parts, the colors, the symbol size, the pipe ends,
+ * and the line style of several elements. The wall shows when one container of the
+ * selection holds the others. One Color field sets the main color of each element.
+ * Stroke, Fill, and Text show for the elements where they are not the main color.
  */
 export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const theme = Theming.use();
@@ -95,21 +147,84 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   const mainValues = mainColors
     .flatMap(({ field, of }) => of().colors(field, (c) => fallbackOf(field, c)))
     .map((v, _, all) => ({ ...v, fallback: all[0].fallback }));
+  const colorConfigs = filter(configs, (c) => c.variant !== "vacuum");
   const secondary = SECONDARY_COLORS.map(([field, label]) => ({
     field,
     label,
-    sel: over((c) => Category.mainColorOf(c) !== field),
+    sel: over((c) => c.variant !== "vacuum" && Category.mainColorOf(c) !== field),
   })).filter(({ field, sel }) => sel.has(field));
-  const refs = colorRefsOf(configs);
+  const refs = colorRefsOf(colorConfigs);
   const hasColors = mainColors.length > 0 || secondary.length > 0 || refs.length > 0;
-  const colored = [...configs.values()].filter(colorsOf).length;
+  const colored = [...colorConfigs.values()].filter(colorsOf).length;
 
-  const scales = selection.values("scale").map((s) => s ?? 1);
-  const scale = MultiEdit.common(scales);
+  const joined = over(
+    (c) =>
+      (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
+  );
+  const ends = joined.values("ends");
+  const fitted = Schematic.useFittedCoils();
+  const scalable = [...configs].flatMap(([key, base]) =>
+    "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
+      ? [{ key, base }]
+      : [],
+  );
+  const scale = MultiEdit.common(scalable.map(({ base }) => base.scale));
+  const handleScale = (percent: number): void => {
+    const value = parseFloat((percent / 100).toFixed(2));
+    handleChange(
+      scalable.map(({ key, base }) => ({
+        key,
+        base,
+        next: { ...base, scale: Schematic.Node.Form.clampScale(base, value) },
+      })),
+    );
+  };
   const lines = linesOf(configs);
+  const valves = gridValvesOf(configs);
+  const parentOf = Schematic.useParentOf();
+  const container = outerContainerOf(configs, parentOf);
+  const handleWall = ({ key, config }: Container, wall: schematic.Wall): void =>
+    handleChange([{ key, base: config, next: { ...config, wall } }]);
+  // A pick sets one part of each valve, and each keeps its other part.
+  const handleValve = (change: Partial<Schematic.Node.Valves.Pair>): void =>
+    handleChange(
+      valves.map(({ key, config, name }) => ({
+        key,
+        base: config,
+        next: Schematic.Node.changeBuiltin(
+          config,
+          Schematic.Node.Valves.pick(name, change),
+        ),
+      })),
+    );
 
   return (
     <Form.Sections x>
+      {container != null && (
+        <Form.Section title="Container">
+          <Schematic.Node.GroupBox.WallFields
+            key={container.key}
+            value={container.wall}
+            onChange={(wall) => handleWall(container, wall)}
+          />
+        </Form.Section>
+      )}
+      <Schematic.Node.DimensionFields
+        configs={configs}
+        onChange={handleChange}
+        reach={(count) => <Reach count={count} total={total} />}
+      />
+      {valves.length > 0 && (
+        <Form.Section
+          title="Valve"
+          actions={<Reach count={valves.length} total={total} />}
+        >
+          <Schematic.Node.Valves.Fields
+            pairs={valves.map((v) => v.pair)}
+            onChange={handleValve}
+          />
+        </Form.Section>
+      )}
       {hasColors && (
         <MultiEdit.ColorsSection actions={<Reach count={colored} total={total} />}>
           {mainColors.length > 0 && (
@@ -130,18 +245,33 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
           <MultiEdit.SelectionColors refs={refs} onChange={selection.setColors} />
         </MultiEdit.ColorsSection>
       )}
-      {scales.length > 0 && (
+      {scalable.length > 0 && (
         <Form.Section
           title="Symbol size"
-          actions={<Reach count={scales.length} total={total} />}
+          actions={<Reach count={scalable.length} total={total} />}
         >
           <Input.Item label="Scale" align="start" padHelpText={false}>
             <Input.Numeric
-              bounds={SCALE_BOUNDS}
+              bounds={Schematic.Node.Form.scaleBounds(scalable.map(({ base }) => base))}
               endContent="%"
               value={scale == null ? undefined : Math.round(scale * 100)}
               placeholder="Mixed"
-              onChange={(v) => selection.set("scale", parseFloat((v / 100).toFixed(2)))}
+              onChange={handleScale}
+            />
+          </Input.Item>
+        </Form.Section>
+      )}
+      {ends.length > 0 && (
+        <Form.Section
+          title="Pipe ends"
+          actions={<Reach count={ends.length} total={total} />}
+        >
+          <Input.Item label="Ends" align="start" padHelpText={false}>
+            <Schematic.Ends.Select
+              value={ends[0]}
+              inherits
+              mixed={ends.some((e) => e !== ends[0])}
+              onChange={(v) => joined.set("ends", v)}
             />
           </Input.Item>
         </Form.Section>

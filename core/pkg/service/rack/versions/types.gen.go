@@ -28,3 +28,49 @@ type Status = v3.Status
 // Core. Racks are the integration point between the Core and physical hardware through
 // the Driver.
 type Rack = v3.Rack
+
+// Integration is a hardware integration that a rack can run. A reader drops a value it
+// does not know, so a newer Driver can report an integration that an older Core does
+// not have.
+type Integration = v3.Integration
+
+const (
+	// IntegrationArc runs Arc programs.
+	IntegrationArc Integration = v3.IntegrationArc
+	// IntegrationCAN reads and writes CAN buses.
+	IntegrationCAN Integration = v3.IntegrationCAN
+	// IntegrationEtherCAT reads and writes EtherCAT networks.
+	IntegrationEtherCAT Integration = v3.IntegrationEtherCAT
+	// IntegrationFile reads and writes files.
+	IntegrationFile Integration = v3.IntegrationFile
+	// IntegrationHTTP reads and writes HTTP servers.
+	IntegrationHTTP Integration = v3.IntegrationHTTP
+	// IntegrationKafka reads and writes Kafka clusters.
+	IntegrationKafka Integration = v3.IntegrationKafka
+	// IntegrationLabjack reads and writes LabJack devices.
+	IntegrationLabjack Integration = v3.IntegrationLabjack
+	// IntegrationModbus reads and writes Modbus devices.
+	IntegrationModbus Integration = v3.IntegrationModbus
+	// IntegrationMqtt reads and writes MQTT brokers.
+	IntegrationMqtt Integration = v3.IntegrationMqtt
+	// IntegrationNI reads and writes National Instruments hardware.
+	IntegrationNI Integration = v3.IntegrationNI
+	// IntegrationOpc reads and writes OPC UA servers.
+	IntegrationOpc Integration = v3.IntegrationOpc
+	// IntegrationPagerduty sends alerts to PagerDuty.
+	IntegrationPagerduty Integration = v3.IntegrationPagerduty
+	// IntegrationSerial reads and writes serial ports.
+	IntegrationSerial Integration = v3.IntegrationSerial
+	// IntegrationSift uploads data to Sift.
+	IntegrationSift Integration = v3.IntegrationSift
+	// IntegrationTCP reads and writes TCP servers.
+	IntegrationTCP Integration = v3.IntegrationTCP
+	// IntegrationUDP reads and writes UDP sockets.
+	IntegrationUDP Integration = v3.IntegrationUDP
+	// IntegrationWebsocket reads and writes WebSocket servers.
+	IntegrationWebsocket Integration = v3.IntegrationWebsocket
+)
+
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration { return v3.IntegrationValues() }

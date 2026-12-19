@@ -22,6 +22,7 @@ import {
   expectDeleted,
   expectLive,
   RoleClients,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -203,6 +204,7 @@ describe("cached reads", () => {
       const off = client.access.roles.watch(r.key).onChange((res) => results.push(res));
       try {
         await client.access.roles.retrieve(r.key);
+        await waitForStreamLive(client.connection);
         await remote.access.roles.delete(r.key);
         await expect
           .poll(() =>

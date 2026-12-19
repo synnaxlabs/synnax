@@ -17,13 +17,13 @@ import synnax as sy
 from tests.bus import create_read_entry, create_write_target
 from tests.task_targets import TaskTargets
 
-type ReadTask = sy.tcp.ReadTask | sy.serial.ReadTask
-type WriteTask = sy.tcp.WriteTask | sy.serial.WriteTask
+type ReadTask = sy.tcp.ReadTask | sy.serial.ReadTask | sy.websocket.ReadTask
+type WriteTask = sy.tcp.WriteTask | sy.serial.WriteTask | sy.websocket.WriteTask
 
 
 def _transports(kind: str) -> list[object]:
-    """Returns a parameter of the kind task of each byte transport, with the framing
-    its ICD needs."""
+    """Returns a parameter of the kind task of each transport, with the framing its ICD
+    needs. A WebSocket message is a datagram, so its ICD needs none."""
     return [
         pytest.param(
             name,
@@ -35,22 +35,25 @@ def _transports(kind: str) -> list[object]:
         for name, module, framing in [
             ("tcp", sy.tcp, sy.icd.CobsFraming()),
             ("serial", sy.serial, sy.icd.CobsFraming()),
+            ("websocket", sy.websocket, None),
         ]
     ]
 
 
 def _device(transport: str, task_targets: TaskTargets) -> dict[str, Any]:
     """Returns the device argument of a task of the transport. A serial task names a
-    serial port by its UUID key, which task_targets points at a new port. A TCP task
-    names a TCP server, which must exist."""
+    serial port by its UUID key, which task_targets points at a new port. A TCP or
+    WebSocket task names a server of its own type, which must exist."""
     if transport == "serial":
         return {"device": uuid4()}
+    if transport == "websocket":
+        return {"device": task_targets.websocket_server()}
     return {"device": task_targets.tcp_server()}
 
 
 @pytest.mark.parametrize(("transport", "task_type", "framing"), _transports("ReadTask"))
 class TestReadTask:
-    """Tests for the read task configuration of each byte transport."""
+    """Tests for the read task configuration of each transport."""
 
     def test_payload_type(
         self,
@@ -94,7 +97,7 @@ class TestReadTask:
     ("transport", "task_type", "framing"), _transports("WriteTask")
 )
 class TestWriteTask:
-    """Tests for the write task configuration of each byte transport."""
+    """Tests for the write task configuration of each transport."""
 
     def test_payload_type(
         self,

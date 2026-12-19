@@ -12,23 +12,22 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, git, stub_env
 
 AGENT = Path(__file__).resolve().parents[1] / "agent"
 THREAD = "PRRT_kwDOabc-1"
 
 
 def env(gh: FakeGH) -> dict[str, str]:
-    return {
-        **os.environ,
-        "PATH": f"{gh.bin_dir}:{os.environ['PATH']}",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_AUTHOR_NAME": "Agent",
-        "GIT_AUTHOR_EMAIL": "agent@example.com",
-        "GIT_COMMITTER_NAME": "Agent",
-        "GIT_COMMITTER_EMAIL": "agent@example.com",
-    }
+    return stub_env(
+        gh.bin_dir,
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_AUTHOR_NAME="Agent",
+        GIT_AUTHOR_EMAIL="agent@example.com",
+        GIT_COMMITTER_NAME="Agent",
+        GIT_COMMITTER_EMAIL="agent@example.com",
+    )
 
 
 class Repo:
@@ -59,14 +58,7 @@ class Repo:
         )
 
     def git(self, cwd: Path, *args: str) -> str:
-        return subprocess.run(
-            ["git", *args],
-            cwd=cwd,
-            env=self.env,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
+        return git(cwd, *args, env=self.env)
 
     def commit(self, cwd: Path, name: str, text: str) -> None:
         (cwd / name).write_text(text)

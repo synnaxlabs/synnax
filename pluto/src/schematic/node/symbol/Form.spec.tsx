@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -82,7 +82,7 @@ describe("Symbol form", () => {
 
   const render = async (
     config: Partial<schematic.SymbolNodeConfig>,
-    tab: "telemetry" | "control" = "telemetry",
+    tab: "telemetry" | "control" | "style" | "label" = "telemetry",
   ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
@@ -90,6 +90,22 @@ describe("Symbol form", () => {
       schematic.symbolNodeConfigZ,
       wrapper,
     );
+
+  it.each([
+    ["an instrument bubble", "instrument_bubble", true],
+    ["a valve", "gate_valve", false],
+  ] as const)(
+    "should offer Center for the label of %s only when it holds its label inside",
+    async (_, name, center) => {
+      const { container } = await render({ spec: { type: "builtin", name } }, "label");
+      await waitFor(() =>
+        expect(
+          container.querySelector(".pluto-select-orientation__inner"),
+        ).not.toBeNull(),
+      );
+      expect(container.querySelector(".pluto--show-outer-center") != null).toBe(center);
+    },
+  );
 
   describe("sources", () => {
     it("should add a binding on the first pick of a Local source", async () => {
@@ -175,6 +191,35 @@ describe("Symbol form", () => {
       expect(value(path.states)).toEqual([
         schematic.stateBindingZ.parse({ key: "active", default: 1 }),
       ]);
+    });
+
+    it.each([20, 0])(
+      "sets a pump nominal rate of %i without exposing a lower bound",
+      async (upper) => {
+        const { findByLabelText, queryByLabelText, value } = await render({
+          spec: { type: "builtin", name: "pump" },
+        });
+        commit(await findByLabelText("Nominal"), String(upper));
+        expect(queryByLabelText("Range start")).toBeNull();
+        expect(schematic.stateBindingZ.array().parse(value(path.states))).toMatchObject(
+          [{ key: "rate", bounds: { upper } }],
+        );
+      },
+    );
+
+    it("should reset the nominal pump rate and keep its source", async () => {
+      const rate = schematic.stateBindingZ.parse({
+        key: "rate",
+        source: { type: "local", value: -4 },
+      });
+      const { findByLabelText, findByText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+        states: [rate],
+      });
+      commit(await findByLabelText("Nominal"), "20");
+      fireEvent.click(await findByText("Reset"));
+      expect(value(path.states)).toEqual([rate]);
+      expect(await findByLabelText("Nominal")).toHaveProperty("value", "100");
     });
 
     it("should replace the range of a number state", async () => {
@@ -308,6 +353,84 @@ describe("Symbol form", () => {
       );
       expect(await findByText("Commands set the local value")).toBeDefined();
     });
+  });
+
+  describe("style tab", () => {
+    it.each(["vent", "cap", "t_junction", "cross_junction", "olet_tee", "block_tee"])(
+      "leaves scale off the %s fitting",
+      async (name) => {
+        const { findByText, queryByText } = await render(
+          { spec: { type: "builtin", name } },
+          "style",
+        );
+        await findByText("Appearance");
+        expect(queryByText("Scale")).toBeNull();
+      },
+    );
+    it.each([
+      ["paddle_agitator", "Blade height"],
+      ["flare_stack", "Stack height"],
+      ["differential_pressure_transmitter", "Port spacing"],
+      ["pressure_transmitter", "Mounting height"],
+      ["immersion_coil", "Coil span"],
+      ["immersion_coil", "Coil depth"],
+    ])("shows Scale and the dedicated field for %s", async (name, label) => {
+      const { findByText } = await render({ spec: { type: "builtin", name } }, "style");
+      expect(await findByText(label)).toBeDefined();
+      expect(await findByText("Scale")).toBeDefined();
+    });
+
+    it.each(["t_junction", "cryopump", "cold_trap"])(
+      "should show the pipe ends of %s",
+      async (name) => {
+        const { findByText } = await render(
+          { spec: { type: "builtin", name } },
+          "style",
+        );
+        expect(await findByText("Pipe ends")).toBeDefined();
+      },
+    );
+
+    it("should show no pipe ends for a tee that draws a body", async () => {
+      const { findByText, queryByText } = await render(
+        { spec: { type: "builtin", name: "olet_tee" } },
+        "style",
+      );
+      await findByText("Appearance");
+      expect(queryByText("Pipe ends")).toBeNull();
+    });
+  });
+
+  describe("valve parts", () => {
+    const builtin = (name: string): schematic.symbol.Ref => ({ type: "builtin", name });
+    it.each<[string, string, string]>([
+      ["globe_valve_pneumatic", "Globe", "Pneumatic"],
+      ["solenoid_valve", "Gate", "Solenoid"],
+      ["butterfly_valve_one", "Butterfly", "None"],
+      ["valve", "Gate", "None"],
+      ["butterfly_valve_two", "Butterfly", "None"],
+    ])("should show the body and actuator of %s", async (name, body, actuator) => {
+      await render({ spec: builtin(name) }, "style");
+      expect(
+        (await screen.findByRole("button", { name: /^Body/ })).textContent,
+      ).toContain(body);
+      expect(screen.getByRole("button", { name: /^Actuator/ }).textContent).toContain(
+        actuator,
+      );
+    });
+
+    it.each(["check_valve", "normally_open_solenoid_valve", "relief_valve", "pump"])(
+      "should show no valve parts for %s",
+      async (name) => {
+        const { findByText, queryByText } = await render(
+          { spec: builtin(name) },
+          "style",
+        );
+        await findByText("Appearance");
+        expect(queryByText("Body")).toBeNull();
+        expect(queryByText("Actuator")).toBeNull();
+      },
+    );
   });
 
   describe("control tab", () => {

@@ -172,7 +172,7 @@ var (
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence main {\n    stage spin_down {\n        not math.is_finite(pump_speed) or pump_speed < 15 => next\n    }\n    stage stopped {\n        1 -> pump_stopped\n    }\n}",
+			"sequence main() {\n    stage spin_down {\n        not math.is_finite(pump_speed) or pump_speed < 15 => next\n    }\n    stage stopped {\n        1 -> pump_stopped\n    }\n}",
 		),
 	)
 	nanDoc = doc.New(
@@ -534,9 +534,10 @@ func (r *avgNode) Next(ctx node.Context) {
 	r.takeResets(ctx)
 	timed := r.HasTime(r.inputIdx)
 	// By sample time, a reset waits for a new sample at or after its stamp, so a pass
-	// that brings only a reset folds nothing. Arc flows apply it on arrival instead.
+	// that brings only a reset folds nothing. Arc flows apply it on arrival instead. A
+	// pass with no new sample and no true reset folds nothing either way.
 	byStamp := r.sampleTime && timed
-	if byStamp && r.InputStale(r.inputIdx) {
+	if r.InputStale(r.inputIdx) && (byStamp || len(r.resets) == 0) {
 		return
 	}
 	inputData := r.Input(r.inputIdx)
@@ -549,7 +550,11 @@ func (r *avgNode) Next(ctx node.Context) {
 	} else {
 		r.StampCycle(ctx, 0)
 	}
-	alignment, timeRange := r.outputBounds(inputData)
+	bounds := inputData
+	if byStamp {
+		bounds = sampleBounds(inputData, inputTime, int(inputData.Len())-1)
+	}
+	alignment, timeRange := r.outputBounds(bounds)
 	r.Output(0).Alignment = alignment
 	r.Output(0).TimeRange = timeRange
 	r.OutputTime(0).Alignment = alignment
@@ -629,17 +634,11 @@ func (r *avgNode) reduceWindows(ctx node.Context, duration telem.TimeSpan) {
 		part.Data = data.Data[first*density : end*density]
 		r.sampleCount = r.process(part, r.sampleCount, &r.acc)
 		r.windows.Data = append(r.windows.Data, r.acc.Data...)
-		last := end - 1
-		stamp = stamps.ValueAt[telem.TimeStamp](last)
-		sample := telem.Series{
-			Alignment: data.Alignment.AddSamples(uint32(last) * data.Multiple()),
-			TimeRange: telem.TimeRange{Start: stamp, End: stamp + 1},
-		}
-		alignment, timeRange := r.outputBounds(sample)
+		sample := sampleBounds(data, stamps, end-1)
 		r.ends = append(r.ends, windowEnd{
-			stamp:     stamp,
-			alignment: alignment,
-			timeRange: timeRange,
+			stamp:     sample.TimeRange.Start,
+			alignment: sample.Alignment,
+			timeRange: sample.TimeRange,
 		})
 		first = end
 	}
@@ -747,14 +746,25 @@ func (r *avgNode) partEnd(stamps telem.Series, first, end int, count int64) int 
 	return end
 }
 
-// outputBounds returns the alignment and time range of the output for inputData,
-// widened to cover the reset input.
+// sampleBounds returns an empty series with the alignment of the sample of data at i
+// and a time range of its stamp alone.
+func sampleBounds(data, stamps telem.Series, i int) telem.Series {
+	stamp := stamps.ValueAt[telem.TimeStamp](i)
+	return telem.Series{
+		Alignment: data.Alignment.AddSamples(uint32(i) * data.Multiple()),
+		TimeRange: stamp.SpanRange(1),
+	}
+}
+
+// outputBounds returns the alignment and time range of the output for inputData. An Arc
+// flow widens them to cover the reset input. By sample time, the output keeps the
+// bounds of its input, as a calculation's output keeps its primary's alignment.
 func (r *avgNode) outputBounds(
 	inputData telem.Series,
 ) (telem.Alignment, telem.TimeRange) {
 	alignment := inputData.Alignment
 	timeRange := inputData.TimeRange
-	if r.resetIdx >= 0 {
+	if r.resetIdx >= 0 && !r.sampleTime {
 		resetData := r.Input(r.resetIdx)
 		alignment += resetData.Alignment
 		if !resetData.TimeRange.Start.IsZero() &&

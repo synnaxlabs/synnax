@@ -538,6 +538,19 @@ describe("reduceAll", () => {
         ]);
         expect(tabKeys(next.root)).toEqual([b, a]);
       });
+      it("should collapse a split whose sides both empty when its tabs move out", () => {
+        const { next } = panel.reduceAll(
+          state(split("x", 0.5, leaf(c), split("y", 0.5, leaf(a), leaf(b)))),
+          [
+            panel.insertTabs({
+              tabs: [viewTab(a), viewTab(b)],
+              targetLeaf: 2,
+            }),
+          ],
+        );
+        expect(next.root.variant).toEqual("leaf");
+        expect(tabKeys(next.root)).toEqual([c, a, b]);
+      });
     });
   });
 
@@ -649,6 +662,16 @@ describe("set of the name", () => {
 describe("group and project patches", () => {
   const G1 = "11111111-1111-4111-8111-111111111111";
   const G2 = "22222222-2222-4222-8222-222222222222";
+  it.each(["group", "project"] as const)(
+    "should clear the %s with a set of null, as the Core sends it",
+    (field) => {
+      const doc = { ...state(leaf()), group: G1, project: G2 };
+      const { next } = panel.reduceAll(doc, [
+        panel.set({ path: [field], value: null }),
+      ]);
+      expect(next).not.toHaveProperty(field);
+    },
+  );
   it("should move the document into the group", () => {
     const doc = state(leaf());
     expect(

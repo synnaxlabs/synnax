@@ -255,6 +255,29 @@ var _ = Describe("Go Marshal Plugin", func() {
 		})
 
 		Context("optional field", func() {
+			It("Should drop unknown values of an enum list on decode", func() {
+				source := `
+					@go output "core/pkg/test"
+
+					Tag enum {
+						a = "a"
+
+						@unknown drop
+					}
+
+					Test struct {
+						tags Tag[]
+
+						@go marshal
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").ToContain(
+					"w.String(string(t.Tags[i]))",
+					"t.Tags = slices.DeleteFunc(t.Tags, func(v Tag) bool { return !v.IsValid() })",
+				)
+			})
+
 			It("Should generate presence flag for pointer-based optional", func() {
 				source := `
 					@go output "core/pkg/test"
@@ -706,6 +729,104 @@ var _ = Describe("Go Marshal Plugin", func() {
 						"if present {",
 					)
 			})
+		})
+
+		Context("fixed-size array fields", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Quad = float64[4]
+
+				Test struct {
+					quad  float64[4]
+					names string[2]?
+					quads Quad[]
+				}
+			`
+
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Quad = [4]float64
+
+type Test struct {
+	Quad  [4]float64
+	Names *[2]string
+	Quads []Quad
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should write no length or presence bit for a fixed-size array", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain("for i := range t.Quad {").
+					ToNotContain("len(t.Quad)", "t.Quad != nil")
+			})
+
+			It("Should build fixed-size array test values", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain("Quad: [4]float64{", "new([2]string{").
+					ToNotContain("Quad: []float64", "[]string")
+			})
+		})
+
+		Context("zero-size array fields", func() {
+			It("Should build only empty test values for a zero-size array", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						none float64[0]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(ContainSubstring("None: [0]float64{}"))
+				Expect(content).NotTo(MatchRegexp(`\[0\]float64\{[^}]`))
+			})
+		})
+
+		Context("nested optional fields", func() {
+			It(
+				"Should generate a codec that compiles for an optional inside an optional",
+				func() {
+					source := `
+					@go output "core/pkg/test"
+					@go marshal
+
+					Inner struct<T = int32> {
+						val T
+						opt int32?
+					}
+
+					Outer struct {
+						inner Inner?
+					}
+				`
+					resp := MustGenerate(source, "test", loader, marshalPlugin)
+					Expect(typeCheck(
+						MustContentOf(resp, "codec.gen.go"),
+						`package test
+
+type Inner struct {
+	Val int32
+	Opt *int32
+}
+
+type Outer struct {
+	Inner *Inner
+}
+`,
+					)).To(Succeed())
+				},
+			)
 		})
 
 		Context("map field nil preservation", func() {

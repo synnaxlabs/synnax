@@ -454,8 +454,11 @@ const extended = (segments: bounds.Bounds[], value: number): bounds.Bounds => {
 };
 
 // newestLeft returns the newest part of b that no bound of taken holds, or null when
-// they hold all of it.
+// they hold all of it. A window of one sample has no span to cut, so it stays whole
+// unless a bound of taken holds its sample.
 const newestLeft = (b: bounds.Bounds, taken: bounds.Bounds[]): bounds.Bounds | null => {
+  if (b.lower === b.upper)
+    return taken.some((t) => t.lower <= b.lower && b.lower <= t.upper) ? null : b;
   let left = [b];
   taken.forEach((t) => {
     left = left.flatMap((l) =>

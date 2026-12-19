@@ -15,7 +15,7 @@ import "github.com/synnaxlabs/x/validate"
 // ValidateLocal returns a validation error when s has neither a local port nor a
 // remote.
 func (s Socket) ValidateLocal() error {
-	v := validate.New("socket")
+	v := validate.New()
 	v.Ternary(
 		"local.port",
 		s.Local.Port == nil && s.Remote == nil,

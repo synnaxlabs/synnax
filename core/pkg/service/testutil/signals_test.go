@@ -100,3 +100,45 @@ var _ = Describe("Signals", func() {
 		Expect(renamed.Name).To(Equal("Renamed"))
 	})
 })
+
+var _ = Describe("ItPublishesEntries", Ordered, func() {
+	var (
+		env *testutil.Signals
+		svc *device.Service
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		env = testutil.OpenSignals(ctx)
+		svc = MustOpen(device.OpenService(ctx, device.ServiceConfig{
+			DB:      env.Node.DB,
+			Status:  env.Status,
+			Signals: env.Provider,
+		}))
+		env.Run()
+	})
+	testutil.ItPublishesEntries(
+		"device",
+		func() testutil.Entries[device.Device, device.Action, device.Writer] {
+			return testutil.Entries[device.Device, device.Action, device.Writer]{
+				Signals:   env,
+				Channel:   "sy_labjack_device",
+				NewWriter: svc.NewWriter,
+				New: func() device.Device {
+					return device.Device{
+						Rack:       env.Rack.EmbeddedKey,
+						Name:       "T7-0003",
+						Serial:     470010003,
+						Connection: device.ConnectionUSB,
+						Model:      device.ModelT7,
+						Ports:      device.Ports{Variant: device.T7Ports{}},
+					}
+				},
+				SetName: func(name string) device.Action {
+					return device.NewSetAction(
+						device.SetPayload{Path: []string{"name"}, Value: name},
+					)
+				},
+			}
+		},
+	)
+})

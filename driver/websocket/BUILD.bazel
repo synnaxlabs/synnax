@@ -1,0 +1,143 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "websocket",
+    srcs = ["client.cpp"],
+    hdrs = ["client.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//driver/curl",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "@curl",
+    ],
+)
+
+cc_test(
+    name = "websocket_test",
+    size = "small",
+    srcs = ["client_test.cpp"],
+    deps = [
+        ":websocket",
+        "//driver/transport",
+        "//driver/websocket/testutil",
+        "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "tasks",
+    srcs = ["factory.cpp"],
+    hdrs = ["websocket.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":websocket",
+        "//client/cpp:synnax",
+        "//client/cpp/rack",
+        "//client/cpp/status",
+        "//client/cpp/tls",
+        "//client/cpp/websocket",
+        "//client/cpp/websocket/server",
+        "//driver/bus:device",
+        "//driver/bus:factory",
+        "//driver/curl",
+        "//driver/curl:secrets",
+        "//driver/secret",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@curl",
+    ],
+)
+
+cc_test(
+    name = "tasks_test",
+    size = "small",
+    srcs = ["tasks_test.cpp"],
+    deps = [
+        ":tasks",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//client/cpp/rack",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//client/cpp/tls",
+        "//client/cpp/websocket/server",
+        "//driver/bus:factory",
+        "//driver/bus:holders",
+        "//driver/bus:receiver",
+        "//driver/bus:sender",
+        "//driver/bus:tasks",
+        "//driver/bus/testutil",
+        "//driver/common",
+        "//driver/pipeline/testutil",
+        "//driver/secret",
+        "//driver/task",
+        "//driver/transport",
+        "//driver/websocket/testutil",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "configure_test",
+    srcs = ["configure_test.cpp"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
+    deps = [
+        ":tasks",
+        "//client/cpp:synnax",
+        "//client/cpp/bus",
+        "//client/cpp/certificate",
+        "//client/cpp/channel",
+        "//client/cpp/http/auth",
+        "//client/cpp/rack",
+        "//client/cpp/secret",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//client/cpp/testutil",
+        "//client/cpp/tls",
+        "//client/cpp/websocket",
+        "//client/cpp/websocket/server",
+        "//driver/bus/testutil",
+        "//driver/secret",
+        "//driver/task",
+        "//driver/transport",
+        "//driver/websocket/testutil",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "//x/cpp/x509/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

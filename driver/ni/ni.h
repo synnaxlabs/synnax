@@ -52,7 +52,7 @@ inline x::errors::Error translate_error(const x::errors::Error &err) {
             "The network cannot keep up with the stream rate. Make the sample rate a "
             "higher multiple of the stream rate."
         )};
-    return err.skip(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS);
+    return err;
 }
 
 /// @brief groups the positions of keys by key, in order of first appearance.
@@ -150,7 +150,6 @@ class Factory final : public task::Factory {
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx;
     /// @brief the System Configuration library that the scanner uses.
     std::shared_ptr<x::lib::Lazy<syscfg::SugaredAPI>> syscfg;
-    /// @brief gives the loop thread of each clocked write task a real-time core.
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     common::TimingConfig timing_cfg;
 

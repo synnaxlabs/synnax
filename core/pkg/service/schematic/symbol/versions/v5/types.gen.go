@@ -57,7 +57,7 @@ func (SVGDrawing) isDrawingVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SVGDrawing) Validate() error {
-	v := validate.New("SVGDrawing")
+	v := validate.New()
 	v.NotEmptyString("markup", s.Markup)
 	return v.Error()
 }
@@ -133,7 +133,7 @@ func (u Drawing) Type() DrawingType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Drawing) Validate() error {
-	v := validate.New("Drawing")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SVGDrawing:
@@ -198,7 +198,7 @@ func (e *EnumerationState) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EnumerationState) Validate() error {
-	v := validate.New("EnumerationState")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(e.Match.Validate(), "match") })
 	return v.Error()
 }
@@ -220,7 +220,7 @@ func (n *NumberState) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NumberState) Validate() error {
-	v := validate.New("NumberState")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(n.Bounds.Validate(), "bounds") })
 	return v.Error()
 }
@@ -314,7 +314,7 @@ func (u State) Type() StateType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u State) Validate() error {
-	v := validate.New("State")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case EnumerationState:
@@ -468,7 +468,7 @@ func (u Matcher) Type() MatcherType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Matcher) Validate() error {
-	v := validate.New("Matcher")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -488,7 +488,7 @@ type Command struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c Command) Validate() error {
-	v := validate.New("Command")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(c.Value.Validate(), "value") })
 	return v.Error()
 }
@@ -609,7 +609,7 @@ func (u CommandValue) Type() CommandValueType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u CommandValue) Validate() error {
-	v := validate.New("CommandValue")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -638,7 +638,7 @@ type Look struct {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l Look) Validate() error {
-	v := validate.New("Look")
+	v := validate.New()
 	if l.When != nil {
 		v.Exec(func() error { return validate.PathedError(l.When.Validate(), "when") })
 	}
@@ -776,7 +776,7 @@ func (u Condition) Type() ConditionType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Condition) Validate() error {
-	v := validate.New("Condition")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -794,6 +794,8 @@ const (
 	NodePaintType PaintType = "node"
 	// ColorPaintType is one color.
 	ColorPaintType PaintType = "color"
+	// ThemePaintType is a gray of the theme, so the paint follows the theme.
+	ThemePaintType PaintType = "theme"
 )
 
 // PaintVariant is implemented by every Paint variant.
@@ -834,8 +836,24 @@ func (ColorPaint) isPaintVariant() {}
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c ColorPaint) Validate() error {
-	v := validate.New("ColorPaint")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(c.Value.Validate(), "value") })
+	return v.Error()
+}
+
+// ThemePaint is a gray of the theme, so the paint follows the theme.
+type ThemePaint struct {
+	// Role is the gray of the theme, named by its use.
+	Role GrayRole `json:"role" msgpack:"role"`
+}
+
+func (ThemePaint) isPaintVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t ThemePaint) Validate() error {
+	v := validate.New()
+	v.Ternaryf("role", !t.Role.IsValid(), "invalid role: %v", t.Role)
 	return v.Error()
 }
 
@@ -869,6 +887,11 @@ func (u Paint) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type PaintType `json:"type"`
 			ColorPaint
 		}{Type: ColorPaintType, ColorPaint: v})
+	case ThemePaint:
+		return json.MarshalEncode(enc, struct {
+			Type PaintType `json:"type"`
+			ThemePaint
+		}{Type: ThemePaintType, ThemePaint: v})
 	default:
 		return errors.Newf("Paint: unknown variant %T", v)
 	}
@@ -930,6 +953,15 @@ func (u *Paint) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.ColorPaint
+	case ThemePaintType:
+		var v struct {
+			Type PaintType `json:"type"`
+			ThemePaint
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ThemePaint
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -951,6 +983,8 @@ func (u Paint) Type() PaintType {
 		return NodePaintType
 	case ColorPaint:
 		return ColorPaintType
+	case ThemePaint:
+		return ThemePaintType
 	}
 	return ""
 }
@@ -958,13 +992,48 @@ func (u Paint) Type() PaintType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Paint) Validate() error {
-	v := validate.New("Paint")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case ColorPaint:
 		v.Exec(variant.Validate)
+	case ThemePaint:
+		v.Exec(variant.Validate)
 	}
 	return v.Error()
+}
+
+// GrayRole is a gray of the theme, named by its use on a schematic.
+type GrayRole string
+
+const (
+	// GrayRoleGround is the gray of the canvas.
+	GrayRoleGround GrayRole = "ground"
+	// GrayRoleBox is the gray of the fill of a value box.
+	GrayRoleBox GrayRole = "box"
+	// GrayRoleWall is the gray of the edges of structure, such as a value box border.
+	GrayRoleWall GrayRole = "wall"
+	// GrayRoleQuiet is the gray of the faintest marks.
+	GrayRoleQuiet GrayRole = "quiet"
+	// GrayRoleLine is the gray of dead or shut parts and of scale lines.
+	GrayRoleLine GrayRole = "line"
+	// GrayRoleRest is the gray of units, tags, and notes.
+	GrayRoleRest GrayRole = "rest"
+	// GrayRoleText is the gray of the names of parts and readings.
+	GrayRoleText GrayRole = "text"
+	// GrayRoleKey is the gray of values and of the brightest marks.
+	GrayRoleKey GrayRole = "key"
+)
+
+// IsValid reports whether g is one of the defined GrayRole
+// values.
+func (g GrayRole) IsValid() bool {
+	switch g {
+	case GrayRoleGround, GrayRoleBox, GrayRoleWall, GrayRoleQuiet, GrayRoleLine, GrayRoleRest, GrayRoleText, GrayRoleKey:
+		return true
+	default:
+		return false
+	}
 }
 
 // MotionType is the "type" value that selects a variant of Motion.
@@ -1007,7 +1076,7 @@ func (s *SpinMotion) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SpinMotion) Validate() error {
-	v := validate.New("SpinMotion")
+	v := validate.New()
 	v.Finite("rate", s.Rate)
 	return v.Error()
 }
@@ -1031,7 +1100,7 @@ func (f *FlowMotion) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowMotion) Validate() error {
-	v := validate.New("FlowMotion")
+	v := validate.New()
 	v.Finite("rate", f.Rate)
 	return v.Error()
 }
@@ -1054,7 +1123,7 @@ func (l *LevelMotion) SetDefaults() {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LevelMotion) Validate() error {
-	v := validate.New("LevelMotion")
+	v := validate.New()
 	v.Ternaryf("side", !l.Side.IsValid(), "invalid side: %v", l.Side)
 	return v.Error()
 }
@@ -1221,7 +1290,7 @@ func (u Motion) Type() MotionType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Motion) Validate() error {
-	v := validate.New("Motion")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case SpinMotion:
@@ -1364,7 +1433,7 @@ func (u Interaction) Type() InteractionType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Interaction) Validate() error {
-	v := validate.New("Interaction")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1447,7 +1516,7 @@ func (s *Spec) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Spec) Validate() error {
-	v := validate.New("Spec")
+	v := validate.New()
 	v.Exec(func() error { return validate.PathedError(s.Drawing.Validate(), "drawing") })
 	for i := range s.Handles {
 		v.Exec(func() error { return validate.PathedError(s.Handles[i].Validate(), "handles", strconv.Itoa(i)) })
@@ -1613,7 +1682,7 @@ func (u Ref) Type() RefType {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Ref) Validate() error {
-	v := validate.New("Ref")
+	v := validate.New()
 	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
 }
@@ -1661,7 +1730,7 @@ func (s *Symbol) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s Symbol) Validate() error {
-	v := validate.New("Symbol")
+	v := validate.New()
 	v.NotEmptyString("name", s.Name)
 	v.Exec(func() error { return validate.PathedError(s.Data.Validate(), "data") })
 	return v.Error()

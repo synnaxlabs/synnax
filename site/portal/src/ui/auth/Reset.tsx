@@ -82,7 +82,7 @@ export const Reset = ({ target }: ResetProps): ReactElement => {
 
   const footer = (
     <Text.Text el="a" level="small" variant="link" href={withTarget("/login", target)}>
-      Back to log in
+      Back to login
     </Text.Text>
   );
 

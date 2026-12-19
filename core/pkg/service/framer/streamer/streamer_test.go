@@ -10,6 +10,7 @@
 package streamer_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcsvc "github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -41,10 +43,13 @@ import (
 
 var _ = Describe("Streamer", Ordered, func() {
 	var (
-		node        testutil.Node
-		channelSvc  *channel.Service
-		creator     calctestutil.Creator
-		streamerSvc *streamer.Service
+		node         testutil.Node
+		channelSvc   *channel.Service
+		creator      calctestutil.Creator
+		streamerSvc  *streamer.Service
+		calcSvc      *calcsvc.Service
+		writerSvc    *writer.Service
+		channelGraph *calcgraph.Graph
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -68,21 +73,22 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:  statusSvc,
 			Group:   groups,
 		}))
-		calcSvc := MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
+		calcSvc = MustOpen(calcsvc.OpenService(ctx, calcsvc.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
+			Framer:  node.Framer,
 		}))
 		creator = calctestutil.Creator{
 			DB:          node.DB,
 			Channel:     channelSvc,
 			Calculation: calcSvc,
 		}
-		writerSvc := MustSucceed(writer.NewService(writer.ServiceConfig{
+		writerSvc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			DB:      node.DB,
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
-		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          node.DB,
 			Calculation: calcSvc,
 			Channel:     channelSvc,
@@ -126,6 +132,41 @@ var _ = Describe("Streamer", Ordered, func() {
 			),
 		)
 
+		DescribeTable("ThrottleRate",
+			func(ctx SpecContext, rate telem.Rate, msg string) {
+				cfg := streamer.Config{ThrottleRate: rate}
+				if msg == "" {
+					MustSucceed(streamerSvc.New(ctx, cfg))
+					return
+				}
+				Expect(streamerSvc.New(ctx, cfg)).Error().To(MatchError(msg))
+			},
+			Entry("zero disables throttling", telem.Rate(0), ""),
+			Entry(
+				"a negative rate is rejected",
+				telem.Rate(-1),
+				"throttle_rate: must be greater than or equal to 0",
+			),
+			Entry("a rate with a 1ns period is accepted", telem.Rate(1e9), ""),
+			Entry(
+				"a rate above 1 GHz is rejected",
+				telem.Rate(2e9),
+				"throttle_rate: must be less than or equal to 1e+09",
+			),
+			Entry(
+				"a rate with a zero period is rejected",
+				telem.Rate(1e10),
+				"throttle_rate: must be less than or equal to 1e+09",
+			),
+			Entry(
+				"a rate with a period above the largest time span is rejected",
+				telem.Rate(1e-11),
+				"throttle_rate: must have a period of at most "+
+					telem.TimeSpanMax.String(),
+			),
+			Entry("a rate with a long period is accepted", telem.Rate(1e-9), ""),
+		)
+
 		It("Should refuse an untimed key that the streamer does not request", func(
 			ctx SpecContext,
 		) {
@@ -133,6 +174,27 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        channel.Keys{1},
 				UntimedKeys: channel.Keys{1, 2},
 			})).Error().To(MatchError("untimed_keys: channel 2 is not requested"))
+		})
+
+		DescribeTable("Should accept untimed keys that the streamer requests",
+			func(keys, untimed channel.Keys) {
+				Expect(streamer.Config{Keys: keys, UntimedKeys: untimed}.Validate()).
+					To(Succeed())
+			},
+			Entry("no untimed keys", channel.Keys{1, 2}, nil),
+			Entry("no keys and no untimed keys", nil, nil),
+			Entry("a requested key", channel.Keys{1, 2}, channel.Keys{2}),
+			Entry("a requested key twice", channel.Keys{1, 2}, channel.Keys{2, 2}),
+			Entry(
+				"every key of a request that repeats a key",
+				channel.Keys{1, 1, 2},
+				channel.Keys{1, 2},
+			),
+		)
+
+		It("Should refuse an untimed key of a streamer that requests no keys", func() {
+			Expect(streamer.Config{UntimedKeys: channel.Keys{1}}.Validate()).
+				To(MatchError("untimed_keys: channel 1 is not requested"))
 		})
 
 		It(
@@ -145,14 +207,12 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        channel.Keys{ch.Key()},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				inlet, outlet := confluencetestutil.Attach(s)
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -176,9 +236,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -188,7 +246,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(
 				streamerSvc.New(ctx, streamer.Config{Keys: keys, SendOpenAck: true}),
 			)
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -211,13 +269,11 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				keys := []channel.Key{ch.Key()}
 				cfg.SendOpenAck = true
 				s := MustSucceed(streamerSvc.New(ctx, cfg))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -268,9 +324,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
 				Keys:           []channel.Key{ch.Key()},
@@ -278,7 +332,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -364,13 +418,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			probe  confluence.Outlet[streamer.Response]
 		}
 
-		// flow runs s on an isolated context and takes its open response.
+		// flow runs s on a context of the spec and takes its open response.
 		flow := func(s streamer.Streamer) (
 			confluence.Inlet[streamer.Config],
 			confluence.Outlet[streamer.Response],
 		) {
 			GinkgoHelper()
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -498,25 +552,19 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh1 = &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh1)
 			dataCh2 = &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh2)
 		})
 
 		It("Should receive calculated values", func(ctx SpecContext) {
@@ -536,7 +584,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -582,7 +630,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					Keys:        []channel.Key{},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -621,33 +669,25 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxA)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, idxA)
 				idxB := &channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, idxB)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, idxB)
 				dataA := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: idxA.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataA)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataA)
 				dataB := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: idxB.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataB)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataB)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
@@ -666,33 +706,35 @@ var _ = Describe("Streamer", Ordered, func() {
 					Start:          telem.SecondTS,
 					Keys:           keysB,
 					ControlSubject: testSubject,
+					Sync:           new(true),
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:        []channel.Key{calculation.Key()},
 					SendOpenAck: true,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// Writer A sends [idxA, dataA] — not enough inputs to compute
-				Expect(wA.Write(frame.NewMulti(
-					keysA,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](10, 20, 30),
-					},
-				))).To(BeTrue())
-
-				// Writer B sends [idxB, dataB] — now both inputs available
+				// dataA is the primary input, and a live join drops a primary stamp
+				// with no dataB sample. wB waits for its write, so dataB is stored
+				// before the frame of dataA.
 				Expect(wB.Write(frame.NewMulti(
 					keysB,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](1, 2, 3),
+					},
+				))).To(BeTrue())
+
+				Expect(wA.Write(frame.NewMulti(
+					keysA,
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2, 3),
+						telem.NewSeriesV[float32](10, 20, 30),
 					},
 				))).To(BeTrue())
 
@@ -724,7 +766,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:        []channel.Key{calculation.Key()},
 				SendOpenAck: true,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -751,6 +793,60 @@ var _ = Describe("Streamer", Ordered, func() {
 		})
 	})
 
+	Describe("Calculations that fail to start", func() {
+		It("Should release the requests of a streamer that fails to open", func(
+			ctx SpecContext,
+		) {
+			createDouble := func() channel.Channel {
+				GinkgoHelper()
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Create(ctx, node.DB, channelSvc, &base)
+				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", base.Name),
+				}))
+			}
+			broken, healthy := createDouble(), createDouble()
+			calc := MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+				DB:           node.DB,
+				Framer:       node.Framer,
+				Writer:       writerSvc,
+				Channel:      channelSvc,
+				Calculation:  calcSvc,
+				ChannelGraph: channelGraph,
+				Compile: func(
+					compileCtx context.Context,
+					db *gorp.DB,
+					cfgs ...compiler.Config,
+				) (compiler.Module, error) {
+					mod, err := compiler.Compile(compileCtx, db, cfgs...)
+					if err == nil && cfgs[0].Channel.Key() == broken.Key() {
+						mod.WASM = []byte{1, 2, 3}
+					}
+					return mod, err
+				},
+			}))
+			defer func() { Expect(calc.Close()).To(Succeed()) }()
+			stop := StartRun(calc.Run)
+			defer stop()
+			svc := MustSucceed(streamer.NewService(streamer.ServiceConfig{
+				Framer:      node.Framer,
+				Channel:     channelSvc,
+				Calculation: calc,
+			}))
+			Expect(svc.New(ctx, streamer.Config{Keys: channel.Keys{broken.Key()}})).
+				Error().To(MatchError(ContainSubstring("failed to open calculator")))
+			rm := calc.OpenRequestManager()
+			Expect(rm.Set(ctx, channel.Keys{healthy.Key()})).To(Succeed())
+			Expect(rm.Close()).To(Succeed())
+		})
+	})
+
 	Describe("Downsampling", func() {
 		It("Should correctly downsample a factor of 2", func(ctx SpecContext) {
 			ch := &channel.Channel{
@@ -758,9 +854,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -772,7 +866,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:      true,
 				DownsampleFactor: 2,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -798,9 +892,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, ch)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, ch)
 				keys := []channel.Key{ch.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.Now(),
@@ -812,7 +904,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					SendOpenAck:      true,
 					DownsampleFactor: 2,
 				}))
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -844,27 +936,21 @@ var _ = Describe("Streamer", Ordered, func() {
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, indexCh)
 
 				dataCh1 := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh1)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataCh1)
 
 				dataCh2 := &channel.Channel{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
 				}
-				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, dataCh2)
-				})).To(Succeed())
+				Create(ctx, node.DB, channelSvc, dataCh2)
 
 				calculation := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:     UniqueChannelName(),
@@ -889,7 +975,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: 2,
 				}))
 
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -937,17 +1023,13 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, indexCh)
 			dataCh := &channel.Channel{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, dataCh)
 			total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
@@ -967,7 +1049,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:      true,
 				DownsampleFactor: factor,
 			}))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 			DeferCleanup(cancel)
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1039,9 +1121,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1051,7 +1131,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			cfg.Keys = keys
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1112,9 +1192,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1129,7 +1207,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate: throttleRate,
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1147,15 +1225,38 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})
 
+		It("Should send nothing when its input closes first", func(ctx SpecContext) {
+			ch := &channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Create(ctx, node.DB, channelSvc, ch)
+			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:         []channel.Key{ch.Key()},
+				ThrottleRate: telem.Rate(5),
+			}))
+			sCtx, cancel := signal.Isolated()
+			inlet, outlet := confluencetestutil.Attach(s)
+			defer cancel()
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			select {
+			case res, ok := <-outlet.Outlet():
+				Expect(ok).To(BeFalse(), "unexpected response: %v", res)
+			case <-time.After(2 * time.Second):
+				Fail("the streamer did not close its outlet")
+			}
+		},
+		)
+
 		It("Should not throttle when rate is 0", func(ctx SpecContext) {
 			ch := &channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1169,7 +1270,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate: 0,
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1193,9 +1294,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			Create(ctx, node.DB, channelSvc, ch)
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          telem.Now(),
@@ -1210,7 +1309,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ThrottleRate:     telem.Rate(5),
 			}))
 
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())

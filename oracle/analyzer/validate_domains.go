@@ -64,43 +64,7 @@ func validateOmitRefs(
 			continue
 		}
 		check := func(ref resolution.TypeRef, context string) {
-			var visit func(r resolution.TypeRef)
-			visit = func(r resolution.TypeRef) {
-				for _, arg := range r.TypeArgs {
-					visit(arg)
-				}
-				resolved, ok := r.Resolve(table)
-				if !ok {
-					return
-				}
-				if omit.IsType(resolved, lang) {
-					d := diagnostics.Errorf(
-						nil,
-						"%s generates for %s but %s references %s, which is omitted in %s",
-						t.QualifiedName,
-						lang,
-						context,
-						resolved.QualifiedName,
-						lang,
-					)
-					diag.Report(t.Namespace+".oracle", d)
-					return
-				}
-				if !hasOutput(resolved, lang, table) {
-					d := diagnostics.Errorf(
-						nil,
-						"%s generates for %s but %s references %s, which has no %s "+
-							"output",
-						t.QualifiedName,
-						lang,
-						context,
-						resolved.QualifiedName,
-						lang,
-					)
-					diag.Report(t.Namespace+".oracle", d)
-				}
-			}
-			visit(ref)
+			checkOmitRef(table, lang, diag, t, ref, context)
 		}
 		switch form := t.Form.(type) {
 		case resolution.UnionForm:
@@ -132,6 +96,50 @@ func validateOmitRefs(
 				check(f.Type, "field "+f.Name)
 			}
 		}
+	}
+}
+
+// checkOmitRef reports when ref or one of its type arguments resolves to a type that
+// is omitted in lang or has no output there. context names where t holds ref.
+func checkOmitRef(
+	table *resolution.Table,
+	lang string,
+	diag *diagnostics.Files,
+	t resolution.Type,
+	ref resolution.TypeRef,
+	context string,
+) {
+	for _, arg := range ref.TypeArgs {
+		checkOmitRef(table, lang, diag, t, arg, context)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return
+	}
+	if omit.IsType(resolved, lang) {
+		d := diagnostics.Errorf(
+			nil,
+			"%s generates for %s but %s references %s, which is omitted in %s",
+			t.QualifiedName,
+			lang,
+			context,
+			resolved.QualifiedName,
+			lang,
+		)
+		diag.Report(t.Namespace+".oracle", d)
+		return
+	}
+	if !hasOutput(resolved, lang, table) {
+		d := diagnostics.Errorf(
+			nil,
+			"%s generates for %s but %s references %s, which has no %s output",
+			t.QualifiedName,
+			lang,
+			context,
+			resolved.QualifiedName,
+			lang,
+		)
+		diag.Report(t.Namespace+".oracle", d)
 	}
 }
 
@@ -208,6 +216,26 @@ func validateImex(c *analysisCtx, types []resolution.Type) {
 	}
 }
 
+// validateMigrate errors on a malformed @go migrate: the marker takes no argument or
+// decodes.
+func validateMigrate(c *analysisCtx, types []resolution.Type) {
+	for _, t := range types {
+		dom, ok := t.Domains["go"]
+		if !ok {
+			continue
+		}
+		expr, ok := dom.Expressions.Find("migrate")
+		if !ok || len(expr.Values) == 0 ||
+			len(expr.Values) == 1 && expr.Values[0].IdentValue == "decodes" {
+			continue
+		}
+		c.report(diagnostics.Errorf(nil,
+			"%s has a malformed @go migrate; the marker takes no argument or decodes",
+			t.QualifiedName,
+		))
+	}
+}
+
 // validateKeyTypes errors on a type-level @key outside a distinct type. Filters read
 // the mark through aliases to the distinct type, so it means nothing elsewhere.
 func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
@@ -266,52 +294,58 @@ func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 			continue
 		}
 		for _, f := range form.Fields {
-			name := t.QualifiedName + "." + f.Name
-			if omit.IsField(f, "go") {
-				c.report(diagnostics.Errorf(nil,
-					"%s omits go; use @go marshal omit or @go wire omit instead", name,
-				))
-			}
-			if wire := getFieldString(f, "go", "wire"); wire != "" && wire != "omit" {
-				c.report(diagnostics.Errorf(nil,
-					"%s has @go wire %s; the only value is omit", name, wire,
-				))
-			}
-			isKey := key.HasKey(f)
-			if isKey && getFieldString(f, "go", "wire") == "omit" {
-				c.report(diagnostics.Errorf(nil,
-					"%s is a key and cannot carry @go wire omit", name,
-				))
-			}
-			var generating, omitted int
-			for _, lang := range fieldOmitLangs {
-				generates := generatesIn(t, lang)
-				if generates {
-					generating++
-				}
-				if lang == "go" || !omit.IsField(f, lang) {
-					continue
-				}
-				omitted++
-				if isKey {
-					c.report(diagnostics.Errorf(nil,
-						"%s is a key and cannot omit %s", name, lang,
-					))
-				}
-				if !generates {
-					c.report(diagnostics.Errorf(nil,
-						"%s omits %s, but %s does not generate in %s",
-						name, lang, t.QualifiedName, lang,
-					))
-				}
-			}
-			if omitted > 0 && omitted == generating {
-				c.report(diagnostics.Errorf(nil,
-					"%s is omitted in every language %s generates in; remove the field",
-					name, t.QualifiedName,
-				))
-			}
+			validateFieldOmit(c, t, f)
 		}
+	}
+}
+
+// validateFieldOmit errors on an illegal omit of field f of t, as validateFieldOmits
+// describes.
+func validateFieldOmit(c *analysisCtx, t resolution.Type, f resolution.Field) {
+	name := t.QualifiedName + "." + f.Name
+	if omit.IsField(f, "go") {
+		c.report(diagnostics.Errorf(nil,
+			"%s omits go; use @go marshal omit or @go wire omit instead", name,
+		))
+	}
+	if wire := getFieldString(f, "go", "wire"); wire != "" && wire != "omit" {
+		c.report(diagnostics.Errorf(nil,
+			"%s has @go wire %s; the only value is omit", name, wire,
+		))
+	}
+	isKey := key.HasKey(f)
+	if isKey && getFieldString(f, "go", "wire") == "omit" {
+		c.report(diagnostics.Errorf(nil,
+			"%s is a key and cannot carry @go wire omit", name,
+		))
+	}
+	var generating, omitted int
+	for _, lang := range fieldOmitLangs {
+		generates := generatesIn(t, lang)
+		if generates {
+			generating++
+		}
+		if lang == "go" || !omit.IsField(f, lang) {
+			continue
+		}
+		omitted++
+		if isKey {
+			c.report(diagnostics.Errorf(nil,
+				"%s is a key and cannot omit %s", name, lang,
+			))
+		}
+		if !generates {
+			c.report(diagnostics.Errorf(nil,
+				"%s omits %s, but %s does not generate in %s",
+				name, lang, t.QualifiedName, lang,
+			))
+		}
+	}
+	if omitted > 0 && omitted == generating {
+		c.report(diagnostics.Errorf(nil,
+			"%s is omitted in every language %s generates in; remove the field",
+			name, t.QualifiedName,
+		))
 	}
 }
 
@@ -422,13 +456,53 @@ func getPath(t resolution.Type, lang string) string {
 	return expr.Values[0].StringValue
 }
 
+// ruleOwners returns the types of table and, for each action with its own payload, a
+// struct type named after the action. The struct declares the action's own fields,
+// extends the action's bases, and keeps the output domains of the action's type.
+func ruleOwners(table *resolution.Table) []resolution.Type {
+	owners := slices.Clone(table.Types)
+	for _, t := range table.Types {
+		for _, a := range t.Actions() {
+			if a.IsAlias() {
+				continue
+			}
+			payload := t
+			payload.Name = a.Name
+			payload.QualifiedName = t.QualifiedName + "." + a.Name
+			payload.Domains = withoutRules(t.Domains)
+			payload.Form = resolution.StructForm{
+				Fields:     a.Fields[a.Inherited:],
+				Extends:    a.Extends,
+				TypeParams: resolution.TypeParams(t.Form),
+			}
+			owners = append(owners, payload)
+		}
+	}
+	return owners
+}
+
+// withoutRules returns a copy of domains with no @<lang> validate expression.
+func withoutRules(
+	domains map[string]resolution.Domain,
+) map[string]resolution.Domain {
+	out := make(map[string]resolution.Domain, len(domains))
+	for name, d := range domains {
+		d.Expressions = lo.Reject(
+			d.Expressions,
+			func(e resolution.Expression, _ int) bool { return e.Name == "validate" },
+		)
+		out[name] = d
+	}
+	return out
+}
+
 // validateLengthRules errors on a min_length or max_length rule on a field whose type
 // is not a string, bytes, or a T[] list, such as a uuid or a number. It also errors on
 // a max_length rule on a list or, in a type that generates Go, on bytes, which have no
 // check for it, and on a min_length rule on a list with a default, since an absent list
 // must fail.
 func validateLengthRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		form, ok := t.Form.(resolution.StructForm)
 		if !ok {
 			continue
@@ -492,7 +566,7 @@ func validateCollectionRules(table *resolution.Table, diag *diagnostics.Files) {
 			"%s has a required rule, but %s", name, problem,
 		))
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			ref := resolution.TypeRef{Name: t.QualifiedName}
@@ -532,7 +606,7 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if validation.Parse(t.Domains["validate"]).Finite {
@@ -548,18 +622,55 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 	}
 }
 
+// validateNonNilRules errors on a non_nil rule on a type, which would also refuse the
+// nil key that asks the Core to mint one, and on a field that is not a UUID. It also
+// errors on a required rule on an optional UUID field, which no language checks.
+func validateNonNilRules(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, format, name string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, format, name))
+	}
+	isUUID := func(ref resolution.TypeRef) bool {
+		return resolution.PrimitiveBase(ref, table) == "uuid"
+	}
+	const notUUID = "%s has a non_nil rule, but its type is not a UUID"
+	for _, t := range ruleOwners(table) {
+		switch form := t.Form.(type) {
+		case resolution.AliasForm, resolution.DistinctForm:
+			if validation.Parse(t.Domains["validate"]).NonNil {
+				report(t, "%s has a non_nil rule, which only a field can have",
+					t.QualifiedName)
+			}
+		case resolution.StructForm:
+			for _, f := range resolution.OwnedFields(t, form, table) {
+				rules := validation.Parse(f.Domains["validate"])
+				name := t.QualifiedName + "." + f.Name
+				switch {
+				case rules.NonNil && !isUUID(f.Type):
+					report(t, notUUID, name)
+				case rules.Required && f.Optional && isUUID(f.Type):
+					report(t, "%s is an optional UUID with a required rule, "+
+						"which checks nothing: use non_nil", name)
+				}
+			}
+		}
+	}
+}
+
 // comparisonLangs are the languages whose domains can set a `validate` comparison
-// rule. Only Go supports pattern.
+// rule.
 var comparisonLangs = []string{"go", "ts", "py", "cpp"}
 
+// patternLangs are the languages whose domains can set a `validate pattern` rule.
+var patternLangs = []string{"go", "ts", "py"}
+
 // validateComparisonRules errors on a `@<lang> validate` rule that is not lt <field>
-// or, for Go, pattern "<regex>", on an lt rule outside a struct field, on a pattern
-// rule outside a struct field, an alias, or a distinct type, on an lt rule in a struct
-// with a type parameter that has no default or whose field and compared field are not
-// two required numbers of one type in the same struct, and on a pattern rule outside a
-// string or with a bad regex.
+// or, outside C++, pattern "<regex>", on an lt rule outside a struct field, on a
+// pattern rule outside a struct field, an alias, or a distinct type, on an lt rule in a
+// struct with a type parameter that has no default or whose field and compared field
+// are not two required numbers of one type in the same struct, and on a pattern rule
+// outside a string, with a bad regex, or with syntax that the engines read differently.
 func validateComparisonRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		var problems []string
 		for _, lang := range comparisonLangs {
 			if _, set := t.Domains[lang].Expressions.Find("validate"); set {
@@ -579,7 +690,7 @@ func validateComparisonRules(table *resolution.Table, diag *diagnostics.Files) {
 }
 
 // typeComparisonProblems returns the problems of the @<lang> validate rule on the type
-// t. Only a Go pattern rule on an alias or a distinct type is valid.
+// t. Only a pattern rule on an alias or a distinct type is valid.
 func typeComparisonProblems(
 	t resolution.Type,
 	lang string,
@@ -587,9 +698,10 @@ func typeComparisonProblems(
 ) []string {
 	switch t.Form.(type) {
 	case resolution.AliasForm, resolution.DistinctForm:
-		if m := validation.Matches(t.Domains, lang); m != nil && lang == "go" {
+		if m := validation.Matches(t.Domains, lang); m != nil &&
+			slices.Contains(patternLangs, lang) {
 			ref := resolution.TypeRef{Name: t.QualifiedName}
-			return matchProblems(t.QualifiedName, t.Domains, ref, *m, table)
+			return matchProblems(t.QualifiedName, t.Domains, ref, lang, *m, table)
 		}
 	}
 	return []string{fmt.Sprintf(
@@ -613,7 +725,8 @@ func structComparisonProblems(
 	for _, f := range fields {
 		name := t.QualifiedName + "." + f.Name
 		_, declared := form.Field(f.Name)
-		if m := validation.Matches(f.Domains, lang); m != nil && lang == "go" {
+		if m := validation.Matches(f.Domains, lang); m != nil &&
+			slices.Contains(patternLangs, lang) {
 			switch {
 			case len(form.TypeParams) > 0:
 				problems = append(problems, fmt.Sprintf(
@@ -622,14 +735,15 @@ func structComparisonProblems(
 			case declared:
 				problems = append(
 					problems,
-					matchProblems(name, f.Domains, f.Type, *m, table)...,
+					matchProblems(name, f.Domains, f.Type, lang, *m, table)...,
 				)
 			}
 			continue
 		}
-		if lang == "go" && declared && len(form.TypeParams) > 0 &&
+		if slices.Contains(patternLangs, lang) && declared &&
+			len(form.TypeParams) > 0 &&
 			(validation.FieldMatches(f, table, lang) != nil ||
-				itemMatches(f, table) != nil) {
+				itemMatches(f, table, lang) != nil) {
 			problems = append(problems, fmt.Sprintf(
 				"%s has a pattern rule from its type, but %s is generic",
 				name, t.QualifiedName,
@@ -639,7 +753,7 @@ func structComparisonProblems(
 		if lt == nil {
 			if _, set := f.Domains[lang].Expressions.Find("validate"); set && declared {
 				supported := "only lt <field> is supported"
-				if lang == "go" {
+				if slices.Contains(patternLangs, lang) {
 					supported = `only lt <field> and pattern "<regex>" are supported`
 				}
 				problems = append(problems, fmt.Sprintf(
@@ -654,53 +768,71 @@ func structComparisonProblems(
 			))
 			continue
 		}
-		prefix := name + " is less than " + lt.Field + ", but "
-		other, ok := lo.Find(fields, func(o resolution.Field) bool {
-			return o.Name == lt.Field
-		})
-		switch {
-		case lt.Field == f.Name:
-			problems = append(problems, prefix+"a field cannot be less than itself")
-		case !ok:
-			problems = append(problems, fmt.Sprintf(
-				"%s%s has no field %s", prefix, t.QualifiedName, lt.Field,
-			))
-		case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
-			problems = append(problems, prefix+"both must be required numbers")
-		case typeName(f.Type, table) != typeName(other.Type, table):
-			problems = append(problems, prefix+"the two have different types")
+		if p := lessThanProblem(t, f, fields, lt.Field, table); p != "" {
+			problems = append(problems, p)
 		}
 	}
 	return problems
 }
 
-// itemMatches returns the Go pattern rule that the item type of a list, fixed-size
-// array, or map field sets, or nil.
-func itemMatches(f resolution.Field, table *resolution.Table) *validation.Match {
+// lessThanProblem returns the problem of the rule that field f of t is less than the
+// field named less, or an empty string when the rule holds. fields are the fields of t.
+func lessThanProblem(
+	t resolution.Type,
+	f resolution.Field,
+	fields []resolution.Field,
+	less string,
+	table *resolution.Table,
+) string {
+	prefix := t.QualifiedName + "." + f.Name + " is less than " + less + ", but "
+	other, ok := lo.Find(fields, func(o resolution.Field) bool {
+		return o.Name == less
+	})
+	switch {
+	case less == f.Name:
+		return prefix + "a field cannot be less than itself"
+	case !ok:
+		return fmt.Sprintf("%s%s has no field %s", prefix, t.QualifiedName, less)
+	case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
+		return prefix + "both must be required numbers"
+	case typeName(f.Type, table) != typeName(other.Type, table):
+		return prefix + "the two have different types"
+	}
+	return ""
+}
+
+// itemMatches returns the pattern rule for lang that the item type of a list,
+// fixed-size array, or map field sets, or nil.
+func itemMatches(
+	f resolution.Field,
+	table *resolution.Table,
+	lang string,
+) *validation.Match {
 	c, ok := resolution.Collection(f.Type, table)
 	if !ok || len(c.TypeArgs) == 0 {
 		return nil
 	}
 	item := c.TypeArgs[len(c.TypeArgs)-1]
-	return validation.TypeMatches(validation.TypeChain(item, table), "go")
+	return validation.TypeMatches(validation.TypeChain(item, table), lang)
 }
 
 const patternArgsProblem = ` has a pattern rule, but it takes a "regex" and an ` +
 	`optional "message"`
 
-// matchProblems returns the problems of the pattern rule m that domains set on the
-// field or type named name, whose type is ref.
+// matchProblems returns the problems of the pattern rule m that the lang domain of
+// domains sets on the field or type named name, whose type is ref.
 func matchProblems(
 	name string,
 	domains map[string]resolution.Domain,
 	ref resolution.TypeRef,
+	lang string,
 	m validation.Match,
 	table *resolution.Table,
 ) []string {
 	if resolution.PrimitiveBase(ref, table) != "string" {
 		return []string{name + " has a pattern rule, but only a string can"}
 	}
-	expr, _ := domains["go"].Expressions.Find("validate")
+	expr, _ := domains[lang].Expressions.Find("validate")
 	for _, v := range expr.Values[1:] {
 		if v.Kind != resolution.ValueKindString {
 			return []string{name + patternArgsProblem}
@@ -713,6 +845,25 @@ func matchProblems(
 		return []string{
 			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
 		}
+	}
+	if lang == "go" {
+		return nil
+	}
+	// A hand-written Zod schema skips the string rules of a generated one.
+	if lang == "ts" && slices.ContainsFunc(
+		validation.TypeChain(ref, table),
+		func(t resolution.Type) bool { return omit.IsSkipped(t, "ts") },
+	) {
+		return []string{
+			name + " has a @ts pattern rule, but its schema is hand-written",
+		}
+	}
+	if syntax := patternSyntax(m.Pattern, true); syntax != "" {
+		return []string{fmt.Sprintf(
+			"%s has a pattern rule with %s, which Go, JavaScript, and Rust do not "+
+				"all read the same way",
+			name, syntax,
+		)}
 	}
 	return nil
 }
@@ -740,64 +891,75 @@ func typeName(ref resolution.TypeRef, table *resolution.Table) string {
 }
 
 // validatePatternRules errors on a @validate pattern that is malformed or not on a
-// string, on a field or a type that would carry both a @validate and a @go validate
+// string, on a field or a type that would carry both a @validate and a @<lang> validate
 // pattern, and on a field or a type that sets a pattern rule when its type chain
 // already sets one of the same kind.
 func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		report := func(p string) {
 			diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil, "%s", p))
+		}
+		check := func(
+			name string,
+			domains map[string]resolution.Domain,
+			ref resolution.TypeRef,
+			chain []resolution.Type,
+		) {
+			for _, p := range patternProblems(name, domains, ref, chain, table) {
+				report(p)
+			}
 		}
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			ref := resolution.TypeRef{Name: t.QualifiedName}
-			for _, p := range portablePatternProblems(t.QualifiedName, t.Domains, ref, table) {
-				report(p)
-			}
 			chain := validation.TypeChain(ref, table)
-			if len(chain) == 0 {
-				continue
-			}
-			typePattern := validation.TypeRules(chain[1:]).Pattern != nil
-			if (hasGoPattern(t.Domains) && (hasPattern(t.Domains) || typePattern)) ||
-				(hasPattern(t.Domains) && goPatternIn(chain[1:])) {
-				report(
-					t.QualifiedName + " has both a @validate and a @go validate pattern rule",
-				)
-			}
-			if (hasPattern(t.Domains) && typePattern) ||
-				(hasGoPattern(t.Domains) && goPatternIn(chain[1:])) {
-				report(
-					t.QualifiedName + " has a pattern rule, but its type already sets one",
-				)
+			if len(chain) > 0 {
+				check(t.QualifiedName, t.Domains, ref, chain[1:])
 			}
 		case resolution.StructForm:
 			for _, f := range resolution.OwnedFields(t, form, table) {
 				name := t.QualifiedName + "." + f.Name
-				chain := validation.TypeChain(f.Type, table)
-				typePattern := validation.TypeRules(chain).Pattern != nil
-				typeGoPattern := goPatternIn(chain)
-				if (hasGoPattern(f.Domains) && (hasPattern(f.Domains) || typePattern)) ||
-					(hasPattern(f.Domains) && typeGoPattern) {
-					report(
-						name + " has both a @validate and a @go validate pattern rule",
-					)
-				}
-				if hasGoPattern(f.Domains) && typeGoPattern {
-					report(name + " has a pattern rule, but its type already sets one")
-				}
-				if !hasPattern(f.Domains) {
-					continue
-				}
-				for _, p := range portablePatternProblems(name, f.Domains, f.Type, table) {
-					report(p)
-				}
-				if typePattern {
-					report(name + " has a pattern rule, but its type already sets one")
-				}
+				check(name, f.Domains, f.Type, validation.TypeChain(f.Type, table))
 			}
 		}
 	}
+}
+
+// patternProblems returns the problems of the pattern rules in domains, set on the
+// field or type name of type ref, whose type chain is chain.
+func patternProblems(
+	name string,
+	domains map[string]resolution.Domain,
+	ref resolution.TypeRef,
+	chain []resolution.Type,
+	table *resolution.Table,
+) []string {
+	problems := portablePatternProblems(name, domains, ref, table)
+	own := hasPattern(domains)
+	typePattern := validation.TypeRules(chain).Pattern != nil
+	if own && typePattern {
+		problems = append(
+			problems,
+			name+" has a pattern rule, but its type already sets one",
+		)
+	}
+	for _, lang := range patternLangs {
+		ownLang := validation.Matches(domains, lang) != nil
+		typeLang := validation.TypeMatches(chain, lang) != nil
+		if (ownLang && (own || typePattern)) || (own && typeLang) {
+			problems = append(problems, fmt.Sprintf(
+				"%s has both a @validate and a @%s validate pattern rule",
+				name, lang,
+			))
+		}
+		if ownLang && typeLang {
+			problems = append(
+				problems,
+				name+" has a pattern rule, but its type already sets one",
+			)
+		}
+	}
+	return problems
 }
 
 // validateRuleRanges errors on a field or a type whose merged rules no value can
@@ -805,7 +967,7 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 // first empties the range, so a field or type without rules of its own never reports.
 // It does not check the type arguments of a generic struct used as a field type.
 func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			own := validation.Parse(t.Domains["validate"])
@@ -866,7 +1028,7 @@ func validateRestatedRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.StructForm:
 			check(t, form.Extends, form.Fields)
@@ -977,7 +1139,7 @@ func portablePatternProblems(
 			fmt.Sprintf("%s has a pattern rule that is not valid: %v", name, err),
 		}
 	}
-	syntax := nonPortableSyntax(pattern)
+	syntax := patternSyntax(pattern, false)
 	if syntax == "" {
 		return nil
 	}
@@ -988,72 +1150,151 @@ func portablePatternProblems(
 	)}
 }
 
-// nonPortableEscapes are the escaped characters that one of RE2, JavaScript, the Rust
-// regex crate, and C++ ECMAScript refuses or reads differently. C++ reads a hex or
-// octal escape as a byte, not a character.
-const nonPortableEscapes = "AzZQEpPCdDwWsSbBax0123456789<>"
+// patternEscapes are the characters that every engine reads the same way after a
+// backslash. A class also takes \-.
+const patternEscapes = `\^$.|?*+()[]{}/tnrfv`
 
-// repeatPrefix matches a counted repeat at the start of a string. Go and JavaScript
-// read any other brace as a literal, which C++ refuses.
+// unicodeCategories are the general categories that a language pattern can name in
+// \p{...} or \P{...}. Go has no Cn and no Cs in a string, and its C holds neither.
+var unicodeCategories = set.New(
+	"L", "Lu", "Ll", "Lt", "Lm", "Lo", "M", "Mn", "Mc", "Me", "N", "Nd", "Nl", "No",
+	"P", "Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "S", "Sm", "Sc", "Sk", "So",
+	"Z", "Zs", "Zl", "Zp", "Cc", "Cf", "Co",
+)
+
+// repeatPrefix matches a counted repeat at the start of a string. JavaScript in u mode
+// refuses any other brace.
 var repeatPrefix = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
 
-// nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
-// or reads differently, or "" if there is none. Escaped characters are skipped. It
-// refuses `.`, a negated class, and non-ASCII text, since C++ matches bytes, Go runes,
-// and JavaScript UTF-16 units.
-func nonPortableSyntax(pattern string) string {
-	inClass := false
-	for i := 0; i < len(pattern); i++ {
-		rest := pattern[i:]
-		switch {
-		case rest[0] >= utf8.RuneSelf:
-			_, size := utf8.DecodeRuneInString(rest)
-			return rest[:size]
-		case rest[0] == '\\':
-			if len(rest) > 1 && strings.IndexByte(nonPortableEscapes, rest[1]) >= 0 {
-				return rest[:2]
-			}
-			i++
-		case inClass:
-			if strings.HasPrefix(rest, "[:") || strings.HasPrefix(rest, "[.") ||
-				strings.HasPrefix(rest, "[=") {
-				return rest[:2]
-			}
-			inClass = rest[0] != ']'
-		case rest[0] == '[':
-			if strings.HasPrefix(rest, "[]") {
-				return "[]"
-			}
-			if strings.HasPrefix(rest, "[^") {
-				return "[^"
-			}
-			inClass = true
-		case rest[0] == '.':
-			return "."
-		case rest[0] == '{':
-			repeat := repeatPrefix.FindString(rest)
-			if repeat == "" {
-				return "{"
-			}
-			i += len(repeat) - 1
-		case rest[0] == '}':
-			return "}"
-		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
-			return rest[:min(3, len(rest))]
+// patternSyntax returns the first syntax in pattern that RE2, JavaScript in u mode, and
+// the Rust regex crate do not all read the same way, or "" if there is none. Unless
+// unicode is true, it also refuses non-ASCII text, a negated class, and \p, since C++
+// matches bytes.
+func patternSyntax(pattern string, unicode bool) string {
+	s := patternScanner{unicode: unicode}
+	for i := 0; i < len(pattern); {
+		size, syntax := s.next(pattern[i:])
+		if syntax != "" {
+			return syntax
 		}
+		i += size
 	}
 	return ""
 }
 
-func hasGoPattern(domains map[string]resolution.Domain) bool {
-	return validation.Matches(domains, "go") != nil
+// patternScanner reads a pattern one item at a time for patternSyntax.
+type patternScanner struct {
+	unicode bool
+	inClass bool
+	// classEscape is true after a \p{...} or \P{...} in a class.
+	classEscape bool
+	// repeatable is true after an item that a repeat can follow.
+	repeatable bool
 }
 
-// goPatternIn reports whether a type of chain sets a Go pattern rule.
-func goPatternIn(chain []resolution.Type) bool {
-	return lo.ContainsBy(chain, func(t resolution.Type) bool {
-		return hasGoPattern(t.Domains)
-	})
+// next returns the length of the item at the start of rest, or the syntax that the
+// engines do not all read the same way.
+func (s *patternScanner) next(rest string) (int, string) {
+	r, size := utf8.DecodeRuneInString(rest)
+	switch {
+	case r >= utf8.RuneSelf && !s.unicode:
+		return 0, rest[:size]
+	case s.inClass:
+		return s.classItem(rest, r, size)
+	case r == '\\':
+		if size = escapeSize(rest, false, s.unicode); size == 0 {
+			return 0, rest[:min(2, len(rest))]
+		}
+	case r == '[':
+		if strings.HasPrefix(rest, "[^") {
+			if !s.unicode {
+				return 0, "[^"
+			}
+			size++
+		}
+		if strings.HasPrefix(rest[size:], "]") {
+			return 0, rest[:size+1]
+		}
+		s.inClass, s.repeatable = true, false
+		return size, ""
+	case strings.ContainsRune("*+?{", r):
+		return s.repeat(rest)
+	case strings.HasPrefix(rest, "(?"):
+		if !strings.HasPrefix(rest, "(?:") {
+			return 0, rest[:min(3, len(rest))]
+		}
+		s.repeatable = false
+		return 3, ""
+	case strings.ContainsRune(".]}", r):
+		return 0, rest[:1]
+	}
+	s.repeatable = !strings.ContainsRune("(^$|", r)
+	return size, ""
+}
+
+// classItem is next inside a class. Rust reads [ as a nested class and &&, --, and ~~
+// as set operations. Go reads a - after a class escape as a literal, which JavaScript
+// and Rust refuse.
+func (s *patternScanner) classItem(rest string, r rune, size int) (int, string) {
+	afterEscape := s.classEscape
+	s.classEscape = false
+	switch {
+	case r == '\\':
+		if size = escapeSize(rest, true, s.unicode); size == 0 {
+			return 0, rest[:min(2, len(rest))]
+		}
+		s.classEscape = size > 2
+	case r == ']':
+		s.inClass, s.repeatable = false, true
+	case r == '[':
+		if len(rest) > 1 && strings.IndexByte(":.=", rest[1]) >= 0 {
+			return 0, rest[:2]
+		}
+		return 0, "["
+	case strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "~~") ||
+		strings.HasPrefix(rest, "--"):
+		return 0, rest[:2]
+	case r == '-' && afterEscape && !strings.HasPrefix(rest[1:], "]"):
+		return 0, rest[:min(3, len(rest))]
+	}
+	return size, ""
+}
+
+// repeat returns the length of the repeat at the start of rest, with its lazy ?, or the
+// repeat when nothing it can follow comes before it.
+func (s *patternScanner) repeat(rest string) (int, string) {
+	size := 1
+	if rest[0] == '{' {
+		if size = len(repeatPrefix.FindString(rest)); size == 0 {
+			return 0, "{"
+		}
+	}
+	if !s.repeatable {
+		return 0, rest[:size]
+	}
+	if strings.HasPrefix(rest[size:], "?") {
+		size++
+	}
+	s.repeatable = false
+	return size, ""
+}
+
+// escapeSize returns the length of the escape at the start of rest, or 0 when the
+// engines do not all read it the same way.
+func escapeSize(rest string, inClass, unicode bool) int {
+	if len(rest) < 2 {
+		return 0
+	}
+	c := rest[1]
+	if strings.IndexByte(patternEscapes, c) >= 0 || (inClass && c == '-') {
+		return 2
+	}
+	end := strings.IndexByte(rest, '}')
+	if unicode && (c == 'p' || c == 'P') && strings.HasPrefix(rest[2:], "{") &&
+		end > 0 && unicodeCategories.Contains(rest[3:end]) {
+		return end + 1
+	}
+	return 0
 }
 
 // validateByteRules errors on a max_bytes rule on a field or a type that is not a
@@ -1066,7 +1307,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if validation.Parse(t.Domains["validate"]).MaxBytes != nil {
@@ -1085,7 +1326,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 // validateUniqueRules errors on a unique rule outside a T[] struct field, and on one
 // whose key is not a required scalar field of the item struct.
 func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			if len(validation.Parse(t.Domains["validate"]).Unique) > 0 {
@@ -1116,7 +1357,7 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 // one whose items are not numbers, and on one whose key is not a required number field
 // of the item struct.
 func validateIncreasingRules(table *resolution.Table, diag *diagnostics.Files) {
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		form, ok := t.Form.(resolution.StructForm)
 		if !ok {
 			if validation.Parse(t.Domains["validate"]).Increasing != nil {
@@ -1268,7 +1509,7 @@ func validateMultipleOfRules(table *resolution.Table, diag *diagnostics.Files) {
 			))
 		}
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			ref := resolution.TypeRef{Name: t.QualifiedName}
@@ -1353,7 +1594,7 @@ func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-	for _, t := range table.Types {
+	for _, t := range ruleOwners(table) {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
 			report(
@@ -1368,4 +1609,108 @@ func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
+}
+
+// validateSamplesPerReadRules errors on a malformed max_samples_per_read rule, on one
+// outside a struct, and on one whose named fields do not exist or have the wrong types.
+func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+			"%s has a max_samples_per_read rule, but %s", name, problem,
+		))
+	}
+	for _, t := range table.Types {
+		form, isStruct := t.Form.(resolution.StructForm)
+		if isStruct {
+			for _, f := range form.Fields {
+				if _, set := f.Domains["validate"].Expressions.Find(
+					validation.MaxSamplesPerReadRule,
+				); set {
+					report(t, t.QualifiedName+"."+f.Name, "only a struct can have one")
+				}
+			}
+		}
+		rule, err := validation.ParseSamplesPerRead(t.Domains)
+		if err != nil {
+			report(t, t.QualifiedName, err.Error())
+			continue
+		}
+		if rule == nil {
+			continue
+		}
+		if !isStruct {
+			report(t, t.QualifiedName, "only a struct can have one")
+			continue
+		}
+		if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+			report(t, t.QualifiedName, "it has a type parameter with no default")
+			continue
+		}
+		if problem := samplesPerReadProblem(t, *rule, table); problem != "" {
+			report(t, t.QualifiedName, problem)
+		}
+	}
+}
+
+// samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it
+// can.
+func samplesPerReadProblem(
+	t resolution.Type,
+	rule validation.SamplesPerRead,
+	table *resolution.Table,
+) string {
+	fields := lo.KeyBy(
+		resolution.UnifiedFields(t, table),
+		func(f resolution.Field) string { return f.Name },
+	)
+	for _, name := range []string{rule.SampleRate, rule.StreamRate} {
+		f, ok := fields[name]
+		if !ok {
+			return fmt.Sprintf("%s has no field %s", t.QualifiedName, name)
+		}
+		if f.Optional ||
+			!resolution.IsNumberPrimitive(resolution.PrimitiveBase(f.Type, table)) {
+			return fmt.Sprintf("its rate %s is not a required number field", name)
+		}
+	}
+	items, ok := fields[rule.Items]
+	if !ok {
+		return fmt.Sprintf("%s has no field %s", t.QualifiedName, rule.Items)
+	}
+	if items.Optional || !validation.IsList(items.Type) ||
+		len(items.Type.TypeArgs) == 0 {
+		return fmt.Sprintf("its items %s are not a required T[] field", rule.Items)
+	}
+	if rule.Flag == "" {
+		return ""
+	}
+	item, _, ok := resolution.Dealias(items.Type.TypeArgs[0], table)
+	if !ok {
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	var shapes [][]resolution.Field
+	switch form := item.Form.(type) {
+	case resolution.StructForm:
+		shapes = [][]resolution.Field{resolution.UnifiedFields(item, table)}
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			shapes = append(shapes, resolution.UnifiedVariantFields(item, v, table))
+		}
+	default:
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	for _, shape := range shapes {
+		flag, ok := lo.Find(
+			shape,
+			func(f resolution.Field) bool { return f.Name == rule.Flag },
+		)
+		if !ok || flag.Optional ||
+			resolution.PrimitiveBase(flag.Type, table) != "bool" {
+			return fmt.Sprintf(
+				"%s does not give each item a required bool field %s",
+				item.QualifiedName, rule.Flag,
+			)
+		}
+	}
+	return ""
 }

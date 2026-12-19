@@ -18,6 +18,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
+  array,
   deep,
   type destructor,
   patch,
@@ -34,14 +35,21 @@ import { Synnax } from "@/synnax";
 /** A document that a document form edits, which the user knows by its name. */
 export type Document = query.Data & { name: string };
 
-/** The part of a domain client that a document form reads and edits through. */
-export interface DocumentDomain<Key extends record.Key, Doc extends Document> {
+/**
+ * The part of a domain client that a document form reads and edits through. Action is
+ * the domain's own action, which can hold more than path actions.
+ */
+export interface DocumentDomain<
+  Key extends record.Key,
+  Doc extends Document,
+  Action = patch.Action,
+> {
   watch: (key: Key) => query.Live<Doc>;
   /**
    * Begins a transaction of actions on the cached document, with camelCase keys.
    * @throws {NotCachedError} if the document is not cached.
    */
-  beginTransaction: (key: Key) => actions.Transaction<patch.Action>;
+  beginTransaction: (key: Key) => actions.Transaction<patch.Action | Action>;
 }
 
 /** Names the document that a document form edits. */
@@ -54,6 +62,8 @@ const COALESCE_WINDOW = TimeSpan.milliseconds(200);
 
 /** The value that an edit writes at a path. */
 interface Write {
+  /** The path of the value, naming each list entry by its key. */
+  path: string[];
   /** The action that writes the value, in the document's paths. */
   action: patch.Action;
   value: unknown;
@@ -160,6 +170,35 @@ const locate = (
   return { path, node, rest: "" };
 };
 
+/**
+ * Finds the path in the values that a path naming list entries by key reaches. A key
+ * can read as an index, so a path in keys must not reach the values directly.
+ *
+ * @returns null when a list holds no entry with the key.
+ */
+const valuePath = (values: unknown, path: string[]): string | null => {
+  const parts: string[] = [];
+  let node = values;
+  for (const name of path) {
+    if (Array.isArray(node)) {
+      const i = node.findIndex((entry) => isEntry(entry) && entry.key === name);
+      if (i === -1) return null;
+      parts.push(String(i));
+      node = node[i];
+      continue;
+    }
+    parts.push(name);
+    node = deep.resolve(node, name)?.value;
+  }
+  return parts.join(deep.SEPARATOR);
+};
+
+/** @returns the value at a path that names list entries by key, if one is there. */
+const resolveByKey = (values: unknown, path: string[]): deep.Resolved | null => {
+  const at = valuePath(values, path);
+  return at == null ? null : deep.resolve(values, at);
+};
+
 const overlaps = (a: string, b: string): boolean =>
   deep.pathsMatch(a, b) || deep.pathsMatch(b, a);
 
@@ -205,7 +244,10 @@ class DocumentStore<
   /** Whether the document left the cache or no longer holds the edited part. */
   private removed = false;
   private readonly edits: Edit[] = [];
-  private batched: actions.Transaction<patch.Action> | null = null;
+  private batched: {
+    tx: actions.Transaction<patch.Action>;
+    failed: Set<Edit>;
+  } | null = null;
   private readonly inFlight = new Set<Promise<boolean>>();
   /** The echo waits of the transactions that the store committed. */
   private readonly unsettled = new Set<Promise<void>>();
@@ -251,7 +293,7 @@ class DocumentStore<
     }
     const values = this.get();
     const target = locate(this.params.schema, values, formPath);
-    if (target == null) return;
+    if (target == null || this.dropFailed([target.path])[0]) return;
     const { schema } = this.params;
     // The value can change the union member that holds the field, as a variant does. A
     // value that picks no member fails against the member before the write.
@@ -307,18 +349,21 @@ class DocumentStore<
       fn();
       return;
     }
-    void this.takeValid();
+    // Keep failed paths for the whole batch. The first matching setter removes the edit
+    // and reports the error.
+    const failed = new Set(this.edits.filter((edit) => edit.tx.error?.() != null));
+    void this.takeValid(failed);
     if (this.removed) {
       fn();
       return;
     }
     const tx = this.params.domain.beginTransaction(this.key);
-    this.batched = tx;
+    this.batched = { tx, failed };
     try {
       fn();
     } finally {
       this.batched = null;
-      this.dropReplaced();
+      this.dropReplaced(failed);
       void this.send(tx);
     }
   };
@@ -358,9 +403,10 @@ class DocumentStore<
     if (held.length === 0) return values;
     const next = deep.copy(values);
     for (const edit of held)
-      for (const at of edit.writes.keys()) {
-        if (!deep.canSet(next, at)) continue;
-        const before = deep.resolve(edit.from, at);
+      for (const { path } of edit.writes.values()) {
+        const at = valuePath(next, path);
+        if (at == null || !deep.canSet(next, at)) continue;
+        const before = resolveByKey(edit.from, path);
         if (before == null) deep.remove(next, at);
         else deep.set(next, at, before.value);
       }
@@ -374,7 +420,10 @@ class DocumentStore<
   }
 
   private setChanged(next: unknown): void {
-    patch.diff(this.params.schema, this.get(), next).forEach((action) => {
+    const actions = patch.diff(this.params.schema, this.get(), next);
+    const failed = this.dropFailed(actions.map(patch.pathOf));
+    actions.forEach((action, i) => {
+      if (failed[i]) return;
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
         this.setPath(action.set.path, action.set.value);
@@ -391,6 +440,33 @@ class DocumentStore<
     this.write(path, value, field == null || field.safeParse(value).success);
   }
 
+  // Check before an input can write through a removed parent or replace the failed
+  // transaction.
+  private dropFailed(paths: string[][]): boolean[] {
+    const dropped: boolean[] = [];
+    const failures: Error[] = [];
+    for (const edit of this.batched?.failed ?? [...this.edits]) {
+      const error = edit.tx.error?.();
+      if (error == null) continue;
+      const writes = [...edit.writes.keys()];
+      let affected = false;
+      paths.forEach((path, j) => {
+        const at = path.join(deep.SEPARATOR);
+        if (!writes.some((p) => overlaps(p, at))) return;
+        dropped[j] = true;
+        affected = true;
+      });
+      if (!affected) continue;
+      const i = this.edits.indexOf(edit);
+      if (i === -1) continue;
+      clearTimeout(edit.timer);
+      this.edits.splice(i, 1);
+      failures.push(error);
+    }
+    failures.forEach(this.params.onError);
+    return dropped;
+  }
+
   private locateList(values: V, formPath: string): string[] | null {
     const target = locate(this.params.schema, values, formPath);
     if (target == null) return null;
@@ -402,7 +478,7 @@ class DocumentStore<
   private write(path: string[], value: unknown, valid: boolean): void {
     if (this.removed) return;
     if (this.batched != null) {
-      this.batched.add(this.setAction(path, value));
+      this.batched.tx.add(this.setAction(path, value));
       return;
     }
     const at = path.join(deep.SEPARATOR);
@@ -435,7 +511,7 @@ class DocumentStore<
     }
     // The guards read the document without the replaced writes.
     const action = this.setAction(path, value);
-    edit.writes.set(at, { action, value, valid });
+    edit.writes.set(at, { path, action, value, valid });
     edit.tx.add(action);
     clearTimeout(edit.timer);
     const scheduled = edit;
@@ -459,7 +535,7 @@ class DocumentStore<
     if (this.removed) return;
     const prefixed = patch.prefix(action, this.params.path);
     if (this.batched != null) {
-      this.batched.add(prefixed);
+      this.batched.tx.add(prefixed);
       return;
     }
     void this.takeValid();
@@ -469,10 +545,12 @@ class DocumentStore<
     void this.send(tx);
   }
 
-  /** Takes every valid edit out of the store and queues its send. */
-  private takeValid(): Promise<boolean>[] {
-    const sends = [...this.edits].flatMap((edit) => this.take(edit) ?? []);
-    this.dropReplaced();
+  /** Queues each valid edit except those held for the batch. */
+  private takeValid(held?: Set<Edit>): Promise<boolean>[] {
+    const sends = [...this.edits].flatMap((edit) =>
+      held?.has(edit) ? [] : (this.take(edit) ?? []),
+    );
+    this.dropReplaced(held);
     return sends;
   }
 
@@ -481,11 +559,13 @@ class DocumentStore<
    * replaced the value or another client removed its entry. Such an edit has nothing
    * left to correct, and it would write over the newer value once it sends.
    */
-  private dropReplaced(): void {
+  private dropReplaced(held?: Set<Edit>): void {
     const values = this.get();
     for (const edit of [...this.edits]) {
-      const shown = [...edit.writes].some(
-        ([at, { value, valid }]) => !valid && deep.equal(deep.get(values, at), value),
+      if (held?.has(edit)) continue;
+      const shown = [...edit.writes.values()].some(
+        ({ path, value, valid }) =>
+          !valid && deep.equal(resolveByKey(values, path)?.value ?? null, value),
       );
       if (shown && !this.removed) continue;
       clearTimeout(edit.timer);
@@ -548,6 +628,7 @@ export interface CreateDocumentFormParams<
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key>,
+  Action = patch.Action,
 > {
   name: string;
   /**
@@ -556,7 +637,7 @@ export interface CreateDocumentFormParams<
    * action.
    */
   schema: Schema;
-  domain: (client: Client) => DocumentDomain<Key, Doc>;
+  domain: (client: Client) => DocumentDomain<Key, Doc, Action>;
   /** Suspends until the document is cached. */
   useEnsure: (query: DocumentQuery<Key>) => void;
   /**
@@ -571,6 +652,12 @@ export interface CreateDocumentFormParams<
    * The form edits the whole document when omitted.
    */
   pathOf?: (query: Query) => string[];
+  /**
+   * Rewrites the actions of each edit against the cached document before they apply,
+   * as the domain's dispatch does, so an edit in the form and the same edit made
+   * elsewhere change the document alike. The actions it adds take the same undo step.
+   */
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>;
 }
 
 export interface UseDocumentFormParams<Query> extends Pick<
@@ -613,6 +700,26 @@ export interface UseDocumentForm<Query, Schema extends z.ZodType> {
 
 const WHOLE_DOCUMENT = (): string[] => [];
 
+/** @returns docs, whose transactions run preprocess on the actions of each add. */
+const preprocessed = <Key extends record.Key, Doc extends Document, Action>(
+  docs: DocumentDomain<Key, Doc, Action>,
+  preprocess?: actions.Preprocess<Doc, patch.Action | Action>,
+): DocumentDomain<Key, Doc> => ({
+  watch: (key) => docs.watch(key),
+  beginTransaction: (key) => {
+    const tx = docs.beginTransaction(key);
+    if (preprocess == null) return tx;
+    return {
+      ...tx,
+      add: (added) => {
+        const cached = docs.watch(key).getCached();
+        const list = array.toArray(added);
+        tx.add(query.isLive(cached) ? preprocess(cached, list) : list);
+      },
+    };
+  },
+});
+
 /**
  * @returns the cached name of the document, which can hold a rename not yet saved, or
  * "" once the document left the cache.
@@ -645,6 +752,7 @@ export const createDocumentForm = <
   Doc extends Document,
   Schema extends z.ZodType,
   Query extends DocumentQuery<Key> = DocumentQuery<Key>,
+  Action = patch.Action,
 >({
   name,
   schema,
@@ -652,7 +760,8 @@ export const createDocumentForm = <
   useEnsure,
   toValues,
   pathOf = WHOLE_DOCUMENT,
-}: CreateDocumentFormParams<Key, Doc, Schema, Query>): UseDocumentForm<
+  preprocess,
+}: CreateDocumentFormParams<Key, Doc, Schema, Query, Action>): UseDocumentForm<
   Query,
   Schema
 > => {
@@ -669,7 +778,7 @@ export const createDocumentForm = <
     const create = (): DocumentStore<Key, Doc, Query, z.infer<Schema>> => {
       if (client == null)
         throw new DisconnectedError(`Cannot edit ${name}: no Core connected.`);
-      const docs = domain(client);
+      const docs = preprocessed(domain(client), preprocess);
       return new DocumentStore({
         client,
         query,

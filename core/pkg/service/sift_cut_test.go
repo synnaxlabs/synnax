@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -25,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	siftv0 "github.com/synnaxlabs/synnax/pkg/service/sift/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -45,25 +45,27 @@ var _ = Describe("Sift cut", func() {
 			Make:       "sift",
 			Model:      "Sift",
 			Name:       "Production",
-			Properties: map[string]any{"uri": "https://api.siftstack.com"},
+			Properties: map[string]any{"uri": "ftp://api.siftstack.com/path"},
 		})
 	})
 
 	// storeStaging stores a legacy Sift device with an API key, which moves on open.
 	storeStaging := func(ctx SpecContext) {
 		GinkgoHelper()
-		markApplied(ctx, node.DB, types.Name[secret.Secret](), lo.Map(
+		markChainApplied(
+			ctx,
+			node.DB,
+			types.Name[secret.Secret](),
 			secretversions.NewMigrations(coreRack.Key),
-			func(m gorp.Migration, _ int) string { return m.Key() },
-		)...)
+		)
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: uuid.New(), Name: "Sift API key"},
 		}}
-		Expect(gorp.WrapWriter[secret.Key, secret.Secret](node.DB).Set(ctx, apiKey)).
+		Expect(gorp.WrapWriter[secret.Key, *secret.Secret](node.DB).Set(ctx, &apiKey)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[device.Key, device.Device](node.DB).Set(
+		Expect(gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(
 			ctx,
-			device.Device{
+			&device.Device{
 				Key:      "staging-sift",
 				Rack:     coreRack.Key,
 				Location: "Sift",
@@ -93,12 +95,14 @@ var _ = Describe("Sift cut", func() {
 			cfg := siftv0.StreamConfig{Key: uuid.New(), Device: dev, Asset: "rig"}
 			key := cfg.Key
 			Expect(
-				gorp.WrapWriter[uuid.UUID, siftv0.StreamConfig](node.DB).Set(ctx, cfg),
+				gorp.WrapWriter[uuid.UUID, *siftv0.StreamConfig](
+					node.DB,
+				).Set(ctx, &cfg),
 			).
 				To(Succeed())
-			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](node.DB).Set(
+			Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](node.DB).Set(
 				ctx,
-				taskv4.Task{
+				&taskv4.Task{
 					Key:  key,
 					Name: "Stream",
 					Type: sift.StreamTaskType,
@@ -114,9 +118,8 @@ var _ = Describe("Sift cut", func() {
 			GinkgoHelper()
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			var cfg sift.StreamConfig
-			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *sift.StreamConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *sift.StreamConfig](key)), &cfg).
 				Exec(ctx, node.DB)).To(Succeed())
 			var t task.Task
 			Expect(layer.Task.NewRetrieve().
@@ -149,7 +152,38 @@ var _ = Describe("Sift cut", func() {
 		)
 	})
 
-	It("Should drop a legacy Sift device with no API key on open", func(
+	It("Should keep a legacy Sift device with no API key on open", func(
+		ctx SpecContext,
+	) {
+		Expect(gorp.WrapWriter[device.Key, *device.Device](node.DB).Set(
+			ctx,
+			&device.Device{
+				Key:        "keyless-sift",
+				Rack:       coreRack.Key,
+				Location:   "Sift",
+				Make:       "sift",
+				Model:      "Sift",
+				Name:       "Keyless",
+				Properties: map[string]any{"uri": "https://api.siftstack.com"},
+			},
+		)).To(Succeed())
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		var e environment.Environment
+		Expect(layer.Sift.Environments.NewRetrieve().
+			Where(environment.MatchKeys(device.TypedKey("keyless-sift"))).
+			Entry(&e).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(e.APIKey).To(BeNil())
+		var st environment.Status
+		Expect(layer.Status.NewRetrieve[environment.StatusDetails]().
+			Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
+			Entry(&st).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(st.Variant).To(Equal(status.VariantError))
+		Expect(st.Message).To(Equal("API key not set"))
+	})
+
+	It("Should drop a legacy Sift device whose URI does not parse on open", func(
 		ctx SpecContext,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -158,7 +192,7 @@ var _ = Describe("Sift cut", func() {
 			Where(environment.MatchKeys(device.TypedKey("plant-sift"))).
 			Exists(ctx, node.DB)).To(BeFalse())
 		Expect(layer.Device.NewRetrieve().
-			Where(device.MatchKeys("plant-sift")).
+			Where(gorp.MatchKeys[device.Key, *device.Device]("plant-sift")).
 			Exists(ctx, node.DB)).To(BeFalse())
 		Expect(node.DB.Get([]byte("sy_device_quarantine/plant-sift"))).
 			Error().To(MatchError(query.ErrNotFound))
@@ -168,7 +202,11 @@ var _ = Describe("Sift cut", func() {
 		ctx SpecContext,
 	) {
 		storeStaging(ctx)
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("staging-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "staging-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,
@@ -187,7 +225,11 @@ var _ = Describe("Sift cut", func() {
 	It("Should remove the policy objects of a dropped Sift device", func(
 		ctx SpecContext,
 	) {
-		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-sift"))
+		one := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			device.Device{Key: "plant-sift"}.ResourceID(),
+		)
 		every := storeRetrievePolicy(
 			ctx,
 			node.DB,

@@ -12,35 +12,55 @@
 import { color, filter, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
 
+import { channel } from "@/channel";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
-export const TYPES = ["range", "status"] as const;
-export const typeZ = z.enum(TYPES);
+export const TYPES = ["range", "status", "channel"] as const;
+const typeZSchema = z.enum(TYPES);
+type TypeZSchema = typeof typeZSchema;
+export interface TypeZ extends TypeZSchema {}
+export const typeZ: TypeZ = typeZSchema;
 export type Type = z.infer<typeof typeZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const RANGE_SORTS = ["newest", "oldest", "name"] as const;
-export const rangeSortZ = z.enum(RANGE_SORTS);
+const rangeSortZSchema = z.enum(RANGE_SORTS);
+type RangeSortZSchema = typeof rangeSortZSchema;
+export interface RangeSortZ extends RangeSortZSchema {}
+export const rangeSortZ: RangeSortZ = rangeSortZSchema;
 export type RangeSort = z.infer<typeof rangeSortZ>;
 
 export const RANGE_LAYOUTS = ["tree", "list", "timeline"] as const;
-export const rangeLayoutZ = z.enum(RANGE_LAYOUTS);
+const rangeLayoutZSchema = z.enum(RANGE_LAYOUTS);
+type RangeLayoutZSchema = typeof rangeLayoutZSchema;
+export interface RangeLayoutZ extends RangeLayoutZSchema {}
+export const rangeLayoutZ: RangeLayoutZ = rangeLayoutZSchema;
 export type RangeLayout = z.infer<typeof rangeLayoutZ>;
 
+export const CHANNEL_LAYOUTS = ["tree", "list"] as const;
+const channelLayoutZSchema = z.enum(CHANNEL_LAYOUTS);
+type ChannelLayoutZSchema = typeof channelLayoutZSchema;
+export interface ChannelLayoutZ extends ChannelLayoutZSchema {}
+export const channelLayoutZ: ChannelLayoutZ = channelLayoutZSchema;
+export type ChannelLayout = z.infer<typeof channelLayoutZ>;
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of views. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** Base carries the fields shared by every view variant. */
-export const baseZ = z.object({
+const baseZSchema = z.object({
   /** key is the unique identifier for this view. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the view. */
@@ -53,6 +73,10 @@ export const baseZ = z.object({
   /** color is the color of the view's icon. When null, the theme picks it. */
   color: color.colorZ.optional(),
 });
+type BaseZSchema = typeof baseZSchema;
+export interface BaseZ extends BaseZSchema {}
+/** Base carries the fields shared by every view variant. */
+export const baseZ: BaseZ = baseZSchema;
 export interface Base extends z.infer<typeof baseZ> {}
 
 /** Where is a filter that selects views. */
@@ -75,18 +99,19 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of views: the sort value and the key of a view. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the view at the position. */
   key: keyZ,
   /** name is the name of the view at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of views: the sort value and the key of a view. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-/** RangeView is a saved view of ranges. */
-export const rangeViewZ = baseZ.extend({
+const rangeViewZSchema = baseZ.extend({
   type: z.literal("range"),
   /** where selects the ranges the view shows. An absent where shows all. */
   where: ranger.whereZ.optional(),
@@ -95,32 +120,58 @@ export const rangeViewZ = baseZ.extend({
   /** layout is how the view lays out the ranges. */
   layout: rangeLayoutZ.default("tree"),
 });
+type RangeViewZSchema = typeof rangeViewZSchema;
+export interface RangeViewZ extends RangeViewZSchema {}
+/** RangeView is a saved view of ranges. */
+export const rangeViewZ: RangeViewZ = rangeViewZSchema;
 export interface RangeView extends z.infer<typeof rangeViewZ> {}
 
-/** StatusView is a saved view of statuses. */
-export const statusViewZ = baseZ.extend({
+const statusViewZSchema = baseZ.extend({
   type: z.literal("status"),
   /** where selects the statuses the view shows. An absent where shows all. */
   where: status.whereZ.optional(),
 });
+type StatusViewZSchema = typeof statusViewZSchema;
+export interface StatusViewZ extends StatusViewZSchema {}
+/** StatusView is a saved view of statuses. */
+export const statusViewZ: StatusViewZ = statusViewZSchema;
 export interface StatusView extends z.infer<typeof statusViewZ> {}
 
+const channelViewZSchema = baseZ.extend({
+  type: z.literal("channel"),
+  /** where selects the channels the view shows. An absent where shows all. */
+  where: channel.whereZ.optional(),
+  /** layout is how the view lays out the channels. */
+  layout: channelLayoutZ.default("tree"),
+});
+type ChannelViewZSchema = typeof channelViewZSchema;
+export interface ChannelViewZ extends ChannelViewZSchema {}
+/** ChannelView is a saved view of channels. */
+export const channelViewZ: ChannelViewZ = channelViewZSchema;
+export interface ChannelView extends z.infer<typeof channelViewZ> {}
+
+const viewZSchema = z.discriminatedUnion("type", [
+  rangeViewZ,
+  statusViewZ,
+  channelViewZ,
+]);
+type ViewZSchema = typeof viewZSchema;
+export interface ViewZ extends ViewZSchema {}
 /**
  * View is a saved, named filter over a list of resources. The type selects the resource
  * the view lists and the shape of its where.
  */
-export const viewZ = z.discriminatedUnion("type", [rangeViewZ, statusViewZ]);
-export type View = RangeView | StatusView;
+export const viewZ: ViewZ = viewZSchema;
+export type View = RangeView | StatusView | ChannelView;
 
 export const VIEW_SCHEMAS: {
   [K in Type]: z.ZodType<Extract<View, { type: K }>>;
 } = {
   range: rangeViewZ,
   status: statusViewZ,
+  channel: channelViewZ,
 };
-
-/** RetrieveRequest is a request to retrieve views. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the views that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the views. An absent order returns them in no set order. */
@@ -128,14 +179,20 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the views strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve views. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New = z.input<typeof viewZ>;
-
-/** RetrieveResponse holds the views a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** views are the views the request selects. */
   views: viewZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the views a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("view");

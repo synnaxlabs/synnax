@@ -47,7 +47,7 @@ export const EXAMPLES: Example[] = [
     title: "Pressurization sequence",
     code: `import time
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_vlv_cmd,
         press_pt > 500 => maintain
@@ -241,9 +241,9 @@ authority (
     vent_vlv_cmd 100
 )
 
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage normal {
         1 -> press_vlv_cmd,
         press_pt > 800 => emergency

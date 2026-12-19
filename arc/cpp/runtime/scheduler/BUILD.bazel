@@ -23,6 +23,7 @@ cc_library(
         "//arc/cpp/runtime/state",
         "//arc/cpp/stl/time",
         "//x/cpp/errors",
+        "//x/cpp/strings",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
     ],

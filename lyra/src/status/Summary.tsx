@@ -16,6 +16,7 @@ import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import type { Icon } from "@/icon";
 import type { Status } from "@/status/core";
+import { Description } from "@/status/Description";
 import { Indicator } from "@/status/Indicator";
 import { Text as BaseText } from "@/text";
 
@@ -60,11 +61,11 @@ export const Summary = ({
       {children}
     </BaseText.Text>
   );
-  if (!hasDescription) return baseText;
+  if (description == null || !hasDescription) return baseText;
   const descriptionText = (
-    <BaseText.Text level="small" color={9} className={CSS.BE("status", "description")}>
+    <Description level="small" color={9} className={CSS.BE("status", "description")}>
       {description}
-    </BaseText.Text>
+    </Description>
   );
   const centered = center ?? true;
   return (

@@ -17,7 +17,9 @@ import { computed, renderThemed, resolve, withMotion } from "@/styletest";
 
 const MESSAGE = "Failed to start the task because the device did not answer in time";
 
-const renderNotification = async (): Promise<Element> => {
+const renderNotification = async (
+  description = "Check the device connection.",
+): Promise<Element> => {
   const { getByRole } = await renderThemed(
     <Status.Notification
       status={{
@@ -26,7 +28,7 @@ const renderNotification = async (): Promise<Element> => {
         time: TimeStamp.now(),
         count: 1,
         message: MESSAGE,
-        description: "Check the device connection.",
+        description,
         variant: "error",
       }}
       silence={() => {}}
@@ -100,6 +102,22 @@ describe("Status", () => {
       const message = card.querySelector(`.${CSS.BE("notification", "message")}`)!;
       expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(
         card.getBoundingClientRect().right,
+      );
+    });
+
+    it("should set code in a description inline with the words around it", async () => {
+      const card = await renderNotification("Run `synnax start` again.");
+      const description = card.querySelector(
+        `.${CSS.BE("notification", "description")}`,
+      )!;
+      const code = description.querySelector("code")!;
+      const lineHeight = Number.parseFloat(computed(description, "line-height"));
+      expect(description.getBoundingClientRect().height).toBeCloseTo(lineHeight, 0);
+      expect(code.getBoundingClientRect().left).toBeGreaterThan(
+        description.getBoundingClientRect().left,
+      );
+      expect(computed(code, "font-family")).toBe(
+        resolve("var(--pluto-code-font-family)", "font-family"),
       );
     });
 

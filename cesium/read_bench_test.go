@@ -73,7 +73,7 @@ func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 			b.Fatal(err)
 		}
 		defer func() {
-			if err := w.Close(); err != nil {
+			if err := w.Close(ctx); err != nil {
 				b.Error(err)
 			}
 		}()
@@ -124,6 +124,7 @@ func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
 		if err := db.DeleteTimeRange(
 			ctx,
 			keys,
+			nil,
 			start.SpanRange(telem.Second),
 		); err != nil {
 			b.Fatal(err)
@@ -146,7 +147,7 @@ func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
 			b.Fatal(err)
 		}
 		read := 0
-		for first := iter.SeekFirst(); iter.Next(cesium.AutoSpan); first = false {
+		for first := iter.SeekFirst(ctx); iter.Next(ctx, cesium.AutoSpan); first = false {
 			for _, series := range iter.Value().SeriesSlice() {
 				read += int(series.Len())
 			}
@@ -195,7 +196,7 @@ func readAll(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey) int {
 		b.Fatal(err)
 	}
 	read := 0
-	for iter.SeekFirst(); iter.Next(cesium.AutoSpan); {
+	for iter.SeekFirst(b.Context()); iter.Next(b.Context(), cesium.AutoSpan); {
 		for _, series := range iter.Value().SeriesSlice() {
 			read += int(series.Len())
 		}
@@ -272,7 +273,7 @@ func writeBenchData(
 	if _, _, err = w.Commit(b.Context(), nil); err != nil {
 		b.Fatal(err)
 	}
-	if err = w.Close(); err != nil {
+	if err = w.Close(b.Context()); err != nil {
 		b.Fatal(err)
 	}
 	return stamps
@@ -573,13 +574,13 @@ func seekAndRead(b *testing.B, pointerLog bool, op string, n, total int) {
 			}
 		case "seek":
 			iter.SetBounds(tr)
-			if !iter.SeekFirst() {
+			if !iter.SeekFirst(b.Context()) {
 				b.Fatal("seek found no sample")
 			}
 			continue
 		default:
 			iter.SetBounds(tr)
-			if !iter.SeekFirst() || !iter.Next(span) {
+			if !iter.SeekFirst(b.Context()) || !iter.Next(b.Context(), span) {
 				b.Fatal("seek or read found no sample")
 			}
 			fr = iter.Value()

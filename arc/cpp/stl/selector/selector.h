@@ -22,20 +22,14 @@
 
 namespace arc::stl::selector {
 
-inline const std::string true_param = "true";
-inline const std::string false_param = "false";
-
-/// @brief Output ordinals the runtime implementation passes to
-/// mark_changed and is_output_truthy. Mirrors the declaration order of
-/// true_param and false_param in the symbol's outputs and must stay in
-/// sync with it.
+/// @brief The ordinals of the true and false outputs, in the order the symbol declares
+/// them.
 inline constexpr size_t TRUE_OUTPUT_IDX = 0;
 inline constexpr size_t FALSE_OUTPUT_IDX = 1;
 
-/// @brief Select gates the "true" or "false" branch of a routing table: true
-/// input samples fire the true output, false samples fire the false output.
-/// Each fired output emits 1 so truthy-gated transitions fire on either
-/// branch.
+/// @brief Select gates the "true" or "false" branch of a routing table: true input
+/// samples fire the true output, false samples fire the false output. Each fired output
+/// emits 1 so truthy-gated transitions fire on either branch.
 class Select : public runtime::node::Node {
     runtime::state::Node state;
     size_t input_idx;
@@ -51,16 +45,15 @@ public:
         const auto n = data->size();
         if (n == 0) return x::errors::NIL;
 
-        // Count true values first to pre-size output buffers.
         size_t true_count = 0;
         for (size_t i = 0; i < n; i++)
             if (data->at<uint8_t>(i) == 1) true_count++;
         const size_t false_count = n - true_count;
 
-        auto &true_data = this->state.output(0);
-        auto &true_time = this->state.output_time(0);
-        auto &false_data = this->state.output(1);
-        auto &false_time = this->state.output_time(1);
+        auto &true_data = this->state.output(TRUE_OUTPUT_IDX);
+        auto &true_time = this->state.output_time(TRUE_OUTPUT_IDX);
+        auto &false_data = this->state.output(FALSE_OUTPUT_IDX);
+        auto &false_time = this->state.output_time(FALSE_OUTPUT_IDX);
         true_data->resize(true_count);
         true_time->resize(true_count);
         false_data->resize(false_count);
@@ -87,8 +80,8 @@ public:
             }
         }
 
-        if (true_count > 0) this->state.emit(ctx.mark_changed, 0);
-        if (false_count > 0) this->state.emit(ctx.mark_changed, 1);
+        if (true_count > 0) this->state.emit(ctx.mark_changed, TRUE_OUTPUT_IDX);
+        if (false_count > 0) this->state.emit(ctx.mark_changed, FALSE_OUTPUT_IDX);
         return x::errors::NIL;
     }
 

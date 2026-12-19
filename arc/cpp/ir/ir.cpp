@@ -191,6 +191,23 @@ void write_channels_section(
     ss << "\n" << prefix << tree_prefix(last) << "channels: ";
     ss << format_channels(channels);
 }
+
+/// @brief writes the channels, inputs, and outputs that are not empty as the branches
+/// of a tree.
+void write_sections(
+    std::ostringstream &ss,
+    const std::string &prefix,
+    const ::arc::types::Channels &channels,
+    const ::arc::types::Params &inputs,
+    const ::arc::types::Params &outputs
+) {
+    const bool has_inputs = !inputs.empty();
+    const bool has_outputs = !outputs.empty();
+    if (!channels.read.empty() || !channels.write.empty())
+        write_channels_section(ss, prefix, channels, !has_inputs && !has_outputs);
+    if (has_inputs) write_params_section(ss, prefix, "inputs", inputs, !has_outputs);
+    if (has_outputs) write_params_section(ss, prefix, "outputs", outputs, true);
+}
 }
 
 std::string Node::to_string() const {
@@ -200,14 +217,7 @@ std::string Node::to_string() const {
 std::string Node::to_string_with_prefix(const std::string &prefix) const {
     std::ostringstream ss;
     ss << this->key << " (type: " << this->type << ")";
-    bool has_channels = !this->channels.read.empty() || !this->channels.write.empty();
-    bool has_inputs = !this->inputs.empty();
-    bool has_outputs = !this->outputs.empty();
-    if (has_channels)
-        write_channels_section(ss, prefix, this->channels, !has_inputs && !has_outputs);
-    if (has_inputs)
-        write_params_section(ss, prefix, "inputs", this->inputs, !has_outputs);
-    if (has_outputs) write_params_section(ss, prefix, "outputs", this->outputs, true);
+    write_sections(ss, prefix, this->channels, this->inputs, this->outputs);
     return ss.str();
 }
 
@@ -222,14 +232,7 @@ std::string Function::to_string() const {
 std::string Function::to_string_with_prefix(const std::string &prefix) const {
     std::ostringstream ss;
     ss << this->key;
-    bool has_channels = !this->channels.read.empty() || !this->channels.write.empty();
-    bool has_inputs = !this->inputs.empty();
-    bool has_outputs = !this->outputs.empty();
-    if (has_channels)
-        write_channels_section(ss, prefix, this->channels, !has_inputs && !has_outputs);
-    if (has_inputs)
-        write_params_section(ss, prefix, "inputs", this->inputs, !has_outputs);
-    if (has_outputs) write_params_section(ss, prefix, "outputs", this->outputs, true);
+    write_sections(ss, prefix, this->channels, this->inputs, this->outputs);
     return ss.str();
 }
 

@@ -50,7 +50,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("panel")
+	v := validate.New()
 	v.NotNil("db", c.DB)
 	return v.Error()
 }
@@ -58,7 +58,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	cfg     ServiceConfig
 	closer  xio.MultiCloser
-	table   *gorp.Table[Key, Panel]
+	table   *gorp.Table[Key, *Panel]
 	indexes indexes
 	state   *actions.State[Key, Action]
 }
@@ -78,7 +78,7 @@ func OpenService(
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Panel]{
+	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Panel]{
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
@@ -86,9 +86,9 @@ func OpenService(
 		Migrations: versions.Migrations,
 		// A named color delete rewrites the panel outside any panel write, so the
 		// service sends the panel as a create.
-		OnRewrite: func(_ context.Context, tx gorp.Tx, p Panel) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, p *Panel) error {
 			s.state.Dispatcher().
-				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: p}))
+				Attach(tx, p.Key, NewCreateAction(CreatePayload{Panel: *p}))
 			return nil
 		},
 		Instrumentation: cfg.Instrumentation,
@@ -107,7 +107,7 @@ func OpenService(
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Panel]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, *Panel]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),

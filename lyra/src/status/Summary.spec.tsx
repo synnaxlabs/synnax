@@ -83,6 +83,30 @@ describe("Summary", () => {
   });
 
   describe("description", () => {
+    it("should render a span in backticks as code in flowing text", () => {
+      const c = render(
+        <Status.Summary
+          variant="error"
+          message="Failed"
+          description="Run `synnax start` again."
+        />,
+      );
+      const code = c.getByText("synnax start");
+      expect(code.tagName).toBe("CODE");
+      const description = code.parentElement;
+      expect(description?.textContent).toBe("Run synnax start again.");
+      expect(description?.className).toContain("lyra-text--flow");
+    });
+
+    it("should keep a description with no code as plain text", () => {
+      const c = render(
+        <Status.Summary variant="error" message="Failed" description="Disk is full" />,
+      );
+      const description = c.getByText("Disk is full");
+      expect(description.querySelector("code")).toBeNull();
+      expect(description.className).not.toContain("lyra-text--flow");
+    });
+
     it("should render the description as small text below the message", () => {
       const c = render(
         <Status.Summary variant="error" message="Failed" description="Disk is full" />,

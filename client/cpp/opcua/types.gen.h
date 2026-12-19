@@ -129,7 +129,7 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
 };
 
 /// @brief WriteConfig configures an OPC UA write task.
-struct WriteConfig : public ::synnax::task::PersistConfig {
+struct WriteConfig : public ::synnax::task::StartConfig {
     /// @brief device is the key of the OPC UA server the task writes to, if any.
     std::optional<::synnax::opcua::server::Key> device;
     /// @brief channels are the OPC UA nodes the task drives.

@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from framework.utils import create_time_index
+from framework.utils import create_indexed_channels, create_time_index
 from x import random_name
 
 
@@ -32,16 +32,11 @@ class ToolbarSearch(ConsoleCase):
         self.index = create_time_index(self.client, f"search_time_{random_name()}")
         grp = self.client.groups.create(self.group_name, scope="channel")
         self.group_key = grp.key
-        self.client.channels.create(
-            [
-                sy.Channel(
-                    name=name,
-                    data_type=sy.DataType.FLOAT32,
-                    index=self.index.key,
-                    group=grp.key,
-                )
-                for name in [*self.names, self.other]
-            ]
+        create_indexed_channels(
+            self.client,
+            [*self.names, self.other],
+            index_key=self.index.key,
+            group=grp.key,
         )
 
     def run(self) -> None:
@@ -90,7 +85,10 @@ class ToolbarSearch(ConsoleCase):
         channels = self.console.channels
         old = self.names[1]
         new = f"{self.token}_renamed"
-        channels.tree.rename(channels.tree.wait_for_name("channel:", old), new)
+        item = channels.tree.wait_for_name("channel:", old)
+        key = int(channels.tree.key_of(item))
+        channels.tree.rename(item, new)
+        channels.confirm_rename(key, new)
         channels.tree.wait_for_name("channel:", new)
         self.names[1] = new
         assert self.client.channels.retrieve(f"{self.group_name}.{new}").name == new

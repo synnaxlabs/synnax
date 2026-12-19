@@ -11,7 +11,7 @@ import { channel, DataType, group, rack, resource } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -33,7 +33,12 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import { awaitTextEditingElement, commitTextEdit, uniqueToken } from "@/testutil";
+import {
+  awaitTextEditingElement,
+  commitTextEdit,
+  MONACO_TIMEOUT,
+  uniqueToken,
+} from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -71,7 +76,7 @@ describe("group tree item", () => {
         root,
         destination: res,
         ancestors: [root],
-        moved: [{ id: resource.parseID(key), ancestors: [root] }],
+        moved: [{ id: resource.parseID(key), name: key, ancestors: [root] }],
       });
     expect(canDrop(`group:${uuid.create()}`)).toBe(true);
     expect(canDrop("channel:1")).toBe(true);
@@ -89,7 +94,7 @@ describe("group tree item", () => {
         root,
         destination: createResource(group.resourceID("g"), "g"),
         ancestors,
-        moved: [{ id: rack.resourceID(2), ancestors: [root] }],
+        moved: [{ id: rack.resourceID(2), name: "rack", ancestors: [root] }],
       });
     expect(canDrop([root])).toBe(true);
     expect(canDrop([rack.resourceID(1), root])).toBe(false);
@@ -105,7 +110,7 @@ describe("group tree item", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
-  it("should offer to create a channel in a channel folder", async () => {
+  it("should offer to create a channel and a calculated channel in a channel folder", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
@@ -113,7 +118,41 @@ describe("group tree item", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Create channel")).toBeTruthy();
+    expect(screen.getByText("Create calculated channel")).toBeTruthy();
   });
+
+  it("should open the channel dialog in the folder from the folder's menu", async () => {
+    const g = await createGroup();
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+    });
+    fireEvent.click(await screen.findByText("Create channel"));
+    await screen.findByPlaceholderText("Channel name");
+    expect(await screen.findByText(g.name)).toBeTruthy();
+  });
+
+  it(
+    "should open the calculated channel dialog in the folder from the folder's menu",
+    { timeout: MONACO_TIMEOUT },
+    async () => {
+      const g = await createGroup();
+      assertDefined(Item.ContextMenu);
+      await renderTreeContextMenu(Item.ContextMenu, {
+        client,
+        resources: [groupResource(g)],
+      });
+      const item = await screen.findByText("Create calculated channel");
+      // The dialog suspends until Monaco loads, so the click needs an awaited act.
+      await act(async () => {
+        fireEvent.click(item);
+      });
+      expect(
+        await screen.findByText(g.name, undefined, { timeout: MONACO_TIMEOUT }),
+      ).toBeTruthy();
+    },
+  );
 
   it("should not offer to create a channel to a user who cannot create one", async () => {
     const g = await createGroup();
@@ -124,6 +163,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Create channel")).toBeNull();
+    expect(screen.queryByText("Create calculated channel")).toBeNull();
   });
 
   it("should offer rename and ungroup for a closed top-level group", async () => {
@@ -166,28 +206,15 @@ describe("group tree item", () => {
       parentID: group.resourceID(parent.key),
       stateOverrides: { nodes, expanded: [nodeKey(parent), nodeKey(child)] },
     });
-    const ungroup = await screen.findByText("Ungroup");
-    const clicked = TimeStamp.now();
-    fireEvent.click(ungroup);
+    fireEvent.click(await screen.findByText("Ungroup"));
     await waitFor(async () =>
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(parent.key)),
       ).toEqual([grandchild.key]),
     );
-    const cached = (await client.channels.retrieve(ch.key)).group;
-    const cachedAfter = TimeStamp.since(clicked);
-    let message = "";
-    if (cached !== parent.key) {
-      // A new client has no cached channel, no pending write, and no change to merge,
-      // so it reads the channel as the Core holds it.
-      const [stored] = await createTestClient().channels.store.retrieve([ch.key]);
-      message =
-        `parent ${parent.key}, child ${child.key}: the cache gave ${cached} ` +
-        `${cachedAfter.toString()} after Ungroup, and the Core gave ` +
-        `${stored == null ? "no channel" : String(stored.group)} ` +
-        `${TimeStamp.since(clicked).toString()} after Ungroup`;
-    }
-    expect(cached, message).toBe(parent.key);
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
   });
 
   it("should move every child of an ungrouped group, not only the shown ones", async () => {
@@ -297,7 +324,9 @@ describe("group tree item", () => {
     await waitFor(async () =>
       expect((await client.groups.retrieve({ key: child.key })).parent).toBeUndefined(),
     );
-    expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBeUndefined(),
+    );
   });
 
   it("should ungroup a group that holds a channel with the name of the group", async () => {

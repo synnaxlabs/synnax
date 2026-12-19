@@ -21,6 +21,7 @@ cc_library(
         "//freighter/cpp:freighter",
         "//x/cpp/fs",
         "@grpc//:grpc++",
+        "@openssl//:crypto",
     ],
 )
 
@@ -34,6 +35,10 @@ cc_test(
     name = "grpc_test",
     size = "small",
     srcs = ["grpc_test.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
     deps = [
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",
@@ -65,6 +70,7 @@ cc_test(
     data = [
         "//freighter/cpp/grpc/testutil:test_ca_cert.pem",
         "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_invalid_utf8_cert.pem",
         "//freighter/cpp/grpc/testutil:test_key.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
@@ -89,11 +95,26 @@ cc_test(
 cc_binary(
     name = "stream_bench",
     srcs = ["stream_bench.cpp"],
+    data = [
+        "//freighter/cpp/grpc/testutil:test_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_key.pem",
+    ],
     deps = [
         ":grpc",
         "//freighter/cpp/grpc/testutil:server",
         "//freighter/cpp/grpc/testutil:service_grpc",
         "//x/cpp/bench:latency",
         "@google_benchmark//:benchmark_main",
+    ],
+)
+
+# Measures the handshake and record cipher cost of the TLS library under gRPC.
+cc_binary(
+    name = "tls_bench",
+    srcs = ["tls_bench.cpp"],
+    deps = [
+        "@google_benchmark//:benchmark_main",
+        "@openssl//:crypto",
+        "@openssl//:ssl",
     ],
 )

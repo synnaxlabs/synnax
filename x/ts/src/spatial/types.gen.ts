@@ -14,131 +14,187 @@ import * as z from "zod";
 import type { numeric } from "@/numeric";
 
 export const X_LOCATIONS = ["left", "right"] as const;
-export const xLocationZ = z.enum(X_LOCATIONS);
+const xLocationZSchema = z.enum(X_LOCATIONS);
+type XLocationZSchema = typeof xLocationZSchema;
+export interface XLocationZ extends XLocationZSchema {}
+export const xLocationZ: XLocationZ = xLocationZSchema;
 export type XLocation = z.infer<typeof xLocationZ>;
 
 export const Y_LOCATIONS = ["top", "bottom"] as const;
-export const yLocationZ = z.enum(Y_LOCATIONS);
+const yLocationZSchema = z.enum(Y_LOCATIONS);
+type YLocationZSchema = typeof yLocationZSchema;
+export interface YLocationZ extends YLocationZSchema {}
+export const yLocationZ: YLocationZ = yLocationZSchema;
 export type YLocation = z.infer<typeof yLocationZ>;
 
 export const STICKY_UNITS = ["px", "decimal"] as const;
-export const stickyUnitZ = z.enum(STICKY_UNITS);
+const stickyUnitZSchema = z.enum(STICKY_UNITS);
+type StickyUnitZSchema = typeof stickyUnitZSchema;
+export interface StickyUnitZ extends StickyUnitZSchema {}
+export const stickyUnitZ: StickyUnitZ = stickyUnitZSchema;
 export type StickyUnit = z.infer<typeof stickyUnitZ>;
 
 export const X_CENTER_LOCATIONS = ["left", "right", "center"] as const;
-export const xCenterLocationZ = z.enum(X_CENTER_LOCATIONS);
+const xCenterLocationZSchema = z.enum(X_CENTER_LOCATIONS);
+type XCenterLocationZSchema = typeof xCenterLocationZSchema;
+export interface XCenterLocationZ extends XCenterLocationZSchema {}
+export const xCenterLocationZ: XCenterLocationZ = xCenterLocationZSchema;
 export type XCenterLocation = z.infer<typeof xCenterLocationZ>;
 
 export const Y_CENTER_LOCATIONS = ["top", "bottom", "center"] as const;
-export const yCenterLocationZ = z.enum(Y_CENTER_LOCATIONS);
+const yCenterLocationZSchema = z.enum(Y_CENTER_LOCATIONS);
+type YCenterLocationZSchema = typeof yCenterLocationZSchema;
+export interface YCenterLocationZ extends YCenterLocationZSchema {}
+export const yCenterLocationZ: YCenterLocationZ = yCenterLocationZSchema;
 export type YCenterLocation = z.infer<typeof yCenterLocationZ>;
 
 export const OUTER_LOCATIONS = ["top", "right", "bottom", "left"] as const;
-export const outerLocationZ = z.enum(OUTER_LOCATIONS);
+const outerLocationZSchema = z.enum(OUTER_LOCATIONS);
+type OuterLocationZSchema = typeof outerLocationZSchema;
+export interface OuterLocationZ extends OuterLocationZSchema {}
+export const outerLocationZ: OuterLocationZ = outerLocationZSchema;
 export type OuterLocation = z.infer<typeof outerLocationZ>;
 
 export const DIRECTIONS = ["x", "y"] as const;
-export const directionZ = z.enum(DIRECTIONS);
+const directionZSchema = z.enum(DIRECTIONS);
+type DirectionZSchema = typeof directionZSchema;
+export interface DirectionZ extends DirectionZSchema {}
+export const directionZ: DirectionZ = directionZSchema;
 export type Direction = z.infer<typeof directionZ>;
 
 export const ANGULAR_DIRECTIONS = ["clockwise", "counterclockwise"] as const;
-export const angularDirectionZ = z.enum(ANGULAR_DIRECTIONS);
+const angularDirectionZSchema = z.enum(ANGULAR_DIRECTIONS);
+type AngularDirectionZSchema = typeof angularDirectionZSchema;
+export interface AngularDirectionZ extends AngularDirectionZSchema {}
+export const angularDirectionZ: AngularDirectionZ = angularDirectionZSchema;
 export type AngularDirection = z.infer<typeof angularDirectionZ>;
 
 export const CENTER_LOCATIONS = ["center"] as const;
-export const centerLocationZ = z.enum(CENTER_LOCATIONS);
+const centerLocationZSchema = z.enum(CENTER_LOCATIONS);
+type CenterLocationZSchema = typeof centerLocationZSchema;
+export interface CenterLocationZ extends CenterLocationZSchema {}
+export const centerLocationZ: CenterLocationZ = centerLocationZSchema;
 export type CenterLocation = z.infer<typeof centerLocationZ>;
 
 export const LOCATIONS = ["top", "right", "bottom", "left", "center"] as const;
-export const locationZ = z.enum(LOCATIONS);
+const locationZSchema = z.enum(LOCATIONS);
+type LocationZSchema = typeof locationZSchema;
+export interface LocationZ extends LocationZSchema {}
+export const locationZ: LocationZ = locationZSchema;
 export type Location = z.infer<typeof locationZ>;
 
 export const ALIGNMENTS = ["start", "center", "end"] as const;
-export const alignmentZ = z.enum(ALIGNMENTS);
+const alignmentZSchema = z.enum(ALIGNMENTS);
+type AlignmentZSchema = typeof alignmentZSchema;
+export interface AlignmentZ extends AlignmentZSchema {}
+export const alignmentZ: AlignmentZ = alignmentZSchema;
 export type Alignment = z.infer<typeof alignmentZ>;
 
 export const ORDERS = ["first", "last"] as const;
-export const orderZ = z.enum(ORDERS);
+const orderZSchema = z.enum(ORDERS);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
+export const orderZ: OrderZ = orderZSchema;
 export type Order = z.infer<typeof orderZ>;
 
 export const DIMENSIONS = ["width", "height"] as const;
-export const dimensionZ = z.enum(DIMENSIONS);
+const dimensionZSchema = z.enum(DIMENSIONS);
+type DimensionZSchema = typeof dimensionZSchema;
+export interface DimensionZ extends DimensionZSchema {}
+export const dimensionZ: DimensionZ = dimensionZSchema;
 export type Dimension = z.infer<typeof dimensionZ>;
 
 export const SIGNED_DIMENSIONS = ["signedWidth", "signedHeight"] as const;
-export const signedDimensionZ = z.enum(SIGNED_DIMENSIONS);
+const signedDimensionZSchema = z.enum(SIGNED_DIMENSIONS);
+type SignedDimensionZSchema = typeof signedDimensionZSchema;
+export interface SignedDimensionZ extends SignedDimensionZSchema {}
+export const signedDimensionZ: SignedDimensionZ = signedDimensionZSchema;
 export type SignedDimension = z.infer<typeof signedDimensionZ>;
-
-/**
- * XY is a 2D coordinate point with x and y values. Used for positioning elements in
- * two-dimensional space.
- */
-export const xyZ = z.object({
+const xyZSchema = z.object({
   /** x is the horizontal coordinate. */
   x: z.number(),
   /** y is the vertical coordinate. */
   y: z.number(),
 });
+type XYZSchema = typeof xyZSchema;
+export interface XYZ extends XYZSchema {}
+/**
+ * XY is a 2D coordinate point with x and y values. Used for positioning elements in
+ * two-dimensional space.
+ */
+export const xyZ: XYZ = xyZSchema;
 export interface XY extends z.infer<typeof xyZ> {}
-
-/** CornerLocation is an anchor corner for positioning. */
-export const cornerLocationZ = z.object({
+const cornerLocationZSchema = z.object({
   /** x is the horizontal anchor. */
   x: xLocationZ,
   /** y is the vertical anchor. */
   y: yLocationZ,
 });
+type CornerLocationZSchema = typeof cornerLocationZSchema;
+export interface CornerLocationZ extends CornerLocationZSchema {}
+/** CornerLocation is an anchor corner for positioning. */
+export const cornerLocationZ: CornerLocationZ = cornerLocationZSchema;
 export interface CornerLocation extends z.infer<typeof cornerLocationZ> {}
-
-/** StickyUnits specifies the measurement units for sticky positioning. */
-export const stickyUnitsZ = z.object({
+const stickyUnitsZSchema = z.object({
   /** x is the horizontal unit. */
   x: stickyUnitZ,
   /** y is the vertical unit. */
   y: stickyUnitZ,
 });
+type StickyUnitsZSchema = typeof stickyUnitsZSchema;
+export interface StickyUnitsZ extends StickyUnitsZSchema {}
+/** StickyUnits specifies the measurement units for sticky positioning. */
+export const stickyUnitsZ: StickyUnitsZ = stickyUnitsZSchema;
 export interface StickyUnits extends z.infer<typeof stickyUnitsZ> {}
-
-/** Dimensions is a 2D size with width and height values. */
-export const dimensionsZ = z.object({
+const dimensionsZSchema = z.object({
   /** width is the width in pixels. */
   width: z.number(),
   /** height is the height in pixels. */
   height: z.number(),
 });
+type DimensionsZSchema = typeof dimensionsZSchema;
+export interface DimensionsZ extends DimensionsZSchema {}
+/** Dimensions is a 2D size with width and height values. */
+export const dimensionsZ: DimensionsZ = dimensionsZSchema;
 export interface Dimensions extends z.infer<typeof dimensionsZ> {}
-
-/** LocationXY is a per-axis location pair anchoring content within a region. */
-export const locationXYZ = z.object({
+const locationXYZSchema = z.object({
   /** x is the horizontal anchor. */
   x: xCenterLocationZ,
   /** y is the vertical anchor. */
   y: yCenterLocationZ,
 });
+type LocationXYZSchema = typeof locationXYZSchema;
+export interface LocationXYZ extends LocationXYZSchema {}
+/** LocationXY is a per-axis location pair anchoring content within a region. */
+export const locationXYZ: LocationXYZ = locationXYZSchema;
 export interface LocationXY extends z.infer<typeof locationXYZ> {}
-
-/**
- * SignedDimensions is a 2D size whose width and height components carry sign, allowing
- * negative values to express direction.
- */
-export const signedDimensionsZ = z.object({
+const signedDimensionsZSchema = z.object({
   /** signedWidth is the signed width. */
   signedWidth: z.number(),
   /** signedHeight is the signed height. */
   signedHeight: z.number(),
 });
-export interface SignedDimensions extends z.infer<typeof signedDimensionsZ> {}
-
+type SignedDimensionsZSchema = typeof signedDimensionsZSchema;
+export interface SignedDimensionsZ extends SignedDimensionsZSchema {}
 /**
- * ClientXY is a 2D coordinate point expressed in client (viewport) space, matching the
- * shape of DOM mouse events.
+ * SignedDimensions is a 2D size whose width and height components carry sign, allowing
+ * negative values to express direction.
  */
-export const clientXYZ = z.object({
+export const signedDimensionsZ: SignedDimensionsZ = signedDimensionsZSchema;
+export interface SignedDimensions extends z.infer<typeof signedDimensionsZ> {}
+const clientXYZSchema = z.object({
   /** clientX is the horizontal coordinate in client (viewport) space. */
   clientX: z.number(),
   /** clientY is the vertical coordinate in client (viewport) space. */
   clientY: z.number(),
 });
+type ClientXYZSchema = typeof clientXYZSchema;
+export interface ClientXYZ extends ClientXYZSchema {}
+/**
+ * ClientXY is a 2D coordinate point expressed in client (viewport) space, matching the
+ * shape of DOM mouse events.
+ */
+export const clientXYZ: ClientXYZ = clientXYZSchema;
 export interface ClientXY extends z.infer<typeof clientXYZ> {}
 
 /**
@@ -157,17 +213,19 @@ export interface Bounds<T extends numeric.Value = number> {
   lower: T;
   upper: T;
 }
-
-/**
- * Endpoints is the pair of values at the two ends of a display scale. Either may be the
- * greater, so a lower above upper draws the scale inverted.
- */
-export const endpointsZ = z.object({
+const endpointsZSchema = z.object({
   /** lower is the value at the start of the scale. */
   lower: z.number(),
   /** upper is the value at the end of the scale. */
   upper: z.number(),
 });
+type EndpointsZSchema = typeof endpointsZSchema;
+export interface EndpointsZ extends EndpointsZSchema {}
+/**
+ * Endpoints is the pair of values at the two ends of a display scale. Either may be the
+ * greater, so a lower above upper draws the scale inverted.
+ */
+export const endpointsZ: EndpointsZ = endpointsZSchema;
 export interface Endpoints extends z.infer<typeof endpointsZ> {}
 
 /**
@@ -195,21 +253,18 @@ export interface ClosedBounds<T extends numeric.Value = number> {
 
 export const decimalZ = z.number().min(0).max(1);
 export type Decimal = z.infer<typeof decimalZ>;
-
-/** Viewport is the camera state of a viewport. */
-export const viewportZ = z.object({
+const viewportZSchema = z.object({
   /** zoom is the zoom level where 1.0 equals 100%. */
   zoom: z.number().default(1),
   /** position is the (x, y) pan offset of the viewport. */
   position: xyZ,
 });
+type ViewportZSchema = typeof viewportZSchema;
+export interface ViewportZ extends ViewportZSchema {}
+/** Viewport is the camera state of a viewport. */
+export const viewportZ: ViewportZ = viewportZSchema;
 export interface Viewport extends z.infer<typeof viewportZ> {}
-
-/**
- * StickyXY is a position that can be anchored to different corners of a container with
- * configurable units (pixels or decimal fractions).
- */
-export const stickyXYZ = z.object({
+const stickyXYZSchema = z.object({
   /** x is the horizontal coordinate. */
   x: z.number(),
   /** y is the vertical coordinate. */
@@ -219,4 +274,11 @@ export const stickyXYZ = z.object({
   /** units is the unit specification for the coordinates. */
   units: stickyUnitsZ.prefault({ x: "px", y: "px" }),
 });
+type StickyXYZSchema = typeof stickyXYZSchema;
+export interface StickyXYZ extends StickyXYZSchema {}
+/**
+ * StickyXY is a position that can be anchored to different corners of a container with
+ * configurable units (pixels or decimal fractions).
+ */
+export const stickyXYZ: StickyXYZ = stickyXYZSchema;
 export interface StickyXY extends z.infer<typeof stickyXYZ> {}

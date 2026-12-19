@@ -68,7 +68,7 @@ export type Radii = number | DOMPointInit | Array<number | DOMPointInit>;
  * Radii for `roundRect` in the order the canvas and CSS use: top-left, top-right,
  * bottom-right, bottom-left.
  */
-export const domRadii = (radius: border.CrudeRadius): Radii => {
+const domRadii = (radius: border.CrudeRadius): Radii => {
   const { topLeft, topRight, bottomRight, bottomLeft } = border.constructRadius(radius);
   return [topLeft, topRight, bottomRight, bottomLeft];
 };
@@ -191,6 +191,43 @@ export const textBox = (
   return texts.box(props.text, props.font, { x, y }, { align, baseline, useAtlas });
 };
 
+/** The styles that text draws with, besides its position and transform. */
+export interface TextStyle {
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  fillStyle: string;
+}
+
+// What the canvas knows of its context's state at one save depth. A null style is one
+// the canvas does not know, so its next write always reaches the context.
+interface State {
+  /** The CSS pixels per unit of the current transform, on x. */
+  zoom: number;
+  font: string | null;
+  fillStyle: string | CanvasGradient | CanvasPattern | null;
+  strokeStyle: string | CanvasGradient | CanvasPattern | null;
+  lineWidth: number | null;
+  globalAlpha: number | null;
+  textAlign: CanvasTextAlign | null;
+  textBaseline: CanvasTextBaseline | null;
+  lineCap: CanvasLineCap | null;
+  lineJoin: CanvasLineJoin | null;
+}
+
+const RESET_STATE: Readonly<State> = Object.freeze({
+  zoom: 1,
+  font: null,
+  fillStyle: null,
+  strokeStyle: null,
+  lineWidth: null,
+  globalAlpha: null,
+  textAlign: null,
+  textBaseline: null,
+  lineCap: null,
+  lineJoin: null,
+});
+
 /**
  * Draws on one 2D canvas, in CSS pixels or in the units of a transform set with
  * {@link Canvas.setTransform}. It skips style writes that change nothing, and draws
@@ -201,18 +238,10 @@ export class Canvas {
   private readonly texts: text.Service;
   private readonly countText?: () => void;
   private dpr = 1;
-  /** The CSS pixels per unit of the current transform, on x. */
-  private zoom = 1;
-  private readonly zooms: number[] = [];
-  private cachedFont: string | null = null;
-  private cachedFillStyle: string | CanvasGradient | CanvasPattern | null = null;
-  private cachedStrokeStyle: string | CanvasGradient | CanvasPattern | null = null;
-  private cachedLineWidth: number | null = null;
-  private cachedGlobalAlpha: number | null = null;
-  private cachedTextAlign: CanvasTextAlign | null = null;
-  private cachedTextBaseline: CanvasTextBaseline | null = null;
-  private cachedLineCap: CanvasLineCap | null = null;
-  private cachedLineJoin: CanvasLineJoin | null = null;
+  private depth = 0;
+  // The state at each save depth, kept across frames so a save allocates nothing.
+  private readonly states: State[] = [{ ...RESET_STATE }];
+  private state: State = this.states[0];
 
   /**
    * @param ctx - The context of the canvas to draw on.
@@ -229,28 +258,16 @@ export class Canvas {
     this.countText = countText;
   }
 
-  private clearCache(): void {
-    this.cachedFont = null;
-    this.cachedFillStyle = null;
-    this.cachedStrokeStyle = null;
-    this.cachedLineWidth = null;
-    this.cachedGlobalAlpha = null;
-    this.cachedTextAlign = null;
-    this.cachedTextBaseline = null;
-    this.cachedLineCap = null;
-    this.cachedLineJoin = null;
-  }
-
   /**
    * Resets the canvas to its blank state and scales it to dpr device pixels per CSS
    * pixel.
    */
   reset(dpr: number): void {
     this.ctx.reset();
-    this.clearCache();
+    this.depth = 0;
+    this.state = this.states[0];
+    Object.assign(this.state, RESET_STATE);
     this.dpr = dpr;
-    this.zoom = 1;
-    this.zooms.length = 0;
     this.ctx.scale(dpr, dpr);
   }
 
@@ -264,113 +281,121 @@ export class Canvas {
     const t = s.pos(xy.ZERO);
     const { dpr } = this;
     this.ctx.setTransform(dpr * k.x, 0, 0, dpr * k.y, dpr * t.x, dpr * t.y);
-    this.zoom = Math.abs(k.x);
+    this.state.zoom = Math.abs(k.x);
   }
 
   save(): void {
     this.ctx.save();
-    this.zooms.push(this.zoom);
+    this.depth++;
+    // A save keeps the context's state, so the new depth starts with the same state.
+    const next = (this.states[this.depth] ??= { ...RESET_STATE });
+    Object.assign(next, this.state);
+    this.state = next;
   }
 
   restore(): void {
-    // The restored state is unknown, so clear every cache.
-    this.clearCache();
     this.ctx.restore();
-    this.zoom = this.zooms.pop() ?? 1;
+    // With no save to match, the canvas does not know the state of the context.
+    if (this.depth === 0) {
+      Object.assign(this.state, RESET_STATE);
+      return;
+    }
+    this.depth--;
+    this.state = this.states[this.depth];
   }
 
   /** The number of saves that no restore has matched yet. */
   get saves(): number {
-    return this.zooms.length;
+    return this.depth;
   }
 
   get font(): string {
-    return this.cachedFont ?? this.ctx.font;
+    return this.state.font ?? this.ctx.font;
   }
 
   set font(value: string) {
-    if (value === this.cachedFont) return;
-    this.cachedFont = value;
+    if (value === this.state.font) return;
+    this.state.font = value;
     this.ctx.font = value;
   }
 
   get fillStyle(): string | CanvasGradient | CanvasPattern {
-    return this.cachedFillStyle ?? this.ctx.fillStyle;
+    return this.state.fillStyle ?? this.ctx.fillStyle;
   }
 
   set fillStyle(value: string | CanvasGradient | CanvasPattern) {
-    if (value === this.cachedFillStyle) return;
-    this.cachedFillStyle = value;
+    if (value === this.state.fillStyle) return;
+    this.state.fillStyle = value;
     this.ctx.fillStyle = value;
   }
 
   get strokeStyle(): string | CanvasGradient | CanvasPattern {
-    return this.cachedStrokeStyle ?? this.ctx.strokeStyle;
+    return this.state.strokeStyle ?? this.ctx.strokeStyle;
   }
 
   set strokeStyle(value: string | CanvasGradient | CanvasPattern) {
-    if (value === this.cachedStrokeStyle) return;
-    this.cachedStrokeStyle = value;
+    if (value === this.state.strokeStyle) return;
+    this.state.strokeStyle = value;
     this.ctx.strokeStyle = value;
   }
 
   get lineWidth(): number {
-    return this.cachedLineWidth ?? this.ctx.lineWidth;
+    return this.state.lineWidth ?? this.ctx.lineWidth;
   }
 
   set lineWidth(value: number) {
-    if (value === this.cachedLineWidth) return;
-    this.cachedLineWidth = value;
+    if (value === this.state.lineWidth) return;
+    this.state.lineWidth = value;
     this.ctx.lineWidth = value;
   }
 
   get globalAlpha(): number {
-    return this.cachedGlobalAlpha ?? this.ctx.globalAlpha;
+    return this.state.globalAlpha ?? this.ctx.globalAlpha;
   }
 
   set globalAlpha(value: number) {
-    if (value === this.cachedGlobalAlpha) return;
-    this.cachedGlobalAlpha = value;
+    if (value === this.state.globalAlpha) return;
+    this.state.globalAlpha = value;
     this.ctx.globalAlpha = value;
   }
 
   get textAlign(): CanvasTextAlign {
-    return this.cachedTextAlign ?? this.ctx.textAlign;
+    return this.state.textAlign ?? this.ctx.textAlign;
   }
 
   set textAlign(value: CanvasTextAlign) {
-    if (value === this.cachedTextAlign) return;
-    this.cachedTextAlign = value;
+    if (value === this.state.textAlign) return;
+    this.state.textAlign = value;
     this.ctx.textAlign = value;
   }
 
   get textBaseline(): CanvasTextBaseline {
-    return this.cachedTextBaseline ?? this.ctx.textBaseline;
+    return this.state.textBaseline ?? this.ctx.textBaseline;
   }
 
   set textBaseline(value: CanvasTextBaseline) {
-    if (value === this.cachedTextBaseline) return;
-    this.cachedTextBaseline = value;
+    if (value === this.state.textBaseline) return;
+    this.state.textBaseline = value;
     this.ctx.textBaseline = value;
   }
 
   get lineCap(): CanvasLineCap {
-    return this.cachedLineCap ?? this.ctx.lineCap;
+    return this.state.lineCap ?? this.ctx.lineCap;
   }
 
   set lineCap(value: CanvasLineCap) {
-    if (value === this.cachedLineCap) return;
-    this.cachedLineCap = value;
+    if (value === this.state.lineCap) return;
+    this.state.lineCap = value;
     this.ctx.lineCap = value;
   }
 
   get lineJoin(): CanvasLineJoin {
-    return this.cachedLineJoin ?? this.ctx.lineJoin;
+    return this.state.lineJoin ?? this.ctx.lineJoin;
   }
 
   set lineJoin(value: CanvasLineJoin) {
-    if (value === this.cachedLineJoin) return;
-    this.cachedLineJoin = value;
+    if (value === this.state.lineJoin) return;
+    this.state.lineJoin = value;
     this.ctx.lineJoin = value;
   }
 
@@ -457,7 +482,7 @@ export class Canvas {
     this.countText?.();
     const fill = this.fillStyle;
     if (useAtlas && typeof fill === "string") {
-      const atlasScale_ = atlasScale(this.dpr * this.zoom);
+      const atlasScale_ = atlasScale(this.dpr * this.state.zoom);
       this.texts.atlas(this.font, fill, atlasScale_).fillText(this.ctx, value, x, y);
       return;
     }
@@ -469,9 +494,11 @@ export class Canvas {
       this.ctx.fillText(value, x, y);
       return;
     }
+    // fadeGradient can throw, so it runs before a save that the canvas does not count.
+    const gradient = fadeGradient(this.ctx, fade);
     this.ctx.save();
     this.ctx.translate(x, y);
-    this.ctx.fillStyle = fadeGradient(this.ctx, fade);
+    this.ctx.fillStyle = gradient;
     this.ctx.fillText(value, 0, 0);
     this.ctx.restore();
   }
@@ -492,6 +519,18 @@ export class Canvas {
     else p.roundRect(x, y, width, height, domRadii(radius));
     this.save();
     this.ctx.clip(p);
+    return () => this.restore();
+  }
+
+  /**
+   * Draws only inside the SVG path data d, with the origin of its coordinates at
+   * origin, until the returned destructor runs.
+   */
+  clipPath(d: string, origin: xy.XY = xy.ZERO): destructor.Destructor {
+    this.save();
+    this.ctx.translate(origin.x, origin.y);
+    this.ctx.clip(new Path2D(d));
+    this.ctx.translate(-origin.x, -origin.y);
     return () => this.restore();
   }
 

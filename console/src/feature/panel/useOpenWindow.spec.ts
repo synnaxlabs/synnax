@@ -22,8 +22,8 @@ const selectNewWindow = (
   const win = Drift.selectWindows(state).find(
     ({ key, reserved }) => key !== Drift.MAIN_WINDOW && reserved,
   );
-  expect(win).toBeDefined();
-  return state.panels.windows[win!.key];
+  if (win == null) throw new Error("no new window was reserved");
+  return state.panels.windows[win.key];
 };
 
 describe("useOpenWindow", () => {

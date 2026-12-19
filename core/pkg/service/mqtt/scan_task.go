@@ -83,10 +83,10 @@ type scanner struct {
 	ins     alamos.Instrumentation
 	pool    *pool
 	brokers brokers
-	// rack is the rack of the scan task. A command names a broker on this rack.
+	// rack is the rack that each broker a command names must be on.
 	rack rack.Key
-	// operationTimeout bounds one connect, subscribe, or publish of a probe, a test, or
-	// a browse.
+	// operationTimeout bounds one connect, subscribe, or publish of a probe or a
+	// browse.
 	operationTimeout time.Duration
 }
 
@@ -96,8 +96,8 @@ var _ driver.Scanner[broker.Broker] = (*scanner)(nil)
 func brokerResources(
 	brokers *broker.Service,
 	rackKey rack.Key,
-) driver.Resources[broker.Key, broker.Broker, broker.StatusDetails] {
-	return driver.Resources[broker.Key, broker.Broker, broker.StatusDetails]{
+) driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails] {
+	return driver.Resources[broker.Key, broker.Broker, *broker.Broker, broker.StatusDetails]{
 		Observe: brokers.Observe(),
 		Retrieve: func(ctx context.Context, snap gorp.Snapshot) ([]broker.Broker, error) {
 			var found []broker.Broker
@@ -132,7 +132,7 @@ func (s *scanner) Check(ctx context.Context, b broker.Broker) error {
 		return errReconnecting
 	}
 	var cfg clientConfig
-	if err = s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		cfg, err = s.brokers.clientConfig(ctx, snap, b)
 		return err
 	}); err != nil {

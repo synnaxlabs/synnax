@@ -32,7 +32,7 @@ const {
     extension = "png",
     sizes = "min(100vw, 732px)",
     class: className,
-    loading = "lazy",
+    loading,
     ...rest
 } = Astro.props;
 const src = CDN.url(id, extension, themed ? "light" : undefined);
@@ -47,7 +47,7 @@ const svg = extension === "svg" ? image.size(src) : null;
 {svg != null ? (
     <img
         {...rest}
-        loading={loading}
+        loading={loading ?? "lazy"}
         decoding="async"
         src={src}
         width={svg.width}

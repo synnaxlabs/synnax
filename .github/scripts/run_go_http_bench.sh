@@ -29,7 +29,7 @@ calls=$3
 results="$dir/results.txt"
 : > "$results"
 
-# start launches the server of a side on cores 4 to 7 and waits until it is ready.
+# start launches the server of a side and waits until it is ready.
 start() {
     log="$dir/$side-server.log"
     GOMAXPROCS=4 taskset -c 4-7 "$dir/$side-server" "$@" > "$log" 2>&1 &
@@ -47,14 +47,12 @@ stop() {
     wait "$pid" || true
 }
 
-# measure runs the load generator on cores 2 and 3 and appends its line to results.
 measure() {
     local line
     line=$(GOMAXPROCS=2 taskset -c 2-3 "$dir/loadgen" -ca "$dir/cert.pem" "$@")
     echo "side=$side variant=$variant round=$round $line" | tee -a "$results"
 }
 
-# unary measures 1, 16, and 64 clients.
 unary() {
     for clients in 1 16 64; do
         measure "$@" -clients "$clients" -calls "$calls" -warmup 1000

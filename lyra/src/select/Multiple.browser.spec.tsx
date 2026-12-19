@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, type RenderResult } from "@testing-library/react";
+import { fireEvent, render, type RenderResult, screen } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,7 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import type { Menu } from "@/menu";
 import { Select } from "@/select";
+import { dropHighlight, renderThemed } from "@/styletest";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
 
@@ -80,6 +81,26 @@ describe("Select.Multiple", () => {
       onChange,
     };
   };
+
+  it("should show the missing text of a tag whose key names no item", () => {
+    const { SelectMultiple } = createSelectMultiple(["1", "gone"]);
+    const c = render(
+      <SelectMultiple
+        renderTag={({ key, ...props }) => (
+          <Select.MultipleTag key={key} {...props} missing="Deleted item" />
+        )}
+      />,
+    );
+    expect(c.getByText("First Item")).toBeTruthy();
+    expect(c.getByText("Deleted item")).toBeTruthy();
+    expect(c.queryByText("gone")).toBeNull();
+  });
+
+  it("should show the key of a tag that names no item by default", () => {
+    const { SelectMultiple } = createSelectMultiple(["gone"]);
+    const c = render(<SelectMultiple />);
+    expect(c.getByText("gone")).toBeTruthy();
+  });
 
   it("should render a selection trigger", () => {
     const { SelectMultiple } = createSelectMultiple();
@@ -392,6 +413,40 @@ describe("Select.Multiple", () => {
 
     it("should keep the last tag when allowNone is false", () => {
       expect(dragOut({ allowNone: false })).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("custom drop", () => {
+    const DRAG = { dataTransfer: new DataTransfer() };
+
+    const RangeSource = (): ReactElement => {
+      const { startDrag } = Haul.useDrag({ type: "range-source", key: "source" });
+      return (
+        <button
+          aria-label="Drag range"
+          onDragStart={(event) =>
+            startDrag({ event, items: [{ type: "range", key: "r1" }], preview: null })
+          }
+        />
+      );
+    };
+
+    it("should take a drag that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { SelectMultiple } = createSelectMultiple();
+      await renderThemed(
+        <Haul.Provider>
+          <RangeSource />
+          <SelectMultiple
+            triggerProps={{ canDrop: Haul.canDropOfType("range"), onDrop }}
+          />
+        </Haul.Provider>,
+      );
+      const trigger = screen.getByRole("button", { name: "Test Items" });
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag range" }), DRAG);
+      expect(dropHighlight(trigger)).toBe("light");
+      fireEvent.drop(trigger, DRAG);
+      expect(onDrop).toHaveBeenCalledOnce();
     });
   });
 

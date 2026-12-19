@@ -31,7 +31,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			))
@@ -57,7 +57,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 				telem.NewSeries(values),
 			}), nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		disk := xfs.NewMem()
 		db := open(disk)
@@ -66,7 +66,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 		write(ctx, db, 1)
 		write(ctx, db, 10)
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 		gate := rootListGateFS{
 			FS:      disk,
 			armed:   &atomic.Bool{},
@@ -85,6 +85,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				telem.TimeRange{Start: telem.SecondTS, End: 6 * telem.SecondTS},
 			)
 		}()
@@ -97,6 +98,6 @@ var _ = Describe("Orphan pass before a delete", func() {
 			telem.NewSeriesV[int64](10, 11, 12, 13, 14).Data,
 		))
 		Expect(stop()).To(Succeed())
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })

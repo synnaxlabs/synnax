@@ -77,6 +77,21 @@ var _ = Describe("Errors", func() {
 			Expect(pathed).To(MatchError(validate.ErrValidation))
 			Expect(pathed).To(MatchError(base))
 		})
+		DescribeTable("Segment case",
+			func(segment, expected string) {
+				pathErr := MustBeOk(errors.AsType[validate.PathError](
+					validate.PathedError(errors.New("cat"), segment),
+				))
+				Expect(pathErr.Path).To(Equal([]string{expected}))
+			},
+			Entry("digit before a separator", "sync0_cycle", "sync0_cycle"),
+			Entry("digit at the end", "y1", "y1"),
+			Entry("digit before an upper case letter", "sync0Cycle", "sync0_cycle"),
+			Entry("digit before a lower case letter", "2d", "2d"),
+			Entry("camel case", "maxRetries", "max_retries"),
+			Entry("acronym before a word", "HTTPServer2", "http_server2"),
+			Entry("separators at the ends", "_max-retries_", "max_retries"),
+		)
 		It("Should return nil when the error is nil", func() {
 			Expect(validate.PathedError(nil, "field")).To(Succeed())
 		})

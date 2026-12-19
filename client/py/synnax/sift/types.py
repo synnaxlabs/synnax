@@ -7,14 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax import channel, label, ranger, task
+from synnax import channel, label, rack, ranger, task
 from synnax.sift import environment
 from synnax.sift.types_gen import StreamConfig
 from synnax.status import VARIANT_ERROR
-from synnax.telem import CrudeTimeSpan, TimeRange
+from synnax.telem import CrudeTimeRange, CrudeTimeSpan, TimeRange
 
 MAKE = "sift"
-INTEGRATION = "sift"
+INTEGRATION: rack.Integration = "sift"
 SCAN_TYPE = "sift_scan"
 UPLOAD_COMMAND_TYPE = "upload"
 
@@ -48,11 +48,8 @@ class StreamTask(
         labels: list[label.Key] | None = None,
         auto_start: bool = False,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = StreamConfig.model_validate(internal.config)
+        if self._wrap(internal, name, StreamConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = StreamConfig(
             device=device,
             asset=asset,
@@ -69,7 +66,7 @@ def upload(
     asset: str,
     channels: list[channel.Key],
     range_key: ranger.Key | None = None,
-    time_range: TimeRange | None = None,
+    time_range: CrudeTimeRange | None = None,
     timeout: CrudeTimeSpan = 15,
 ) -> str:
     """Queues an upload of stored data to a Sift asset. The upload runs in the Core,
@@ -97,10 +94,8 @@ def upload(
     if range_key is not None:
         args["range"] = str(range_key)
     if time_range is not None:
-        args["time_range"] = {
-            "start": int(time_range.start),
-            "end": int(time_range.end),
-        }
+        tr = TimeRange(time_range)
+        args["time_range"] = {"start": int(tr.start), "end": int(tr.end)}
     scan = tasks.retrieve(type=SCAN_TYPE, rack=env.rack, one=True)
     status = scan.execute_command_sync(UPLOAD_COMMAND_TYPE, args=args, timeout=timeout)
     if status.variant == VARIANT_ERROR:

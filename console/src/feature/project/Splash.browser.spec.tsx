@@ -28,6 +28,7 @@ import {
   interceptFilePicker,
   pickOption,
   renderWithConsole,
+  searchList,
 } from "@/testutil";
 
 const client: Synnax = createTestClient();
@@ -137,9 +138,11 @@ describe("project/Splash", () => {
     const openMenu = async (name: string) => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Tree.Provider items={{}}>
-          <Project.Splash />
-        </Tree.Provider>,
+        <Modals.Stack>
+          <Tree.Provider items={{}}>
+            <Project.Splash />
+          </Tree.Provider>
+        </Modals.Stack>,
         { wrapper },
       );
       const search = await screen.findByPlaceholderText("Search projects...");
@@ -227,10 +230,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: name } });
-      // The unfiltered list can show the project before the search answers.
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+      await searchList(client, "Search projects...", name);
+      const search = screen.getByPlaceholderText("Search projects...");
       screen.getByText(name);
 
       fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
@@ -249,9 +250,8 @@ describe("project/Splash", () => {
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(<Project.Splash />, { wrapper });
 
-      const search = await screen.findByPlaceholderText("Search projects...");
-      fireEvent.change(search, { target: { value: prefix } });
-      await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+      await searchList(client, "Search projects...", prefix, 2);
+      const search = screen.getByPlaceholderText("Search projects...");
       const elA = screen.getByText(a.name);
       const elB = screen.getByText(b.name);
       const aIsFirst =

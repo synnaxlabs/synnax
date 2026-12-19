@@ -33,6 +33,52 @@ type Status = versions.Status
 // the Driver.
 type Rack = versions.Rack
 
+// Integration is a hardware integration that a rack can run. A reader drops a value it
+// does not know, so a newer Driver can report an integration that an older Core does
+// not have.
+type Integration = versions.Integration
+
+const (
+	// IntegrationArc runs Arc programs.
+	IntegrationArc Integration = versions.IntegrationArc
+	// IntegrationCAN reads and writes CAN buses.
+	IntegrationCAN Integration = versions.IntegrationCAN
+	// IntegrationEtherCAT reads and writes EtherCAT networks.
+	IntegrationEtherCAT Integration = versions.IntegrationEtherCAT
+	// IntegrationFile reads and writes files.
+	IntegrationFile Integration = versions.IntegrationFile
+	// IntegrationHTTP reads and writes HTTP servers.
+	IntegrationHTTP Integration = versions.IntegrationHTTP
+	// IntegrationKafka reads and writes Kafka clusters.
+	IntegrationKafka Integration = versions.IntegrationKafka
+	// IntegrationLabjack reads and writes LabJack devices.
+	IntegrationLabjack Integration = versions.IntegrationLabjack
+	// IntegrationModbus reads and writes Modbus devices.
+	IntegrationModbus Integration = versions.IntegrationModbus
+	// IntegrationMqtt reads and writes MQTT brokers.
+	IntegrationMqtt Integration = versions.IntegrationMqtt
+	// IntegrationNI reads and writes National Instruments hardware.
+	IntegrationNI Integration = versions.IntegrationNI
+	// IntegrationOpc reads and writes OPC UA servers.
+	IntegrationOpc Integration = versions.IntegrationOpc
+	// IntegrationPagerduty sends alerts to PagerDuty.
+	IntegrationPagerduty Integration = versions.IntegrationPagerduty
+	// IntegrationSerial reads and writes serial ports.
+	IntegrationSerial Integration = versions.IntegrationSerial
+	// IntegrationSift uploads data to Sift.
+	IntegrationSift Integration = versions.IntegrationSift
+	// IntegrationTCP reads and writes TCP servers.
+	IntegrationTCP Integration = versions.IntegrationTCP
+	// IntegrationUDP reads and writes UDP sockets.
+	IntegrationUDP Integration = versions.IntegrationUDP
+	// IntegrationWebsocket reads and writes WebSocket servers.
+	IntegrationWebsocket Integration = versions.IntegrationWebsocket
+)
+
+// IntegrationValues returns each Integration member. A reader drops a value that the
+// list does not hold.
+func IntegrationValues() []Integration { return versions.IntegrationValues() }
+
 // Where is a filter that selects racks.
 type Where struct {
 	// And matches when every child matches.
@@ -48,7 +94,7 @@ type Where struct {
 	// Embedded selects by embedded.
 	Embedded *filter.Bool `json:"embedded,omitzero" msgpack:"embedded,omitempty"`
 	// Integrations selects by integrations.
-	Integrations *filter.Contains[string] `json:"integrations,omitzero" msgpack:"integrations,omitempty"`
+	Integrations *filter.Contains[Integration] `json:"integrations,omitzero" msgpack:"integrations,omitempty"`
 	// Groups matches the racks in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the racks in a group, or in no group when false.

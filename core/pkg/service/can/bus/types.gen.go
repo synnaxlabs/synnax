@@ -20,7 +20,7 @@ import (
 // Key uniquely identifies a CAN bus.
 type Key = versions.Key
 
-// Backend is the driver library that the Driver reaches a CAN bus through.
+// Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend = versions.Backend
 
 // BackendSocketcan reaches the bus through a Linux SocketCAN network interface.
@@ -41,8 +41,17 @@ type StatusDetails = versions.StatusDetails
 // Status is the status of a bus.
 type Status = versions.Status
 
-// Bus is a CAN bus that a rack's Driver reaches through a network interface.
+// Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
 type Bus = versions.Bus
+
+// Adapter is the CAN adapter that the Driver opens to reach a bus.
+type Adapter = versions.Adapter
+
+// AdapterVariant is implemented by every Adapter variant.
+type AdapterVariant = versions.AdapterVariant
+
+// SocketcanAdapter reaches the bus through a Linux SocketCAN network interface.
+type SocketcanAdapter = versions.SocketcanAdapter
 
 // Where is a filter that selects CAN buses.
 type Where struct {

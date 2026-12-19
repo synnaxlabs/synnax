@@ -10,6 +10,7 @@
 package cesium
 
 import (
+	"context"
 	crand "crypto/rand"
 	"encoding/binary"
 	jsonv2 "encoding/json/v2"
@@ -47,16 +48,27 @@ type options struct {
 	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
+	// clearHandler receives the marker of each kind of fault that cleared.
+	clearHandler func(error)
 	// logFileSize is the size of each new log file of the pointer log layout.
 	logFileSize int64
 	// logDeleteReserve is the delete reserve of each log file of the pointer log
 	// layout.
 	logDeleteReserve int64
-	clock            xtime.Clock
-	random           rand.Source
-	executor         func(f func())
+	// partSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part, or zero for the default of the checkpoint owner.
+	partSize int64
+	clock    xtime.Clock
+	random   rand.Source
+	executor func(f func())
+	// clockKeys returns new clock keys. It is nil without WithClockKeys.
+	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
+	// identityStore has the caller store the identity that Open draws.
+	identityStore func(id uint64) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -68,6 +80,7 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 		dirname:         dirname,
 		chunkSize:       defaultChunkSize,
 		restartInterval: time.Second,
+		pointerLog:      true,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -105,6 +118,9 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
+	}
+	if o.identityStore == nil {
+		o.identityStore = func(uint64) error { return nil }
 	}
 	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
 	o.logDeleteReserve = override.Numeric(
@@ -145,6 +161,7 @@ func mergeAndValidateOptions(o *options) error {
 		MaxGoroutine: 10,
 		TryInterval:  30 * time.Second,
 		Threshold:    0.2,
+		Rate:         16 << 20,
 	}.Override(o.gcCfg)
 	if err := gcCfg.Validate(); err != nil {
 		return err
@@ -164,8 +181,12 @@ func mergeAndValidateOptions(o *options) error {
 			o.L.Error("cesium background error", zap.Error(err))
 		}
 	}
-	v := validate.New("cesium.options")
+	if o.clearHandler == nil {
+		o.clearHandler = func(error) {}
+	}
+	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
+	v.GreaterThanEq("part_size", o.partSize, 0)
 	return v.Error()
 }
 
@@ -191,6 +212,32 @@ func WithExecutor(exec func(f func())) Option {
 // WithPointerLog opens the DB on the pointer log layout, which commits writes through
 // one log and syncs them, in place of the old layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
+// WithIdentity sets the database identity that the caller holds, which
+// WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
+// On the pointer log, Open refuses with ErrIdentity a root whose newest head names
+// another database.
+func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
+
+// WithIdentityStore sets the function that stores the database identity for the caller.
+// On the pointer log, an Open that makes a database or converts the old layout calls it
+// with the identity that it drew, before the first head names that identity. store must
+// make the identity durable before it returns, so that a stop at any point leaves an
+// identity that the next Open accepts. Open fails with the error of store. By default,
+// Open stores nothing, and the caller reads DB.Identity.
+func WithIdentityStore(store func(id uint64) error) Option {
+	return func(o *options) { o.identityStore = store }
+}
+
+// WithClockKeys sets take as the source of new clock keys on the pointer log layout.
+// OpenWriter calls it with the number of groups that need a new clock, and returns its
+// error. Each key that take returns must name no channel and no other clock. Without
+// the option, an open that needs a new clock fails.
+func WithClockKeys(
+	take func(ctx context.Context, n int) ([]ChannelKey, error),
+) Option {
+	return func(o *options) { o.clockKeys = take }
+}
 
 // WithReadsChecked makes each data read of the pointer log check every block that it
 // reads against the checksum that the write stored, and refuse a block that fails two
@@ -219,11 +266,21 @@ func WithFileSizeCap(size telem.Size) Option {
 }
 
 // WithErrorHandler sets the handler of the errors that no call returns, such as a
-// skipped channel directory, a failed removal, or a storage fault of the pointer log
-// that the DB survives. Open and background routines call it, so it must not block or
-// call into the DB. Defaults to logging the error.
+// skipped channel directory, a failed removal, a storage fault of the pointer log that
+// the DB survives, or samples that a writer drops. Open, writers, and background
+// routines call it, so it must not block or call into the DB. Defaults to logging the
+// error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
+}
+
+// WithClearHandler sets the handler of the faults of the error handler that cleared. It
+// gets the marker of the kind of fault: ErrCheckpointFailed when a log switch writes a
+// checkpoint after one failed, and at the first checkpoint after Open, since one may
+// have failed before it. Background routines call it, so it must not block or call into
+// the DB. Defaults to none.
+func WithClearHandler(h func(error)) Option {
+	return func(o *options) { o.clearHandler = h }
 }
 
 // WithLogFileSize sets the size of each new log file of the pointer log layout, a whole
@@ -241,6 +298,12 @@ func WithLogFileSize(size telem.Size) Option {
 // writer of about 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
+}
+
+// WithPartSize sets the size of the sealed segment records in a head of the pointer log
+// layout at which a switch of the log moves them to a part. Defaults to 8 MiB.
+func WithPartSize(size telem.Size) Option {
+	return func(o *options) { o.partSize = int64(size) }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

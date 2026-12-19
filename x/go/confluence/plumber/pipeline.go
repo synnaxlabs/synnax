@@ -17,12 +17,14 @@ import (
 	"github.com/synnaxlabs/x/address"
 	cfs "github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
+	"golang.org/x/sync/errgroup"
 )
 
 type Segment[I, O cfs.Value] struct {
 	*Pipeline
-	cfs.UnarySink[I]
+	cfs.AbstractUnarySink[I]
 	cfs.AbstractUnarySource[O]
 	RouteInletsTo    []address.Address
 	RouteOutletsFrom []address.Address
@@ -70,9 +72,23 @@ func (s *Segment[I, O]) Flow(ctx signal.Context, opts ...cfs.Option) {
 	s.Pipeline.Flow(ctx, opts...)
 }
 
+// Run routes the endpoints of the segment and runs its pipeline. It closes its output
+// on return.
+func (s *Segment[I, O]) Run(ctx context.Context) error {
+	s.constructEndpointRoutes()
+	if s.Out != nil {
+		// Each source routed to the output closes it on return.
+		s.Out.Acquire(int32(len(s.RouteOutletsFrom)))
+		defer s.Out.Close()
+	}
+	return s.Pipeline.Run(ctx)
+}
+
 type Pipeline struct {
 	Sources map[address.Address]entry
 	Sinks   map[address.Address]entry
+	// sources holds the addresses of the sources routed to each stream.
+	sources map[cfs.Closable]set.Set[address.Address]
 }
 
 type entry struct {
@@ -96,6 +112,34 @@ func (p *Pipeline) Flow(ctx signal.Context, opts ...cfs.Option) {
 			e.Flow(held, append(opts, cfs.WithAddress(addr))...)
 		}
 	}
+}
+
+// Run runs every segment in one goroutine group and waits for each to return. The first
+// error cancels the others, and Run returns it. Each segment must implement
+// confluence.Runner. Run ignores the options of Flow.
+func (p *Pipeline) Run(ctx context.Context) error {
+	runners := make(map[address.Address]cfs.Runner, len(p.Sources)+len(p.Sinks))
+	for _, entries := range []map[address.Address]entry{p.Sources, p.Sinks} {
+		for addr, e := range entries {
+			r, ok := e.flow.(cfs.Runner)
+			if !ok {
+				return errors.Newf(
+					"[plumber] - segment at %s does not implement Run",
+					addr,
+				)
+			}
+			runners[addr] = r
+		}
+	}
+	// Each source closes its streams on return, so a stream closes after its last one.
+	for stream, sources := range p.sources {
+		stream.Acquire(int32(len(sources)))
+	}
+	g, gCtx := errgroup.WithContext(ctx)
+	for _, r := range runners {
+		g.Go(func() error { return r.Run(gCtx) })
+	}
+	return g.Wait()
 }
 
 // heldContext holds back the routines of a Pipeline until each of its segments has
@@ -132,6 +176,7 @@ func New() *Pipeline {
 	return &Pipeline{
 		Sources: make(map[address.Address]entry),
 		Sinks:   make(map[address.Address]entry),
+		sources: make(map[cfs.Closable]set.Set[address.Address]),
 	}
 }
 

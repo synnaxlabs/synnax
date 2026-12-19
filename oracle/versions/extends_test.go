@@ -792,4 +792,34 @@ Tree union on variant extends v0.Node {
 			),
 		))
 	})
+
+	DescribeTable(
+		"Should not copy the decodes marker of an earlier step",
+		func(name string) {
+			f := MustSucceed(resolverFor(map[string]string{
+				extendsV0Path: `
+Holder struct {
+    value int32
+
+    @go migrate decodes
+}
+
+Node union on variant {
+    leaf {
+        value int32
+    }
+
+    @go migrate decodes
+}
+`,
+				extendsV1Path: "Holder struct extends v0.Holder {}\n" +
+					"Node union on variant extends v0.Node {}\n",
+			}).File("schemas/synnax/channel", 1))
+			t := MustBeOk(versions.DefinedType(f, name))
+			migrate := MustBeOk(t.Domains["go"].Expressions.Find("migrate"))
+			Expect(migrate.Values).To(BeEmpty())
+		},
+		Entry("a struct", "Holder"),
+		Entry("a union", "Node"),
+	)
 })

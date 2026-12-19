@@ -35,6 +35,23 @@ namespace driver::ni {
 /// that a read task accepts, as a fraction of the configured rate.
 const double MAX_RATE_ERROR = 1e-3;
 
+/// @returns the shortest span of samples that the input buffer of a continuous DAQmx
+/// task at rate keeps. DAQmx sizes the buffer to samples_per_chan or to the default
+/// of the rate, whichever is larger.
+inline x::telem::TimeSpan
+input_buffer(const x::telem::Rate &rate, const std::size_t samples_per_chan) {
+    const double hz = rate.hz();
+    double samples = 1e6;
+    if (hz <= 100)
+        samples = 1e3;
+    else if (hz <= 1e4)
+        samples = 1e4;
+    else if (hz <= 1e6)
+        samples = 1e5;
+    samples = std::max(samples, static_cast<double>(samples_per_chan));
+    return x::telem::SECOND * (samples / hz);
+}
+
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief sets the timing source for the task. If not provided, the task will
@@ -79,7 +96,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
         timing_source(cfg.field<std::string>("timing_source", "")),
-        samples_per_chan(sample_rate / stream_rate),
+        samples_per_chan(this->chan_samples_per_read()),
         software_timed(
             (this->timing_source.empty() && task_type == "ni_digital_read") ||
             task_type == "ni_counter_read"
@@ -110,6 +127,8 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             );
             return;
         }
+        check_read_size(cfg, this->samples_per_chan, this->channels.size());
+        if (!cfg.ok()) return;
         std::vector<synnax::channel::Key> channel_keys;
         channel_keys.reserve(this->channels.size());
         for (const auto &ch: this->channels)
@@ -217,13 +236,13 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return std::make_unique<common::SoftwareTimedSampleClock>(
                 this->stream_rate
             );
-        return std::make_unique<common::HardwareTimedSampleClock>(
-            common::HardwareTimedSampleClockConfig::create_simple(
-                sample_rate,
-                stream_rate,
-                this->timing.correct_skew
-            )
+        auto cfg = common::HardwareTimedSampleClockConfig::create_simple(
+            sample_rate,
+            stream_rate,
+            this->timing.correct_skew
         );
+        cfg.buffer = input_buffer(sample_rate, this->samples_per_chan);
+        return std::make_unique<common::HardwareTimedSampleClock>(cfg);
     }
 
 private:
@@ -336,11 +355,11 @@ private:
         auto [hw, err] = this->make_hw(this->cfg);
         if (err) return err;
         this->set_hw(std::move(hw));
-        (*this->sample_clock).reset();
         if (const auto start_err = this->hw_reader->start()) {
             this->set_hw(nullptr);
             return start_err;
         }
+        (*this->sample_clock).reset();
         return x::errors::NIL;
     }
 
@@ -398,6 +417,7 @@ private:
         auto prev_read_err = this->curr_read_err;
         this->curr_read_err = translate_error(hw_res.error);
         res.error = this->curr_read_err;
+        if (res.error) fr.clear();
 
         if (this->curr_read_err.matches(daqmx::REQUIRES_RESTART)) {
             // Rebuild on the read after the breaker wait, so the hardware does not

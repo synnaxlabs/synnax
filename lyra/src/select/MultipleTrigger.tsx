@@ -49,19 +49,25 @@ export interface MultipleTagProps<K extends record.Key> extends Omit<
   onRemove: () => void;
   onDragStart: (key: K, event: DragEvent<HTMLElement>) => void;
   renderIcon?: (entry: unknown) => Icon.ReactElement | undefined;
+  /** The text of a tag whose key names no entry. Defaults to the key. */
+  missing?: string;
 }
 
-const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
+/** The default tag of a {@link MultipleTrigger}, showing the entry's icon and name. */
+export const MultipleTag = <K extends record.Key, E extends MultipleEntry<K>>({
   itemKey,
   icon,
   onDragStart,
   onClick,
   onRemove,
   renderIcon,
+  missing,
 }: MultipleTagProps<K>): ReactElement | null => {
   const fixed = useIsFixed(itemKey);
   const item = List.useItem<K, E>(itemKey);
-  const label = primitive.isNonZero(item?.name) ? item.name : itemKey.toString();
+  const label = primitive.isNonZero(item?.name)
+    ? item.name
+    : (missing ?? itemKey.toString());
   const resolvedIcon = fixed ? undefined : (renderIcon?.(item) ?? item?.icon ?? icon);
   return (
     <Tag.Tag
@@ -97,6 +103,13 @@ export interface MultipleTriggerProps<
   createHaulItem?: (entry: NonNullable<E>) => Haul.Item;
   /** Renders the drag preview of an entry. It defaults to the entry's icon and name. */
   renderHaulPreview?: (entry: unknown) => ReactNode;
+  /**
+   * Decides which drags the trigger takes. Defaults to a drag with an entry of
+   * `haulType` that is not selected.
+   */
+  canDrop?: Haul.CanDrop;
+  /** Takes a drop and returns the items it used. Defaults to selecting each entry. */
+  onDrop?: Haul.OnDrop;
   placeholder?: ReactNode;
   icon?: Icon.ReactElement;
   /** Names the trigger. The tags alone never say what they are. */
@@ -144,6 +157,8 @@ export const MultipleTrigger = <
   canDropItem,
   createHaulItem,
   renderHaulPreview,
+  canDrop: canDropProp,
+  onDrop,
   disabled,
   placeholder = "Select",
   variant = "outlined",
@@ -163,18 +178,21 @@ export const MultipleTrigger = <
   const reselectNoop = useReselectNoop();
   const { getItem } = List.useUtilContext<K, E>();
   const { toggle, toggleAt, visible, triggerRef } = Dialog.useContext();
-  const canDrop = (hauled: Haul.DraggingState) =>
-    staticCanDrop(hauled, haulType, array.toArray(value), disabled, canDropItem);
+  const canDrop: Haul.CanDrop = (hauled) =>
+    canDropProp == null
+      ? staticCanDrop(hauled, haulType, array.toArray(value), disabled, canDropItem)
+      : disabled !== true && canDropProp(hauled);
+  const selectDropped: Haul.OnDrop = ({ items }) => {
+    const dropped = Haul.filterByType(haulType, items).filter(
+      (h) => canDropItem?.(h) !== false,
+    );
+    setSelected(unique.unique([...value, ...(dropped.map((c) => c.key) as K[])]));
+    return dropped;
+  };
   const { startDrag, ...dropProps } = Haul.useDragAndDrop({
     type: haulType,
     canDrop,
-    onDrop: ({ items }) => {
-      const dropped = Haul.filterByType(haulType, items).filter(
-        (h) => canDropItem?.(h) !== false,
-      );
-      setSelected(unique.unique([...value, ...(dropped.map((c) => c.key) as K[])]));
-      return dropped;
-    },
+    onDrop: onDrop ?? selectDropped,
   });
 
   const removeKeys = (keys: record.Key[]): void => {
@@ -208,7 +226,6 @@ export const MultipleTrigger = <
       onSuccessfulDrop: handleSuccessfulDrop,
     });
   };
-  const dragging = Haul.useDraggingState();
   const showAddButton = variant === "text" && value.length !== 0 && preview !== true;
   const itemStatus = Input.useItemStatus({});
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void =>
@@ -257,7 +274,6 @@ export const MultipleTrigger = <
       onKeyDown={handleKeyDown}
       {...dropProps}
       className={CSS.cls(
-        CSS.dropRegion(canDrop(dragging)),
         CSS.BE("dialog", "trigger"),
         CSS.BM("variant", variant),
         className,

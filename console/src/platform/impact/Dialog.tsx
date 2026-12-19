@@ -11,19 +11,23 @@ import "@/platform/impact/Dialog.css";
 
 import {
   AccessDeniedError,
+  channel,
+  group,
   impact,
   isConnectionError,
   PlanChangedError,
   resource,
   type Synnax as Client,
+  TooLargeError,
+  ValidationError,
 } from "@synnaxlabs/client";
-import { Timeout, Unreachable } from "@synnaxlabs/freighter";
+import { HTTPStatusError, Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
-import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
+import { useAsyncEffect, useSpinner } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -35,7 +39,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { compare, type record } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -52,36 +56,86 @@ import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
+/** A change that the dialog plans: a change to records, or the import of a file. */
+type Change = impact.Change | impact.ImportChange;
+
 /** The inputs of the dialog: the change to plan, and the names of what it names. */
 export interface DialogParams {
-  change: impact.Change;
+  change: Change;
+  /** names are the names of the records of the change, in the order of its keys. */
   names: string[];
+  /** to is the path of the group that a move goes to. Absent moves out of any group. */
+  to?: string;
+  /**
+   * beforeApply runs right before the change applies, such as the save of a form's
+   * other edits: once the user confirms, or at once for a first plan that touches
+   * nothing. When it resolves false, the change does not apply and the dialog closes as
+   * on Cancel.
+   */
+  beforeApply?: () => Promise<boolean>;
 }
 
 const ITEM_HEIGHT = Component.HEIGHTS.large;
 const DISPLAY_ITEMS = 8;
 /** Past this many entries, every group but the first starts closed. */
 const MANY_ENTRIES = 100;
-/** A spinner shows only after this long, so a fast load shows none. */
-const SPINNER_DELAY = TimeSpan.milliseconds(150);
-/** A spinner that shows stays at least this long, so it never flashes. */
-const SPINNER_MIN = TimeSpan.milliseconds(300);
 
 interface GroupSpec {
+  /**
+   * effect is the effect of the group's entries. An entry that the spec's toggle
+   * switches shows in the group of its default effect whatever its pick.
+   */
   effect: impact.Effect;
   title: string;
   /** note says what the group's effect means, under its records. */
   note?: string;
 }
 
+/**
+ * A check on each entry that offers both effects. A checked entry takes checked and a
+ * cleared one takes cleared. An entry with no pick takes its default.
+ */
+interface Toggle {
+  label: string;
+  checked: impact.Effect;
+  cleared: impact.Effect;
+}
+
 const PERMANENT = "This action cannot be undone.";
 
-/** NO_RECONNECT says what a list of deleted channels loses. */
+/** The label of every check that reconnects a record to a moved channel. */
+const RECONNECT_LABEL = "Reconnect";
+
+const RECONNECT: Toggle = {
+  label: RECONNECT_LABEL,
+  checked: "retarget",
+  cleared: "keep",
+};
+
+/** The label of every check that removes a channel from an imported record. */
+const REMOVE_LABEL = "Remove";
+
+const REMOVE: Toggle = { label: REMOVE_LABEL, checked: "drop", cleared: "keep" };
+
+/** Reports whether toggle switches e. A blocker takes its pick from its own control. */
+const toggles = (toggle: Toggle | undefined, e: impact.Entry): boolean =>
+  toggle != null &&
+  e.effect !== "restrict" &&
+  e.choices.includes(toggle.checked) &&
+  e.choices.includes(toggle.cleared);
+
+/** Returns the effect that pick gives e, which is its default when pick is cancel. */
+const pickedEffectOf = (e: impact.Entry, pick: impact.Effect): impact.Effect =>
+  pick === "cancel" ? (e.default ?? e.effect) : pick;
+
+/** Returns the pick that gives e effect: cancel when effect is its default. */
+const pickFor = (e: impact.Entry, effect: impact.Effect): impact.Effect =>
+  effect === e.default ? "cancel" : effect;
+
 const NO_RECONNECT =
   "A new channel with one of their names will not reconnect the records that show " +
   "them.";
 
-/** NO_RECONNECT_ONE says what one deleted channel loses. */
 const NO_RECONNECT_ONE =
   "A new channel with its name will not reconnect the records that show it.";
 
@@ -95,23 +149,40 @@ interface ChangeSpec {
   verb: string;
   /** destructive is true when the apply button warns. */
   destructive: boolean;
-  message: (names: string[]) => string;
-  /** description says what the change does. empty is true for a plan with no entry. */
-  description: (names: string[], empty: boolean) => string;
+  /** message is the title. to is the new name of a rename, or the group of a move. */
+  message: (names: string[], to?: string) => string;
+  /**
+   * description says what the change does. empty is true for a plan with no entry, and
+   * changes is true when the plan changes a record that it lists.
+   */
+  description: (names: string[], empty: boolean, changes: boolean) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
   /**
    * groups lists the groups in order. plural is true for a change of more than one
-   * record, and countOf counts the entries of an effect.
+   * record, countOf counts the entries of a group by its effect, and toggledOf counts
+   * the ones that the toggle switches.
    */
-  groups: (plural: boolean, countOf: (effect: impact.Effect) => number) => GroupSpec[];
+  groups: (
+    plural: boolean,
+    countOf: (effect: impact.Effect) => number,
+    toggledOf: (effect: impact.Effect) => number,
+  ) => GroupSpec[];
   /** kept says that count more records keep a link and show a deleted channel. */
   kept: (count: number, plural: boolean) => string;
   /** applyEmpty is true when a first plan with no entry applies with no dialog. */
   applyEmpty: boolean;
+  /** toggle is the check on each entry that offers both of its effects. */
+  toggle?: Toggle;
+  /**
+   * outcome names what the user checks to see whether an apply with no answer landed.
+   * Absent, it is the Channels list.
+   */
+  outcome?: string;
+  /** tooLarge says that the change is larger than the Core takes. */
+  tooLarge?: string;
 }
 
-/** Returns the line for count records that keep a display link to the channel. */
 const keptOf = (count: number, plural: boolean): string => {
   const channel = plural ? "a channel" : "the channel";
   return count === 1
@@ -119,11 +190,39 @@ const keptOf = (count: number, plural: boolean): string => {
     : `${count} more records keep a link and show ${channel} as deleted.`;
 };
 
-/** Returns `${one} ${name}` for one name, or `${verb} ${count} ${plural}` for more. */
 const nameOrCount = (names: string[], one: string, verb: string, plural: string) =>
   names.length === 1 ? `${one} ${names[0]}` : `${verb} ${names.length} ${plural}`;
 
 const GROUP_ICON = <Icon.Group />;
+
+/** CHANGES_BELOW follows the description of a rename or move that touches records. */
+const CHANGES_BELOW = "The records below change to match.";
+
+const destinationOf = (to: string | undefined, plural: boolean): string => {
+  if (to != null) return `to ${to}`;
+  return plural ? "out of their groups" : "out of its group";
+};
+
+interface PathSubject {
+  /** one names the moved channel that one record shows. */
+  one: string;
+  /** many names the moved channels that several records show. */
+  many: string;
+  /** path names the new path of a record's deleted channel. */
+  path: string;
+}
+
+const MOVED_CHANNEL: PathSubject = {
+  one: "the moved channel",
+  many: "the moved channel",
+  path: "the new path",
+};
+
+const MOVED_CHANNELS: PathSubject = {
+  one: "a moved channel",
+  many: "moved channels",
+  path: "a new path",
+};
 
 /** Returns the groups of the text that a change of paths edits, or cannot edit. */
 const textGroups = (edited: string): GroupSpec[] => [
@@ -131,7 +230,42 @@ const textGroups = (edited: string): GroupSpec[] => [
   { effect: "update_text", title: `Text edited to ${edited}` },
 ];
 
-const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
+/** Returns the groups of a rename or move whose moved channel is subject. */
+const pathGroups = (
+  subject: PathSubject,
+  edited: string,
+  countOf: (effect: impact.Effect) => number,
+): GroupSpec[] => {
+  const oneRetarget = countOf("retarget") === 1;
+  const oneHeal = countOf("delete") === 1;
+  return [
+    ...textGroups(edited),
+    {
+      effect: "retarget",
+      title: oneRetarget
+        ? `Reconnects to ${subject.one}`
+        : `Reconnect to ${subject.many}`,
+      note: `${
+        oneRetarget
+          ? `It shows a deleted channel at the new path, so it will show ${subject.one}.`
+          : `Each one shows a deleted channel at ${subject.path}, so it will show ${subject.many}.`
+      } Clear "${RECONNECT_LABEL}" to keep the deleted channel.`,
+    },
+    {
+      effect: "delete",
+      title: oneHeal
+        ? `Older deleted channel replaced by ${subject.one}`
+        : `Older deleted channels replaced by ${subject.many}`,
+    },
+  ];
+};
+
+const pathDescription = (text: string, changes: boolean): string =>
+  changes ? `${text} ${CHANGES_BELOW}` : text;
+
+export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
+
+const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
   delete: {
     icon: <Icon.Channel />,
     breadcrumb: "Channel.Delete",
@@ -155,6 +289,10 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
       { effect: "restrict", title: "Blocks the delete" },
       { effect: "cascade", title: plural ? "Deleted with them" : "Deleted with it" },
       { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
+      {
+        effect: "keep",
+        title: plural ? "Text that still names them" : "Text that still names it",
+      },
       {
         effect: "delete",
         title: plural ? "Older deleted channels" : "Older deleted channel",
@@ -197,10 +335,13 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
     verb: "Ungroup",
     destructive: false,
     message: (names) => nameOrCount(names, "Ungroup", "Ungroup", "groups"),
-    description: (names) =>
-      names.length === 1
-        ? "Moves what the group holds to its parent, then deletes the group."
-        : "Moves what the groups hold to their parents, then deletes the groups.",
+    description: (names, _, changes) =>
+      pathDescription(
+        names.length === 1
+          ? "Moves what the group holds to its parent, then deletes the group."
+          : "Moves what the groups hold to their parents, then deletes the groups.",
+        changes,
+      ),
     failure: (names) =>
       names.length === 1 ? "Failed to ungroup group" : "Failed to ungroup groups",
     denied: (names) => nameOrCount(names, "Cannot ungroup", "Cannot ungroup", "groups"),
@@ -241,14 +382,283 @@ const CHANGE_SPECS: Partial<Record<impact.ChangeType, ChangeSpec>> = {
     kept: (count) => keptOf(count, true),
     applyEmpty: true,
   },
+  rename_channel: {
+    icon: <Icon.Channel />,
+    breadcrumb: "Channel.Rename",
+    noun: "rename",
+    verb: "Rename",
+    destructive: false,
+    message: (names, to) => `Rename channel ${names[0]} to ${to}`,
+    description: (_, __, changes) => pathDescription("Renames the channel.", changes),
+    failure: () => "Failed to rename channel",
+    denied: (names) => `Cannot rename channel ${names[0]}`,
+    groups: (_, countOf) =>
+      pathGroups(
+        {
+          one: "the renamed channel",
+          many: "the renamed channel",
+          path: "the new path",
+        },
+        "the new name",
+        countOf,
+      ),
+    kept: keptOf,
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
+  move_channels: {
+    icon: <Icon.Channel />,
+    breadcrumb: "Channel.Move",
+    noun: "move",
+    verb: "Move",
+    destructive: false,
+    message: (names, to) =>
+      `${nameOrCount(names, "Move channel", "Move", "channels")} ${destinationOf(to, names.length > 1)}`,
+    description: (names, _, changes) =>
+      pathDescription(
+        names.length === 1 ? "Moves the channel." : "Moves the channels.",
+        changes,
+      ),
+    failure: (names) =>
+      names.length === 1 ? "Failed to move channel" : "Failed to move channels",
+    denied: (names) =>
+      nameOrCount(names, "Cannot move channel", "Cannot move", "channels"),
+    groups: (plural, countOf) =>
+      pathGroups(
+        plural ? MOVED_CHANNELS : MOVED_CHANNEL,
+        plural ? "the new paths" : "the new path",
+        countOf,
+      ),
+    kept: keptOf,
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
+  rename_group: {
+    icon: GROUP_ICON,
+    breadcrumb: "Group.Rename",
+    noun: "rename",
+    verb: "Rename",
+    destructive: false,
+    message: (names, to) => `Rename group ${names[0]} to ${to}`,
+    description: (_, __, changes) =>
+      pathDescription(
+        "Renames the group, which changes the path of each channel in it.",
+        changes,
+      ),
+    failure: () => "Failed to rename group",
+    denied: (names) => `Cannot rename group ${names[0]}`,
+    groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
+  move_groups: {
+    icon: GROUP_ICON,
+    breadcrumb: "Group.Move",
+    noun: "move",
+    verb: "Move",
+    destructive: false,
+    message: (names, to) =>
+      `${nameOrCount(names, "Move group", "Move", "groups")} ${destinationOf(to, names.length > 1)}`,
+    description: (names, _, changes) =>
+      pathDescription(
+        names.length === 1
+          ? "Moves the group, which changes the path of each channel in it."
+          : "Moves the groups, which changes the path of each channel in them.",
+        changes,
+      ),
+    failure: (names) =>
+      names.length === 1 ? "Failed to move group" : "Failed to move groups",
+    denied: (names) => nameOrCount(names, "Cannot move group", "Cannot move", "groups"),
+    groups: (_, countOf) => pathGroups(MOVED_CHANNELS, "the new paths", countOf),
+    kept: (count) => keptOf(count, true),
+    applyEmpty: true,
+    toggle: RECONNECT,
+  },
+  import: {
+    icon: <Icon.Import />,
+    breadcrumb: "Import",
+    noun: "import",
+    verb: "Import",
+    destructive: false,
+    message: (names) => `Import ${names[0]}`,
+    description: (_, empty) =>
+      empty
+        ? "Imports the file."
+        : "Check the channels below before you import the file.",
+    failure: (names) => `Failed to import ${names[0]}`,
+    denied: (names) => `Cannot import ${names[0]}`,
+    tooLarge: IMPORT_TOO_LARGE,
+    groups: (_, countOf, toggledOf) => {
+      const oneLink = countOf("keep") === 1;
+      const oneDrop = countOf("drop") === 1;
+      const oneDetach = countOf("detach") === 1;
+      const linked = oneLink
+        ? "The file names the channel by key. On this Core, the key can name a " +
+          "different channel."
+        : "The file names these channels by key. On this Core, a key can name a " +
+          "different channel.";
+      // Only a task keeps each linked channel, so it offers no check.
+      const keptByTask = oneLink
+        ? "The task keeps the channel. To change it, edit the task after the import."
+        : "The task keeps each channel. To change one, edit the task after the import.";
+      const removable = oneLink
+        ? `Check "${REMOVE_LABEL}" to import without the channel.`
+        : `Check "${REMOVE_LABEL}" on a channel to import without it.`;
+      return [
+        {
+          effect: "keep",
+          title: oneLink ? "Channel linked by key" : "Channels linked by key",
+          note: `${linked} ${toggledOf("keep") === 0 ? keptByTask : removable}`,
+        },
+        {
+          effect: "drop",
+          title: oneDrop ? "Key with no channel" : "Keys with no channel",
+          note: oneDrop
+            ? "No channel on this Core has the key, so the import leaves it out."
+            : "No channel on this Core has these keys, so the import leaves them out.",
+        },
+        {
+          effect: "detach",
+          title: oneDetach ? "Key with no channel" : "Keys with no channel",
+          note: oneDetach
+            ? "No channel on this Core has the key, so the task keeps its slot with no " +
+              "channel."
+            : "No channel on this Core has these keys, so the task keeps their slots " +
+              "with no channel.",
+        },
+      ];
+    },
+    kept: keptOf,
+    applyEmpty: true,
+    toggle: REMOVE,
+    outcome: "whether the file imported",
+  },
 };
 
-/** Returns the spec of change. The dialog plans only the types in CHANGE_SPECS. */
-const specOf = (change: impact.Change): ChangeSpec => {
-  const spec = CHANGE_SPECS[change.type];
-  if (spec == null)
-    throw new Error(`the impact dialog cannot plan a ${change.type} change`);
-  return spec;
+/**
+ * Returns the new name of a rename, or the path of the group that a move goes to, which
+ * the caller gives.
+ */
+const toOf = (change: Change, to: string | undefined): string | undefined =>
+  "name" in change ? change.name : to;
+
+/** The names that the title gives the records of a change and the group of a move. */
+interface Heading {
+  names: string[];
+  to?: string;
+}
+
+/**
+ * Returns the records that change deletes, moves, or renames, in key order. An import
+ * returns none, since it creates its records.
+ */
+const subjectsOf = (change: Change): resource.ID[] => {
+  switch (change.type) {
+    case "import":
+      return [];
+    case "delete":
+      return change.records;
+    case "delete_groups":
+    case "ungroup_groups":
+    case "move_groups":
+      return change.groups.map((key) => group.resourceID(key));
+    case "move_channels":
+      return change.channels.map((key) => channel.resourceID(key));
+    case "rename_channel":
+      return [channel.resourceID(change.channel)];
+    case "rename_group":
+      return [group.resourceID(change.group)];
+  }
+};
+
+/** Returns the group that change moves its records into, when it is a move into one. */
+const intoOf = (change: Change): group.Key | undefined => {
+  if (change.type === "move_channels") return change.group;
+  if (change.type === "move_groups") return change.parent;
+  return undefined;
+};
+
+// The reads below skip the client cache for channels and groups, since the change
+// stream can deliver another viewer's change after the Core refused the apply for it.
+
+/** Returns the name of each record of ids that the Core finds, by the ID's string. */
+const retrieveNames = async (
+  client: Client,
+  ids: resource.ID[],
+): Promise<Map<string, string>> => {
+  const keysOf = (type: resource.Type): string[] =>
+    ids.filter((id) => id.type === type).map(({ key }) => key);
+  const channels = keysOf("channel").map(Number);
+  const groups = keysOf("group");
+  const others = ids.filter(({ type }) => type !== "channel" && type !== "group");
+  const [foundChannels, foundGroups, foundOthers] = await Promise.all([
+    channels.length === 0
+      ? []
+      : client.channels.store.retrieve(channels, { refresh: true }),
+    groups.length === 0 ? [] : client.groups.store.retrieve(groups, { refresh: true }),
+    others.length === 0 ? [] : client.resources.retrieve(others),
+  ]);
+  return new Map<string, string>([
+    ...foundChannels.map(({ key, name }): [string, string] => [
+      resource.idToString(channel.resourceID(key)),
+      name,
+    ]),
+    ...foundGroups.map(({ key, name }): [string, string] => [
+      resource.idToString(group.resourceID(key)),
+      name,
+    ]),
+    ...foundOthers.map(({ id, name }): [string, string] => [
+      resource.idToString(id),
+      name,
+    ]),
+  ]);
+};
+
+/**
+ * Returns the names of the group with key and of each group above it, from the top, or
+ * undefined when a group on the path is gone. Each group on the path is read once from
+ * the Core, and a group that a read places on the path is read next.
+ */
+const retrievePath = async (
+  client: Client,
+  key: group.Key,
+): Promise<string | undefined> => {
+  const read = new Set<group.Key>();
+  for (;;) {
+    const { groups, complete } = client.groups.getCachedChain(key);
+    const keys = groups.map((g) => g.key);
+    const last = groups.at(-1);
+    if (!complete) keys.push(last?.parent?.key ?? key);
+    const unread = keys.filter((k) => !read.has(k));
+    if (unread.length === 0) return client.groups.getCachedPath(key)?.join(".");
+    await client.groups.store.retrieve(unread, { refresh: true });
+    for (const k of unread) read.add(k);
+  }
+};
+
+/**
+ * Returns the names of the records of change as the Core holds them now, and the path
+ * of the group that a move goes to. A record or a path that the Core no longer finds
+ * keeps its text from opened, the heading that the dialog opened with. An import keeps
+ * all of opened, since it names no record that exists yet.
+ */
+const retrieveHeading = async (
+  client: Client,
+  change: Change,
+  opened: Heading,
+): Promise<Heading> => {
+  const ids = subjectsOf(change);
+  const into = intoOf(change);
+  if (ids.length === 0 && into == null) return opened;
+  const [names, to] = await Promise.all([
+    retrieveNames(client, ids),
+    into == null ? undefined : retrievePath(client, into),
+  ]);
+  return {
+    names: ids.map((id, i) => names.get(resource.idToString(id)) ?? opened.names[i]),
+    to: to ?? opened.to,
+  };
 };
 
 /** Picks maps the text form of the record of each picked entry to its pick. */
@@ -269,6 +679,41 @@ const kindOf = (e: impact.Entry): PickKind => {
 };
 
 const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
+
+/** Returns the choices that the entries of each record of plan offer, by record. */
+const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
+  const choices = new Map<string, Set<impact.Effect>>();
+  for (const e of plan.entries) {
+    const key = recordKey(e);
+    const offered = choices.get(key) ?? new Set<impact.Effect>();
+    for (const c of e.choices) offered.add(c);
+    choices.set(key, offered);
+  }
+  return choices;
+};
+
+/**
+ * Returns the plan that plan marks its new entries against: shown, the plan of an apply
+ * that the Core refused, when there is one. Else onScreen, the plan on screen, when
+ * plan takes back a pick of picks that the user made on it: plan lists the record of
+ * the pick, but no entry of it offers the pick, as when another client deleted a
+ * channel that an import entry names. A record that plan does not list takes back
+ * nothing, since the user's own picks can remove it. Else null.
+ */
+const againstOf = (
+  plan: impact.Plan,
+  picks: Picks,
+  shown: impact.Plan | null,
+  onScreen: impact.Plan | null,
+): impact.Plan | null => {
+  if (shown != null) return shown;
+  const choices = choicesOf(plan);
+  const takesBack = Object.entries(picks).some(([key, effect]) => {
+    const offered = choices.get(key);
+    return offered != null && !offered.has(effect);
+  });
+  return takesBack ? onScreen : null;
+};
 
 const picksOf = (picks: Picks): impact.Pick[] =>
   Object.entries(picks).map(([key, effect]) => ({
@@ -324,9 +769,34 @@ const unreachableOf = (step: Step, { verb }: ChangeSpec): string =>
  * The next step when the Core may have the change but no answer came back. A browser
  * cannot tell a Core that is down from one that got the change, so this covers both.
  */
-const unansweredOf = ({ noun, verb }: ChangeSpec): string =>
+const unansweredOf = ({
+  noun,
+  verb,
+  outcome = "the Channels list",
+}: ChangeSpec): string =>
   `The Core can still apply the ${noun}, or it did not get it. Check the connection ` +
-  `to the Core and the Channels list before you press ${verb} again.`;
+  `to the Core and ${outcome} before you press ${verb} again.`;
+
+/**
+ * Returns why the Core answered with the HTTP status of err, in our words, since the
+ * text of err names the transport and the route.
+ */
+const statusReasonOf = (err: HTTPStatusError): string => {
+  if (err.status >= 500) return `The Core failed to answer (HTTP ${err.status}).`;
+  return `The Core refused the request (HTTP ${err.status}).`;
+};
+
+/** HTTP statuses under 500 that a later request can pass: a timeout, a rate limit. */
+const RETRYABLE_STATUSES = new Set([408, 429]);
+
+/**
+ * Reports whether a plan that failed with err fails the same way when it plans again.
+ */
+const repeats = (err: unknown): boolean =>
+  ValidationError.matches(err) ||
+  (err instanceof HTTPStatusError &&
+    err.status < 500 &&
+    !RETRYABLE_STATUSES.has(err.status));
 
 /** Reports whether err leaves the Core holding a request that it can still apply. */
 const unanswered = (err: unknown): boolean =>
@@ -335,10 +805,16 @@ const unanswered = (err: unknown): boolean =>
 /**
  * Returns why err failed step: our sentence with the next step when one helps, then the
  * error's own text and cause chain, as Status.fromException gives them. A denial gives
- * our sentence alone, since its text names users and records by key.
+ * our sentence alone, since its text names users and records by key, and so does an
+ * HTTP status.
  */
 const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
   if (AccessDeniedError.matches(err)) return deniedReasonOf(step, spec);
+  if (TooLargeError.matches(err))
+    return (
+      spec.tooLarge ?? `This ${spec.noun} is larger than the Core takes in one request.`
+    );
+  if (err instanceof HTTPStatusError) return statusReasonOf(err);
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))
@@ -352,20 +828,34 @@ interface View {
   resources: Map<string, resource.Resource>;
   /** fresh holds each record that the plan lists and the plan before it did not. */
   fresh: Set<string>;
+  /**
+   * heading holds the names of the change's records as they were after the Core refused
+   * a stale plan, since another viewer can have renamed or moved them.
+   */
+  heading?: Heading;
 }
 
 /**
- * Returns the view of plan, with the records that its entries name. An entry with a
- * path names a deleted channel, so it names no record to retrieve. A record that
- * previous does not list is fresh.
+ * Returns the view of plan for change, with the records that its entries name. An entry
+ * with a path shows its path, a deleted channel's or an import key's, so it names no
+ * record to retrieve. An import key with no choices has no channel to retrieve. When
+ * the Core refused previous, the plan that the user saw, a record that previous does
+ * not list is fresh, and the view holds the current names of the change's records.
  */
 const createView = async (
   client: Client,
+  change: Change,
   plan: impact.Plan,
   previous: impact.Plan | null,
+  opened: Heading,
 ): Promise<View> => {
-  const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
-  const found = ids.length === 0 ? [] : await client.resources.retrieve(ids);
+  const ids = plan.entries
+    .filter((e) => e.path == null && (change.type !== "import" || e.choices.length > 0))
+    .map((e) => e.record);
+  const [found, heading] = await Promise.all([
+    ids.length === 0 ? [] : client.resources.retrieve(ids),
+    previous == null ? undefined : retrieveHeading(client, change, opened),
+  ]);
   const fresh = new Set<string>();
   if (previous != null) {
     const listed = new Set(previous.entries.map(recordKey));
@@ -376,6 +866,7 @@ const createView = async (
     plan,
     resources: new Map(found.map((r) => [resource.idToString(r.id), r])),
     fresh,
+    heading,
   };
 };
 
@@ -388,7 +879,7 @@ interface ResolvedEntry {
 
 /**
  * Icons for the records that no tree item shows, such as a channel's status or a
- * deleted channel.
+ * channel that an entry shows by its path.
  */
 const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   status: Icon.Status,
@@ -396,7 +887,7 @@ const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
   calculation: Icon.Calculation,
 };
 
-/** Returns the name of the record of r, or the path of the deleted channel. */
+/** Returns the name of the record of r, or the path of the channel that it names. */
 const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
   r.resource?.name ?? r.entry.path ?? r.entry.record.key;
 
@@ -423,28 +914,6 @@ interface FooterStatus {
 
 const UPDATING: FooterStatus = { variant: "loading", message: "Updating the records" };
 
-/**
- * Returns whether to show a spinner for a load: from SPINNER_DELAY after loading starts
- * until it stops, and for at least SPINNER_MIN.
- */
-const useSpinner = (loading: boolean): boolean => {
-  const [shownAt, setShownAt] = useState<TimeStamp | null>(null);
-  useEffect(() => {
-    if (loading && shownAt == null) {
-      const timer = setTimeout(
-        () => setShownAt(TimeStamp.now()),
-        SPINNER_DELAY.milliseconds,
-      );
-      return () => clearTimeout(timer);
-    }
-    if (loading || shownAt == null) return;
-    const left = SPINNER_MIN.milliseconds - TimeStamp.since(shownAt).milliseconds;
-    const timer = setTimeout(() => setShownAt(null), Math.max(0, left));
-    return () => clearTimeout(timer);
-  }, [loading, shownAt]);
-  return shownAt != null;
-};
-
 /** Matches the checks and the selector triggers of the picks, in document order. */
 const PICK_CONTROLS = `.${CSS.BE("impact", "pick")} :is(input, button)`;
 
@@ -462,6 +931,44 @@ const STAYS_STOPPED = "A running task stops and stays stopped.";
 const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
   drop: STAYS_STOPPED,
   delete: STOPS,
+};
+
+/** The short label of each note, which its record shows. */
+const NOTE_LABELS: Record<impact.Note, string> = {
+  unreadable_path: "Unreadable name",
+  bare_rebind: "Bare name",
+  format_split: "In a format string",
+  unparsed: "Text has errors",
+};
+
+const NOTE_ORDER: impact.Note[] = [
+  "unreadable_path",
+  "format_split",
+  "bare_rebind",
+  "unparsed",
+];
+
+/** Returns what note means for its record, under a change named by noun. */
+const noteTextOf = (note: impact.Note, noun: string): string => {
+  switch (note) {
+    case "unreadable_path":
+      return (
+        "Arc cannot read the new name where the text names the channel, so the text " +
+        "keeps the old name there and fails at its next compile."
+      );
+    case "format_split":
+      return (
+        `The ${noun} would split the format string that holds the name, so the text ` +
+        "keeps the old name and fails at its next compile."
+      );
+    case "bare_rebind":
+      return (
+        "The text names a channel without its group, so its next compile can bind " +
+        "another channel with that name."
+      );
+    case "unparsed":
+      return `The text does not parse, so the ${noun} edits it word by word. Check it after the ${noun}.`;
+  }
 };
 
 /** Says why the record of a pick control blocks, or what else its pick does. */
@@ -646,6 +1153,8 @@ const ChoiceSelect = ({
 
 interface EntryProps {
   resolved: ResolvedEntry;
+  /** toggle is the check of the change, which the entry shows when it switches it. */
+  toggle?: Toggle;
   index: number;
   translate?: number;
   /** pick is the user's pick for the entry, cancel when there is none. */
@@ -657,9 +1166,9 @@ interface EntryProps {
 }
 
 /**
- * Returns the path of a deleted channel as one span of text, with its folders dimmed. A
- * text element lays out each child apart and centers a lone element with no children,
- * as it does an icon.
+ * Returns the path of a channel as one span of text, with its folders dimmed. A text
+ * element lays out each child apart and centers a lone element with no children, as it
+ * does an icon.
  */
 const pathText = (path: string): ReactElement => {
   const [folders, name] = splitPath(path);
@@ -675,6 +1184,7 @@ const pathText = (path: string): ReactElement => {
 
 const Entry = ({
   resolved: { key, entry, resource: res, fresh },
+  toggle,
   index,
   translate,
   pick,
@@ -728,6 +1238,19 @@ const Entry = ({
           </Text.Text>
         );
     }
+  else if (toggle != null && toggles(toggle, entry))
+    control = (
+      <Check
+        label={toggle.label}
+        nameID={`${id}-name`}
+        picked={pickedEffectOf(entry, pick) === toggle.checked}
+        disabled={disabled}
+        onChange={(v) =>
+          onPick([key], pickFor(entry, v ? toggle.checked : toggle.cleared))
+        }
+      />
+    );
+  const notes = NOTE_ORDER.filter((n) => entry.notes.includes(n));
   return (
     <List.Item<string>
       itemKey={key}
@@ -738,9 +1261,19 @@ const Entry = ({
       gap="medium"
     >
       <span className={CSS.BE("impact", "icon")}>{icon}</span>
-      <Text.Text id={`${id}-name`} overflow="fade" grow>
+      <Text.Text
+        id={`${id}-name`}
+        overflow="fade"
+        grow
+        variant={res == null && entry.path == null ? "numeric" : undefined}
+      >
         {res == null && entry.path != null ? pathText(entry.path) : name}
       </Text.Text>
+      {notes.length > 0 && (
+        <Text.Text level="small" color={9} className={CSS.BE("impact", "notes")}>
+          {notes.map((n) => NOTE_LABELS[n]).join(", ")}
+        </Text.Text>
+      )}
       {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
       {control}
     </List.Item>
@@ -749,7 +1282,8 @@ const Entry = ({
 
 interface GroupProps {
   title: string;
-  note?: string;
+  /** notes say what the group's effect and its records' notes mean, one per line. */
+  notes: string[];
   entries: ResolvedEntry[];
   picks: Picks;
   unpicked: Set<string>;
@@ -762,11 +1296,13 @@ interface GroupProps {
   onPickAll: (keys: string[], picked: boolean) => void;
   /** disabled locks every check of the group. */
   disabled: boolean;
+  /** toggle is the check of the change, on each entry that it switches. */
+  toggle?: Toggle;
 }
 
 const Group = ({
   title,
-  note,
+  notes,
   entries,
   picks,
   unpicked,
@@ -776,6 +1312,7 @@ const Group = ({
   onPick,
   onPickAll,
   disabled,
+  toggle,
 }: GroupProps): ReactElement => {
   const [open, setOpen] = useState(initiallyOpen);
   const byKey = new Map(entries.map((e) => [e.key, e]));
@@ -788,6 +1325,23 @@ const Group = ({
   const scrolls = entries.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => kindOf(e.entry) === "choice");
+  const toggled = entries.filter((e) => toggles(toggle, e.entry));
+  const checkedCount =
+    toggle == null
+      ? 0
+      : toggled.filter(
+          ({ key, entry }) =>
+            pickedEffectOf(entry, picks[key] ?? "cancel") === toggle.checked,
+        ).length;
+  // Each toggled entry of a group shows in the group of its default, so one pick fits
+  // them all.
+  const pickAll = (effect: impact.Effect): void => {
+    if (toggled.length === 0) return;
+    onPick(
+      toggled.map(({ key }) => key),
+      pickFor(toggled[0].entry, effect),
+    );
+  };
   return (
     <section
       className={CSS.cls(CSS.BE("impact", "group"), choices && CSS.M("choices"))}
@@ -821,6 +1375,23 @@ const Group = ({
           />
         </Flex.Box>
       )}
+      {open && toggle != null && toggled.length > 1 && (
+        <Flex.Box
+          x
+          align="center"
+          justify="end"
+          gap="small"
+          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+        >
+          <Check
+            label={`${toggle.label} all`}
+            picked={checkedCount === toggled.length}
+            indeterminate={checkedCount > 0 && checkedCount < toggled.length}
+            disabled={disabled}
+            onChange={(v) => pickAll(v ? toggle.checked : toggle.cleared)}
+          />
+        </Flex.Box>
+      )}
       {open && (
         <List.Frame<string, record.Keyed<string>>
           data={data}
@@ -842,6 +1413,7 @@ const Group = ({
                 <Entry
                   key={key}
                   resolved={byKey.get(key) as ResolvedEntry}
+                  toggle={toggle}
                   index={index}
                   translate={translate}
                   pick={picks[key] ?? "cancel"}
@@ -855,11 +1427,17 @@ const Group = ({
           </List.Scroll>
         </List.Frame>
       )}
-      {open && note != null && (
-        <Text.Text level="small" color={9} className={CSS.BE("impact", "note")}>
-          {note}
-        </Text.Text>
-      )}
+      {open &&
+        notes.map((note) => (
+          <Text.Text
+            key={note}
+            level="small"
+            color={9}
+            className={CSS.BE("impact", "note")}
+          >
+            {note}
+          </Text.Text>
+        ))}
     </section>
   );
 };
@@ -875,17 +1453,29 @@ interface EntriesProps extends Pick<
 
 const Entries = ({ view, spec, plural, ...rest }: EntriesProps): ReactElement => {
   const many = view.plan.entries.length > MANY_ENTRIES;
+  const { toggle } = spec;
+  // An entry that the toggle switches stays in the group of its default whatever its
+  // pick, so a check does not move it.
+  const groupOf = (e: impact.Entry): impact.Effect =>
+    toggles(toggle, e) ? (e.default ?? e.effect) : e.effect;
   const countOf = (effect: impact.Effect): number =>
-    view.plan.entries.filter((e) => e.effect === effect).length;
-  const groups = spec.groups(plural, countOf);
-  const first = groups.find(({ effect }) =>
-    view.plan.entries.some((e) => e.effect === effect),
-  );
+    view.plan.entries.filter((e) => groupOf(e) === effect).length;
+  const toggledOf = (effect: impact.Effect): number =>
+    view.plan.entries.filter((e) => groupOf(e) === effect && toggles(toggle, e)).length;
+  const groups = spec.groups(plural, countOf, toggledOf);
+  const first = groups.find(({ effect }) => countOf(effect) > 0);
   return (
     <Flex.Box y gap="small" className={CSS.BE("impact", "entries")}>
       {groups.map(({ effect, title, note }) => {
-        const entries = view.plan.entries
-          .filter((e) => e.effect === effect)
+        const members = view.plan.entries.filter((e) => groupOf(e) === effect);
+        const notes = NOTE_ORDER.filter((n) =>
+          members.some((e) => e.notes.includes(n)),
+        );
+        const lines = [
+          ...(note == null ? [] : [note]),
+          ...notes.map((n) => `${NOTE_LABELS[n]}: ${noteTextOf(n, spec.noun)}`),
+        ];
+        const entries = members
           .map((entry) => ({
             key: recordKey(entry),
             entry,
@@ -899,9 +1489,10 @@ const Entries = ({ view, spec, plural, ...rest }: EntriesProps): ReactElement =>
           <Group
             key={effect}
             title={title}
-            note={note}
+            notes={lines}
             entries={entries}
             pickable={effect === "restrict"}
+            toggle={toggle}
             plural={plural}
             initiallyOpen={initiallyOpen}
             {...rest}
@@ -921,6 +1512,8 @@ interface Request {
 interface Settled {
   request: Request;
   error: string | null;
+  /** invalid is true when the Core refused the request itself, so a retry fails too. */
+  invalid: boolean;
 }
 
 /** Selection is what the user picked, and the plan request that the picks make. */
@@ -943,7 +1536,7 @@ type SelectionAction =
    * restores the saved picks.
    */
   | { type: "pickAll"; keys: string[]; picked: boolean }
-  /** keep drops each pick whose record the plan does not list. */
+  /** keep drops each pick that no entry of its record in the plan offers. */
   | { type: "keep"; plan: impact.Plan }
   /** request plans again with the current picks. */
   | { type: "request" };
@@ -979,9 +1572,11 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
       return { ...s, picks, saved, request: { picks } };
     }
     case "keep": {
-      const listed = new Set(action.plan.entries.map(recordKey));
-      const kept = Object.entries(s.picks).filter(([key]) => listed.has(key));
-      const keptSaved = Object.entries(s.saved).filter(([key]) => listed.has(key));
+      const choices = choicesOf(action.plan);
+      const offered = ([key, effect]: [string, impact.Effect]): boolean =>
+        choices.get(key)?.has(effect) === true;
+      const kept = Object.entries(s.picks).filter(offered);
+      const keptSaved = Object.entries(s.saved).filter(offered);
       if (
         kept.length === Object.keys(s.picks).length &&
         keptSaved.length === Object.keys(s.saved).length
@@ -998,18 +1593,19 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
   }
 };
 
-/** Reports whether plan touches nothing. */
 const touchesNothing = (plan: impact.Plan): boolean =>
   plan.entries.length === 0 && plan.kept === 0;
 
 const Dialog = ({
   change,
   names,
+  to,
+  beforeApply,
   close,
-}: Modals.ContentProps<DialogParams, void>): ReactElement => {
+}: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const spec = specOf(change);
+  const spec = CHANGE_SPECS[change.type];
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -1022,6 +1618,7 @@ const Dialog = ({
   const answered = settled != null && settled.request === request;
   const planning = !answered;
   const planError = answered ? settled.error : null;
+  const invalid = answered && settled.invalid;
   const [changed, setChanged] = useState(false);
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const [applying, setApplying] = useState(false);
@@ -1037,20 +1634,20 @@ const Dialog = ({
     refocus.current?.focus();
     refocus.current = null;
   }, [applying]);
-  // done is true once the apply succeeds. A dialog that showed a spinner, for the first
-  // plan or for a slow unseen apply, stays for that spinner's minimum before it closes,
-  // so it never flashes.
-  const [done, setDone] = useState(false);
-  const busy = applying || done;
+  // done holds the applied plan once the apply succeeds. A dialog that showed a
+  // spinner, for the first plan or for a slow unseen apply, stays for that spinner's
+  // minimum before it closes, so it never flashes.
+  const [done, setDone] = useState<impact.Plan | null>(null);
+  const busy = applying || done != null;
   Modals.useBusy(busy);
   // unseen is true while a first plan that touches nothing applies with no dialog. The
   // dialog shows only when that apply is slow or fails.
   const [unseen, setUnseen] = useState(false);
   const firstPlan = useRef(true);
-  const unseenSlow = useSpinner(unseen && !done);
+  const unseenSlow = useSpinner(unseen && done == null);
   const listing = useSpinner(view == null && planError == null);
   useEffect(() => {
-    if (done && !unseenSlow && !listing) close();
+    if (done != null && !unseenSlow && !listing) close(done);
   }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
@@ -1072,7 +1669,16 @@ const Dialog = ({
   }, [ready, painted]);
   const drawn = Modals.usePending(!painted);
   const updating = useSpinner(planning && view != null);
-  const plural = names.length > 1;
+  // A "Delete too" pick adds its channel to the change.
+  const added =
+    view?.plan.entries.filter(
+      (e) => e.record.type === "channel" && picks[recordKey(e)] === "delete",
+    ).length ?? 0;
+  const plural = names.length + added > 1;
+  // After the Core refused a stale plan, the text names the records as they are now.
+  const heading = view?.heading;
+  const named = heading?.names ?? names;
+  const destination = heading == null ? to : heading.to;
 
   const apply = async (v: View) => {
     if (client == null) return;
@@ -1087,7 +1693,8 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: blockedOf(blockers.length, spec),
-        description: blockedNextOf(kinds, plural),
+        // A pick adds a deleted channel, not a channel that a blocker uses.
+        description: blockedNextOf(kinds, names.length > 1),
       });
       return;
     }
@@ -1100,18 +1707,25 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
+    let prepared = true;
     try {
-      applied = await client.impact.apply(change, {
-        token: v.plan.token,
-        picks: picksOf(picks),
-      });
+      if (beforeApply != null) prepared = await beforeApply();
+      if (prepared)
+        applied = await client.impact.apply(change, {
+          token: v.plan.token,
+          picks: picksOf(picks),
+        });
     } catch (e) {
       failure = e;
     }
     setApplying(false);
+    if (!prepared) {
+      close();
+      return;
+    }
     if (applied != null) {
       for (const e of v.plan.entries)
-        if (picks[recordKey(e)] === "drop")
+        if (e.record.type === "task" && picks[recordKey(e)] === "drop")
           addStatus({
             variant: "success",
             name: nameOf({ entry: e, resource: v.resources.get(recordKey(e)) }),
@@ -1119,7 +1733,7 @@ const Dialog = ({
             description:
               "Removed each entry that used a deleted channel. Start the task to use the change.",
           });
-      setDone(true);
+      setDone(applied);
       return;
     }
     setUnseen(false);
@@ -1127,10 +1741,10 @@ const Dialog = ({
       setFooter({
         variant: "error",
         message: AccessDeniedError.matches(failure)
-          ? spec.denied(names)
+          ? spec.denied(named)
           : unanswered(failure)
             ? "No answer from the Core"
-            : spec.failure(names),
+            : spec.failure(named),
         description: reasonOf(failure, "apply", spec),
       });
       return;
@@ -1149,11 +1763,14 @@ const Dialog = ({
       let next: View | null = null;
       let failure: unknown = null;
       const shown = shownPlan.current;
+      const onScreen = view?.plan ?? null;
+      let against: impact.Plan | null = null;
       try {
         const planned = await client.impact.plan(change, {
           picks: picksOf(request.picks),
         });
-        next = await createView(client, planned, shown);
+        against = againstOf(planned, request.picks, shown, onScreen);
+        next = await createView(client, change, planned, against, { names, to });
       } catch (e) {
         failure = e;
       }
@@ -1163,16 +1780,21 @@ const Dialog = ({
       const first = firstPlan.current;
       firstPlan.current = false;
       if (next == null) {
-        setSettled({ request, error: reasonOf(failure, "plan", spec) });
+        setSettled({
+          request,
+          error: reasonOf(failure, "plan", spec),
+          invalid: repeats(failure),
+        });
         return;
       }
       shownPlan.current = null;
       const planned = next;
-      setSettled({ request, error: null });
+      setSettled({ request, error: null, invalid: false });
+      if (against != null) setChanged(true);
       dispatch({ type: "keep", plan: planned.plan });
       setView((prev) => {
-        if (prev == null || shown != null) return planned;
-        return { ...planned, fresh: prev.fresh };
+        if (prev == null || against != null) return planned;
+        return { ...planned, fresh: prev.fresh, heading: prev.heading };
       });
       if (first && spec.applyEmpty && touchesNothing(planned.plan)) {
         setUnseen(true);
@@ -1217,14 +1839,17 @@ const Dialog = ({
   const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
-  // Once the first records show, focus goes to the first pick control. With none it
-  // stays on the dialog, so Enter never deletes.
+  // Once the first records show, focus goes to the first pick control when a record
+  // holds the change. Otherwise it stays on the dialog, so Enter never deletes, and a
+  // Space never clears a pick that the change makes by default, such as a reconnect.
   useEffect(() => {
     if (focused.current || !drawn || shown == null) return;
     focused.current = true;
+    if (!shown.plan.entries.some(({ effect }) => effect === "restrict")) return;
     frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
   }, [drawn, shown]);
   const empty = plan != null && touchesNothing(plan);
+  const changes = plan != null && plan.entries.some(({ effect }) => effect !== "keep");
 
   return (
     <Modal.Frame ref={frameRef} className={CSS.B("impact")} aria-labelledby={titleID}>
@@ -1240,9 +1865,9 @@ const Dialog = ({
           </Note.Note>
         )}
         <Text.Text level="h3" weight={450} id={titleID}>
-          {spec.message(names)}
+          {spec.message(named, toOf(change, destination))}
         </Text.Text>
-        <Text.Text weight={450}>{spec.description(names, empty)}</Text.Text>
+        <Text.Text weight={450}>{spec.description(named, empty, changes)}</Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"
@@ -1259,14 +1884,20 @@ const Dialog = ({
           >
             <Status.Summary
               variant="error"
-              message={`Failed to list the records that this ${spec.noun} touches`}
+              message={
+                invalid
+                  ? spec.failure(names)
+                  : `Failed to list the records that this ${spec.noun} touches`
+              }
               description={failure}
               center={false}
             />
-            <Button.Button variant="outlined" onClick={handleRetry}>
-              <Icon.Refresh />
-              Try again
-            </Button.Button>
+            {!invalid && (
+              <Button.Button variant="outlined" onClick={handleRetry}>
+                <Icon.Refresh />
+                Try again
+              </Button.Button>
+            )}
           </Flex.Box>
         )}
         {shown != null && !empty && (
@@ -1293,14 +1924,16 @@ const Dialog = ({
           {failure != null && !listFailed ? (
             <Status.Summary variant="error" description={failure} center={false}>
               Failed to update the records
-              <Button.Button
-                variant="text"
-                size="tiny"
-                className={CSS.BE("impact", "retry")}
-                onClick={handleRetry}
-              >
-                Try again
-              </Button.Button>
+              {!invalid && (
+                <Button.Button
+                  variant="text"
+                  size="tiny"
+                  className={CSS.BE("impact", "retry")}
+                  onClick={handleRetry}
+                >
+                  Try again
+                </Button.Button>
+              )}
             </Status.Summary>
           ) : (
             status != null && (
@@ -1342,7 +1975,8 @@ const Dialog = ({
 
 /**
  * Opens a dialog that plans a change, shows every record that it touches, takes the
- * user's picks, and applies it. A folder change whose first plan touches nothing
- * applies with no dialog.
+ * user's picks, and applies it. A change other than a channel delete applies with no
+ * dialog when its first plan touches nothing. Resolves the applied plan once the change
+ * applies, or null when the user cancels it or beforeApply resolves false.
  */
-export const useDialog = Modals.create<DialogParams>(Dialog);
+export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);

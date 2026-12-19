@@ -21,12 +21,7 @@ export enum Concurrency {
   shared = 1,
 }
 export const concurrencyZ = z.enum(Concurrency);
-
-/**
- * Subject is an entity that can hold control authority over a resource. Typically
- * represents a user, process, or service.
- */
-export const subjectZ = z.object({
+const subjectZSchema = z.object({
   /** key is a unique identifier for the subject. */
   key: z.string().min(1, "Key is required"),
   /** name is a human-readable name for the subject. */
@@ -37,6 +32,13 @@ export const subjectZ = z.object({
    */
   group: z.uint32().default(0),
 });
+type SubjectZSchema = typeof subjectZSchema;
+export interface SubjectZ extends SubjectZSchema {}
+/**
+ * Subject is an entity that can hold control authority over a resource. Typically
+ * represents a user, process, or service.
+ */
+export const subjectZ: SubjectZ = subjectZSchema;
 export interface Subject extends z.infer<typeof subjectZ> {}
 
 export const stateZ = <R extends z.ZodType>(r: R) =>

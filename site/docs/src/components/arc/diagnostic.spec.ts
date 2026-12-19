@@ -14,11 +14,12 @@ import { Arc } from "@/components/arc";
 describe("kinds", () => {
   it("should return the kinds by band, with warnings before errors", () => {
     const codes = Arc.kinds().map((kind) => kind.code);
-    expect(codes.slice(0, 7)).toEqual([
+    expect(codes.slice(0, 8)).toEqual([
       "E1000",
       "E1001",
       "E1002",
       "E1003",
+      "E1004",
       "W2000",
       "W2001",
       "W2002",
@@ -31,7 +32,7 @@ describe("kinds", () => {
       "W4002",
       "E4000",
     ]);
-    expect(codes.at(-1)).toEqual("E5018");
+    expect(codes.at(-1)).toEqual("E5019");
   });
 
   it("should name the band of each kind", () => {

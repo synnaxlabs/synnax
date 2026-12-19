@@ -27,15 +27,18 @@ var _ = Describe("Group", func() {
 	var (
 		db      *domain.DB
 		changes []telem.TimeRange
+		// callers holds the revealer value of the ctx of each change.
+		callers []any
 	)
 
 	BeforeEach(func() {
-		changes = nil
+		changes, callers = nil, nil
 		db = MustOpen(domain.Open(domain.Config{
 			FS:              FileSystems["memFS"](),
 			Instrumentation: PanicLogger(),
-			OnHistoryChange: func(_ context.Context, tr telem.TimeRange) {
+			OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 				changes = append(changes, tr)
+				callers = append(callers, ctx.Value(revealer{}))
 			},
 		}))
 	})
@@ -79,13 +82,48 @@ var _ = Describe("Group", func() {
 		return MustSucceed(testutil.ReadDomain(ctx, db, telem.TimeRangeMax))
 	}
 
+	Describe("History changes", func() {
+		// stageBefore stages a commit in g to a domain before the last one, which is a
+		// history change.
+		stageBefore := func(ctx context.Context, g *domain.Group) *domain.Writer {
+			GinkgoHelper()
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+				Start: 10 * telem.SecondTS,
+			}))
+			commitIn(context.WithValue(ctx, revealer{}, "commit"), w, 20, g)
+			Expect(changes).To(BeEmpty())
+			return w
+		}
+
+		It("Should report a published change on the ctx of Publish",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := stageBefore(ctx, &g)
+				g.Publish(context.WithValue(ctx, revealer{}, "publish"))
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				Expect(callers).To(Equal([]any{"publish"}))
+				Expect(w.Close()).To(Succeed())
+			})
+
+		It("Should report a staged change on the ctx of a later commit that reveals it",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := stageBefore(ctx, &g)
+				commitIn(context.WithValue(ctx, revealer{}, "later"), w, 25, nil)
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+				Expect(callers).To(Equal([]any{"later"}))
+				Expect(w.Close()).To(Succeed())
+			})
+	})
+
 	Describe("Publish", func() {
 		It("Should hide a new domain until the group publishes", func(ctx SpecContext) {
 			var g domain.Group
 			commitIn(ctx, openWriter(ctx, 10), 20, &g)
 			Expect(visible(ctx)).To(BeEmpty())
 			Expect(MustSucceed(db.HasDataFor(ctx, seconds(10, 20)))).To(BeFalse())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 		})
 
@@ -97,7 +135,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 				Expect(read(ctx)).To(Equal([]byte{1}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 				Expect(read(ctx)).To(Equal([]byte{1, 1}))
 			})
@@ -110,7 +148,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 30, &g)
 				commitIn(ctx, w, 40, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 40)}))
 			})
 
@@ -121,7 +159,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 20, &g)
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 			})
 
@@ -130,10 +168,10 @@ var _ = Describe("Group", func() {
 				var g domain.Group
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
-				g.Publish()
+				g.Publish(ctx)
 				commitIn(ctx, w, 30, &g)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
 			})
 
@@ -141,9 +179,9 @@ var _ = Describe("Group", func() {
 			var g1, g2 domain.Group
 			commitIn(ctx, openWriter(ctx, 10), 20, &g1)
 			commitIn(ctx, openWriter(ctx, 30), 40, &g2)
-			g2.Publish()
+			g2.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
-			g1.Publish()
+			g1.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
 				seconds(10, 20),
 				seconds(30, 40),
@@ -196,7 +234,7 @@ var _ = Describe("Group", func() {
 					Expect(w1.CommitPrefix(ctx, ts, w1.Len(), &g)).To(Succeed())
 					MustSucceed(w2.Write([]byte{1}))
 					Expect(w2.CommitPrefix(ctx, ts, w2.Len(), &g)).To(Succeed())
-					g.Publish()
+					g.Publish(ctx)
 				}
 				close(done)
 				wg.Wait()
@@ -211,6 +249,60 @@ var _ = Describe("Group", func() {
 		})
 	})
 
+	Describe("Reveal", func() {
+		It("Should show the commits of the group at once", func(ctx SpecContext) {
+			var g domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, nil)
+			commitIn(ctx, w, 30, &g)
+			g.Reveal()
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
+			Expect(read(ctx)).To(Equal([]byte{1, 1}))
+		})
+
+		It("Should hide the commits after a reveal until the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &g)
+				g.Reveal()
+				commitIn(ctx, w, 30, &g)
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				g.Publish(ctx)
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 30)}))
+			})
+
+		It("Should hold the history changes of the commits until the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				commitIn(ctx, openWriter(ctx, 10), 20, &g)
+				g.Reveal()
+				Expect(changes).To(BeEmpty())
+				g.Publish(ctx)
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+				g.Publish(ctx)
+				Expect(changes).To(HaveLen(1))
+			})
+
+		It("Should report the changes of each reveal in order when the group publishes",
+			func(ctx SpecContext) {
+				var g domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &g)
+				g.Reveal()
+				commitIn(ctx, w, 25, &g)
+				g.Reveal()
+				Expect(changes).To(BeEmpty())
+				g.Publish(ctx)
+				Expect(changes).To(Equal([]telem.TimeRange{
+					seconds(10, 20),
+					seconds(20, 25),
+				}))
+			})
+	})
+
 	Describe("Writers", func() {
 		It("Should check a new writer against an unpublished domain",
 			func(ctx SpecContext) {
@@ -221,27 +313,82 @@ var _ = Describe("Group", func() {
 				})).Error().To(MatchError(domain.ErrWriteConflict))
 			})
 
-		It("Should show an unpublished commit once its writer closes",
+		It(
+			"Should hide an unpublished commit after its writer closes, until the "+
+				"group publishes",
 			func(ctx SpecContext) {
 				var g domain.Group
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 20, &g)
 				Expect(w.Close()).To(Succeed())
-				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-			})
-
-		It(
-			"Should show an unpublished commit once its writer commits to another domain",
-			func(ctx SpecContext) {
-				var g domain.Group
-				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
-				Expect(w.Finish(ctx)).To(Succeed())
-				Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
-				commitIn(ctx, w, 40, &g)
+				Expect(visible(ctx)).To(BeEmpty())
+				g.Publish(ctx)
 				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			},
 		)
+
+		It("Should hide the unpublished commits of a writer that moves to another "+
+			"domain, until the group publishes", func(ctx SpecContext) {
+			var g domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &g)
+			Expect(visible(ctx)).To(BeEmpty())
+			g.Publish(ctx)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
+
+		It("Should hide an unpublished commit after a writer of another group commits "+
+			"to another domain, until the group publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &first)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &second)
+			second.Publish(ctx)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
+			first.Publish(ctx)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
+
+		It(
+			"Should hide the commit of a group after a later commit of another group "+
+				"to the same domain publishes, until the group publishes",
+			func(ctx SpecContext) {
+				var first, second domain.Group
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 20, &first)
+				commitIn(ctx, w, 25, &second)
+				second.Publish(ctx)
+				Expect(visible(ctx)).To(BeEmpty())
+				first.Publish(ctx)
+				Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+			},
+		)
+
+		It("Should show the commit of a group that publishes before a later commit of "+
+			"another group to the same domain, and hide the later one until its group "+
+			"publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 15, nil)
+			commitIn(ctx, w, 20, &first)
+			commitIn(ctx, w, 25, &second)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 15)}))
+			first.Publish(ctx)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+			second.Publish(ctx)
+			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(10, 25)}))
+		})
 	})
 
 	Describe("Iterators", func() {
@@ -252,7 +399,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, &g)
 				i := DeferClose(db.OpenIterator(domain.IterRange(telem.TimeRangeMax)))
 				Expect(i.SeekFirst(ctx)).To(BeTrue())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(i.Next()).To(BeTrue())
 				Expect(i.TimeRange()).To(Equal(seconds(30, 40)))
 			})
@@ -266,7 +413,7 @@ var _ = Describe("Group", func() {
 			c := db.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 			i := DeferClose(&c)
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(i.TimeRange()).To(Equal(seconds(10, 20)))
 			Expect(i.Next()).To(BeTrue())
 			Expect(i.TimeRange()).To(Equal(seconds(10, 30)))
@@ -362,7 +509,7 @@ var _ = Describe("Group", func() {
 				fixedOffset(1),
 			))
 			Expect(visible(ctx)).To(BeEmpty())
-			g.Publish()
+			g.Publish(ctx)
 			Expect(visible(ctx)).To(Equal([]telem.TimeRange{seconds(30, 40)}))
 		})
 	})
@@ -374,9 +521,9 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
 				commitIn(ctx, openWriter(ctx, 10), 20, &g)
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(HaveLen(1))
 			})
 
@@ -389,40 +536,89 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, openWriter(ctx, 30), 40, nil)
 				commitIn(ctx, w, 20, &g)
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(15, 20)}))
 			},
 		)
-		It("Should report the change of an unpublished commit once its writer closes",
-			func(ctx SpecContext) {
-				var g domain.Group
-				commitIn(ctx, openWriter(ctx, 30), 40, nil)
-				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
-				Expect(w.Close()).To(Succeed())
-				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
-				Expect(changes).To(HaveLen(1))
-			})
+		It("Should report the change of an unpublished commit only when the group "+
+			"publishes, after its writer closes", func(ctx SpecContext) {
+			var g domain.Group
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Close()).To(Succeed())
+			Expect(changes).To(BeEmpty())
+			g.Publish(ctx)
+			Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+		})
 
-		It(
-			"Should report an unpublished change once its writer commits to another domain",
+		It("Should report the unpublished changes of a writer that moves to another "+
+			"domain only when the group publishes", func(ctx SpecContext) {
+			var g domain.Group
+			commitIn(ctx, openWriter(ctx, 50), 60, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 20, &g)
+			Expect(w.Finish(ctx)).To(Succeed())
+			Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
+			commitIn(ctx, w, 40, &g)
+			Expect(changes).To(BeEmpty())
+			g.Publish(ctx)
+			Expect(changes).To(Equal([]telem.TimeRange{
+				seconds(10, 20),
+				seconds(30, 40),
+			}))
+		})
+
+		It("Should report an unpublished change only when its own group publishes, "+
+			"after a writer of another group commits to another domain",
 			func(ctx SpecContext) {
-				var g domain.Group
+				var first, second domain.Group
 				commitIn(ctx, openWriter(ctx, 50), 60, nil)
 				w := openWriter(ctx, 10)
-				commitIn(ctx, w, 20, &g)
+				commitIn(ctx, w, 20, &first)
 				Expect(w.Finish(ctx)).To(Succeed())
 				Expect(w.SetStart(30 * telem.SecondTS)).To(Succeed())
-				commitIn(ctx, w, 40, &g)
-				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
-				g.Publish()
+				commitIn(ctx, w, 40, &second)
+				second.Publish(ctx)
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(30, 40)}))
+				first.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{
-					seconds(10, 20),
 					seconds(30, 40),
+					seconds(10, 20),
 				}))
 			},
 		)
+
+		It("Should report the change of a group's commit only when the group "+
+			"publishes, after a later commit of another group to the same domain "+
+			"publishes", func(ctx SpecContext) {
+			var first, second domain.Group
+			commitIn(ctx, openWriter(ctx, 30), 40, nil)
+			w := openWriter(ctx, 10)
+			commitIn(ctx, w, 15, &first)
+			commitIn(ctx, w, 20, &second)
+			second.Publish(ctx)
+			Expect(changes).To(BeEmpty())
+			first.Publish(ctx)
+			Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
+		})
+
+		It("Should report the change of a group's commit when the group publishes "+
+			"before a later commit of another group to the same domain",
+			func(ctx SpecContext) {
+				var first, second domain.Group
+				commitIn(ctx, openWriter(ctx, 30), 40, nil)
+				w := openWriter(ctx, 10)
+				commitIn(ctx, w, 15, &first)
+				commitIn(ctx, w, 20, &second)
+				first.Publish(ctx)
+				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 15)}))
+				second.Publish(ctx)
+				Expect(changes).To(Equal([]telem.TimeRange{
+					seconds(10, 15),
+					seconds(15, 20),
+				}))
+			})
 
 		It(
 			"Should report an unpublished change with a later commit outside the group",
@@ -434,7 +630,7 @@ var _ = Describe("Group", func() {
 				commitIn(ctx, w, 20, &g)
 				commitIn(ctx, w, 25, nil)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(15, 25)}))
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(HaveLen(1))
 			},
 		)
@@ -446,7 +642,7 @@ var _ = Describe("Group", func() {
 				w := openWriter(ctx, 10)
 				commitIn(ctx, w, 15, &g)
 				commitIn(ctx, w, 20, &g)
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(Equal([]telem.TimeRange{seconds(10, 20)}))
 			})
 
@@ -462,8 +658,11 @@ var _ = Describe("Group", func() {
 					fixedOffset(1),
 				)).To(Equal([]telem.TimeRange{seconds(10, 20), seconds(10, 20)}))
 				Expect(changes).To(BeEmpty())
-				g.Publish()
+				g.Publish(ctx)
 				Expect(changes).To(BeEmpty())
 			})
 	})
 })
+
+// revealer is the ctx key of the call that a spec expects a history change on.
+type revealer struct{}

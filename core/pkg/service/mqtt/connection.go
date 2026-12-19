@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 	"golang.org/x/net/proxy"
@@ -42,7 +41,8 @@ const (
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
-	// stateTimeout bounds the offline STATE message of a connection that stops.
+	// stateTimeout bounds the offline STATE message of a connection that stops, and the
+	// NDEATH message of an edge node that stops.
 	stateTimeout = time.Second
 )
 
@@ -93,7 +93,9 @@ type connection struct {
 	// rebirths wakes the connect loop to send the rebirth requests of the host session.
 	rebirths  chan struct{}
 	newClient clientFactory
-	ins       alamos.Instrumentation
+	// loops runs the connect loops of the connection.
+	loops *loops
+	ins   alamos.Instrumentation
 	// clock stamps arrivals in rising order. Only the delivery goroutine uses it.
 	clock telem.MonoClock
 	// subscribing orders each change to mu.subs with the broker call that carries it,
@@ -117,10 +119,9 @@ type connection struct {
 		// session counts the connects of the client. Each connect starts a Sparkplug B
 		// session that needs a new birth from each edge node.
 		session uint64
-		// stop ends the connect loop and waits until its client has left the broker.
-		stop func()
-		// settled closes when the first connection attempt of the loop ends.
-		settled chan struct{}
+		// loop is the connect loop of cfg. Nil until the first configure, and after
+		// close.
+		loop *loop
 		// subs holds every subscription by its topic filter.
 		subs        map[string]*subscription
 		attachments set.Set[*attachment]
@@ -138,8 +139,10 @@ func newConnection(
 	operationTimeout time.Duration,
 	reconnectInterval time.Duration,
 	newClient clientFactory,
+	loops *loops,
 ) *connection {
 	c := &connection{
+		loops:             loops,
 		ins:               ins,
 		operationTimeout:  operationTimeout,
 		reconnectInterval: reconnectInterval,
@@ -154,36 +157,26 @@ func newConnection(
 }
 
 // configure points the connection at the broker of cfg. It does nothing when cfg is
-// the current configuration. Otherwise it starts a new connect loop, and the new
-// client takes over every subscription.
+// the current configuration. Otherwise it adds a new connect loop to the pool, and the
+// new client takes over every subscription.
 func (c *connection) configure(cfg clientConfig) {
 	c.mu.Lock()
-	if c.mu.stop != nil && c.mu.cfg.equal(cfg) {
+	if c.mu.loop != nil && c.mu.cfg.equal(cfg) {
 		c.mu.Unlock()
 		return
 	}
-	stop := c.mu.stop
+	old := c.mu.loop
 	c.mu.cfg = cfg
 	c.mu.Unlock()
-	if stop != nil {
+	if old != nil {
 		// The old client must leave first: a broker allows one session per client ID.
-		stop()
+		old.stop()
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(c.ins))
-	settled := make(chan struct{})
+	lp := newLoop(func(ctx context.Context, settle func()) { c.run(ctx, cfg, settle) })
 	c.mu.Lock()
-	c.mu.stop = func() {
-		cancel()
-		if err := sCtx.Wait(); err != nil && !errors.Is(err, context.Canceled) {
-			c.ins.L.Error("the connection loop failed", zap.Error(err))
-		}
-	}
-	c.mu.settled = settled
+	c.mu.loop = lp
 	c.mu.Unlock()
-	sCtx.Go(func(ctx context.Context) error {
-		c.run(ctx, cfg, sync.OnceFunc(func() { close(settled) }))
-		return nil
-	}, signal.RecoverWithErrOnPanic())
+	c.loops.add(lp)
 }
 
 // current reports whether the connect loop runs with cfg. It ignores the TLS config of
@@ -191,7 +184,7 @@ func (c *connection) configure(cfg clientConfig) {
 func (c *connection) current(cfg clientConfig) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.mu.stop != nil && c.mu.cfg.equal(cfg)
+	return c.mu.loop != nil && c.mu.cfg.equal(cfg)
 }
 
 func (cfg clientConfig) equal(other clientConfig) bool {
@@ -204,16 +197,30 @@ func (cfg clientConfig) equal(other clientConfig) bool {
 		cfg.hostID == other.hostID
 }
 
-// run keeps one client connected to the broker of cfg until ctx is cancelled. Paho
-// can connect again on its own, but its backoff sleeps cannot be interrupted, so a
-// stopped connection would hold its goroutines for up to the maximum interval. run
-// calls settle when its first attempt ends.
+// run keeps a client connected with cfg until ctx ends. A client that is still
+// connected then publishes the offline STATE before it leaves.
 func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
-	defer settle()
+	client, disconnect := c.connect(ctx, cfg, settle)
+	if client == nil {
+		return
+	}
+	defer disconnect()
+	c.publishOffline(client, cfg.hostID)
+}
+
+// connect keeps one client connected to the broker of cfg until ctx is cancelled, and
+// returns what reconnect returns. Paho can connect again on its own, but its backoff
+// sleeps cannot be interrupted, so a stopped connection would hold its goroutines for
+// up to the maximum interval. connect calls settle when its first attempt ends.
+func (c *connection) connect(
+	ctx context.Context,
+	cfg clientConfig,
+	settle func(),
+) (client *session, disconnect func()) {
 	// The offline STATE in the last will and the online STATE that follows the
 	// connect carry the same timestamp.
 	var stateStamp telem.TimeStamp
-	reconnect(ctx, c.ins, reconnectHooks{
+	return reconnect(ctx, c.ins, reconnectHooks{
 		newClient:         c.newClient,
 		operationTimeout:  c.operationTimeout,
 		reconnectInterval: c.reconnectInterval,
@@ -235,21 +242,27 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 				settle()
 				return
 			}
-			c.publishState(ctx, client, cfg.hostID, true, stateStamp)
+			c.publishOnline(ctx, client, cfg.hostID, stateStamp)
 			settle()
 			c.serve(ctx, client, lost)
 			c.clearClient()
-			if ctx.Err() != nil {
-				// The broker sends the last will only for a connection that drops.
-				stateCtx, cancel := context.WithTimeout(
-					context.Background(), stateTimeout,
-				)
-				c.publishState(stateCtx, client, cfg.hostID, false, telem.Now())
-				cancel()
-			}
 		},
 		failed: settle,
 	})
+}
+
+// publishOffline publishes the offline STATE of hostID through client, and waits up to
+// stateTimeout for the broker to take it. The broker sends the last will only for a
+// connection that drops, so a client that leaves cleanly publishes it first.
+func (c *connection) publishOffline(client paho.Client, hostID string) {
+	if hostID == "" {
+		return
+	}
+	pub := sparkplug.EncodeState(hostID, false, telem.Now())
+	token := client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload)
+	if err := waitTimeout(token, stateTimeout); err != nil {
+		c.ins.L.Warn("failed to publish the offline STATE message", zap.Error(err))
+	}
 }
 
 // reconnectHooks are the parts of one reconnecting client that differ by use.
@@ -269,8 +282,13 @@ type reconnectHooks struct {
 }
 
 // reconnect connects with a backoff until ctx is cancelled, and connects again after
-// each connection that drops.
-func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectHooks) {
+// each connection that drops. When ctx ends while serve uses a client, it returns that
+// client, and the caller must call disconnect. Otherwise both results are nil.
+func reconnect(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	hooks reconnectHooks,
+) (client *session, disconnect func()) {
 	brk, err := breaker.NewBreaker(breaker.Config{
 		BaseInterval: hooks.reconnectInterval,
 		Scale:        2,
@@ -279,17 +297,17 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 	})
 	if err != nil {
 		ins.L.DPanic("invalid reconnect breaker", zap.Error(err))
-		return
+		return nil, nil
 	}
 	for {
-		client, disconnect, err := open(
+		client, disconnect, err = open(
 			ctx, ins, hooks.newClient, hooks.options(), hooks.operationTimeout,
 		)
 		if ctx.Err() != nil {
 			if err == nil {
 				disconnect()
 			}
-			return
+			return nil, nil
 		}
 		if err != nil {
 			ins.L.Warn("failed to connect to the MQTT broker", zap.Error(err))
@@ -297,13 +315,16 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 				hooks.failed()
 			}
 			if !brk.Wait(ctx) {
-				return
+				return nil, nil
 			}
 			continue
 		}
 		connectedAt := time.Now()
 		ins.L.Info("connected to the MQTT broker")
 		hooks.serve(ctx, client, client.lost)
+		if ctx.Err() != nil {
+			return client, disconnect
+		}
 		disconnect()
 		// A connection that held is healthy again. One that did not keeps its backoff,
 		// so a broker that accepts and then drops the client is not hammered.
@@ -311,7 +332,7 @@ func reconnect(ctx context.Context, ins alamos.Instrumentation, hooks reconnectH
 			brk.Reset()
 		}
 		if !brk.Wait(ctx) {
-			return
+			return nil, nil
 		}
 	}
 }
@@ -358,24 +379,23 @@ func withStateWill(
 	return opts.SetBinaryWill(will.Topic, will.Payload, will.QoS, will.Retained)
 }
 
-func (c *connection) publishState(
+func (c *connection) publishOnline(
 	ctx context.Context,
 	client paho.Client,
 	hostID string,
-	online bool,
 	stamp telem.TimeStamp,
 ) {
 	if hostID == "" {
 		return
 	}
-	pub := sparkplug.EncodeState(hostID, online, stamp)
+	pub := sparkplug.EncodeState(hostID, true, stamp)
 	err := wait(
 		ctx,
 		client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
 		c.operationTimeout,
 	)
 	if err != nil && ctx.Err() == nil {
-		c.ins.L.Warn("failed to publish the Sparkplug B STATE message", zap.Error(err))
+		c.ins.L.Warn("failed to publish the online STATE message", zap.Error(err))
 	}
 }
 
@@ -573,11 +593,11 @@ func (c *connection) attach(queueSize int) *attachment {
 // attachment remains.
 func (c *connection) close() {
 	c.mu.Lock()
-	stop := c.mu.stop
-	c.mu.stop = nil
+	lp := c.mu.loop
+	c.mu.loop = nil
 	c.mu.Unlock()
-	if stop != nil {
-		stop()
+	if lp != nil {
+		lp.stop()
 	}
 }
 
@@ -663,7 +683,7 @@ func (a *attachment) poll() (msg message, ok bool) {
 // state the attachment reports first is a known one.
 func (a *attachment) settle(ctx context.Context) error {
 	a.conn.mu.Lock()
-	settled := a.conn.mu.settled
+	settled := a.conn.mu.loop.settled
 	a.conn.mu.Unlock()
 	select {
 	case <-settled:
@@ -792,10 +812,8 @@ func (a *attachment) close() (unused bool) {
 	unused = len(c.mu.attachments) == 0
 	c.mu.Unlock()
 	if len(orphaned) > 0 && client != nil && !unused {
-		ctx, cancel := context.WithTimeout(context.Background(), c.operationTimeout)
-		defer cancel()
 		token := client.Unsubscribe(orphaned...)
-		if err := wait(ctx, token, c.operationTimeout); err != nil {
+		if err := waitTimeout(token, c.operationTimeout); err != nil {
 			c.ins.L.Warn("failed to unsubscribe", zap.Error(err))
 		}
 	}
@@ -975,6 +993,14 @@ func wait(ctx context.Context, token paho.Token, timeout time.Duration) error {
 	}
 }
 
+// waitTimeout waits for token like wait, for a message that a stop must still send.
+func waitTimeout(token paho.Token, timeout time.Duration) error {
+	if !token.WaitTimeout(timeout) {
+		return errBrokerTimeout
+	}
+	return token.Error()
+}
+
 // pool holds the shared connection of each broker. Safe for concurrent use.
 type pool struct {
 	ins     alamos.Instrumentation
@@ -989,6 +1015,7 @@ type pool struct {
 	// reconnectInterval is the first wait between two connection attempts.
 	reconnectInterval time.Duration
 	newClient         clientFactory
+	loops             *loops
 	mu                sync.Mutex
 }
 
@@ -1008,6 +1035,7 @@ func newPool(
 		operationTimeout:  operationTimeout,
 		reconnectInterval: reconnectInterval,
 		newClient:         newClient,
+		loops:             newLoops(),
 	}
 }
 
@@ -1055,6 +1083,7 @@ func (p *pool) connection(key broker.Key) *connection {
 			p.operationTimeout,
 			p.reconnectInterval,
 			p.newClient,
+			p.loops,
 		)
 		p.conns[key] = conn
 	}
@@ -1073,7 +1102,7 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	}
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
-	return conn.mu.stop != nil, conn.mu.client != nil, conn.mu.configErr
+	return conn.mu.loop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
 // keys returns the keys of the brokers that have an open connection.
@@ -1176,6 +1205,43 @@ func newClientOptions(
 		SetWriteTimeout(operationTimeout)
 }
 
+// network holds the network connection of one client. Safe for concurrent use.
+type network struct {
+	ins alamos.Instrumentation
+	mu  struct {
+		sync.Mutex
+		// conn is nil until the dial of the client ends.
+		conn   net.Conn
+		closed bool
+	}
+}
+
+// set gives conn to n. After close, it closes conn and returns an error.
+func (n *network) set(conn net.Conn) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.mu.closed {
+		return errors.Combine(net.ErrClosed, conn.Close())
+	}
+	n.mu.conn = conn
+	return nil
+}
+
+// close closes the connection, also one that set gets later.
+func (n *network) close() {
+	n.mu.Lock()
+	conn := n.mu.conn
+	n.mu.conn, n.mu.closed = nil, true
+	n.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	// Paho closes the connection first on a clean disconnect.
+	if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		n.ins.L.Debug("failed to close the broker connection", zap.Error(err))
+	}
+}
+
 // open connects a new client with opts. It makes one attempt, and cancelling ctx
 // aborts that attempt. The caller calls disconnect when it is done with the client.
 func open(
@@ -1185,23 +1251,30 @@ func open(
 	opts *paho.ClientOptions,
 	operationTimeout time.Duration,
 ) (client *session, disconnect func(), err error) {
-	netCtx, closeNet := context.WithCancel(context.Background())
+	nc := &network{ins: ins}
 	opts.SetCustomOpenConnectionFn(
 		func(uri *url.URL, opts paho.ClientOptions) (net.Conn, error) {
-			return dial(netCtx, ins, uri, opts)
+			conn, err := dial(ctx, uri, opts)
+			if err != nil {
+				return nil, err
+			}
+			if err := nc.set(conn); err != nil {
+				return nil, err
+			}
+			return conn, nil
 		},
 	)
 	client = newSession(newClient, opts, operationTimeout)
 	disconnect = func() {
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
-		closeNet()
+		nc.close()
 		client.close()
 	}
 	token := client.Connect()
 	select {
 	case <-token.Done():
 	case <-ctx.Done():
-		closeNet()
+		nc.close()
 		<-token.Done()
 	}
 	if err = errors.Combine(ctx.Err(), describeRefusal(token.Error())); err != nil {
@@ -1227,11 +1300,10 @@ func describeRefusal(err error) error {
 	}
 }
 
-// dial opens the network connection of a client. Cancelling ctx aborts the dial, and
-// closes the connection at any later time.
+// dial opens the network connection of a client. Cancelling ctx aborts the dial. It
+// does not close a connection that dial returned.
 func dial(
 	ctx context.Context,
-	ins alamos.Instrumentation,
 	uri *url.URL,
 	opts paho.ClientOptions,
 ) (net.Conn, error) {
@@ -1255,11 +1327,5 @@ func dial(
 		}
 		conn = tlsConn
 	}
-	context.AfterFunc(ctx, func() {
-		// Paho closes the connection first on a clean disconnect.
-		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			ins.L.Debug("failed to close the broker connection", zap.Error(err))
-		}
-	})
 	return conn, nil
 }

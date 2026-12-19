@@ -18,19 +18,9 @@ import {
   startColdflow,
   zoomPressures,
 } from "./common/coldflow";
+import { styleStand } from "./common/panels";
 
 export const viewport = { width: 1280, height: 800 };
-
-/** Each TPC panel's icon, and its color when it does not use the theme's. */
-const ICONS: Record<string, { icon: string; color?: string }> = {
-  Automations: { icon: "arc", color: "#A855F7" },
-  Fuel: { icon: "flame", color: "#FF9B42" },
-  Hardware: { icon: "rack" },
-  Operations: { icon: "rocket", color: "#3774D0" },
-  Oxidizer: { icon: "snowflake", color: "#0FA3A3" },
-  Pressurant: { icon: "gas-cylinder", color: "#F4CA25" },
-  Review: { icon: "line-plot", color: "#50C878" },
-};
 
 /** Each tab moved, the tab whose leaf it splits, and the edge of that leaf it takes. */
 const MOVES = [
@@ -50,16 +40,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
     const { page } = session;
-    const panels = await client.panels.retrieve({});
-    for (const { key, name } of panels) {
-      const look = ICONS[name];
-      if (look == null) continue;
-      const actions = [panel.setIcon({ icon: look.icon })];
-      if (look.color != null)
-        actions.push(panel.setColor({ color: { type: "fixed", value: look.color } }));
-      const applied = await client.panels.dispatch(key, actions);
-      if (!applied) throw new Error(`the ${name} panel is not cached`);
-    }
+    await styleStand(client);
     const layout = await operationsLayout(client);
     for (const [name, beside, location] of MOVES)
       await layout.move(name, beside, location);

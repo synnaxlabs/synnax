@@ -22,7 +22,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useState } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
 
 import { TabMenuItems } from "@/feature/panel/ContextMenu";
@@ -300,25 +300,20 @@ interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
 const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
-  const [over, setOver] = useState(false);
   const acceptsFiles = onFileDrop != null;
   const canDrop: Haul.CanDrop = ({ items }) =>
     acceptsFiles && Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
-  const handleDragOver = () => setOver(true);
-  const handleDragLeave = () => setOver(false);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
-    setOver(false);
     if (event == null) return [];
     // No leaf exists to target, so the root key and center stand in; the handler
     // creates a fresh panel and the placement never applies.
     onFileDrop?.({ nodeKey: panel.ROOT_NODE_KEY, location: "center", event });
     return items;
   };
-  const haulProps = Haul.useDrop({
+  const haulProps = Haul.useDropTarget({
     type: "Mosaic",
     key: EMPTY_DROP_KEY,
     canDrop,
-    onDragOver: handleDragOver,
     onDrop: handleDrop,
   });
   return (
@@ -326,16 +321,11 @@ const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
       grow
       align="center"
       justify="center"
-      className={CSS.cls(
-        CSS.B("mosaic"),
-        CSS.BM("mosaic", "empty"),
-        over && CSS.BM("mosaic", "drop-over"),
-      )}
+      className={CSS.cls(CSS.B("mosaic"), CSS.BM("mosaic", "empty"))}
       rounded="large"
       bordered
       borderColor={6}
       background={0}
-      onDragLeave={handleDragLeave}
       {...haulProps}
     >
       <Flex.Box center gap={5} className={CSS.BE("mosaic", "empty-content")}>

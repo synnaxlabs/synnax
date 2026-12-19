@@ -29,6 +29,8 @@ var _ = Describe("Stream-only alignment checks", func() {
 		// returned, in write order.
 		streamed map[cesium.ChannelKey][]telem.AlignmentBounds
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { db, streamed = nil, nil }) })
 	setup := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
@@ -48,7 +50,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 		keys ...cesium.ChannelKey,
 	) *cesium.Writer {
 		GinkgoHelper()
-		return MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    index,
 			Start:    start,
@@ -160,7 +162,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			u1 := open(ctx, true, 10*telem.SecondTS, index, a)
 			write(ctx, s, onlyA(), 10, 11, 12)
 			write(ctx, u1, onlyA(), 13, 14, 15)
-			Expect(u1.Close()).To(Succeed())
+			Expect(u1.Close(ctx)).To(Succeed())
 			write(ctx, s, onlyA(), 16, 17, 18)
 			u2 := open(ctx, true, 19*telem.SecondTS, index, a)
 			write(ctx, u2, onlyA(), 19, 20, 21)
@@ -199,7 +201,7 @@ var _ = Describe("Stream-only alignment checks", func() {
 			u := open(ctx, true, 10*telem.SecondTS, index, a)
 			write(ctx, s1, onlyA(), 10, 11, 12)
 			Expect(mustCommit(ctx, s1)).To(Equal(12*telem.SecondTS + 1))
-			Expect(s1.Close()).To(Succeed())
+			Expect(s1.Close(ctx)).To(Succeed())
 			write(ctx, u, onlyA(), 13, 14, 15)
 			s2 := open(ctx, false, 16*telem.SecondTS, index, a)
 			write(ctx, s2, onlyA(), 16, 17, 18)

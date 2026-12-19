@@ -23,6 +23,7 @@ from framework.utils import create_indexed_pair
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
+from tests.hitl.sched_trace import SchedTrace
 from tests.hitl.server2_case import Server2Case
 
 SPACING = "hitl_arc_spacing_us"
@@ -49,16 +50,41 @@ _LOG_WARNINGS = ("Failed to set SCHED_FIFO", "failed to keep cores out of deep i
 
 @dataclass(frozen=True)
 class Bound:
-    """The furthest that the time between two fires of a timer may stray from its
-    period. Each fire is late by at least 0, so the bound is the worst lateness."""
+    """How far the time between two fires of a timer may stray from its period. Each
+    fire is late by at least 0, so the furthest stray is the worst lateness."""
 
     performance: Performance
     rate: sy.Rate
     max_us: float
+    """The limit on the furthest stray."""
+    p99_us: float | None = None
+    """The limit on the 99th percentile of the strays, or None for no limit."""
+
+    def strays(self, spacing_us: np.ndarray) -> np.ndarray:
+        """Returns how far each spacing is from the period."""
+        return np.abs(spacing_us - float(self.rate.period / sy.TimeSpan.MICROSECOND))
+
+    def late(self, spacing_us: np.ndarray, seen: int, warmup: int, count: int) -> bool:
+        """Returns whether a fire of spacing_us strays over the worst limit. The seen
+        fires came before spacing_us. Only the fires from warmup to count matter."""
+        judged = spacing_us[max(warmup - seen, 0) : max(count - seen, 0)]
+        return bool((self.strays(judged) > self.max_us).any())
+
+    def check(self, strays_us: np.ndarray) -> str | None:
+        """Returns what is over a limit, or None if strays_us is within both."""
+        over: list[str] = []
+        p99, worst = np.percentile(strays_us, 99), strays_us.max()
+        if self.p99_us is not None and p99 > self.p99_us:
+            over.append(f"p99 {p99:.1f} µs, over the {self.p99_us:g} µs bound")
+        if worst > self.max_us:
+            over.append(f"worst {worst:.1f} µs, over the {self.max_us:g} µs bound")
+        if not over:
+            return None
+        return f"{self.performance} at {int(self.rate)} Hz strayed {' and '.join(over)}"
 
 
 class _TimerSpacing(ArcCase):
-    """Runs a timer at each level and rate of bounds, and fails if the time between two
+    """Runs a timer at each level and rate of bounds, and fails if the time between
     fires strays from the period by more than the bound. The times come from the
     Driver's clock."""
 
@@ -82,7 +108,7 @@ class _TimerSpacing(ArcCase):
         self.verify_sequence_execution()
 
     def verify_sequence_execution(self) -> None:
-        self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'max':>8} {'bound':>8} (µs)")
+        self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'p99.9':>8} {'max':>8} (µs)")
         with self.background_load():
             results = [self._measure(bound) for bound in self.bounds]
         failures = [f for f in results if f is not None] + self.driver_warnings()
@@ -93,38 +119,44 @@ class _TimerSpacing(ArcCase):
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
 
+    def on_late_fire(self) -> None:
+        """Runs as soon as the test sees the first fire of a measurement that strays
+        over the worst limit of its bound."""
+
+    def on_measured(self, key: str) -> None:
+        """Runs after each measurement. The key names its level and rate."""
+
     def _measure(self, bound: Bound) -> str | None:
-        period_us = float(bound.rate.period / sy.TimeSpan.MICROSECOND)
+        period_us = int(bound.rate.period / sy.TimeSpan.MICROSECOND)
         name = self.load_arc(
-            _SOURCE.format(period_us=int(period_us), channel=SPACING),
+            _SOURCE.format(period_us=period_us, channel=SPACING),
             name_prefix=f"{self.arc_name_prefix}_{bound.performance}",
             performance=bound.performance,
         )
         warmup = int(bound.rate * _WARMUP.seconds)
         count = warmup + int(bound.rate * _DURATION.seconds)
-        spacing = self._collect(count)
+        spacing = self._collect(bound, warmup, count)
         self.stop_arc_task(self._arc(name).task)
-        deviation = np.abs(spacing[warmup:count] - period_us)
-        p99, worst = np.percentile(deviation, 99), deviation.max()
+        strays = bound.strays(spacing[warmup:count])
+        p99, p999 = np.percentile(strays, [99, 99.9])
+        worst = strays.max()
         key = f"{bound.performance}_{int(bound.rate)}hz"
+        self.on_measured(key)
         self.metrics[f"{key}_p99_us"] = float(p99)
+        self.metrics[f"{key}_p999_us"] = float(p999)
         self.metrics[f"{key}_max_us"] = float(worst)
+        failure = bound.check(strays)
         rate = f"{int(bound.rate)} Hz"
-        over = worst > bound.max_us
         self.log(
-            f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {worst:>8.1f} "
-            f"{bound.max_us:>8.0f}" + ("  over the bound" if over else "")
+            f"{bound.performance:<7} {rate:>9} {p99:>8.1f} {p999:>8.1f} {worst:>8.1f}"
+            + ("  over the bound" if failure else "")
         )
-        if over:
-            return (
-                f"{bound.performance} at {rate} strayed {worst:.0f} µs, over the "
-                f"{bound.max_us:g} µs bound"
-            )
-        return None
+        return failure
 
-    def _collect(self, count: int) -> np.ndarray:
+    def _collect(self, bound: Bound, warmup: int, count: int) -> np.ndarray:
         values: list[np.ndarray] = []
         got = 0
+        late = False
         timer = sy.Timer()
         with self.client.open_streamer(SPACING) as streamer:
             while got < count:
@@ -135,32 +167,38 @@ class _TimerSpacing(ArcCase):
                     continue
                 series = frame[SPACING].to_numpy()
                 values.append(series)
+                if not late and bound.late(series, got, warmup, count):
+                    late = True
+                    self.on_late_fire()
                 got += len(series)
         return np.concatenate(values)
 
 
-# Each bound is over the worst lateness in
+# Each worst bound is over the worst lateness in
 # site/docs/src/docs/reference/control/arc/timing.mdx and the worst on the station, with
-# headroom. Deep sleep makes the idle cores of server-2 wake 0.38 ms late.
+# headroom. Even with no Driver, server-2 stalls a core for about 0.1 ms now and then.
+# One stall moves two spacings, so it passes p99 but not a tight bound on the worst.
+_STALL_US = 300
+# Deep sleep makes the idle cores of server-2 wake 0.38 ms late. High prevents it.
 _RT_IDLE = [
-    Bound("auto", 100 * sy.Rate.HZ, 500),
-    Bound("low", 100 * sy.Rate.HZ, 500),
-    Bound("medium", 100 * sy.Rate.HZ, 500),
-    Bound("high", 100 * sy.Rate.HZ, 50),
+    Bound("auto", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("low", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("medium", 100 * sy.Rate.HZ, 500, p99_us=450),
+    Bound("high", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
 ]
 _RT_LOADED = [
-    Bound("auto", 100 * sy.Rate.HZ, 100),
-    Bound("low", 100 * sy.Rate.HZ, 250),
-    Bound("medium", 100 * sy.Rate.HZ, 50),
-    Bound("high", 100 * sy.Rate.HZ, 50),
-    Bound("auto", 1000 * sy.Rate.HZ, 100),
-    Bound("low", 1000 * sy.Rate.HZ, 250),
-    Bound("medium", 1000 * sy.Rate.HZ, 1500),
-    Bound("high", 1000 * sy.Rate.HZ, 100),
-    Bound("auto", 10_000 * sy.Rate.HZ, 300),
-    Bound("low", 10_000 * sy.Rate.HZ, 300),
-    Bound("medium", 10_000 * sy.Rate.HZ, 300),
-    Bound("high", 10_000 * sy.Rate.HZ, 300),
+    Bound("auto", 100 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 100 * sy.Rate.HZ, 250, p99_us=25),
+    Bound("medium", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("high", 100 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("auto", 1000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 1000 * sy.Rate.HZ, 250, p99_us=25),
+    Bound("medium", 1000 * sy.Rate.HZ, 1500, p99_us=10),
+    Bound("high", 1000 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("auto", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("low", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=25),
+    Bound("medium", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=10),
+    Bound("high", 10_000 * sy.Rate.HZ, _STALL_US, p99_us=10),
 ]
 _WINDOWS_IDLE = [
     Bound("auto", 100 * sy.Rate.HZ, 500),
@@ -191,9 +229,25 @@ class Server2ArcTimer(_OnServer2, _TimerSpacing):
 
 class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
     """An Arc timer at 100 Hz, 1 kHz, and 10 kHz while stress-ng keeps every core of
-    server-2 busy."""
+    server-2 busy. A fire over the worst limit saves a scheduler trace, which shows what
+    ran in place of the timer or what it waited for."""
 
     bounds = _RT_LOADED
+    trace: SchedTrace | None = None
+    """The running trace, or None when it did not start."""
+
+    def on_late_fire(self) -> None:
+        if self.trace is None:
+            return
+        with self._try_to("freeze the scheduler trace"):
+            self.trace.freeze()
+
+    def on_measured(self, key: str) -> None:
+        if self.trace is None or not self.trace.frozen:
+            return
+        with self._try_to("save the scheduler trace"):
+            path = self.trace.save(self.results_dir, key)
+            self.log(f"Saved the scheduler trace of the late fire to {path.name}")
 
     @contextlib.contextmanager
     def background_load(self) -> Iterator[None]:
@@ -205,10 +259,17 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
             "pgrep -x stress-ng > /dev/null || "
             "{ echo 'stress-ng did not start'; exit 1; }"
         )
+        trace = SchedTrace(self.driver.ssh, self.driver.fetch)
         try:
+            # A trace that does not start fails the test, but the bounds still count.
+            with self._try_to("start the scheduler trace"):
+                trace.start()
+                self.trace = trace
             yield
         finally:
             self.driver.ssh("pkill -x stress-ng; true")
+            with self._try_to("remove the scheduler trace"):
+                trace.stop()
 
 
 class Server2WaitSamples(Server2Case, _WaitSamples):

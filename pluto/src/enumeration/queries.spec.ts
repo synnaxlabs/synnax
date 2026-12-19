@@ -129,6 +129,7 @@ describe("queries", () => {
         "Pump",
         "Switch",
         "Light",
+        "Line contents",
       ]);
     });
   });

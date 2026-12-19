@@ -14,8 +14,8 @@ import (
 )
 
 // Resources returns the resource.Provider of logs.
-func (s *Service) Resources() *resource.TableProvider[Key, Log] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, Log]{
+func (s *Service) Resources() *resource.TableProvider[Key, *Log] {
+	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Log]{
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,

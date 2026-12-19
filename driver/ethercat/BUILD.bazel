@@ -76,7 +76,10 @@ cc_test(
 cc_test(
     name = "sync_test",
     srcs = ["sync_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":store",
         "//client/cpp/status",
@@ -110,6 +113,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/ethercat",
         "//client/cpp/ethercat/slave",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",
@@ -148,7 +152,10 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":slaves",
@@ -158,6 +165,7 @@ cc_test(
         "//driver/ethercat/coe",
         "//driver/ethercat/testutil",
         "//driver/ethercat/testutil:slave",
+        "//driver/ethercat/testutil:task",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",

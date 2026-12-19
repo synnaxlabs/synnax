@@ -15,22 +15,21 @@ import * as z from "zod";
 import { resource } from "@/resource";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of roles. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/**
- * Role is a named collection of policies that can be assigned to users, enabling
- * group-based permission management. Roles define what actions users can perform on
- * resources.
- */
-export const roleZ = z.object({
+const roleZSchema = z.object({
   /** key is the unique identifier for this role. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the role (e.g., 'Administrator', 'Engineer'). */
@@ -43,6 +42,14 @@ export const roleZ = z.object({
   /** internal is true if this is a built-in system role that cannot be deleted. */
   internal: z.boolean().default(false),
 });
+type RoleZSchema = typeof roleZSchema;
+export interface RoleZ extends RoleZSchema {}
+/**
+ * Role is a named collection of policies that can be assigned to users, enabling
+ * group-based permission management. Roles define what actions users can perform on
+ * resources.
+ */
+export const roleZ: RoleZ = roleZSchema;
 export interface Role extends z.infer<typeof roleZ> {}
 
 /** Where is a filter that selects roles. */
@@ -65,26 +72,28 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/** Cursor is a position in an order of roles: the sort value and the key of a role. */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the role at the position. */
   key: keyZ,
   /** name is the name of the role at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/** Cursor is a position in an order of roles: the sort value and the key of a role. */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 export interface New extends z.input<typeof roleZ> {}
-
-/** RetrieveResponse holds the roles a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** roles are the roles the request selects. */
   roles: roleZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the roles a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
-
-/** RetrieveRequest is a request to retrieve roles. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the roles that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the roles. An absent order returns them in no set order. */
@@ -92,6 +101,10 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** after starts the roles strictly past this position in their order. */
   after: cursorZ.optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve roles. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
 export const resourceID = resource.createIDFactory<Key>("role");

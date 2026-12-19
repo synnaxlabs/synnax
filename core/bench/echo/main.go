@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 )
 
 type message struct {
@@ -50,33 +51,43 @@ func main() {
 	insecure := flag.Bool("insecure", false, "serve without TLS")
 	flag.Parse()
 	if *protocols {
-		fmt.Println("alpn h1tls h1")
+		if _, err := fmt.Fprintln(os.Stdout, "alpn h1tls h1"); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
-	ctx, stop := signal.NotifyContext(
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+	err := run(
 		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
+		interrupted,
+		address.Address(*addr),
+		*certFile,
+		*insecure,
 	)
-	err := run(ctx, address.Address(*addr), *certFile, *insecure)
-	stop()
+	signal.Stop(interrupted)
 	if err != nil {
 		log.Fatal(err)
 	}
 }
 
+// run serves until interrupted receives. The streams end after the server drains.
 func run(
 	ctx context.Context,
+	interrupted <-chan os.Signal,
 	addr address.Address,
 	certFile string,
 	insecure bool,
-) error {
-	tlsConfig, err := newTLSConfig(addr, certFile, insecure)
+) (err error) {
+	listenAddr, err := xnet.Parse(string(addr))
+	if err != nil {
+		return err
+	}
+	tlsConfig, err := newTLSConfig(listenAddr.Host, certFile, insecure)
 	if err != nil {
 		return err
 	}
 	router, err := fhttp.NewRouter(
-		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
@@ -86,33 +97,42 @@ func run(
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	bindStreams(router)
+	ctx, endStreams := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- router.Run(ctx) }()
+	defer func() {
+		endStreams()
+		err = errors.Combine(err, <-ran)
+	}()
 	srv, err := server.Serve(server.Config{
-		Listeners: []server.Listener{{Address: addr, TLS: tlsConfig}},
+		Listeners: []server.Listener{{Address: listenAddr, TLS: tlsConfig}},
 		Security:  server.SecurityConfig{Insecure: new(insecure)},
 		Branches: []server.Branch{
-			&server.SecureHTTPBranch{Router: router},
 			&server.GRPCBranch{},
+			&server.SecureHTTPBranch{Router: router},
 		},
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Println("ready")
-	<-ctx.Done()
+	if _, err = fmt.Fprintln(os.Stdout, "ready"); err != nil {
+		return err
+	}
+	<-interrupted
 	return srv.Close()
 }
 
-// newTLSConfig makes a CA and a node certificate for addr in memory and writes the PEM
+// newTLSConfig makes a CA and a node certificate for host in memory and writes the PEM
 // trust anchor to certFile.
 func newTLSConfig(
-	addr address.Address,
+	host string,
 	certFile string,
 	insecure bool,
 ) (*tls.Config, error) {
 	fs := xfs.NewMem()
 	ca, err := cert.NewFactory(cert.FactoryConfig{
 		FS:    fs,
-		Hosts: []address.Address{addr},
+		Hosts: []string{host},
 	})
 	if err != nil {
 		return nil, err
@@ -127,7 +147,7 @@ func newTLSConfig(
 	if err != nil {
 		return nil, err
 	}
-	src, err := auto.NewSource(ca, addr)
+	src, err := auto.NewSource(ca, host)
 	if err != nil {
 		return nil, err
 	}

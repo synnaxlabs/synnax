@@ -9,8 +9,6 @@
 
 import type { Samples } from "@/components/sdks/SDKShowcase";
 
-// -- Stream --
-
 const pyStream = `import synnax as sy
 
 client = sy.Synnax()
@@ -31,8 +29,6 @@ const streamer = await client.openStreamer(
 for await (const frame of streamer) {
     console.log(frame);
 }`;
-
-// -- Write --
 
 const pyWrite = `import synnax as sy
 
@@ -62,8 +58,6 @@ await writer.write({
 });
 await writer.commit();
 await writer.close();`;
-
-// -- Read --
 
 const pyRead = `import synnax as sy
 

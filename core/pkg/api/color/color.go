@@ -43,7 +43,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 
 // Validate implements config.Config.
 func (c ServiceConfig) Validate() error {
-	v := validate.New("api.color")
+	v := validate.New()
 	v.NotNil("color", c.Color)
 	return v.Error()
 }
@@ -168,8 +168,7 @@ func (s *Service) RetrieveBuiltins(
 	return RetrieveBuiltinsResponse{Colors: color.Builtins()}, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one named color. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one named color.
 type DispatchRequest = actions.DispatchRequest[color.Key, color.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

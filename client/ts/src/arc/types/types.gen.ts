@@ -47,21 +47,21 @@ export enum ChanDirection {
   read_write = 3,
 }
 export const chanDirectionZ = z.enum(ChanDirection);
-
-/**
- * Channels contains channel declarations for reading from and writing to Synnax
- * channels.
- */
-export const channelsZ = z.object({
+const channelsZSchema = z.object({
   /** read contains readable channel indices mapped to parameter names. */
   read: z.record(z.uint32(), z.string()).default(() => ({})),
   /** write contains writable channel indices mapped to parameter names. */
   write: z.record(z.uint32(), z.string()).default(() => ({})),
 });
+type ChannelsZSchema = typeof channelsZSchema;
+export interface ChannelsZ extends ChannelsZSchema {}
+/**
+ * Channels contains channel declarations for reading from and writing to Synnax
+ * channels.
+ */
+export const channelsZ: ChannelsZ = channelsZSchema;
 export interface Channels extends z.infer<typeof channelsZ> {}
-
-/** Dimensions contains dimension exponents for dimensional analysis. */
-export const dimensionsZ = z.object({
+const dimensionsZSchema = z.object({
   /** length is the length dimension exponent (meters). */
   length: zod.int8,
   /** mass is the mass dimension exponent (kilograms). */
@@ -79,12 +79,12 @@ export const dimensionsZ = z.object({
   /** data is the data size dimension exponent (bytes). */
   data: zod.int8,
 });
+type DimensionsZSchema = typeof dimensionsZSchema;
+export interface DimensionsZ extends DimensionsZSchema {}
+/** Dimensions contains dimension exponents for dimensional analysis. */
+export const dimensionsZ: DimensionsZ = dimensionsZSchema;
 export interface Dimensions extends z.infer<typeof dimensionsZ> {}
-
-/**
- * Unit is a physical unit with dimensions and scale factor for unit-aware computation.
- */
-export const unitZ = z.object({
+const unitZSchema = z.object({
   /** dimensions contains physical dimension exponents. */
   dimensions: dimensionsZ,
   /** scale is the scale factor relative to SI base units. */
@@ -92,6 +92,12 @@ export const unitZ = z.object({
   /** name is the unit name (e.g., 'psi', 'ns', 'm/s'). */
   name: z.string(),
 });
+type UnitZSchema = typeof unitZSchema;
+export interface UnitZ extends UnitZSchema {}
+/**
+ * Unit is a physical unit with dimensions and scale factor for unit-aware computation.
+ */
+export const unitZ: UnitZ = unitZSchema;
 export interface Unit extends z.infer<typeof unitZ> {}
 
 /** FunctionProperties contains common parameter definitions for function-like types. */

@@ -56,7 +56,7 @@ If the Core runs as a [service](/reference/enterprise/service), update it:
 
 <UpdateCommand os="linux" target="release" />
 
-The command downloads the new Core and checks its minisign and ML-DSA signatures. It
+The command downloads the new Core and checks its Ed25519 and ML-DSA signatures. It
 stops the service, puts the new binary in place of the old one, and starts the service.
 It then waits up to 10 minutes for the new Core to commit the update. To change the
 wait, add `--timeout`, such as `--timeout 30m`. If the new Core fails, the command puts
@@ -201,12 +201,19 @@ The desktop Console does not open the workspace when its major or minor version 
 from the Core. Click **Update Console** to install the Console that matches the Core, or
 **Open in browser** to use the Console that the Core serves. A browser reloads the page
 by itself to get the Console that matches the Core. The client libraries warn and still
-connect. A standalone Driver on another major or minor version starts no tasks, and its
-status shows
-[`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
+connect.
+
 Upgrade the Core first, then the Console and Drivers. A Console older than 0.60 shows
 errors instead of the activation screen when a Core 0.60 has no license, so upgrade the
 Console with the Core.
+
+When the Core moves to another major or minor version, a standalone Driver that runs
+keeps its running tasks, and its status shows
+[`Driver needs an update`](/reference/hardware/troubleshooting#driver-needs-an-update).
+Install the matching release, then restart the Driver when its tasks can stop. A Driver
+that starts on another major or minor version than the Core starts no tasks, and its
+status shows
+[`Driver ... cannot work with Core ...`](/reference/hardware/troubleshooting#driver--cannot-work-with-core-).
 
 A user with permission to update the Synnax version, such as an Owner, also sees the
 newest stable Console when its minor version is newer than the Core's. The Console asks
@@ -268,11 +275,15 @@ To restore a backup again, or to go back further, list the backups with
 backup.
 
 The undo puts back the metadata of the backup. Telemetry stays, including telemetry
-recorded after the update. The undo moves the telemetry of channels created after the
-update to an `orphaned-<time>` folder in the `backups` folder. Telemetry deleted after
-the update does not come back. The undo cannot run while a Core runs on the data folder.
-If an undo stops before it finishes, the Core does not start until you run the undo
-again.
+recorded after the update. On the storage layout before 0.63, the undo moves the
+telemetry of channels created after the update to an `orphaned-<time>` folder in the
+`cesium` folder in the data folder. A Core before 0.63 logs an error about that folder
+at each start and ignores it. From 0.63, that telemetry stays in place with no channel,
+and `synnax purge` lists it. An undo to before the update to 0.63 loses the telemetry
+recorded after that update: it moves those files aside with the suffix `.undone`, so the
+command asks first. Telemetry deleted after the update does not come back. The undo
+cannot run while a Core runs on the data folder. If an undo stops before it finishes,
+the Core does not start until you run the undo again.
 
 In Docker, run the undo with the new image, such as <Releases.Version code />:
 

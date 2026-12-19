@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -1119,6 +1120,17 @@ TEST(ChannelStateTest, StampIndexes_OneSamplePerDataSample) {
     EXPECT_EQ(highest.nanoseconds(), FLUSH_NOW.nanoseconds() + 2);
 }
 
+/// @brief it should stamp a first body write at a now below zero.
+TEST(ChannelStateTest, StampIndexes_FirstBodyWriteAtANowBelowZero) {
+    State state(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
+    );
+    state.write_channel_f32(1, 1.0f);
+    x::telem::Frame out;
+    state.flush_into(out, x::telem::Timestamp(-100));
+    EXPECT_EQ(out.at<int64_t>(2, 0), -100);
+}
+
 TEST(ChannelStateTest, StampIndexes_GroupMembersStartTogether) {
     State channel_state(
         std::vector<Digest>{
@@ -1205,6 +1217,25 @@ const x::telem::Series &series_of(const x::telem::Frame &frame, types::ChannelKe
 
 const int64_t SUPPLIED = FLUSH_NOW.nanoseconds() - 5 * x::telem::SECOND.nanoseconds();
 const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds();
+}
+
+/// @brief it should stamp a sample with the time that a function writes to the index,
+/// later than now.
+TEST(ChannelStateTest, IndexWrite_StampsSampleWithTheWrittenTime) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+    state.write_channel_i64(2, LATER);
+    state.write_channel_f64(1, 1.5);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 1);
+    EXPECT_EQ(out.at<double>(1, 0), 1.5);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
 }
 
 TEST(ChannelStateTest, MixedWrites_FlowWriteFirst) {
@@ -1399,6 +1430,401 @@ TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
     EXPECT_EQ(out.at<int64_t>(8, 1), 20);
     EXPECT_EQ(out.at<int64_t>(8, 2), FLUSH_NOW.nanoseconds());
     EXPECT_EQ(out.at<int64_t>(8, 3), FLUSH_NOW.nanoseconds() + 1);
+}
+
+/// @brief it should move each repeat in a later cycle 1ns after the one before.
+TEST(ChannelStateTest, RepeatedStamps_MovesEachRepeatInALaterCycle) {
+    auto state = alone_on_index();
+    for (int64_t i = 0; i < 3; i++) {
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        x::telem::Frame out;
+        const auto highest = state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + i);
+        EXPECT_EQ(highest.nanoseconds(), 0);
+    }
+}
+
+/// @brief it should keep a stamp that falls below the last one.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAStampThatFalls) {
+    auto state = alone_on_index();
+    for (int i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        x::telem::Frame frame;
+        state.flush_into(frame, FLUSH_NOW);
+    }
+    write_stamped(state, 1, 2.0f, SUPPLIED - 1);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED - 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a new stamp that the moved ones reached.
+TEST(ChannelStateTest, RepeatedStamps_MovesANewStampThatTheMovedOnesReached) {
+    auto state = alone_on_index();
+    for (int i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        x::telem::Frame frame;
+        state.flush_into(frame, FLUSH_NOW);
+    }
+    write_stamped(state, 1, 2.0f, SUPPLIED + 1);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 2);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should keep a stamp that passes the last one.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAStampThatPassesTheLastOne) {
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, SUPPLIED);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, SUPPLIED + 1);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move only the samples that repeat.
+TEST(ChannelStateTest, RepeatedStamps_MovesOnlyTheSamplesThatRepeat) {
+    auto state = alone_on_index();
+    write_stamped(state, 1, 0.0f, SUPPLIED);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 1.0f, SUPPLIED);
+    write_stamped(state, 1, 2.0f, SUPPLIED);
+    write_stamped(state, 1, 3.0f, SUPPLIED + 10);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<float>(1, 0), 1.0f);
+    EXPECT_EQ(out.at<float>(1, 1), 2.0f);
+    EXPECT_EQ(out.at<float>(1, 2), 3.0f);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), SUPPLIED + 2);
+    EXPECT_EQ(out.at<int64_t>(2, 2), SUPPLIED + 10);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should stamp a body write after a stamp it moved.
+TEST(ChannelStateTest, RepeatedStamps_BodyWriteGoesAfterAMovedStamp) {
+    auto state = alone_on_index();
+    for (int i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, FLUSH_NOW.nanoseconds());
+        x::telem::Frame frame;
+        state.flush_into(frame, FLUSH_NOW);
+    }
+    state.write_channel_f32(1, 2.0f);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), FLUSH_NOW.nanoseconds() + 2);
+    EXPECT_EQ(highest.nanoseconds(), FLUSH_NOW.nanoseconds() + 2);
+}
+
+/// @brief it should move a stamp below the time of an earlier body write.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAnEarlierBodyWrite) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    const auto cycle = [&](const int64_t supplied) {
+        write_stamped(state, 1, 1.0f, supplied);
+        x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        return out.at<int64_t>(2, 0);
+    };
+    cycle(SUPPLIED);
+    state.write_channel_f32(1, 2.0f);
+    x::telem::Frame frame;
+    state.flush_into(frame, FLUSH_NOW);
+    EXPECT_EQ(cycle(SUPPLIED), now + 1);
+    EXPECT_EQ(cycle(now - 5), now + 2);
+    EXPECT_EQ(cycle(now + 10), now + 10);
+}
+
+/// @brief it should keep a stamp below one supplied before a body write.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFallAcrossABodyWrite) {
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, SUPPLIED);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    state.write_channel_f32(1, 2.0f);
+    x::telem::Frame second;
+    state.flush_into(second, FLUSH_NOW);
+    write_stamped(state, 1, 3.0f, SUPPLIED - 1);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED - 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a stamp below the body writes of a mixed cycle.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAMixedCycle) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.write_channel_f32(1, 1.0f);
+    state.write_channel_f32(1, 2.0f);
+    write_stamped(state, 1, 3.0f, SUPPLIED);
+    x::telem::Frame mixed;
+    const auto highest = state.flush_into(mixed, FLUSH_NOW);
+    EXPECT_EQ(mixed.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(mixed.at<int64_t>(2, 1), now);
+    EXPECT_EQ(mixed.at<int64_t>(2, 2), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), now + 1);
+    write_stamped(state, 1, 4.0f, SUPPLIED);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 2);
+}
+
+/// @brief it should keep a first stamp of zero.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZero) {
+    auto state = alone_on_index();
+    for (int64_t i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, 0);
+        x::telem::Frame out;
+        const auto highest = state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), i);
+        EXPECT_EQ(highest.nanoseconds(), 0);
+    }
+}
+
+/// @brief it should keep a first stamp of zero beside a body write.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFirstStampOfZeroBesideABodyWrite) {
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, 0);
+    state.write_channel_f32(1, 2.0f);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), 0);
+    EXPECT_EQ(out.at<int64_t>(2, 1), FLUSH_NOW.nanoseconds());
+}
+
+/// @brief it should keep a fall below a supplied stamp of zero.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZero) {
+    auto state = alone_on_index();
+    for (const int64_t stamp: {-10, 0}) {
+        write_stamped(state, 1, 1.0f, stamp);
+        x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), stamp);
+    }
+    write_stamped(state, 1, 2.0f, -5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), -5);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a first supplied stamp below a body write to 1ns after it.
+TEST(ChannelStateTest, RepeatedStamps_MovesAFirstSuppliedStampBelowABodyWrite) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.write_channel_f32(1, 1.0f);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    EXPECT_EQ(first.at<int64_t>(2, 0), now);
+    write_stamped(state, 1, 2.0f, -5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should not count a stamp that Arc made at zero as supplied.
+TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
+    const auto zero = x::telem::Timestamp(0);
+    auto state = alone_on_index();
+    state.write_channel_f32(1, 1.0f);
+    x::telem::Frame first;
+    state.flush_into(first, zero);
+    EXPECT_EQ(first.at<int64_t>(2, 0), 0);
+    write_stamped(state, 1, 2.0f, -5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, zero);
+    EXPECT_EQ(out.at<int64_t>(2, 0), 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should not return a repeat of a device whose clock is ahead, so a body
+/// write to another index keeps the time of its cycle.
+TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
+    const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 4}
+        }
+    );
+    for (int64_t i = 0; i < 2; i++) {
+        const auto now = FLUSH_NOW + i * x::telem::SECOND;
+        write_stamped(state, 1, 1.0f, ahead);
+        state.write_channel_f32(3, 2.0f);
+        x::telem::Frame out;
+        const auto highest = state.flush_into(out, now);
+        EXPECT_EQ(out.at<int64_t>(2, 0), ahead + i);
+        EXPECT_EQ(out.at<int64_t>(4, 0), now.nanoseconds());
+        EXPECT_EQ(highest, now);
+    }
+}
+
+/// @brief it should not count a stamp at now as supplied.
+TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampAtNowAsSupplied) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, now);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, now - 5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a stamp at now past those of a device whose clock is ahead.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampAtNowPastAClockAhead) {
+    const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
+    auto state = alone_on_index();
+    write_stamped(state, 1, 1.0f, ahead);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, FLUSH_NOW.nanoseconds());
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), ahead + 1);
+    EXPECT_EQ(highest.nanoseconds(), ahead + 1);
+}
+
+/// @brief it should move a stamp below one that the clock of an earlier cycle gave to a
+/// node.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowAReservedOne) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.set_reserved(x::telem::Timestamp(now + 2));
+    write_stamped(state, 1, 1.0f, now + 2);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    EXPECT_EQ(first.at<int64_t>(2, 0), now + 2);
+    state.set_reserved(x::telem::Timestamp(0));
+    write_stamped(state, 1, 2.0f, SUPPLIED);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 3);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should keep a stamp below one after the last that a cycle reserved.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowAStampAfterTheReservedOnes) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    auto state = alone_on_index();
+    state.set_reserved(x::telem::Timestamp(now + 2));
+    write_stamped(state, 1, 1.0f, now + 3);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, SUPPLIED);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
+/// @brief it should forget the last stamp on a reset.
+TEST(ChannelStateTest, RepeatedStamps_ResetForgetsTheLastStamp) {
+    auto state = alone_on_index();
+    for (int i = 0; i < 2; i++) {
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+        state.reset();
+    }
+}
+
+/// @brief it should keep a fall below a supplied stamp of zero on a shared index.
+TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZeroOnASharedIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, -10);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 1, 2.0f, 0);
+    state.write_channel_f32(3, 9.0f);
+    x::telem::Frame second;
+    state.flush_into(second, FLUSH_NOW);
+    EXPECT_EQ(second.at<int64_t>(2, 0), 0);
+    write_stamped(state, 1, 3.0f, -5);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), -5);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a repeat on an index that two channels share.
+TEST(ChannelStateTest, RepeatedStamps_MovesARepeatOnASharedIndex) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    write_stamped(state, 1, 1.0f, SUPPLIED);
+    x::telem::Frame first;
+    state.flush_into(first, FLUSH_NOW);
+    write_stamped(state, 3, 2.0f, SUPPLIED);
+    x::telem::Frame out;
+    const auto highest = state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should move a stamp below an earlier body write on a shared index.
+TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowABodyWriteOnASharedIndex) {
+    const auto now = FLUSH_NOW.nanoseconds();
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    for (const types::ChannelKey key: {1, 3}) {
+        state.write_channel_f32(key, 1.0f);
+        state.write_channel_f32(key, 2.0f);
+    }
+    x::telem::Frame first;
+    const auto highest = state.flush_into(first, FLUSH_NOW);
+    EXPECT_EQ(first.at<int64_t>(2, 0), now);
+    EXPECT_EQ(first.at<int64_t>(2, 1), now + 1);
+    EXPECT_EQ(highest.nanoseconds(), now + 1);
+    write_stamped(state, 1, 3.0f, SUPPLIED);
+    x::telem::Frame out;
+    state.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), now + 2);
+}
+
+/// @brief it should move repeats on a shared index in one cycle and across cycles.
+TEST(ChannelStateTest, RepeatedStamps_MovesRepeatsOnASharedIndexInOneCycle) {
+    State state(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
+            {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
+        }
+    );
+    for (int64_t i = 0; i < 2; i++) {
+        state.write_channel_f32(3, 3.0f);
+        state.write_channel_f32(3, 4.0f);
+        write_stamped(state, 1, 1.0f, SUPPLIED);
+        write_stamped(state, 1, 2.0f, SUPPLIED);
+        x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 2);
+        ASSERT_EQ(series_of(out, 3).size(), 2);
+        ASSERT_EQ(series_of(out, 2).size(), 2);
+        EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 2 * i);
+        EXPECT_EQ(out.at<int64_t>(2, 1), SUPPLIED + 2 * i + 1);
+    }
 }
 
 /// @brief Every order of one to four writes mixes body writes (b) with supplied writes
@@ -2336,5 +2762,364 @@ TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
     t.ingest(20, 1, 7.7f);
     ASSERT_NIL(t.source->next(ctx));
     EXPECT_TRUE(changed);
+}
+
+namespace {
+/// @brief a state with one channel (1) of type dt on a TIMESTAMP_T index (2).
+State on_index(const x::telem::DataType &dt) {
+    return State(
+        std::vector<Digest>{
+            {.key = 1, .data_type = dt, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+}
+}
+
+/// @brief it should stamp every type's sample with the time written to the index.
+TEST(NamedIndexWrite, EveryTypeTakesTheWrittenTime) {
+    {
+        auto s = on_index(x::telem::UINT8_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_u8(1, 7);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint8_t>(1, 0), 7);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::INT16_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_i16(1, -700);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<int16_t>(1, 0), -700);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::INT32_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_i32(1, -70000);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<int32_t>(1, 0), -70000);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::UINT64_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_u64(1, 1ULL << 40);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint64_t>(1, 0), 1ULL << 40);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::FLOAT32_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_f32(1, 1.5f);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<float>(1, 0), 1.5f);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::UINT8_T);
+        s.write_channel_i64(2, LATER);
+        s.write_channel_bool(1, true);
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(out.at<uint8_t>(1, 0), 1);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+    {
+        auto s = on_index(x::telem::STRING_T);
+        s.write_channel_i64(2, LATER);
+        s.write_value(1, x::mem::make_local_shared<x::telem::Series>(std::string("a")));
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 1).size(), 1);
+        EXPECT_EQ(series_of(out, 1).strings()[0], "a");
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    }
+}
+
+/// @brief it should store each written sample when a flow write and a named write
+/// share a cycle.
+TEST(NamedIndexWrite, FlowThenNamedThenBody) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_i64(2, LATER);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 2);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<double>(1, 1), 2.0);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+}
+
+/// @brief it should stamp a flow sample with a named write that has no body write.
+TEST(NamedIndexWrite, FlowThenNamed) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 1);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+}
+
+/// @brief it should store each written sample when a named write comes before a flow
+/// write and a body write.
+TEST(NamedIndexWrite, NamedThenFlowThenBody) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    write_stamped(s, 1, 1.0f, SUPPLIED);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<double>(1, 1), 2.0);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+}
+
+/// @brief it should put samples in the order of the times written to the index.
+TEST(NamedIndexWrite, OrdersSamplesByTheWrittenTimes) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    s.write_channel_i64(2, SUPPLIED);
+    s.write_channel_f64(1, 1.0);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    const auto highest = s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 2.0);
+    EXPECT_EQ(out.at<double>(1, 1), 1.0);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+    EXPECT_EQ(highest.nanoseconds(), 0);
+}
+
+/// @brief it should keep the counts apart when the index gets fewer times than the
+/// channel gets samples.
+TEST(NamedIndexMismatch, FewerTimesThanSamples) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    s.write_channel_f64(1, 1.0);
+    s.write_channel_f64(1, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(series_of(out, 2).size(), 3);
+}
+
+/// @brief it should write the index alone when no channel on it is written.
+TEST(NamedIndexWrite, IndexAlone) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(out.size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+}
+
+/// @brief it should not read past the index when body and flow writes mix with a named
+/// write.
+TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_f64(1, 1.0);
+    for (int i = 0; i < 5; i++)
+        write_stamped(s, 1, 2.0f + i, SUPPLIED + i);
+    s.write_channel_f64(1, 7.0);
+    write_stamped(s, 1, 8.0f, SUPPLIED + 5);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    EXPECT_NO_THROW(s.flush_into(out, FLUSH_NOW));
+    EXPECT_EQ(series_of(out, 2).size(), 9);
+    EXPECT_EQ(series_of(out, 1).size(), 8);
+}
+
+/// @brief it should leave two channels on one index with different counts.
+TEST(NamedIndexMismatch, TwoChannelsDifferentCounts) {
+    State s(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+    s.write_channel_i64(2, LATER);
+    s.write_channel_f64(1, 1.0);
+    s.write_channel_f64(1, 2.0);
+    s.write_channel_f64(3, 3.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(series_of(out, 3).size(), 1);
+    EXPECT_EQ(series_of(out, 2).size(), 1);
+}
+namespace {
+/// @brief a state with two FLOAT64 channels (1 and 3) on one index (2).
+State two_on_index() {
+    return State(
+        std::vector<Digest>{
+            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+            {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+        }
+    );
+}
+
+/// @brief buffers values with supplied timestamps, as a sink does.
+void write_flow(
+    State &state,
+    const types::ChannelKey key,
+    const std::vector<double> &values,
+    const std::vector<int64_t> &stamps
+) {
+    std::vector<x::telem::Timestamp> times;
+    times.reserve(stamps.size());
+    for (const auto s: stamps)
+        times.emplace_back(s);
+    ASSERT_NIL(state.write_value(
+        key,
+        x::mem::make_local_shared<x::telem::Series>(values),
+        x::mem::make_local_shared<x::telem::Series>(times)
+    ));
+}
+}
+
+/// @brief it should store one time for each sample, the newest of the flows.
+TEST(SharedIndexFlows, StoresTheNewestTimeOfTheFlows) {
+    const std::vector<std::array<int64_t, 3>> cases = {
+        {SUPPLIED, SUPPLIED, SUPPLIED},
+        {LATER, SUPPLIED, LATER},
+        {SUPPLIED, LATER, LATER},
+        {LATER, LATER + 1, LATER + 1},
+    };
+    for (const auto &[a, b, want]: cases) {
+        auto s = two_on_index();
+        write_flow(s, 1, {1.0}, {a});
+        write_flow(s, 3, {2.0}, {b});
+        x::telem::Frame out;
+        const auto highest = s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(out.size(), 3);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), want);
+        EXPECT_EQ(out.at<double>(1, 0), 1.0);
+        EXPECT_EQ(out.at<double>(3, 0), 2.0);
+        EXPECT_EQ(highest.nanoseconds(), 0);
+    }
+}
+
+/// @brief it should pair the samples of flows with several samples in order.
+TEST(SharedIndexFlows, PairsSeveralSamplesInOrder) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0, 2.0}, {SUPPLIED, LATER});
+    write_flow(s, 3, {3.0, 4.0}, {SUPPLIED + 1, LATER - 1});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+    EXPECT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(series_of(out, 3).size(), 2);
+}
+
+/// @brief it should keep the counts apart when the flows differ in samples.
+TEST(SharedIndexFlows, KeepsDifferentCountsApart) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0, 2.0}, {SUPPLIED, LATER});
+    write_flow(s, 3, {3.0}, {SUPPLIED});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(series_of(out, 3).size(), 1);
+}
+
+/// @brief it should write one flow alone when only it has a value.
+TEST(SharedIndexFlows, WritesOneFlowAlone) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(out.size(), 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
+/// @brief it should keep the time that the program writes to the index.
+TEST(SharedIndexFlows, KeepsTheTimeWrittenToTheIndex) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {LATER});
+    write_flow(s, 3, {2.0}, {LATER});
+    s.write_channel_i64(2, SUPPLIED);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+}
+
+/// @brief it should keep the time that the program writes to the index with a body
+/// write.
+TEST(SharedIndexFlows, KeepsTheTimeWrittenWithABodyWrite) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {LATER});
+    s.write_channel_i64(2, SUPPLIED);
+    s.write_channel_f64(3, 2.0);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<double>(3, 0), 2.0);
+}
+/// @brief it should append the times of a flow with more samples than the others.
+TEST(SharedIndexFlows, AppendsTheTimesOfALongerFlow) {
+    auto s = two_on_index();
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    write_flow(s, 3, {2.0, 3.0}, {SUPPLIED + 1, LATER});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 2);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+    EXPECT_EQ(out.at<int64_t>(2, 1), LATER);
+}
+
+/// @brief it should give the index one time for each sample when a flow writes the
+/// index, before or after a flow into a channel on it.
+TEST(SharedIndexFlows, FlowIntoTheIndexInEitherOrder) {
+    for (const bool index_first: {true, false}) {
+        auto s = on_index(x::telem::FLOAT64_T);
+        const auto stamp = x::mem::make_local_shared<x::telem::Series>(
+            std::vector<x::telem::Timestamp>{x::telem::Timestamp(LATER)}
+        );
+        if (index_first) ASSERT_NIL(s.write_value(2, stamp, stamp));
+        write_flow(s, 1, {1.0}, {LATER});
+        if (!index_first) ASSERT_NIL(s.write_value(2, stamp, stamp));
+        x::telem::Frame out;
+        s.flush_into(out, FLUSH_NOW);
+        ASSERT_EQ(series_of(out, 2).size(), 1);
+        EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+        EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    }
 }
 }

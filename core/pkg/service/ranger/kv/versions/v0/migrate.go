@@ -43,8 +43,8 @@ var RecoverKVPairKeys = migrate.New(
 			return err
 		}
 		defer func() { err = errors.Combine(err, itr.Close()) }()
-		reader := gorp.WrapReader[string, Pair](tx)
-		writer := gorp.WrapWriter[string, Pair](tx)
+		reader := gorp.WrapReader[string, *Pair](tx)
+		writer := gorp.WrapWriter[string, *Pair](tx)
 		for itr.First(); itr.Valid(); itr.Next() {
 			var p Pair
 			if err = tx.Decode(itr.Value(), &p); err != nil {
@@ -52,12 +52,12 @@ var RecoverKVPairKeys = migrate.New(
 			}
 			_, err = reader.Get(ctx, p.GorpKey())
 			if errors.Is(err, query.ErrNotFound) {
-				err = writer.Set(ctx, p)
+				err = writer.Set(ctx, &p)
 			}
 			if err != nil {
 				return err
 			}
-			if err = tx.Delete(ctx, itr.Key()); err != nil {
+			if err := tx.Delete(ctx, itr.Key()); err != nil {
 				return err
 			}
 		}

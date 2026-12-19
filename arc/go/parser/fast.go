@@ -15,11 +15,11 @@ import "github.com/antlr4-go/antlr/v4"
 // depth limit it returns exceeded. At the first syntax error it returns false, and the
 // caller then parses again with full prediction.
 //
-// When it succeeds, its tree is the tree that LL prediction gives. At a '-', '(' or
-// '[', an additive or postfix expression can continue, or it can end before a new item
-// that starts with that token. LL continues the expression when that gives a valid
-// parse. The fast parse always continues it, so a success shows that the continuation
-// is valid.
+// When it succeeds, its tree is the tree that LL prediction gives. At a '-' or '[', an
+// additive or postfix expression can continue, or it can end before a new item that
+// starts with that token. LL continues the expression when that gives a valid parse.
+// The fast parse always continues it, so a success shows that the continuation is
+// valid.
 func parseFast[T any](
 	stream *antlr.CommonTokenStream,
 	limit *depthLimit,
@@ -72,10 +72,10 @@ func (bailStrategy) RecoverInline(antlr.Parser) antlr.Token { panic(bailed{}) }
 
 // continuationStream is the token stream of the fast parse. When a prediction starts
 // where an additive or postfix expression can continue, it shows the next token to the
-// prediction as a token that only the continuation accepts: '-' as '+', '(' as
-// CALL_LPAREN and '[' as INDEX_LBRACKET. An item can start with '-', '(' or '[', so
-// without this the prediction reads to the end of the expression, and a parse costs
-// time quadratic in the length of a chain.
+// prediction as a token that only the continuation accepts: '-' as '+' and '[' as
+// INDEX_LBRACKET. An item can start with '-' or '[', so without this the prediction
+// reads to the end of the expression, and a parse costs time quadratic in the length of
+// a chain.
 type continuationStream struct {
 	*antlr.CommonTokenStream
 	parser *ArcParser
@@ -112,12 +112,7 @@ func (s *continuationStream) continuation() (int, bool) {
 	case ArcParserRULE_additiveExpression:
 		return ArcParserPLUS, next == ArcParserMINUS
 	case ArcParserRULE_postfixExpression:
-		switch next {
-		case ArcParserLPAREN:
-			return ArcParserCALL_LPAREN, true
-		case ArcParserLBRACKET:
-			return ArcParserINDEX_LBRACKET, true
-		}
+		return ArcParserINDEX_LBRACKET, next == ArcParserLBRACKET
 	}
 	return 0, false
 }

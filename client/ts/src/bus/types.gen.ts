@@ -14,9 +14,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { icd } from "@/icd";
-
-/** ReadChannels holds the channels that a deploy made for one message. */
-export const readChannelsZ = z.object({
+const readChannelsZSchema = z.object({
   /** index is the index channel of the message's fields. */
   index: channel.keyZ.default(0),
   /**
@@ -27,10 +25,12 @@ export const readChannelsZ = z.object({
     z.record(z.string(), channel.keyZ).default(() => ({})),
   ),
 });
+type ReadChannelsZSchema = typeof readChannelsZSchema;
+export interface ReadChannelsZ extends ReadChannelsZSchema {}
+/** ReadChannels holds the channels that a deploy made for one message. */
+export const readChannelsZ: ReadChannelsZ = readChannelsZSchema;
 export interface ReadChannels extends z.infer<typeof readChannelsZ> {}
-
-/** Poll is a query that a read task sends at a fixed rate. */
-export const pollZ = z.object({
+const pollZSchema = z.object({
   /**
    * query is the request that the device must receive before it answers. The task
    * frames it with the framing of the ICD.
@@ -39,10 +39,12 @@ export const pollZ = z.object({
   /** rate is how often the task sends the query, in Hertz. */
   rate: z.number().gt(0).max(1000000000).default(1),
 });
+type PollZSchema = typeof pollZSchema;
+export interface PollZ extends PollZSchema {}
+/** Poll is a query that a read task sends at a fixed rate. */
+export const pollZ: PollZ = pollZSchema;
 export interface Poll extends z.infer<typeof pollZ> {}
-
-/** WriteTarget sends one message to one device on a serial port or a socket. */
-export const writeTargetZ = z.object({
+const writeTargetZSchema = z.object({
   /** key uniquely identifies the target within the task. */
   key: z.string().default(id.create),
   /** disabled is true when the target is excluded from the task. */
@@ -55,12 +57,14 @@ export const writeTargetZ = z.object({
    * period is how often the target sends the message, with the last command of each
    * bound channel. Absent when the target sends one message for each command.
    */
-  period: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
+  period: zod.nullToUndefined(telem.numericTimeSpanZ.check(z.gt(0))),
 });
+type WriteTargetZSchema = typeof writeTargetZSchema;
+export interface WriteTargetZ extends WriteTargetZSchema {}
+/** WriteTarget sends one message to one device on a serial port or a socket. */
+export const writeTargetZ: WriteTargetZ = writeTargetZSchema;
 export interface WriteTarget extends z.infer<typeof writeTargetZ> {}
-
-/** ReadEntry reads the messages of one device on a serial port or a socket. */
-export const readEntryZ = z.object({
+const readEntryZSchema = z.object({
   /** key uniquely identifies the entry within the task. */
   key: z.string().default(id.create),
   /** disabled is true when the entry is excluded from the task. */
@@ -82,6 +86,10 @@ export const readEntryZ = z.object({
    * poll is the query that asks the device to send. Absent when the device sends on its
    * own.
    */
-  poll: pollZ.optional(),
+  poll: zod.nullToUndefined(pollZ),
 });
+type ReadEntryZSchema = typeof readEntryZSchema;
+export interface ReadEntryZ extends ReadEntryZSchema {}
+/** ReadEntry reads the messages of one device on a serial port or a socket. */
+export const readEntryZ: ReadEntryZ = readEntryZSchema;
 export interface ReadEntry extends z.infer<typeof readEntryZ> {}

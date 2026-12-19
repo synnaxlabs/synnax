@@ -14,7 +14,7 @@ import { page, userEvent } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
-import { computed, height, renderThemed, resolve } from "@/styletest";
+import { computed, height, placed, renderThemed, resolve } from "@/styletest";
 
 const openMenu = async (): Promise<HTMLElement> => {
   await renderThemed(
@@ -28,7 +28,7 @@ const openMenu = async (): Promise<HTMLElement> => {
     </Dialog.Frame>,
   );
   const dialog = page.getByRole("dialog").element() as HTMLElement;
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialog;
 };
 
@@ -63,7 +63,7 @@ const openSelect = async ({
     </Dialog.Frame>,
   );
   const dialog = page.getByRole("dialog").element() as HTMLElement;
-  await expect.poll(() => computed(dialog, "opacity")).toBe("1");
+  await placed(dialog);
   return dialog;
 };
 

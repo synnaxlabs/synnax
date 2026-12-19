@@ -160,9 +160,10 @@ two-color gradient, from `Hero.Hero`.
 - One entry per option. The first line holds the name (the title), then `type = default`
   in Arc code colors, then **Required** after a red asterisk, as on a Lyra form label.
   The description follows, then the meta line with the other values.
-- When an option has a Console label and a client field, the Console label is the title
-  and the field goes in the meta line in mono. When one label sets two fields, the meta
-  line lists both (**Range** -> `min_val`, `max_val`).
+- In a properties list, when an option has a Console label and a client field, the
+  Console label is the title and the field goes in the meta line in mono. When one label
+  sets two fields, the meta line lists both (**Range** -> `min_val`, `max_val`). A task
+  or connection option list names the field instead, as a settings table does.
 - When the Python and TypeScript names differ, the meta line shows both. When the
   Console label differs from the title, the meta line shows it after **Console**.
 - A properties list marks each entry **Can change** or **Cannot change**, unless one
@@ -190,9 +191,12 @@ two-color gradient, from `Hero.Hero`.
   never a table of one row. `<Platforms integration="..." />` draws them.
 - Never put a table in `Details` to hide its width or its length. Variants go in
   `Channel.Types`, and a page with one shape has one table.
-- A settings table has the columns Setting, Default, and Notes. A setting is its Console
-  label with its code field in `<small>` under it. A field with no Console label is the
-  `<small>` field alone.
+- A settings table has the columns Field, Default, and Notes. It names each field once,
+  in snake case, with its real default value: `false`, a number, or a literal. Default
+  is blank for a required field, and for an optional field with no default, whose Notes
+  say what happens when it is unset. It has no Console label column and no camel case
+  note. When a Console label is far from its field (**Serial device** for `device`),
+  Notes start with a short hint.
 
 ### Problem entries
 

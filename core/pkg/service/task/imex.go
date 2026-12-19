@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -46,7 +47,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	var t Task
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
@@ -63,14 +64,15 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body := map[string]any(t.Config)
-	if body == nil {
-		body = make(map[string]any)
+	body, err := store.Export(ctx, snap, t.Key)
+	if errors.Is(err, query.ErrNotFound) {
+		body, err = map[string]any{}, nil
 	}
-	body["type"] = t.Type
-	body["name"] = t.Name
-	env := imex.Envelope{Version: store.Version()}
-	if err = env.Encode(body); err != nil {
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
+	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -85,6 +87,11 @@ var retiredTypes = set.New("sequence", "heartbeat", "opcScanner", "Rack State")
 // Match always reports false: task files always carry a type header, so a typeless
 // body is never a task.
 func (*Service) Match(map[string]any) bool { return false }
+
+// RequiresLinks reports true: a task needs each channel of its config. A channel that
+// holds 0 stays as an empty slot, which the task status reports when the task
+// configures.
+func (*Service) RequiresLinks() bool { return true }
 
 // Decode decodes env as a task file — the flat body is the task's config with the type,
 // name, and version headers stamped on top — that its Write creates as a draft on the
@@ -116,7 +123,12 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	delete(body, "version")
 	delete(body, "type")
 	delete(body, "name")
-	decoded, err := store.Decode(ctx, env.Version, msgpack.EncodedJSON(body))
+	decoded, err := store.Decode(
+		ctx,
+		env.Version,
+		msgpack.EncodedJSON(body),
+		env.DecodeOptions()...,
+	)
 	if err != nil {
 		return nil, err
 	}

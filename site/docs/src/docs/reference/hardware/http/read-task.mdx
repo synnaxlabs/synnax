@@ -245,11 +245,11 @@ be running.
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                            |
-| ------------- | ---------------------- | ------- | ---------------------------------------------------------------- |
-| Rate          | `rate`                 | 1 Hz    | Requests per second to each endpoint. One sample for each field. |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).        |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.                     |
+| Field                  | Default | Notes                                                            |
+| ---------------------- | ------- | ---------------------------------------------------------------- |
+| `rate`                 | 1 Hz    | Requests per second to each endpoint. One sample for each field. |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).        |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                     |
 
 A missing or invalid field skips every field that shares its endpoint and index channel.
 Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or invalid float
@@ -263,16 +263,14 @@ to the Core at once.
 
 ## Endpoint reference
 
-Each setting shows its Console label, then its Python field.
-
-| Setting                                         | Default | Notes                                                                                                             |
-| ----------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
-| Method <small>`method`</small>                  | `GET`   | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
-| Path <small>`path`</small>                      |         | Added to the base address of the server.                                                                          |
-| Query parameters <small>`query_params`</small>  | None    | A list of `{parameter, value}`.                                                                                   |
-| Headers <small>`headers`</small>                | None    | A list of `{name, value}`.                                                                                        |
-| Body <small>`body`</small>                      | Empty   | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
-| Message format <small>`icd`, `messages`</small> |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
+| Field             | Default | Notes                                                                                                             |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------- |
+| `method`          | `"GET"` | `GET` or `POST` in the Console. Code also takes `HEAD`, `PUT`, `DELETE`, `PATCH`, `OPTIONS`, or `QUERY`.          |
+| `path`            |         | Added to the base address of the server.                                                                          |
+| `query_params`    | `[]`    | A list of `{parameter, value}`.                                                                                   |
+| `headers`         | `[]`    | A list of `{name, value}`.                                                                                        |
+| `body`            | `""`    | Sent only with methods that take a body, as `application/json`, unless a `Content-Type` header sets another type. |
+| `icd`, `messages` |         | The ICD of the endpoint, the messages of it that the endpoint reads, and the channel of each field.               |
 
 The [ICD reference](/reference/hardware/icds/reference) describes the settings of a
 field.
@@ -397,6 +395,22 @@ The task tries again for a long time, then stops.
 <Problem.Fix>
 
 Start the task again when the server is back.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task stopped with a 501 or 505 status code."}>
+<Problem.Cause>
+
+The server does not support the method or the HTTP version of an endpoint. The task
+stops on the first such code, even when the other endpoints work, because the code comes
+back on every read.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the endpoint's **Method** to one that the server supports, then start the task
+again.
 
 </Problem.Fix>
 </Problem.Item>

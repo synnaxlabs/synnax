@@ -543,7 +543,7 @@ def blob(t: Target, gh: GH, commit: str, path: str) -> str | None:
 
 def answer(record: dict[str, Any], text: str) -> str:
     """Renders a comment of the bot that holds a record `answers` reads."""
-    # A ">" in a title would end the HTML comment early.
+    # A ">" in a field would end the HTML comment early.
     data = json.dumps(record).replace(">", "\\u003e")
     return f"{ANSWER_START}{data}{ANSWER_END}\n\n{text}"
 

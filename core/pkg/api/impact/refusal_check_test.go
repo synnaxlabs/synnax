@@ -12,7 +12,6 @@ package impact_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
@@ -116,19 +115,6 @@ var _ = Describe("Check: refusals of plans with tombstone entries", Ordered, fun
 			access.ActionDelete,
 		}, objects...)
 		return u
-	}
-	// refused matches a denial that names no record and holds none of hidden.
-	refused := func(hidden ...string) types.GomegaMatcher {
-		matchers := make([]types.GomegaMatcher, 0, 2+len(hidden))
-		matchers = append(
-			matchers,
-			MatchError(access.ErrDenied),
-			MatchError(ContainSubstring("a record that it cannot retrieve")),
-		)
-		for _, h := range hidden {
-			matchers = append(matchers, Not(MatchError(ContainSubstring(h))))
-		}
-		return SatisfyAll(matchers...)
 	}
 
 	Describe("A delete that replaces a waiting tombstone", func() {

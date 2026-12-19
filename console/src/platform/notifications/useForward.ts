@@ -46,8 +46,9 @@ export interface Rule {
   /**
    * @returns whether a place on screen shows the state of the thing. Runs only when a
    * problem of a thing in use would notify: when it starts, or when it is due for a
-   * delayed warning; on each later write of a problem that notifies; and when a warning
-   * turns into an error. Leave it out when no place shows the state.
+   * delayed warning; when a later write changes the variant or text of a problem that
+   * notifies; and when a warning turns into an error. Leave it out when no place shows
+   * the state.
    */
   statesInPlace?: (params: PlaceParams) => Promise<boolean>;
   /**
@@ -273,8 +274,9 @@ const createForwarder = ({
     // A problem that turns from a warning into an error is news, even where the warning
     // showed in place.
     const worse = problem.status.variant === "warning" && stat.variant === "error";
+    const changed = Status.identity(problem.status) !== Status.identity(stat);
     problem.status = stat;
-    if (problem.inUse === true && (problem.notifies === true || worse))
+    if (problem.inUse === true && (worse || (problem.notifies === true && changed)))
       checkPlace(problem, owner);
   };
 
@@ -297,9 +299,11 @@ const createForwarder = ({
  * is a success, loading, or disabled status, or the place that sent its command shows
  * it. An alarm notifies at once. A state notifies only when it is a warning or an
  * error, its thing is in use, and no place on screen shows it at the time it would
- * notify. A problem that a place showed then stays silent until it turns from a warning
- * into an error. A delayed warning would notify only if its status is still bad 5 s
- * after the problem starts. Mount it once, in the main window.
+ * notify. A later write of the problem notifies only if the variant, name, message, or
+ * description changed. A problem that a place showed when it would notify stays silent
+ * until it turns from a warning into an error. A delayed warning would notify only if
+ * its status is still bad 5 s after the problem starts. Mount it once, in the main
+ * window.
  * @param rules - The rules of the features whose things own statuses.
  * @param keyRules - The rules of the features whose statuses no thing owns.
  * @param isShown - Passed to {@link Rule.statesInPlace} and

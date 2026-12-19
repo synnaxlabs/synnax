@@ -71,7 +71,10 @@ public:
     std::pair<transport::Chunk, x::errors::Error>
     read(x::telem::TimeSpan timeout) override;
 
-    x::errors::Error
-    write(std::span<const std::uint8_t> data, x::telem::TimeSpan timeout) override;
+    x::errors::Error write(
+        std::span<const std::uint8_t> data,
+        transport::FrameKind kind,
+        x::telem::TimeSpan timeout
+    ) override;
 };
 }

@@ -189,6 +189,15 @@ describe("range ref", () => {
       ]);
     });
 
+    it("should pass a crude color through", async () => {
+      const { wrapper } = await createConsoleWrapper({ client: null });
+      const { result } = renderHook(
+        () => Range.useResolveRanges([staticRef(1000, 2000)], ["#ff0000"]),
+        { wrapper },
+      );
+      expect(result.current).toEqual([expect.objectContaining({ color: "#ff0000" })]);
+    });
+
     it("should leave out a saved range the Core does not hold", async () => {
       const { wrapper } = await createConsoleWrapper({ client });
       const refs = [keyRef(uuid.create()), windowRef(1000)];

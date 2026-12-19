@@ -39,7 +39,7 @@ var _ = Describe("An ended transaction", func() {
 		}))
 		lookup = gorp.NewLookupIndex[int32, *txItem, string](
 			"name",
-			func(e **txItem) string { return (*e).Name },
+			func(e *txItem) string { return e.Name },
 		)
 		items = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *txItem]{
 			DB:      db,
@@ -51,21 +51,21 @@ var _ = Describe("An ended transaction", func() {
 					Table:    "txlabel",
 					OnDelete: gorp.Restrict,
 					Kind:     gorp.Use,
-					Targets:  func(e **txItem) []string { return (*e).Labels },
+					Targets:  func(e *txItem) []string { return e.Labels },
 				}),
 			},
 		}))
 		Expect(
-			labels.NewCreate().Entry(new(&txLabel{Key: "l"})).Exec(ctx, db),
+			labels.NewCreate().Entry(&txLabel{Key: "l"}).Exec(ctx, db),
 		).To(Succeed())
-		Expect(items.NewCreate().Entry(new(&txItem{Key: 1, Name: "a"})).Exec(ctx, db)).
+		Expect(items.NewCreate().Entry(&txItem{Key: 1, Name: "a"}).Exec(ctx, db)).
 			To(Succeed())
 	})
 
 	failCommit := func(ctx context.Context) gorp.Tx {
 		GinkgoHelper()
 		tx := db.OpenTx()
-		Expect(items.NewCreate().Entry(new(&txItem{Key: 9, Name: "z"})).Exec(ctx, tx)).
+		Expect(items.NewCreate().Entry(&txItem{Key: 9, Name: "z"}).Exec(ctx, tx)).
 			To(Succeed())
 		gorp.BeforeCommit(tx, func(context.Context) error { return errRefused })
 		Expect(tx.Commit(ctx)).To(MatchError(errRefused))
@@ -75,7 +75,7 @@ var _ = Describe("An ended transaction", func() {
 	commit := func(ctx context.Context) gorp.Tx {
 		GinkgoHelper()
 		tx := db.OpenTx()
-		Expect(items.NewCreate().Entry(new(&txItem{Key: 9, Name: "z"})).Exec(ctx, tx)).
+		Expect(items.NewCreate().Entry(&txItem{Key: 9, Name: "z"}).Exec(ctx, tx)).
 			To(Succeed())
 		Expect(tx.Commit(ctx)).To(Succeed())
 		return tx
@@ -93,7 +93,7 @@ var _ = Describe("An ended transaction", func() {
 			It("Should refuse a write", func(ctx SpecContext) {
 				tx := end(ctx)
 				Expect(items.NewCreate().
-					Entry(new(&txItem{Key: 2, Name: "b", Labels: []string{"l"}})).
+					Entry(&txItem{Key: 2, Name: "b", Labels: []string{"l"}}).
 					Exec(ctx, tx)).To(MatchError(txEnded))
 				Expect(lookup.Get(ctx, db, "b")).To(BeEmpty())
 			})
@@ -154,14 +154,14 @@ var _ = Describe("An ended transaction", func() {
 			live := db.OpenTx()
 			Expect(
 				items.NewCreate().
-					Entry(new(&txItem{Key: 2, Name: "b"})).
+					Entry(&txItem{Key: 2, Name: "b"}).
 					Exec(ctx, live),
 			).
 				To(Succeed())
 			var deadErr error
 			Expect(func() {
 				deadErr = items.NewCreate().
-					Entry(new(&txItem{Key: 3, Name: "c"})).
+					Entry(&txItem{Key: 3, Name: "c"}).
 					Exec(ctx, dead)
 			}).NotTo(Panic())
 			Expect(deadErr).To(MatchError(txEnded))

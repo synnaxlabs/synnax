@@ -219,13 +219,15 @@ export const serverTaskScript =
  * connectServerScript returns a script that connects a server on camera from the
  * devices toolbar, with its simulator running when it has one. The server then shows
  * under its rack. `open` reaches the Console before recording, and defaults to the
- * login form. The script module must export `driver = true` when the server connects
- * from the Driver.
+ * login form. With `palette`, the shot opens the form through the server's command,
+ * for a server whose entry in the connect dialog lies below the frame. The script
+ * module must export `driver = true` when the server connects from the Driver.
  */
 export const connectServerScript =
   (
     server: Connection | Server,
     open: (session: capture.CaptureSession) => Promise<void> = capture.logIn,
+    { palette = false }: { palette?: boolean } = {},
   ) =>
   async (session: capture.CaptureSession): Promise<void> => {
     // The serial, TCP, and UDP dialogs save a device untested, so they need no server.
@@ -241,13 +243,19 @@ export const connectServerScript =
 
       await capture.openToolbar(session, "device");
       await session.hold(600);
-      await capture.clickToolbarCreate(session);
       const modal = page.locator(capture.MODAL).first();
-      const entry = modal.getByRole("button").filter({ hasText: server.title }).first();
-      await session.waitFor(entry);
-      await session.zoom(modal);
-      await session.hold(1200);
-      await session.click(entry, { text: true, zoom: false });
+      if (palette) await capture.commandPalette(session, server.command);
+      else {
+        await capture.clickToolbarCreate(session);
+        const entry = modal
+          .getByRole("button")
+          .filter({ hasText: server.title })
+          .first();
+        await session.waitFor(entry);
+        await session.zoom(modal);
+        await session.hold(1200);
+        await session.click(entry, { text: true, zoom: false });
+      }
       await fillForm(session, modal, server);
       await session.hold(600);
 

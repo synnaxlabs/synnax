@@ -71,6 +71,7 @@ export const Symbol = ({
       editable={selected}
       nodeKey={nodeKey}
       onRotate={handleRotate}
+      resizeValue={dims}
       onResize={handleResize}
     >
       <Label.Label config={label} onChange={onConfigChange} />
@@ -81,7 +82,10 @@ export const Symbol = ({
   );
 };
 
-/** Renders the scale in the symbol list, with its colors resolved for the theme. */
+/**
+ * Renders the scale in the symbol list and in a thumbnail, with its colors resolved
+ * for the theme.
+ */
 export const Preview = ({
   levelColor,
   axisColor,

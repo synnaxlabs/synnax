@@ -101,6 +101,10 @@ public:
 /// sync, so there it does nothing.
 x::errors::Error sync_dir(const std::filesystem::path &dir);
 
+/// @brief removes the file at path, and returns after the removal is on the disk.
+/// Windows has no directory sync, so there a power loss can undo the removal.
+x::errors::Error remove(const std::filesystem::path &path);
+
 /// @brief writes files and the entries of directories to the disk.
 struct Disk {
     /// @brief returns after the data of a file is on the disk.
@@ -108,8 +112,10 @@ struct Disk {
         return file.sync();
     };
     /// @brief returns after the entries of a directory are on the disk.
-    std::function<x::errors::Error(const std::filesystem::path &)> sync_dir =
-        [](const std::filesystem::path &dir) { return fs::sync_dir(dir); };
+    std::function<x::errors::Error(const std::filesystem::path &)>
+        sync_dir = &fs::sync_dir;
+    /// @brief removes a file, and returns after the removal is on the disk.
+    std::function<x::errors::Error(const std::filesystem::path &)> remove = &fs::remove;
 };
 
 /// @brief renames from to to, and replaces a file at to, also one that other handles
@@ -162,10 +168,6 @@ x::errors::Error create_new(
 /// one that a concurrent create_new(path) holds on Windows, stays for a later call.
 /// @returns an error when the directory fails to list.
 x::errors::Error remove_temps(const std::filesystem::path &path);
-
-/// @brief removes the file at path, and returns after the removal is on the disk.
-/// Windows has no directory sync, so there a power loss can undo the removal.
-x::errors::Error remove(const std::filesystem::path &path);
 
 /// @brief an exclusive lock on a directory, so only one process uses it. The lock
 /// releases when the lock is destroyed or the process exits.

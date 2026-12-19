@@ -39,7 +39,7 @@ export const { useResult: useMaxLifetime } = Flux.createRetrieve<
   TimeSpan | null
 >({
   name: "API key lifetime",
-  retrieve: async ({ client }) => await client.auth.retrieveAPIKeyMaxLifetime(),
+  retrieve: async ({ client }) => await client.auth.apiKeys.retrieveMaxLifetime(),
 });
 
 export interface CreateParams {

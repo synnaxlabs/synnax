@@ -33,13 +33,13 @@ var _ = Describe("Expression variables in flows", func() {
 
 	It("Should send a sequence variable derived from a channel", func(ctx SpecContext) {
 		h := newFlowHarness(ctx, `
-		sequence main {
+		sequence main() {
 			a f64 := x + 1.0
 			stage s {
 				a -> out
 			}
 		}
-		x => main`, telem.Float64T, telem.Float64T)
+		x => main()`, telem.Float64T, telem.Float64T)
 		defer h.Close(ctx)
 		for range 3 {
 			h.Step(ctx, 100, telem.NewSeriesV(3.0))
@@ -54,14 +54,14 @@ var _ = Describe("Expression variables in flows", func() {
 		"Should send each sample that a write to a variable holds",
 		func(ctx SpecContext) {
 			h := newFlowHarness(ctx, `
-		sequence main {
+		sequence main() {
 			y f64 := 0.0
 			stage s {
 				x -> y
 				y -> out
 			}
 		}
-		true => main`, telem.Float64T, telem.Float64T)
+		true => main()`, telem.Float64T, telem.Float64T)
 			defer h.Close(ctx)
 			for range 2 {
 				h.Step(ctx, 100, telem.NewSeriesV(1.0, 2.0, 3.0))
@@ -86,24 +86,24 @@ var _ = Describe("Expression variables in flows", func() {
 		Entry("top-level source", "y := 1.5 + 2.0\ny -> out", []float64{3.5}),
 		Entry(
 			"stage source",
-			"sequence main {\n stage a {\n y := 1.5 + 2.0\n y -> out\n }\n}\ntrue => main",
+			"sequence main() {\n stage a {\n y := 1.5 + 2.0\n y -> out\n }\n}\ntrue => main()",
 			[]float64{3.5},
 		),
 		Entry(
 			"stage sink",
-			"sequence main {\n stage a {\n y := 1.5 + 2.0\n x -> y\n y -> out\n }\n}\ntrue => main",
+			"sequence main() {\n stage a {\n y := 1.5 + 2.0\n x -> y\n y -> out\n }\n}\ntrue => main()",
 			[]float64{3.5, 5},
 		),
 		Entry(
 			"value variable derived from a reactive variable",
-			"sequence main {\n a f64 := x + 1.0\n y f64 := a + 2.0\n stage s {\n"+
-				" y -> out\n }\n}\nx => main",
+			"sequence main() {\n a f64 := x + 1.0\n y f64 := a + 2.0\n stage s {\n"+
+				" y -> out\n }\n}\nx => main()",
 			[]float64{6, 8},
 		),
 		Entry(
 			"sequence variable written and read",
-			"sequence main {\n y := 1.5 + 2.0\n stage a {\n x -> y\n y -> out\n }\n}\n"+
-				"true => main",
+			"sequence main() {\n y := 1.5 + 2.0\n stage a {\n x -> y\n y -> out\n }\n}\n"+
+				"true => main()",
 			[]float64{3.5, 5},
 		),
 	)

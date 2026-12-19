@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -131,6 +132,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 				Key:     "t1",
 				Tag:     "speed",
 				TagType: v3.SparkplugDataTypeDouble,
+				Command: v3.WriteCommand{Variant: v3.NoneWriteCommand{}},
 			}))
 			Expect(cfg.Inline).ToNot(BeNil())
 			Expect(cfg.Inline.Targets).To(HaveExactElements(v3.InlineTarget{
@@ -174,10 +176,29 @@ var _ = Describe("MigrateWriteTarget", func() {
 				Key:     "t1",
 				Tag:     "speed",
 				TagType: v3.SparkplugDataTypeDouble,
-				Channel: 4,
+				Command: v3.WriteCommand{Variant: v3.ChannelWriteCommand{Channel: 4}},
 			},
 		}))
 	})
+
+	DescribeTable(
+		"Should hold the command channel of a Sparkplug target in one union",
+		func(ctx SpecContext, old v1.SparkplugWriteTarget, want v3.WriteCommandVariant) {
+			old.Tag = "speed"
+			t := MustSucceed(v3.MigrateWriteTarget(ctx, v1.WriteTarget{Variant: old}))
+			sp, ok := t.Variant.(v3.SparkplugWriteTarget)
+			Expect(ok).To(BeTrue())
+			Expect(sp.Tag).To(Equal("speed"))
+			Expect(sp.Command.Variant).To(Equal(want))
+		},
+		Entry("no key and no name", v1.SparkplugWriteTarget{}, v3.NoneWriteCommand{}),
+		Entry("a key", v1.SparkplugWriteTarget{Channel: 7},
+			v3.ChannelWriteCommand{Channel: 7}),
+		Entry("a key and a name", v1.SparkplugWriteTarget{Channel: 7, Name: "a_cmd"},
+			v3.ChannelWriteCommand{Channel: 7}),
+		Entry("a name and no key", v1.SparkplugWriteTarget{Name: "a_cmd"},
+			v3.CreateWriteCommand{Name: "a_cmd"}),
+	)
 })
 
 var _ = Describe("ResolveWriteConfig", func() {
@@ -504,7 +525,11 @@ var _ = Describe("WriteMigration", func() {
 
 	migrate := func(ctx SpecContext, olds ...v1.WriteConfig) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, olds...)).
+		Expect(
+			gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](
+				db,
+			).Set(ctx, lo.ToSlicePtr(olds)...),
+		).
 			To(Succeed())
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
@@ -515,9 +540,8 @@ var _ = Describe("WriteMigration", func() {
 	read := func(ctx SpecContext, key uuid.UUID) v3.WriteConfig {
 		GinkgoHelper()
 		var cfg v3.WriteConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, v3.WriteConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, v3.WriteConfig](key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *v3.WriteConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *v3.WriteConfig](key)), &cfg).
 			Exec(ctx, db)).To(Succeed())
 		return cfg
 	}
@@ -567,6 +591,37 @@ var _ = Describe("WriteMigration", func() {
 			Expect(read(ctx, old.Key).Targets).To(HaveLen(1))
 			Expect(db.Get(v3.StagedTargetsKVKey(old.Key))).Error().
 				To(MatchError(query.ErrNotFound))
+		},
+	)
+
+	It("Should lift the command channel of each stored Sparkplug target",
+		func(ctx SpecContext) {
+			target := func(key string, ch channel.Key, name string) v1.WriteTarget {
+				return v1.WriteTarget{Variant: v1.SparkplugWriteTarget{
+					BaseWriteTarget: v1.BaseWriteTarget{Key: key},
+					Tag:             key,
+					Channel:         ch,
+					Name:            name,
+				}}
+			}
+			old := v1.WriteConfig{Key: uuid.New(), Targets: []v1.WriteTarget{
+				target("a", 7, ""),
+				target("b", 0, "b_cmd"),
+				target("c", 0, ""),
+			}}
+			migrate(ctx, old)
+			commands := lo.Map(
+				read(ctx, old.Key).Targets,
+				func(t v3.WriteTarget, _ int) v3.WriteCommandVariant {
+					sp, ok := t.Variant.(v3.SparkplugWriteTarget)
+					return MustBeOk(sp, ok).Command.Variant
+				},
+			)
+			Expect(commands).To(HaveExactElements(
+				v3.ChannelWriteCommand{Channel: 7},
+				v3.CreateWriteCommand{Name: "b_cmd"},
+				v3.NoneWriteCommand{},
+			))
 		},
 	)
 })

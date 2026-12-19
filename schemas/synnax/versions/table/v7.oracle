@@ -38,6 +38,19 @@ CellConfig union on variant extends v6.CellConfig {
         }
     }
     value {
+        rolling_average   uint16 = 1 {
+            @doc value    """
+                is the number of samples in the rolling average. 1 shows each sample as
+                it arrives.
+            """
+            @validate min 1
+        }
+        precision         uint8?         {
+            @doc value    """
+                is the number of decimal places shown, from 0 to 17. Absent shows 2.
+            """
+            @validate max 17
+        }
         fill_color        color.Ref?     {
             @doc value """
                 is the fill behind the value where no redline band paints, a named color

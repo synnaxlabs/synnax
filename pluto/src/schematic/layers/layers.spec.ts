@@ -45,6 +45,22 @@ const createGroup = (key: string, parent?: string, name = ""): schematic.Node =>
     config: { variant: Node.GroupBox.VARIANT, name },
   });
 
+const createContainer = (key: string, name = ""): schematic.Node =>
+  schematic.nodeZ.parse({
+    key,
+    position: { x: 0, y: 0 },
+    zIndex: -1,
+    config: {
+      variant: Node.GroupBox.VARIANT,
+      name,
+      wall: {
+        kind: "sealed",
+        outline: { type: "builtin", name: "outline_can" },
+        dimensions: { width: 200, height: 100 },
+      },
+    },
+  });
+
 const createLine = (
   key: string,
   source = "a",
@@ -194,6 +210,12 @@ describe("Layers", () => {
       expect(itemOf(doc, "h")?.name).toEqual("Feed");
     });
 
+    it("should name a container by its name, or Container when it has none", () => {
+      const doc = createDoc([createContainer("c"), createContainer("d", "Chamber")]);
+      expect(itemOf(doc, "c")).toMatchObject({ kind: "group", name: "Container" });
+      expect(itemOf(doc, "d")?.name).toEqual("Chamber");
+    });
+
     it("should name a line by its ends, or by its kind when an end is unknown", () => {
       const doc = createDoc(
         [createSymbol("a", { label: "Tank" }), createSymbol("b", { label: "Pump" })],
@@ -229,6 +251,14 @@ describe("Layers", () => {
       expect(shown).toBe(Node.GroupBox.spec.name);
       const group = createGroup("g", undefined, "Feed");
       expect(renamed(group, shown).config).toMatchObject({ name: "" });
+    });
+
+    it("should keep no name for a container given the name it shows by default", () => {
+      const renamedTo = renamed(createContainer("c", "Chamber"), "Container");
+      expect(renamedTo.config).toMatchObject({ name: "" });
+      expect(renamed(createContainer("c"), "Group").config).toMatchObject({
+        name: "Group",
+      });
     });
 
     it("should set the label of a symbol", () => {

@@ -18,7 +18,7 @@ import datetime as dt
 import json
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, NotRequired, Protocol, TypedDict
 
@@ -35,6 +35,8 @@ from mypy_boto3_cloudwatch.type_defs import (
     MetricDataQueryTypeDef,
     MetricDataResultTypeDef,
 )
+from mypy_boto3_ec2.literals import InstanceTypeType
+from mypy_boto3_ec2.type_defs import DescribeSpotPriceHistoryResultTypeDef
 from mypy_boto3_pricing.type_defs import FilterTypeDef
 
 from aws import REGIONS
@@ -155,11 +157,26 @@ class Metrics(Protocol):
     ) -> MetricData: ...
 
 
+class SpotHistory(Protocol):
+    def describe_spot_price_history(
+        self,
+        *,
+        InstanceTypes: Sequence[InstanceTypeType],
+        ProductDescriptions: Sequence[str],
+        AvailabilityZone: str,
+        StartTime: dt.datetime,
+        EndTime: dt.datetime,
+    ) -> DescribeSpotPriceHistoryResultTypeDef: ...
+
+
 class Account(Protocol):
     """The AWS calls Cost makes, as aws.AWS has them."""
 
     @property
     def pricing(self) -> Pricing: ...
+
+    @property
+    def ec2(self) -> Mapping[str, SpotHistory]: ...
 
     @property
     def ce(self) -> Explorer: ...
@@ -171,7 +188,7 @@ class Account(Protocol):
 
 
 Group = tuple[str, ...]
-# Runner to its instance, list price per hour, and volume share per hour.
+# Runner to its instance, price per hour, and volume share per hour.
 Priced = dict[str, tuple[str, float, float]]
 # Maps a row's keys to its group, None drops the row.
 Key = Callable[[list[str]], Group | None]
@@ -207,10 +224,11 @@ def month_end(day: dt.date) -> dt.datetime:
 
 
 class Prices:
-    """On-demand list prices, one GetProducts per distinct lookup, cached."""
+    """On-demand list prices and spot prices, one lookup per distinct key, cached."""
 
-    def __init__(self, pricing: Pricing) -> None:
+    def __init__(self, pricing: Pricing, *, ec2: Mapping[str, SpotHistory]) -> None:
         self.pricing = pricing
+        self.ec2 = ec2
         self.cache: dict[tuple, float] = {}
 
     def usd(self, **filters: str) -> float:
@@ -231,17 +249,37 @@ class Prices:
             self.cache[key] = float(next(iter(dims.values()))["pricePerUnit"]["USD"])
         return self.cache[key]
 
-    def instance(self, instance_type: str, *, region: str, windows: bool) -> float:
-        """USD per hour."""
+    def instance(self, info: dict, *, at: dt.datetime) -> float:
+        """USD per hour of an instances() entry: the spot price at the time at for a
+        spot instance, else the on-demand list price."""
+        if info.get("spot"):
+            return self.spot(info, at=at)
         return self.usd(
-            instanceType=instance_type,
-            regionCode=region,
-            operatingSystem="Windows" if windows else "Linux",
+            instanceType=info["type"],
+            regionCode=info["region"],
+            operatingSystem="Windows" if info["windows"] else "Linux",
             tenancy="Shared",
             capacitystatus="Used",
             preInstalledSw="NA",
             licenseModel="No License required",
         )
+
+    def spot(self, info: dict, *, at: dt.datetime) -> float:
+        product = "Windows" if info["windows"] else "Linux/UNIX"
+        key = ("spot", info["type"], info["zone"], product)
+        if key not in self.cache:
+            history = self.ec2[info["region"]].describe_spot_price_history(
+                InstanceTypes=[info["type"]],
+                ProductDescriptions=[product],
+                AvailabilityZone=info["zone"],
+                StartTime=at,
+                EndTime=at,
+            )["SpotPriceHistory"]
+            if not history:
+                raise LookupError(f"no spot price for {key[1:]}")
+            latest = max(history, key=lambda h: h["Timestamp"])
+            self.cache[key] = float(latest["SpotPrice"])
+        return self.cache[key]
 
     def volume(self, region: str) -> float:
         """USD per GiB-hour."""
@@ -334,7 +372,7 @@ class Cost:
     def __init__(self, *, log: Log, aws: Account) -> None:
         self.log = log
         self.aws = aws
-        self.prices = Prices(aws.pricing)
+        self.prices = Prices(aws.pricing, ec2=aws.ec2)
         # Runners with an instance behind them, as of the last step.
         self.known: list[str] = []
         # Instance types seen, from the Core at startup and from every fetch.
@@ -496,9 +534,7 @@ class Cost:
             info = found[iid]
             try:
                 ebs = volumes.get(iid, 0) * self.prices.volume(info["region"])
-                price = self.prices.instance(
-                    info["type"], region=info["region"], windows=info["windows"]
-                )
+                price = self.prices.instance(info, at=moment)
             except Exception as e:
                 self.log.error(f"price {info['type']} {info['region']}", e)
                 for s in PER_RUNNER:
@@ -636,9 +672,7 @@ class Cost:
                 continue
             info = found[iid]
             try:
-                price = self.prices.instance(
-                    info["type"], region=info["region"], windows=info["windows"]
-                )
+                price = self.prices.instance(info, at=self.moment())
                 ebs = volumes.get(iid, 0) * self.prices.volume(info["region"])
             except Exception as e:
                 self.log.error(f"price {info['type']} {info['region']}", e)
@@ -649,7 +683,7 @@ class Cost:
     def fetch(
         self, moment: dt.datetime, *, found: dict[str, dict]
     ) -> tuple[dict[str, float], Priced]:
-        # List prices change rarely; a day's cache saves a lookup per fetch.
+        # Prices change slowly; a day's cache saves a lookup per fetch.
         if self.prices_since is None or moment - self.prices_since >= PRICE_TTL:
             self.prices.cache.clear()
             self.prices_since = moment

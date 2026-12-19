@@ -7,10 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { id, record } from "@synnaxlabs/x";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +18,7 @@ import type { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { Device } from "@/platform/device";
 import {
+  ADAPTER,
   createTestDevice,
   setTestDeviceStatus,
   TEST_DEVICE_STATUS_MESSAGE,
@@ -32,13 +32,11 @@ const client = createTestClient();
 
 const HINT = /A short prefix for every channel/;
 
-const suggestFirstWord = ({ name }: device.Device): string[] => [name.split(" ")[0]];
-
 const onCreateReadTask = vi.fn();
 const onBack = vi.fn();
 
 const HARDWARE: Device.Hardware = {
-  key: "acme",
+  key: "ni",
   name: "Acme",
   title: "Acme hardware",
   description: "",
@@ -47,26 +45,10 @@ const HARDWARE: Device.Hardware = {
   scanType: "acme_scan",
   location: { shape: "plain" },
   checks: [],
-  Configure: Device.createConfigure({
-    icon: <Icon.Hardware />,
-    adapter: Device.createLegacyAdapter({
-      make: "acme",
-      zeroProperties: { vendor: "acme" },
-      schemas: { properties: record.unknownZ() },
-      suggestIdentifiers: suggestFirstWord,
-    }),
-  }),
+  Configure: Device.createConfigure({ icon: <Icon.Hardware />, adapter: ADAPTER }),
 };
 
-const Configure = Device.createConfigure({
-  icon: <Icon.Hardware />,
-  adapter: Device.createLegacyAdapter({
-    make: "acme",
-    zeroProperties: {},
-    schemas: { properties: record.unknownZ() },
-    suggestIdentifiers: suggestFirstWord,
-  }),
-});
+const Configure = Device.createConfigure({ icon: <Icon.Hardware />, adapter: ADAPTER });
 
 const useConfigureWithActionsModal = Modals.create<Device.ConfigureModalParams>(
   ({ deviceKey, close }) => (
@@ -86,7 +68,6 @@ const setup = async (
   const dev = await createTestDevice(client, {
     configured: false,
     name: uniqueName("my_sensor"),
-    make: "acme",
   });
   const handle = await renderModalOpener(
     useOpen,
@@ -133,8 +114,8 @@ describe("device Configure", () => {
     fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
     await save();
     expect(screen.getByText(HINT)).toBeTruthy();
-    const unchanged = await client.devices.retrieve(dev.key);
-    expect(unchanged.configured).toBe(false);
+    const unchanged = await client.ni.devices.retrieve(dev.key);
+    expect(unchanged.identifier).toBeUndefined();
   });
 
   it("should leave the device unconfigured when the identifier is invalid", async () => {
@@ -142,8 +123,8 @@ describe("device Configure", () => {
     fireEvent.change(identifierInput(), { target: { value: "1x" } });
     await save();
     expect(screen.getByText(HINT)).toBeTruthy();
-    const unchanged = await client.devices.retrieve(dev.key);
-    expect(unchanged.configured).toBe(false);
+    const unchanged = await client.ni.devices.retrieve(dev.key);
+    expect(unchanged.identifier).toBeUndefined();
   });
 
   it("should keep the status that the Driver reported on a rename", async () => {
@@ -154,7 +135,7 @@ describe("device Configure", () => {
     fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
     await save();
     await waitFor(async () => {
-      const { status } = await client.devices.retrieve({
+      const { status } = await client.ni.devices.retrieve({
         key: dev.key,
         includeStatus: true,
       });
@@ -165,18 +146,16 @@ describe("device Configure", () => {
     });
   });
 
-  it("should configure the device with the edited name, identifier, and initial properties, then close", async () => {
+  it("should configure the device with the edited name and identifier, then close", async () => {
     const { dev } = await setup();
     const newName = uniqueName("renamed_sensor");
     fireEvent.change(nameInput(), { target: { value: newName } });
     fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
     await save();
     await waitFor(async () => {
-      const updated = await client.devices.retrieve(dev.key);
-      expect(updated.configured).toBe(true);
+      const updated = await client.ni.devices.retrieve(dev.key);
       expect(updated.name).toEqual(newName);
-      expect(updated.properties.identifier).toEqual("sensor_1");
-      expect(updated.properties.vendor).toEqual("acme");
+      expect(updated.identifier).toEqual("sensor_1");
     });
     await waitFor(() => expect(screen.queryByText(HINT)).toBeNull());
   });
@@ -218,8 +197,8 @@ describe("device Configure", () => {
       fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
       await save("Save and create read task");
       await waitFor(() => expect(onCreateReadTask).toHaveBeenCalledWith(dev.key));
-      const updated = await client.devices.retrieve(dev.key);
-      expect(updated.configured).toBe(true);
+      const updated = await client.ni.devices.retrieve(dev.key);
+      expect(updated.identifier).toEqual("sensor_1");
     });
 
     it("should not create a read task when the save is rejected", async () => {
@@ -244,8 +223,8 @@ describe("device Configure", () => {
       fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
       fireEvent.click(findButton("Back"));
       expect(onBack).toHaveBeenCalledOnce();
-      const unchanged = await client.devices.retrieve(dev.key);
-      expect(unchanged.configured).toBe(false);
+      const unchanged = await client.ni.devices.retrieve(dev.key);
+      expect(unchanged.identifier).toBeUndefined();
     });
   });
 });

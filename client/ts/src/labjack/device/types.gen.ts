@@ -19,19 +19,31 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const CONNECTIONS = ["LJM_ctUSB", "LJM_ctETHERNET", "LJM_ctWIFI"] as const;
-export const connectionZ = z.enum(CONNECTIONS);
+const connectionZSchema = z.enum(CONNECTIONS);
+type ConnectionZSchema = typeof connectionZSchema;
+export interface ConnectionZ extends ConnectionZSchema {}
+export const connectionZ: ConnectionZ = connectionZSchema;
 export type Connection = z.infer<typeof connectionZ>;
 
 export const MODELS = ["t4", "t7", "t8"] as const;
-export const modelZ = z.enum(MODELS);
+const modelZSchema = z.enum(MODELS);
+type ModelZSchema = typeof modelZSchema;
+export interface ModelZ extends ModelZSchema {}
+export const modelZ: ModelZ = modelZSchema;
 export type Model = z.infer<typeof modelZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const ANALOG_OUTPUT_PORTS = ["DAC0", "DAC1"] as const;
-export const analogOutputPortZ = z.enum(ANALOG_OUTPUT_PORTS);
+const analogOutputPortZSchema = z.enum(ANALOG_OUTPUT_PORTS);
+type AnalogOutputPortZSchema = typeof analogOutputPortZSchema;
+export interface AnalogOutputPortZ extends AnalogOutputPortZSchema {}
+export const analogOutputPortZ: AnalogOutputPortZ = analogOutputPortZSchema;
 export type AnalogOutputPort = z.infer<typeof analogOutputPortZ>;
 
 export const T_4_ANALOG_INPUT_PORTS = [
@@ -48,7 +60,10 @@ export const T_4_ANALOG_INPUT_PORTS = [
   "AIN10",
   "AIN11",
 ] as const;
-export const t4AnalogInputPortZ = z.enum(T_4_ANALOG_INPUT_PORTS);
+const t4AnalogInputPortZSchema = z.enum(T_4_ANALOG_INPUT_PORTS);
+type T4AnalogInputPortZSchema = typeof t4AnalogInputPortZSchema;
+export interface T4AnalogInputPortZ extends T4AnalogInputPortZSchema {}
+export const t4AnalogInputPortZ: T4AnalogInputPortZ = t4AnalogInputPortZSchema;
 export type T4AnalogInputPort = z.infer<typeof t4AnalogInputPortZ>;
 
 export const T_4_DIGITAL_PORTS = [
@@ -69,7 +84,10 @@ export const T_4_DIGITAL_PORTS = [
   "DIO18",
   "DIO19",
 ] as const;
-export const t4DigitalPortZ = z.enum(T_4_DIGITAL_PORTS);
+const t4DigitalPortZSchema = z.enum(T_4_DIGITAL_PORTS);
+type T4DigitalPortZSchema = typeof t4DigitalPortZSchema;
+export interface T4DigitalPortZ extends T4DigitalPortZSchema {}
+export const t4DigitalPortZ: T4DigitalPortZ = t4DigitalPortZSchema;
 export type T4DigitalPort = z.infer<typeof t4DigitalPortZ>;
 
 export const T_7_ANALOG_INPUT_PORTS = [
@@ -168,7 +186,10 @@ export const T_7_ANALOG_INPUT_PORTS = [
   "AIN126",
   "AIN127",
 ] as const;
-export const t7AnalogInputPortZ = z.enum(T_7_ANALOG_INPUT_PORTS);
+const t7AnalogInputPortZSchema = z.enum(T_7_ANALOG_INPUT_PORTS);
+type T7AnalogInputPortZSchema = typeof t7AnalogInputPortZSchema;
+export interface T7AnalogInputPortZ extends T7AnalogInputPortZSchema {}
+export const t7AnalogInputPortZ: T7AnalogInputPortZ = t7AnalogInputPortZSchema;
 export type T7AnalogInputPort = z.infer<typeof t7AnalogInputPortZ>;
 
 export const T_7_DIGITAL_PORTS = [
@@ -196,7 +217,10 @@ export const T_7_DIGITAL_PORTS = [
   "DIO21",
   "DIO22",
 ] as const;
-export const t7DigitalPortZ = z.enum(T_7_DIGITAL_PORTS);
+const t7DigitalPortZSchema = z.enum(T_7_DIGITAL_PORTS);
+type T7DigitalPortZSchema = typeof t7DigitalPortZSchema;
+export interface T7DigitalPortZ extends T7DigitalPortZSchema {}
+export const t7DigitalPortZ: T7DigitalPortZ = t7DigitalPortZSchema;
 export type T7DigitalPort = z.infer<typeof t7DigitalPortZ>;
 
 export const T_8_ANALOG_INPUT_PORTS = [
@@ -209,7 +233,10 @@ export const T_8_ANALOG_INPUT_PORTS = [
   "AIN6",
   "AIN7",
 ] as const;
-export const t8AnalogInputPortZ = z.enum(T_8_ANALOG_INPUT_PORTS);
+const t8AnalogInputPortZSchema = z.enum(T_8_ANALOG_INPUT_PORTS);
+type T8AnalogInputPortZSchema = typeof t8AnalogInputPortZSchema;
+export interface T8AnalogInputPortZ extends T8AnalogInputPortZSchema {}
+export const t8AnalogInputPortZ: T8AnalogInputPortZ = t8AnalogInputPortZSchema;
 export type T8AnalogInputPort = z.infer<typeof t8AnalogInputPortZ>;
 
 export const T_8_DIGITAL_PORTS = [
@@ -234,18 +261,22 @@ export const T_8_DIGITAL_PORTS = [
   "DIO18",
   "DIO19",
 ] as const;
-export const t8DigitalPortZ = z.enum(T_8_DIGITAL_PORTS);
+const t8DigitalPortZSchema = z.enum(T_8_DIGITAL_PORTS);
+type T8DigitalPortZSchema = typeof t8DigitalPortZSchema;
+export interface T8DigitalPortZ extends T8DigitalPortZSchema {}
+export const t8DigitalPortZ: T8DigitalPortZ = t8DigitalPortZSchema;
 export type T8DigitalPort = z.infer<typeof t8DigitalPortZ>;
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of devices. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** T4Ports are the ports of a T4. */
-export const t4PortsZ = z.object({
+const t4PortsZSchema = z.object({
   model: z.literal("t4"),
   /** analogInput maps an analog input port to the channel that holds its samples. */
   analogInput: z.partialRecord(t4AnalogInputPortZ, channel.keyZ).default(() => ({})),
@@ -260,10 +291,13 @@ export const t4PortsZ = z.object({
     .partialRecord(t4DigitalPortZ, channel.commandStatePairZ)
     .default(() => ({})),
 });
+type T4PortsZSchema = typeof t4PortsZSchema;
+export interface T4PortsZ extends T4PortsZSchema {}
+/** T4Ports are the ports of a T4. */
+export const t4PortsZ: T4PortsZ = t4PortsZSchema;
 export interface T4Ports extends z.infer<typeof t4PortsZ> {}
 
-/** T7Ports are the ports of a T7. */
-export const t7PortsZ = z.object({
+const t7PortsZSchema = z.object({
   model: z.literal("t7"),
   /**
    * mux80Attached is true when a Mux80 is attached, which adds the analog input ports
@@ -283,10 +317,13 @@ export const t7PortsZ = z.object({
     .partialRecord(t7DigitalPortZ, channel.commandStatePairZ)
     .default(() => ({})),
 });
+type T7PortsZSchema = typeof t7PortsZSchema;
+export interface T7PortsZ extends T7PortsZSchema {}
+/** T7Ports are the ports of a T7. */
+export const t7PortsZ: T7PortsZ = t7PortsZSchema;
 export interface T7Ports extends z.infer<typeof t7PortsZ> {}
 
-/** T8Ports are the ports of a T8. */
-export const t8PortsZ = z.object({
+const t8PortsZSchema = z.object({
   model: z.literal("t8"),
   /** analogInput maps an analog input port to the channel that holds its samples. */
   analogInput: z.partialRecord(t8AnalogInputPortZ, channel.keyZ).default(() => ({})),
@@ -301,13 +338,20 @@ export const t8PortsZ = z.object({
     .partialRecord(t8DigitalPortZ, channel.commandStatePairZ)
     .default(() => ({})),
 });
+type T8PortsZSchema = typeof t8PortsZSchema;
+export interface T8PortsZ extends T8PortsZSchema {}
+/** T8Ports are the ports of a T8. */
+export const t8PortsZ: T8PortsZ = t8PortsZSchema;
 export interface T8Ports extends z.infer<typeof t8PortsZ> {}
 
+const portsZSchema = z.discriminatedUnion("model", [t4PortsZ, t7PortsZ, t8PortsZ]);
+type PortsZSchema = typeof portsZSchema;
+export interface PortsZ extends PortsZSchema {}
 /**
  * Ports holds the configuration that depends on the model: the channel maps and the
  * accessories that add ports.
  */
-export const portsZ = z.discriminatedUnion("model", [t4PortsZ, t7PortsZ, t8PortsZ]);
+export const portsZ: PortsZ = portsZSchema;
 export type Ports = T4Ports | T7Ports | T8Ports;
 
 export const PORTS_SCHEMAS: {
@@ -317,9 +361,7 @@ export const PORTS_SCHEMAS: {
   t7: t7PortsZ,
   t8: t8PortsZ,
 };
-
-/** StatusDetails identifies the device and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the device belongs to. */
   rack: rack.keyZ,
   /** device is the key of the device. */
@@ -327,6 +369,10 @@ export const statusDetailsZ = z.object({
   /** connected is true when the latest Driver scan found the device. */
   connected: z.boolean().default(false),
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the device and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects LabJack devices. */
@@ -361,23 +407,23 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of devices: the sort value and the key of a device.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the device at the position. */
   key: keyZ,
   /** name is the name of the device at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of devices: the sort value and the key of a device.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve devices. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the devices that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the devices. An absent order returns them in no set order. */
@@ -387,10 +433,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve devices. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Device is a LabJack T-series device. */
-export const deviceZ = z.object({
+const deviceZSchema = z.object({
   /** key uniquely identifies the device. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack the device is connected to. */
@@ -407,11 +455,11 @@ export const deviceZ = z.object({
    */
   identifier: z.string().default(""),
   /** readIndex is the index channel of the channels that the device reads into. */
-  readIndex: channel.keyZ.optional(),
+  readIndex: zod.nullToUndefined(channel.keyZ),
   /**
    * writeStateIndex is the index channel of the state channels of the device's outputs.
    */
-  writeStateIndex: channel.keyZ.optional(),
+  writeStateIndex: zod.nullToUndefined(channel.keyZ),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
   /** model is the model of the device. It selects the ports the device has. */
@@ -419,16 +467,22 @@ export const deviceZ = z.object({
   /** ports holds the channel maps and the accessories of the device's model. */
   ports: portsZ,
   /** group is the group the device sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type DeviceZSchema = typeof deviceZSchema;
+export interface DeviceZ extends DeviceZSchema {}
+/** Device is a LabJack T-series device. */
+export const deviceZ: DeviceZ = deviceZSchema;
 export interface Device extends z.infer<typeof deviceZ> {}
 export interface New extends z.input<typeof deviceZ> {}
-
-/** RetrieveResponse holds the devices a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** devices are the devices the request selects. */
   devices: deviceZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the devices a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("labjack_device");

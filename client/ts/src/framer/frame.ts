@@ -508,8 +508,9 @@ export class Frame {
    * purposes.
    */
   get digest(): Digest {
-    const digest: Digest = {};
-    this.keys.forEach((k, i) => {
+    // A channel can have the name of an object member, such as "constructor".
+    const digest: Digest = Object.create(null);
+    this.columns.forEach((k, i) => {
       const sd = this.series[i].digest;
       if (k in digest) digest[k].push(sd);
       else digest[k] = [sd];
@@ -557,10 +558,10 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     data,
     dataType,
     timeRange,
-    glBufferUsage: "static",
     alignment,
     alignmentMultiple,
     clock,
+    trusted: true,
   });
 };
 

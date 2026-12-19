@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -51,7 +52,7 @@ func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migratio
 				return err
 			}
 			w := statuses.NewWriter(tx)
-			if err = p.arcs(ctx, tx, w); err != nil {
+			if err := p.arcs(ctx, tx, w); err != nil {
 				return err
 			}
 			return p.calculations(ctx, tx, w)
@@ -77,8 +78,7 @@ func newPathPass(
 	cfg parser.Config,
 ) (*pathPass, error) {
 	p := &pathPass{cfg: cfg, holders: make(map[string][]channel.Key)}
-	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
-		Entries(&p.channels).
+	if err := gorp.BindValues(gorp.NewRetrieve[channel.Key, *channel.Channel](), &p.channels).
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -104,8 +104,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 		Ambient: storedArcSymbols(),
 	}
 	var arcs []arc.Arc
-	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
-		Entries(&arcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[arc.Key, *arc.Arc](), &arcs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -119,7 +118,7 @@ func (p *pathPass) arcs(ctx context.Context, tx gorp.Tx, w status.Writer) error 
 			changed = append(changed, a)
 		}
 	}
-	return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
+	return gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // arc rewrites the text of a with rw, adds to its lists each channel in a folder that
@@ -150,7 +149,7 @@ func (p *pathPass) arc(
 	if err != nil {
 		return false, err
 	}
-	if err = p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
+	if err := p.reportRepeats(ctx, w, "Arc", b.Name, read); err != nil {
 		return false, err
 	}
 	slices.Sort(reads)
@@ -178,8 +177,7 @@ func (p *pathPass) calculations(
 		Ambient: stl.NewSymbols(),
 	}
 	var calcs []calculation.Calculation
-	if err := gorp.NewRetrieve[calculation.Key, calculation.Calculation]().
-		Entries(&calcs).
+	if err := gorp.BindValues(gorp.NewRetrieve[calculation.Key, *calculation.Calculation](), &calcs).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -202,11 +200,11 @@ func (p *pathPass) calculations(
 		name := names[c.Output]
 		kept := res
 		kept.References = slices.Concat(res.References, unreadable)
-		if err = p.reportKept(ctx, w, noun, name, "", kept); err != nil {
+		if err := p.reportKept(ctx, w, noun, name, "", kept); err != nil {
 			return err
 		}
 		written := p.rewritten(res)
-		if err = p.reportRepeats(ctx, w, noun, name, set.New(written...)); err != nil {
+		if err := p.reportRepeats(ctx, w, noun, name, set.New(written...)); err != nil {
 			return err
 		}
 		reads, err := rw.Reads(ctx, src, res)
@@ -218,8 +216,8 @@ func (p *pathPass) calculations(
 			changed = append(changed, c)
 		}
 	}
-	return gorp.WrapWriter[calculation.Key, calculation.Calculation](tx).
-		Set(ctx, changed...)
+	return gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx).
+		Set(ctx, lo.ToSlicePtr(changed)...)
 }
 
 // rewritten returns the channel of each channel reference of res that the upgrade did

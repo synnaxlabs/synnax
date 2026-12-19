@@ -174,7 +174,7 @@ class LayersAndView(ConsoleCase):
 
             smaller = zoom("ControlOrMeta+Minus", below, "zoom out")
         fit = zoom("Shift+1", lambda z: z > smaller, "fit the symbols")
-        pane = schematic.pane_locator.bounding_box() if schematic.pane_locator else None
+        pane = schematic.pane_locator.bounding_box()
         assert pane is not None
         for key in (n.key for n in schematic.stored().nodes):
             box = schematic.node(key).bounding_box()

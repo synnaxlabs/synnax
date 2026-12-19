@@ -123,12 +123,12 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                     |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The key of the LabJack device.                            |
-| State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
@@ -146,9 +146,9 @@ Each channel has a `cmd_channel` and a `state_channel`. Both are required.
 
 Outputs a voltage. The command is in volts, as `float32`.
 
-| Setting               | Default | Notes         |
-| --------------------- | ------- | ------------- |
-| <small>`port`</small> | `DAC0`  | A `DAC` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DAC0"` | A `DAC` port. |
 
 </Channel.Type>
 
@@ -160,9 +160,9 @@ Outputs a voltage. The command is in volts, as `float32`.
 
 Sets a digital line. The command is 0 or 1, as `uint8`.
 
-| Setting               | Default | Notes         |
-| --------------------- | ------- | ------------- |
-| <small>`port`</small> | `DIO4`  | A `DIO` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
 
 </Channel.Type>
 

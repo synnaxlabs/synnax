@@ -16,9 +16,7 @@ import { resource } from "@/resource";
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** Password is a stored password. A subject holds at most one. */
-export const passwordZ = z.object({
+const passwordZSchema = z.object({
   /** key is the unique identifier for this password. */
   key: keyZ.default(uuid.create),
   /** subject is the user the password belongs to. */
@@ -26,4 +24,8 @@ export const passwordZ = z.object({
   /** username is the unique login name presented with the password. */
   username: z.string(),
 });
+type PasswordZSchema = typeof passwordZSchema;
+export interface PasswordZ extends PasswordZSchema {}
+/** Password is a stored password. A subject holds at most one. */
+export const passwordZ: PasswordZ = passwordZSchema;
 export interface Password extends z.infer<typeof passwordZ> {}

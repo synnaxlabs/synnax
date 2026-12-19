@@ -30,6 +30,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { WebSocket } from "@/feature/websocket";
 import { Session } from "@/session";
 
 const DEPS =
@@ -59,6 +60,7 @@ const useLinks = (): void => {
       task: Task.useLink(),
       tcp_server: TCP.Server.useLink(),
       udp_socket: UDP.Socket.useLink(),
+      websocket_server: WebSocket.Server.useLink(),
       can_bus: CAN.Bus.useLink(),
     },
     DEPS,

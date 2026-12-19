@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -40,10 +41,20 @@ const SYMBOL_LABEL = ["level", "orientation", "direction", "maxInlineSize", "ali
 const LINE_LABEL = ["level"];
 
 const has = (config: Config, field: string): boolean =>
+  !(config.variant === "vacuum" && field === "strokeColor") &&
   FIELDS.get(config.variant)?.has(field) === true;
 
 const fieldOf = (config: Config, field: string): unknown =>
   (config as Record<string, unknown>)[field];
+
+const takesEnds = (config: Config): boolean =>
+  (config.variant === "tank" || config.variant === "symbol") &&
+  Schematic.Node.takesEnds(config);
+
+// A line part declares ends but draws its own, so ends paste only between two symbols
+// or tanks whose pipes draw their look.
+const pastes = (field: string, source: Config, target: Config): boolean =>
+  field !== "ends" || (takesEnds(source) && takesEnds(target));
 
 /** @returns the field that holds the main color of the element, if it has one. */
 export const mainColorOf = (config: Config): Schematic.MainColorField | undefined =>
@@ -56,11 +67,34 @@ const labelOf = (config: Config): Record<string, unknown> | undefined => {
     : undefined;
 };
 
+/** @returns the editable rate of a line or a built-in pump, if it has one. */
+export const rateOf = (config: Config) => {
+  const state = Schematic.Edge.isConfig(config)
+    ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
+    : config.variant === "symbol" && config.spec.type === "builtin"
+      ? Schematic.Node.BUILTINS.get(config.spec.name)?.states.find(
+          (s) => s.key === "rate",
+        )
+      : undefined;
+  if (state?.type !== "number" || !("states" in config)) return;
+  const binding: schematic.StateBinding = config.states.find(
+    (b) => b.key === state.key,
+  ) ?? { key: state.key };
+  return {
+    key: state.key,
+    name: state.name,
+    bounds: binding.bounds ?? state.bounds,
+    withBounds: (bounds: closedBounds.ClosedBounds) =>
+      Schematic.Node.Form.upsert(config.states, { ...binding, bounds }),
+  };
+};
+
 // The fields that a paste of the category from the source sets on the target.
 const writes = (
   source: Config,
   target: Config,
   category: Key,
+  fitted = false,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
   // The main colors pair up, so neither pastes by name onto a second color.
@@ -68,14 +102,48 @@ const writes = (
   const from = category === "style" ? mainColorOf(source) : undefined;
   const { shared, own }: Schematic.TabFields = Schematic.TAB_FIELDS[category];
   for (const f of shared)
-    if (has(source, f) && has(target, f) && f !== main && f !== from)
+    if (
+      has(source, f) &&
+      has(target, f) &&
+      f !== main &&
+      f !== from &&
+      pastes(f, source, target)
+    )
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
-    for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
+    for (const f of own) {
+      if (
+        !has(target, f) ||
+        !Schematic.takesStyle(source, f) ||
+        !Schematic.takesStyle(target, f, fitted)
+      )
+        continue;
+      if (f === "scale" && source.variant === "symbol")
+        out.push([f, Schematic.Node.Form.clampScale(target, source.scale)]);
+      else out.push([f, fieldOf(source, f)]);
+    }
+  // A tank that takes another shape turns or squares its box, as the shape field does.
+  if (category === "style" && source.variant === "tank" && target.variant === "tank")
+    if (
+      out.some(([field]) => field === "shape") &&
+      (source.shape ?? "vertical") !== (target.shape ?? "vertical")
+    )
+      out.push([
+        "dimensions",
+        Schematic.Node.vesselBox(target.dimensions, target.shape, source.shape),
+      ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
-    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
+    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target)) {
       out.push(["variant", source.variant]);
+      if (source.variant !== "capillary") out.push(["glow", source.glow]);
+    }
+  }
+  if (category === "telemetry") {
+    const src = rateOf(source);
+    const dst = rateOf(target);
+    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
+      out.push(["states", dst.withBounds(src.bounds)]);
   }
   if (category === "label") {
     const from = labelOf(source);
@@ -83,10 +151,15 @@ const writes = (
     if (from != null && to != null) {
       const lines = Schematic.Edge.isConfig(source) || Schematic.Edge.isConfig(target);
       const keys = lines ? LINE_LABEL : SYMBOL_LABEL;
-      out.push([
-        "label",
-        { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) },
-      ]);
+      const label = { ...to, ...Object.fromEntries(keys.map((k) => [k, from[k]])) };
+      // A label inside its node moves above a node that cannot hold it.
+      if (!Schematic.Edge.isConfig(target) && label.orientation === "center")
+        label.orientation = Schematic.Node.placeLabel(
+          "center",
+          false,
+          Schematic.Node.insideOf(target),
+        );
+      out.push(["label", label]);
     }
   }
   return out;
@@ -101,10 +174,22 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
  * paste never sets channels, label text, a position, or a field that the target does
  * not have. A color pastes onto the main color of the target.
  */
-export const paste = (source: Config, target: Config, categories: Key[]): Config => {
+export const paste = (
+  source: Config,
+  target: Config,
+  categories: Key[],
+  fitted = false,
+): Config => {
+  // Style can change which channels and overrides a line understands.
+  if (
+    categories.includes("style") &&
+    Schematic.Edge.isConfig(source) &&
+    Schematic.Edge.isConfig(target)
+  )
+    target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
-    for (const [field, value] of writes(source, target, c))
+    for (const [field, value] of writes(source, target, c, fitted))
       if (value === undefined) delete next[field];
       else next[field] = value;
   return schematic.elementConfigZ.parse(next);

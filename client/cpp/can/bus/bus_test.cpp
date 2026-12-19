@@ -22,7 +22,7 @@ TEST(Bus, RoundTrips) {
     b.key = x::uuid::create();
     b.rack = 1;
     b.name = "Engine bus";
-    b.interface = "can0";
+    b.adapter = SocketcanAdapter{.interface = "can0"};
     b.bitrate = 250000;
     b.fd = FD{.data_bitrate = 5000000};
     b.listen_only = true;
@@ -30,8 +30,7 @@ TEST(Bus, RoundTrips) {
     const auto parsed = Bus::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.key, b.key);
-    ASSERT_EQ(parsed.backend, BACKEND_SOCKETCAN);
-    ASSERT_EQ(parsed.interface, "can0");
+    ASSERT_EQ(std::get<SocketcanAdapter>(parsed.adapter).interface, "can0");
     ASSERT_EQ(parsed.bitrate, 250000);
     ASSERT_TRUE(parsed.fd.has_value());
     ASSERT_EQ(parsed.fd.value_or(FD{}).data_bitrate, 5000000);
@@ -41,14 +40,30 @@ TEST(Bus, RoundTrips) {
 /// @brief it should fill the defaults of a bus.
 TEST(Bus, Defaults) {
     x::json::Parser parser(
-        x::json::json{{"rack", 1}, {"name", "Engine bus"}, {"interface", "can0"}}
+        x::json::json{
+            {"rack", 1},
+            {"name", "Engine bus"},
+            {"adapter", {{"backend", "socketcan"}, {"interface", "can0"}}},
+        }
     );
     const auto parsed = Bus::parse(parser);
     ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.backend, BACKEND_SOCKETCAN);
     ASSERT_EQ(parsed.bitrate, 500000);
     ASSERT_FALSE(parsed.fd.has_value());
     ASSERT_FALSE(parsed.listen_only);
+}
+
+/// @brief it should refuse an adapter whose backend no variant has.
+TEST(Bus, RejectsUnknownBackend) {
+    x::json::Parser parser(
+        x::json::json{
+            {"rack", 1},
+            {"name", "Engine bus"},
+            {"adapter", {{"backend", "pcan"}, {"interface", "can0"}}},
+        }
+    );
+    Bus::parse(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should round trip a set action through JSON.

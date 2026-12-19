@@ -32,7 +32,7 @@ type Writer struct {
 	statuses   *status.Service
 	certs      *certificate.Service
 	racks      *rack.Service
-	table      *gorp.Table[Key, Cluster]
+	table      *gorp.Table[Key, *Cluster]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -128,12 +128,12 @@ func (w Writer) update(
 	var prev, next Cluster
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Cluster](key)).
-		ChangeErr(func(_ gorp.Context, c Cluster) (Cluster, error) {
-			prev = c
-			updated, err := change(c)
+		Where(gorp.MatchKeys[Key, *Cluster](key)).
+		ChangeErr(func(_ gorp.Context, c *Cluster) (*Cluster, error) {
+			prev = *c
+			updated, err := change(*c)
 			if err != nil {
-				return Cluster{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				c.Rack.ResourceID(),
@@ -145,10 +145,10 @@ func (w Writer) update(
 			}
 			updated.Key = key
 			if err = w.prepare(ctx, updated); err != nil {
-				return Cluster{}, err
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -169,7 +169,7 @@ func (w Writer) update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Cluster](keys...)).
+		Where(gorp.MatchKeys[Key, *Cluster](keys...)).
 		Exec(ctx, w.tx)
 }
 

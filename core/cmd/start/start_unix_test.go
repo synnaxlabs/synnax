@@ -12,9 +12,19 @@
 package start_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/unix"
 )
 
@@ -40,4 +50,48 @@ var _ = Describe("DisablePermissionBits", func() {
 		Entry("from a mask that keeps nothing for other users", 0o007, 0o007),
 		Entry("while it keeps the mask of the group", 0o077, 0o077),
 	)
+})
+
+var _ = Describe("Stop during a start", func() {
+	var data, keyFile string
+	BeforeEach(func() {
+		data = configureCore()
+		keyFile = filepath.Join(GinkgoT().TempDir(), "synnax.key")
+		Expect(unix.Mkfifo(keyFile, uint32(xfs.UserRW))).To(Succeed())
+		viper.Set(start.FlagSecretsKeyFile, keyFile)
+	})
+
+	// stopAtKey runs core, stops it while it waits for its secrets key, which it reads
+	// once its data is open, and returns the error of its Run.
+	stopAtKey := func(ctx context.Context, core *start.Core) error {
+		GinkgoHelper()
+		errs := runCore(ctx, core)
+		// The open returns once the Core reads the named pipe.
+		key := MustSucceed(os.OpenFile(filepath.Clean(keyFile), os.O_WRONLY, 0))
+		core.Stop()
+		MustSucceed(
+			key.WriteString(
+				base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
+			),
+		)
+		Expect(key.Close()).To(Succeed())
+		var err error
+		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(&err))
+		Expect(core.Ready()).ToNot(BeClosed())
+		return err
+	}
+
+	It("Should end the start", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, true)
+		viper.Set(start.FlagPassword, "test-password")
+		Expect(stopAtKey(ctx, newCore())).To(Succeed())
+	})
+
+	It("Should undo an update and not record it as failed", func(ctx SpecContext) {
+		viper.Set(start.FlagMem, false)
+		createData(ctx, data)
+		Expect(stopAtKey(ctx, newCore(start.CoreConfig{Version: "0.64.0"}))).
+			To(MatchError(context.Canceled))
+		expectData(ctx, data, "0.63.0")
+	})
 })

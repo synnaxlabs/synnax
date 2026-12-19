@@ -45,7 +45,7 @@ const tauriError = "tauri://error";
 const tauriCreated = "tauri://created";
 const notFound = (key: string): Error => new Error(`Window not found: ${key}`);
 
-//  Prevent the user or a programming error from creating a tiny window.
+// Prevent the user or a programming error from creating a tiny window.
 const MIN_DIM = 250;
 
 // On Windows and Linux, the OS does not automatically reposition windows when a monitor
@@ -77,10 +77,6 @@ const monitorBoxes = async (): Promise<box.Box[]> => {
   });
 };
 
-/**
- * @returns true whether the top-left corner of the window is visible on the user's
- * monitors.
- */
 const isPositionVisible = async (position: xy.XY): Promise<boolean> => {
   const boxes = await monitorBoxes();
   return boxes.some((b) => box.contains(b, position));
@@ -321,9 +317,10 @@ export class TauriRuntime<
     return await this.win.center();
   }
 
-  async setPosition(xy: xy.XY): Promise<void> {
-    const logicalPos = new LogicalPosition(xy.x, xy.y);
-    const isVisible = await isPositionVisible(xy);
+  async setPosition(crude: xy.Crude): Promise<void> {
+    const pos = xy.construct(crude);
+    const logicalPos = new LogicalPosition(pos.x, pos.y);
+    const isVisible = await isPositionVisible(pos);
     if (!isVisible) {
       logicalPos.x = 0;
       logicalPos.y = 0;
@@ -331,18 +328,18 @@ export class TauriRuntime<
     await this.win.setPosition(logicalPos);
   }
 
-  async setSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setSize(new LogicalSize(dims.width, dims.height));
   }
 
-  async setMinSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setMinSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setMinSize(new LogicalSize(dims.width, dims.height));
   }
 
-  async setMaxSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setMaxSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setMaxSize(new LogicalSize(dims.width, dims.height));
   }
 
@@ -390,14 +387,16 @@ export class TauriRuntime<
 
 interface HandlerEntry {
   key: TauriEventKey;
-  debounce: number;
+  debounce: TimeSpan;
   condition?: (win: WebviewWindow | null) => Promise<boolean>;
   handler: (win: WebviewWindow) => Promise<UnknownAction | null>;
 }
 
+const PROP_CHANGE_DEBOUNCE = TimeSpan.milliseconds(200);
+
 const RESIZED_HANDLER: HandlerEntry = {
   key: TauriEventKey.WINDOW_RESIZED,
-  debounce: 200,
+  debounce: PROP_CHANGE_DEBOUNCE,
   // A window resizes as it enters and leaves fullscreen, which is the only signal
   // Tauri gives for either.
   handler: async (window) => {
@@ -420,7 +419,7 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   RESIZED_HANDLER,
   {
     key: TauriEventKey.WINDOW_MOVED,
-    debounce: 200,
+    debounce: PROP_CHANGE_DEBOUNCE,
     handler: async (window) => {
       const scaleFactor = await window?.scaleFactor();
       if (scaleFactor == null) return null;
@@ -436,13 +435,13 @@ const newWindowPropsHandlers = (): HandlerEntry[] => [
   },
   {
     key: TauriEventKey.WINDOW_BLUR,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({ focus: false, label: window.label }),
   },
   {
     key: TauriEventKey.WINDOW_FOCUS,
-    debounce: 0,
+    debounce: TimeSpan.ZERO,
     handler: async (window) =>
       runtimeSetWindowProps({
         focus: true,

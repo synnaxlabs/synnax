@@ -37,9 +37,11 @@ int start(x::args::Parser &args) {
     // Wakes the main thread when the rack stops by itself.
     r.start(args, x::shutdown::signal_shutdown);
     x::shutdown::listen(sig_stop_enabled, stdin_stop_enabled);
-    LOG(INFO) << x::log::BLUE()
-              << "stopping the Driver. This can take up to 5 seconds. Please be patient"
-              << x::log::RESET();
+    LOG(
+        INFO
+    ) << x::log::BLUE()
+      << "stopping the Driver. This can take up to 10 seconds. Please be patient"
+      << x::log::RESET();
     const auto err = r.stop();
     if (err)
         LOG(ERROR) << "stopped with error: " << err;

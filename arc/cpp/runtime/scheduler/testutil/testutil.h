@@ -280,6 +280,18 @@ inline ir::IR two_strata_program(const ir::Edge &edge) {
     );
 }
 
+/// @brief builds an IR program with node A in stratum 0 and node B in stratum 1, a
+/// continuous edge from A to B, and back_edge from B to A.
+inline ir::IR cycle_program(const ir::Edge &back_edge) {
+    return program_of(
+        {ir_node("A", {"output"}), ir_node("B", {"output"})},
+        {continuous_edge("A", "output", "B", "in"), back_edge},
+        root_with_strata(
+            {stratum_of({ir::node_member("A")}), stratum_of({ir::node_member("B")})}
+        )
+    );
+}
+
 /// @brief builds an IR program whose root runs the node trigger and the scope main, and
 /// in which the output of trigger activates main. nodes holds each node but trigger.
 inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope main) {

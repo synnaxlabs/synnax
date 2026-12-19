@@ -44,10 +44,7 @@ var _ = Describe("Service", func() {
 		rackKey    rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		groups := MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
+		groups := channeltestutil.OpenGroups(ctx, db)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -156,7 +153,7 @@ var _ = Describe("Service", func() {
 				Ports:      device.Ports{Variant: device.T7Ports{}},
 				ReadIndex:  read,
 			}
-			return gorp.NewCreate[device.Key, device.Device]().Entry(&d).Exec(ctx, tx)
+			return gorp.NewCreate[device.Key, *device.Device]().Entry(&d).Exec(ctx, tx)
 		}
 
 		It("Should keep a channel that a device binds from being deleted", func(
@@ -182,7 +179,7 @@ var _ = Describe("Service", func() {
 					Model:      device.ModelT7,
 					Ports:      device.Ports{Variant: ports(ch, channels[1])},
 				}
-				Expect(gorp.NewCreate[device.Key, device.Device]().
+				Expect(gorp.NewCreate[device.Key, *device.Device]().
 					Entry(&d).
 					Exec(ctx, tx)).To(Succeed())
 				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
@@ -906,59 +903,33 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Group", func() {
-		It(
-			"Should keep a device only in a group under its rack",
-			func(ctx SpecContext) {
-				r := create(ctx)
-				under := group.Group{
-					Key:    uuid.New(),
-					Name:   "Pumps",
-					Parent: new(r.Rack.ResourceID()),
-					Scope:  resource.TypeDevice,
-				}
-				top := group.Group{
-					Key:   uuid.New(),
-					Name:  "Top",
-					Scope: resource.TypeDevice,
-				}
-				Expect(gorp.NewCreate[group.Key, group.Group]().
-					Entries(&[]group.Group{under, top}).
-					Exec(ctx, tx)).To(Succeed())
-				move := func(g group.Key) error {
-					act := device.NewSetAction(device.SetPayload{
-						Path:  []string{"group"},
-						Value: g,
-					})
-					return svc.NewWriter(tx).Apply(ctx, r.Key, act)
-				}
-				Expect(move(under.Key)).To(Succeed())
-				var got device.Device
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(Equal(&under.Key))
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				toOther := device.NewSetAction(device.SetPayload{
-					Path:  []string{"rack"},
-					Value: other.Key,
-				})
-				Expect(svc.NewWriter(tx).Apply(ctx, r.Key, toOther)).To(Succeed())
-				got = device.Device{}
-				Expect(svc.NewRetrieve().
-					Where(device.MatchKeys(r.Key)).
-					Entry(&got).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(got.Group).To(BeNil())
-				Expect(
-					move(top.Key),
-				).To(MatchError(ContainSubstring("does not sit under rack")))
-				r.Key, r.Group = uuid.Nil(), &top.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &r)).
-					To(MatchError(ContainSubstring("does not sit under rack")))
-			},
-		)
-	})
+	racktestutil.DescribeGroups(
+		"device",
+		func() racktestutil.Groups[device.Key, device.Action] {
+			return racktestutil.Groups[device.Key, device.Action]{
+				Tx:    tx,
+				Racks: rackSvc,
+				Create: func(
+					ctx context.Context,
+					g *group.Key,
+				) (device.Key, rack.Key, error) {
+					e := newModel(device.ModelT7, device.T7Ports{})
+					e.Group = g
+					if err := svc.NewWriter(tx).Create(ctx, &e); err != nil {
+						return device.Key{}, 0, err
+					}
+					return e.Key, e.Rack, nil
+				},
+				Apply: svc.NewWriter(tx).Apply,
+				Set: func(path string, value any) device.Action {
+					return device.NewSetAction(
+						device.SetPayload{Path: []string{path}, Value: value},
+					)
+				},
+				Group: func(ctx context.Context, key device.Key) *group.Key {
+					return retrieve(ctx, key).Group
+				},
+			}
+		},
+	)
 })

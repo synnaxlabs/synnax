@@ -398,18 +398,17 @@ var _ = Describe("Migrate", func() {
 				automaticRead("mixed", "Value"),
 				automaticRead("el1008", "Input"),
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			table := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.ReadConfig]{
+				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.ReadConfig]{
 					DB:         db,
 					Migrations: []gorp.Migration{v2.NewReadMigration(slaves)},
 				}),
 			)
 			var cfg v2.ReadConfig
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[uuid.UUID, v2.ReadConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[uuid.UUID, *v2.ReadConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Channels[0].Variant).To(Equal(v2.EntryReadChannel{
 				Key:      "Value",
@@ -431,18 +430,17 @@ var _ = Describe("Migrate", func() {
 				automaticWrite("mixed", "Output"),
 				automaticWrite("mixed", "Repeated"),
 			}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.WriteConfig](db).Set(ctx, &old)).
 				To(Succeed())
 			table := MustOpen(
-				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.WriteConfig]{
+				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.WriteConfig]{
 					DB:         db,
 					Migrations: []gorp.Migration{v2.NewWriteMigration(slaves)},
 				}),
 			)
 			var cfg v2.WriteConfig
-			Expect(table.NewRetrieve().
-				Where(gorp.MatchKeys[uuid.UUID, v2.WriteConfig](old.Key)).
-				Entry(&cfg).
+			Expect(gorp.BindValue(table.NewRetrieve().
+				Where(gorp.MatchKeys[uuid.UUID, *v2.WriteConfig](old.Key)), &cfg).
 				Exec(ctx, db)).To(Succeed())
 			Expect(cfg.Channels[0].Variant).To(Equal(v2.EntryWriteChannel{
 				Key:          "Output",
@@ -462,9 +460,9 @@ var _ = Describe("Migrate", func() {
 			var old v1.ReadConfig
 			old.Key = uuid.New()
 			old.Channels = []v1.ReadChannel{automaticRead("mixed", "Value")}
-			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+			Expect(gorp.WrapWriter[uuid.UUID, *v1.ReadConfig](db).Set(ctx, &old)).
 				To(Succeed())
-			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.ReadConfig]{
+			Expect(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v2.ReadConfig]{
 				DB:         db,
 				Migrations: []gorp.Migration{v2.NewReadMigration(failLookup)},
 			})).Error().To(MatchError(ContainSubstring(

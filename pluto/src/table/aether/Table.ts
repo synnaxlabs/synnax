@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { status } from "@/status/aether";
+import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const tableStateZ = z.object({
@@ -33,6 +34,8 @@ interface LayoutContext extends render.LayoutContext {
 // visible part of the table, so a cell off screen measures no text.
 type Cell = render.KeyedElement<LayoutContext, render.BoxedLayout | null> & {
   readonly box: box.Box;
+  /** The text style the cell's draw sets, if it sets one. */
+  textStyle?: () => draw2d.TextStyle;
 };
 
 const isCell = (c: aether.Component): c is aether.Component & Cell =>
@@ -40,6 +43,7 @@ const isCell = (c: aether.Component): c is aether.Component & Cell =>
   "box" in c;
 
 interface InternalState {
+  renderCtx: render.Context;
   handleError: status.ErrorHandler;
   view: render.DamageView<LayoutContext, render.BoxedLayout | null>;
 }
@@ -55,6 +59,7 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
+    i.renderCtx = render.Context.use(ctx);
     i.handleError = status.useErrorHandler(ctx);
     i.view ??= new render.DamageView(ctx, {
       key: `${Table.TYPE}-${this.key}`,
@@ -95,9 +100,24 @@ export class Table extends aether.Composite<typeof tableStateZ, InternalState> {
   /** Draws each shown cell that meets damage, by default the region of the table. */
   render(damage: readonly box.Box[] = [box.construct(this.state.region)]): void {
     if (this.deleted || !this.state.visible) return;
-    const errors = this.internal.view.draw(damage);
-    if (errors.length > 0)
-      this.internal.handleError(errors[0], "Failed to render table");
+    const { renderCtx, view, handleError } = this.internal;
+    // Each cell draws inside a save of its own, and the canvas keeps its style cache
+    // across a save. So when the cells share a text style, a cell writes none of it.
+    const canvas = renderCtx.upper2d;
+    canvas.save();
+    try {
+      const style = this.children.find(isCell)?.textStyle?.();
+      if (style != null) {
+        canvas.font = style.font;
+        canvas.textAlign = style.textAlign;
+        canvas.textBaseline = style.textBaseline;
+        canvas.fillStyle = style.fillStyle;
+      }
+      const errors = view.draw(damage);
+      if (errors.length > 0) handleError(errors[0], "Failed to render table");
+    } finally {
+      canvas.restore();
+    }
   }
 }
 

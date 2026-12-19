@@ -80,10 +80,8 @@ import math
 tank_pt -> math.avg(duration=5s) -> tank_pt_avg
 ```
 
-An integer trigger gives an integer average, rounded toward zero. The Core sums integers
-exactly and floats in `f64`. A Driver sums in `f64`, so a large integer trigger can lose
-precision on a Driver, and values near the top of the `i64` or `u64` range can give a
-wrong average.
+An integer trigger gives an integer average, rounded toward zero. The Core and the
+Driver sum integers exactly and floats in `f64`.
 
 <Divider.Divider x />
 
@@ -152,7 +150,7 @@ condition, or a function body.
 ```arc channels="pump_speed, pump_stopped"
 import math
 
-sequence main {
+sequence main() {
     stage spin_down {
         not math.is_finite(pump_speed) or pump_speed < 15 => next
     }

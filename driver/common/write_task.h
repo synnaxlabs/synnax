@@ -31,6 +31,7 @@
 #include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/pipeline/factory.h"
+#include "driver/common/command_log.h"
 #include "driver/common/common.h"
 #include "driver/common/status.h"
 #include "driver/errors/errors.h"
@@ -39,16 +40,6 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-/// @brief common write task configuration shared across hardware control tasks.
-/// Wraps the schema-generated write config (auto_start, data_saving_disabled,
-/// device) so the field set has a single definition in the Oracle schema.
-struct BaseWriteTaskConfig : ::synnax::task::WriteConfig {
-    explicit BaseWriteTaskConfig(x::json::Parser &cfg):
-        ::synnax::task::WriteConfig(::synnax::task::WriteConfig::parse(cfg)) {
-        if (this->device.empty()) cfg.field_err("device", "this field is required");
-    }
-};
-
 class Sink : public pipeline::Sink, public pipeline::Source {
 public:
     /// @brief an output of a write task.
@@ -103,6 +94,8 @@ private:
     std::vector<synnax::channel::Key> cmd_channels;
     /// @brief the outputs of the sink. Several outputs may share a command channel.
     std::vector<Output> outputs;
+    /// @brief the name of each command channel that has one, which the task logs.
+    std::unordered_map<synnax::channel::Key, std::string> names;
     /// @brief the commands of the current write.
     Commands commands;
     /// @brief the keys of the state channels.
@@ -115,6 +108,14 @@ private:
     Warning warning;
     /// @brief called by warning_changed(). Set by the task before the sink starts.
     std::function<void()> on_warning_changed;
+    /// @brief true when the task logs the current write.
+    bool answers_logged = false;
+    /// @brief the answers of the device to the current write.
+    std::vector<std::string> answers;
+    /// @brief true when the current write sent no command to the device.
+    bool write_unsent = false;
+    /// @brief called by log_command(). Set by the task before the sink starts.
+    std::function<void(const std::string &)> on_log_command;
     friend class WriteTask;
 
 protected:
@@ -130,7 +131,7 @@ protected:
         std::vector<std::string> refused;
         for (const auto &[key, s]: frame) {
             const auto it = this->commands.channels.find(key);
-            if (it == this->commands.channels.end()) continue;
+            if (it == this->commands.channels.end() || s.empty()) continue;
             for (auto &c: it->second.converted) {
                 if (s.data_type() == c.data_type) {
                     c.value = s.at(-1);
@@ -159,6 +160,27 @@ protected:
     /// without a retry wait. The next write without a warning clears it.
     void warn(Warning warning) { this->warning = std::move(warning); }
 
+    /// @returns true when the task logs the current write. Check it before building an
+    /// answer, so that a write the log skips costs nothing.
+    [[nodiscard]] bool logging_answers() const { return this->answers_logged; }
+
+    /// @brief adds the answer of the device, such as the status code of an HTTP
+    /// response, to the log line of the current write. Call it only from write().
+    void answer(std::string text) {
+        if (this->answers_logged) this->answers.push_back(std::move(text));
+    }
+
+    /// @brief marks the current write as one that sent no command to the device, such
+    /// as when it returns the error of an earlier send. Its log line says so. Call it
+    /// only from write().
+    void unsent() { this->write_unsent = true; }
+
+    /// @brief logs a line about a command that the sink sends outside of write(), such
+    /// as a retry. The rate limit of the task applies. Thread-safe.
+    void log_command(const std::string &line) const {
+        if (this->on_log_command) this->on_log_command(line);
+    }
+
     /// @brief tells the task that held_warning() changed, so that its status shows the
     /// change at once instead of at the next write. Thread-safe. Never blocks on the
     /// network, so a hardware thread can call it.
@@ -186,6 +208,16 @@ public:
         data_saving_disabled(false),
         state_rate(0) {}
 
+    /// @brief constructs a sink that takes commands from channels and writes no state.
+    /// The task names each channel in its log.
+    explicit Sink(const std::vector<synnax::channel::Channel> &channels):
+        Sink(std::vector<synnax::channel::Key>{}) {
+        for (const auto &ch: channels) {
+            this->cmd_channels.push_back(ch.key);
+            if (!ch.name.empty()) this->names.emplace(ch.key, ch.name);
+        }
+    }
+
     /// @brief constructs a sink whose outputs write no state.
     /// @throws std::invalid_argument when an output has no data type.
     explicit Sink(const std::vector<Output> &outputs):
@@ -209,6 +241,7 @@ public:
             if (ch.converted.empty()) {
                 this->cmd_channels.push_back(out.command);
                 ch.name = out.name;
+                if (!out.name.empty()) this->names.emplace(out.command, out.name);
             }
             if (std::ranges::none_of(ch.converted, [&](const auto &c) {
                     return c.data_type == out.data_type;
@@ -243,9 +276,9 @@ public:
     /// task calls it while the sink runs, from the write thread and another thread.
     [[nodiscard]] virtual Warning held_warning() { return {}; }
 
-    /// @brief writes the commands that the sink still holds, and waits until the
-    /// hardware applies them. The task calls it after the last write() and before
-    /// stop().
+    /// @brief ends the commands that the sink still holds or sends in the background,
+    /// by writing them or dropping them. The task calls it after the last write() and
+    /// before stop().
     /// @returns the error of the last write to the hardware, if no write() returned it.
     virtual x::errors::Error flush() { return x::errors::NIL; }
 
@@ -416,8 +449,27 @@ class WriteTask final : public driver::task::Task {
 
         x::errors::Error write(x::telem::Frame &frame) override {
             if (frame.empty()) return x::errors::NIL;
+            auto &log = this->p.command_log;
+            const auto skipped = log.take();
+            // The sink may take the series of frame, so describe them first.
+            const auto commands = skipped ? log.describe(frame) : std::string();
+            this->internal->answers_logged = skipped.has_value();
+            this->internal->write_unsent = false;
             auto err = this->internal->write(frame);
             const auto warning = this->internal->take_warning();
+            if (skipped) {
+                log.log(
+                    CommandLog::write_line(
+                        commands,
+                        !this->internal->write_unsent,
+                        err,
+                        warning,
+                        this->internal->answers
+                    ),
+                    *skipped
+                );
+                this->internal->answers.clear();
+            }
             std::lock_guard lock(this->logged_mu);
             if (err) {
                 this->logged_warning = {};
@@ -506,6 +558,7 @@ class WriteTask final : public driver::task::Task {
     /// wait_mu.
     void show_wait_locked() {
         this->state.set_background_warning(
+            common::Background::CoreWait,
             this->cmd_wait_warning.empty() ? this->state_wait_warning
                                            : this->cmd_wait_warning
         );
@@ -591,6 +644,9 @@ class WriteTask final : public driver::task::Task {
     /// @brief shows the held warning of the sink after a change. The thread that
     /// reports the change can be a hardware thread, so it never sends the status.
     std::thread notifier;
+    /// @brief logs each command that the task sends. It outlives sink, so a sink can
+    /// log while it is destroyed.
+    CommandLog command_log;
     /// @brief the hardware interface for writing data
     std::shared_ptr<WrappedSink> sink;
     /// @brief the source of output state for the state pipeline.
@@ -753,6 +809,7 @@ public:
         core_warning_delay(ctx->core_warning_delay()),
         cmd_wait(this->core_warning_delay),
         state_wait(this->core_warning_delay),
+        command_log(task.name + " (" + task.key.to_string() + ")", sink->names),
         sink(std::make_shared<WrappedSink>(*this, std::move(sink))),
         state_source(std::make_shared<StateSource>(*this)),
         cmd_write_pipe(
@@ -770,6 +827,9 @@ public:
             x::thread::suffixed_name(task.name, ":state")
         ) {
         this->sink->internal->on_warning_changed = [this] { this->notice(); };
+        this->sink->internal->on_log_command = [this](const std::string &line) {
+            this->command_log.log(line);
+        };
     }
 
     /// @brief primary constructor that uses the task context's Synnax client for
@@ -785,7 +845,16 @@ public:
             ctx,
             breaker_cfg,
             std::move(sink),
-            bypass::pipeline::create_writer_factory(ctx),
+            bypass::pipeline::create_writer_factory(
+                ctx,
+                task.key,
+                [this](const std::string &message, const std::string &description) {
+                    this->state.set_background_warning(
+                        common::Background::Forwarder,
+                        {message, description}
+                    );
+                }
+            ),
             bypass::pipeline::create_streamer_factory(ctx, {task.name, task.name})
         ) {}
 

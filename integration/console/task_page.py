@@ -9,7 +9,7 @@
 
 from typing import Protocol
 
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, expect
 
 import synnax as sy
 from console.layout import LayoutClient
@@ -61,8 +61,8 @@ class TaskPage(ConsolePage):
         # Only a task the page just created has a first channel no test filled in.
         self.first_row_unused = True
 
-    def _pane(self) -> Locator | Page:
-        return self.pane_locator if self.pane_locator is not None else self.page
+    def _pane(self) -> Locator:
+        return self.pane_locator
 
     def _controls(self) -> Locator:
         controls = self._pane().locator(".console-task-controls").first
@@ -230,8 +230,6 @@ class TaskPage(ConsolePage):
 
         :param expected_channels: Channel identifiers expected in the channel list.
         """
-        if self.pane_locator is None:
-            raise RuntimeError("No pane locator available for config verification")
         self.pane_locator.wait_for(state="visible", timeout=10000)
         for channel in expected_channels:
             self.pane_locator.get_by_text(channel).first.wait_for(

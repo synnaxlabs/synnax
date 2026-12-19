@@ -19,7 +19,10 @@
 #include "x/cpp/control/control.h"
 #include "x/cpp/errors/errors.h"
 
-#include "core/pkg/transport/grpc/control/control.pb.h"
+namespace grpc::control {
+class RetrieveRequest;
+class RetrieveResponse;
+}
 
 namespace synnax::control {
 
@@ -29,7 +32,7 @@ const std::string CHANNEL_NAME = "sy_control";
 /// @brief the control state of a single channel.
 using State = x::control::State<synnax::channel::Key>;
 
-/// @brief Type alias for the transport used to retrieve control state.
+/// @brief the transport used to retrieve control state.
 using RetrieveClient = freighter::
     UnaryClient<grpc::control::RetrieveRequest, grpc::control::RetrieveResponse>;
 
@@ -47,28 +50,7 @@ public:
     /// @returns One state per controlled channel. Channels that no subject controls
     /// are absent from the result.
     [[nodiscard]] std::pair<std::vector<State>, x::errors::Error>
-    retrieve(const std::vector<synnax::channel::Key> &keys = {}) const {
-        grpc::control::RetrieveRequest req;
-        req.mutable_keys()->Reserve(static_cast<int>(keys.size()));
-        for (const auto key: keys)
-            req.add_keys(key);
-        auto [res, err] = this->retrieve_client->send("/control/retrieve", req);
-        if (err) return {{}, err};
-        std::vector<State> states;
-        states.reserve(res.states_size());
-        for (const auto &pb: res.states()) {
-            auto [subject, subject_err] = x::control::Subject::from_proto(pb.subject());
-            if (subject_err) return {{}, subject_err};
-            states.push_back(
-                State{
-                    .subject = subject,
-                    .resource = pb.resource(),
-                    .authority = static_cast<x::control::Authority>(pb.authority()),
-                }
-            );
-        }
-        return {states, x::errors::NIL};
-    }
+    retrieve(const std::vector<synnax::channel::Key> &keys = {}) const;
 
 private:
     std::shared_ptr<RetrieveClient> retrieve_client;

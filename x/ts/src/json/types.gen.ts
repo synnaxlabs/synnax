@@ -12,9 +12,7 @@
 import * as z from "zod";
 
 import { payload } from "@/payload";
-
-/** InferredField is a scalar field that inference found in a set of JSON documents. */
-export const inferredFieldZ = z.object({
+const inferredFieldZSchema = z.object({
   /** pointer is the JSON Pointer of the field, a scalar in each document. */
   pointer: payload.pointerZ,
   /** kind is the kind of a payload field that holds the values of the field. */
@@ -47,13 +45,12 @@ export const inferredFieldZ = z.object({
    */
   constant: z.boolean().default(false),
 });
+type InferredFieldZSchema = typeof inferredFieldZSchema;
+export interface InferredFieldZ extends InferredFieldZSchema {}
+/** InferredField is a scalar field that inference found in a set of JSON documents. */
+export const inferredFieldZ: InferredFieldZ = inferredFieldZSchema;
 export interface InferredField extends z.infer<typeof inferredFieldZ> {}
-
-/**
- * InferredContainer is an array, or an object that holds no field or container, that
- * inference found in a set of JSON documents.
- */
-export const inferredContainerZ = z.object({
+const inferredContainerZSchema = z.object({
   /** pointer is the JSON Pointer of the container. */
   pointer: payload.pointerZ,
   /**
@@ -62,10 +59,15 @@ export const inferredContainerZ = z.object({
    */
   optional: z.boolean(),
 });
+type InferredContainerZSchema = typeof inferredContainerZSchema;
+export interface InferredContainerZ extends InferredContainerZSchema {}
+/**
+ * InferredContainer is an array, or an object that holds no field or container, that
+ * inference found in a set of JSON documents.
+ */
+export const inferredContainerZ: InferredContainerZ = inferredContainerZSchema;
 export interface InferredContainer extends z.infer<typeof inferredContainerZ> {}
-
-/** Shape is the layout of one cluster of JSON documents, from one or more sources. */
-export const shapeZ = z.object({
+const shapeZSchema = z.object({
   /**
    * sources are the sources of the documents, such as record keys, in the order first
    * seen.
@@ -95,4 +97,8 @@ export const shapeZ = z.object({
   /** count is the number of documents of the shape. */
   count: z.uint32(),
 });
+type ShapeZSchema = typeof shapeZSchema;
+export interface ShapeZ extends ShapeZSchema {}
+/** Shape is the layout of one cluster of JSON documents, from one or more sources. */
+export const shapeZ: ShapeZ = shapeZSchema;
 export interface Shape extends z.infer<typeof shapeZ> {}

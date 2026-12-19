@@ -22,6 +22,7 @@ import { CSS } from "@/css";
 import { Flex } from "@/flex";
 import { Icon } from "@/icon";
 import { type NotificationSpec, toString } from "@/status/core";
+import { Description } from "@/status/Description";
 import { Indicator } from "@/status/Indicator";
 import { Text as TelemText } from "@/telem/text";
 import { Text } from "@/text";
@@ -128,14 +129,14 @@ export const Notification = ({
           <Text.Text className={CSS.BE("notification", "message")}>{message}</Text.Text>
         )}
         {primitive.isNonZero(description) && (
-          <Text.Text
+          <Description
             level="small"
             color={9}
             lineClamp={8}
             className={CSS.BE("notification", "description")}
           >
             {description}
-          </Text.Text>
+          </Description>
         )}
       </div>
       {actions != null && (

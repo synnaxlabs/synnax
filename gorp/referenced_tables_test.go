@@ -39,7 +39,7 @@ var _ = Describe("ReferencedTables", func() {
 						Table:    "ref_target",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Targets:  func(h **refBenchHolder) []int32 { return (*h).Targets },
+						Targets:  func(h *refBenchHolder) []int32 { return h.Targets },
 					},
 				),
 			},

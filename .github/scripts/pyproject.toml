@@ -13,6 +13,7 @@ version = "0.0.0"
 description = "Synnax CI scripts"
 requires-python = ">=3.13,<4"
 dependencies = [
+    "packaging>=26.3,<27",
     "psutil>=7.2.2,<8",
     "pyyaml>=6.0.3,<7",
 ]
@@ -24,6 +25,7 @@ dev = [
     "pytest>=9.2.0,<10",
     "pytest-cov>=7.1.0,<8",
     "pytest-timeout>=2.4.0,<3",
+    "pytest-xdist>=3.8.0,<4",
     "ruff>=0.17.6,<1",
     "synnax-scripts-common",
     "types-psutil>=7.2.2.20261111,<8",
@@ -47,6 +49,9 @@ mypy_path = "../../scripts"
 
 [tool.pytest.ini_options]
 pythonpath = [".", "../../scripts"]
+# Most tests wait on the scripts and fakes they start, so a worker per logical CPU
+# keeps every core busy.
+addopts = ["-n", "logical"]
 timeout = 60
 # The timeout cannot stop a hung worker thread, which an executor then joins. Dump every
 # thread's stack and exit so the log still names the test.

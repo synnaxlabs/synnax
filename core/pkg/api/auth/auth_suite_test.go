@@ -16,15 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/invite"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,7 +38,6 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db          *gorp.DB
-	node        disttestutil.Node
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -54,52 +51,24 @@ var (
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node = disttestutil.NewNode(ctx)
-	db = node.DB
-	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	access := MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	}))
-	root, _ = MustSucceed2(user.ProvisionRoot(
-		ctx,
-		userSvc,
-		passwordSvc,
-		creds,
-		access.RBAC.Builtin.OwnerKey,
-	))
+	services := authtestutil.Open(ctx, creds)
+	db, root = services.DB, services.Root
+	passwordSvc, apiKeySvc = services.Password, services.APIKey
 	provider = testutil.NewProvider()
 	DeferCleanup(provider.Close)
 	inviteSvc = MustOpen(invite.OpenService(ctx, invite.ServiceConfig{DB: db}))
 	oidcSvc = MustOpen(oidc.OpenService(ctx, oidc.ServiceConfig{
 		DB:          db,
-		User:        userSvc,
-		NewUserRole: access.RBAC.Builtin.ViewerKey,
+		User:        services.User,
+		NewUserRole: services.RBAC.Builtin.ViewerKey,
 		Providers: []oidc.Provider{{
 			Name:     "idp",
 			Issuer:   provider.Issuer(),
 			ClientID: testutil.ClientID,
 		}},
 	}))
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: auth.Authenticators{
-			Password: passwordSvc,
-			APIKey:   apiKeySvc,
-			OIDC:     oidcSvc,
-		},
-	}))
+	StartRun(oidcSvc.Run)
+	authSvc = services.OpenAuth(ctx, oidcSvc)
 	apiSvc = MustSucceed(apiauth.NewService(apiauth.ServiceConfig{
 		Auth:   authSvc,
 		OIDC:   oidcSvc,

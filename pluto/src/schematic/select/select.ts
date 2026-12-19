@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { map } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 
@@ -34,11 +35,8 @@ export const connected = ({ nodes, edges, selected, pinned }: Params): string[] 
   const pipes = new Map(edges.map((e) => [e.key, e]));
   const at = new Map<string, schematic.Edge[]>();
   for (const e of edges)
-    for (const k of [e.source.node, e.target.node]) {
-      const list = at.get(k) ?? [];
-      list.push(e);
-      at.set(k, list);
-    }
+    for (const k of [e.source.node, e.target.node])
+      map.getOrInsert(at, k, () => []).push(e);
   const grow = (pass: (node: string) => boolean): Set<string> => {
     const seen = new Set<string>();
     const queue = [...selected];
@@ -58,6 +56,13 @@ export const connected = ({ nodes, edges, selected, pinned }: Params): string[] 
   return [...selected, ...[...grow(() => true)].filter((k) => !sel.has(k))];
 };
 
+// kindOf returns the symbol a node draws, with an old name taken as the built-in that
+// it draws the same as.
+const kindOf = (config: Node.Config): string => {
+  const key = Node.symbolKey(config);
+  return Node.ALIASES.get(key) ?? key;
+};
+
 /**
  * Adds each pipe and symbol of a kind in the selection. The kind of a symbol is the
  * symbol it draws, such as a ball valve. The kind of a pipe is its variant, such as
@@ -69,7 +74,7 @@ export const sameKind = ({ nodes, edges, selected, pinned }: Params): string[] =
   const items: [string, string][] = [
     ...nodes
       .filter((n) => n.config.variant !== Node.GroupBox.VARIANT)
-      .map((n): [string, string] => [n.key, `symbol:${Node.symbolKey(n.config)}`]),
+      .map((n): [string, string] => [n.key, `symbol:${kindOf(n.config)}`]),
     ...edges.map((e): [string, string] => [e.key, `pipe:${e.config.variant}`]),
   ];
   const kinds = new Set(items.filter(([k]) => sel.has(k)).map(([, kind]) => kind));

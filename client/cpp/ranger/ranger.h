@@ -24,19 +24,31 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/api/ranger/pb/ranger.pb.h"
-#include "core/pkg/transport/grpc/ranger/ranger.pb.h"
+namespace api::ranger::pb {
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ranger {
+class CreateRequest;
+class CreateResponse;
+class DispatchRequest;
+class RetrieveRequest;
+}
 
 namespace synnax::ranger {
-/// @brief type alias for the transport used to retrieve ranges.
+/// @brief the transport used to retrieve ranges.
 using RetrieveClient = freighter::
     UnaryClient<grpc::ranger::RetrieveRequest, ::api::ranger::pb::RetrieveResponse>;
 
-/// @brief type alias for the transport used to create ranges.
+/// @brief the transport used to create ranges.
 using CreateClient = freighter::
     UnaryClient<grpc::ranger::CreateRequest, grpc::ranger::CreateResponse>;
 
-/// @brief type alias for the transport used to dispatch actions to a range.
+/// @brief the transport used to dispatch actions to a range.
 using DispatchClient = freighter::
     UnaryClient<grpc::ranger::DispatchRequest, google::protobuf::Empty>;
 

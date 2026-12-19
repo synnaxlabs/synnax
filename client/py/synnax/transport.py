@@ -7,22 +7,26 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import contextlib
 import functools
 import ssl
+import sys
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any, override
+from typing import Any, Self, override
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
+from urllib3.response import BaseHTTPResponse
 
 from alamos import Instrumentation
 from freighter import (
     URL,
     AsyncMiddleware,
+    AsyncNext,
     AsyncWebsocketClient,
     Context,
     Empty,
@@ -53,11 +57,27 @@ _PING_TIMEOUT = 180
 _MIN_KEEP_ALIVE = TimeSpan.SECOND
 # The first OpenSSL release that offers the hybrid X25519MLKEM768 key exchange group.
 _MIN_POST_QUANTUM_OPENSSL = (3, 5)
+# The first Python release that can choose the key exchange groups of a context.
+_MIN_GROUPS_PYTHON = (3, 15)
+# The OpenSSL defaults, then the ML-KEM-1024 groups that a Core in cnsa2 mode accepts.
+# The defaults keep their order and key shares, so only a cnsa2 Core costs a round trip.
+_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024"
+# The type of the supported_groups extension of a ClientHello.
+_SUPPORTED_GROUPS = 10
+# The alerts that a Core sends when the client offers none of its groups.
+_HANDSHAKE_FAILURES = {"SSLV3_ALERT_HANDSHAKE_FAILURE", "TLS_ALERT_HANDSHAKE_FAILURE"}
 
 
 class PostQuantumTLSWarning(UserWarning):
     """Warns that the OpenSSL of this Python build cannot use post-quantum key exchange
     with the Core."""
+
+
+def _format_openssl(version: tuple[int, ...]) -> str:
+    """Formats an ssl.OPENSSL_VERSION_INFO. OpenSSL 3 and later keep the patch number in
+    the fourth field, and the third is always 0."""
+    major, minor, fix, patch = version[:4]
+    return f"{major}.{minor}.{patch if major >= 3 else fix}"
 
 
 # The cache warns once per process. The default warning filter cannot, because a change
@@ -66,7 +86,7 @@ class PostQuantumTLSWarning(UserWarning):
 def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
     if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:
         return
-    found = ".".join(str(v) for v in openssl_version[:3])
+    found = _format_openssl(openssl_version)
     warnings.warn(
         "Post-quantum key exchange with the Core is not available. This Python "
         f"links OpenSSL {found}, and the X25519MLKEM768 key exchange needs OpenSSL "
@@ -76,6 +96,121 @@ def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
         PostQuantumTLSWarning,
         stacklevel=1,
     )
+
+
+def _cnsa2_gap(
+    python_version: tuple[int, ...],
+    openssl_version: tuple[int, ...],
+    groups_configured: Callable[[], bool],
+) -> str | None:
+    """Returns why the client does not offer the groups of a Core in cnsa2 mode, and
+    what to do, or None when it offers them."""
+    if openssl_version[:2] < _MIN_POST_QUANTUM_OPENSSL:
+        found = _format_openssl(openssl_version)
+        return (
+            f"this Python links OpenSSL {found}, which has no ML-KEM groups. Use a "
+            "Python build that links OpenSSL 3.5 or later"
+        )
+    if python_version[:2] < _MIN_GROUPS_PYTHON:
+        found = ".".join(str(v) for v in python_version[:3])
+        return (
+            f"Python {found} cannot choose TLS key exchange groups. Use Python 3.15 or "
+            "later, or add the groups in an OpenSSL configuration file"
+        )
+    if groups_configured():
+        return (
+            "an OpenSSL configuration sets the TLS key exchange groups. Add "
+            "SecP384r1MLKEM1024 or MLKEM1024 to its Groups"
+        )
+    return None
+
+
+def _offered_groups(ctx: ssl.SSLContext) -> bytes:
+    """Returns the supported_groups extension of the ClientHello that ctx sends."""
+    out = ssl.MemoryBIO()
+    tls = ctx.wrap_bio(ssl.MemoryBIO(), out, server_hostname="localhost")
+    with contextlib.suppress(ssl.SSLWantReadError):
+        tls.do_handshake()
+    hello = out.read()
+    # Skips the record and handshake headers, the version, the random, the session
+    # ID, the cipher suites, and the compression methods.
+    i = 5 + 4 + 2 + 32
+    i += 1 + hello[i]
+    i += 2 + int.from_bytes(hello[i : i + 2])
+    i += 1 + hello[i]
+    end = i + 2 + int.from_bytes(hello[i : i + 2])
+    i += 2
+    while i < end:
+        kind = int.from_bytes(hello[i : i + 2])
+        size = int.from_bytes(hello[i + 2 : i + 4])
+        if kind == _SUPPORTED_GROUPS:
+            return hello[i + 4 : i + 4 + size]
+        i += 4 + size
+    return b""
+
+
+@functools.cache
+def _groups_configured() -> bool:
+    """Reports whether an OpenSSL configuration, such as a system crypto policy, sets
+    the key exchange groups of a new context."""
+    if sys.version_info >= (3, 15):
+        builtin = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        builtin.set_groups("DEFAULT")
+        configured = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        return _offered_groups(configured) != _offered_groups(builtin)
+    return False
+
+
+def _offer_groups(ctx: ssl.SSLContext) -> None:
+    """Adds the CNSA 2.0 groups to the OpenSSL defaults of ctx."""
+    if sys.version_info >= (3, 15):
+        # truststore does not pass set_groups to the context that it wraps.
+        inner = ctx._ctx if isinstance(ctx, truststore.SSLContext) else ctx
+        inner.set_groups(_GROUPS)
+
+
+def _handshake_refused(e: BaseException | None) -> bool:
+    """Reports whether e, or an error that caused it, is a handshake failure alert."""
+    while e is not None:
+        if isinstance(e, ssl.SSLError):
+            return getattr(e, "reason", None) in _HANDSHAKE_FAILURES
+        e = e.reason if isinstance(e, MaxRetryError) else e.__cause__ or e.__context__
+    return False
+
+
+def _cnsa2_message(e: BaseException, gap: str) -> str:
+    return (
+        f"{e}. The Core may accept only the CNSA 2.0 key exchange groups "
+        f"SecP384r1MLKEM1024 and MLKEM1024, and {gap}."
+    )
+
+
+def _cnsa2_middleware(gap: str) -> Middleware:
+    """Names the missing CNSA 2.0 groups in the error of a refused handshake."""
+
+    def middleware(ctx: Context, next_: Next) -> Context:
+        try:
+            return next_(ctx)
+        except Exception as e:
+            if not _handshake_refused(e):
+                raise
+            raise Unreachable(target=ctx.target, message=_cnsa2_message(e, gap)) from e
+
+    return middleware
+
+
+def _async_cnsa2_middleware(gap: str) -> AsyncMiddleware:
+    """Names the missing CNSA 2.0 groups in the error of a refused handshake."""
+
+    async def middleware(ctx: Context, next_: AsyncNext) -> Context:
+        try:
+            return await next_(ctx)
+        except Exception as e:
+            if not _handshake_refused(e):
+                raise
+            raise Unreachable(target=ctx.target, message=_cnsa2_message(e, gap)) from e
+
+    return middleware
 
 
 def _unreachable_middleware(url: URL) -> Middleware:
@@ -90,6 +225,31 @@ def _unreachable_middleware(url: URL) -> Middleware:
             raise Unreachable(target=e.target, message=f"{prefix}: {e}") from e
 
     return middleware
+
+
+# The wait before each retry of a connection that did not open, as in the TypeScript
+# client.
+_CONNECT_INTERVAL = TimeSpan.SECOND
+
+
+class _ConnectRetry(Retry):
+    """Retries only a connection that did not open, so the Core never received the
+    request. Waits _CONNECT_INTERVAL through sleep before each retry, because the
+    backoff of urllib3 does not wait before the first one."""
+
+    def __init__(self, *, sleep: Callable[[float], None], **kwargs: Any) -> None:
+        # urllib3 sends a POST again after an SSL or proxy failure, which can come
+        # after the Core received the request.
+        super().__init__(**{"other": 0, **kwargs})
+        self._sleep = sleep
+
+    @override
+    def new(self, **kw: Any) -> Self:
+        return super().new(sleep=self._sleep, **kw)
+
+    @override
+    def sleep(self, response: BaseHTTPResponse | None = None) -> None:
+        self._sleep(_CONNECT_INTERVAL.seconds)
 
 
 def _connect_retried(e: BaseException) -> bool:
@@ -164,6 +324,8 @@ class Transport:
     stream: WebsocketClient
     stream_async: AsyncWebsocketClient
     unary: UnaryClient
+    unary_no_retry: UnaryClient
+    """Sends each request once, over the connections of unary."""
     file_transport: FileTransport
 
     def __init__(
@@ -180,6 +342,7 @@ class Transport:
         max_retries: int = 3,
         ca_cert: str | None = None,
         openssl_version: tuple[int, ...] = ssl.OPENSSL_VERSION_INFO,
+        python_version: tuple[int, ...] = sys.version_info[:3],
         replayable: Callable[[str, dict[str, str] | None], bool] = (
             lambda _target, _params: False
         ),
@@ -201,16 +364,23 @@ class Transport:
             and zero sets no limit. A keep-alive waits behind the data sent before it,
             so a slow link that carries large frames needs a longer timeout. A bare
             number is seconds.
+        :param max_retries: How many times to retry a request that fails to reach the
+            Core. When the connection does not open, the client waits one second before
+            each retry. Zero turns retries off.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
         :param replayable: Reports whether a unary request to a target is safe to send
             again after the Core may have received it. The unary client then retries
             it up to max_retries times. Defaults to allowing none.
-        :param sleep: Waits out the backoff between those retries, in seconds.
+        :param sleep: Waits before each retry, in seconds.
         :param openssl_version: The version of the OpenSSL that Python links. When
             secure is True and the version is before 3.5, the client warns once per
             process with a PostQuantumTLSWarning, because it cannot use post-quantum
-            key exchange.
+            key exchange. The client offers the CNSA 2.0 groups SecP384r1MLKEM1024 and
+            MLKEM1024 with Python 3.15 or later and OpenSSL 3.5 or later, unless an
+            OpenSSL configuration sets the groups. Else a refused handshake raises an
+            Unreachable that names the missing groups.
+        :param python_version: The version of Python.
         :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
             under one second but not zero, or if keep_alive_timeout is not longer than a
             nonzero keep_alive.
@@ -233,8 +403,12 @@ class Transport:
             ssl_context = ssl.create_default_context(cafile=ca_cert)
         elif secure:
             ssl_context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        if secure:
+        gap: str | None = None
+        if ssl_context is not None:
             _warn_post_quantum(openssl_version)
+            gap = _cnsa2_gap(python_version, openssl_version, _groups_configured)
+            if gap is None:
+                _offer_groups(ssl_context)
         self.url = url.child("/api/v1/")
         codec = JSONCodec()
         max_message_size = int(Size.MB * 5)
@@ -268,18 +442,21 @@ class Transport:
             registry=registry,
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
-            # urllib3 sends a POST again after an SSL or proxy failure, which can
-            # come after the Core received the request.
-            retries=Retry(total=max_retries, other=0),
+            retries=_ConnectRetry(total=max_retries, sleep=sleep),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
+        self.unary_no_retry = http.no_retry()
+        if gap is not None:
+            self.use(_cnsa2_middleware(gap))
+            self.use_async(_async_cnsa2_middleware(gap))
         self.use(instrumentation_middleware(instrumentation))
         self.use_async(async_instrumentation_middleware(instrumentation))
 
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)
+        self.unary_no_retry.use(*middleware)
         self.stream.use(*middleware)
 
     def use_async(self, *middleware: AsyncMiddleware) -> None:

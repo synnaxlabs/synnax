@@ -10,6 +10,8 @@
 package rack
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/patch"
@@ -44,10 +46,10 @@ func (p MovePayload) Handle(r Rack) (Rack, error) {
 // document is the part of a rack that path actions edit: its name, integrations, Driver
 // version, and group.
 type document struct {
-	Name         string     `json:"name"`
-	Integrations []string   `json:"integrations"`
-	Version      *string    `json:"version,omitzero"`
-	Group        *group.Key `json:"group,omitzero"`
+	Name         string        `json:"name"`
+	Integrations []Integration `json:"integrations"`
+	Version      *string       `json:"version,omitzero"`
+	Group        *group.Key    `json:"group,omitzero"`
 }
 
 // edit applies a path action to a copy of the rack's document. An action outside the
@@ -65,7 +67,11 @@ func edit(r Rack, a patch.Action) (Rack, error) {
 	if err != nil {
 		return Rack{}, err
 	}
-	r.Name, r.Integrations = d.Name, d.Integrations
+	r.Name = d.Name
+	// A newer Driver can report an integration that this Core does not know.
+	r.Integrations = slices.DeleteFunc(d.Integrations, func(i Integration) bool {
+		return !i.IsValid()
+	})
 	r.Version, r.Group = d.Version, d.Group
 	return r, nil
 }

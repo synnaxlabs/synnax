@@ -23,8 +23,8 @@ func MatchNested(nested bool) Filter { return MatchHasParent(nested) }
 // that is not one of them. The chain stops at a parent that is not a group. A key with
 // no group adds nothing.
 func MatchAncestorsOf(keys ...Key) Filter {
-	return func(Retrieve) gorp.Filter[Key, Group] {
-		return gorp.MatchKeysFunc[Key, Group](func(ctx gorp.Context) ([]Key, error) {
+	return func(Retrieve) gorp.Filter[Key, *Group] {
+		return gorp.MatchKeysFunc[Key, *Group](func(ctx gorp.Context) ([]Key, error) {
 			return ancestors(ctx, keys)
 		})
 	}
@@ -38,10 +38,9 @@ func ancestors(ctx gorp.Context, keys []Key) ([]Key, error) {
 	)
 	for len(next) > 0 {
 		var level []Group
-		if err := gorp.NewRetrieve[Key, Group]().
-			Where(gorp.MatchKeys[Key, Group](next...)).
-			SkipMissingKeys().
-			Entries(&level).
+		if err := gorp.BindValues(gorp.NewRetrieve[Key, *Group]().
+			Where(gorp.MatchKeys[Key, *Group](next...)).
+			SkipMissingKeys(), &level).
 			Exec(ctx, ctx.Snapshot); err != nil {
 			return nil, err
 		}

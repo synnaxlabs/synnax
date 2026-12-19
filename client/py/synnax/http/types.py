@@ -53,11 +53,8 @@ class ReadTask(
         endpoints: list[ReadEndpoint] | None = None,
         nan_fill_enabled: bool = False,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = ReadConfig.model_validate(internal.config)
+        if self._wrap(internal, name, ReadConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = ReadConfig(
             device=device,
             rate=Rate(rate),
@@ -97,11 +94,8 @@ class WriteTask(
         auto_start: bool = False,
         endpoints: list[WriteEndpoint] | None = None,
     ) -> None:
-        if internal is not None:
-            self._internal = internal
-            self.config = WriteConfig.model_validate(internal.config)
+        if self._wrap(internal, name, WriteConfig):
             return
-        self._internal = task.Task(name=name, type=self.TYPE)
         self.config = WriteConfig(
             device=device,
             auto_start=auto_start,

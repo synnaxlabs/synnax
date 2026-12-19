@@ -27,8 +27,8 @@ const line = (points: xy.XY[], overrides: Partial<Lines.Line> = {}): Lines.Line 
   gaps: [],
   variant: "pneumatic",
   strokeWidth: 2,
-  width: 2,
-  tubular: false,
+  width: Lines.tubeWidth(2),
+  tubular: true,
   labels: [],
   ...overrides,
 });
@@ -84,13 +84,48 @@ describe("signal lines", () => {
     expect(draw(line(ACROSS), {}).getAttribute("stroke-width")).toBe("1.5");
   });
 
+  it("should draw a vacuum with quiet walls and an empty bore", () => {
+    const svg = drawn(line(ACROSS, { variant: "vacuum" }), "vacuum");
+    expect(svg.querySelectorAll("path[stroke]")).toHaveLength(1);
+    expect(svg.querySelector("path[stroke]")!.getAttribute("stroke")).toBe(
+      "var(--pluto-gray-l7)",
+    );
+  });
+
+  it("should draw power with the width used to place crossings", () => {
+    const g = draw(line(ACROSS, { variant: "power", width: 3, tubular: false }), {
+      heavy: true,
+    });
+    expect(g.getAttribute("stroke-width")).toBe("3");
+  });
+  it.each(["pneumatic", "hydraulic"] as const)(
+    "should extend %s marks beyond a wide tube",
+    (variant) => {
+      const width = Lines.tubeWidth(4);
+      const svg = drawn(line(ACROSS, { width, strokeWidth: 4, variant }), variant);
+      expect(svg.querySelector(`path[stroke-width="${width}"]`)).not.toBeNull();
+      const mark = svg.querySelector("g[transform]")!;
+      const reach =
+        variant === "pneumatic"
+          ? Number(mark.querySelector("line")!.getAttribute("y1"))
+          : Number(
+              mark
+                .querySelector("path")!
+                .getAttribute("d")!
+                .split("V")[1]
+                .split("h")[0],
+            );
+      expect(reach).toBeGreaterThan(width / 2);
+    },
+  );
+
   it("should grow its pen with the stroke width", () => {
     const g = draw(line(ACROSS, { strokeWidth: 4 }), {});
     expect(g.getAttribute("stroke-width")).toBe("3");
   });
 
   it("should spread glyphs evenly along a run, clear of its ends", () => {
-    const xs = glyphs(draw(line(ACROSS), { glyph: "slash" })).map(({ x }) => x);
+    const xs = glyphs(draw(line(ACROSS), "pneumatic")).map(({ x }) => x);
     expect(xs.length).toBe(10);
     const steps = xs.slice(1).map((x, i) => x - xs[i]);
     steps.forEach((s) => expect(s).toBeCloseTo(steps[0]));
@@ -98,8 +133,23 @@ describe("signal lines", () => {
     expect(xs.at(-1)).toBeLessThan(400 - END);
   });
 
+  it("should keep marks off a taper and the bore at a tee", () => {
+    const ln = line(ACROSS, {
+      joint: {
+        ends: [
+          { overlap: 0, stop: 0, reach: 55 },
+          { overlap: 0, stop: 45, reach: 0 },
+        ],
+        shapes: [],
+      },
+    });
+    const xs = glyphs(draw(ln, "pneumatic")).map(({ x }) => x);
+    expect(xs[0]).toBeGreaterThan(65);
+    expect(xs.at(-1)).toBeLessThan(345);
+  });
+
   it("should draw two slashes per pneumatic glyph", () => {
-    const g = draw(line(ACROSS), { glyph: "slash" });
+    const g = draw(line(ACROSS), "pneumatic");
     expect(g.querySelectorAll("g[transform] line").length).toBe(2 * glyphs(g).length);
   });
 
@@ -121,9 +171,33 @@ describe("signal lines", () => {
     );
   });
 
+  it.each([
+    ["out along the line", { x: 1, y: 0 }, [200 - 1.25, 200 + 25]],
+    ["back along the line", { x: -1, y: 0 }, [200 - 25, 200 + 1.25]],
+  ])(
+    "should keep glyphs clear of the feedthrough of a wall the line leaves %s",
+    (_, out, [lo, hi]) => {
+      const crossing: Lines.WallCrossing = {
+        wall: "c",
+        mark: "feedthrough",
+        at: { x: 200, y: 0 },
+        out,
+        depth: 0.75,
+        pins: [0],
+      };
+      const found = glyphs(
+        draw(line(ACROSS, { wallCrossings: [crossing] }), {
+          glyph: "circle",
+        }),
+      );
+      expect(found.length).toBeGreaterThan(0);
+      found.forEach(({ x }) => expect(x < lo || x > hi).toBe(true));
+    },
+  );
+
   it("should keep glyphs clear of the line's label", () => {
-    glyphs(draw(line(ACROSS, { labels: [LABEL] }), { glyph: "foot" })).forEach(
-      ({ x }) => expect(Math.abs(x - 200)).toBeGreaterThan(20),
+    glyphs(draw(line(ACROSS, { labels: [LABEL] }), "hydraulic")).forEach(({ x }) =>
+      expect(Math.abs(x - 200)).toBeGreaterThan(20),
     );
   });
 
@@ -132,7 +206,7 @@ describe("signal lines", () => {
       { x: 0, y: 0 },
       { x: 0, y: 200 },
     ];
-    const angles = glyphs(draw(line(down), { glyph: "slash" })).map((g) => g.angle);
+    const angles = glyphs(draw(line(down), "pneumatic")).map((g) => g.angle);
     expect(angles.length).toBeGreaterThan(0);
     expect(new Set(angles)).toEqual(new Set([90]));
   });
@@ -152,7 +226,7 @@ describe("signal lines", () => {
       { x: 0, y: 0 },
       { x: 20, y: 0 },
     ];
-    expect(glyphs(draw(line(short), { glyph: "slash" }))).toEqual([]);
+    expect(glyphs(draw(line(short), "pneumatic"))).toEqual([]);
   });
 
   it("should clear the line around each data circle", () => {

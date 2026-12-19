@@ -17,6 +17,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
@@ -119,7 +120,7 @@ func variantName(cfg v13.NodeConfig) (string, error) {
 	var tagged struct {
 		Variant string `json:"variant"`
 	}
-	if err = json.Unmarshal(b, &tagged); err != nil {
+	if err := json.Unmarshal(b, &tagged); err != nil {
 		return "", err
 	}
 	return tagged.Variant, nil
@@ -216,10 +217,10 @@ func actuate(
 			continue
 		}
 		sym.Data = symbol.Actuate(sym.Data)
-		if err = linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
+		if err := linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
 			return err
 		}
-		if err = gorp.NewCreate[symbol.Key, symbol.Symbol]().
+		if err := gorp.NewCreate[symbol.Key, *symbol.Symbol]().
 			Entry(&sym).
 			Exec(ctx, tx); err != nil {
 			return err
@@ -256,7 +257,7 @@ func linkActuatorEntries(
 		}
 		if !shared {
 			e.Entries = entries
-			return gorp.NewCreate[enumeration.Key, enumeration.Enumeration]().
+			return gorp.NewCreate[enumeration.Key, *enumeration.Enumeration]().
 				Entry(&e).
 				Exec(ctx, tx)
 		}
@@ -277,7 +278,7 @@ func linkedElsewhere(
 	key symbol.Key,
 	e enumeration.Key,
 ) (bool, error) {
-	return gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
+	return gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
 		Where(gorp.Match(func(_ gorp.Context, s *symbol.Symbol) (bool, error) {
 			return s.Key != key && slices.ContainsFunc(
 				s.Data.States,
@@ -296,9 +297,8 @@ func retrieveEnumeration(
 	key enumeration.Key,
 ) (enumeration.Enumeration, error) {
 	var e enumeration.Enumeration
-	if err := gorp.NewRetrieve[enumeration.Key, enumeration.Enumeration]().
-		Where(gorp.MatchKeys[enumeration.Key, enumeration.Enumeration](key)).
-		Entry(&e).
+	if err := gorp.BindValue(gorp.NewRetrieve[enumeration.Key, *enumeration.Enumeration]().
+		Where(gorp.MatchKeys[enumeration.Key, *enumeration.Enumeration](key)), &e).
 		Exec(ctx, tx); err != nil {
 		return enumeration.Enumeration{}, err
 	}
@@ -308,8 +308,7 @@ func retrieveEnumeration(
 // dropUndrawnLooks gives each stored symbol with no commands its symbol.DrawnLooks.
 func dropUndrawnLooks(ctx context.Context, tx gorp.Tx) error {
 	var syms []symbol.Symbol
-	if err := gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-		Entries(&syms).
+	if err := gorp.BindValues(gorp.NewRetrieve[symbol.Key, *symbol.Symbol](), &syms).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -320,7 +319,8 @@ func dropUndrawnLooks(ctx context.Context, tx gorp.Tx) error {
 			static = append(static, sym)
 		}
 	}
-	return gorp.NewCreate[symbol.Key, symbol.Symbol]().Entries(&static).Exec(ctx, tx)
+	return gorp.NewCreate[symbol.Key, *symbol.Symbol]().Entries(new(lo.ToSlicePtr(static))).
+		Exec(ctx, tx)
 }
 
 // resolveSymbols gives each symbol node of s whose custom symbol the store does not
@@ -364,9 +364,8 @@ func retrieveSymbol(
 	key symbol.Key,
 ) (symbol.Symbol, bool, error) {
 	var sym symbol.Symbol
-	err := gorp.NewRetrieve[symbol.Key, symbol.Symbol]().
-		Where(gorp.MatchKeys[symbol.Key, symbol.Symbol](key)).
-		Entry(&sym).
+	err := gorp.BindValue(gorp.NewRetrieve[symbol.Key, *symbol.Symbol]().
+		Where(gorp.MatchKeys[symbol.Key, *symbol.Symbol](key)), &sym).
 		Exec(ctx, tx)
 	if errors.Is(err, query.ErrNotFound) {
 		return symbol.Symbol{}, false, nil

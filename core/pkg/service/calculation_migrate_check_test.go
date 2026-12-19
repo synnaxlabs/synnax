@@ -50,8 +50,8 @@ var _ = Describe("Calculation records upgrade checks", func() {
 					{Type: channelv1.OperationTypeMax, ResetChannel: unissued},
 				},
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, windowed)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &windowed)).To(Succeed())
 
 			l := MustOpenContext(layer.Open(ctx, n))
 
@@ -78,15 +78,16 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				Virtual:     true,
 				Expression:  "return no_such_channel * 2",
 			}
-			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
-				Set(ctx, broken)).To(Succeed())
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &broken)).To(Succeed())
 
 			l := MustOpenContext(layer.Open(ctx, n))
 
 			var statuses []status.Status[any]
-			Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
-				Entries(&statuses).
-				Exec(ctx, n.DB)).To(Succeed())
+			Expect(
+				gorp.BindValues(gorp.NewRetrieve[status.Key, *status.Status[any]](), &statuses).
+					Exec(ctx, n.DB),
+			).To(Succeed())
 			owner := calculation.ResourceID(
 				calculationOf(ctx, n, l.Calculation, broken.Key()).Key,
 			)

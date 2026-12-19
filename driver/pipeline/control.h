@@ -15,11 +15,16 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline {
 /// @brief an object that writes data to a controller or other resource.
@@ -107,7 +112,7 @@ public:
     /// (synnax::errors::classify), the control pipeline backs off and retries with no
     /// retry limit. Any other error is permanent, and the pipeline exits.
     /// @param canceler ends an open that waits on the Core, which then returns
-    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    /// x::errors::CANCELLED. Null leaves the open to synnax::Config::canceler.
     virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
         synnax::framer::StreamerConfig config,
         const std::shared_ptr<freighter::Canceler> &canceler
@@ -170,18 +175,20 @@ class Control final : public Base {
     synnax::framer::StreamerConfig config;
     /// @brief the sink that the control pipeline will write frames to.
     std::shared_ptr<Sink> sink;
-    /// @brief protects streamer and config.channels, which a stop or set_channels
-    /// reads from another thread.
+    /// @brief protects streamer, canceler, and config.channels, which a stop or
+    /// set_channels reads from another thread.
     std::mutex streamer_mu;
     /// @brief the current open streamer reading data from the network.
     std::unique_ptr<Streamer> streamer = nullptr;
+    /// @brief ends the open streamer, or the open in progress. Guarded by streamer_mu.
+    std::shared_ptr<freighter::Canceler> canceler;
 
     /// @brief runs the pipeline until it stops.
     /// @returns true when the Core was temporarily unavailable and the breaker allows
     /// another run.
     bool run_once();
 
-    /// @brief ends the read of the open streamer.
+    /// @brief ends the open streamer, with no wait for the Core.
     void interrupt() override;
 
 public:

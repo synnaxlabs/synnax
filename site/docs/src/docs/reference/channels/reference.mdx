@@ -9,8 +9,9 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-This page lists the properties of a [channel](/reference/channels), the data types that
-it can have, and the errors that channel operations can return.
+This page lists the properties of a [channel](/reference/channels) and of a calculation,
+the data types that a channel can have, and the errors that channel operations can
+return.
 
 <Divider.Divider x />
 
@@ -31,19 +32,21 @@ it can have, and the errors that channel operations can return.
 <Field.Item label="Description" field="description" type="string" default='""'>
   Free text that says what the channel holds, at most 1,024 characters. A channel search
   also finds the channel by the words of its description, but a match in the name ranks
-  first. Set it when you create the channel with a client library.
+  first. You can set the description when you create the channel. For a calculated
+  channel, you can also edit it in the Console.
 </Field.Item>
 
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
-  type="string"
+  type="DataType"
   required
   changeable={false}
 >
-  The type of each sample in the channel. See [data types](#data-types). An index
-  channel always has the `timestamp` data type. In Python, `is_index=True` sets
-  `timestamp` for you.
+  The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
+  pass a [type name](#data-types) at creation. An index always has type `timestamp`. In
+  Python, `is_index=True` sets it for you. You cannot set the type of a calculated
+  channel directly. Synnax infers it from the expression. A derivative gives `float64`.
 </Field.Item>
 
 <Field.Item
@@ -53,14 +56,16 @@ it can have, and the errors that channel operations can return.
   default="false"
   changeable={false}
 >
-  `true` for an [index channel](/reference/channels#index-channels). An index channel
-  cannot be virtual.
+  `true` for an [index channel](/reference/channels#index-channels). A calculation can
+  use a virtual timestamp index for its output.
 </Field.Item>
 
 <Field.Item label="Index" field="index" type="number" changeable={false}>
   The key of the index channel that holds the timestamps of this channel. Each data
   channel needs an index, and the index must exist before you create the data channel.
-  Leave it unset for index, virtual, and calculated channels.
+  Leave it unset for index and virtual channels. For a new calculated output, Synnax
+  creates or reuses a compatible virtual index. A calculation that writes an existing
+  virtual channel does not create an index.
 </Field.Item>
 
 <Field.Item
@@ -75,19 +80,40 @@ it can have, and the errors that channel operations can return.
   `virtual` set to `true`, because Synnax does not store its values.
 </Field.Item>
 
+<Field.Item
+  label="Calculated"
+  field="calculated"
+  type="boolean"
+  default="false"
+  changeable={false}
+>
+  `true` when a [calculation](#calculation-properties) writes the channel, also when you
+  cannot retrieve the calculation. Synnax sets it.
+</Field.Item>
+
 </Field.List>
 
 <Divider.Divider x />
 
-## Calculated channel properties
+## Calculation properties
 
-A [calculated channel](/reference/channels/calculated) has a name and the properties
-below. Synnax sets its data type, its index, and its `virtual` property. You can change
-all of these properties after you create the channel.
+A [calculation](/reference/channels/calculated#how-calculated-channels-work) computes
+the values of one calculated channel.
 
 <Field.List>
 
-<Field.Item label="Expression" field="expression" type="string" required>
+<Field.Item label="Key" id="calculation-key" field="key" type="UUID" changeable={false}>
+  Synnax sets the key when you create the calculation. It is a `uuid.UUID` in Python and
+  a string in TypeScript.
+</Field.Item>
+
+<Field.Item label="Output" field="output" type="number" changeable={false}>
+  The key of the channel that the calculation writes. If you pass `name` at creation,
+  Synnax creates a virtual channel and sets `output` to its key. A channel has at most
+  one calculation. Deleting the channel also deletes its calculation.
+</Field.Item>
+
+<Field.Item label="Expression" field="expression" type="string" required changeable>
   The [Arc](/reference/control/arc) expression that computes each value. See [write an
   expression](/reference/channels/calculated#write-an-expression).
 </Field.Item>
@@ -97,10 +123,27 @@ all of these properties after you create the channel.
   console="Operation"
   field="operations"
   type="list of operations"
+  default="[]"
+  changeable
 >
   The [operations](#operation-properties) that Synnax applies to the result of the
-  expression. The Console sets one operation. The client libraries accept a list, and
-  Synnax applies the operations in order.
+  expression, in order. The Console sets one operation.
+</Field.Item>
+
+<Field.Item label="Reads" field="reads" type="list of numbers" changeable={false}>
+  The keys of the channels that the expression reads, from the last compile that
+  succeeded.
+</Field.Item>
+
+<Field.Item label="Status" field="status" type="status" changeable={false}>
+  The [status](/reference/channels/calculated#status) of the calculation. Retrieve it
+  with `include_status=True` in Python or `includeStatus: true` in TypeScript.
+</Field.Item>
+
+<Field.Item label="Primary input" field="primary" type="channel key" changeable>
+  The primary input of the calculation. It must be a channel that the expression reads.
+  By default, Synnax picks it when you save. See [primary
+  input](/reference/channels/calculated#primary-input).
 </Field.Item>
 
 </Field.List>
@@ -110,22 +153,21 @@ all of these properties after you create the channel.
 <Field.List>
 
 <Field.Item label="Type" console="Operation" field="type" type="string" required>
-  `min`, `max`, `avg`, `derivative`, or `none`.
+  `min`, `max`, `avg`, or `derivative`. In Python, use the class of the operation, such
+  as `sy.calculation.AvgOperation`.
 </Field.Item>
 
-<Field.Item label="Window" field="duration" type="TimeSpan" default="0">
-  The time after which `min`, `max`, or `avg` resets, in seconds in the Console. `0`
-  never resets.
+<Field.Item label="Window" field="duration" type="TimeSpan">
+  The time after which `min`, `max`, or `avg` resets. It must be greater than zero. The
+  Console treats a number without a unit as seconds. In TypeScript, use
+  `TimeSpan.seconds(10)` for ten seconds. Leave out `duration` to disable timed resets
+  only. In the Console, a window of `0s` does the same.
 </Field.Item>
 
-<Field.Item
-  label="Reset channel"
-  field={{ py: "reset_channel", ts: "resetChannel" }}
-  type="number"
-  default="0"
->
-  The key of a `boolean` channel. `min`, `max`, or `avg` resets when this channel
-  receives `true`, and `0` means no reset channel.
+<Field.Item label="Reset channel" field="reset" type="number">
+  The numeric key of a `boolean` channel. A `true` sample resets `min`, `max`, or `avg`
+  at the first primary sample at or after that time. Omit `reset` to use only the
+  window. A derivative takes neither `duration` nor `reset`.
 </Field.Item>
 
 </Field.List>
@@ -234,9 +276,16 @@ that differ only in their Unicode form are the same name.
   <Problem.Fix>Set its index, or make it virtual.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"virtual channel cannot be indexed"}>
-  <Problem.Cause>A virtual channel has an index, or is an index.</Problem.Cause>
-  <Problem.Fix>Remove the index setting.</Problem.Fix>
+<Problem.Item
+  message={["virtual channel cannot be indexed", "virtual channel cannot be an index"]}
+>
+  <Problem.Cause>
+    You set an index on a virtual channel or marked it as an index.
+  </Problem.Cause>
+  <Problem.Fix>
+    Leave the index unset and clear the index flag. Synnax manages the virtual indexes
+    of calculated channels.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"index: channel <key> does not exist"}>
@@ -257,14 +306,14 @@ that differ only in their Unicode form are the same name.
 
 <Problem.List>
 
-<Problem.Item message={"calculated channels cannot specify an index manually"}>
-  <Problem.Cause>A calculated channel has an index setting.</Problem.Cause>
-  <Problem.Fix>Remove the index setting. Synnax creates the index.</Problem.Fix>
+<Problem.Item message={"undefined symbol: <name>"}>
+  <Problem.Cause>An expression uses a name that no channel has.</Problem.Cause>
+  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"undefined symbol: <name>"}>
-  <Problem.Cause>An expression uses a channel name that does not exist.</Problem.Cause>
-  <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
+<Problem.Item message={"<path> does not exist"}>
+  <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
+  <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>
 
 </Problem.List>

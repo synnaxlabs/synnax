@@ -8,7 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import warnings
+from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -17,7 +19,15 @@ import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
 from synnax.framer.codec import Codec
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
+from synnax.framer.frame import (
+    CrudeFrame,
+    Frame,
+    FramePayload,
+    K,
+    check_no_missing,
+    columns_of,
+    is_dataframe,
+)
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -29,14 +39,25 @@ from synnax.telem import (
 from x.telem import JSON_SAMPLE_TYPES, is_crude_series
 
 
+@dataclass(frozen=True, kw_only=True)
+class ReadChannels:
+    """The channels that a ReadFrameAdapter retrieved for an update."""
+
+    lookups: list[channel.Lookup]
+    # The channel of each lookup, in order.
+    found: list[channel.Payload]
+    # The distinct channels to read, with the indexes that the adapter adds.
+    fetched: list[channel.Payload]
+
+
 class ReadFrameAdapter:
     _aligned: bool
     _limited: bool
     _timestamps_included: bool
     _by_name: bool
     _names: dict[channel.Key, str]
-    # _columns holds the lookup that names each requested channel, the last one when two
-    # name it.
+    # _columns holds the frame column of each channel: the lookup that names a requested
+    # channel, the last one when two name it, and the name or key of an added index.
     _columns: dict[channel.Key, channel.Lookup]
     # _paired holds the channels whose samples pair with the time of their clock.
     _paired: set[channel.Key]
@@ -74,11 +95,22 @@ class ReadFrameAdapter:
         self.codec = Codec()
 
     def update(self, channels: channel.Params) -> None:
+        self.apply(self.retrieve(channels))
+
+    def retrieve(self, channels: channel.Params) -> ReadChannels:
+        """Retrieves the channels for apply. Blocks on the Core and leaves the adapter
+        as it is, so it can run in a thread while the adapter adapts frames.
+        """
         lookups = channel.lookups(channels)
         found = self.retriever.look_up(lookups)
         fetched = list({ch.key: ch for ch in found}.values())
         if self._timestamps_included:
             fetched += self._retrieve_missing_indexes(fetched)
+        return ReadChannels(lookups=lookups, found=found, fetched=fetched)
+
+    def apply(self, channels: ReadChannels) -> None:
+        """Replaces the channels of the adapter without blocking."""
+        lookups, found, fetched = channels.lookups, channels.found, channels.fetched
         new_keys = [ch.key for ch in fetched]
         # The Core counts every update that carries keys, and both sides must agree on
         # the sequence number of each codec state.
@@ -94,6 +126,15 @@ class ReadFrameAdapter:
         }
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
+        # An added index is keyed by key when its name is the text of another column.
+        added = [ch for ch in fetched if ch.key not in self._columns]
+        texts = Counter(
+            [col for col in self._columns.values() if isinstance(col, str)]
+            + [ch.name for ch in added]
+        )
+        self._columns.update(
+            {ch.key: ch.name if texts[ch.name] == 1 else ch.key for ch in added}
+        )
         self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
@@ -101,7 +142,7 @@ class ReadFrameAdapter:
             self._rank.setdefault(self._column(key), i)
 
     def _column(self, key: channel.Key) -> channel.Key | str:
-        return self._columns.get(key, self._names[key])
+        return self._columns[key]
 
     def _time_indexed(self, ch: channel.Payload) -> bool:
         # A limit reduces the index but keeps every sample of a non-numeric channel.
@@ -125,7 +166,8 @@ class ReadFrameAdapter:
         records the channel names in the frame, the index of each channel (the clock of
         its last series), and the time series of each clock that a kept series names.
         When any channel was requested by path, the frame is keyed by the lookup that
-        names each requested channel, and by name for each index that the adapter adds.
+        names each requested channel, and by name for each index that the adapter adds,
+        or by key when another column has that name.
         A channel named by the text of its key is keyed by its key.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
@@ -145,6 +187,10 @@ class ReadFrameAdapter:
         ]
         fr.series = [s for _, s in items]
         fr.names.update(self._names)
+        if self._by_name:
+            fr._paths.update(
+                {k: col for k, col in self._columns.items() if isinstance(col, str)}
+            )
         fr.indexes.update(
             {
                 k: s.clock
@@ -155,6 +201,13 @@ class ReadFrameAdapter:
         for time in times:
             fr._add_time(time)
         return fr
+
+
+def _is_frame(data: object) -> bool:
+    """Returns whether a write of data can leave out a column that the writer does not
+    hold.
+    """
+    return isinstance(data, (Frame, FramePayload)) or is_dataframe(data)
 
 
 class WriteFrameAdapter:
@@ -217,6 +270,40 @@ class WriteFrameAdapter:
     @property
     def keys(self) -> list[channel.Key]:
         return self._keys
+
+    def is_cached(self, channels_or_data: channel.Params | CrudeFrame[K]) -> bool:
+        """Returns False when an adapt of channels_or_data blocks on the Core to
+        retrieve a channel.
+        """
+        return len(self._uncached(channels_or_data)) == 0
+
+    def resolve(
+        self,
+        channels_or_data: channel.Params | CrudeFrame[K],
+        series: CrudeSeries | list[CrudeSeries] | None = None,
+    ) -> None:
+        """Retrieves the channels that an adapt of the same arguments needs, so that the
+        adapt does not block. Can run in a thread.
+
+        :raises: The error of the adapt, if a name is not a channel of the writer.
+        """
+        for name in self._uncached(channels_or_data):
+            if _is_frame(channels_or_data):
+                self._writer_key(name)
+            else:
+                self._adapt_to_key(name)
+        # Only the channels of the writer are cached, so the adapt of another one fails.
+        if not self.is_cached(channels_or_data):
+            self.adapt(channels_or_data, series)
+
+    def _uncached(self, channels_or_data: channel.Params | CrudeFrame[K]) -> list[str]:
+        columns = columns_of(channels_or_data)
+        if isinstance(columns, (str, channel.Key, channel.Payload)):
+            columns = [columns]
+        names = [c for c in columns if isinstance(c, str) and c not in self._adapter]
+        if len(names) == 0 or not _is_frame(channels_or_data):
+            return names
+        return [n for n in names if n not in self._extra]
 
     def _adapt_to_key(self, ch: channel.Payload | channel.Key | str) -> channel.Key:
         if isinstance(ch, channel.Key):
@@ -373,6 +460,9 @@ class WriteFrameAdapter:
                             f"channels when the writer was opened."
                         )
                     continue
+                # Series checks a JSON column, where None is a value.
+                if not self._is_json(col_key):
+                    check_no_missing(column)
                 adapted_channels.append(col_key)
                 adapted_series.append(self._series(col_key, column))
             return Frame(channels=adapted_channels, series=adapted_series)

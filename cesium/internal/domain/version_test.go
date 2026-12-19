@@ -161,6 +161,51 @@ var _ = Describe("Version", func() {
 					Expect(db.Holds()).To(BeZero())
 				})
 
+				It("Should show each commit of a staged domain once its group "+
+					"publishes, after the delete that kept the version", func(
+					ctx SpecContext,
+				) {
+					// A commit that fills its file moves the writer to a new domain, so
+					// this DB has room for both commits of one domain.
+					db2 := MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						FileSize:        1 * telem.Kilobyte,
+						Instrumentation: PanicLogger(),
+					}))
+					for k, s := range []telem.TimeStamp{10, 20} {
+						writeDomain(ctx, db2, span(s), []byte{byte(k)})
+					}
+					w := MustSucceed(db2.OpenWriter(ctx, domain.WriterConfig{
+						Start: 60 * telem.SecondTS,
+					}))
+					MustSucceed(w.Write([]byte{5, 6}))
+					var gA, gB domain.Group
+					Expect(w.CommitPrefix(ctx, 61*telem.SecondTS, 1, &gA)).To(Succeed())
+					Expect(w.CommitPrefix(ctx, 62*telem.SecondTS, 2, &gB)).To(Succeed())
+					Expect(w.Close()).To(Succeed())
+					deletes := db2.Snapshot(0, false)
+					DeferCleanup(func() { db2.ReleaseSnapshot(deletes) })
+					MustSucceed(
+						db2.Delete(ctx, span(20), fixedOffset(0), fixedOffset(1)),
+					)
+					v := MustSucceed(db2.Version(deletes))
+					Expect(starts(ctx, v)).To(Equal([]telem.TimeStamp{10, 20}))
+					// last returns the time range of the last domain of v.
+					last := func() telem.TimeRange {
+						GinkgoHelper()
+						c := v.OpenCursor(domain.IterRange(telem.TimeRangeMax))
+						Expect(c.SeekLast(ctx)).To(BeTrue())
+						tr := c.TimeRange()
+						Expect(c.Close()).To(Succeed())
+						return tr
+					}
+					start := 60 * telem.SecondTS
+					gA.Publish(ctx)
+					Expect(last()).To(Equal(start.Range(61 * telem.SecondTS)))
+					gB.Publish(ctx)
+					Expect(last()).To(Equal(start.Range(62 * telem.SecondTS)))
+				})
+
 				It("Should keep one version for each count that readers hold", func(
 					ctx SpecContext,
 				) {

@@ -409,6 +409,50 @@ var _ = Describe("Teardown", func() {
 		}).Should(BeTrue())
 	}
 
+	changeDoc := func() {
+		GinkgoHelper()
+		content := MustSucceed(json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"method":  "textDocument/didChange",
+			"params": map[string]any{
+				"textDocument": map[string]any{
+					"uri":     "file:///teardown.arc",
+					"version": 2,
+				},
+				"contentChanges": []map[string]any{{"text": "x := 2\n"}},
+			},
+		}))
+		Expect(client.Send(transport.JSONRPCMessage{
+			Content: string(content),
+		})).To(Succeed())
+	}
+
+	// expectCleanTeardown drops the connection while a write is in flight, and expects
+	// no write once ServeFreighter returns.
+	expectCleanTeardown := func() {
+		GinkgoHelper()
+		Expect(client.CloseSend()).To(Succeed())
+		// Drain the blocked write so a fenced teardown can complete. The delay
+		// leaves the write in flight across the disconnect, which is the window an
+		// unfenced teardown returns in.
+		drained = make(chan struct{})
+		go func(
+			c *freightertestutil.ClientStream[transport.JSONRPCMessage, transport.JSONRPCMessage],
+			done chan<- struct{},
+		) {
+			defer close(done)
+			time.Sleep(50 * time.Millisecond)
+			for {
+				if _, err := c.Receive(); err != nil {
+					return
+				}
+			}
+		}(client, drained)
+		Eventually(errs).Should(Receive())
+		Eventually(stream.inFlight.Load).Should(BeZero())
+		Expect(stream.violated.Load()).To(BeFalse())
+	}
+
 	BeforeEach(func() {
 		tCtx, tCancel = context.WithTimeout(context.Background(), 10*time.Second)
 		external = observe.New[struct{}]()
@@ -416,6 +460,7 @@ var _ = Describe("Teardown", func() {
 			Instrumentation:  alamos.New("teardown"),
 			NewRoot:          func() *symbol.Symbol { return NewRoot(nil) },
 			OnExternalChange: external,
+			DebounceDelay:    time.Millisecond,
 		}))
 		var serverStream *freightertestutil.ServerStream[transport.JSONRPCMessage, transport.JSONRPCMessage]
 		client, serverStream = freightertestutil.NewStreams[transport.JSONRPCMessage, transport.JSONRPCMessage](
@@ -454,26 +499,27 @@ var _ = Describe("Teardown", func() {
 		Eventually(func() int64 {
 			return stream.attempts.Load()
 		}).Should(BeNumerically(">", attemptsBefore))
+		expectCleanTeardown()
+	})
+
+	It("Should publish the diagnostics of a debounced change", func() {
+		initialize()
+		openDoc()
+		receiveDiagnostics()
+		changeDoc()
+		receiveDiagnostics()
 		Expect(client.CloseSend()).To(Succeed())
-		// Drain the blocked write so a fenced teardown can complete. The delay
-		// leaves the write in flight across the disconnect, which is the window an
-		// unfenced teardown returns in.
-		drained = make(chan struct{})
-		go func(
-			c *freightertestutil.ClientStream[transport.JSONRPCMessage, transport.JSONRPCMessage],
-			done chan<- struct{},
-		) {
-			defer close(done)
-			time.Sleep(50 * time.Millisecond)
-			for {
-				if _, err := c.Receive(); err != nil {
-					return
-				}
-			}
-		}(client, drained)
 		Eventually(errs).Should(Receive())
-		Eventually(stream.inFlight.Load).Should(BeZero())
-		Expect(stream.violated.Load()).To(BeFalse())
+	})
+
+	It("Should drain the write of a debounced analysis before it returns", func() {
+		initialize()
+		openDoc()
+		receiveDiagnostics()
+		before := stream.attempts.Load()
+		changeDoc()
+		Eventually(stream.attempts.Load).Should(BeNumerically(">", before))
+		expectCleanTeardown()
 	})
 
 	It("stops observing external changes after the connection drops", func() {

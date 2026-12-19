@@ -24,11 +24,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // Integration is the name that a rack lists in its integrations when it runs Sift.
 const Integration = "sift"
+
+// The status text of an environment with no API key.
+const (
+	keylessMessage     = "API key not set"
+	keylessDescription = "Set an API key on this environment to connect to Sift."
+)
 
 // Writer creates, changes, and deletes Sift environments in the transaction given to
 // Service.NewWriter.
@@ -38,7 +45,7 @@ type Writer struct {
 	statuses   *status.Service
 	certs      *certificate.Service
 	racks      *rack.Service
-	table      *gorp.Table[Key, Environment]
+	table      *gorp.Table[Key, *Environment]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -49,12 +56,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create stores e and writes its pending status. An environment with a nil key gets a
-// new one. Create returns a validation error when an environment is stored under the
-// key of e, when e fails Validate, or when e names a rack that does not run Sift, a
-// client certificate with no private key, or a file certificate or secret of another
-// rack. After the transaction commits, Create broadcasts a create action that carries
-// the stored environment.
+// Create stores e and writes its pending status, or an error status when e has no API
+// key. An environment with a nil key gets a new one. Create returns a validation error
+// when an environment is stored under the key of e, when e fails Validate, or when e
+// names a rack that does not run Sift, a client certificate with no private key, or a
+// file certificate or secret of another rack. After the transaction commits, Create
+// broadcasts a create action that carries the stored environment.
 func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if e.Key == uuid.Nil() {
 		e.Key = uuid.New()
@@ -68,7 +75,7 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err := w.setStatus(ctx, *e); err != nil {
+	if err := w.setStatus(ctx, *e, false); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, e.Key, NewCreateAction(CreatePayload{Environment: *e}))
@@ -78,19 +85,20 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 // Apply applies the actions to the environment stored under key and attaches them to
 // the transaction of w, so its commit broadcasts them with the dispatch key of w. Each
 // action edits only its path, so edits to other paths that committed before it
-// survive. A rename or rack move updates the status. Apply returns an error wrapping
+// survive. A rename or rack move updates the status. Removing the API key sets an error
+// status, and setting it again sets a pending one. Apply returns an error wrapping
 // query.ErrNotFound when no environment is stored under key, and a validation error
 // when an action is a create or fails, or when the result fails the checks of Create.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	var prev, next Environment
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Environment](key)).
-		ChangeErr(func(_ gorp.Context, e Environment) (Environment, error) {
-			prev = e
-			updated, err := Reduce(e, acts...)
+		Where(gorp.MatchKeys[Key, *Environment](key)).
+		ChangeErr(func(_ gorp.Context, e *Environment) (*Environment, error) {
+			prev = *e
+			updated, err := Reduce(*e, acts...)
 			if err != nil {
-				return Environment{}, err
+				return nil, err
 			}
 			if group.KeptOnMove(
 				e.Rack.ResourceID(),
@@ -101,11 +109,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
-				return Environment{}, err
+			if err := w.prepare(ctx, updated); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -116,8 +124,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
-	if next.Name != prev.Name || next.Rack != prev.Rack {
-		if err := w.setStatus(ctx, next); err != nil {
+	keyed := (next.APIKey == nil) != (prev.APIKey == nil)
+	if keyed || next.Name != prev.Name || next.Rack != prev.Rack {
+		if err := w.setStatus(ctx, next, keyed); err != nil {
 			return err
 		}
 	}
@@ -135,18 +144,30 @@ func (w Writer) prepare(ctx context.Context, e Environment) error {
 	return w.checkTLS(ctx, e)
 }
 
-// setStatus writes the status of e with the name and rack of e, or a pending status
-// when e has none.
-func (w Writer) setStatus(ctx context.Context, e Environment) error {
+// setStatus writes the status of e with the name and rack of e. The status is pending
+// when e has none or when reset is true, and an error when e has no API key.
+func (w Writer) setStatus(ctx context.Context, e Environment, reset bool) error {
 	var st Status
 	err := w.statuses.NewRetrieve[StatusDetails]().
 		Where(status.MatchOwners[StatusDetails](e.ResourceID())).
 		Entry(&st).
 		Exec(ctx, w.tx)
-	if errors.Is(err, query.ErrNotFound) {
+	switch {
+	case errors.Is(err, query.ErrNotFound):
 		st = status.Pending(e.ResourceID(), StatusDetails{Environment: e.Key})
-	} else if err != nil {
+	case err != nil:
 		return err
+	case reset:
+		pending := status.Pending(e.ResourceID(), st.Details)
+		st.Time, st.Variant, st.Message, st.Description =
+			pending.Time, pending.Variant, pending.Message, pending.Description
+	}
+	if e.APIKey == nil {
+		st.Time = telem.Now()
+		st.Variant = status.VariantError
+		st.Message = keylessMessage
+		st.Description = keylessDescription
+		st.Details.Connected = false
 	}
 	st.Name = e.Name
 	st.Details.Rack = e.Rack
@@ -157,7 +178,7 @@ func (w Writer) setStatus(ctx context.Context, e Environment) error {
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Environment](keys...)).
+		Where(gorp.MatchKeys[Key, *Environment](keys...)).
 		Exec(ctx, w.tx)
 }
 

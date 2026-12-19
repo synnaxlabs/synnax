@@ -54,10 +54,11 @@ var _ = Describe("Calculation breaker", func() {
 				_, err := svc.Calculation.NewWriter(tx).Apply(
 					ctx,
 					c.Key,
-					calculation.NewSetAction(calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: fmt.Sprintf("return %s * 2", hidden.Name),
-					}),
+					calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: fmt.Sprintf("return %s * 2", hidden.Name),
+						},
+					),
 				)
 				return err
 			})).To(Succeed())

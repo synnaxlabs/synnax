@@ -45,7 +45,7 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 		tx gorp.Tx,
 		ins alamos.Instrumentation,
 		task string,
-		cfg *E,
+		cfg E,
 		staged V,
 	) error,
 ) gorp.Migration {
@@ -57,7 +57,7 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 				return err
 			}
 			for key := range staged {
-				if err = tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
+				if err := tx.Delete(ctx, []byte(prefix+key.String())); err != nil {
 					return err
 				}
 			}
@@ -79,7 +79,7 @@ func StagedMigration[E gorp.Entry[uuid.UUID], V any](
 			}
 			for i := range cfgs {
 				key := cfgs[i].GorpKey()
-				err = move(ctx, tx, ins, tasks[key], &cfgs[i], staged[key])
+				err = move(ctx, tx, ins, tasks[key], cfgs[i], staged[key])
 				if err != nil {
 					return errors.Wrapf(err, "config %s", key)
 				}
@@ -107,7 +107,7 @@ func stagedValues[V any](tx gorp.Tx, prefix string) (map[uuid.UUID]V, error) {
 		}
 		staged[key] = v
 	}
-	if err = errors.Combine(iter.Error(), iter.Close()); err != nil {
+	if err := errors.Combine(iter.Error(), iter.Close()); err != nil {
 		return nil, err
 	}
 	return staged, nil

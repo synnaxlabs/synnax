@@ -186,6 +186,8 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     timeout-minutes: 10
@@ -195,6 +197,22 @@ jobs:
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
+
+      # Agent - Requeue runs a stopped agent job again, and this job with it, so only
+      # the last attempt posts. A failed check posts.
+      - name: Check for a later attempt
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(.github/scripts/last_attempt.sh) || last=true
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      # Agent - Requeue looks for this step, and runs this job again when it runs
+      # no job of the run again.
+      - name: Hold the report for a later attempt
+        if: steps.last.outputs.last == 'false'
+        run: echo "A job of this run can run again."
 
       # A single artifact skips the per-artifact folder, so the reports always merge.
       - name: Download the reports
@@ -207,8 +225,12 @@ jobs:
 
       # The agents open their own PRs, so the run finds them by the run ID each PR body
       # ends with. The issue search index lags new PRs, so the step lists the latest PRs
-      # and the script picks the run's own. The full reports go to the run summary.
+      # and the script picks the run's own. Each post records the review/human PRs it
+      # listed, and a later attempt of the run links the open ones on one line. The
+      # full reports go to the run summary.
       - name: Post the PRs to Slack
+        id: post
+        if: steps.last.outputs.last == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           THEMES: ${{ needs.prompt.outputs.themes || '[]' }}
@@ -221,15 +243,30 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 300 \
-            --json number,title,url,labels,body,headRefName,createdAt \
+            --json number,title,url,labels,body,headRefName,createdAt,state \
             > "$RUNNER_TEMP/prs.json"
+          mkdir -p "$RUNNER_TEMP/posted"
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            timeout 300 gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/posted" --pattern 'posted-prs-*' || true
+          fi
+          failed=$(python3 .github/scripts/failed_jobs.py "$GITHUB_RUN_ID") || true
           python3 -I .github/scripts/nightly_report.py --run-id "$GITHUB_RUN_ID" \
             --run-url "$RUN_URL" --themes "$THEMES" --prs "$RUNNER_TEMP/prs.json" \
             --reports "$RUNNER_TEMP/reports" --prompt-result "$PROMPT_RESULT" \
-            --since "$STARTED" --summary "$GITHUB_STEP_SUMMARY" |
+            --since "$STARTED" --failed "$failed" --posted "$RUNNER_TEMP/posted" \
+            --record "$RUNNER_TEMP/posted.json" --summary "$GITHUB_STEP_SUMMARY" |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"
+
+      - name: Record the PRs the post listed
+        if: steps.post.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: posted-prs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/posted.json
+          retention-days: 30
 
   relay-failure:
     name: Relay the failure

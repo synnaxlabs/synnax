@@ -10,8 +10,6 @@
 package slave_test
 
 import (
-	"encoding/json/v2"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -21,9 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Where", Ordered, func() {
@@ -46,12 +42,9 @@ var _ = Describe("Where", Ordered, func() {
 			DB:     whereDB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, lo.Uniq(lo.MapToSlice(v.Records, func(
-			_ string,
-			c slave.Slave,
-		) rack.Key {
+		env.CreateRacks(ctx, vectors.Distinct(v, func(c slave.Slave) rack.Key {
 			return c.Rack
-		}))...)
+		})...)
 		masters := lo.UniqBy(lo.MapToSlice(v.Records, func(
 			_ string,
 			c slave.Slave,
@@ -65,16 +58,11 @@ var _ = Describe("Where", Ordered, func() {
 		}), func(m master.Master) master.Key { return m.Key })
 		for _, m := range masters {
 			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[master.Key, master.Master]().Entry(&m).
+				return gorp.NewCreate[master.Key, *master.Master]().Entry(&m).
 					Exec(ctx, tx)
 			})).To(Succeed())
 		}
-		for _, c := range v.Records {
-			Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[slave.Key, slave.Slave]().Entry(&c).
-					Exec(ctx, tx)
-			})).To(Succeed())
-		}
+		vectors.Create(ctx, whereDB, v)
 	})
 
 	vectors.DescribeCases(
@@ -84,26 +72,5 @@ var _ = Describe("Where", Ordered, func() {
 		func() gorp.Snapshot { return whereDB },
 	)
 
-	It("Should return a path error for an invalid regex", func() {
-		var w slave.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(slave.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(slave.MatchWhere(slave.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
+	vectors.ItRejectsInvalidLines(slave.MatchWhere, "name")
 })

@@ -397,6 +397,37 @@ Mode enum {
 `, []string{`@removed write "v1_drop_write_modes"`}, []string{"edit"}),
 	)
 
+	DescribeTable("Should project @unknown drop from the chain",
+		func(ctx SpecContext, chain, live string, dropped bool) {
+			write("schemas/synnax/versions/channel/v0.oracle", chain)
+			r, c := resolver()
+			merged := MustSucceed(versions.MergeLive(ctx, r, c, live))
+			if dropped {
+				Expect(merged).To(ContainSubstring("@unknown drop"))
+			} else {
+				Expect(merged).ToNot(ContainSubstring("@unknown"))
+			}
+		},
+		Entry("into a live file that lacks it", `Mode enum {
+    read = "read"
+
+    @unknown drop
+}
+`, `Mode enum {
+    read = "read"
+}
+`, true),
+		Entry("over a live-only domain", `Mode enum {
+    read = "read"
+}
+`, `Mode enum {
+    read = "read"
+
+    @unknown drop
+}
+`, false),
+	)
+
 	It("Should reject a live resource type the chain does not have", func(
 		ctx SpecContext,
 	) {

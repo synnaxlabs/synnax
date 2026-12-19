@@ -125,13 +125,13 @@ in the Core, a [calculated channel](/reference/channels/calculated) needs no cod
 
 ## Operations
 
-| Operation                                           | Python                                 | TypeScript                           | Use it to                           |
-| --------------------------------------------------- | -------------------------------------- | ------------------------------------ | ----------------------------------- |
-| [Write](/reference/client/write-data)               | `open_writer`, `write`                 | `openWriter`, `write`                | Store samples and stream them live. |
-| [Read](/reference/client/read-data)                 | `read`, `read_latest`, `open_iterator` | `read`, `readLatest`, `openIterator` | Get samples that the Core stored.   |
-| [Stream](/reference/client/stream-data)             | `open_streamer`, `open_async_streamer` | `openStreamer`                       | Get samples as they arrive.         |
-| [Delete](/reference/client/delete-data)             | `delete`                               | `delete`                             | Remove the samples in a time range. |
-| [Export](/reference/client/read-data#export-to-csv) | `read_csv`, `read_tdms`                | `readCSV`, `readTDMS`                | Save samples to a CSV or TDMS file. |
+| Operation                                           | Python                                                        | TypeScript                           | Use it to                           |
+| --------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------ | ----------------------------------- |
+| [Write](/reference/client/write-data)               | `open_writer`, `open_async_writer`, `write`                   | `openWriter`, `write`                | Store samples and stream them live. |
+| [Read](/reference/client/read-data)                 | `read`, `read_latest`, `open_iterator`, `open_async_iterator` | `read`, `readLatest`, `openIterator` | Get samples that the Core stored.   |
+| [Stream](/reference/client/stream-data)             | `open_streamer`, `open_async_streamer`                        | `openStreamer`                       | Get samples as they arrive.         |
+| [Delete](/reference/client/delete-data)             | `delete`                                                      | `delete`                             | Remove the samples in a time range. |
+| [Export](/reference/client/read-data#export-to-csv) | `read_csv`, `read_tdms`                                       | `readCSV`, `readTDMS`                | Save samples to a CSV or TDMS file. |
 
 Each operation is a method on the client.
 
@@ -139,17 +139,19 @@ Each operation is a method on the client.
 
 ## Languages
 
-| Language   | Package                                                                         | Runs on                                                |
-| ---------- | ------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows       |
-| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, or later, a browser, Deno, or Bun |
+| Language   | Package                                                                         | Runs on                                                    |
+| ---------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Python     | [`synnax`](https://pypi.org/project/synnax/) on PyPI                            | Python 3.13 or later on Linux, macOS, or Windows           |
+| TypeScript | [`@synnaxlabs/client`](https://www.npmjs.com/package/@synnaxlabs/client) on npm | Node.js 22.20, 24.5, 26, or later, a browser, Deno, or Bun |
 
-The TypeScript client is an ES module only. It works the same in Node.js and in a
-browser.
+The TypeScript client is an ES module only. In the supported Node.js versions,
+`require()` also loads it. It works the same in Node.js and in a browser.
 
 The Python client follows [SPEC 0](https://scientific-python.org/specs/spec-0000/), the
 support schedule of NumPy, pandas, and SciPy. Each Python version gets support for three
-years after its first release. The client supports Python 3.13, 3.14, and 3.15.
+years after its first release. The client supports Python 3.13, 3.14, and 3.15. It also
+supports each minor release of NumPy and pandas from the last two years that has wheels
+for your Python version and platform.
 
 Use a client with the same major and minor version as your Core. The patch version can
 differ. For example, use client <Releases.Version train /> with Core <Releases.Version
@@ -160,27 +162,41 @@ TypeScript client cannot read the replies of the Core, its connection status sho
 ### Python client support
 
 The Python client is pure Python, but some of its dependencies, such as NumPy and
-pandas, are not. The client supports the platforms where these dependencies have wheels:
+pandas, are not. The client supports 64-bit CPython 3.13, 3.14, and 3.15 on the
+platforms where these dependencies have wheels. Each pull request that changes the
+client or the Core runs the tests in the third column. A nightly run also runs the tests
+in the fourth column. The last column shows where the tests connect to a Core:
 
-| Platform | Supported                                                               |
-| -------- | ----------------------------------------------------------------------- |
-| Python   | CPython 3.13, 3.14, and 3.15, 64-bit                                    |
-| Linux    | x86_64 and aarch64, with glibc 2.27 or later, or with musl 1.2 or later |
-| macOS    | 11 or later on Apple silicon, and 10.15 or later on Intel               |
-| Windows  | x64 and ARM64                                                           |
+| Platform                 | System version      | Each pull request                  | Nightly                                   | With a Core |
+| ------------------------ | ------------------- | ---------------------------------- | ----------------------------------------- | ----------- |
+| Linux x86_64             | glibc 2.27 or later | Python 3.13, 3.14, 3.14t, and 3.15 | Python 3.15t                              | Yes         |
+| Linux aarch64            | glibc 2.27 or later | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
+| Linux x86_64 and aarch64 | musl 1.2 or later   | Python 3.13 and 3.15               | None                                      | No          |
+| macOS on Apple silicon   | 11 or later         | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
+| macOS on Intel           | 10.15 or later      | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
+| Windows x64              |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
+| Windows ARM64            |                     | None                               | Python 3.13, 3.14, 3.14t, 3.15, and 3.15t | Yes         |
 
-This includes Alpine Linux, and 64-bit Raspberry Pi OS or an NVIDIA Jetson, where no
-Core or Driver runs. The client also runs on free-threaded CPython 3.14t and later,
-which has no global interpreter lock, so its threads run in parallel. On an Intel Mac,
-3.14t needs macOS 14 or later.
+The musl test is a short check on Alpine Linux that installs the client, and it does not
+run for a change to only the Core.
+
+The supported platforms include Alpine Linux, and 64-bit Raspberry Pi OS or an NVIDIA
+Jetson, where no Core or Driver runs. The client also runs on free-threaded CPython
+3.14t and later, which has no global interpreter lock, so its threads run in parallel.
+On an Intel Mac, 3.14t needs macOS 14 or later.
 
 The client has best-effort support on 32-bit Raspberry Pi OS. PyPI has no 32-bit Arm
 wheels for NumPy and pandas, but Raspberry Pi OS sets pip to also get wheels from
 [piwheels](https://www.piwheels.org). Piwheels builds wheels only for the Python of each
 Raspberry Pi OS release. On the release based on Debian 13 (Trixie), pip installs the
 client and each of its dependencies from wheels for the system Python 3.13. Use pip in a
-virtual environment, not uv: uv does not read the pip setting that adds piwheels. We do
-not test the client on a 32-bit operating system.
+virtual environment, not uv: uv does not read the pip setting that adds piwheels. If
+`import synnax` fails because `libopenblas.so.0` is missing, run
+`sudo apt install libopenblas0`: the piwheels build of NumPy needs it.
+
+Each night, we install the client from wheels on 32-bit Debian 13 for ARMv7 and run the
+client tests that need no Core. We do not test on Raspberry Pi OS itself, on a Raspberry
+Pi, or on an ARMv6 board, such as the first Raspberry Pi Zero.
 
 The Python client does not support:
 
@@ -199,18 +215,66 @@ The TypeScript client supports:
   that use post-quantum key exchange with the Core. When Node.js ends support for a
   line, the next client release drops it.
 - **TypeScript** -> each version less than two years old. Set `moduleResolution` to
-  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later.
+  `bundler` or `nodenext`, and set `lib` and `target` to `ES2024` or later. Each pull
+  request checks the types of the packed client with the newest patch of each minor
+  version.
 - **Browsers** -> each version that is
-  [Baseline Widely available](https://web.dev/baseline), and at least Chrome 122,
-  Firefox 127, or Safari 17.4.
+  [Baseline Widely available](https://web.dev/baseline), and at least Chrome, Chrome for
+  Android, or Edge 122, Firefox 127, or Safari or iOS Safari 17.4.
+- **Web workers** -> a dedicated web worker in each supported browser.
 - **Deno and Bun** -> the latest stable release. Deno needs the `--allow-net` and
   `--allow-env=NODE_ENV` flags, and the flags in
   [connect to Synnax Desktop](/reference/client/connect#connect-to-synnax-desktop) to
   find Synnax Desktop.
+- **Electron** -> Electron 39 or later, which bundles Node.js 22.20 or later. In the
+  main process, the client works as it does in Node.js: it trusts the operating system
+  certificate store, reads the proxy variables, and accepts `caCert`. In a renderer, the
+  client works as it does in a browser, also with `nodeIntegration`: it sends requests
+  with the certificates and proxy that Chromium uses, and it does not read the
+  [environment variables](/reference/client/connect#connect-with-environment-variables)
+  or find Synnax Desktop. `caCert` in a renderer throws a `ValidationError`. To trust a
+  CA certificate of your own, connect from the main process.
+
+The client has best-effort support in React Native apps built with Expo 58 or later. No
+test runs on a phone, and we fix problems that users report. Install
+`react-native-get-random-values`, and import it before you create the client. Without
+it, the constructor throws `UnsupportedRuntimeError`. Do not set
+`EXPO_PUBLIC_USE_RN_FETCH`: the client reads stored data through the `fetch` of Expo,
+which Expo installs by default.
+
+We test the client on these platforms. Each pull request that changes the client or the
+Core runs the tests in the second column. A nightly run also runs the tests in the third
+column. The last column shows which of these tests connect to a Core. We do not test the
+client on an Intel Mac.
+
+| Platform               | Each pull request                                                            | Nightly                                               | With a Core                   |
+| ---------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------- |
+| Linux x64              | Node.js 22, 24, and 26, Deno, Bun, Electron, three browsers, and web workers | The latest Deno, Bun, and Electron                    | All except Electron           |
+| Linux ARM64            | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
+| macOS on Apple silicon | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
+| Windows x64            | None                                                                         | Node.js 22, 24, and 26, Deno, Bun, and three browsers | Node.js 26 and three browsers |
+| Windows ARM64          | None                                                                         | Node.js 26 and three browsers                         | Node.js 26 and three browsers |
+
+The Node.js tests include the oldest supported releases, 22.20 and 24.5. The Electron
+test on each pull request uses Electron 39. The browsers are Chromium, Firefox, and
+WebKit. The web worker test runs the client in a dedicated web worker in each of them.
+The Deno, Bun, Electron, and web worker tests are short checks of the packed client. On
+pull requests, so are the Firefox and WebKit tests. The nightly run runs the full tests
+in both.
+
+Each pull request also installs the client on Alpine Linux x64 with Node.js 22.20, 24.5,
+and 26, and tests it with no Core.
+
+Each pull request also checks that the syntax and the browser APIs of the client exist
+in the oldest supported browsers. This check reads the code and runs no browser. A
+nightly run loads the client in Chrome 122 and Firefox 127 on Linux x64. Edge 122 and
+Chrome for Android 122 use the same engine as Chrome 122. No test runs Safari 17.4 or
+iOS Safari 17.4.
 
 The TypeScript client does not support:
 
 - **Cloudflare Workers and the Vercel Edge runtime** -> the client starts a connection
   check loop and opens a stream that stays open. These runtimes stop the work of a
   request when it ends. The constructor throws `UnsupportedRuntimeError` in them.
-- **React Native** -> it does not have the stream APIs that file downloads use.
+- **React Native without Expo** -> its `fetch` cannot stream a response, so reads of
+  stored data and file downloads fail.

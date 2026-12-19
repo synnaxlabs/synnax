@@ -52,7 +52,7 @@
       "ignoreDependencies": ["vscode"]
     },
     "x/ts": {
-      "entry": ["src/index.ts!", "src/bench/index.ts"],
+      "entry": ["src/index.ts!"],
       "project": ["src/**/*.ts!"]
     },
     "console": {
@@ -107,6 +107,9 @@
     "site/www": {
       "entry": ["src/pages/**/*.astro!"],
       "project": ["src/**/*.{ts,tsx,astro}!"]
+    },
+    "configs/bench": {
+      "project": ["*.ts!"]
     },
     "configs/eslint": {
       "project": ["*.ts!", "rules/**/*.ts!"]

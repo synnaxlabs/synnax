@@ -135,10 +135,7 @@ func WordValues(
 			validate.ErrValidation, "enumeration %s does not exist", st.Enumeration,
 		)
 	}
-	values := make(map[string]float64, len(en.Entries))
-	for _, e := range en.Entries {
-		values[e.Key] = e.Value
-	}
+	values := entryValues(en)
 	out := make([]float64, len(st.Words))
 	for i, w := range st.Words {
 		if out[i], ok = values[w.Entry]; !ok {
@@ -186,36 +183,39 @@ func (s *Service) Enumerations(
 // its fields link. A word must name an entry of its field's enumeration.
 func newEnumerationReference(
 	enumerations *enumeration.Service,
-) *gorp.KeyReference[Key, ICD, enumeration.Key] {
-	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
-		Name:    "enumeration",
-		Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
-		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
-			var refs []enumeration.EntryRef
-			for _, f := range linkedFields(*ic) {
-				if f.states.Enumeration != target {
-					continue
+) *gorp.KeyReference[Key, *ICD, enumeration.Key] {
+	return enumeration.NewReference(
+		enumerations,
+		enumeration.ReferenceConfig[Key, *ICD]{
+			Name:    "enumeration",
+			Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
+			Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
+				var refs []enumeration.EntryRef
+				for _, f := range linkedFields(*ic) {
+					if f.states.Enumeration != target {
+						continue
+					}
+					for k, w := range f.states.Words {
+						at := []string{"words", strconv.Itoa(k), "entry"}
+						refs = append(refs, enumeration.EntryRef{
+							Path: slices.Concat(f.indexPath, at),
+							Key:  w.Entry,
+						})
+					}
 				}
-				for k, w := range f.states.Words {
-					at := []string{"words", strconv.Itoa(k), "entry"}
-					refs = append(refs, enumeration.EntryRef{
-						Path: slices.Concat(f.indexPath, at),
-						Key:  w.Entry,
-					})
+				return refs
+			},
+			Locate: func(ic *ICD, target enumeration.Key) []string {
+				for _, f := range linkedFields(*ic) {
+					if f.states.Enumeration == target {
+						return slices.Concat(f.indexPath, []string{"enumeration"})
+					}
 				}
-			}
-			return refs
+				return nil
+			},
+			Retarget: retargetFields(enumerations),
 		},
-		Locate: func(ic *ICD, target enumeration.Key) []string {
-			for _, f := range linkedFields(*ic) {
-				if f.states.Enumeration == target {
-					return slices.Concat(f.indexPath, []string{"enumeration"})
-				}
-			}
-			return nil
-		},
-		Retarget: retargetFields(enumerations),
-	})
+	)
 }
 
 // newEnumerationReader returns a function that reads the enumeration with a key in tx,
@@ -306,11 +306,11 @@ func entryValues(en enumeration.Enumeration) map[string]float64 {
 // removing an entry removes the words that name it in the same transaction.
 func (s *Service) dropRemovedWords(
 	enumerations *enumeration.Service,
-) func(context.Context, gorp.Tx, ICD) error {
-	return func(ctx context.Context, tx gorp.Tx, ic ICD) error {
+) func(context.Context, gorp.Tx, *ICD) error {
+	return func(ctx context.Context, tx gorp.Tx, ic *ICD) error {
 		read := newEnumerationReader(ctx, tx, enumerations)
 		var acts []Action
-		for _, f := range linkedFields(ic) {
+		for _, f := range linkedFields(*ic) {
 			en, err := read(f.states.Enumeration)
 			if err != nil {
 				return err

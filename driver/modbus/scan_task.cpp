@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/modbus/device/server.h"
@@ -33,11 +34,6 @@ bool separate_connections(const device::Serial &a, const device::Serial &b) {
 }
 
 ScanCommandArgs::ScanCommandArgs(x::json::Parser &parser) {
-    if (!parser.has("server_connection")) {
-        this->connection = device::ConnectionConfig(parser.child("connection"));
-        this->requests = device::RequestConfig(parser.optional_child("requests"));
-        return;
-    }
     const auto conn = srv::parse_connection(parser.child("server_connection"));
     const auto policy = srv::RequestPolicy::parse(
         parser.optional_child("request_policy")

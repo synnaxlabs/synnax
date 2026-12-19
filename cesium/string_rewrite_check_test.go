@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -31,6 +30,8 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 			idx, num, str  cesium.ChannelKey
 			keys, readKeys []cesium.ChannelKey
 		)
+		// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 		// value is the string of sample n with prefix, whose length changes with n.
 		value := func(prefix string, n int) string {
 			return strings.Repeat(prefix, n%7) + strconv.Itoa(n)
@@ -75,7 +76,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			Expect(w.Close()).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
 		}
 		// samples returns the numbers and the strings of a frame of num and str.
 		samples := func(fr cesium.Frame) ([]int64, []string) {
@@ -101,7 +102,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 					nums []int64
 					strs []string
 				)
-				for ok := iter.SeekFirst(); ok; ok = iter.Next(cesium.AutoSpan) {
+				for ok := iter.SeekFirst(ctx); ok; ok = iter.Next(ctx, cesium.AutoSpan) {
 					ns, ss := samples(iter.Value())
 					nums, strs = append(nums, ns...), append(strs, ss...)
 				}
@@ -114,6 +115,10 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 					Channels: readKeys,
 				}))
 			}
+			// A read that stays open across each delete and write reads the newest
+			// state at each seek.
+			kept := openIter()
+			DeferCleanup(func() { Expect(kept.Close()).To(Succeed()) })
 			reads := []func() ([]int64, []string){
 				func() ([]int64, []string) {
 					return samples(MustSucceed(db.Read(
@@ -127,6 +132,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 					defer func() { Expect(iter.Close()).To(Succeed()) }()
 					return readIter(iter)
 				},
+				func() ([]int64, []string) { return readIter(kept) },
 			}
 			wantNums := make([]int64, 0, 10)
 			wantStrs := make([]string, 0, 10)
@@ -149,21 +155,7 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				wantStrs = append(wantStrs, value("a", n))
 			}
 			expectRead(wantNums, wantStrs)
-			// A delete that cuts the stamps of the clock of an open read freezes the
-			// read: it keeps the samples of its last load until it closes.
-			held := openIter()
-			DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
-			first := slices.Clone(wantNums)
-			firstStrs := slices.Clone(wantStrs)
-			expectHeld := func() {
-				GinkgoHelper()
-				nums, strs := readIter(held)
-				Expect(nums).To(Equal(first))
-				Expect(strs).To(Equal(firstStrs))
-			}
-			expectHeld()
-
-			Expect(db.DeleteTimeRange(ctx, keys, (12 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (12 * telem.SecondTS).Range(
 				16*telem.SecondTS,
 			))).To(Succeed())
 			write(ctx, "bbb", 12, 15, 3)
@@ -171,18 +163,15 @@ var _ = Describe("Check: strings that a write puts back in a deleted time range"
 				wantNums[n-10], wantStrs[n-10] = int64(3000+n), value("bbb", n)
 			}
 			expectRead(wantNums, wantStrs)
-			expectHeld()
 
-			Expect(db.DeleteTimeRange(ctx, keys, (10 * telem.SecondTS).Range(
+			Expect(db.DeleteTimeRange(ctx, keys, nil, (10 * telem.SecondTS).Range(
 				20*telem.SecondTS,
 			))).To(Succeed())
 			expectRead(nil, nil)
-			expectHeld()
 			write(ctx, "c", 10, 19, 2)
 			for n := 10; n <= 19; n++ {
 				wantNums[n-10], wantStrs[n-10] = int64(1000+n), value("c", n)
 			}
 			expectRead(wantNums, wantStrs)
-			expectHeld()
 		})
 	})

@@ -20,7 +20,8 @@ import synnax as sy
 from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
-from tests.channel import RetrieveCounter
+from tests.channel import RetrieveCounter, create_indexed
+from tests.user import create_user_client
 from x.strings import random_name
 from x.testutil import assert_eventually
 
@@ -61,6 +62,35 @@ def create_valve_set(
         retrieve_if_name_exists=True,
     )
     return press_end_cmd_time, press_en_cmd, press_en, daq_time
+
+
+def acquire_sequence(
+    client: sy.Synnax, cmd: sy.Channel, state: sy.Channel
+) -> Controller:
+    """Acquires a controller that writes the valve command and reads its state."""
+    return client.control.acquire(
+        name="Basic Valve Toggle", read=[state.key], write=[cmd.key]
+    )
+
+
+def acquire_daq(client: sy.Synnax, cmd: sy.Channel, state: sy.Channel) -> Controller:
+    """Acquires a controller that reads the valve command and writes its state, as a
+    simulated DAQ does."""
+    return client.control.acquire(
+        name="Basic Valve Toggle", read=[cmd.key], write=[state.key]
+    )
+
+
+def cycle_valve(auto: Controller, cmd: sy.Channel, state: sy.Channel) -> bool:
+    """Opens and then closes the valve.
+
+    :returns: Whether the state acknowledged both commands within two seconds.
+    """
+    auto[cmd.key] = True
+    opened = auto.wait_until(lambda c: c[state.key], timeout=2 * sy.TimeSpan.SECOND)
+    auto[cmd.key] = False
+    closed = auto.wait_until(lambda c: not c[state.key], timeout=2 * sy.TimeSpan.SECOND)
+    return opened and closed
 
 
 def acknowledge_valve_cycle(
@@ -135,34 +165,16 @@ class TestController:
         def sequence(ev: threading.Event) -> None:
             # Wait for the simulated DAQ to boot up
             ev.wait()
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en.key],
-                write=[press_en_cmd.key],
-            ) as auto:
-                auto[press_en_cmd.key] = True
-                assertions["seq_first_ack"] = auto.wait_until(
-                    lambda c: c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
-                auto[press_en_cmd.key] = False
-                assertions["seq_second_ack"] = auto.wait_until(
-                    lambda c: not c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
+            with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev)
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
 
     def test_remains_true_for_false(self, client: sy.Synnax) -> None:
         """Should return False when the condition stops holding during the window."""
@@ -173,24 +185,10 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     acked.set()
                     assertions["remained_true"] = auto.remains_true_for(
                         lambda c: not c[press_en.key],
@@ -200,11 +198,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence has observed
@@ -221,8 +215,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert not assertions["remained_true"]
 
     def test_remains_true_for_true(self, client: sy.Synnax) -> None:
@@ -233,24 +226,10 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     assertions["remained_true"] = auto.remains_true_for(
                         lambda c: not c[press_en.key],
                         duration=100 * sy.TimeSpan.MILLISECOND,
@@ -259,11 +238,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence finishes, so
@@ -275,8 +250,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
 
     def test_remains_true_for_target_percent(self, client: sy.Synnax) -> None:
@@ -289,24 +263,10 @@ class TestController:
         stop = threading.Event()
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
             try:
-                with client.control.acquire(
-                    name="Basic Valve Toggle",
-                    read=[press_en.key],
-                    write=[press_en_cmd.key],
-                ) as auto:
-                    auto[press_en_cmd.key] = True
-                    assertions["seq_first_ack"] = auto.wait_until(
-                        lambda c: c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
-                    auto[press_en_cmd.key] = False
-                    assertions["seq_second_ack"] = auto.wait_until(
-                        lambda c: not c[press_en.key],
-                        timeout=2 * sy.TimeSpan.SECOND,
-                    )
+                with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                    assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                     acked.set()
                     c = 0
 
@@ -325,11 +285,7 @@ class TestController:
                 stop.set()
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Keep publishing closed-valve samples until the sequence has observed
@@ -350,8 +306,7 @@ class TestController:
 
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
         assert assertions["remained_true_count"] > 0
 
@@ -374,23 +329,9 @@ class TestController:
         assertions: dict[str, bool | int] = {}
 
         def sequence(ev: threading.Event) -> None:
-            # Wait for the simulated DAQ to boot up
             ev.wait()
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en.key],
-                write=[press_en_cmd.key],
-            ) as auto:
-                auto[press_en_cmd.key] = True
-                assertions["seq_first_ack"] = auto.wait_until(
-                    lambda c: c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
-                auto[press_en_cmd.key] = False
-                assertions["seq_second_ack"] = auto.wait_until(
-                    lambda c: not c[press_en.key],
-                    timeout=2 * sy.TimeSpan.SECOND,
-                )
+            with acquire_sequence(client, press_en_cmd, press_en) as auto:
+                assertions["acked"] = cycle_valve(auto, press_en_cmd, press_en)
                 c = 0
 
                 def is_closed(auto: Controller) -> bool:
@@ -404,11 +345,7 @@ class TestController:
                 assertions["remained_true_count"] = c
 
         def daq(ev: threading.Event) -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 if not acknowledge_valve_cycle(auto, press_en_cmd, press_en, ev):
                     return
                 # Publish closed samples until the sequence's callback answers one, so
@@ -424,8 +361,7 @@ class TestController:
         observing = threading.Event()
         run_sequence_and_daq(sequence, daq)
 
-        assert assertions["seq_first_ack"]
-        assert assertions["seq_second_ack"]
+        assert assertions["acked"]
         assert assertions["remained_true"]
         assert assertions["remained_true_count"] > 0
 
@@ -433,11 +369,7 @@ class TestController:
         """Test that the controller raises a KeyError when a channel is not found"""
         _, press_en_cmd, press_en, _ = create_valve_set(client)
         with pytest.raises(KeyError, match=r"Channel .* not found in controller state"):
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 v = auto[press_en.key]
                 assert v is None
 
@@ -619,11 +551,7 @@ class TestController:
                 seq_one_done.wait(HANDSHAKE_TIMEOUT)
 
         def daq() -> None:
-            with client.control.acquire(
-                name="Basic Valve Toggle",
-                read=[press_en_cmd.key],
-                write=[press_en.key],
-            ) as auto:
+            with acquire_daq(client, press_en_cmd, press_en) as auto:
                 acknowledge_valve_cycle(auto, press_en_cmd, press_en, daq_ready)
 
         t1 = threading.Thread(target=sequence_one)
@@ -908,6 +836,133 @@ class TestControllerChannelResolution:
             counter.count = 0
             assert not hasattr(ctrl, "__array__")
             assert counter.count == 0
+
+
+@pytest.mark.control
+class TestControllerWrite:
+    """Tests of what a controller takes control of and writes."""
+
+    def test_authority_per_channel(self, client: sy.Synnax) -> None:
+        """Should give each write channel its authority from the list, and the index
+        channel the highest one of its data channels."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        virtual = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="authorities",
+            read=None,
+            write=[a.key, virtual.name, b.key],
+            write_authorities=[10, 20, 30],
+        ):
+            held = {
+                ch.key: client.control.retrieve(key=ch.key)
+                for ch in (a, virtual, b, idx)
+            }
+        assert {k: s.authority for k, s in held.items() if s is not None} == {
+            a.key: 10,
+            virtual.key: 20,
+            b.key: 30,
+            idx.key: 30,
+        }
+
+    def test_authority_of_listed_index(self, client: sy.Synnax) -> None:
+        """Should keep the order of the list when it holds an index channel."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="authorities",
+            read=None,
+            write=[data.key, idx.key],
+            write_authorities=[10, 20],
+        ):
+            held = [client.control.retrieve(key=ch.key) for ch in (data, idx)]
+        assert [s.authority for s in held if s is not None] == [10, 20]
+
+    def test_set_authority_on_shared_index(self, client: sy.Synnax) -> None:
+        """Should move the index channel with one of its data channels, so that another
+        controller can take that channel."""
+        idx, a = create_indexed(client, sy.DataType.FLOAT64)
+        b = client.channels.create(
+            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
+        )
+        with client.control.acquire(
+            name="handoff", read=None, write=[a.key, b.key]
+        ) as ctrl:
+            ctrl.set_authority(a.key, authority=50)
+            held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
+        assert [s.authority for s in held if s is not None] == [50, 255, 50]
+
+    def test_repeated_channel(self, client: sy.Synnax) -> None:
+        """Should take a channel once when the list names it by name and by key."""
+        _, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="repeat", read=[data.key], write=[data.name, data.key]
+        ) as ctrl:
+            ctrl.set(data.name, 5)
+            assert_echoed(ctrl, data.key, 5)
+
+    def test_stamps(self, client: sy.Synnax) -> None:
+        """Should store each command with a time that rises."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        before = sy.Timestamp.now()
+        with client.control.acquire(name="stamps", read=None, write=[data.key]) as ctrl:
+            ctrl.set(data.key, 1)
+            ctrl.set({data.key: 2})
+        stored = client.read(sy.TimeRange.MAX, [idx.key, data.key])
+        assert list(stored[data.key]) == [1, 2]
+        first, second = stored[idx.key].to_numpy().astype("int64")
+        assert before - 10 * sy.TimeSpan.SECOND < first < second
+
+    def test_set_index_channel(self, client: sy.Synnax) -> None:
+        """Should refuse a command to an index channel, and keep control."""
+        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        with client.control.acquire(
+            name="index", read=[data.key], write=[data.key, idx.key]
+        ) as ctrl:
+            with pytest.raises(sy.ValidationError, match="index channel"):
+                ctrl.set(idx.name, 1)
+            with pytest.raises(sy.ValidationError, match="index channel"):
+                ctrl.set({data.key: 1, idx.key: 1})
+            ctrl.set(data.key, 7)
+            assert_echoed(ctrl, data.key, 7)
+
+
+@pytest.mark.control
+@pytest.mark.access
+class TestControllerAcquireFailure:
+    """Tests that a failed acquire releases what it opened."""
+
+    def test_failed_read_lookup_releases_control(self, client: sy.Synnax) -> None:
+        """Should release the write channels when a read channel cannot be looked up"""
+        cmd, hidden = (
+            client.channels.create(
+                name=f"test_{random_name()}",
+                virtual=True,
+                data_type=sy.DataType.FLOAT64,
+            )
+            for _ in range(2)
+        )
+        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="control",
+                objects=[
+                    cmd.resource_id,
+                    sy.resource.ID(type="framer", key=str(cmd.key)),
+                ],
+                actions=["retrieve", "create"],
+                role=role.key,
+            )
+        )
+        _, user_client = create_user_client(client, role.key)
+        with pytest.raises(sy.AccessDenied):
+            user_client.control.acquire(
+                name="failed_acquire", read=[hidden.name], write=[cmd.key]
+            )
+        assert client.control.retrieve(key=cmd.key) is None
 
 
 @pytest.mark.control

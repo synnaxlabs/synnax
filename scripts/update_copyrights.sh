@@ -106,19 +106,21 @@ has_supported_extension() {
     esac
 }
 
-# Resolve per-extension header properties into globals: HEADER, HEADER_LINES,
-# LEADING_LINE_RE (a regex; when non-empty and the file's first line matches it, that
-# line is preserved above the header — shebangs, the cmd `@echo off` directive that must
-# stay first to suppress command echo, and the astro `---` frontmatter fence that must
-# open the file, with the header living inside the frontmatter as a // comment),
-# LEADING_BLANK (1 if a blank line separates the leading line from the header; astro
-# sets 0 because prettier strips blanks adjacent to the frontmatter fences), and
-# TRAILING_BLANK (1 if the canonical layout puts a blank line between the header and the
-# file body, 0 otherwise), and FENCE (a closing delimiter that may sit directly after
-# the header with no separating blank — astro's `---` for comment-only frontmatter; a
-# normal trailing blank is still emitted when real body content follows). HEADER_LINES
-# describes the canonical new header — the size of an *existing* header is detected
-# dynamically.
+# Resolve per-extension header properties into globals:
+# - HEADER and HEADER_LINES: the canonical new header. The size of an existing header is
+#   detected on its own.
+# - LEADING_LINE_RE: when non-empty and the first line of a file matches it, the line
+#   stays above the header: a shebang, the cmd `@echo off` that must stay first, the
+#   glsl `#version`, or the astro `---` fence, with the header inside the frontmatter
+#   as a // comment.
+# - HOIST_LEADING: 1 when a line that matches LEADING_LINE_RE below the first line moves
+#   to the top. Glsl sets it, because WebGL rejects a `#version` that is not first.
+# - LEADING_BLANK: 1 when a blank line separates the leading line from the header. Astro
+#   sets 0, because prettier strips blank lines next to the frontmatter fences.
+# - TRAILING_BLANK: 1 when a blank line separates the header from the file body.
+# - FENCE: a closing delimiter that may follow the header with no blank line, as
+#   astro's `---` does for comment-only frontmatter. A body after it still gets the
+#   trailing blank.
 resolve_header_for_ext() {
     local ext="$1"
     LEADING_LINE_RE=""

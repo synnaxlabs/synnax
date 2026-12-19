@@ -74,3 +74,12 @@ describe("Staleness.TimeoutField", () => {
     expect(value(path.stalenessTimeout)).toBe(THREE_SECONDS);
   });
 });
+
+describe("Staleness.checkTimeout", () => {
+  it("should accept a timeout as a number of nanoseconds", () => {
+    expect(Staleness.checkTimeout(Number(TimeSpan.seconds(3).valueOf()))).toBeNull();
+    expect(Staleness.checkTimeout(Number(TimeSpan.milliseconds(10).valueOf()))).toBe(
+      "Timeout must be 1s or more",
+    );
+  });
+});

@@ -29,7 +29,7 @@ type Writer struct {
 	tx         gorp.Tx
 	status     status.Writer
 	statuses   *status.Service
-	table      *gorp.Table[Key, Device]
+	table      *gorp.Table[Key, *Device]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -112,22 +112,22 @@ func (w Writer) Update(
 	var prev, next Device
 	var left bool
 	if err := w.table.NewUpdate().
-		Where(gorp.MatchKeys[Key, Device](key)).
-		ChangeErr(func(_ gorp.Context, d Device) (Device, error) {
-			prev = d
-			updated, err := change(d)
+		Where(gorp.MatchKeys[Key, *Device](key)).
+		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
+			prev = *d
+			updated, err := change(*d)
 			if err != nil {
-				return Device{}, err
+				return nil, err
 			}
-			if group.KeptOnMove(holder(d), holder(updated), d.Group, updated.Group) {
+			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
-				return Device{}, err
+			if err := updated.Validate(); err != nil {
+				return nil, err
 			}
 			next = updated
-			return updated, nil
+			return &updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -148,7 +148,7 @@ func (w Writer) Update(
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Device](keys...)).
+		Where(gorp.MatchKeys[Key, *Device](keys...)).
 		Exec(ctx, w.tx)
 }
 

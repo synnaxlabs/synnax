@@ -130,6 +130,29 @@ func (t *textBench) editOthers(b *testing.B, n int) {
 	}
 }
 
+// addMembers creates n more channels in the channel's folder, in one transaction.
+func (t *textBench) addMembers(b *testing.B, n int) {
+	b.Helper()
+	ctx := b.Context()
+	if err := t.db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := t.layer.Channel.NewWriter(tx)
+		for range n {
+			ch := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &t.folder.Key,
+			}
+			if err := w.Create(ctx, &ch); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatalf("failed to create the channels: %v", err)
+	}
+}
+
 // renameFolder renames the channel's folder with no prepared pass, as a group dispatch
 // in a batch does, and edits the holders' text.
 func (t *textBench) renameFolder(b *testing.B, name string) {
@@ -236,6 +259,35 @@ func BenchmarkTextPassAfterEdits(b *testing.B) {
 				name := channeltestutil.UniqueChannelName()
 				b.StartTimer()
 				t.renameFolder(b, name)
+			}
+		})
+	}
+}
+
+// BenchmarkFolderRename measures a folder rename with no prepared pass among 500
+// text-mode Arcs, 10 of which name a channel in the folder, by the count of channels in
+// the folder. A folder name that Arc cannot read in a path makes the rename record each
+// channel. The first rename to such a name cannot edit the 10 Arcs, so they keep the
+// old path, and the measured renames plan no text.
+func BenchmarkFolderRename(b *testing.B) {
+	spaced := func() string { return "f " + channeltestutil.UniqueChannelName() }
+	for _, bc := range []struct {
+		channels int
+		spaced   bool
+	}{{1, false}, {1000, false}, {1000, true}} {
+		b.Run(fmt.Sprintf("channels=%d/spaced=%t", bc.channels, bc.spaced), func(
+			b *testing.B,
+		) {
+			t := openTextBench(b, 500, 10)
+			t.addMembers(b, bc.channels-1)
+			name := channeltestutil.UniqueChannelName
+			if bc.spaced {
+				name = spaced
+				t.renameFolder(b, name())
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				t.renameFolder(b, name())
 			}
 		})
 	}

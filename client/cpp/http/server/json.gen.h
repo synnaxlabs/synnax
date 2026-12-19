@@ -18,10 +18,10 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/http/auth/json.gen.h"
 #include "client/cpp/http/server/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/rack/key.h"
-#include "client/cpp/secret/json.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/tls/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
@@ -189,8 +189,10 @@ inline Server Server::parse(x::json::Parser parser) {
             "max_concurrent_requests",
             6
         ),
-        .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
-                                   : Auth{std::in_place_type<NoneAuth>},
+        .auth = parser.has("auth")
+                  ? ::synnax::http::auth::parse_auth(parser.child("auth"))
+                  : ::synnax::http::auth::Auth{std::in_place_type<
+                        ::synnax::http::auth::NoneAuth>},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
@@ -255,7 +257,7 @@ inline x::json::json Server::to_json() const {
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
     j["max_concurrent_requests"] = this->max_concurrent_requests;
-    j["auth"] = ::synnax::http::server::to_json(this->auth);
+    j["auth"] = ::synnax::http::auth::to_json(this->auth);
     j["health_check"] = this->health_check.to_json();
     j["reads"] = x::json::to_array(this->reads);
     j["writes"] = x::json::to_array(this->writes);
@@ -351,80 +353,6 @@ inline x::json::json RetrieveResponse::to_json() const {
     return j;
 }
 
-inline NoneAuth NoneAuth::parse(x::json::Parser parser) {
-    NoneAuth result;
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json NoneAuth::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["type"] = this->type;
-    return j;
-}
-
-inline BearerAuth BearerAuth::parse(x::json::Parser parser) {
-    BearerAuth result;
-    result.token = parser.required_field<::synnax::secret::Key>("token");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json BearerAuth::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["token"] = this->token.to_json();
-    j["type"] = this->type;
-    return j;
-}
-
-inline BasicAuth BasicAuth::parse(x::json::Parser parser) {
-    BasicAuth result;
-    result.username = parser.required_field<std::string>("username");
-    result.password = parser.required_field<::synnax::secret::Key>("password");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json BasicAuth::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["username"] = this->username;
-    j["password"] = this->password.to_json();
-    j["type"] = this->type;
-    return j;
-}
-
-inline APIKeyHeaderAuth APIKeyHeaderAuth::parse(x::json::Parser parser) {
-    APIKeyHeaderAuth result;
-    result.key = parser.required_field<::synnax::secret::Key>("key");
-    result.header = parser.required_field<std::string>("header");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json APIKeyHeaderAuth::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key.to_json();
-    j["header"] = this->header;
-    j["type"] = this->type;
-    return j;
-}
-
-inline APIKeyQueryParamAuth APIKeyQueryParamAuth::parse(x::json::Parser parser) {
-    APIKeyQueryParamAuth result;
-    result.key = parser.required_field<::synnax::secret::Key>("key");
-    result.parameter = parser.required_field<std::string>("parameter");
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json APIKeyQueryParamAuth::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key.to_json();
-    j["parameter"] = this->parameter;
-    j["type"] = this->type;
-    return j;
-}
-
 inline StringResponse StringResponse::parse(x::json::Parser parser) {
     StringResponse result;
     static_cast<BaseResponse &>(result) = BaseResponse::parse(parser);
@@ -492,22 +420,6 @@ inline x::json::json NullResponse::to_json() const {
         j.update(parent);
     j["expected_value_type"] = this->expected_value_type;
     return j;
-}
-
-inline Auth parse_auth(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "none") return NoneAuth::parse(parser);
-    if (discriminator == "bearer") return BearerAuth::parse(parser);
-    if (discriminator == "basic") return BasicAuth::parse(parser);
-    if (discriminator == "api_key_header") return APIKeyHeaderAuth::parse(parser);
-    if (discriminator == "api_key_query_param")
-        return APIKeyQueryParamAuth::parse(parser);
-    parser.field_err("type", "unknown Auth type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Auth &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 inline Response parse_response(x::json::Parser parser) {

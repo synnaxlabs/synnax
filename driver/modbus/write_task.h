@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/synnax.h"
+#include "client/cpp/task/json.gen.h"
 
 #include "driver/common/write_task.h"
 #include "driver/modbus/block.h"
@@ -97,15 +99,22 @@ protected:
 
 /// @brief writes to coils.
 class CoilWriter final : public BaseWriter<channel::OutputCoil> {
+    /// @brief the most coils one request writes.
+    std::size_t limit;
+
 public:
-    explicit CoilWriter(const std::vector<channel::OutputCoil> &chs): BaseWriter(chs) {}
+    explicit CoilWriter(
+        const std::vector<channel::OutputCoil> &chs,
+        const device::RequestConfig &requests = {}
+    ):
+        BaseWriter(chs), limit(requests.max_write_bits) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
         const common::Sink::Commands &commands
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_BITS, 0)) {
+        for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint8_t> bits(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &value = command(commands, cmds[i]);
@@ -120,16 +129,22 @@ public:
 
 /// @brief writes to holding registers.
 class RegisterWriter final : public BaseWriter<channel::OutputHoldingRegister> {
+    /// @brief the most registers one request writes.
+    std::size_t limit;
+
 public:
-    explicit RegisterWriter(const std::vector<channel::OutputHoldingRegister> &chs):
-        BaseWriter(chs) {}
+    explicit RegisterWriter(
+        const std::vector<channel::OutputHoldingRegister> &chs,
+        const device::RequestConfig &requests = {}
+    ):
+        BaseWriter(chs), limit(requests.max_write_registers) {}
 
     x::errors::Error write(
         const std::shared_ptr<device::Device> &dev,
         const common::Sink::Commands &commands
     ) override {
         const auto cmds = this->commanded(commands);
-        for (const auto &b: block::plan(cmds, MODBUS_MAX_WRITE_REGISTERS, 0)) {
+        for (const auto &b: block::plan(cmds, this->limit, 0)) {
             std::vector<uint16_t> registers(b.count);
             for (std::size_t i = b.first; i < b.last; i++) {
                 const auto &ch = cmds[i];
@@ -190,7 +205,9 @@ const Channel *find_overlap(const std::vector<Channel> &channels, const Other &c
 }
 
 /// @brief configuration for a Modbus write task.
-struct WriteTaskConfig : common::BaseWriteTaskConfig {
+struct WriteTaskConfig : ::synnax::task::PersistConfig {
+    /// @brief the key of the device to write to.
+    std::string device_key;
     /// @brief the properties of the device. Dynamically populated at configure.
     device::Properties props;
     /// @brief the list of writers to use for writing data to the device.
@@ -200,8 +217,10 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         const std::shared_ptr<synnax::Synnax> &client,
         x::json::Parser &cfg
     ):
-        common::BaseWriteTaskConfig(cfg) {
-        auto [server, server_err] = device::retrieve_server(*client, this->device);
+        ::synnax::task::PersistConfig(::synnax::task::PersistConfig::parse(cfg)),
+        device_key(cfg.field<std::string>("device", "")) {
+        if (this->device_key.empty()) cfg.field_err("device", "this field is required");
+        auto [server, server_err] = device::retrieve_server(*client, this->device_key);
         if (server_err) {
             cfg.field_err("device", server_err);
             return;
@@ -228,6 +247,17 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
                     return;
                 }
                 const channel::OutputHoldingRegister reg(*c, this->props.connection);
+                const auto max = this->props.requests.max_write_registers;
+                if (this->props.requests.write_codes == device::WriteCodes::Multiple &&
+                    reg.width() > max) {
+                    ch.field_err(
+                        "data_type",
+                        "needs " + std::to_string(reg.width()) +
+                            " registers, but the device writes at most " +
+                            std::to_string(max) + " per request"
+                    );
+                    return;
+                }
                 if (const auto *other = find_overlap(registers, reg)) {
                     ch.field_err(
                         "address",
@@ -305,9 +335,16 @@ struct WriteTaskConfig : common::BaseWriteTaskConfig {
         for (auto &ch: bits)
             ch.name = names.at(ch.channel);
         if (!coils.empty())
-            writers.push_back(std::make_unique<CoilWriter>(std::move(coils)));
+            writers.push_back(
+                std::make_unique<CoilWriter>(std::move(coils), this->props.requests)
+            );
         if (!registers.empty())
-            writers.push_back(std::make_unique<RegisterWriter>(std::move(registers)));
+            writers.push_back(
+                std::make_unique<RegisterWriter>(
+                    std::move(registers),
+                    this->props.requests
+                )
+            );
         if (!bits.empty())
             writers.push_back(std::make_unique<RegisterBitWriter>(std::move(bits)));
     }

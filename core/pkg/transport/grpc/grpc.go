@@ -58,6 +58,7 @@ import (
 	apiudpsocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
@@ -66,7 +67,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/channel"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
-	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
 	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
@@ -86,6 +86,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
 	grpctcpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server"
 	grpcudpsocket "github.com/synnaxlabs/synnax/pkg/transport/grpc/udp/socket"
+	grpcwebsocketserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/websocket/server"
 )
 
 // Bind constructs the gRPC transport for every API service, binds the API layer's
@@ -107,7 +108,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		ranger.New(&t, errs),
 		rack.New(&t, errs),
 		task.New(&t, errs),
-		device.New(&t, errs),
 		status.New(&t, errs),
 		arc.New(&t, errs),
 		control.New(&t, errs),
@@ -123,6 +123,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		grpcserialport.New(&t, errs),
 		grpccanbus.New(&t, errs),
 		grpcudpsocket.New(&t, errs),
+		grpcwebsocketserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -158,6 +159,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apioidc.RedeemInviteRequest,
 		apisession.CreateResponse,
 	]{}
+	t.AuthOIDCInviteRedeemWithPassword = noop.UnaryServer[
+		apioidc.RedeemInviteWithPasswordRequest,
+		apisession.CreateResponse,
+	]{}
 	t.AuthPasswordCreate = noop.UnaryServer[apipassword.CreateRequest, struct{}]{}
 	t.AuthPasswordRetrieve = noop.UnaryServer[
 		apipassword.RetrieveRequest,
@@ -180,6 +185,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// IMPACT
 	t.ImpactPlan = noop.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]{}
 	t.ImpactApply = noop.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]{}
+	t.ImpactImportPlan = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
+	t.ImpactImportApply = noop.UnaryServer[apiimpact.ImportFile, apiimpact.Response]{}
 
 	// CHANNEL
 	t.ChannelCountLimited = noop.UnaryServer[
@@ -194,10 +201,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
-	t.FrameIterator = noop.StreamServer[
-		apiframer.IteratorRequest,
-		apiframer.IteratorResponse,
-	]{}
 	t.FrameDelete = noop.UnaryServer[apiframer.DeleteRequest, struct{}]{}
 
 	// USER
@@ -276,6 +279,16 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// CAN BUS
 	t.CANBusDispatch = noop.UnaryServer[apicanbus.DispatchRequest, struct{}]{}
 	t.CANBusDelete = noop.UnaryServer[apicanbus.DeleteRequest, struct{}]{}
+
+	// WEBSOCKET SERVER
+	t.WebSocketServerDispatch = noop.UnaryServer[
+		apiwebsocketserver.DispatchRequest,
+		struct{},
+	]{}
+	t.WebSocketServerDelete = noop.UnaryServer[
+		apiwebsocketserver.DeleteRequest,
+		struct{},
+	]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

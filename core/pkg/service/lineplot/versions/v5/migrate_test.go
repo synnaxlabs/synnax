@@ -23,9 +23,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/text"
@@ -55,8 +57,8 @@ func migrateSeed(ctx SpecContext, seed v0.LinePlot) v5.LinePlot {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v0.LinePlot]{DB: db}))
-	Expect(gorp.NewCreate[uuid.UUID, v0.LinePlot]().Entry(&seed).Exec(ctx, db)).
+	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *v0.LinePlot]{DB: db}))
+	Expect(gorp.NewCreate[uuid.UUID, *v0.LinePlot]().Entry(&seed).Exec(ctx, db)).
 		To(Succeed())
 	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 		DB:         db,
@@ -64,9 +66,9 @@ func migrateSeed(ctx SpecContext, seed v0.LinePlot) v5.LinePlot {
 		Migrations: []gorp.Migration{v0.Migration, v5.Migration},
 	})).To(Succeed())
 	var got v5.LinePlot
-	Expect(gorp.NewRetrieve[v5.Key, v5.LinePlot]().
-		Where(gorp.MatchKeys[v5.Key, v5.LinePlot](seed.Key)).
-		Entry(&got).Exec(ctx, db)).To(Succeed())
+	Expect(gorp.BindValue(gorp.NewRetrieve[v5.Key, *v5.LinePlot]().
+		Where(gorp.MatchKeys[v5.Key, *v5.LinePlot](seed.Key)),
+		&got).Exec(ctx, db)).To(Succeed())
 	return got
 }
 
@@ -271,6 +273,32 @@ var _ = Describe("MigrateLinePlot", func() {
 				BeEquivalentTo(10), BeEquivalentTo(11),
 			))
 			Expect(out.Channels.Y2).To(HaveExactElements(BeEquivalentTo(12)))
+		})
+
+		It("Should decode the channels with the options it is given", func(
+			ctx SpecContext,
+		) {
+			byName := json.WithUnmarshalers(json.UnmarshalFromFunc(
+				func(dec *jsontext.Decoder, k *channel.Key) error {
+					if dec.PeekKind() != '"' {
+						return errors.ErrUnsupported
+					}
+					tok, err := dec.ReadToken()
+					if err != nil {
+						return err
+					}
+					if tok.String() == "pump.speed" {
+						*k = 7
+					}
+					return nil
+				},
+			))
+			out := MustSucceed(v5.MigrateLinePlot(ctx, v0.LinePlot{
+				Key: uuid.New(),
+				Data: jsonMap(`{"version": "4.0.0", "channels": {"x1": 0, "x2": 0, ` +
+					`"y1": ["pump.speed"], "y2": [], "y3": [], "y4": []}}`),
+			}, byName))
+			Expect(out.Channels.Y1).To(HaveExactElements(BeEquivalentTo(7)))
 		})
 
 		It("Should preserve Ranges arrays per x-axis", func(ctx SpecContext) {

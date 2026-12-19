@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -51,8 +52,8 @@ func newItemIndex() *gorp.UniqueIndex[uint32, *uniqueItem, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(i **uniqueItem) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: (*i).Folder, Name: (*i).Name}, !(*i).Exempt
+		func(i *uniqueItem) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: i.Folder, Name: i.Name}, !i.Exempt
 		},
 	)
 }
@@ -61,8 +62,8 @@ func newFolderIndex() *gorp.UniqueIndex[string, *uniqueFolder, uniqueSibling] {
 	return gorp.NewUniqueIndex(
 		"sibling",
 		uniqueSpaceName,
-		func(f **uniqueFolder) (uniqueSibling, bool) {
-			return uniqueSibling{Parent: (*f).Parent, Name: (*f).Name}, true
+		func(f *uniqueFolder) (uniqueSibling, bool) {
+			return uniqueSibling{Parent: f.Parent, Name: f.Name}, true
 		},
 	)
 }
@@ -73,13 +74,13 @@ func newItemFolderRef() *gorp.KeyReference[uint32, *uniqueItem, string] {
 		Table:    "folder",
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Place,
-		Targets: func(i **uniqueItem) []string {
-			if (*i).Folder == "" {
+		Targets: func(i *uniqueItem) []string {
+			if i.Folder == "" {
 				return nil
 			}
-			return []string{(*i).Folder}
+			return []string{i.Folder}
 		},
-		Detach: func(i **uniqueItem, _ string) { (*i).Folder = "" },
+		Detach: func(i *uniqueItem, _ string) { i.Folder = "" },
 	})
 }
 
@@ -126,10 +127,10 @@ var _ = Describe("UniqueIndex", func() {
 			}))
 		}
 		createItem = func(ctx context.Context, tx gorp.Tx, i *uniqueItem) error {
-			return items.NewCreate().Entry(&i).Exec(ctx, tx)
+			return items.NewCreate().Entry(i).Exec(ctx, tx)
 		}
 		createFolder = func(ctx context.Context, tx gorp.Tx, f *uniqueFolder) error {
-			return folders.NewCreate().Entry(&f).Exec(ctx, tx)
+			return folders.NewCreate().Entry(f).Exec(ctx, tx)
 		}
 		itemTarget = func(k uint32) gorp.Target { return gorp.NewTarget("item", k) }
 	)
@@ -385,6 +386,159 @@ var _ = Describe("UniqueIndex", func() {
 				itemIndex.Holder(ctx, db, uniqueSibling{Name: "staged"}),
 			)
 			Expect(found).To(BeFalse())
+		})
+
+		It("Should not find a holder that the transaction renamed", func(
+			ctx SpecContext,
+		) {
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "old"})).To(Succeed())
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(createItem(ctx, tx, &uniqueItem{Key: 1, Name: "new"})).To(Succeed())
+			_, found := MustSucceed2(
+				itemIndex.Holder(ctx, tx, uniqueSibling{Name: "old"}),
+			)
+			Expect(found).To(BeFalse())
+			holder, found := MustSucceed2(
+				itemIndex.Holder(ctx, db, uniqueSibling{Name: "old"}),
+			)
+			Expect(found).To(BeTrue())
+			Expect(holder).To(Equal(itemTarget(1)))
+		})
+
+		It("Should not find a holder that the transaction deleted", func(
+			ctx SpecContext,
+		) {
+			pt := uniqueSibling{Name: "pt"}
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(items.NewDelete().
+				Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
+				Exec(ctx, tx)).To(Succeed())
+			_, found := MustSucceed2(itemIndex.Holder(ctx, tx, pt))
+			Expect(found).To(BeFalse())
+			_, found = MustSucceed2(itemIndex.Holder(ctx, db, pt))
+			Expect(found).To(BeTrue())
+		})
+
+		It("Should fail when the entry does not decode", func(ctx SpecContext) {
+			Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "pt"})).To(Succeed())
+			corrupt[uint32, *uniqueItem](ctx, db, 1)
+			Expect(itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"})).Error().
+				To(MatchError(ContainSubstring("failed to decode")))
+		})
+
+		It("Should fail on a transaction that ended", func(ctx SpecContext) {
+			tx := db.OpenTx()
+			Expect(tx.Close()).To(Succeed())
+			Expect(itemIndex.Holder(ctx, tx, uniqueSibling{Name: "pt"})).Error().
+				To(MatchError(txEnded))
+		})
+
+		Describe("Against storage", func() {
+			var (
+				kvs   kv.DB
+				other *gorp.DB
+			)
+			write := func(ctx SpecContext, i *uniqueItem) {
+				GinkgoHelper()
+				Expect(gorp.NewCreate[uint32, *uniqueItem]().Entry(i).Exec(ctx, other)).
+					To(Succeed())
+			}
+			openShared := func(ctx SpecContext, store kv.DB) {
+				db = gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+				StartRun(db.Run)
+				itemIndex = newItemIndex()
+				items = MustOpen(
+					gorp.OpenTable(ctx, gorp.TableConfig[uint32, *uniqueItem]{
+						DB:      db,
+						Name:    "item",
+						Indexes: []gorp.Index[uint32, *uniqueItem]{itemIndex},
+					}),
+				)
+			}
+			// The index of db does not see the writes of other.
+			BeforeEach(func(ctx SpecContext) {
+				kvs = DeferClose(memkv.New())
+				other = gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+				write(ctx, &uniqueItem{Key: 1, Name: "pt"})
+			})
+
+			It("Should scan the table when the index failed to populate", func(
+				ctx SpecContext,
+			) {
+				openShared(
+					ctx,
+					&failOnceDB{DB: kvs, err: errors.New("populate failed")},
+				)
+				tx := db.OpenTx()
+				Expect(itemIndex.Key(ctx, tx, uniqueSibling{Name: "pt"})).
+					Error().To(MatchError(gorp.ErrIndexInvalid))
+				Expect(tx.Close()).To(Succeed())
+				holder, found := MustSucceed2(
+					itemIndex.Holder(ctx, db, uniqueSibling{Name: "pt"}),
+				)
+				Expect(found).To(BeTrue())
+				Expect(holder).To(Equal(itemTarget(1)))
+				_, found = MustSucceed2(
+					itemIndex.Holder(ctx, db, uniqueSibling{Name: "free"}),
+				)
+				Expect(found).To(BeFalse())
+			})
+
+			It("Should find only what storage holds around a commit that fails", func(
+				ctx SpecContext,
+			) {
+				store := &commitHook{}
+				openShared(ctx, DeferClose(store.open()))
+				Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "old"})).
+					To(Succeed())
+				expectStored := func() {
+					GinkgoHelper()
+					holder, found := MustSucceed2(
+						itemIndex.Holder(ctx, db, uniqueSibling{Name: "old"}),
+					)
+					Expect(found).To(BeTrue())
+					Expect(holder).To(Equal(itemTarget(1)))
+					for _, name := range []string{"new", "added"} {
+						_, found = MustSucceed2(
+							itemIndex.Holder(ctx, db, uniqueSibling{Name: name}),
+						)
+						Expect(found).To(BeFalse())
+					}
+				}
+				errCommit := errors.New("commit failed")
+				inFlight := 0
+				store.fail = errCommit
+				store.during = func() {
+					inFlight++
+					expectStored()
+				}
+				Expect(createItem(ctx, db, &uniqueItem{Key: 1, Name: "new"})).
+					To(MatchError(errCommit))
+				Expect(createItem(ctx, db, &uniqueItem{Key: 2, Name: "added"})).
+					To(MatchError(errCommit))
+				Expect(inFlight).To(Equal(2))
+				expectStored()
+			})
+
+			It("Should skip an indexed entry that storage no longer holds", func(
+				ctx SpecContext,
+			) {
+				openShared(ctx, kvs)
+				pt := uniqueSibling{Name: "pt"}
+				_, found := MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeTrue())
+				write(ctx, &uniqueItem{Key: 1, Name: "new"})
+				_, found = MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeFalse())
+				Expect(gorp.NewDelete[uint32, *uniqueItem]().
+					Where(gorp.MatchKeys[uint32, *uniqueItem](1)).
+					Exec(ctx, other)).To(Succeed())
+				_, found = MustSucceed2(itemIndex.Holder(ctx, db, pt))
+				Expect(found).To(BeFalse())
+			})
 		})
 	})
 
@@ -648,6 +802,19 @@ var _ = Describe("UniqueIndex", func() {
 				Expect(items.NewRetrieve().Where(f).Entries(&res).Exec(ctx, db)).
 					To(MatchError(errValues))
 			})
+
+			It("Should allocate at most once to build the filter", func(
+				ctx SpecContext,
+			) {
+				values := func(gorp.Context) ([]uniqueSibling, error) {
+					return []uniqueSibling{{Name: "pt"}}, nil
+				}
+				var f gorp.Filter[uint32, *uniqueItem]
+				Expect(testing.AllocsPerRun(100, func() {
+					f = itemIndex.FilterFunc(values)
+				})).To(BeNumerically("<=", 1))
+				Expect(keysAt(ctx, db, f)).To(ConsistOf(uint32(2)))
+			})
 		})
 	})
 
@@ -694,7 +861,7 @@ var _ = Describe("UniqueIndex", func() {
 					gorp.NewUniqueIndex(
 						"name",
 						uniqueSpaceName,
-						func(i **uniqueItem) (string, bool) { return (*i).Name, true },
+						func(i *uniqueItem) (string, bool) { return i.Name, true },
 					),
 				},
 			})).Error().To(MatchError(ContainSubstring(
@@ -717,7 +884,7 @@ var _ = Describe("UniqueIndex", func() {
 
 		It("Should fail when a populate failed", func(ctx SpecContext) {
 			Expect(gorp.NewCreate[uint32, *uniqueItem]().
-				Entry(new(&uniqueItem{Key: 1, Name: "pt"})).
+				Entry(&uniqueItem{Key: 1, Name: "pt"}).
 				Exec(ctx, db)).To(Succeed())
 			corrupt[uint32, *uniqueItem](ctx, db, 1)
 			openFolders(ctx)

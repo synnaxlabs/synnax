@@ -14,7 +14,7 @@ import type { channel } from "@/channel";
 import type { control } from "@/control";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
-import { createTestClient, TEST_CREDENTIALS } from "@/testutil";
+import { createTestClient, TEST_CREDENTIALS, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -136,6 +136,7 @@ describe("control client", () => {
       const off = live.onChange(() => {});
       try {
         expect(await live.retrieve()).toHaveLength(0);
+        await waitForStreamLive(client.connection);
         const w = await client.openWriter({
           start: TimeStamp.now(),
           channels: [ch.key],
@@ -161,6 +162,7 @@ describe("control client", () => {
       try {
         expect(await none.retrieve()).toHaveLength(0);
         await witness.retrieve();
+        await waitForStreamLive(client.connection);
         const w = await client.openWriter({
           start: TimeStamp.now(),
           channels: [ch.key],

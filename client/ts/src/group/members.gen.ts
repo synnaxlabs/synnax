@@ -25,7 +25,6 @@ export interface MemberRule {
 export const MEMBER_RULES = {
   channel: { scope: "channel", pinned: false },
   color: { scope: "color", pinned: false },
-  device: { scope: "device", pinned: true },
   ethercat_master: { scope: "device", pinned: true },
   http_server: { scope: "device", pinned: true },
   kafka_cluster: { scope: "device", pinned: true },
@@ -47,6 +46,7 @@ export const MEMBER_RULES = {
   table: { scope: "project", pinned: false },
   tcp_server: { scope: "device", pinned: true },
   udp_socket: { scope: "device", pinned: true },
+  websocket_server: { scope: "device", pinned: true },
 } as const satisfies Partial<Record<resource.Type, MemberRule>>;
 
 /** A type that can sit in a group. */

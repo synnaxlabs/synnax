@@ -1,0 +1,308 @@
+---
+title: "CAN read task"
+description: "Read the frames on a CAN bus, and record their values in channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A CAN read task records the values of CAN frames in channels, such as the engine speed
+in frame `0x0CF00400`. Before you start,
+[connect a CAN bus](/reference/hardware/can/connect-bus).
+
+<Divider.Divider x />
+
+## Messages and identifiers
+
+The task reads the [binary messages](/reference/hardware/icds/reference#binary-messages)
+of an [interface control document (ICD)](/reference/hardware/icds). Each message needs a
+**CAN** identifier with the CAN ID of its frames. Two messages of a task cannot match
+the same CAN ID. To use a DBC file,
+[import it](/reference/hardware/icds/import#dbc-files).
+
+Each entry of a task reads the messages of one ICD.
+
+- **Fields** -> the task reads only the fields that have a channel.
+- **Timestamps** -> each sample gets the time that the kernel received its frame.
+- **Bad values** -> when a field fails to decode, the task writes no sample for that
+  frame to the field's index or to any channel on that index. A virtual channel loses
+  only its own sample.
+
+<Divider.Divider x />
+
+## Create a CAN read task
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the bus and select **Create read task**. You can
+   also run the "Create CAN read task" command.
+2. Click **Add entry**.
+3. Select the entry. In **Message format**, select the message, or select **New binary
+   message**.
+4. For a new message, under **Frame**, set **Identifier** to **CAN**, and enter the
+   **ID**. Select **Extended ID** for a 29-bit ID.
+5. Click **Add field** for each value. Select a field to set its start bit and length.
+6. Under **Channel**, set the **Data type**.
+7. Click the dot of a field to turn it on or off.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a channel for each field that the task reads. Rename a channel in
+the **Channel** field.
+
+<Video id="hardware/can/read-task" label="Create and start a CAN read task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the channels and the ICD first.
+
+```python
+import synnax as sy
+from synnax import can
+
+bus = client.can.buses.retrieve(name="Engine")
+time = client.channels.create(
+    name="engine_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+speed = client.channels.create(
+    name="engine_speed", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+speed_field = sy.icd.UnsignedBinaryField(
+    name="speed", start_bit=24, bit_length=16, scale=0.125, units="rpm"
+)
+eec1 = sy.icd.Message(
+    name="EEC1",
+    payload=sy.icd.BinaryPayload(
+        identifier=sy.icd.CANIdentifier(id=0x0CF00400, extended=True),
+        fields=[speed_field],
+    ),
+)
+ic = client.icds.create(sy.ICD(name="Engine", messages=[eec1]))
+
+task = can.ReadTask(
+    name="Engine",
+    device=bus.key,
+    entries=[
+        sy.bus.ReadEntry(
+            icd=ic.key,
+            messages=[
+                sy.icd.ReadMessage(
+                    message=eec1.key,
+                    bindings=[
+                        sy.icd.ReadBinding(field=speed_field.key, channel=speed.key)
+                    ],
+                )
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+TypeScript does not create channels. Create the channels and the ICD first.
+
+```typescript
+import { can } from "@synnaxlabs/client";
+
+const bus = await client.can.buses.retrieve({ name: "Engine" });
+const time = await client.channels.create({
+  name: "engine_time",
+  isIndex: true,
+  dataType: "timestamp",
+});
+const speed = await client.channels.create({
+  name: "engine_speed",
+  index: time.key,
+  dataType: "float64",
+});
+
+const ic = await client.icds.create({
+  name: "Engine",
+  messages: [
+    {
+      name: "EEC1",
+      payload: {
+        format: "binary",
+        identifier: { type: "can", id: 0x0cf00400, extended: true },
+        fields: [
+          {
+            name: "speed",
+            kind: "unsigned",
+            startBit: 24,
+            bitLength: 16,
+            scale: 0.125,
+            units: "rpm",
+          },
+        ],
+      },
+    },
+  ],
+});
+const [eec1] = ic.messages;
+const [speedField] = eec1.payload.fields;
+
+const task = await client.tasks.create({
+  name: "Engine",
+  rack: bus.rack,
+  type: "can_read",
+  config: can.readConfigZ.parse({
+    device: bus.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [
+          {
+            message: eec1.key,
+            bindings: [{ field: speedField.key, channel: speed.key }],
+          },
+        ],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | **CAN bus** in the Console. The key of the bus.           |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
+
+Entry settings:
+
+| Field      | Default | Notes                                                |
+| ---------- | ------- | ---------------------------------------------------- |
+| `icd`      |         | The ICD that holds the messages.                     |
+| `messages` |         | The messages to read, and the channel of each field. |
+| `disabled` | `false` | The task skips a disabled entry.                     |
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item message={"message <name> of ICD <icd> has no CAN identifier"}>
+<Problem.Cause>
+
+The task cannot match frames to a message with no CAN ID.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the message in the ICD editor, set its **Identifier** to **CAN**, and enter the ID.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "message <a> of ICD <icd> matches the same CAN ID 0x<id> as message <b> of ICD <icd>, so the task cannot tell their frames apart"
+  }
+>
+<Problem.Cause>
+
+Two messages match the same CAN ID, or their masks overlap.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Disable one of the entries, or change the ID or mask of one message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
+  }
+>
+<Problem.Cause>
+
+The bus has CAN FD off.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Turn on **CAN FD** for the bus and the interface. Or turn off **CAN FD** in the
+identifier of the message.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a CAN device sends frames on its own, so remove the poll"}>
+<Problem.Cause>
+
+An entry has a query.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Remove `poll` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"a CAN device sends frames on its own, so remove the start request"}>
+<Problem.Cause>
+
+An entry has a start request.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Remove `start_request` from the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Dropped frames"}>
+<Problem.Cause>
+
+Frames came in faster than the task read them, so the kernel dropped some.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read fewer CAN IDs in one task, or lower the load on the Driver's computer.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to decode message"}>
+<Problem.Cause>
+
+A frame does not fit its message, such as a frame that is shorter than its fields.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Fix the message in the ICD. The warning description gives the details.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For interface errors, see
+[connect a CAN bus](/reference/hardware/can/connect-bus#troubleshooting).

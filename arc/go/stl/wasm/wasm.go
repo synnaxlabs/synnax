@@ -59,7 +59,7 @@ type Module struct {
 // error when Strings or Channels is nil or one sample of the node does not fit
 // BatchCapacity, and query.ErrNotFound when the module does not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
-	v := validate.New("arc.wasm")
+	v := validate.New()
 	v.NotNil("strings", w.Strings)
 	v.NotNil("channels", w.Channels)
 	v.Positive("batch_capacity", w.BatchCapacity)
@@ -115,6 +115,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		selIdx:        selIdx,
 		nodeKeySetter: w.NodeKeySetter,
 		stringInputs:  kindFlags(irFn.Inputs, types.KindString),
+		stringSamples: make([][][]byte, len(irFn.Inputs)),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),

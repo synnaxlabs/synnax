@@ -31,12 +31,14 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
+	BeforeEach(func() { DeferCleanup(func() { fs, db = nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
-		db = MustOpen(cesium.Open(
+		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -72,7 +74,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			telem.NewSeries(values),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 	}
 	values := func(ctx context.Context, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
@@ -97,8 +99,8 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		return out
 	}
 
-	It("Should read a pinned segment after a delete empties it, and unlink it after "+
-		"the iterator moves off it", func(ctx SpecContext) {
+	It("Should unlink a segment that a delete empties while an idle read of it stays "+
+		"open, and read on from the next segment", func(ctx SpecContext) {
 		write(ctx, 10, 11)
 		// A later session appends to an open segment, so a reopen after a crash seals
 		// the first one, and the next session starts a new one.
@@ -111,18 +113,16 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, span(0, 15))).
 			To(Succeed())
-		Expect(segments(data)).To(HaveLen(2))
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
-			To(Equal([]int64{10, 11}))
-		Expect(iter.SeekGE(100 * telem.SecondTS)).To(BeFalse())
 		// The unlink also waits for the log to cover the Tombstone.
 		Eventually(func() []string { return segments(data) }).Should(HaveLen(1))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
+			To(Equal([]int64{20, 21, 22}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
 			To(Equal([]int64{20, 21, 22}))
 		Expect(iter.Close()).To(Succeed())
@@ -130,14 +130,14 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
 		}))
-		Expect(iter2.SeekFirst()).To(BeTrue())
+		Expect(iter2.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter2.Close()).To(Succeed())
 	})
 
 	It("Should refuse a range that starts after it ends, as the old layout does",
 		func(ctx SpecContext) {
 			old := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem())))
-			DeferCleanup(func() { Expect(old.Close()).To(Succeed()) })
+			DeferCleanup(func(ctx SpecContext) { Expect(old.Close(ctx)).To(Succeed()) })
 			Expect(old.CreateChannel(
 				ctx,
 				cesium.Channel{
@@ -151,17 +151,19 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 				Start: 12 * telem.SecondTS,
 				End:   11 * telem.SecondTS,
 			}
-			Expect(old.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, inverted)).
+			Expect(old.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, inverted)).
 				To(MatchError(ContainSubstring("cannot be after delete end")))
 			write(ctx, 10, 11, 12)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, inverted)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, inverted)).
 				To(MatchError(ContainSubstring("cannot be after delete end")))
 		})
 
 	It("Should unlink a segment that a delete left empty once a later writer seals it",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, span(0, 15)),
+			).
 				To(Succeed())
 			write(ctx, 20, 21)
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))

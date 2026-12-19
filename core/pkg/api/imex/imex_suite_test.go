@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -56,8 +57,10 @@ var (
 	groupSvc *group.Service
 	importer *recordingImporter
 	root     user.User
-	// ch is a channel that imported logs use.
-	ch channel.Key
+	logSvc   *log.Service
+	// ch is a channel that imported logs use, and chName is its name.
+	ch     channel.Key
+	chName string
 	// proj is the project that imported logs sit in.
 	proj project.Project
 	// importEnvelope and export run their routes as the API layer binds them.
@@ -73,6 +76,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+		Cipher:     secrettestutil.NewCipher(),
 		DB:         db,
 		WeakHashes: new(true),
 	}))
@@ -125,13 +129,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:   groupSvc,
 	}))
 	ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+	var created channel.Channel
+	Expect(channelSvc.NewRetrieve().
+		Where(channel.MatchKeys(ch)).
+		Entry(&created).
+		Exec(ctx, db)).To(Succeed())
+	chName = created.Name
 	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	proj.Name = "Imports"
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
-	MustOpen(log.OpenService(ctx, log.ServiceConfig{DB: db, ImEx: imexSvc}))
-	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: imexSvc}))
+	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{DB: db, ImEx: imexSvc}))
+	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+		ImEx:    imexSvc,
+		Channel: channelSvc,
+	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
 		Holders:           taskconfig.NewHolders(),

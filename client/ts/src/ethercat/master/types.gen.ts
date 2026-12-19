@@ -18,11 +18,12 @@ import { resource } from "@/resource";
 import { status } from "@/status";
 
 export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Identity holds the master fields that the scanner owns. */
-export const identityZ = z.object({
+const identityZSchema = z.object({
   /** rack is the key of the rack the master runs on. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** interface is the network interface the master drives, such as eth0 or igh:0. */
@@ -38,22 +39,30 @@ export const identityZ = z.object({
     .array()
     .default(() => []),
 });
+type IdentityZSchema = typeof identityZSchema;
+export interface IdentityZ extends IdentityZSchema {}
+/** Identity holds the master fields that the scanner owns. */
+export const identityZ: IdentityZ = identityZSchema;
 export interface Identity extends z.infer<typeof identityZ> {}
-
+const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+type OrderZSchema = typeof orderZSchema;
+export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of masters. */
-export const orderZ = /* @__PURE__ */ filter.orderZ(orderFieldZ);
+export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** StatusDetails identifies the master and rack that a status pertains to. */
-export const statusDetailsZ = z.object({
+const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the master belongs to. */
   rack: rack.keyZ,
   /** master is the key of the master. */
   master: keyZ,
 });
+type StatusDetailsZSchema = typeof statusDetailsZSchema;
+export interface StatusDetailsZ extends StatusDetailsZSchema {}
+/** StatusDetails identifies the master and rack that a status pertains to. */
+export const statusDetailsZ: StatusDetailsZ = statusDetailsZSchema;
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
 /** Where is a filter that selects EtherCAT masters. */
@@ -85,23 +94,23 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
-
-/**
- * Cursor is a position in an order of masters: the sort value and the key of a master.
- */
-export const cursorZ = z.object({
+const cursorZSchema = z.object({
   /** key is the key of the master at the position. */
   key: keyZ,
   /** name is the name of the master at the position, when the order sorts by it. */
   name: z.string().optional(),
 });
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of masters: the sort value and the key of a master.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
-
-/** RetrieveRequest is a request to retrieve masters. */
-export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the masters that match the term, closest match first. */
   searchTerm: z.string().optional(),
   /** order sorts the masters. An absent order returns them in no set order. */
@@ -111,10 +120,12 @@ export const retrieveRequestZ = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, 
   /** includeStatus includes the status of each record. */
   includeStatus: z.boolean().optional(),
 });
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve masters. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** Master is an EtherCAT master: one network interface and the bus behind it. */
-export const masterZ = z.object({
+const masterZSchema = z.object({
   /** key uniquely identifies the master. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack the master runs on. */
@@ -136,16 +147,22 @@ export const masterZ = z.object({
   /** status is the current operational status of the master. */
   status: statusZ.optional(),
   /** group is the group the master sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
+type MasterZSchema = typeof masterZSchema;
+export interface MasterZ extends MasterZSchema {}
+/** Master is an EtherCAT master: one network interface and the bus behind it. */
+export const masterZ: MasterZ = masterZSchema;
 export interface Master extends z.infer<typeof masterZ> {}
 export interface New extends z.input<typeof masterZ> {}
-
-/** RetrieveResponse holds the masters a RetrieveRequest selects. */
-export const retrieveResponseZ = /* @__PURE__ */ filter.retrieveResponseZ({
+const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** masters are the masters the request selects. */
   masters: masterZ.array().default(() => []),
 });
+type RetrieveResponseZSchema = typeof retrieveResponseZSchema;
+export interface RetrieveResponseZ extends RetrieveResponseZSchema {}
+/** RetrieveResponse holds the masters a RetrieveRequest selects. */
+export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const resourceID = resource.createIDFactory<Key>("ethercat_master");

@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,11 +38,25 @@ var _ = Describe("Load", func() {
 	It("Should set the Channel of a key with no segment to nil", func() {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
 		run(s)
-		Eventually(func() *state.Channel { return s.Channel(6) }).ShouldNot(BeNil())
+		Eventually(func() *state.Channel { return s.Channel(6) }).
+			Should(HaveField("Key", uint32(6)))
 		chs := []*state.Channel{nil, {Key: 9}}
 		s.Load([]uint32{6, 9}, chs)
 		Expect(chs[0].Key).To(Equal(uint32(6)))
 		Expect(chs[1]).To(BeNil())
+	})
+})
+
+var _ = Describe("Keys", func() {
+	It("Should return each key that the state holds, and leave out one that a Drop "+
+		"took out", func() {
+		s := MustSucceed(state.Open(config(&appended{}), sample()))
+		run(s)
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5), uint32(6)))
+		Expect(s.Durable(10, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
+		Expect(s.Settle()).To(Succeed())
+		Expect(slices.Collect(s.Keys())).To(ConsistOf(uint32(5)))
 	})
 })
 
@@ -91,7 +106,7 @@ var _ = Describe("Cuts", func() {
 			GinkgoHelper()
 			n := MustSucceed(w.NewAlignment())
 			c := commit(1, n, 0, 100, 100, slot(id, 8))
-			Expect(w.Commit(c)).To(Succeed())
+			Expect(w.Commit(nil, c)).Error().To(Succeed())
 			Expect(pointerList(segments(s.Channel(9))[0].Pointers)).To(HaveLen(1))
 			return c
 		}

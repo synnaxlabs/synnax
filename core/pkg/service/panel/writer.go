@@ -22,7 +22,7 @@ import (
 
 type Writer struct {
 	tx         gorp.Tx
-	table      *gorp.Table[Key, Panel]
+	table      *gorp.Table[Key, *Panel]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -79,12 +79,12 @@ func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) erro
 	var moved []Key
 	if err := w.table.NewUpdate().
 		Where(gorp.And(
-			gorp.MatchKeys[Key, Panel](keys...),
+			gorp.MatchKeys[Key, *Panel](keys...),
 			gorp.Match(func(_ gorp.Context, e *Panel) (bool, error) {
 				return e.Project == nil || *e.Project != p, nil
 			}),
 		)).
-		Change(func(_ gorp.Context, e Panel) Panel {
+		Change(func(_ gorp.Context, e *Panel) *Panel {
 			moved = append(moved, e.Key)
 			e.Project = &p
 			return e
@@ -120,7 +120,7 @@ func (w Writer) Delete(
 	keys ...Key,
 ) error {
 	return w.table.NewDelete().
-		Where(gorp.MatchKeys[Key, Panel](keys...)).
+		Where(gorp.MatchKeys[Key, *Panel](keys...)).
 		Exec(ctx, w.tx)
 }
 
@@ -132,11 +132,11 @@ func (w Writer) Delete(
 // nothing, if the actions leave the panel invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var added []Action
-	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, Panel](key)).
-		ChangeErr(func(_ gorp.Context, prev Panel) (Panel, error) {
-			next, err := Reduce(prev, acts...)
+	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Panel](key)).
+		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
+			next, err := Reduce(*prev, acts...)
 			if err != nil {
-				return Panel{}, err
+				return nil, err
 			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
@@ -148,16 +148,16 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				newSetAction,
 				newRemoveAction,
 			); err != nil {
-				return Panel{}, err
+				return nil, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = validateTree(next.Root); err != nil {
-				return Panel{}, err
+			if err := validateTree(next.Root); err != nil {
+				return nil, err
 			}
-			if err = next.Validate(); err != nil {
-				return Panel{}, err
+			if err := next.Validate(); err != nil {
+				return nil, err
 			}
-			return next, project.CheckMember(next.Project)
+			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}

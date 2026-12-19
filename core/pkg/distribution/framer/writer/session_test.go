@@ -44,7 +44,7 @@ var _ = Describe("Session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -83,12 +83,21 @@ var _ = Describe("Session", func() {
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
-	// durable returns the number of samples of key that a DB opened on the same files
-	// sees, as a restart after a crash would.
+	// durable returns the number of samples of key that a DB opened on a copy of the
+	// files sees, as a restart after a crash would.
 	durable := func(ctx SpecContext, key channel.Key) int64 {
 		GinkgoHelper()
-		probe := MustSucceed(cesium.Open(ctx, "db", cesium.WithFS(fs)))
-		defer func() { Expect(probe.Close()).To(Succeed()) }()
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+		probe := MustSucceed(cesium.Open(
+			ctx,
+			"db",
+			cesium.WithFS(image),
+			cesium.WithIdentity(db.Identity().DB),
+		))
+		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
+		stop := StartRun(probe.Run)
+		defer stop()
 		return MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(key))).
 			Get(uint32(key)).Len()
 	}
@@ -222,7 +231,7 @@ var _ = Describe("Session", func() {
 		var tsFS *xfs.MemFS
 		BeforeEach(func(ctx SpecContext) {
 			tsFS = xfs.NewMem()
-			db = MustOpen(cesium.Open(
+			db = MustOpenContext(cesium.Open(
 				ctx,
 				"db",
 				cesium.WithFS(tsFS),
@@ -261,11 +270,12 @@ var _ = Describe("Session", func() {
 				"db",
 				cesium.WithFS(image),
 				cesium.WithPointerLog(),
+				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)
 			fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(dataA)))
 			stop()
-			Expect(probe.Close()).To(Succeed())
+			Expect(probe.Close(ctx)).To(Succeed())
 			return fr.Get(uint32(dataA)).Len()
 		}
 		open := func(
@@ -333,7 +343,7 @@ var _ = Describe("Session", func() {
 					}),
 				}
 				var res writer.Response
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
 				in.Inlet() <- writer.Request{
 					Command: writer.CommandSetAuthority,
@@ -341,7 +351,7 @@ var _ = Describe("Session", func() {
 						Authorities: []control.Authority{200},
 					},
 				}
-				Eventually(out.Outlet()).Should(Receive(&res))
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
 				Expect(res.Authorized).To(BeTrue())
 				Expect(res.Err).To(MatchError(validate.ErrValidation))

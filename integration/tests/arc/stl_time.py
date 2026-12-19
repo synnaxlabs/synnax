@@ -127,7 +127,7 @@ time.interval(period=i64 hz(interval_rate_in)) -> count_intervals_chan()
 // and short enough to keep the test fast. The [2.5, 4.0] s window allows for OS
 // scheduling jitter and the 5 ms minimum timer tolerance of Arc.
 // standalone
-sequence main_standalone {
+sequence main_standalone() {
     stage stage1 {
         1 -> toggle_cmd
         wait(3s) => stage2
@@ -136,9 +136,9 @@ sequence main_standalone {
         0 -> toggle_cmd
     }
 }
-start_wait_cmd => main_standalone
+start_wait_cmd => main_standalone()
 // module-qualified
-sequence main_module {
+sequence main_module() {
     stage stage1 {
         1 -> toggle_cmd_mod
         time.wait(3s) => stage2
@@ -147,10 +147,10 @@ sequence main_module {
         0 -> toggle_cmd_mod
     }
 }
-start_wait_mod_cmd => main_module
+start_wait_mod_cmd => main_module()
 // A duration held in a variable. The waits are 1 second to keep the test short.
 wait_s := 1s
-sequence main_var_s {
+sequence main_var_s() {
     stage stage1 {
         1 -> toggle_cmd_var_s
         time.wait(wait_s) => stage2
@@ -159,9 +159,9 @@ sequence main_var_s {
         0 -> toggle_cmd_var_s
     }
 }
-start_wait_var_s_cmd => main_var_s
+start_wait_var_s_cmd => main_var_s()
 wait_ns := 1000000000ns
-sequence main_var_ns {
+sequence main_var_ns() {
     stage stage1 {
         1 -> toggle_cmd_var_ns
         time.wait(wait_ns) => stage2
@@ -170,9 +170,9 @@ sequence main_var_ns {
         0 -> toggle_cmd_var_ns
     }
 }
-start_wait_var_ns_cmd => main_var_ns
+start_wait_var_ns_cmd => main_var_ns()
 // A sequence variable, in milliseconds.
-sequence main_seq_var {
+sequence main_seq_var() {
     hold := 1000ms
     stage stage1 {
         1 -> toggle_cmd_seq_var
@@ -182,9 +182,9 @@ sequence main_seq_var {
         0 -> toggle_cmd_seq_var
     }
 }
-start_wait_seq_var_cmd => main_seq_var
+start_wait_seq_var_cmd => main_seq_var()
 // A duration held in a variable that is assigned again.
-sequence main_reassign {
+sequence main_reassign() {
     hold := 60s
     stage shorten {
         1000ms -> hold
@@ -198,7 +198,7 @@ sequence main_reassign {
         0 -> toggle_cmd_reassign
     }
 }
-start_wait_reassign_cmd => main_reassign
+start_wait_reassign_cmd => main_reassign()
 """
 
 # How far a measured wait can be under or over its duration (seconds). See the

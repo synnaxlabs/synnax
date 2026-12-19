@@ -12,7 +12,6 @@ package bind_test
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,7 +31,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -41,14 +40,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -144,8 +143,8 @@ func openConfigs[E gorp.Entry[string]](ctx context.Context) *gorp.Table[string, 
 				Tables:   []string{task},
 				OnDelete: gorp.Cascade,
 				Kind:     gorp.Place,
-				Targets: func(c *E) []gorp.Target {
-					return []gorp.Target{gorp.NewTarget(task, (*c).GorpKey())}
+				Targets: func(c E) []gorp.Target {
+					return []gorp.Target{gorp.NewTarget(task, c.GorpKey())}
 				},
 			}),
 		},
@@ -634,7 +633,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a new task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
@@ -648,7 +647,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a changed task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			c := taskConfig{Key: t.Key.String()}
 			Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
@@ -662,15 +661,15 @@ var _ = Describe("Write", func() {
 		Entry(
 			"update on the task of a task config record that moves to another table",
 			func(ctx context.Context) rule {
-				configs := openConfigs[taskConfig](ctx)
-				moved := openConfigs[movedTaskConfig](ctx)
+				configs := openConfigs[*taskConfig](ctx)
+				moved := openConfigs[*movedTaskConfig](ctx)
 				t := createTask(ctx)
 				c := taskConfig{Key: t.Key.String()}
 				Expect(configs.NewCreate().Entry(&c).Exec(ctx, db)).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						if err := configs.NewDelete().
-							Where(gorp.MatchKeys[string, taskConfig](c.Key)).
+							Where(gorp.MatchKeys[string, *taskConfig](c.Key)).
 							Exec(ctx, tx); err != nil {
 							return err
 						}
@@ -685,7 +684,7 @@ var _ = Describe("Write", func() {
 		Entry("update on the task of a deleted task config record", func(
 			ctx context.Context,
 		) rule {
-			configs := openConfigs[taskConfig](ctx)
+			configs := openConfigs[*taskConfig](ctx)
 			t := createTask(ctx)
 			k := t.Key.String()
 			Expect(configs.NewCreate().
@@ -694,7 +693,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return configs.NewDelete().
-						Where(gorp.MatchKeys[string, taskConfig](k)).
+						Where(gorp.MatchKeys[string, *taskConfig](k)).
 						Exec(ctx, tx)
 				},
 				needed: need{access.ActionUpdate, task.ResourceID(t.Key)},
@@ -815,9 +814,9 @@ var _ = Describe("Write", func() {
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewUpdate[apikey.Key, apikey.APIKey]().
-					Where(gorp.MatchKeys[apikey.Key, apikey.APIKey](k.Key)).
-					Change(func(_ gorp.Context, k apikey.APIKey) apikey.APIKey {
+				return gorp.NewUpdate[apikey.Key, *apikey.APIKey]().
+					Where(gorp.MatchKeys[apikey.Key, *apikey.APIKey](k.Key)).
+					Change(func(_ gorp.Context, k *apikey.APIKey) *apikey.APIKey {
 						k.Subject = u.ResourceID()
 						return k
 					}).
@@ -932,16 +931,15 @@ var _ = Describe("Write", func() {
 		func(ctx SpecContext) {
 			u := newUser(ctx)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return gorp.NewCreate[string, unmapped]().
+				return gorp.NewCreate[string, *unmapped]().
 					Entry(&unmapped{Key: "k"}).
 					Exec(ctx, tx)
 			})).To(MatchError(
 				"[bind] - table unmapped has no resource type, and k is placed in 0 " +
 					"records",
 			))
-			Expect(gorp.NewRetrieve[string, unmapped]().
-				Where(gorp.MatchKeys[string, unmapped]("k")).
-				Entry(&unmapped{}).
+			Expect(gorp.BindValue(gorp.NewRetrieve[string, *unmapped]().
+				Where(gorp.MatchKeys[string, *unmapped]("k")), &unmapped{}).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		},
 	)
@@ -953,25 +951,27 @@ var _ = Describe("Write", func() {
 			u := newUser(ctx)
 			first, second := createRange(ctx, nil), createRange(ctx, nil)
 			rng := string(resource.TypeRange)
-			table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, placedTwice]{
-				DB: db,
-				References: []gorp.Reference[string, placedTwice]{
-					gorp.NewTargetReference(
-						gorp.TargetReferenceConfig[string, placedTwice]{
-							Name:     "ranges",
-							Tables:   []string{rng},
-							OnDelete: gorp.Cascade,
-							Kind:     gorp.Place,
-							Targets: func(p *placedTwice) []gorp.Target {
-								return []gorp.Target{
-									gorp.NewTarget(rng, p.First),
-									gorp.NewTarget(rng, p.Second),
-								}
+			table := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[string, *placedTwice]{
+					DB: db,
+					References: []gorp.Reference[string, *placedTwice]{
+						gorp.NewTargetReference(
+							gorp.TargetReferenceConfig[string, *placedTwice]{
+								Name:     "ranges",
+								Tables:   []string{rng},
+								OnDelete: gorp.Cascade,
+								Kind:     gorp.Place,
+								Targets: func(p *placedTwice) []gorp.Target {
+									return []gorp.Target{
+										gorp.NewTarget(rng, p.First),
+										gorp.NewTarget(rng, p.Second),
+									}
+								},
 							},
-						},
-					),
-				},
-			}))
+						),
+					},
+				}),
+			)
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return table.NewCreate().Entry(&placedTwice{
 					Key:    "k",
@@ -1133,7 +1133,7 @@ var _ = Describe("Mirror records", func() {
 	It("Should refuse a write that changes only mirror records", func(ctx SpecContext) {
 		u := newUser(ctx)
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewCreate[channel.Key, channel.Tombstone]().
+			return gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
 				Exec(ctx, tx)
 		})).To(MatchError(
@@ -1154,7 +1154,7 @@ var _ = Describe("Mirror records", func() {
 			})).To(Succeed())
 		})
 		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
-			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+			if err := gorp.NewCreate[channel.Key, *channel.Tombstone]().
 				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -1164,13 +1164,13 @@ var _ = Describe("Mirror records", func() {
 		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
 			GinkgoHelper()
 			channelStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Channel]().
-					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Channel](ch.Key())).
 					Exists(ctx, db),
 			)
 			tombstoneStored = MustSucceed(
-				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
-					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+				gorp.NewRetrieve[channel.Key, *channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, *channel.Tombstone](ch.Key())).
 					Exists(ctx, db),
 			)
 			return channelStored, tombstoneStored
@@ -1242,9 +1242,9 @@ var _ = Describe("Owned records", func() {
 	}
 	setGroup := func(key panel.Key, to *group.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
+			return gorp.NewUpdate[panel.Key, *panel.Panel]().
+				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
+				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
 					p.Group = to
 					return p
 				}).
@@ -1253,9 +1253,9 @@ var _ = Describe("Owned records", func() {
 	}
 	setOwner := func(key panel.Key, to *user.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, panel.Panel](key)).
-				Change(func(_ gorp.Context, p panel.Panel) panel.Panel {
+			return gorp.NewUpdate[panel.Key, *panel.Panel]().
+				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
+				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
 					p.Owner = to
 					return p
 				}).
@@ -1445,37 +1445,44 @@ var _ = Describe("Vouched records", func() {
 		rck rack.Rack
 		key secret.Key
 	)
+	newRack := func(ctx SpecContext) rack.Rack {
+		GinkgoHelper()
+		r := rack.Rack{
+			Name:         "rack-" + uuid.New().String(),
+			Integrations: []rack.Integration{environment.Integration},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Rack.NewWriter(tx).Create(ctx, &r)
+		})).To(Succeed())
+		return r
+	}
 	BeforeEach(func(ctx SpecContext) {
-		rck = rack.Rack{Name: "rack-" + uuid.New().String()}
+		rck = newRack(ctx)
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "key"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
-				return err
-			}
 			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
 		key = s.Base().Key
 	})
-	createDevice := func(dev *device.Device) apply {
-		return func(ctx context.Context, tx gorp.Tx) error {
-			return svc.Device.NewWriter(tx).Create(ctx, dev)
-		}
+	siftEnvironment := func() environment.Environment {
+		var e environment.Environment
+		e.SetDefaults()
+		e.Key = uuid.New()
+		e.Rack = rck.Key
+		e.Name = "sift"
+		e.Address = xnet.Address{Host: "grpc-api.siftstack.com"}
+		e.APIKey = &key
+		return e
 	}
-	siftDevice := func() device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
-			Rack:       rck.Key,
-			Name:       "sift",
-			Make:       sift.Make,
-			Model:      sift.Make,
-			Location:   "grpc-api.siftstack.com:443",
-			Properties: msgpack.EncodedJSON{"api_key": key.String()},
+	createEnvironment := func(e *environment.Environment) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Sift.Environments.NewWriter(tx).Create(ctx, e)
 		}
 	}
 
 	It("Should deny a rack that makes a record use a secret", func(ctx SpecContext) {
-		dev := siftDevice()
-		Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+		e := siftEnvironment()
+		Expect(writeAs(ctx, rck.ResourceID(), createEnvironment(&e))).To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
 				"%s cannot make a record use %s",
@@ -1487,23 +1494,41 @@ var _ = Describe("Vouched records", func() {
 
 	It("Should let a user make a record use a secret", func(ctx SpecContext) {
 		u := newUser(ctx)
-		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeDevice})
+		grant(
+			ctx,
+			u,
+			access.ActionCreate,
+			resource.ID{Type: resource.TypeSiftEnvironment},
+		)
 		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeStatus})
 		grant(ctx, u, access.ActionUpdate, rck.ResourceID())
 		grant(ctx, u, access.ActionRetrieve, secret.ResourceID(key))
-		dev := siftDevice()
-		Expect(write(ctx, u, createDevice(&dev))).To(Succeed())
+		e := siftEnvironment()
+		Expect(write(ctx, u, createEnvironment(&e))).To(Succeed())
 	})
 
-	opcDevice := func(conn map[string]any) device.Device {
-		return device.Device{
-			Key:        uuid.New().String(),
+	// opcServer returns a server on rck that signs with client and trusts trusted.
+	opcServer := func(client *certificate.Key, trusted certificate.Key) opcua.Server {
+		var ch opcua.SecuredChannel
+		ch.SetDefaults()
+		ch.Policy = opcua.SecurityPolicyBasic256Sha256
+		ch.ClientCertificate = client
+		ch.ServerTrust = opcua.Trust{Variant: opcua.PinnedTrust{Certificate: trusted}}
+		var conn opcua.Connection
+		conn.SetDefaults()
+		conn.Endpoint = "opc.tcp://plc:4840"
+		conn.Auth = opcua.Auth{Variant: opcua.AnonymousAuth{}}
+		conn.Security = opcua.Security{Variant: opcua.SignSecurity{SecuredChannel: ch}}
+		return opcua.Server{
+			Key:        uuid.New(),
 			Rack:       rck.Key,
 			Name:       "plc",
-			Make:       "opc",
-			Model:      "OPC UA",
-			Location:   "opc.tcp://plc:4840",
-			Properties: msgpack.EncodedJSON{"connection": conn},
+			Connection: conn,
+		}
+	}
+	createServer := func(s *opcua.Server) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, s)
 		}
 	}
 	// createCertificate creates a stored certificate, with its private key when keyPEM
@@ -1519,18 +1544,26 @@ var _ = Describe("Vouched records", func() {
 		})).To(Succeed())
 		return c.Base().Key
 	}
+	// serverTrusting returns a server that trusts a stored certificate with no
+	// private key and presents the Driver certificate.
+	serverTrusting := func(ctx SpecContext) opcua.Server {
+		GinkgoHelper()
+		certPEM, _ := certtestutil.NewPair()
+		return opcServer(nil, createCertificate(ctx, certPEM, ""))
+	}
 
 	It("Should deny a rack that makes a record use a certificate with a private key",
 		func(ctx SpecContext) {
 			certPEM, keyPEM := certtestutil.NewPair()
-			key := createCertificate(ctx, certPEM, keyPEM)
-			dev := opcDevice(map[string]any{"client_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(SatisfyAll(
+			client := createCertificate(ctx, certPEM, keyPEM)
+			trustedPEM, _ := certtestutil.NewPair()
+			s := opcServer(&client, createCertificate(ctx, trustedPEM, ""))
+			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
 					"%s cannot make a record use %s",
 					rck.ResourceID(),
-					certificate.ResourceID(key),
+					certificate.ResourceID(client),
 				)),
 			))
 		},
@@ -1538,48 +1571,63 @@ var _ = Describe("Vouched records", func() {
 
 	It("Should let a rack make a record use a certificate with no private key",
 		func(ctx SpecContext) {
-			certPEM, _ := certtestutil.NewPair()
-			key := createCertificate(ctx, certPEM, "")
-			dev := opcDevice(map[string]any{"server_certificate": key.String()})
-			Expect(writeAs(ctx, rck.ResourceID(), createDevice(&dev))).To(Succeed())
+			s := serverTrusting(ctx)
+			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(Succeed())
 		},
 	)
 
 	It("Should let a rack change a record that already uses a secret", func(
 		ctx SpecContext,
 	) {
-		dev := siftDevice()
+		e := siftEnvironment()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return createDevice(&dev)(ctx, tx)
+			return createEnvironment(&e)(ctx, tx)
 		})).To(Succeed())
 		Expect(
 			writeAs(ctx, rck.ResourceID(), func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Rename(ctx, dev.Key, "renamed")
+				return svc.Sift.Environments.NewWriter(tx).Apply(
+					ctx,
+					e.Key,
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: "renamed",
+					}),
+				)
 			}),
 		).To(Succeed())
 	})
 
 	Describe("Moves", func() {
 		var other rack.Rack
-		BeforeEach(func(ctx SpecContext) {
-			other = rack.Rack{Name: "rack-" + uuid.New().String()}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Rack.NewWriter(tx).Create(ctx, &other)
-			})).To(Succeed())
-		})
-		create := func(ctx SpecContext, dev *device.Device) {
+		BeforeEach(func(ctx SpecContext) { other = newRack(ctx) })
+		create := func(ctx SpecContext, f apply) {
 			GinkgoHelper()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return createDevice(dev)(ctx, tx)
-			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error { return f(ctx, tx) })).
+				To(Succeed())
 		}
-		setRack := func(key device.Key) apply {
+		moveEnvironment := func(key environment.Key) apply {
 			return func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Device.NewWriter(tx).Apply(
+				return svc.Sift.Environments.NewWriter(tx).Apply(
 					ctx,
 					key,
-					device.NewSetRackAction(device.SetRackPayload{Rack: other.Key}),
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
 				)
+			}
+		}
+		moveServer := func(key opcua.Key) apply {
+			return func(ctx context.Context, tx gorp.Tx) error {
+				_, err := svc.OPCUA.Servers.NewWriter(tx).Apply(
+					ctx,
+					key,
+					opcua.NewSetAction(opcua.SetPayload{
+						Path:  []string{"rack"},
+						Value: other.Key,
+					}),
+				)
+				return err
 			}
 		}
 		deniedMove := func() OmegaMatcher {
@@ -1595,9 +1643,9 @@ var _ = Describe("Vouched records", func() {
 
 		It("Should deny a rack that moves a record that uses a secret onto itself",
 			func(ctx SpecContext) {
-				dev := siftDevice()
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				e := siftEnvironment()
+				create(ctx, createEnvironment(&e))
+				Expect(writeAs(ctx, other.ResourceID(), moveEnvironment(e.Key))).
 					To(deniedMove())
 			},
 		)
@@ -1652,24 +1700,24 @@ var _ = Describe("Vouched records", func() {
 		It("Should refuse a rack that creates over a record that uses a secret", func(
 			ctx SpecContext,
 		) {
-			dev := siftDevice()
-			create(ctx, &dev)
-			moved := dev
+			e := siftEnvironment()
+			create(ctx, createEnvironment(&e))
+			moved := e
 			moved.Rack = other.Key
-			Expect(writeAs(ctx, other.ResourceID(), createDevice(&moved))).
+			Expect(writeAs(ctx, other.ResourceID(), createEnvironment(&moved))).
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("device %s already exists", dev.Key)),
+					MatchError(ContainSubstring("%s already exists", e.Key)),
 				))
 		})
 
 		It("Should let a rack move a record that uses no secret onto itself", func(
 			ctx SpecContext,
 		) {
-			dev := siftDevice()
-			dev.Properties = msgpack.EncodedJSON{}
-			create(ctx, &dev)
-			Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
+			s := opcServer(nil, uuid.Nil())
+			s.Connection.Security = opcua.Security{Variant: opcua.NoneSecurity{}}
+			create(ctx, createServer(&s))
+			Expect(writeAs(ctx, other.ResourceID(), moveServer(s.Key))).To(Succeed())
 		})
 
 		It(
@@ -1677,16 +1725,17 @@ var _ = Describe("Vouched records", func() {
 				"private key onto itself",
 			func(ctx SpecContext) {
 				certPEM, keyPEM := certtestutil.NewPair()
-				key := createCertificate(ctx, certPEM, keyPEM)
-				dev := opcDevice(map[string]any{"client_certificate": key.String()})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).
+				client := createCertificate(ctx, certPEM, keyPEM)
+				trustedPEM, _ := certtestutil.NewPair()
+				s := opcServer(&client, createCertificate(ctx, trustedPEM, ""))
+				create(ctx, createServer(&s))
+				Expect(writeAs(ctx, other.ResourceID(), moveServer(s.Key))).
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(ContainSubstring(
 							"%s cannot move a record that uses %s onto a rack",
 							other.ResourceID(),
-							certificate.ResourceID(key),
+							certificate.ResourceID(client),
 						)),
 					))
 			},
@@ -1696,12 +1745,11 @@ var _ = Describe("Vouched records", func() {
 			"Should let a rack move a record that uses a certificate with no private key "+
 				"onto itself",
 			func(ctx SpecContext) {
-				certPEM, _ := certtestutil.NewPair()
-				dev := opcDevice(map[string]any{
-					"server_certificate": createCertificate(ctx, certPEM, "").String(),
-				})
-				create(ctx, &dev)
-				Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
+				s := serverTrusting(ctx)
+				create(ctx, createServer(&s))
+				Expect(
+					writeAs(ctx, other.ResourceID(), moveServer(s.Key)),
+				).To(Succeed())
 			},
 		)
 	})
@@ -1760,57 +1808,6 @@ var _ = Describe("WriteRetrievable", func() {
 	})
 })
 
-var _ = Describe("WritePreparedRetrievable", func() {
-	It("Should pass apply what prepare returns and what the subject can retrieve",
-		func(ctx SpecContext) {
-			u := newUser(ctx)
-			seen, hidden := createLabel(ctx), createLabel(ctx)
-			grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
-			Expect(bind.WritePreparedRetrievable(
-				binder,
-				func(_ context.Context, req string) (string, error) {
-					return req + " prepared", nil
-				},
-				func(
-					_ context.Context,
-					_ gorp.Tx,
-					retrievable bind.Retrievable,
-					_ string,
-					prepared string,
-				) ([]string, error) {
-					return []string{
-						prepared,
-						strconv.FormatBool(retrievable(seen.ResourceID())),
-						strconv.FormatBool(retrievable(hidden.ResourceID())),
-					}, nil
-				},
-			)(AuthedCtx(ctx, u), "request")).
-				To(Equal([]string{"request prepared", "true", "false"}))
-		})
-	It("Should return the error of prepare without running apply", func(
-		ctx SpecContext,
-	) {
-		u := newUser(ctx)
-		failed := errors.New("failed")
-		applied := false
-		Expect(bind.WritePreparedRetrievable(
-			binder,
-			func(context.Context, string) (string, error) { return "", failed },
-			func(
-				context.Context,
-				gorp.Tx,
-				bind.Retrievable,
-				string,
-				string,
-			) (string, error) {
-				applied = true
-				return "response", nil
-			},
-		)(AuthedCtx(ctx, u), "request")).Error().To(MatchError(failed))
-		Expect(applied).To(BeFalse())
-	})
-})
-
 var _ = Describe("RehearseRetrievable", func() {
 	createLabelAs := func(
 		ctx context.Context,
@@ -1818,7 +1815,8 @@ var _ = Describe("RehearseRetrievable", func() {
 		_ bind.Retrievable,
 		l label.Label,
 	) (label.Label, error) {
-		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+		err := svc.Label.NewWriter(tx).Create(ctx, &l)
+		return l, err
 	}
 
 	It("Should return the error that the write fails with", func(ctx SpecContext) {
@@ -1885,7 +1883,8 @@ var _ = Describe("WriteUnchecked", func() {
 		l := MustSucceed(bind.WriteUnchecked(
 			db,
 			func(ctx context.Context, tx gorp.Tx, l label.Label) (label.Label, error) {
-				return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
 			},
 		)(ctx, label.Label{Name: "label", Color: labelColor}))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())

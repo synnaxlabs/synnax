@@ -58,10 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		NameRules: channeltestutil.NameRules(),
-		DB:        db,
-	}))
+	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
 	ch1, ch2, ch3 = keys[0], keys[1], keys[2]

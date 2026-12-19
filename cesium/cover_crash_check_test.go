@@ -113,6 +113,9 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			h    *frameHold
 			db   *cesium.DB
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { disk, h, db = nil, nil, nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			disk = MustSucceed(fault.New(fault.Config{}))
 			h = newFrameHold()
@@ -216,7 +219,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			// gone, and keeps the files of each key, so a second Delete removes them.
 			cutImages(ctx, func(g Gomega, image xfs.FS, re *cesium.DB) {
 				g.Expect(re.RetrieveChannel(ctx, breakData)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
+					To(MatchError(cesium.ErrMetaInvalid))
 				g.Expect(breakSegments(image)).To(Equal(segments))
 				for _, k := range keys {
 					g.Expect(re.Keys()).To(ContainElement(SatisfyAll(
@@ -244,6 +247,7 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				deleted <- db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{breakData},
+					nil,
 					(0 * telem.SecondTS).Range(15*telem.SecondTS),
 				)
 			}()

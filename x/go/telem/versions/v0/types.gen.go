@@ -146,7 +146,7 @@ func (u *Window) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Validate returns an error wrapping validate.ErrValidation if no variant is active or
 // the active variant violates its schema constraints.
 func (u Window) Validate() error {
-	v := validate.New("Window")
+	v := validate.New()
 	v.Ternary("variant", u.Variant == nil, "required")
 	return v.Error()
 }

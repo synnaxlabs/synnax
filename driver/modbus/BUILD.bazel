@@ -14,6 +14,7 @@ cc_library(
     name = "names",
     hdrs = ["names.h"],
     visibility = ["//visibility:public"],
+    deps = ["//client/cpp/rack"],
 )
 
 cc_library(
@@ -33,6 +34,7 @@ cc_library(
         ":names",
         "//client/cpp/channel",
         "//client/cpp/modbus",
+        "//client/cpp/task",
         "//driver/common",
         "//driver/errors",
         "//driver/modbus/device",
@@ -53,7 +55,10 @@ cc_test(
         "read_task_test.cpp",
         "write_task_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/testutil",
@@ -86,7 +91,10 @@ cc_test(
 cc_test(
     name = "scan_task_test",
     srcs = ["scan_task_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/testutil",

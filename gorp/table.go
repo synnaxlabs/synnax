@@ -94,8 +94,7 @@ type Table[K Key, E Entry[K]] struct {
 	// onTargetSet is TableConfig.OnTargetSet.
 	onTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// issuedKey is TableConfig.Issued.
-	issuedKey func(k K) bool
-	// idempotencyData is TableConfig.IdempotencyData.
+	issuedKey       func(k K) bool
 	idempotencyData bool
 }
 
@@ -126,11 +125,12 @@ func (t *Table[K, E]) Close() error {
 // idx.Filter, SortedIndex.FilterRange, and Referenced fall back to a sequential scan so
 // queries continue to return correct results. Every other read of a failed index
 // returns ErrIndexInvalid: idx.Get, Dependents, and the reference checks of each write
-// and delete.
+// and delete. OpenTable panics when E is not a pointer type.
 func OpenTable[K Key, E Entry[K]](
 	ctx context.Context,
 	cfg TableConfig[K, E],
 ) (*Table[K, E], error) {
+	mustBePointer[E]()
 	typeName := types.Name[E]()
 	if overlaps(string(key.NamedPrefix(typeName)), key.IdempotencyPrefix) {
 		return nil, errors.Newf(
@@ -175,8 +175,17 @@ func OpenTable[K Key, E Entry[K]](
 	if len(t.indexes)+len(t.references) == 0 {
 		return t, nil
 	}
+	if err := t.startPopulate(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// startPopulate starts the scan that populates the indexes and references of t, and
+// returns once each index holds its populate lock. It unregisters t on failure.
+func (t *Table[K, E]) startPopulate(ctx context.Context, cfg TableConfig[K, E]) error {
 	var (
-		inserts   []func(*E)
+		inserts   []func(E)
 		finishes  []func(error)
 		locked    = make(chan struct{})
 		closing   = make(chan struct{})
@@ -188,14 +197,14 @@ func OpenTable[K Key, E Entry[K]](
 		t.runPopulate(ctx, closing, cfg.Instrumentation, inserts, finishes)
 	}); err != nil {
 		t.unregister()
-		return nil, err
+		return err
 	}
 	if err := t.registerIndexes(); err != nil {
 		close(closing)
 		close(locked)
 		<-populated
 		t.unregister()
-		return nil, err
+		return err
 	}
 	// Acquire each index's populate lock before OpenTable returns, so that no commit
 	// reaches an index before the scan that would insert the same entry again.
@@ -208,7 +217,7 @@ func OpenTable[K Key, E Entry[K]](
 	cfg.DB.registry.addIndexed(t.keyPrefix, t)
 	close(locked)
 	t.closing, t.populated = closing, populated
-	return t, nil
+	return nil
 }
 
 // runPopulate scans the table once and feeds every registered index from the same scan.
@@ -218,7 +227,7 @@ func (t *Table[K, E]) runPopulate(
 	ctx context.Context,
 	closing <-chan struct{},
 	ins alamos.Instrumentation,
-	inserts []func(*E),
+	inserts []func(E),
 	finishes []func(error),
 ) {
 	var scanErr error
@@ -234,8 +243,6 @@ func (t *Table[K, E]) runPopulate(
 			f(scanErr)
 		}
 	}()
-	// The iterator decodes each entry into one buffer, so the scan allocates no copy
-	// per entry.
 	it, openErr := wrapReader[K, E](t.db, t.keyPrefix).OpenIterator(IterOptions{})
 	if openErr != nil {
 		scanErr = openErr
@@ -244,10 +251,13 @@ func (t *Table[K, E]) runPopulate(
 	defer func() {
 		scanErr = errors.Combine(scanErr, errors.Combine(it.err, it.Close()))
 	}()
+	// Each entry decodes into one buffer, so the scan allocates no copy per entry.
+	value := newScanBuffer[E]()
 	for it.First(); it.Valid(); it.Next() {
-		e := it.Value()
-		if e == nil {
-			continue
+		e, err := value.decode(it)
+		if err != nil {
+			scanErr = err
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -306,9 +316,31 @@ func (t *Table[K, E]) NewDelete() Delete[K, E] {
 	return d
 }
 
-func (t *Table[K, E]) entryType() reflect.Type { return reflect.TypeFor[E]() }
-
-// overlaps reports whether a is a prefix of b or b is a prefix of a.
 func overlaps(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+// scanBuffer is the one value that a scan decodes each entry into. Each decode reuses
+// the value that E points to.
+type scanBuffer[E any] struct {
+	// value is the decoded entry.
+	value E
+	// pointee is the value that value points to.
+	pointee reflect.Value
+}
+
+func newScanBuffer[E any]() *scanBuffer[E] {
+	b := &scanBuffer[E]{pointee: reflect.New(reflect.TypeFor[E]().Elem())}
+	var ok bool
+	if b.value, ok = reflect.TypeAssert[E](b.pointee); !ok {
+		panic("gorp: a scan buffer holds a value of a type that E does not point to")
+	}
+	return b
+}
+
+// decode zeroes the buffer, decodes the entry at the position of it into it, and
+// returns the entry. The next decode changes the entry.
+func (b *scanBuffer[E]) decode(it *Iterator[E]) (E, error) {
+	b.pointee.Elem().SetZero()
+	return b.value, it.decoder.Decode(it.Iterator.Value(), b.value)
 }

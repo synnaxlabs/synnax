@@ -25,13 +25,16 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/errors",
         "//client/cpp/rack",
         "//client/cpp/serial/port",
         "//client/cpp/task",
         "//client/cpp/tcp/server",
+        "//client/cpp/websocket/server",
         "//driver/bypass",
         "//driver/control",
         "//driver/outbox",
+        "//driver/spool",
         "//x/cpp/breaker",
         "//x/cpp/json",
         "//x/cpp/log",
@@ -46,12 +49,16 @@ cc_library(
 cc_test(
     name = "task_test",
     srcs = ["manager_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/errors",
         "//client/cpp/status",
         "//client/cpp/tcp/server",
         "//client/cpp/testutil",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/outbox/testutil",
         "//driver/task",
         "//freighter/cpp:freighter",
@@ -76,6 +83,7 @@ cc_test(
     deps = [
         "//client/cpp/rack",
         "//client/cpp/status",
+        "//core/pkg/transport/grpc:api_grpc",
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/defer",

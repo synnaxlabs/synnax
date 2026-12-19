@@ -28,6 +28,100 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	FrameIteratorService_Exec_FullMethodName = "/grpc.framer.FrameIteratorService/Exec"
+)
+
+// FrameIteratorServiceClient is the client API for FrameIteratorService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type FrameIteratorServiceClient interface {
+	Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[IteratorRequest, IteratorResponse], error)
+}
+
+type frameIteratorServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewFrameIteratorServiceClient(cc grpc.ClientConnInterface) FrameIteratorServiceClient {
+	return &frameIteratorServiceClient{cc}
+}
+
+func (c *frameIteratorServiceClient) Exec(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[IteratorRequest, IteratorResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &FrameIteratorService_ServiceDesc.Streams[0], FrameIteratorService_Exec_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[IteratorRequest, IteratorResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type FrameIteratorService_ExecClient = grpc.BidiStreamingClient[IteratorRequest, IteratorResponse]
+
+// FrameIteratorServiceServer is the server API for FrameIteratorService service.
+// All implementations should embed UnimplementedFrameIteratorServiceServer
+// for forward compatibility.
+type FrameIteratorServiceServer interface {
+	Exec(grpc.BidiStreamingServer[IteratorRequest, IteratorResponse]) error
+}
+
+// UnimplementedFrameIteratorServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedFrameIteratorServiceServer struct{}
+
+func (UnimplementedFrameIteratorServiceServer) Exec(grpc.BidiStreamingServer[IteratorRequest, IteratorResponse]) error {
+	return status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedFrameIteratorServiceServer) testEmbeddedByValue() {}
+
+// UnsafeFrameIteratorServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to FrameIteratorServiceServer will
+// result in compilation errors.
+type UnsafeFrameIteratorServiceServer interface {
+	mustEmbedUnimplementedFrameIteratorServiceServer()
+}
+
+func RegisterFrameIteratorServiceServer(s grpc.ServiceRegistrar, srv FrameIteratorServiceServer) {
+	// If the following call panics, it indicates UnimplementedFrameIteratorServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&FrameIteratorService_ServiceDesc, srv)
+}
+
+func _FrameIteratorService_Exec_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(FrameIteratorServiceServer).Exec(&grpc.GenericServerStream[IteratorRequest, IteratorResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type FrameIteratorService_ExecServer = grpc.BidiStreamingServer[IteratorRequest, IteratorResponse]
+
+// FrameIteratorService_ServiceDesc is the grpc.ServiceDesc for FrameIteratorService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var FrameIteratorService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.framer.FrameIteratorService",
+	HandlerType: (*FrameIteratorServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Exec",
+			Handler:       _FrameIteratorService_Exec_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
+	Metadata: "core/pkg/transport/grpc/framer/framer.proto",
+}
+
+const (
 	FrameWriterService_Exec_FullMethodName = "/grpc.framer.FrameWriterService/Exec"
 )
 

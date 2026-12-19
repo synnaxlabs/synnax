@@ -23,7 +23,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Group } from "@/feature/group";
-import { findLastButton, pressEscape } from "@/platform/modals/testutil";
+import { findLastEnabledButton, pressEscape } from "@/platform/modals/testutil";
 import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -120,19 +120,11 @@ const createDeleted = async (folder: group.Group): Promise<channel.Channel> => {
   return deleted;
 };
 
-/** Waits until the dialog's button named verb takes a click, then returns it. */
-const findEnabled = async (verb: string): Promise<HTMLButtonElement> => {
-  let button: HTMLButtonElement | null = null;
-  await waitFor(() => {
-    button = findLastButton(verb);
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-  });
-  assertDefined(button);
-  return button;
+/** Expects that the Core still holds folder. The cache of client can be behind. */
+const expectFolderKept = async (folder: group.Group): Promise<void> => {
+  const { key } = await createTestClient().groups.retrieve({ key: folder.key });
+  expect(key).toBe(folder.key);
 };
-
-const expectFolderKept = async (folder: group.Group): Promise<void> =>
-  expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
 
 describe("folder impact dialog cancel checks", () => {
   it("should keep an empty folder delete open on Escape once its apply is sent", async () => {
@@ -237,7 +229,7 @@ describe("folder impact dialog cancel checks", () => {
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await nextFrame();
     expect(applySpy).not.toHaveBeenCalled();
-    expect((await client.groups.retrieve({ key: folder.key })).key).toBe(folder.key);
+    await expectFolderKept(folder);
   });
 });
 
@@ -247,7 +239,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     const folder = await createFolder(parent);
     await createDeleted(folder);
     await pressDelete(folder, parent);
-    const remove = await findEnabled("Delete");
+    const remove = await findLastEnabledButton("Delete");
     const applySpy = vi.spyOn(client.impact, "apply");
     onTestFinished(() => applySpy.mockRestore());
     await waitFor(async () => {
@@ -316,7 +308,7 @@ describe("folder impact dialog checks after the busy state commits", () => {
     expect(list.textContent).toContain(
       [parent.name, folder.name, created.deleted.name].join("."),
     );
-    await findEnabled("Delete");
+    await findLastEnabledButton("Delete");
     await pressEscape();
     await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
     await expectFolderKept(folder);

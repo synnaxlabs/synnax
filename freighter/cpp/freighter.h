@@ -33,6 +33,8 @@ inline const x::errors::Error STREAM_CLOSED = {
 };
 inline const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
 inline const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
+/// @brief a client that uses TLS reached a target that does not.
+inline const x::errors::Error NO_TLS = UNREACHABLE.sub("no_tls");
 /// @brief the target sent no response before the deadline of the request.
 inline const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
 /// @brief the transport broke the request off, such as with a stream reset.
@@ -325,8 +327,8 @@ struct SendOptions {
     /// @brief the time after which the transport gives up on the request. Unset means
     /// the request waits as long as the transport allows.
     std::optional<std::chrono::system_clock::time_point> deadline;
-    /// @brief lets another thread end the request. Null means the request cannot be
-    /// cancelled.
+    /// @brief lets another thread end the request. Null leaves the request to the
+    /// canceler of the transport, if it has one.
     std::shared_ptr<Canceler> canceler;
     /// @brief the context params the request starts with, ahead of any middleware.
     std::unordered_map<std::string, std::string> params;
@@ -397,6 +399,12 @@ public:
     /// @returns a pair containing the response and an error.
     virtual std::pair<RS, x::errors::Error> receive() = 0;
 
+    /// @brief reads a response like receive, but leaves an ended stream unfinished, so
+    /// the next receive finishes it and returns its error. It may run on a second
+    /// thread while send and close_send run, but never with receive.
+    /// @returns false once the stream has ended.
+    virtual bool read(RS &res) = 0;
+
     /// @brief Sends a request to the stream. It is not safe to call send
     /// concurrently with itself or close_send.
     /// @param request - the request to send.
@@ -406,6 +414,10 @@ public:
     /// more requests will be sent, and (if desired) allowing the server to close
     /// the receiving end of the stream.
     virtual void close_send() = 0;
+
+    /// @brief ends the stream at once, so a blocked send, receive, or close returns an
+    /// error. Safe to call from any thread, concurrently with any other call.
+    virtual void cancel() = 0;
 
     virtual ~Stream() = default;
 };
@@ -431,8 +443,8 @@ public:
     /// its life. A cancelled open returns x::errors::CANCELLED, and a cancelled stream
     /// fails its receive with x::errors::CANCELLED. A transport that cannot end a
     /// stream fails the open only when canceler cancelled before it.
-    /// @param canceler ends the stream from another thread. Null means the stream
-    /// cannot be cancelled.
+    /// @param canceler ends the stream from another thread. Null leaves the stream
+    /// to the canceler of the transport, if it has one.
     virtual std::pair<std::unique_ptr<Stream<RQ, RS>>, x::errors::Error>
     stream_cancellable(
         const std::string &target,

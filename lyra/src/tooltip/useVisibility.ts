@@ -25,7 +25,10 @@ export interface UseVisibilityReturn {
   anchor: HTMLElement | null;
   /** True while the tooltip plays its exit. */
   closing: boolean;
-  /** Opens beside the anchor after the hover delay, or at once while warm. */
+  /**
+   * Opens beside the anchor after the hover delay, or at once while warm or while a
+   * yielding tooltip is open.
+   */
   hover: (anchor: HTMLElement) => void;
   /** Opens beside the anchor at once. */
   open: (anchor: HTMLElement) => void;
@@ -40,7 +43,7 @@ export interface UseVisibilityReturn {
 export const useVisibility = ({
   yielding = false,
 }: UseVisibilityProps = {}): UseVisibilityReturn => {
-  const { delay, isWarm, isOpen, markClosed, acquire } = useConfig();
+  const { delay, isWarm, isOpen, isYielding, markClosed, acquire } = useConfig();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [closing, setClosing] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
@@ -91,7 +94,7 @@ export const useVisibility = ({
     if (yielding && isOpen()) return close(true);
     clearCloseTimeout();
     setClosing(false);
-    releaseRef.current = acquire(closeNow);
+    releaseRef.current = acquire(closeNow, yielding);
     visibleRef.current = true;
     setAnchor(anchorRef.current);
   };
@@ -105,7 +108,7 @@ export const useVisibility = ({
   const hover = (next: HTMLElement): void => {
     clearOpenTimeout();
     anchorRef.current = next;
-    if (visibleRef.current || isWarm()) return show();
+    if (visibleRef.current || isYielding() || isWarm()) return show();
     openTimeoutRef.current = setTimeout(
       show,
       new TimeSpan(delayRef.current).milliseconds,

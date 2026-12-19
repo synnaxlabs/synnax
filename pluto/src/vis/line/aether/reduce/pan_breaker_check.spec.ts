@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 
 import { line } from "@/vis/line/aether";
 import { reduce } from "@/vis/line/aether/reduce";
+import { render } from "@/vis/render";
 
 const CLOCK = 1;
 const THRESHOLD = TimeSpan.milliseconds(2);
@@ -63,11 +64,11 @@ describe("Reducer on one clock", () => {
     // Two views of one span, so the group size does not change across the pan.
     const home = { lower: 0, upper: 10_050 };
     const left = { lower: -5_050, upper: 5_000 };
-    const r = new reduce.Reducer();
+    const r = new reduce.Reducer(new render.GLData());
     const first = shape(draw(r, home));
     draw(r, left);
     const back = shape(draw(r, home));
-    const fresh = shape(draw(new reduce.Reducer(), home));
+    const fresh = shape(draw(new reduce.Reducer(new render.GLData()), home));
     expect(first).toEqual(fresh);
     expect(back).toEqual(fresh);
   });

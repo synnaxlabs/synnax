@@ -10,8 +10,11 @@
 package versions_test
 
 import (
+	"encoding/json/v2"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
@@ -79,6 +82,33 @@ var _ = Describe("DecodeV13", func() {
 		Entry("a v6 Console export", "testdata/import_typed_console.json"),
 		Entry("a v3 Console state", "testdata/import_v3_state.json"),
 		Entry("a v0 Console state", "testdata/import_v0_state.json"),
+	)
+
+	DescribeTable("Should read each channel key with the decode options of the file",
+		func(ctx SpecContext, path string) {
+			env := LoadEnvelope(path)
+			light := func(opts ...json.Options) v13.LightNodeConfig {
+				GinkgoHelper()
+				s, ok := MustSucceed2(
+					versions.DecodeV13(ctx, env.WithDecodeOptions(opts...)),
+				)
+				Expect(ok).To(BeTrue())
+				cfg, ok := s.Nodes[0].Config.Variant.(v13.LightNodeConfig)
+				Expect(ok).To(BeTrue())
+				return cfg
+			}
+			Expect(light().Channel).To(Equal(channel.Key(1048587)))
+			Expect(light(json.WithUnmarshalers(json.UnmarshalFunc(
+				func(b []byte, k *channel.Key) error {
+					Expect(string(b)).To(Equal("1048587"))
+					*k = 12
+					return nil
+				},
+			))).Channel).To(Equal(channel.Key(12)))
+		},
+		Entry("v8", "testdata/import_v8_light.json"),
+		Entry("v7", "testdata/import_v7_light.json"),
+		Entry("a v5 Console state", "testdata/import_v5_light.json"),
 	)
 
 	DescribeTable("Should fail on a file that its version cannot read",

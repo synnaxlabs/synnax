@@ -7,9 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
+
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "go_mod_download.sh"
 
@@ -31,12 +32,7 @@ echo "sleep $1" >> "$LOG"
 def download(
     tmp_path: Path, fails: dict[str, int]
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    for name, body in (("go", GO), ("sleep", SLEEP)):
-        tool = bin_dir / name
-        tool.write_text(body)
-        tool.chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"go": GO, "sleep": SLEEP})
     for directory, count in fails.items():
         (tmp_path / directory).mkdir()
         (tmp_path / directory / "fails").write_text(str(count))
@@ -44,7 +40,7 @@ def download(
     result = subprocess.run(
         [str(SCRIPT), *fails],
         cwd=tmp_path,
-        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "LOG": str(log)},
+        env=stub_env(bin_dir, LOG=str(log)),
         capture_output=True,
         text=True,
     )

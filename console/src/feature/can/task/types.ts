@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can } from "@synnaxlabs/client";
+import { can, rack } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
 
-export const PREFIX = "can";
+export const PREFIX = rack.integrationZ.enum.can;
 
 export const READ_TYPE = `${PREFIX}_read`;
 

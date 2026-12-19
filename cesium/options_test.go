@@ -26,6 +26,9 @@ import (
 
 var _ = Describe("Log delete reserve", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{
@@ -95,7 +98,7 @@ var _ = Describe("Log delete reserve", func() {
 				cesium.WithLogDeleteReserve(64<<10),
 			))
 			StartRun(db.Run)()
-			Expect(db.Close()).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
 			var logs int
 			for _, info := range MustSucceed(fs.List("")) {
 				if strings.HasSuffix(info.Name(), ".log") {
@@ -149,9 +152,9 @@ var _ = Describe("Log delete reserve", func() {
 		Expect(largest.Load()).To(
 			BeNumerically("<", log.EntryLimitAt(log.DeleteReserve)),
 		)
-		Expect(w.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
 		stop()
-		Expect(db.Close()).To(Succeed())
+		Expect(db.Close(ctx)).To(Succeed())
 	})
 })
 

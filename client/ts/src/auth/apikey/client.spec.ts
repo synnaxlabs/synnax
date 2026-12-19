@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { apiKey } from "@/auth/apikey";
@@ -88,6 +88,22 @@ describe("apiKey", () => {
     expect(() => apiKey.keyOf("syk_!!!")).toThrow(
       new InvalidTokenError("malformed API key"),
     );
+  });
+
+  it("should refuse an API key whose record key is not a UUID", () => {
+    const raw = new Uint8Array(48);
+    raw[0] = 1;
+    const token = `syk_${binary.encodeBase64(raw, { alphabet: "base64url" })}`;
+    expect(() => apiKey.keyOf(token)).toThrow(
+      new InvalidTokenError("malformed API key"),
+    );
+    let err: unknown;
+    try {
+      apiKey.keyOf(token);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as Error).cause).toBeInstanceOf(TypeError);
   });
 
   it("should fail the next request of a client whose key was deleted", async () => {
@@ -171,6 +187,35 @@ describe("apiKey", () => {
       await sleep.sleep(TimeSpan.milliseconds(1500));
       await expect(keyed.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
       await owner.apiKeys.delete(key.key);
+    });
+  });
+
+  describe("retrieveMaxLifetime", () => {
+    it("should return null when the Core sets no limit", async () => {
+      expect(await createTestClient().auth.apiKeys.retrieveMaxLifetime()).toBeNull();
+    });
+
+    // answers the methods request as a Core with the given limit does
+    const createLimitedClient = (maxLifetime: TimeSpan): apiKey.Client =>
+      new apiKey.Client({
+        use: () => {},
+        send: async (_, __, ___, resSchema) =>
+          resSchema.parse({
+            methods: ["api_key"],
+            providers: [],
+            apiKeyMaxLifetime: Number(maxLifetime.valueOf()),
+          }),
+      });
+
+    it("should return the limit", async () => {
+      const lifetime = await createLimitedClient(
+        TimeSpan.days(30),
+      ).retrieveMaxLifetime();
+      expect(lifetime?.equals(TimeSpan.days(30))).toBe(true);
+    });
+
+    it("should return null for a zero limit", async () => {
+      expect(await createLimitedClient(TimeSpan.ZERO).retrieveMaxLifetime()).toBeNull();
     });
   });
 });

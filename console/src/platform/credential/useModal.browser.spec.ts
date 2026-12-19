@@ -32,6 +32,7 @@ import { answerMethods } from "@/platform/core/testutil";
 import { Credential } from "@/platform/credential";
 import {
   findButton,
+  findDismissButton,
   openModal,
   pressEscape,
   renderModalOpener,
@@ -119,6 +120,33 @@ const expectPassword = async (username: string, password: string): Promise<void>
     .toBe(true);
 };
 
+// The stub answers invites and accepts OIDC, and each invite create waits for the
+// release.
+const holdInviteCreate = (subject: user.Key) => {
+  const real = globalThis.fetch;
+  const held = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const json = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      headers: { "Content-Type": "application/json" },
+    });
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.endsWith("/auth/methods"))
+      return json({ methods: ["password", "api_key", "oidc"], providers: [] });
+    if (url.endsWith("/auth/oidc/invite/retrieve")) return json({ invites: [] });
+    if (url.endsWith("/auth/oidc/invite/create")) {
+      held.resolve();
+      await released.promise;
+      const key = crypto.randomUUID();
+      return json({ token: `syi_${key}`, invite: { key, user: subject, expiry: 1 } });
+    }
+    return await real(input, init);
+  });
+  onTestFinished(() => spy.mockRestore());
+  return { held: held.promise, release: () => released.resolve() };
+};
+
 describe("useModal", () => {
   it("should create a key, show it once, list it, and delete it", async () => {
     const client = createTestClient();
@@ -186,7 +214,9 @@ describe("useModal", () => {
     // Opens the create dialog against a Core that reports maxLifetime.
     const openCreate = async (maxLifetime: TimeSpan, clock?: () => TimeStamp) => {
       const client = createTestClient();
-      vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(maxLifetime);
+      vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockResolvedValue(
+        maxLifetime,
+      );
       const { key: role } = await createEmptyRole(client);
       const subject = await client.users.create({ name: uniqueName("user"), role });
       const id = user.resourceID(subject.key);
@@ -276,7 +306,7 @@ describe("useModal", () => {
 
   it("should show why it cannot read the key lifetime limit", async () => {
     const client = createTestClient();
-    vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockRejectedValue(
+    vi.spyOn(client.auth.apiKeys, "retrieveMaxLifetime").mockRejectedValue(
       new Error("Core restarted"),
     );
     const { key: role } = await createEmptyRole(client);
@@ -637,6 +667,45 @@ describe("useModal", () => {
     // the password form shows once the methods answer arrives
     await screen.findByLabelText(/^Password/);
     expect(screen.queryByText("Provider accounts")).toBeNull();
+  });
+
+  it("should offer invites on a Core that accepts only passwords", async () => {
+    answerMethods(["password", "api_key"]);
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    expect(await screen.findByText("Create invite")).toBeTruthy();
+    expect(screen.queryByText("Provider accounts")).toBeNull();
+  });
+
+  it("should offer no invite on a Core that accepts only passwords to a user with one", async () => {
+    answerMethods(["password", "api_key"]);
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    // the password's form shows once the read that also gates the invite answers, and
+    // the permission reads that would show the invite answer after it
+    await screen.findByLabelText(/^New password/);
+    await expectAlways(() => expect(screen.queryByText("Create invite")).toBeNull());
+  });
+
+  it("should stay open while an invite is being created", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const { held, release } = holdInviteCreate(subject.key);
+    const id = user.resourceID(subject.key);
+    await openModal(Credential.useModal, { client, params: { subject: id } });
+    fireEvent.click(await screen.findByText("Create invite"));
+    await held;
+    fireEvent.click(findDismissButton());
+    expect(screen.queryByText("Create invite")).not.toBeNull();
+    release();
+    await screen.findByText(/^syi_/);
   });
 
   it("should hide provider accounts for a rack", async () => {

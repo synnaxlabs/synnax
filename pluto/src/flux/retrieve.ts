@@ -203,31 +203,35 @@ const useSettled = <Query extends query.Params, Data extends query.Data>(
   );
 };
 
-/// A Suspense-shaped retrieve hook. It returns the resolved value or suspends on the
-/// in-flight promise. Concurrent reads of the same query share one fetch through the
-/// in-flight map of Flux. Client-side listeners push new values into the cache, which
-/// notifies subscribed consumers without re-suspending.
+/**
+ * A Suspense-shaped retrieve hook. It returns the resolved value or suspends on the
+ * in-flight promise. Concurrent reads of the same query share one fetch through the
+ * in-flight map of Flux. Client-side listeners push new values into the cache, which
+ * notifies subscribed consumers without re-suspending.
+ */
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
 }
 
-/// A Suspense-shaped hook that ensures a query has been retrieved into the
-/// cache, then forgets about it: no cache subscription, no listener mounting.
-/// Returns nothing; the data lives in the cache for children to read.
-///
-/// This is a narrow tool. Prefer letting children suspend independently inside
-/// their own Suspense boundaries (the Twitter-shell pattern: parent renders
-/// immediately, each child shows its own loading state). Reach for this hook
-/// only when one of:
-///
-///   1. The parent must branch on the data before deciding which subtree to
-///      render (e.g. resource-type dispatch).
-///   2. Multiple children would otherwise issue the same query and each
-///      suspend independently; pre-warming the cache here collapses them into
-///      a single fetch.
-///
-/// Reach for `use` instead if the caller itself needs the data or
-/// needs to re-render when it changes.
+/**
+ * A Suspense-shaped hook that ensures a query has been retrieved into the
+ * cache, then forgets about it: no cache subscription, no listener mounting.
+ * Returns nothing; the data lives in the cache for children to read.
+ *
+ * This is a narrow tool. Prefer letting children suspend independently inside
+ * their own Suspense boundaries (the Twitter-shell pattern: parent renders
+ * immediately, each child shows its own loading state). Reach for this hook
+ * only when one of:
+ *
+ *   1. The parent must branch on the data before deciding which subtree to
+ *      render (e.g. resource-type dispatch).
+ *   2. Multiple children would otherwise issue the same query and each
+ *      suspend independently; pre-warming the cache here collapses them into
+ *      a single fetch.
+ *
+ * Reach for `use` instead if the caller itself needs the data or
+ * needs to re-render when it changes.
+ */
 export interface UseEnsure<Query extends query.Params> {
   (query: Query): void;
 }
@@ -249,11 +253,13 @@ export interface UseRefresh<Query extends query.Params> {
   (): (query: Query) => void;
 }
 
-/// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
-/// holds the deleted record's name, while the record is deleted, null while it is
-/// present, re-rendering when that flips. Reach for it only where rendering absence is
-/// the caller's job, so a restore heals the surface without an error boundary to reset.
-/// Every other read should suspend and throw.
+/**
+ * A hook reading a deletion as a value instead of throwing it: a Tombstone, which
+ * holds the deleted record's name, while the record is deleted, null while it is
+ * present, re-rendering when that flips. Reach for it only where rendering absence is
+ * the caller's job, so a restore heals the surface without an error boundary to reset.
+ * Every other read should suspend and throw.
+ */
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }

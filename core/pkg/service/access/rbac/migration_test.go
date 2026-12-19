@@ -83,13 +83,13 @@ var _ = Describe("Migration chain", func() {
 		StartRun(db.Run)
 		a := rolev0.Role{Key: uuid.New(), Name: "a"}
 		b := rolev0.Role{Key: uuid.New(), Name: "b"}
-		Expect(gorp.WrapWriter[rolev0.Key, rolev0.Role](db).Set(ctx, a, b)).
+		Expect(gorp.WrapWriter[rolev0.Key, *rolev0.Role](db).Set(ctx, &a, &b)).
 			To(Succeed())
 		u := userv1.User{Key: uuid.New(), Name: "u"}
-		Expect(gorp.WrapWriter[userv1.Key, userv1.User](db).Set(ctx, u)).
+		Expect(gorp.WrapWriter[userv1.Key, *userv1.User](db).Set(ctx, &u)).
 			To(Succeed())
 		rck := rackv3.Rack{Key: rack.NewKey(1, 10), Name: "r"}
-		Expect(gorp.WrapWriter[rackv3.Key, rackv3.Rack](db).Set(ctx, rck)).
+		Expect(gorp.WrapWriter[rackv3.Key, *rackv3.Rack](db).Set(ctx, &rck)).
 			To(Succeed())
 		newPolicy := func(name string) policyv1.Policy {
 			return policyv1.Policy{
@@ -100,14 +100,14 @@ var _ = Describe("Migration chain", func() {
 			}
 		}
 		shared, orphan := newPolicy("shared"), newPolicy("orphan")
-		Expect(gorp.WrapWriter[policyv1.Key, policyv1.Policy](db).
-			Set(ctx, shared, orphan)).To(Succeed())
+		Expect(gorp.WrapWriter[policyv1.Key, *policyv1.Policy](db).
+			Set(ctx, &shared, &orphan)).To(Succeed())
 		roleID := func(r rolev0.Role) resource.ID { return role.ResourceID(r.Key) }
-		Expect(gorp.WrapWriter[string, ontologyv0.Relationship](db).Set(
+		Expect(gorp.WrapWriter[string, *ontologyv0.Relationship](db).Set(
 			ctx,
-			parentOf(roleID(a), u.ResourceID()),
-			parentOf(roleID(a), policy.ResourceID(shared.Key)),
-			parentOf(roleID(b), policy.ResourceID(shared.Key)),
+			new(parentOf(roleID(a), u.ResourceID())),
+			new(parentOf(roleID(a), policy.ResourceID(shared.Key))),
+			new(parentOf(roleID(b), policy.ResourceID(shared.Key))),
 		)).To(Succeed())
 		markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
 		markApplied(
@@ -225,16 +225,17 @@ var _ = Describe("Built-in role keys", func() {
 			},
 			Actions: []access.Action{access.ActionRetrieve},
 		}
-		Expect(gorp.WrapWriter[role.Key, role.Role](db).
-			Set(ctx, append(lo.Values(stored), custom)...)).To(Succeed())
-		Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).
-			Set(ctx, append(storedPolicies, customPolicy, added)...)).To(Succeed())
+		Expect(gorp.WrapWriter[role.Key, *role.Role](db).
+			Set(ctx, lo.ToSlicePtr(append(lo.Values(stored), custom))...)).To(Succeed())
+		Expect(gorp.WrapWriter[policy.Key, *policy.Policy](db).
+			Set(ctx, lo.ToSlicePtr(append(storedPolicies, customPolicy, added))...),
+		).To(Succeed())
 		owner := user.User{Key: uuid.New(), Name: "owner", Role: stored["Owner"].Key}
 		other := user.User{Key: uuid.New(), Name: "other", Role: custom.Key}
-		Expect(gorp.WrapWriter[user.Key, user.User](db).Set(ctx, owner, other)).
+		Expect(gorp.WrapWriter[user.Key, *user.User](db).Set(ctx, &owner, &other)).
 			To(Succeed())
 		rck := rack.Rack{Key: rack.NewKey(1, 10), Name: "r", Role: stored["Host"].Key}
-		Expect(gorp.WrapWriter[rack.Key, rack.Rack](db).Set(ctx, rck)).To(Succeed())
+		Expect(gorp.WrapWriter[rack.Key, *rack.Rack](db).Set(ctx, &rck)).To(Succeed())
 		markApplied(ctx, db, types.Name[role.Role](), roleversions.Migrations)
 		markApplied(ctx, db, types.Name[policy.Policy](), policyversions.Migrations)
 		markApplied(ctx, db, types.Name[user.User](), userversions.Migrations)

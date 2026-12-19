@@ -41,7 +41,17 @@ export const spec = (
   };
 };
 
+/** @returns the key of each state whose binding sets its default. */
+export const defaulted = (
+  bindings: Pick<schematic.StateBinding, "key" | "default">[],
+): Set<string> =>
+  new Set(bindings.flatMap(({ key, default: d }) => (d == null ? [] : [key])));
+
 type Sourced = Pick<schematic.StateBinding, "key" | "source">;
+
+/** @returns whether a binding gives its state a value: a local value, or a channel. */
+export const sourced = ({ source }: Pick<schematic.StateBinding, "source">): boolean =>
+  source?.type === "local" || (source?.type === "channel" && source.key != null);
 
 /** @returns each channel that a bound state reads or commands, once. */
 export const channels = (bindings: Sourced[]): channel.Key[] =>
@@ -114,19 +124,19 @@ const stateReading = (
   reading(readings, source?.type === "channel" ? source.key : undefined);
 
 /**
- * @returns the value of each bound state that has one: the reading of its channel, or
- * its local value. A state with no value draws its default.
+ * @returns the value of each bound state that has a source: the reading of its
+ * channel, or its local value. A state whose channel has no data reads as NaN, and a
+ * state with no source has no value. Both read their default.
  */
 export const values = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
 ): Map<string, number> => {
   const out = new Map<string, number>();
-  for (const { key, source } of bindings) {
-    const v =
-      source?.type === "local" ? source.value : stateReading(readings, source)?.value;
-    if (v != null) out.set(key, v);
-  }
+  for (const { key, source } of bindings)
+    if (source?.type === "local") out.set(key, source.value);
+    else if (source?.type === "channel" && source.key != null)
+      out.set(key, stateReading(readings, source)?.value ?? NaN);
   return out;
 };
 

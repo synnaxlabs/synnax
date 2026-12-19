@@ -78,7 +78,7 @@ var _ = Describe("Task link upgrade", func() {
 		b := MustSucceed(hex.DecodeString(strings.ReplaceAll(string(raw), "\n", "")))
 		var ic icdv0.ICD
 		Expect(orc.Codec.Decode(b, &ic)).To(Succeed())
-		Expect(gorp.WrapWriter[icdv0.Key, icdv0.ICD](db).Set(ctx, ic)).To(Succeed())
+		Expect(gorp.WrapWriter[icdv0.Key, *icdv0.ICD](db).Set(ctx, &ic)).To(Succeed())
 		return ic.Key
 	}
 
@@ -127,9 +127,9 @@ var _ = Describe("Task link upgrade", func() {
 			}},
 			Key: uuid.New(),
 		}
-		Expect(gorp.WrapWriter[uuid.UUID, mqttv2.ReadConfig](db).Set(ctx, cfg)).
+		Expect(gorp.WrapWriter[uuid.UUID, *mqttv2.ReadConfig](db).Set(ctx, &cfg)).
 			To(Succeed())
-		Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(ctx, taskv4.Task{
+		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](db).Set(ctx, &taskv4.Task{
 			Key:  cfg.Key,
 			Name: taskName,
 			Type: "mqtt_read",
@@ -151,9 +151,8 @@ var _ = Describe("Task link upgrade", func() {
 	bindings := func(ctx context.Context, u upgraded) []uuid.UUID {
 		GinkgoHelper()
 		var cfg mqtt.ReadConfig
-		Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
-			Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](u.key)).
-			Entry(&cfg).
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *mqtt.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *mqtt.ReadConfig](u.key)), &cfg).
 			Exec(ctx, u.db)).To(Succeed())
 		entry, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
 		plain := MustBeOk(entry, ok)
@@ -202,9 +201,8 @@ var _ = Describe("Task link upgrade", func() {
 	hashed := func(ctx context.Context, u upgraded) bool {
 		GinkgoHelper()
 		var t task.Task
-		Expect(gorp.NewRetrieve[task.Key, task.Task]().
-			Where(gorp.MatchKeys[task.Key, task.Task](u.key)).
-			Entry(&t).
+		Expect(gorp.BindValue(gorp.NewRetrieve[task.Key, *task.Task]().
+			Where(gorp.MatchKeys[task.Key, *task.Task](u.key)), &t).
 			Exec(ctx, u.db)).To(Succeed())
 		return t.ConfigHash == MustSucceed(u.layer.MQTT.Read.Hash(ctx, u.db, u.key))
 	}
