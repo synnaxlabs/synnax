@@ -291,18 +291,30 @@ func (e *engine) create(
 	old bool,
 	pointers int,
 ) (*state.Snapshot, []UnreadFile, error) {
+	if err := r.create(o); err != nil {
+		return nil, nil, err
+	}
+	if old {
+		return convertRoot(o, r.db, pointers)
+	}
+	return &state.Snapshot{}, nil, nil
+}
+
+// create removes the head and log files that a cut-short create left in the root of r,
+// and draws the identity of a new database.
+func (r *recovery) create(o *options) error {
 	for _, g := range r.heads {
 		if err := o.fs.Remove(checkpoint.Name(g)); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	for _, g := range r.logs {
 		if err := o.fs.Remove(log.Name(g)); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	if err := o.fs.SyncDir(""); err != nil {
-		return nil, nil, err
+		return err
 	}
 	db := o.random.Uint64()
 	for db == 0 {
@@ -310,10 +322,7 @@ func (e *engine) create(
 	}
 	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
 	r.parts = &checkpoint.Index{}
-	if old {
-		return convertRoot(o, db, pointers)
-	}
-	return &state.Snapshot{}, nil, nil
+	return nil
 }
 
 // commit has the caller store the identity that create drew, then writes snapshot, the

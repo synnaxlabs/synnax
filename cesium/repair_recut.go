@@ -190,14 +190,16 @@ func copyHolds(r *log.Replace, seg state.Segment) bool {
 // stale reports whether cut lies inside no pointer of its segment in the state, by its
 // alignment and its offset. The samples on the two sides of a cut can lie in two
 // pointers: one that the repair made, and the Commit after it. The range of the delete
-// then needs no cut there.
+// then needs no cut there. With a bad part, a cut of a segment that the state never
+// held is stale too, since that part can hold the record of the segment.
 func (rp *repairer) stale(cut *log.Cut) bool {
 	if cut == nil {
 		return false
 	}
 	_, seg, ok := rp.state.ReplaySegment(cut.Segment)
 	if !ok {
-		return false
+		_, dead := rp.dead[cut.Segment]
+		return len(rp.rep.BadParts) > 0 && !dead
 	}
 	for _, p := range seg.Pointers.All() {
 		if p.HoldsCut(cut) {

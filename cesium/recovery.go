@@ -205,14 +205,18 @@ func (r *recovery) unused(incomplete []uint64) (bool, error) {
 		return false, err
 	}
 	if name != "" {
-		return false, errors.Wrapf(
+		return false, errors.Mark(errors.Wrapf(
 			place.ErrCorrupt,
 			"the root holds %s, and the heads and logs of its database are lost",
 			name,
-		)
+		), errHeadsLost)
 	}
 	return true, nil
 }
+
+// errHeadsLost marks the error of a root that holds a part or a segment file and no
+// head or log of its database.
+var errHeadsLost = errors.New("the heads and logs of the database are lost")
 
 // dataFile returns the name of a file that only a running database makes, or no name
 // when the root holds none: a part, or a segment or check file of a channel directory.

@@ -66,6 +66,12 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 		}
 		rp.gap, rp.after = next, after
 	}
+	if len(rp.rep.BadFrames) == 0 && len(rp.rep.BadParts) > 0 {
+		// No gap listed the files that only a bad part names.
+		if _, err := rp.orphans(rp.heldSegments()); err != nil {
+			return err
+		}
+	}
 	return rp.checkFiles()
 }
 

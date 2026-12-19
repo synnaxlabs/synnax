@@ -1182,6 +1182,65 @@ var _ = Describe("Repair", func() {
 			Expect(values).To(BeEmpty())
 		})
 
+	It("Should make a database with a new identity and set aside each segment file of "+
+		"a root whose heads and logs are lost, and write nothing when declined",
+		func(ctx SpecContext) {
+			write(ctx, []telem.TimeStamp{10, 11, 12})
+			old, _ := MustSucceed2(cesium.RootIdentity(fs))
+			for _, info := range MustSucceed(fs.List("")) {
+				if ext := path.Ext(info.Name()); ext == ".head" || ext == ".log" {
+					Expect(fs.Remove(info.Name())).To(Succeed())
+				}
+			}
+			before := snapshotFS(fs)
+			var segs []string
+			for name := range before {
+				if path.Ext(name) == ".seg" {
+					segs = append(segs, name)
+				}
+			}
+			Expect(segs).ToNot(BeEmpty())
+			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+			var stored []uint64
+			capped = []cesium.Option{
+				// The random source of the first create draws the old identity again.
+				cesium.WithRandom(rand.NewPCG(3, 4)),
+				cesium.WithIdentityStore(func(id uint64) error {
+					stored = append(stored, id)
+					return nil
+				}),
+			}
+			var listed cesium.Report
+			rep := MustSucceed(repair(ctx, func(rep cesium.Report) bool {
+				listed = rep
+				return false
+			}))
+			Expect(rep.Repaired).To(BeFalse())
+			Expect(snapshotFS(fs)).To(Equal(before))
+			Expect(stored).To(BeEmpty())
+			Expect(listed.Unrecovered).To(HaveLen(len(segs)))
+			Expect(listed.Unrecovered).To(HaveEach(HaveField(
+				"Reason",
+				"the heads and logs of its database are lost",
+			)))
+			rep = MustSucceed(repair(ctx, yes))
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(stored).To(HaveLen(1))
+			Expect(stored[0]).ToNot(BeElementOf(uint64(0), old))
+			after := snapshotFS(fs)
+			for _, name := range segs {
+				Expect(after).ToNot(HaveKey(name))
+				Expect(after).To(HaveKeyWithValue(name+".unrecovered", before[name]))
+			}
+			Expect(cesium.RootIdentity(fs)).To(Equal(stored[0]))
+			within(ctx, func(*cesium.DB) {})
+			Expect(snapshotFS(fs)).To(HaveKey(segs[0] + ".unrecovered"))
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(HaveField("Repaired", BeFalse()))
+		})
+
 	Describe("A crash of a repair", func() {
 		// crashes repairs the root that damage makes, and expects each crash of the
 		// repair to leave a root that opens, or a root that refuses to open and repairs

@@ -42,6 +42,9 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	snapshot := rp.state.ReplaySnapshot()
+	if len(rp.rep.BadParts) > 0 {
+		unpart(snapshot)
+	}
 	if err := rp.setAsideFiles(); err != nil {
 		return err
 	}
@@ -67,6 +70,56 @@ func (rp *repairer) write(ctx context.Context) error {
 	return rp.setAsideLogs()
 }
 
+// lostHeadsReason is the reason of each segment file of a root whose heads and logs
+// are lost.
+const lostHeadsReason = "the heads and logs of its database are lost"
+
+// listLost lists as unrecovered each segment file of the root of rp, a root whose
+// heads and logs are lost.
+func (rp *repairer) listLost() error {
+	keys, err := rp.keyDirs()
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		infos, err := rp.fs.List(keyToDirName(key))
+		if err != nil {
+			return err
+		}
+		for _, info := range infos {
+			id, ok := numberOf(info.Name(), ".seg")
+			if !ok || info.IsDir() {
+				continue
+			}
+			rp.unrecover(orphan{key: key, id: id, size: info.Size()}, lostHeadsReason)
+		}
+	}
+	rp.rep.sort()
+	return nil
+}
+
+// writeLost makes a new database in the root of rp, whose heads and logs are lost. It
+// renames each segment file aside first, so that no orphan pass removes it, then
+// writes head 1 and log 1 with a new identity, which the identity store gets before
+// head 1 commits, as a create does. The part files stay, and the first switch of the
+// new database removes them. ctx ends the repair only before the first write.
+func (rp *repairer) writeLost(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := rp.setAsideFiles(); err != nil {
+		return err
+	}
+	if err := rp.r.create(rp.o); err != nil {
+		return err
+	}
+	if err := rp.r.commit(rp.o, &state.Snapshot{}); err != nil {
+		return err
+	}
+	rp.rep.Repaired = true
+	return nil
+}
+
 // writeHead writes the head of generation g that holds snapshot, with the parts that
 // the head of recovery names, as a switch does.
 func (rp *repairer) writeHead(g uint64, snapshot *state.Snapshot) error {
@@ -76,6 +129,24 @@ func (rp *repairer) writeHead(g uint64, snapshot *state.Snapshot) error {
 	cancel()
 	rp.ckpt.Run(done)
 	return rp.failed
+}
+
+// unpart takes the part tags and the kills out of s, for a head that names no part. A
+// key that only parts held leaves s.
+func unpart(s *state.Snapshot) {
+	chs := s.Channels[:0]
+	for _, ch := range s.Channels {
+		segs := make([]state.Segment, 0, ch.Len())
+		for seg := range ch.All() {
+			c := *seg
+			c.Part = 0
+			segs = append(segs, c)
+		}
+		if len(segs) > 0 {
+			chs = append(chs, state.NewChannel(ch.Key, segs...))
+		}
+	}
+	s.Channels, s.Kills = chs, nil
 }
 
 // setAsideLogs renames each log of the report with a bad frame with the suffix

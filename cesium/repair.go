@@ -30,8 +30,13 @@ import (
 // two repairs of one root compare equal.
 type Report struct {
 	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
-	// order. A root with none and no buried segment opens.
+	// order. A root with none, no bad part, and no buried segment opens.
 	BadFrames []BadFrame
+	// BadParts holds each part of the head that does not read, in order of identity.
+	// The repair writes the records of the other parts to its head, or to new parts,
+	// so its head names no part of the head before it. Unrecovered lists the file of
+	// each segment that only a bad part names.
+	BadParts []BadPart
 	// Rebuilt holds each range of the bad frames that the repair places. The ranges of
 	// one clock write share a fresh alignment, or the alignment of the samples in the
 	// copy of a clock segment whose file is gone.
@@ -72,7 +77,9 @@ type Report struct {
 }
 
 // needed reports whether the root of r needs a repair to open.
-func (r *Report) needed() bool { return len(r.BadFrames) > 0 || len(r.Buried) > 0 }
+func (r *Report) needed() bool {
+	return len(r.BadFrames) > 0 || len(r.BadParts) > 0 || len(r.Buried) > 0
+}
 
 // BadFrame is a bad frame of a log, which a valid frame follows.
 type BadFrame struct {
@@ -84,6 +91,15 @@ type BadFrame struct {
 	FirstSequence, LastSequence uint64
 	// Name is the name that a committed repair gave the log, or empty.
 	Name string
+}
+
+// BadPart is a part of the checkpoint that a repair cannot read.
+type BadPart struct {
+	// ID is the identity of the part, and TimeRange the time range of its samples.
+	ID        uint64
+	TimeRange telem.TimeRange
+	// Reason says why the part does not read.
+	Reason string
 }
 
 // Range is a range of samples of a segment that a repair lists.
@@ -152,13 +168,19 @@ type Record struct {
 const lostReason = "from a bad frame, so it may be wrong"
 
 // Repair finds the bad frames of the logs of the root dirname on the pointer log
-// layout, the ranges of those frames that it rebuilds from the segment files, and the
-// bytes that it cannot place, and hands the report to confirm. opts are those of Open.
-// A root with a bad frame or a buried segment gets the report, and Repair writes only
-// when confirm returns true: the unrecovered segment files renamed aside, a new log and
-// head, whose header sector is the commit point, then the bad logs renamed aside. A
-// root that opens gets no confirm and no write. When confirm returns false, or ctx ends
+// layout, the ranges of those frames that it rebuilds from the segment files, the parts
+// that do not read, and the bytes that it cannot place, and hands the report to
+// confirm. opts are those of Open. A root with a bad frame, a bad part, or a buried
+// segment gets the report, also when it opens, and Repair writes only when confirm
+// returns true: the unrecovered segment files renamed aside, a new log and head, whose
+// header sector is the commit point, then the bad logs renamed aside. Any other root
+// that opens gets no confirm and no write. When confirm returns false, or ctx ends
 // before the first write, every file keeps its bytes and its name.
+//
+// A root that holds a part or a segment file and no head or log of its database gets
+// a new database: Repair lists each segment file, and once confirm returns true, it
+// renames each one aside, then writes head 1 with a new identity, which the store of
+// WithIdentityStore gets first, as an Open that makes a database does.
 //
 // Repair keeps whole files only: it sets aside each file that ends with no sample in
 // the database. The next open, a delete, or a compaction can remove the other bytes
@@ -167,7 +189,7 @@ const lostReason = "from a bad frame, so it may be wrong"
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
-// not repair, such as a missing log or part, or no head that passes.
+// not repair, such as a missing log, or no head that passes in a root with logs.
 func Repair(
 	ctx context.Context,
 	dirname string,
@@ -184,6 +206,12 @@ func Repair(
 	rp, err := openRepair(o)
 	if err != nil || rp == nil {
 		return Report{}, err
+	}
+	if rp.lost {
+		if !confirm(rp.rep) {
+			return rp.rep, nil
+		}
+		return rp.rep, rp.writeLost(ctx)
 	}
 	if err = rp.find(ctx); err != nil {
 		return Report{}, err
@@ -237,7 +265,10 @@ type repairer struct {
 	// aside holds the unrecovered segments whose files an earlier repair set aside,
 	// such as one that a crash stopped before its commit point.
 	aside set.Set[uint64]
-	rep   Report
+	// lost is true for a root that holds segment or part files and no head or log of
+	// its database. The repair makes a new database and sets aside each segment file.
+	lost bool
+	rep  Report
 }
 
 // openRepair reads the newest head of the root of o that passes, with no write, and
@@ -260,6 +291,10 @@ func openRepair(o *options) (*repairer, error) {
 		)
 	}
 	snapshot, err := r.pickHead()
+	if errors.Is(err, errHeadsLost) {
+		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+		return rp, rp.listLost()
+	}
 	if err != nil || snapshot == nil {
 		return nil, err
 	}
@@ -289,27 +324,41 @@ func openRepair(o *options) (*repairer, error) {
 	if rp.state, err = state.Open(cfg, snapshot); err != nil {
 		return nil, err
 	}
-	if rp.ckpt, err = checkpoint.New(checkpoint.Config{
-		FS:         o.fs,
-		DB:         r.db,
-		LogSize:    r.logSize,
-		OnPrepared: func(uint64, error) {},
-		OnFailed: func(_ uint64, err error) {
-			rp.failed = errors.Join(rp.failed, err)
-		},
-		Executor: o.executor,
-		Parts:    r.parts,
-	}); err != nil {
+	if err = rp.own(r.parts); err != nil {
 		return nil, err
 	}
 	if err = rp.putBack(snapshot, cfg.Parts); err != nil {
 		return nil, err
 	}
-	return rp, nil
+	if len(rp.rep.BadParts) == 0 {
+		return rp, nil
+	}
+	// The state holds the records of each part that reads, so the head of the repair
+	// can name no part.
+	h := checkpoint.Header{Generation: r.head.Generation}
+	return rp, rp.own(checkpoint.NewIndex(h, &state.Snapshot{Limits: snapshot.Limits}))
+}
+
+// own sets the checkpoint owner of rp to one whose last head names parts.
+func (rp *repairer) own(parts *checkpoint.Index) error {
+	var err error
+	rp.ckpt, err = checkpoint.New(checkpoint.Config{
+		FS:         rp.fs,
+		DB:         rp.r.db,
+		LogSize:    rp.r.logSize,
+		OnPrepared: func(uint64, error) {},
+		OnFailed: func(_ uint64, err error) {
+			rp.failed = errors.Join(rp.failed, err)
+		},
+		Executor: rp.o.executor,
+		Parts:    parts,
+	})
+	return err
 }
 
 // putBack puts the live records of parts, the parts of the head that holds snapshot,
 // back in the state of rp, since a repair reads and changes every segment of the root.
+// It lists each part that does not read.
 func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error {
 	keys := make([]ChannelKey, len(snapshot.Channels))
 	for i, ch := range snapshot.Channels {
@@ -319,13 +368,22 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 	rp.state.Load(keys, chs)
 	records := make(map[ChannelKey][]state.Segment)
 	for _, p := range parts {
-		if err := scanPart(rp.ckpt.Cache(), p, keys, chs, func(
+		err := scanPart(rp.ckpt.Cache(), p, keys, chs, func(
 			key ChannelKey,
 			record state.Segment,
 		) {
 			record.Part = p.ID
 			records[key] = append(records[key], record)
-		}); err != nil {
+		})
+		if bad, ok := errors.AsType[checkpoint.PartError](err); ok {
+			rp.rep.BadParts = append(rp.rep.BadParts, BadPart{
+				ID:        bad.ID,
+				TimeRange: bad.TimeRange,
+				Reason:    bad.Err.Error(),
+			})
+			continue
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -360,15 +418,21 @@ func bury(s *state.Snapshot) []Segment {
 	return out
 }
 
-// find reads the logs once: it applies each entry before the first bad frame to the
-// state, and lists the bad frames and their records.
+// find reads the logs: it applies each entry before the first bad frame to the state,
+// and lists the bad frames and their records. With a bad part, the state lacks the
+// records of that part, which an entry can name, so find applies each record alone,
+// as after a bad frame, once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
 	rp.gap, rp.all = newLater(), newLater()
+	strict := len(rp.rep.BadParts) == 0
 	var err error
 	rp.rep.BadFrames, rp.rep.Lost, err = rp.r.walk(
 		ctx,
 		func(gap int, sequence uint64, records []log.Record) error {
 			if gap == 0 {
+				if !strict {
+					return nil
+				}
 				return rp.state.Replay(sequence, records)
 			}
 			if gap == 1 {
@@ -379,6 +443,18 @@ func (rp *repairer) find(ctx context.Context) error {
 		},
 	)
 	rp.after = rp.all
+	if err != nil || strict {
+		return err
+	}
+	_, _, err = rp.r.walk(
+		ctx,
+		func(gap int, sequence uint64, records []log.Record) error {
+			if gap == 0 {
+				return rp.replayEach(sequence, records)
+			}
+			return nil
+		},
+	)
 	return err
 }
 

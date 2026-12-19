@@ -717,3 +717,90 @@ var _ = Describe("Unread parts", func() {
 		},
 	)
 })
+
+var _ = Describe("Repair of a part that does not read", func() {
+	var r *partRoot
+	BeforeEach(func(ctx SpecContext) { r = createPartRoot(ctx) })
+	repair := func(
+		ctx context.Context,
+		confirm func(cesium.Report) bool,
+	) (cesium.Report, error) {
+		return cesium.Repair(
+			ctx,
+			"",
+			confirm,
+			cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
+			cesium.WithPointerLog(),
+			cesium.WithClock(r.clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+		)
+	}
+	// segs returns the segment files of channels 1, 2, and 3.
+	segs := func() []string {
+		GinkgoHelper()
+		return slices.DeleteFunc(r.segments("1", "2", "3"), func(name string) bool {
+			return !strings.Contains(name, ".seg")
+		})
+	}
+
+	DescribeTable(
+		"Should list the files of the part before it asks, write nothing when "+
+			"declined, and once confirmed open with every sample that the part does "+
+			"not hold, no deleted sample, and no status",
+		func(ctx SpecContext, damage func()) {
+			Expect(r.write(ctx, 20, 21)).To(Succeed())
+			// The delete cuts a segment that the part holds and one that it does not.
+			Expect(r.delete(ctx, 11, 21)).To(Succeed())
+			before := segs()
+			r.close(ctx)
+			damage()
+			Expect(r.tryOpen(ctx)).Error().To(MatchError(cesium.ErrPartReadFailed))
+			files := snapshotFS(r.FS)
+			var listed cesium.Report
+			rep := MustSucceed(repair(ctx, func(rep cesium.Report) bool {
+				listed = rep
+				return false
+			}))
+			Expect(rep.Repaired).To(BeFalse())
+			Expect(snapshotFS(r.FS)).To(Equal(files))
+			Expect(listed.BadParts).To(ConsistOf(SatisfyAll(
+				HaveField("ID", uint64(1)),
+				HaveField("Reason", Not(BeEmpty())),
+			)))
+			Expect(listed.BadFrames).To(BeEmpty())
+			// The part holds the sealed segments of channels 1, 2, and 3.
+			Expect(listed.Unrecovered).To(ContainElements(
+				HaveField("Key", cesium.ChannelKey(1)),
+				HaveField("Key", cesium.ChannelKey(2)),
+				HaveField("Key", cesium.ChannelKey(3)),
+			))
+			rep = MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.Unrecovered).To(HaveLen(len(listed.Unrecovered)))
+			for _, f := range rep.Unrecovered {
+				Expect(f.Name).To(HaveSuffix(".unrecovered"))
+				Expect(r.Exists(f.Name)).To(BeTrue())
+			}
+			// No telemetry file is gone: each one keeps its name or is set aside.
+			after := strings.Join(segs(), "\n")
+			for _, name := range before {
+				Expect(after).To(ContainSubstring(name))
+			}
+			r.open(ctx)
+			Expect(r.read(ctx)).To(Equal([]int64{21}))
+			r.switchLog(ctx)
+			r.reopen(ctx)
+			Expect(r.read(ctx)).To(Equal([]int64{21}))
+			Expect(r.failures()).To(BeEmpty())
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(HaveField("Repaired", BeFalse()))
+		},
+		Entry("the disk fails each read of it", func() { r.fail(partFile) }),
+		Entry("its file is missing", func() {
+			Expect(r.Remove(partFile)).To(Succeed())
+		}),
+	)
+})
