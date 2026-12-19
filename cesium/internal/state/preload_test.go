@@ -136,6 +136,21 @@ var _ = Describe("Preloads", func() {
 		Expect(loads).To(HaveExactElements(needs(6), needs(6)))
 	})
 
+	It("Should check the records that parts hold before ClaimFree claims a key",
+		func(ctx SpecContext) {
+			holder := MustSucceed(s.OpenWriter(ctx, writer(31)))
+			cfg := writer(20)
+			cfg.Inheriting = true
+			w := MustSucceed(s.OpenWriter(ctx, cfg))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			Expect(holder.Close()).To(Succeed())
+			records[6] = []state.Segment{six}
+			Expect(w.ClaimFree(ctx, []uint32{6})).Error().To(inside)
+			records[6] = nil
+			Expect(w.ClaimFree(ctx, []uint32{6})).To(Equal([]uint32{6}))
+		},
+	)
+
 	It("Should load nothing for a step after the last stamp of a key", func() {
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(31)))
 		Expect(w.Close()).To(Succeed())
