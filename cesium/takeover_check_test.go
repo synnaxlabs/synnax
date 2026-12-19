@@ -648,6 +648,9 @@ var _ = Describe("Takeover check", func() {
 
 	Describe("Segment sync failure", func() {
 		var failing *atomic.Bool
+		BeforeEach(func() {
+			DeferCleanup(func() { failing = nil })
+		})
 		// open opens the engine on a file system that fails each segment sync while
 		// failing holds. The DB runs until the spec ends.
 		open := func(ctx context.Context) *takeoverEngine {

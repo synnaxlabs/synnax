@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Starts Check - Review queue for a merge group. This file runs from the queued commit,
-# so the check verifies what it passes.
+# so the check verifies what it passes. When this run fails, Relay - Queue runs it
+# again.
 
 name: Relay - Merge group
 
@@ -28,6 +29,8 @@ jobs:
       contents: read
     timeout-minutes: 10
     steps:
+      # A failed relay leaves the group waiting for the Review gate until the queue
+      # times out, so a checkout that a network fault fails gets two more tries.
       - name: Checkout the default branch scripts
         id: scripts-checkout
         continue-on-error: true

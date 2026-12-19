@@ -13,6 +13,8 @@
 # at that commit.
 
 name: Check - Review queue
+# Relay - Queue finds the run of a merge group commit by this name.
+run-name: Review gate ${{ inputs.sha }}
 
 on:
   workflow_dispatch:
@@ -38,6 +40,8 @@ jobs:
       statuses: write
     timeout-minutes: 10
     steps:
+      # A failed run posts no Review gate, so the group waits until the queue times
+      # out. A checkout that a network fault fails gets two more tries.
       - name: Checkout repository
         id: scripts-checkout
         continue-on-error: true
