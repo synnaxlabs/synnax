@@ -561,7 +561,6 @@ var _ = Describe("References", Ordered, func() {
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    b.idx,
 					Channel:  b.state,
 				}}}
 				br.Writes = []broker.Write{{Variant: broker.SparkplugWrite{
@@ -581,31 +580,20 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&br).
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
-			}, true, true),
+			}, false, true),
 		)
 
-		It(
-			"Should give a Kafka cluster's read channel a write use, and keep its index "+
-				"through the channel's own index link",
-			func(ctx SpecContext) {
+		DescribeTable("Should give a record's read channel a write use, and keep its "+
+			"index through the channel's own index link",
+			func(
+				ctx SpecContext,
+				create func(ctx SpecContext, tx gorp.Tx, state channel.Key) gorp.Target,
+			) {
 				idx, state, _ := createBindingChannels(ctx)
-				c := cluster.Cluster{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Plant Cluster",
-					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-					Brokers:   []net.Address{{Host: "kafka.example.com"}},
-					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-					Reads: []cluster.Read{{
-						Topic:   "plant/temp",
-						Message: uuid.New(),
-						Channel: state.Key(),
-					}},
-				}
+				var holder gorp.Target
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-						Entry(&c).
-						Exec(ctx, tx)
+					holder = create(ctx, tx, state.Key())
+					return nil
 				})).To(Succeed())
 				Expect(
 					layer.Channel.Uses(ctx, db, []channel.Key{idx.Key(), state.Key()}),
@@ -616,7 +604,7 @@ var _ = Describe("References", Ordered, func() {
 							Direction: channel.DirectionRead,
 						}),
 						HaveExactElements(SatisfyAll(
-							HaveField("Holder.Key", gorp.FormatKey(c.Key)),
+							HaveField("Holder", holder),
 							HaveField("Direction", channel.DirectionWrite),
 						)),
 					))
@@ -632,10 +620,57 @@ var _ = Describe("References", Ordered, func() {
 				}))
 				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", state.Key()),
-					Holder:    gorp.NewTarget("kafka_cluster", c.Key),
+					Holder:    holder,
 					Reference: "reads.channel",
 				}))
 			},
+			Entry("Kafka cluster", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) gorp.Target {
+				GinkgoHelper()
+				c := cluster.Cluster{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "Plant Cluster",
+					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+					Brokers:   []net.Address{{Host: "kafka.example.com"}},
+					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+					Reads: []cluster.Read{{
+						Topic:   "plant/temp",
+						Message: uuid.New(),
+						Channel: state,
+					}},
+				}
+				Expect(gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+					Entry(&c).
+					Exec(ctx, tx)).To(Succeed())
+				return gorp.NewTarget("kafka_cluster", c.Key)
+			}),
+			Entry("MQTT broker", func(
+				ctx SpecContext,
+				tx gorp.Tx,
+				state channel.Key,
+			) gorp.Target {
+				GinkgoHelper()
+				var br broker.Broker
+				br.SetDefaults()
+				br.Key = uuid.New()
+				br.Rack = layer.Rack.EmbeddedKey
+				br.Name = "Plant Broker"
+				br.Address.Host = "mqtt.example.com"
+				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
+					Group:    "Plant",
+					EdgeNode: "Line1",
+					Tag:      "Pressure",
+					Channel:  state,
+				}}}
+				Expect(gorp.NewCreate[broker.Key, *broker.Broker]().
+					Entry(&br).
+					Exec(ctx, tx)).To(Succeed())
+				return gorp.NewTarget("mqtt_broker", br.Key)
+			}),
 		)
 	})
 
