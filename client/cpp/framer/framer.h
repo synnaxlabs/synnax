@@ -181,10 +181,15 @@ class Codec {
     /// @brief one series of a frame being encoded.
     struct Entry {
         channel::Key key;
+        /// @brief the position of the series in the frame. The times follow the
+        /// channel series.
         std::size_t raw;
         /// @brief the position of key in the requested keys, or -1 for a declared
         /// clock.
         std::int64_t index;
+        const x::telem::Series *series;
+        /// @brief the time group of a time, or NO_GROUP for a channel series.
+        std::uint32_t group;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
@@ -247,8 +252,14 @@ public:
     /// @brief Encodes a frame into a byte array
     /// @param frame The frame to encode
     /// @param output The byte array to encode the frame into.
-    /// @returns an error if the frame cannot be encoded.
-    x::errors::Error encode(const x::telem::Frame &frame, std::vector<uint8_t> &output);
+    /// @param group_clocks the clock of each time group of the writer, by position. The
+    /// codec writes each time of the frame under the clock of its group.
+    /// @returns an x::errors::VALIDATION error if the frame cannot be encoded.
+    x::errors::Error encode(
+        const x::telem::Frame &frame,
+        std::vector<uint8_t> &output,
+        const std::vector<std::uint32_t> &group_clocks = {}
+    );
 
     /// @brief Decodes a frame from a byte vector.
     /// @param data The byte vector to decode.
@@ -534,6 +545,22 @@ struct WriterConfig {
     /// implicitly.
     bool auto_index = false;
 
+    /// @brief splits the channels of the writer into groups that each take one time.
+    /// A frame holds the time of a group with x::telem::Frame::emplace_time, by the
+    /// position of the group in this list. The time of a group is stored under the
+    /// index channel of its channels. Groups linked through shared index channels,
+    /// directly or through a group that spans both, share a clock. They must hold equal
+    /// times in a frame, and the writer then sends that time once.
+    std::vector<std::vector<channel::Key>> time_groups;
+
+    /// @brief the channel whose stored stamps the channels of the writer take. Zero
+    /// names no channel.
+    channel::Key time_of = 0;
+
+    /// @brief when true, the Core stamps each frame when it arrives, and a frame that
+    /// holds time fails.
+    bool arrival_timed = false;
+
 private:
     /// @brief binds the configuration fields to it's protobuf representation.
     [[nodiscard]] x::errors::Error to_proto(grpc::framer::WriterConfig *f) const;
@@ -585,6 +612,9 @@ public:
     /// of samples.
     /// 4. When writing to an index, the series' for the index must have
     /// monotonically increasing int64 unix epoch timestamps.
+    /// 5. A time added with x::telem::Frame::emplace_time must name a group of
+    /// WriterConfig::time_groups by its position, once per frame, and hold timestamp
+    /// or int64 samples. The time follows rules 3 and 4 for the index of its group.
     ///
     /// For more information, see
     /// https://docs.synnaxlabs.com/reference/client/write-data.
@@ -674,6 +704,9 @@ private:
     Codec codec;
     /// @brief the data buffer for storing encoded frames.
     std::vector<std::uint8_t> codec_data;
+    /// @brief the clock of each time group of cfg, by position, from the reply to the
+    /// open. Empty when cfg declares no time groups.
+    std::vector<std::uint32_t> group_clocks;
 
     /// @brief the stream transport for the writer.
     std::unique_ptr<WriterStream> stream;
