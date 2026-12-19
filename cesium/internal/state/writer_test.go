@@ -153,7 +153,7 @@ var _ = Describe("Writer", func() {
 		func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), head(5, 3)))
-			a.s, a.seq = s, 3
+			a.s = s
 			ctx, cancel := context.WithTimeout(
 				context.Background(),
 				50*time.Millisecond,
@@ -167,8 +167,8 @@ var _ = Describe("Writer", func() {
 			Expect(w.Close()).To(Succeed())
 		})
 
-	It("Should give out segment identities from the durable limit, after a Reserve of "+
-		"16 and then of 1,024", func() {
+	It("Should give out segment identities from the durable limit, after a Reserve at "+
+		"the open of one more than its keys, and then of 1,024", func() {
 		start(head(5, 3))
 		keys := make([]uint32, 0, 20)
 		for k := range uint32(20) {
@@ -179,9 +179,29 @@ var _ = Describe("Writer", func() {
 			Expect(w.NewSegment(k)).To(Equal(uint64(5 + i)))
 		}
 		Expect(a.reserves()).To(Equal([]log.Reserve{
-			{Segments: 21, Alignments: 19},
-			{Segments: 1045, Alignments: 19},
+			{Segments: 26, Alignments: 19},
+			{Segments: 1050, Alignments: 19},
 		}))
+	})
+
+	It("Should return from an open whose keys pass the room before its Reserve is "+
+		"durable", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), head(5, 3)))
+		stop = run(s)
+		w := open(clockWriter(0, false, 1, 2, 3))
+		Expect(a.reserves()).To(Equal([]log.Reserve{{Segments: 21, Alignments: 19}}))
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should append no Reserve at an open with room for its keys", func() {
+		start(head(5, 3))
+		open(clockWriter(0, false, 1))
+		Expect(a.reserves()).To(HaveLen(1))
+		w := open(clockWriter(0, false, 2, 3, 4))
+		Expect(w.NewSegment(2)).To(Equal(uint64(5)))
+		Expect(w.NewAlignment()).To(Equal(uint32(3)))
+		Expect(a.reserves()).To(Equal([]log.Reserve{{Segments: 21, Alignments: 19}}))
 	})
 
 	It("Should refuse a new segment of a key that the writer does not write", func() {
@@ -523,7 +543,8 @@ var _ = Describe("Writer", func() {
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
-		), "two refused, then one durable")
+			log.Reserve{Segments: 21, Alignments: 19},
+		), "the open's, the alignment's and the segment's refused, then one durable")
 		Expect(s.Err()).To(Succeed())
 	})
 

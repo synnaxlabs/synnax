@@ -332,6 +332,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
+	s.reserveForOpen(len(w.types))
 	return nil, nil
 }
 
@@ -765,7 +766,39 @@ func (s *State) reserveAhead() {
 			leading,
 		)
 	}
-	if next == l {
+	s.appendReserve(next, before)
+}
+
+// reserveForOpen appends a Reserve at the open of a writer of keys when none is in
+// flight and the room below the durable limits is less than a segment of each key,
+// one more, and an alignment number, so that the first write after the open does not
+// wait for the log. The open does not wait for the Reserve.
+func (s *State) reserveForOpen(keys int) {
+	l := s.core.limits
+	if s.core.reserved != l {
+		return
+	}
+	next, before := l, s.blocks
+	need := min(max(firstBlock, uint64(keys)+1), laterBlock)
+	if room(s.nextID, l.Segments) < need {
+		s.blocks.segments++
+		next.Segments = max(l.Segments, s.nextID) + need
+	}
+	leading := uint64(telem.LeadingDomain)
+	if l.Alignments < leading && room(s.nextAlign, l.Alignments) == 0 {
+		s.blocks.alignments++
+		next.Alignments = min(
+			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			leading,
+		)
+	}
+	s.appendReserve(next, before)
+}
+
+// appendReserve appends a Reserve that raises the limits to next, unless next equals
+// the durable limits. A refusal of it restores the blocks to before.
+func (s *State) appendReserve(next Limits, before blocks) {
+	if next == s.core.limits {
 		return
 	}
 	s.core.reserved, s.refusedBlocks = next, before
