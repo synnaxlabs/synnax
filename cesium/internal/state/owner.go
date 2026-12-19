@@ -564,6 +564,56 @@ func (s *State) Settle() error {
 // Drops returns the count of the Drop records that the state applied.
 func (s *State) Drops() uint64 { return s.core.drops.Load() }
 
+// Tag names the part that holds a segment record, as the part holds it.
+type Tag struct {
+	// Part is the identity of the part.
+	Part uint64
+	// Segment is the record that the part holds.
+	Segment Segment
+}
+
+// Parted queues the tags of the records in the parts of a head once it commits. The
+// owner first calls onCount with the publish count at the end of the request, from
+// which a read may load the tags. onCount runs on a step of the owner, so it must
+// return at once. The owner then tags each sealed segment whose record is still the one
+// that its part holds, and clears the tag of each other segment that a tag names. It
+// does not wait for the owner.
+func (s *State) Parted(tags []Tag, onCount func(count uint64)) error {
+	return s.enqueue(&partedRequest{tags: tags, onCount: onCount})
+}
+
+type partedRequest struct {
+	tags    []Tag
+	onCount func(count uint64)
+}
+
+func (*partedRequest) fail(error) {}
+
+func (r *partedRequest) run(s *State) {
+	c := s.core
+	r.onCount(c.endCount())
+	changed := set.New[uint32]()
+	for _, t := range r.tags {
+		seg, ok := c.segments[t.Segment.ID]
+		if !ok {
+			continue
+		}
+		part := uint64(0)
+		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
+			part = t.Part
+		}
+		if seg.vis.Part != part {
+			seg.vis.Part = part
+			changed.Add(seg.key)
+		}
+	}
+	for key := range changed {
+		ch := c.channels[key]
+		ch.refreshTags(c.segments)
+		ch.publish()
+	}
+}
+
 // Durable queues the records of the durable entry of sequence, which the log owner
 // hands over in log order after the entry's frame is synced. The owner applies them to
 // the durable view with the rules of Replay. A refusal is a defect of the database: it

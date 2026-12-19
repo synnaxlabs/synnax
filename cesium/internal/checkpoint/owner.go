@@ -12,12 +12,14 @@ package checkpoint
 import (
 	"context"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -52,11 +54,11 @@ type Config struct {
 	// [REQUIRED]
 	OnPrepared func(next uint64, err error)
 	// OnFailed gets the generation of each head that fails, and an error that names the
-	// failed step: the write of the head and its parts, or the removal of the heads,
-	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
-	// a failed removal the head stands, and the next switch tries the removal again.
-	// The clean against Live reports here too. It runs on the step of the owner, and
-	// must return at once.
+	// failed step: the write of the head and its parts, or the removal of the heads and
+	// logs that the head no longer needs and of the parts that no head named at the
+	// start, which ErrCleanFailed marks. After a failed removal the head stands, and
+	// the next switch tries the removal again. The clean against Live reports here too.
+	// It runs on the step of the owner, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
@@ -99,6 +101,20 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	After <-chan struct{}
+	// CacheSize is the budget in bytes of the part cache. Zero means 64 MiB.
+	//
+	// [OPTIONAL]
+	CacheSize int
+	// OnParted gets what a head holds once the cache names its parts: in New for the
+	// head of Parts, and on the step of the owner for the head of each switch, once it
+	// commits. It gets the tags of the records in the parts that the switch wrote
+	// (every part for Parts), and the parts that the switch dropped from both of the
+	// last two heads. The owner leaves the files of those parts in the root, and the
+	// cache names them, for the receiver to remove and Forget once no read may use
+	// them. It must return at once.
+	//
+	// [OPTIONAL]
+	OnParted func(tags []state.Tag, dropped []uint64)
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -111,6 +127,7 @@ func (c Config) validate() error {
 	v.NotNil("on_failed", c.OnFailed)
 	v.NotNil("executor", c.Executor)
 	v.Ternary("switch_interval", c.SwitchInterval < 0, "must not be negative")
+	v.GreaterThanEq("cache_size", c.CacheSize, 0)
 	if c.SwitchInterval > 0 {
 		v.NotNil("clock", c.Clock)
 		v.NotNil("switch", c.Switch)
@@ -134,10 +151,17 @@ type Owner struct {
 		timer xtime.Timer
 	}
 	stepped chan bool
-	// index holds the parts that the last head names. Only a step touches it.
+	// index holds the parts that the last head names, and older the identities of the
+	// parts of the head before it and of the head that the last clean kept. Only a step
+	// touches them.
 	index *Index
+	older set.Set[uint64]
+	cache *Cache
 	// listed is true once the first switch can allocate part IDs.
 	listed bool
+	// Only startup can identify orphans. A reader may hold a part that a later listing
+	// finds outside both heads.
+	orphans []uint64
 }
 
 // New returns an owner of cfg.
@@ -155,6 +179,7 @@ func New(cfg Config) (*Owner, error) {
 	if o.index == nil {
 		o.index = &Index{}
 	}
+	o.older = set.New[uint64]()
 	if o.cfg.PartSize == 0 {
 		o.cfg.PartSize = defaultPartSize
 	}
@@ -163,12 +188,23 @@ func New(cfg Config) (*Owner, error) {
 		close(after)
 		o.cfg.After = after
 	}
+	if o.cfg.CacheSize == 0 {
+		o.cfg.CacheSize = defaultCacheSize
+	}
+	o.cache = newCache(cfg.FS, cfg.DB, o.cfg.CacheSize)
+	o.cache.name(o.index.refs())
+	if tags := o.index.tags(); len(tags) > 0 && o.cfg.OnParted != nil {
+		o.cfg.OnParted(tags, nil)
+	}
 	if o.cfg.Live != 0 {
 		// The first step cleans the root against the head of recovery.
 		o.signal()
 	}
 	return o, nil
 }
+
+// Cache returns the part cache, which reads the parts of each head until its Forget.
+func (o *Owner) Cache() *Cache { return o.cache }
 
 func (o *Owner) signal() {
 	select {
@@ -192,10 +228,10 @@ type head struct {
 	snapshot   *state.Snapshot
 }
 
-// Head queues the head of the log of generation and then the removal of the heads,
-// logs, and parts that the switch no longer needs. The head holds s, the durable state
-// at the switch. A failed head leaves the older head and its logs in place, and goes to
-// OnFailed.
+// Head queues the head of the log of generation and then the removal of the heads and
+// logs that the switch no longer needs. OnParted gets the parts that the switch drops.
+// The head holds s, the durable state at the switch. A failed head leaves the older
+// head and its logs in place, and goes to OnFailed.
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()
 	o.mu.heads = append(o.mu.heads, head{generation: generation, snapshot: s})
@@ -262,7 +298,7 @@ func (o *Owner) run() {
 	o.mu.prepare, o.mu.heads = nil, nil
 	o.mu.Unlock()
 	if !o.listed {
-		if err := o.clean(o.cfg.Live); err != nil {
+		if err := o.cleanLive(); err != nil {
 			o.cfg.OnFailed(o.cfg.Live, cleanFailed(err, o.cfg.Live))
 		}
 	}
@@ -289,19 +325,22 @@ func cleanFailed(err error, generation uint64) error {
 	), ErrCleanFailed)
 }
 
-func (o *Owner) clean(live uint64) error {
-	parts, kept, err := cleanHeads(o.cfg.FS, live)
+func (o *Owner) cleanLive() error {
+	parts, kept, err := cleanHeads(o.cfg.FS, o.cfg.Live)
 	if parts == nil {
 		return err
 	}
-	if kept != nil {
-		kept.Add(o.index.ids().Slice()...)
-		if err = removeParts(o.cfg.FS, parts, kept); err == nil {
-			parts = kept
+	if kept == nil {
+		o.older = parts
+	} else {
+		o.older = kept
+		live := kept.Copy().Add(o.index.ids().Slice()...)
+		ids := slices.DeleteFunc(parts.Slice(), live.Contains)
+		slices.Sort(ids)
+		o.orphans, err = removeParts(o.cfg.FS, ids)
+		if err == nil {
+			parts = live
 		}
-	}
-	if o.listed {
-		return err
 	}
 	o.listed = true
 	// A skipped head or a failed clean can leave IDs above the recovered limit.
@@ -316,12 +355,15 @@ func (o *Owner) clean(live uint64) error {
 }
 
 // write writes the parts that the switch of h needs, then the head, then cleans the
-// root. Its error names the step that failed. When a failed write leaves no head of the
-// attempt, write removes the parts of the attempt and syncs the root. A failed write
-// keeps the index of the last head.
+// heads and logs of the root. It hands the parts that the head drops from both of the
+// last two heads to OnParted, since a read may still use them, and keeps the parts of
+// the older head that clean keeps, or of every older head when clean fails, since
+// recovery may open them. Its error names the step that failed. When a failed write
+// leaves no head of the attempt, write removes the parts of the attempt and syncs the
+// root. A failed write keeps the index of the last head.
 func (o *Owner) write(h head) error {
 	if !o.listed {
-		if err := o.clean(o.cfg.Live); err != nil {
+		if err := o.cleanLive(); err != nil {
 			if !o.listed {
 				return errors.Wrapf(err, writeFailed, h.generation)
 			}
@@ -343,10 +385,7 @@ func (o *Owner) write(h head) error {
 		written = append(written, w.id)
 		pl.index.parts = append(pl.index.parts, index(p, w.channels))
 	}
-	refs := make([]part, len(pl.index.parts))
-	for i, p := range pl.index.parts {
-		refs[i] = p.part
-	}
+	refs := pl.index.refs()
 	s := *h.snapshot
 	s.Limits.Parts = pl.index.limit
 	b := encodeHead(o.cfg.DB, h.generation, &s, pl.head, refs)
@@ -357,9 +396,26 @@ func (o *Owner) write(h head) error {
 		}
 		return errors.Wrapf(err, writeFailed, h.generation)
 	}
-	o.index = pl.index
-	if err := o.clean(h.generation); err != nil {
-		return cleanFailed(err, h.generation)
+	parts, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
+	if kept == nil {
+		kept = o.older
+	} else if len(o.orphans) > 0 {
+		ids := slices.DeleteFunc(o.orphans, func(id uint64) bool {
+			return !parts.Contains(id)
+		})
+		o.orphans, cleanErr = removeParts(o.cfg.FS, ids)
+	}
+	live := o.index.ids()
+	dropped := o.older.Difference(live).Difference(pl.index.ids()).Difference(kept).
+		Slice()
+	slices.Sort(dropped)
+	o.older, o.index = live.Add(kept.Slice()...), pl.index
+	o.cache.name(refs)
+	if o.cfg.OnParted != nil {
+		o.cfg.OnParted(pl.tags(), dropped)
+	}
+	if cleanErr != nil {
+		return cleanFailed(cleanErr, h.generation)
 	}
 	return nil
 }
@@ -367,7 +423,7 @@ func (o *Owner) write(h head) error {
 // undo removes the parts of a failed switch, then syncs the root.
 func (o *Owner) undo(written []uint64, err error) error {
 	for _, id := range written {
-		err = errors.Join(err, o.cfg.FS.Remove(partName(id)))
+		err = errors.Join(err, o.cfg.FS.Remove(PartName(id)))
 	}
 	return errors.Join(err, o.cfg.FS.SyncDir(""))
 }

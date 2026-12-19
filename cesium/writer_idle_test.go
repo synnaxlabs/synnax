@@ -73,6 +73,7 @@ type idleFixture struct {
 func newIdleFixture(opts ...cesium.Option) *idleFixture {
 	f := &idleFixture{}
 	BeforeEach(func(ctx SpecContext) {
+		DeferCleanup(func() { *f = idleFixture{} })
 		f.idx, f.data = GenerateChannelKey(), GenerateChannelKey()
 		f.beforeWrite = func() error { return nil }
 		f.gate = &logGate{release: make(chan struct{})}

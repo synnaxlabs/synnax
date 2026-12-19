@@ -1,0 +1,495 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package checkpoint_test
+
+import (
+	"io"
+	"os"
+	"sync"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// wide returns a snapshot of keys keys, each with perKey sealed segments, so that its
+// part spans more than one chunk.
+func wide(keys, perKey int) *state.Snapshot {
+	s := &state.Snapshot{}
+	id := uint64(0)
+	for k := range keys {
+		key := uint32(k + 1)
+		segs := make([]state.Segment, 0, perKey)
+		for range perKey {
+			id++
+			seg := sealed(id, telem.TimeStamp(id))
+			seg.Clock = key
+			segs = append(segs, seg)
+		}
+		s.Channels = append(s.Channels, state.NewChannel(key, segs...))
+	}
+	s.Limits = state.Limits{Segments: id + 1, Alignments: id + 1}
+	return s
+}
+
+// records returns the segment records of ch.
+func records(ch *state.Channel) []state.Segment {
+	var out []state.Segment
+	for seg := range ch.All() {
+		out = append(out, *seg)
+	}
+	return out
+}
+
+// flip changes one byte at off of the file name in fs.
+func flip(fs xfs.FS, name string, off int64) {
+	GinkgoHelper()
+	f := MustSucceed(fs.Open(name, os.O_RDWR))
+	b := make([]byte, 1)
+	MustSucceed(f.ReadAt(b, off))
+	b[0] ^= 0xFF
+	MustSucceed(f.WriteAt(b, off))
+	Expect(f.Close()).To(Succeed())
+}
+
+var _ = Describe("Part cache", func() {
+	var (
+		fs      *opFS
+		c       *checkpoint.Owner
+		mu      sync.Mutex
+		tags    [][]state.Tag
+		dropped [][]uint64
+	)
+	open := func(size int, onFailed func(uint64, error)) {
+		GinkgoHelper()
+		c = MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   onFailed,
+			Executor:   goExec,
+			PartSize:   1,
+			CacheSize:  size,
+			OnParted: func(t []state.Tag, d []uint64) {
+				mu.Lock()
+				defer mu.Unlock()
+				tags, dropped = append(tags, t), append(dropped, d)
+			},
+		}))
+		start(c)
+	}
+	BeforeEach(func() {
+		fs, tags, dropped = newOpFS(xfs.NewMem()), nil, nil
+	})
+	switchTo := func(generation uint64, s *state.Snapshot) {
+		GinkgoHelper()
+		c.Head(generation, s)
+		Eventually(func() error { return readErr(fs, generation) }).Should(Succeed())
+		Eventually(func() int {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(tags)
+		}).Should(BeNumerically(">=", int(generation-1)))
+	}
+	// handed returns the tags that the switch to generation handed over.
+	handed := func(generation uint64) []state.Tag {
+		GinkgoHelper()
+		mu.Lock()
+		defer mu.Unlock()
+		return tags[generation-2]
+	}
+	// droppedBy returns the parts that the switch to generation dropped.
+	droppedBy := func(generation uint64) []uint64 {
+		GinkgoHelper()
+		mu.Lock()
+		defer mu.Unlock()
+		return dropped[generation-2]
+	}
+
+	for name, makeFS := range fstestutil.FileSystems {
+		Context("Single chunk on "+name, func() {
+			BeforeEach(func() {
+				fs = newOpFS(makeFS())
+				open(0, noFailure)
+				switchTo(2, wide(2, 1))
+			})
+
+			It("Should preserve a read failure joined to EOF on the head", func() {
+				fs.mu.Lock()
+				fs.onRead = func(name string, _ int64, _ int, err error) error {
+					if name == checkpoint.Name(2) {
+						return errors.Join(io.EOF, errRead)
+					}
+					return err
+				}
+				fs.mu.Unlock()
+				Expect(readErr(fs, 2)).To(MatchError(errRead))
+			})
+
+			It("Should return a read failure joined to EOF without caching it", func() {
+				fs.mu.Lock()
+				fs.onRead = func(name string, _ int64, _ int, err error) error {
+					if name == partFile {
+						return errors.Join(io.EOF, errRead)
+					}
+					return err
+				}
+				fs.mu.Unlock()
+				Expect(c.Cache().Records(1, 1)).Error().To(MatchError(errRead))
+				fs.mu.Lock()
+				fs.onRead = nil
+				fs.mu.Unlock()
+				Expect(c.Cache().Records(1, 1)).To(HaveLen(1))
+			})
+		})
+	}
+
+	Context("With the default budget", func() {
+		BeforeEach(func() { open(0, noFailure) })
+
+		It("Should read the records of each key of a part that spans chunks", func() {
+			s := wide(300, 10)
+			switchTo(2, s)
+			for _, ch := range s.Channels {
+				Expect(c.Cache().Records(1, ch.Key)).To(Equal(records(ch)))
+			}
+		})
+
+		It("Should return no records for a key that the part does not hold", func() {
+			switchTo(2, wide(3, 2))
+			Expect(c.Cache().Records(1, 99)).To(BeEmpty())
+		})
+
+		It(
+			"Should give the same records from the cache after the file is gone",
+			func() {
+				switchTo(2, wide(3, 2))
+				first := MustSucceed(c.Cache().Records(1, 2))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				Expect(c.Cache().Records(1, 2)).To(Equal(first))
+			},
+		)
+
+		It("Should check a single chunk once for all keys after the first read fails",
+			func() {
+				s := wide(3, 2)
+				switchTo(2, s)
+				fs.Flip(bodyStart, 1)
+				for _, ch := range s.Channels[:2] {
+					Expect(c.Cache().Records(1, ch.Key)).To(Equal(records(ch)))
+				}
+				Expect(fs.Reads(bodyStart)).To(Equal(2))
+				Expect(fs.Remove(partFile)).To(Succeed())
+				Expect(c.Cache().Records(1, 3)).To(Equal(records(s.Channels[2])))
+				c.Cache().Forget(1)
+				Expect(c.Cache().Records(1, 1)).Error().To(
+					MatchError(ContainSubstring("not one that the cache names")),
+				)
+			})
+
+		It("Should read a single chunk again after two failed checks", func() {
+			s := wide(2, 1)
+			switchTo(2, s)
+			fs.Flip(bodyStart, 2)
+			Expect(c.Cache().Records(1, 1)).Error().To(MatchError(place.ErrCorrupt))
+			Expect(c.Cache().Records(1, 1)).To(Equal(records(s.Channels[0])))
+			Expect(fs.Reads(bodyStart)).To(Equal(3))
+		})
+
+		It("Should not cache a part forgotten during a read", func() {
+			switchTo(2, wide(1, 2))
+			fs.mu.Lock()
+			fs.onRead = func(name string, off int64, n int, err error) error {
+				if name == partFile && off <= bodyStart && off+int64(n) > bodyStart {
+					c.Cache().Forget(1)
+				}
+				return err
+			}
+			fs.mu.Unlock()
+			Expect(c.Cache().Records(1, 1)).To(HaveLen(2))
+			Expect(c.Cache().Records(1, 1)).Error().To(
+				MatchError(ContainSubstring("not one that the cache names")),
+			)
+		})
+
+		It("Should keep every pointer of one part when it reads another", func() {
+			a, b := sealed(1, 10), sealed(2, 20)
+			first := a.Pointers.At(0)
+			second := first
+			second.First, second.Last, second.Offset = 12, 12, first.Length
+			second.Alignment = first.Alignment.AddSamples(1)
+			a.Length += second.Length
+			a.Pointers = state.NewPointers(first, second)
+			switchTo(2, withSealed(a))
+			held := MustSucceed(c.Cache().Records(1, 5))
+			switchTo(3, withSealed(a, b))
+			Expect(c.Cache().Records(2, 5)).To(Equal([]state.Segment{b}))
+			Expect(held).To(Equal([]state.Segment{a}))
+			Expect(c.Cache().Records(1, 5)).To(Equal(held))
+		})
+
+		It("Should serve the same key to concurrent readers of one part", func() {
+			s := wide(1, 4)
+			switchTo(2, s)
+			want := records(s.Channels[0])
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					<-start
+					Expect(c.Cache().Records(1, 1)).To(Equal(want))
+				})
+			}
+			close(start)
+			wg.Wait()
+			c.Cache().Forget(1)
+			Expect(c.Cache().Records(1, 1)).Error().To(
+				MatchError(ContainSubstring("not one that the cache names")),
+			)
+		})
+
+		It("Should read a chunk again when its first read fails its check", func() {
+			s := wide(300, 10)
+			switchTo(2, s)
+			fs.Flip(bodyStart+chunkSize+100, 1)
+			for _, ch := range s.Channels {
+				Expect(c.Cache().Records(1, ch.Key)).To(Equal(records(ch)))
+			}
+			Expect(fs.Reads(bodyStart + chunkSize + 100)).To(BeNumerically(">=", 2))
+		})
+
+		It("Should refuse the records in a chunk that fails its check twice", func() {
+			s := wide(300, 10)
+			switchTo(2, s)
+			// Chunk 2 holds pointer records of later keys, and none of key 1.
+			flip(fs, partFile, bodyStart+2*chunkSize+100)
+			Expect(c.Cache().Records(1, 1)).To(HaveLen(10))
+			var failed error
+			for _, ch := range s.Channels {
+				if got, err := c.Cache().Records(1, ch.Key); err != nil {
+					Expect(got).To(BeNil())
+					failed = err
+					break
+				}
+			}
+			Expect(failed).To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("fails its check")),
+			))
+		})
+
+		It("Should refuse a part that no head names", func() {
+			switchTo(2, wide(3, 2))
+			Expect(c.Cache().Records(2, 1)).Error().To(
+				MatchError(ContainSubstring("not one that the cache names")),
+			)
+		})
+
+		It("Should refuse a part that is not the one that the head names", func() {
+			switchTo(2, wide(3, 2))
+			other := newOpFS(xfs.NewMem())
+			o := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         other,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   noFailure,
+				Executor:   goExec,
+				PartSize:   1,
+			}))
+			start(o)
+			o.Head(2, wide(4, 2))
+			Eventually(func() error { return readErr(other, 2) }).Should(Succeed())
+			Expect(fs.Remove(partFile)).To(Succeed())
+			f := MustSucceed(fs.Open(partFile, os.O_CREATE|os.O_RDWR))
+			MustSucceed(f.WriteAt(fileBytes(other, partFile), 0))
+			Expect(f.Close()).To(Succeed())
+			Expect(c.Cache().Records(1, 1)).Error().To(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("not the part that its head names")),
+			))
+		})
+
+		It("Should hand over a part that a switch drops from both of the last two "+
+			"heads, and read it until it is forgotten", func() {
+			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+			// Two of the three records are dead, so the part is written again.
+			switchTo(3, withSealed(sealed(1, 10)))
+			Expect(c.Cache().Records(1, 5)).To(HaveLen(3))
+			Expect(c.Cache().Records(2, 5)).To(HaveLen(1))
+			switchTo(4, withSealed(sealed(1, 10)))
+			Expect(droppedBy(4)).To(Equal([]uint64{1}))
+			Expect(fs.Exists(partFile)).To(BeTrue())
+			Expect(c.Cache().Records(1, 5)).To(HaveLen(3))
+			c.Cache().Forget(1)
+			Expect(c.Cache().Records(1, 5)).Error().To(
+				MatchError(ContainSubstring("not one that the cache names")),
+			)
+			Expect(c.Cache().Records(2, 5)).To(HaveLen(1))
+		})
+
+		It("Should keep the parts of the older head that clean keeps when the last "+
+			"head is refused, until a later head can stand in for it", func() {
+			create := func(name string) {
+				GinkgoHelper()
+				Expect(MustSucceed(fs.Open(name, os.O_CREATE|os.O_RDWR)).Close()).
+					To(Succeed())
+			}
+			// Clean keeps an older head only while the logs from it on are there.
+			for g := uint64(2); g <= 4; g++ {
+				create(log.Name(g))
+			}
+			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+			switchTo(3, withSealed(sealed(1, 10)))
+			// A head that Read refuses leaves head 2 as the one that recovery opens.
+			Expect(fs.Remove(checkpoint.Name(3))).To(Succeed())
+			create(checkpoint.Name(3))
+			switchTo(4, withSealed(sealed(1, 10)))
+			Expect(droppedBy(4)).To(BeEmpty())
+			h, s := MustSucceed2(checkpoint.Read(fs, 2))
+			MustSucceed(checkpoint.LoadParts(fs, h, s))
+			switchTo(5, withSealed(sealed(1, 10)))
+			Expect(droppedBy(5)).To(Equal([]uint64{1}))
+		})
+
+		It("Should hand over a tag for each record that a switch wrote to a part",
+			func() {
+				one, two, three := sealed(1, 10), sealed(2, 20), sealed(3, 30)
+				switchTo(2, withSealed(one, two, three))
+				Expect(handed(2)).To(Equal([]state.Tag{
+					{Part: 1, Segment: one},
+					{Part: 1, Segment: two},
+					{Part: 1, Segment: three},
+				}))
+				switchTo(3, withSealed(one, two, three))
+				Expect(handed(3)).To(BeEmpty())
+				switchTo(4, withSealed(one))
+				Expect(handed(4)).To(Equal([]state.Tag{{Part: 2, Segment: one}}))
+			})
+	})
+
+	Context("With a clean that fails", func() {
+		var failed chan uint64
+		BeforeEach(func() {
+			failed = make(chan uint64, 1)
+			open(0, func(generation uint64, _ error) { failed <- generation })
+		})
+
+		It("Should keep the parts of every older head until a later clean removes the "+
+			"heads", func() {
+			for g := uint64(2); g <= 5; g++ {
+				Expect(log.Prepare(fs, g, logSize)).To(Succeed())
+			}
+			switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)))
+			switchTo(3, withSealed(sealed(1, 10)))
+			// A failed read of head 3 stops the clean before it removes head 2.
+			fs.mu.Lock()
+			fs.failRead = checkpoint.Name(3)
+			fs.mu.Unlock()
+			switchTo(4, withSealed(sealed(1, 10)))
+			Eventually(failed).Should(Receive(Equal(uint64(4))))
+			Expect(fs.Exists(checkpoint.Name(2))).To(BeTrue())
+			Expect(droppedBy(4)).To(BeEmpty())
+			fs.mu.Lock()
+			fs.failRead = ""
+			fs.mu.Unlock()
+			switchTo(5, withSealed(sealed(1, 10)))
+			Expect(fs.Exists(checkpoint.Name(2))).To(BeFalse())
+			Expect(droppedBy(5)).To(Equal([]uint64{1}))
+		})
+	})
+
+	DescribeTable("Should keep records of two parts that share a slot until forgotten",
+		func(first, second, want uint64) {
+			open(512<<10, noFailure)
+			switchTo(2, wide(1, 1))
+			s := wide(1, 2)
+			s.Limits.Parts = 9
+			switchTo(3, s)
+			check := func(part, id uint64) {
+				GinkgoHelper()
+				segs := MustSucceed(c.Cache().Records(part, 1))
+				Expect(segs).To(HaveLen(1))
+				Expect(segs[0].ID).To(Equal(id))
+			}
+			check(1, 1)
+			check(9, 2)
+			Expect(fs.Remove(partFile)).To(Succeed())
+			Expect(fs.Remove(checkpoint.PartName(9))).To(Succeed())
+			check(1, 1)
+			check(9, 2)
+			c.Cache().Forget(first)
+			Expect(c.Cache().Records(first, 1)).Error().To(
+				MatchError(ContainSubstring("not one that the cache names")),
+			)
+			check(second, want)
+		},
+		Entry("older part first", uint64(1), uint64(9), uint64(2)),
+		Entry("newer part first", uint64(9), uint64(1), uint64(1)),
+	)
+
+	It("Should clear the slot of a part that the cache evicts", func() {
+		open(512<<10, noFailure)
+		for i := 1; i <= 6; i++ {
+			switchTo(uint64(i+1), wide(1, 600*i))
+			Expect(c.Cache().Records(uint64(i), 1)).To(HaveLen(600))
+		}
+		Expect(fs.Remove(partFile)).To(Succeed())
+		Expect(c.Cache().Records(1, 1)).Error().To(MatchError(os.ErrNotExist))
+	})
+
+	It("Should read a key larger than a shard without retaining it", func() {
+		open(1<<20, noFailure)
+		s := wide(1, 4500)
+		switchTo(2, s)
+		Expect(c.Cache().Records(1, 1)).To(Equal(records(s.Channels[0])))
+		Expect(fs.Remove(partFile)).To(Succeed())
+		Expect(c.Cache().Records(1, 1)).Error().To(MatchError(os.ErrNotExist))
+	})
+
+	Context("With a small budget", func() {
+		BeforeEach(func() { open(1, noFailure) })
+
+		It("Should drop the least recently used records past its budget", func() {
+			switchTo(2, wide(3, 2))
+			MustSucceed(c.Cache().Records(1, 1))
+			MustSucceed(c.Cache().Records(1, 2))
+			Expect(fs.Remove(partFile)).To(Succeed())
+			Expect(c.Cache().Records(1, 1)).Error().To(MatchError(os.ErrNotExist))
+		})
+
+		It("Should serve concurrent readers while it drops entries", func() {
+			s := wide(50, 4)
+			switchTo(2, s)
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					for range 20 {
+						for _, ch := range s.Channels {
+							Expect(c.Cache().Records(1, ch.Key)).To(Equal(records(ch)))
+						}
+					}
+				})
+			}
+			wg.Wait()
+		})
+	})
+})
