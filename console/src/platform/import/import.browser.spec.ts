@@ -25,14 +25,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Import } from "@/platform/import";
-import {
-  findImportDialog,
-  findPlanFailure,
-  pickFiles,
-  waitForImport,
-} from "@/platform/import/testutil";
+import { findImportDialog, pickFiles, waitForImport } from "@/platform/import/testutil";
 import {
   findLastButton,
+  findModalWithText,
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
@@ -380,7 +376,7 @@ describe("import through the change dialog", () => {
     const stream = vi.spyOn(File.prototype, "stream");
     onTestFinished(() => stream.mockRestore());
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
-    const dialog = await findPlanFailure("Large.json");
+    const dialog = await findModalWithText("Failed to import Large.json");
     within(dialog).getByText("The file is larger than the Core takes.");
     expect(stream).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toContain("[freighter]");
@@ -435,7 +431,7 @@ describe("import through the change dialog", () => {
     const proj = await createProject();
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
-    const dialog = await findPlanFailure("Missing.json");
+    const dialog = await findModalWithText("Failed to import Missing.json");
     expect(dialog.textContent).toContain(`no channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
