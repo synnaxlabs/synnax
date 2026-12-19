@@ -60,7 +60,12 @@ x::errors::Error Sink::write(x::telem::Frame &frame) {
     std::lock_guard lock(this->mu);
     auto guard = this->conn->lock();
     const auto t = guard.transport();
-    auto [warning, err] = this->sender.write(t, frame);
+    x::telem::Frame taken;
+    auto [warning, err] = this->sender.write(t, frame, &taken);
+    // frame stands for the message that failed, so it holds each command that the
+    // write dropped with that message.
+    for (const auto &[channel, command]: taken)
+        if (!frame.contains(channel)) frame.emplace(channel, std::move(command));
     if (!t.second && transport::closes(err)) guard.fail(err);
     for (const auto channel: this->sender.refused())
         this->refuse(channel);

@@ -41,12 +41,14 @@ Each field of the message sends a command from a command channel, a fixed value,
 
 - **On command** -> a target with no period sends one message for each command. Commands
   written at the same time go out in one message. A field with no new command sends the
-  last command of its channel.
+  last command of its channel, but never one that the task dropped.
 - **On a period** -> a target with a period sends the message once each period, with the
   last command of each field. After a stall, it sends one message, not one for each
   period that it missed.
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first message, the task drops each
+  command in it. Each of these fields then sends its default, or waits for a new
+  command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as a
   value outside the min and max of the field, and shows the warning "Skipped invalid
   command". The field keeps its last good command.

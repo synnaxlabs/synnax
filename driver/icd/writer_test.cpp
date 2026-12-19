@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -361,10 +362,15 @@ TEST(Writer, DropRefusedCommands) {
     );
 }
 
-/// @brief it should send nothing after the first error of send, and keep the last good
-/// command of each field for the next write.
+/// @brief it should send nothing after the first error of send, and send the last
+/// command that went out, not the one that failed, with a later command of another
+/// field.
 TEST(Writer, StopOnSendError) {
     auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(0.0), 3, x::telem::Series(0.0))),
+        (std::vector<std::string>{"0,0"})
+    );
     int calls = 0;
     const auto [error, refused, _] = w.write(
         frame(2, x::telem::Series(std::vector<double>{1, 2}), 3, x::telem::Series(1.0)),
@@ -379,7 +385,182 @@ TEST(Writer, StopOnSendError) {
     EXPECT_EQ(calls, 1);
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"0,5"})
+    );
+}
+
+/// @returns an error, as a transport that is closed does.
+x::errors::Error fail(std::span<const std::uint8_t>) {
+    return {x::errors::VALIDATION, "closed"};
+}
+
+/// @brief it should send the default of a field whose only command failed to send, or
+/// with no default, wait for a new command of the field.
+TEST(Writer, DropOnlyCommandOfField) {
+    auto c = message();
+    auto a = at("a", 0);
+    a.default_ = 7;
+    c.bind(a, 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(2.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"2,5"})
+    );
+    w.reset();
+    ASSERT_OCCURRED_AS(
+        w.write(frame(2, x::telem::Series(1.0), 3, x::telem::Series(1.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"7,5"})
+    );
+}
+
+/// @brief it should drop each command that only the failed payload held, the ones that
+/// waited for it included, give back the latest that waited, and keep a command that no
+/// payload held yet.
+TEST(Writer, DropEachCommandOfFirstPayload) {
+    auto c = message();
+    c.bind(at("a", 0), 2);
+    c.bind(at("b", 1), 3);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(2.0))).empty());
+    x::telem::Frame taken;
+    ASSERT_OCCURRED_AS(
+        w.write(frame(3, x::telem::Series(5.0)), fail, &taken).error,
+        x::errors::VALIDATION
+    );
+    ASSERT_EQ(taken.size(), 1U);
+    EXPECT_EQ(taken.at<double>(2, 0), 2.0);
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(6.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(3.0))),
+        (std::vector<std::string>{"3,6"})
+    );
+}
+
+/// @brief it should go back to the command that the last sent payload held when a
+/// payload that a newer command waited for fails.
+TEST(Writer, GoBackPastWaitingCommand) {
+    auto c = binary_message();
+    const auto m = byte<synnax::icd::UnsignedBinaryField>("m", 0);
+    auto a = byte<synnax::icd::UnsignedBinaryField>("a", 1);
+    a.multiplexor = m.key;
+    a.multiplex_values = {0};
+    auto b = byte<synnax::icd::UnsignedBinaryField>("b", 2);
+    b.multiplexor = m.key;
+    b.multiplex_values = {1};
+    c.bind(m, 2);
+    c.bind(a, 3);
+    c.bind(b, 4);
+    auto w = ASSERT_NIL_P(c.create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(0.0), 3, x::telem::Series(5.0))),
+        (std::vector<std::string>{std::string("\x00\x05\x00", 3)})
+    );
+    EXPECT_TRUE(sent(w, frame(2, x::telem::Series(1.0))).empty());
+    ASSERT_OCCURRED_AS(
+        w.write(frame(4, x::telem::Series(7.0)), fail).error,
+        x::errors::VALIDATION
+    );
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(6.0))),
+        (std::vector<std::string>{std::string("\x00\x06\x00", 3)})
+    );
+}
+
+/// @brief it should forget every command on a reset, the older ones included.
+TEST(Writer, ForgetCommandsOnReset) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))).refused);
+    ASSERT_NIL(w.keep(frame(3, x::telem::Series(2.0))).refused);
+    w.reset();
+    EXPECT_TRUE(sent(w, frame(3, x::telem::Series(5.0))).empty());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(6.0))),
+        (std::vector<std::string>{"6,5"})
+    );
+}
+
+/// @brief it should go back to the row that went out before the row that failed.
+TEST(Writer, GoBackToLastSentRow) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    int calls = 0;
+    const auto [error, refused, _] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, 3}),
+            3,
+            x::telem::Series(1.0)
+        ),
+        [&](std::span<const std::uint8_t>) {
+            return ++calls == 3 ? x::errors::Error(x::errors::VALIDATION, "closed")
+                                : x::errors::NIL;
+        }
+    );
+    ASSERT_OCCURRED_AS(error, x::errors::VALIDATION);
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"2,5"})
+    );
+}
+
+/// @brief it should send the commands that it restores, and keep them apart from later
+/// ones.
+TEST(Writer, RestoreFields) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    ASSERT_NIL(
+        w.keep(frame(2, x::telem::Series(1.0), 3, x::telem::Series(2.0))).refused
+    );
+    auto fields = w.fields();
+    ASSERT_NIL(
+        w.keep(frame(2, x::telem::Series(7.0), 3, x::telem::Series(8.0))).refused
+    );
+    w.restore(std::move(fields));
+    EXPECT_EQ(
+        sent(w, frame(3, x::telem::Series(5.0))),
+        (std::vector<std::string>{"1,5"})
+    );
+}
+
+/// @brief it should tell a frame with a channel of its fields from one with none.
+TEST(Writer, BindsItsChannels) {
+    const auto w = ASSERT_NIL_P(setpoints().create());
+    EXPECT_TRUE(w.binds(frame(3, x::telem::Series(1.0))));
+    EXPECT_TRUE(w.binds(frame(4, x::telem::Series(1.0), 2, x::telem::Series(1.0))));
+    EXPECT_FALSE(w.binds(frame(4, x::telem::Series(1.0))));
+}
+
+/// @brief it should give the channels with a new command in the last payload, without a
+/// channel whose command it refused.
+TEST(Writer, CommandedChannelsOfLastPayload) {
+    auto w = ASSERT_NIL_P(setpoints().create());
+    std::vector<std::set<synnax::channel::Key>> commanded;
+    const auto [error, refused, _] = w.write(
+        frame(
+            2,
+            x::telem::Series(std::vector<double>{1, 2, NAN}),
+            3,
+            x::telem::Series(std::vector<double>{5, NAN, 7})
+        ),
+        [&](std::span<const std::uint8_t>) {
+            commanded.push_back(w.commanded());
+            return x::errors::NIL;
+        }
+    );
+    EXPECT_NIL(error);
+    ASSERT_OCCURRED_AS(refused, x::errors::VALIDATION);
+    EXPECT_EQ(
+        commanded,
+        (std::vector<std::set<synnax::channel::Key>>{{2, 3}, {2}, {3}})
     );
 }
 
