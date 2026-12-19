@@ -68,8 +68,43 @@ describe("Shortcut", () => {
       ]);
     });
 
+    it.each(["Drag", "Scroll", "RightClick", "RightDrag", "MiddleClick", "MiddleDrag"])(
+      "should parse %s as the key of a mouse gesture",
+      (gesture) => {
+        expect(Shortcut.parse(`Alt+${gesture}`)).toEqual([
+          { key: gesture, mod: false, control: false, alt: true, shift: false },
+        ]);
+      },
+    );
+
+    it("should parse a lone modifier as a chord with no key", () => {
+      expect(Shortcut.parse("Shift")).toEqual([
+        { key: "", mod: false, control: false, alt: false, shift: true },
+      ]);
+      expect(Shortcut.parse("Mod")).toEqual([
+        { key: "", mod: true, control: false, alt: false, shift: false },
+      ]);
+    });
+
     it("should parse a sequence of chords", () => {
       expect(Shortcut.parse("G G").map((c) => c.key)).toEqual(["G", "G"]);
+    });
+
+    it.each([
+      "Shift",
+      "Alt",
+      "Mod",
+      "Control",
+      "Click",
+      "Drag",
+      "Scroll",
+      "RightClick",
+      "RightDrag",
+      "MiddleClick",
+      "MiddleDrag",
+      "Mod+Shift+MiddleDrag",
+    ])("should format %s back to the same text", (binding) => {
+      expect(Shortcut.format(Shortcut.parse(binding))).toBe(binding);
     });
 
     it("should format modifiers in a fixed order", () => {
@@ -83,6 +118,8 @@ describe("Shortcut", () => {
       ["Mod+Mod+P", 'Shortcut "Mod+Mod+P" repeats "Mod"'],
       ["Mod+Return", 'Shortcut "Mod+Return" has an unknown key "Return"'],
       ["Mod+", 'Shortcut "Mod+" has an unknown key ""'],
+      ["Shift+Alt", 'Shortcut "Shift+Alt" has an unknown key "Alt"'],
+      ["Right click", 'Shortcut "Right click" has an unknown key "Right"'],
     ])("should reject %s", (binding, message) => {
       expect(() => Shortcut.parse(binding)).toThrow(message);
     });
@@ -110,6 +147,20 @@ describe("Shortcut", () => {
       expect(reached).not.toHaveBeenCalled();
       press({ key: "o", code: "KeyO", ctrlKey: true });
       expect(reached).toHaveBeenCalledOnce();
+    });
+
+    it("should run no gesture or lone modifier on a key press", () => {
+      const handler = bind({
+        shift: ["Shift"],
+        mod: ["Mod"],
+        drag: ["Shift+Drag"],
+        scroll: ["Scroll"],
+      });
+      press({ key: "Shift", code: "ShiftLeft", shiftKey: true });
+      press({ key: "Control", code: "ControlLeft", ctrlKey: true });
+      press({ key: "Unidentified", code: "", shiftKey: true });
+      press({ key: "S", code: "KeyS", shiftKey: true });
+      expect(handler).not.toHaveBeenCalled();
     });
 
     it("should require the modifiers to match exactly", () => {
@@ -1301,6 +1352,32 @@ describe("Shortcut", () => {
       expect(capsOf(mac)).toEqual(["command", "click"]);
       const windows = renderText({}, <Shortcut.Text binding={[click]} />, "Windows");
       expect(capsOf(windows)).toEqual(["Ctrl", "click"]);
+    });
+
+    it("should name the two-word gestures in words", () => {
+      const binding = Shortcut.parse("Shift+MiddleDrag");
+      const c = renderText({}, <Shortcut.Text binding={binding} />, "Windows");
+      expect(capsOf(c)).toEqual(["Shift", "Middle drag"]);
+      const right = renderText(
+        {},
+        <Shortcut.Text binding={Shortcut.parse("RightClick")} />,
+        "macOS",
+      );
+      expect(capsOf(right)).toEqual(["Right click"]);
+    });
+
+    it("should print a lone modifier as one key", () => {
+      const shift = Shortcut.parse("Shift");
+      const mac = renderText({}, <Shortcut.Text binding={shift} />, "macOS");
+      expect(capsOf(mac)).toEqual(["shift"]);
+      const windows = renderText({}, <Shortcut.Text binding={shift} />, "Windows");
+      expect(capsOf(windows)).toEqual(["Shift"]);
+      const mod = renderText(
+        {},
+        <Shortcut.Text binding={Shortcut.parse("Mod")} />,
+        "Windows",
+      );
+      expect(capsOf(mod)).toEqual(["Ctrl"]);
     });
   });
 

@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 
-// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
+// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, MiddleDrag".
 const print = (gestures: Viewport.GestureDescription[]): string[] =>
   gestures.map(
     ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
@@ -39,7 +39,7 @@ describe("Diagram.describeGestures", () => {
     expect(describeIn("pan", true)).toEqual([
       "Select an area: Alt+Drag",
       "Add to or remove from the selection: Shift+Click",
-      "Pan: Drag, Middle drag",
+      "Pan: Drag, MiddleDrag",
       "Zoom: Scroll",
       "Fit to view: Mod+Click",
     ]);

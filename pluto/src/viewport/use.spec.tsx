@@ -1015,7 +1015,7 @@ describe("viewport/use", () => {
   });
 });
 
-// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
+// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, MiddleDrag".
 const print = (gestures: Viewport.GestureDescription[]): string[] =>
   gestures.map(
     ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
@@ -1025,8 +1025,8 @@ describe("Viewport.describeGestures", () => {
   it("should zoom to an area on a drag in zoom mode", () => {
     expect(print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.zoom))).toEqual([
       "Zoom to an area: Drag",
-      "Pan: Shift+Drag, Middle drag",
-      "Select a span: Alt+Drag, Right drag",
+      "Pan: Shift+Drag, MiddleDrag",
+      "Select a span: Alt+Drag, RightDrag",
       "Reset the zoom: Mod+Click",
       "Zoom: Scroll",
       "Zoom along X: Alt+Scroll",
@@ -1039,7 +1039,7 @@ describe("Viewport.describeGestures", () => {
       print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.select)).slice(0, 3),
     ).toEqual([
       "Zoom to an area: Alt+Drag",
-      "Pan: Shift+Drag, Middle drag",
+      "Pan: Shift+Drag, MiddleDrag",
       "Select a span: Drag",
     ]);
   });

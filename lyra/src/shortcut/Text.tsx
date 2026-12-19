@@ -29,8 +29,8 @@ export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> &
       }
     | {
         /**
-         * A binding to print that no command owns, such as a mouse gesture. Its key may
-         * be Click.
+         * A binding to print that no command owns, such as a mouse gesture or a lone
+         * modifier.
          */
         binding: Binding;
         command?: never;
@@ -48,6 +48,10 @@ const KEY_TEXT: Record<string, ReactElement | string> = {
   PageUp: "Page Up",
   PageDown: "Page Down",
   Click: <Icon.Click />,
+  RightClick: "Right click",
+  RightDrag: "Right drag",
+  MiddleClick: "Middle click",
+  MiddleDrag: "Middle drag",
 };
 
 // Apple menus show the backspace key as the delete glyph.
@@ -70,13 +74,13 @@ const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
     if (chord.alt) out.push(OPTION);
     if (chord.shift) out.push(SHIFT);
     if (chord.mod) out.push(COMMAND);
-    out.push(MAC_KEY_TEXT[chord.key] ?? chord.key);
+    if (chord.key.length > 0) out.push(MAC_KEY_TEXT[chord.key] ?? chord.key);
     return out;
   }
   if (chord.mod || chord.control) out.push("Ctrl");
   if (chord.alt) out.push("Alt");
   if (chord.shift) out.push("Shift");
-  out.push(KEY_TEXT[chord.key] ?? chord.key);
+  if (chord.key.length > 0) out.push(KEY_TEXT[chord.key] ?? chord.key);
   return out;
 };
 

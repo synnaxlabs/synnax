@@ -10,9 +10,9 @@
 import type { runtime } from "@synnaxlabs/x";
 
 /**
- * One key plus the modifiers held with it. Mod is ⌘ on macOS and Ctrl elsewhere.
- * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
- * matches the same keys as one with Mod.
+ * One key plus the modifiers held with it. The key is empty for a modifier alone. Mod
+ * is ⌘ on macOS and Ctrl elsewhere. Control is ⌃ on macOS. Elsewhere it is the Ctrl
+ * key, so a binding with Control matches the same keys as one with Mod.
  */
 export interface Chord {
   key: string;
@@ -75,15 +75,22 @@ const isLetter = (key: string): boolean => /^[A-Z]$/.test(key);
 const isSymbol = (key: string): boolean =>
   key === "Plus" || (key.length === 1 && !isLetter(key));
 
-// A mouse click, the key of a gesture that prints. No key press matches it.
-const CLICK = "Click";
+// Mouse gestures, keys that print but that no key press matches.
+const GESTURES = new Set([
+  "Click",
+  "Drag",
+  "Scroll",
+  "RightClick",
+  "RightDrag",
+  "MiddleClick",
+  "MiddleDrag",
+]);
 
 // Printable ASCII, less the space and the "+" that joins a chord.
 const isCharacter = (key: string): boolean => /^[!-*,-~]$/.test(key);
 
 const parseChord = (binding: string, text: string): Chord => {
   const parts = text.split("+");
-  const key = parts.pop() ?? "";
   const chord: Chord = {
     key: "",
     mod: false,
@@ -91,6 +98,11 @@ const parseChord = (binding: string, text: string): Chord => {
     alt: false,
     shift: false,
   };
+  if (parts.length === 1 && MODIFIERS.includes(text as Modifier)) {
+    chord[MODIFIER_FIELDS[text as Modifier]] = true;
+    return chord;
+  }
+  const key = parts.pop() ?? "";
   for (const part of parts) {
     if (!MODIFIERS.includes(part as Modifier))
       throw new Error(`Shortcut "${binding}" has an unknown modifier "${part}"`);
@@ -100,7 +112,7 @@ const parseChord = (binding: string, text: string): Chord => {
   }
   const upper = key.toUpperCase();
   if (isCharacter(upper)) chord.key = upper;
-  else if (NAMED_KEYS.has(key) || key === CLICK) chord.key = key;
+  else if (NAMED_KEYS.has(key) || GESTURES.has(key)) chord.key = key;
   else throw new Error(`Shortcut "${binding}" has an unknown key "${key}"`);
   return chord;
 };
@@ -108,8 +120,10 @@ const parseChord = (binding: string, text: string): Chord => {
 /**
  * Parses a binding such as "Mod+Shift+P", or a sequence such as "G G". Modifiers are
  * Mod, Control, Alt, and Shift. A key is a printable character or a named key such as
- * Enter, Escape, ArrowUp, or F3. The + key is Plus. Click is a mouse click, so a
- * gesture such as "Shift+Click" can print; no key press matches it.
+ * Enter, Escape, ArrowUp, or F3. The + key is Plus. A key can also be a mouse gesture:
+ * Click, Drag, Scroll, RightClick, RightDrag, MiddleClick, or MiddleDrag. A modifier
+ * alone, such as "Shift", is a chord with no key. Gestures and lone modifiers only
+ * print, as in "Shift+Drag"; no key press matches them.
  * @throws when the binding names an unknown modifier or key.
  */
 export const parse = (binding: string): Binding =>
@@ -118,8 +132,11 @@ export const parse = (binding: string): Binding =>
     .filter((text) => text.length > 0)
     .map((text) => parseChord(binding, text));
 
-const formatChord = (chord: Chord): string =>
-  [...MODIFIERS.filter((m) => chord[MODIFIER_FIELDS[m]]), chord.key].join("+");
+const formatChord = (chord: Chord): string => {
+  const parts: string[] = MODIFIERS.filter((m) => chord[MODIFIER_FIELDS[m]]);
+  if (chord.key.length > 0) parts.push(chord.key);
+  return parts.join("+");
+};
 
 /** @returns the canonical text of a binding, with modifiers in a fixed order. */
 export const format = (binding: Binding): string => binding.map(formatChord).join(" ");
