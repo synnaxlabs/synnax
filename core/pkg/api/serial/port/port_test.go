@@ -271,49 +271,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(p.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createPort(ctx)
-			b := createPort(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					Where: byKeys(a.Key, b.Key),
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Ports).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createPort(ctx)
-			b := createPort(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apiport.RetrieveRequest{
-				Where: byKeys(a.Key, b.Key),
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Ports).To(HaveLen(1))
-			req.After = &apiport.Cursor{Key: first.Ports[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Ports).To(HaveLen(1))
-			Expect(second.Ports[0].Key).ToNot(Equal(first.Ports[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			p := createPort(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					SearchTerm: p.Name,
-					After:      &apiport.Cursor{Key: p.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiport.RetrieveRequest{
@@ -323,16 +280,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no ports for a zero limit", func(ctx SpecContext) {
-			createPort(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Ports).To(BeEmpty())
 		})
 
 		It("Should return no ports for a missing key", func(ctx SpecContext) {
@@ -358,20 +305,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Ports[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
-		It("Should leave out the ports the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			p := createPort(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apiport.RetrieveRequest{
-					Where: &port.Where{Name: &filter.String{Eq: &p.Name}},
-				},
-			))
-			Expect(res.Ports).To(BeEmpty())
-		})
-
-		testutil.DescribeNameOrder(func() testutil.NameOrder[port.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[port.Key] {
 			return testutil.NameOrder[port.Key]{
 				Create: func(ctx SpecContext, name string) port.Key {
 					return createPort(ctx, func(p *port.Port) { p.Name = name }).Key
