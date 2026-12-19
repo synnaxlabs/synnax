@@ -1,0 +1,582 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/segment"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// Report is what a repair of the pointer log layout found in a root, and what it did.
+// Each list is in rising order of key and segment, or of sequence, so the reports of
+// two repairs of one root compare equal.
+type Report struct {
+	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
+	// order. A root with none and no buried segment opens.
+	BadFrames []BadFrame
+	// Rebuilt holds each range of the bad frames that the repair places. The ranges of
+	// one clock write share a fresh alignment, or the alignment of the samples in the
+	// copy of a clock segment whose file is gone.
+	Rebuilt []Range
+	// Unplaced holds each range that the repair does not place, with why: a range in a
+	// segment file, or the committed bytes that a file cut short lacks. The latter has
+	// the samples and the time range of the pointers that reach past the end of the
+	// file.
+	Unplaced []Range
+	// Tails holds the last block of each segment whose last commit was in a bad frame,
+	// which nothing checks.
+	Tails []Range
+	// Unrecovered holds each segment file that the repair cannot place, which it
+	// renames <S>.seg.unrecovered unless an earlier repair did.
+	Unrecovered []File
+	// Unnamed lists the old data files that no segment names after repair, by key
+	// and file number. Their paths are relative to the root. Each file stays in place.
+	Unnamed []string
+	// Removed holds each segment whose file is gone, which leaves the state.
+	Removed []Segment
+	// Untimed holds each range of data that leaves the state because no segment of its
+	// clock holds its stamps any more, as after a clock segment of Removed. Its bytes
+	// stay in its file.
+	Untimed []Range
+	// Buried holds each sealed segment of the head with no pointer, which leaves the
+	// state.
+	Buried []Segment
+	// Lost holds the records of the bad frames, as far as they decode. A repair never
+	// applies them.
+	Lost []Record
+	// Skipped holds each record of a valid frame after a bad frame that breaks a rule,
+	// which the repair skips. Reason names the rule. A repair skips only the channels
+	// of a Commit that break a rule, unless the rule covers the whole Commit. Unplaced
+	// lists the samples that it skips.
+	Skipped []Record
+	// Repaired is true when the repair committed.
+	Repaired bool
+}
+
+// needed reports whether the root of r needs a repair to open.
+func (r *Report) needed() bool { return len(r.BadFrames) > 0 || len(r.Buried) > 0 }
+
+// BadFrame is a bad frame of a log, which a valid frame follows.
+type BadFrame struct {
+	// Generation is the generation of the log, and Offset the end of the valid frame
+	// before the bad frame, where the bad bytes can start.
+	Generation, Offset uint64
+	// FirstSequence and LastSequence are the sequences of the entries that the frame
+	// held: those between its neighbors.
+	FirstSequence, LastSequence uint64
+	// Name is the name that a committed repair gave the log, or empty.
+	Name string
+}
+
+// Range is a range of samples of a segment that a repair lists.
+type Range struct {
+	Key     ChannelKey
+	Segment uint64
+	file    uint16
+	// Bytes and Samples are the size of the range, in stream bytes and in samples.
+	Bytes   telem.Size
+	Samples int64
+	// TimeRange is the time range of the samples, or the zero range when it is not
+	// known.
+	TimeRange telem.TimeRange
+	// Open is true for a range that no later record ends, which can hold samples that a
+	// writer wrote and never committed.
+	Open bool
+	// Reason says why the repair does not place the range, or is empty.
+	Reason string
+}
+
+// Filename returns the name of the segment file of r in the root before the repair.
+func (r Range) Filename() string { return dataFileName(r.Key, r.Segment, r.file) }
+
+// File is a segment file that a repair lists.
+type File struct {
+	// Key is the key of the directory of the file, and Segment the identity in its
+	// name.
+	Key     ChannelKey
+	Segment uint64
+	// Bytes is the size of the file.
+	Bytes telem.Size
+	// Reason says why the repair lists the file.
+	Reason string
+	// Name is the name of the file after a committed repair, or empty.
+	Name string
+}
+
+// Segment is a segment that a repair lists.
+type Segment struct {
+	Key     ChannelKey
+	Segment uint64
+	file    uint16
+	// TimeRange is the time range of its samples, or the zero range when it holds none.
+	TimeRange telem.TimeRange
+}
+
+// Filename returns the name of the file of s in the root before the repair.
+func (s Segment) Filename() string { return dataFileName(s.Key, s.Segment, s.file) }
+
+// Record is a record of a log that a repair lists.
+type Record struct {
+	// Sequence is the sequence of the entry of the record.
+	Sequence uint64
+	// Kind names the record, such as Tombstone or Commit, or is empty when none
+	// decodes.
+	Kind string
+	// Key is the key that the record names, or 0.
+	Key ChannelKey
+	// TimeRange is the time range that the record names, or the zero range.
+	TimeRange telem.TimeRange
+	// Reason says why the repair lists the record.
+	Reason string
+}
+
+// lostReason is the reason of each record of a bad frame.
+const lostReason = "from a bad frame, so it may be wrong"
+
+// Repair finds the bad frames of the logs of the root dirname on the pointer log
+// layout, the ranges of those frames that it rebuilds from the segment files, and the
+// bytes that it cannot place, and hands the report to confirm. opts are those of Open.
+// A root with a bad frame or a buried segment gets the report, and Repair writes only
+// when confirm returns true: the unrecovered segment files renamed aside, a new log and
+// head, whose header sector is the commit point, then the bad logs renamed aside. A
+// root that opens gets no confirm and no write. When confirm returns false, or ctx ends
+// before the first write, every file keeps its bytes and its name.
+//
+// Repair keeps whole files only: it sets aside each file that ends with no sample in
+// the database. The next open, a delete, or a compaction can remove the other bytes
+// that Report.Unplaced and Report.Tails list. To keep them, copy the file that
+// Range.Filename names before confirm returns true.
+//
+// Repair refuses a root of the old layout, which Open converts, with an error that
+// wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
+// not repair, such as a missing log or part, or no head that passes.
+func Repair(
+	ctx context.Context,
+	dirname string,
+	confirm func(Report) bool,
+	opts ...Option,
+) (Report, error) {
+	o, err := newOptions(dirname, opts...)
+	if err != nil {
+		return Report{}, err
+	}
+	if err = openFS(o); err != nil {
+		return Report{}, err
+	}
+	rp, err := openRepair(o)
+	if err != nil || rp == nil {
+		return Report{}, err
+	}
+	if err = rp.find(ctx); err != nil {
+		return Report{}, err
+	}
+	if !rp.rep.needed() {
+		return rp.rep, nil
+	}
+	if err = rp.repairGaps(ctx); err != nil {
+		return Report{}, err
+	}
+	rp.rep.sort()
+	if !confirm(rp.rep) {
+		return rp.rep, nil
+	}
+	err = rp.write(ctx)
+	return rp.rep, err
+}
+
+// repairer holds the state of one repair: the recovery of the root, the state that it
+// rebuilds in replay mode, and the report.
+type repairer struct {
+	o  *options
+	fs xfs.FS
+	r  *recovery
+	// state is in replay mode for the whole repair, and holds the records of the parts.
+	state *state.State
+	// ckpt reads the parts of the head of recovery and writes the head of the repair,
+	// whose failure it leaves in failed.
+	ckpt   *checkpoint.Owner
+	failed error
+	// dead holds the key of each segment that the state left: the buried segments of
+	// the head and each segment that a record buried.
+	dead map[uint64]ChannelKey
+	// gap holds what the entries from the bad frame under repair to the next one name,
+	// after what every entry after the bad frame under repair names, and all what every
+	// entry after the first bad frame names.
+	gap, after, all *later
+	// lastLost holds, by clock, the last stamp that it can have lost in an earlier gap,
+	// in a skipped Commit, or with a segment whose file is gone.
+	lastLost map[ChannelKey]telem.TimeStamp
+	// copies holds, for each copy that copyOf checked, by its segment, the reason that
+	// its file fails the checks of the Replace that made it, or nil.
+	copies map[uint64]error
+	// A search for a cut can probe one checked segment many times.
+	checked segment.Committed
+	// files holds the key of each segment file whose segment the state never held and
+	// no later Create makes.
+	files map[uint64]ChannelKey
+	// fresh is the least alignment number that the repair gave a rebuilt pointer.
+	fresh uint64
+	// aside holds the unrecovered segments whose files an earlier repair set aside,
+	// such as one that a crash stopped before its commit point.
+	aside set.Set[uint64]
+	rep   Report
+}
+
+// openRepair reads the newest head of the root of o that passes, with no write, and
+// returns the repairer of its state, or nil for a root with no head.
+func openRepair(o *options) (*repairer, error) {
+	r := &recovery{
+		fs:       o.fs,
+		readOnly: true,
+		logSize:  o.logFileSize,
+		held:     o.identity,
+	}
+	old, err := r.list()
+	if err != nil {
+		return nil, err
+	}
+	if old && len(r.heads) == 0 {
+		return nil, errors.Wrap(
+			errors.ErrUnsupported,
+			"the root holds the old layout, which an open converts",
+		)
+	}
+	snapshot, err := r.pickHead()
+	if err != nil || snapshot == nil {
+		return nil, err
+	}
+	rp := &repairer{
+		o:        o,
+		fs:       o.fs,
+		r:        r,
+		dead:     make(map[uint64]ChannelKey),
+		lastLost: make(map[ChannelKey]telem.TimeStamp),
+		copies:   make(map[uint64]error),
+		files:    make(map[uint64]ChannelKey),
+		aside:    set.New[uint64](),
+	}
+	rp.rep.Buried = bury(snapshot)
+	for _, s := range rp.rep.Buried {
+		rp.dead[s.Segment] = s.Key
+	}
+	cfg := stateConfig(o)
+	cfg.Append = func(*log.Entry) {}
+	cfg.OnHead = func(uint64, *state.Snapshot) {}
+	cfg.OnDead = func(dead []state.Dead) {
+		for _, d := range dead {
+			rp.dead[d.Segment] = d.Key
+		}
+	}
+	cfg.Generation, cfg.Parts = r.head.Generation, r.parts.Parts()
+	if rp.state, err = state.Open(cfg, snapshot); err != nil {
+		return nil, err
+	}
+	if rp.ckpt, err = checkpoint.New(checkpoint.Config{
+		FS:         o.fs,
+		DB:         r.db,
+		LogSize:    r.logSize,
+		OnPrepared: func(uint64, error) {},
+		OnFailed: func(_ uint64, err error) {
+			rp.failed = errors.Join(rp.failed, err)
+		},
+		Executor: o.executor,
+		Parts:    r.parts,
+	}); err != nil {
+		return nil, err
+	}
+	if err = rp.putBack(snapshot, cfg.Parts); err != nil {
+		return nil, err
+	}
+	return rp, nil
+}
+
+// putBack puts the live records of parts, the parts of the head that holds snapshot,
+// back in the state of rp, since a repair reads and changes every segment of the root.
+func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error {
+	keys := make([]ChannelKey, len(snapshot.Channels))
+	for i, ch := range snapshot.Channels {
+		keys[i] = ch.Key
+	}
+	chs := make([]*state.Channel, len(keys))
+	rp.state.Load(keys, chs)
+	records := make(map[ChannelKey][]state.Segment)
+	for _, p := range parts {
+		if err := scanPart(rp.ckpt.Cache(), p, keys, chs, func(
+			key ChannelKey,
+			record state.Segment,
+		) {
+			record.Part = p.ID
+			records[key] = append(records[key], record)
+		}); err != nil {
+			return err
+		}
+	}
+	return rp.state.PutBack(records)
+}
+
+// bury takes each sealed segment with no pointer out of s, which a head never holds and
+// Open refuses, and returns them.
+func bury(s *state.Snapshot) []Segment {
+	var out []Segment
+	chs := make([]*state.Channel, 0, len(s.Channels))
+	for _, ch := range s.Channels {
+		var keep []state.Segment
+		for seg := range ch.All() {
+			if seg.Sealed && seg.Pointers.Len() == 0 {
+				out = append(out, Segment{Key: ch.Key, Segment: seg.ID, file: seg.File})
+				continue
+			}
+			keep = append(keep, *seg)
+		}
+		switch {
+		case len(keep) == ch.Len():
+			chs = append(chs, ch)
+		case len(keep) > 0 || ch.Oldest != 0:
+			c := state.NewChannel(ch.Key, keep...)
+			c.Oldest, c.Newest = ch.Oldest, ch.Newest
+			c.PartedSize, c.PartedLast = ch.PartedSize, ch.PartedLast
+			chs = append(chs, c)
+		}
+	}
+	s.Channels = chs
+	return out
+}
+
+// find reads the logs once: it applies each entry before the first bad frame to the
+// state, and lists the bad frames and their records.
+func (rp *repairer) find(ctx context.Context) error {
+	rp.gap, rp.all = newLater(), newLater()
+	var err error
+	rp.rep.BadFrames, rp.rep.Lost, err = rp.r.walk(
+		ctx,
+		func(gap int, sequence uint64, records []log.Record) error {
+			if gap == 0 {
+				return rp.state.Replay(sequence, records)
+			}
+			if gap == 1 {
+				rp.gap.add(records)
+			}
+			rp.all.add(records)
+			return nil
+		},
+	)
+	rp.after = rp.all
+	return err
+}
+
+// sort sorts each list of r.
+func (r *Report) sort() {
+	for _, list := range [][]Range{r.Rebuilt, r.Unplaced, r.Tails, r.Untimed} {
+		slices.SortStableFunc(list, func(a, b Range) int {
+			return cmp.Or(
+				cmp.Compare(a.Key, b.Key),
+				cmp.Compare(a.Segment, b.Segment),
+				cmp.Compare(a.TimeRange.Start, b.TimeRange.Start),
+			)
+		})
+	}
+	slices.SortFunc(r.Unrecovered, func(a, b File) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Segment, b.Segment))
+	})
+	for _, list := range [][]Segment{r.Removed, r.Buried} {
+		slices.SortFunc(list, func(a, b Segment) int {
+			return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Segment, b.Segment))
+		})
+	}
+	slices.SortStableFunc(r.Skipped, func(a, b Record) int {
+		return cmp.Compare(a.Sequence, b.Sequence)
+	})
+}
+
+// walk reads the logs after the head as replay does, and returns each bad frame that a
+// valid frame follows in its log, and the records of the bad frames. At a bad frame, it
+// goes on from the valid frame after it. It hands each entry of a valid frame to apply
+// with the number of bad frames before it, and leaves r at the end of the last valid
+// frame.
+func (r *recovery) walk(
+	ctx context.Context,
+	apply func(gap int, sequence uint64, records []log.Record) error,
+) ([]BadFrame, []Record, error) {
+	b, h, prev, ok, err := r.headLog()
+	if err != nil || !ok {
+		return nil, nil, err
+	}
+	var (
+		bad      []BadFrame
+		lost     []Record
+		sequence = h.Sequence
+		end      = int64(log.FramesStart)
+	)
+	each := func(sequence uint64, records []log.Record) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return apply(len(bad), sequence, records)
+	}
+	for {
+		if end, sequence, prev, err = r.frames(
+			b,
+			end,
+			sequence,
+			prev,
+			each,
+		); err != nil {
+			return nil, nil, err
+		}
+		at, f, found, err := r.findFrame(b, r.gen, end)
+		if err != nil {
+			return nil, nil, err
+		}
+		if found {
+			bf, records, err := r.badFrame(end, sequence, at, f)
+			if err != nil {
+				return nil, nil, err
+			}
+			bad, lost = append(bad, bf), append(lost, records...)
+			sequence, prev, end = f.Sequence, f.PrevCRC, at
+			continue
+		}
+		next, crc, ok, err := r.follow(end, sequence, prev)
+		if err != nil || !ok {
+			r.pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
+			return bad, lost, err
+		}
+		r.buf, r.following = r.following, r.buf
+		b, prev, end = next, crc, log.FramesStart
+	}
+}
+
+// badFrame returns the bad frame at end of the log of r.gen, which entry sequence
+// starts and the valid frame f at at follows, and its records.
+func (r *recovery) badFrame(
+	end int64,
+	sequence uint64,
+	at int64,
+	f log.Frame,
+) (BadFrame, []Record, error) {
+	if f.Sequence < sequence {
+		return BadFrame{}, nil, errors.Wrapf(
+			place.ErrCorrupt,
+			"log %d holds a frame of entry %d at %d after entry %d",
+			r.gen,
+			f.Sequence,
+			at,
+			sequence,
+		)
+	}
+	bf := BadFrame{
+		Generation:    r.gen,
+		Offset:        uint64(end),
+		FirstSequence: sequence,
+		LastSequence:  f.Sequence - 1,
+	}
+	records, err := r.lostOf(bf, end, at)
+	return bf, records, err
+}
+
+// lostOf returns the records of bf, a bad frame from off to at of the log of r.gen, as
+// far as a second read of its bytes decodes. The frame starts at off or at the next
+// block. It lists each entry that does not decode by its sequence alone.
+func (r *recovery) lostOf(bf BadFrame, off, at int64) ([]Record, error) {
+	b := make([]byte, at-off)
+	if err := r.reread(r.gen, b, off); err != nil {
+		return nil, err
+	}
+	count, entries, ok := log.DecodeUnchecked(b)
+	if block := (off + log.BlockSize - 1) &^ (log.BlockSize - 1); !ok && block < at {
+		count, entries, ok = log.DecodeUnchecked(b[block-off:])
+	}
+	var out []Record
+	sequence := bf.FirstSequence
+	if ok {
+		for range count {
+			records, n, ok := decodeEntry(&r.dec, entries)
+			if !ok || sequence > bf.LastSequence {
+				break
+			}
+			for _, rec := range records {
+				out = append(out, recordOf(sequence, rec))
+			}
+			entries, sequence = entries[n:], sequence+1
+		}
+	}
+	for ; sequence <= bf.LastSequence; sequence++ {
+		out = append(out, Record{Sequence: sequence, Reason: lostReason})
+	}
+	return out, nil
+}
+
+// decodeEntry decodes the entry at the start of b with dec, and returns its records and
+// its length, or false when it does not decode.
+func decodeEntry(dec *log.Decoder, b []byte) ([]log.Record, int, bool) {
+	n, err := dec.Reset(b)
+	if err != nil {
+		return nil, 0, false
+	}
+	var records []log.Record
+	for {
+		rec, ok, err := dec.Next()
+		if err != nil {
+			return nil, 0, false
+		}
+		if !ok {
+			return records, n, true
+		}
+		records = append(records, log.Clone(rec))
+	}
+}
+
+// recordOf returns the line of the report for rec, a record of the entry of sequence of
+// a bad frame.
+func recordOf(sequence uint64, rec log.Record) Record {
+	out := Record{Sequence: sequence, Reason: lostReason}
+	switch rec := rec.(type) {
+	case *log.Reserve:
+		out.Kind = "Reserve"
+	case *log.Create:
+		out.Kind, out.Key = "Create", rec.Key
+	case *log.Commit:
+		out.Kind = "Commit"
+		out.TimeRange = telem.TimeRange{
+			Start: telem.TimeStamp(rec.First),
+			End:   telem.TimeStamp(rec.Last) + 1,
+		}
+	case *log.Seal:
+		out.Kind = "Seal"
+	case *log.Tombstone:
+		out.Kind, out.Key = "Tombstone", rec.Key
+		out.TimeRange = telem.TimeRange{
+			Start: telem.TimeStamp(rec.Start),
+			End:   telem.TimeStamp(rec.End),
+		}
+	case *log.Replace:
+		out.Kind = "Replace"
+	case *log.Drop:
+		out.Kind, out.Key = "Drop", rec.Key
+	case *log.Restart:
+		out.Kind = "Restart"
+	case *log.Check:
+		out.Kind, out.Key = "Check", rec.Key
+	case *log.Intent:
+		out.Kind, out.Key = "Intent", rec.Key
+	}
+	return out
+}

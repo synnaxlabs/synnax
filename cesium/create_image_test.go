@@ -61,14 +61,16 @@ type createImage struct {
 	step string
 }
 
-// createImager takes a crash image of disk for each of createCrashes after each change
-// to it while armed.
+// createImager takes a crash image of disk for each of its crashes after each change to
+// it while armed.
 type createImager struct {
-	disk   *fault.FS
-	err    error
-	images []createImage
-	mu     sync.Mutex
-	armed  atomic.Bool
+	disk *fault.FS
+	// crashes, when set, replaces createCrashes.
+	crashes []fault.CrashConfig
+	err     error
+	images  []createImage
+	mu      sync.Mutex
+	armed   atomic.Bool
 }
 
 func (m *createImager) take(step string) {
@@ -77,7 +79,11 @@ func (m *createImager) take(step string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i, cfg := range createCrashes {
+	crashes := m.crashes
+	if crashes == nil {
+		crashes = createCrashes
+	}
+	for i, cfg := range crashes {
 		image, err := m.disk.Crash(cfg)
 		if err != nil {
 			m.err = errors.Join(m.err, err)

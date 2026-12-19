@@ -344,9 +344,9 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 
 // removeLogDir removes the channel directory name from fs, with the files in it, and
 // reports whether it kept the directory. It keeps the files of an undone pointer log
-// layout, as a delete on the old layout does, and then syncs the directory so that the
-// removals of the other files last. A failed sync is marked with errUnsynced. A missing
-// directory counts as removed.
+// layout, as a delete on the old layout does, and the segment files that a repair set
+// aside, and then syncs the directory so that the removals of the other files last. A
+// failed sync is marked with errUnsynced. A missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	entries, err := fs.List(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -355,13 +355,14 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if !slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
-		return undoneFile(e.Name())
-	}) {
+	keep := func(e xfs.FileInfo) bool {
+		return undoneFile(e.Name()) || unrecoveredFile(e.Name())
+	}
+	if !slices.ContainsFunc(entries, keep) {
 		return false, fs.Remove(name)
 	}
 	for _, e := range entries {
-		if undoneFile(e.Name()) {
+		if keep(e) {
 			continue
 		}
 		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
