@@ -540,7 +540,7 @@ var _ = Describe("Hash slots", func() {
 	var (
 		svc      *password.Service
 		changing *changingAEAD
-		slow     string
+		holder   string
 		known    string
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -552,8 +552,8 @@ var _ = Describe("Hash slots", func() {
 			MaxConcurrentHashes: 1,
 			HashWait:            50 * time.Millisecond,
 		}))
-		slow = uuid.New().String()
-		createHash(ctx, db, subject(), slow, argon2idHash(8, 1))
+		holder = uuid.New().String()
+		createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
 		known = uuid.New().String()
 		bob := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -561,7 +561,7 @@ var _ = Describe("Hash slots", func() {
 		})).To(Succeed())
 	})
 	DescribeTable(
-		"Should fail while a slow check holds the only slot",
+		"Should fail while another check holds the only slot",
 		func(
 			ctx SpecContext,
 			attempt func(context.Context) error,
@@ -570,7 +570,7 @@ var _ = Describe("Hash slots", func() {
 			changing.change = func() {
 				Expect(attempt(ctx)).To(MatchError(expected))
 			}
-			Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
+			Expect(svc.Authenticate(ctx, proof(holder, "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(changing.change).To(BeNil())
 			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
