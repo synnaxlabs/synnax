@@ -99,7 +99,7 @@ class Gate:
         self.channels.data(
             index=index, channels=dict.fromkeys(names, sy.DataType.BOOLEAN)
         )
-        self.state.retarget([GATE_STATE_INDEX, *names])
+        self.state.retarget(names)
         self.writes.retarget([self.commander.channel(r) for r in sorted(runners)])
         self.create_commanded(runners - set(self.commander.commanded))
 
@@ -132,9 +132,7 @@ class Gate:
         # Stamped after every blocking call of the step, since the write may open the
         # writer. The Core rejects a sample before the writer's start.
         now = sy.TimeStamp.now()
-        frame = on_change(
-            GATE_STATE_INDEX, last=self.published, current=current, now=now
-        )
+        frame = on_change(last=self.published, current=current, now=now)
         if frame is not None and self.state.write(frame):
             self.published = current
 

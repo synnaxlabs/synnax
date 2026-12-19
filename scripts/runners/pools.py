@@ -135,7 +135,13 @@ class PoolReport:
         a queue that was never read looks empty."""
         if not ready:
             return
-        change = on_change(POOL_INDEX, last=self.counts, current=counts, now=now) or {}
-        change |= on_change(WAIT_INDEX, last=self.waits, current=waits, now=now) or {}
-        if change and self.publisher.write(change):
+        changes = [
+            c
+            for c in (
+                on_change(last=self.counts, current=counts, now=now),
+                on_change(last=self.waits, current=waits, now=now),
+            )
+            if c is not None
+        ]
+        if changes and self.publisher.write(*changes):
             self.counts, self.waits = counts, waits

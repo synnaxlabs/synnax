@@ -306,7 +306,6 @@ def run(
         control.listen(client, names["cmd"], names["state"], log)
     last = sy.TimeStamp.now()
     channels = [
-        names["index"],
         names["cpu"],
         names["mem"],
         names["disk"],
@@ -330,7 +329,7 @@ def run(
                     # Samples must land strictly after the writer's start.
                     last = max(last, start)
                 last = max(sy.TimeStamp.now(), last + sy.TimeSpan(1))
-                frame = {names["index"]: last, **values}
+                frame = {"time": last, **values}
                 writer.write(frame)
                 failures = 0
             except Exception as e:
@@ -383,7 +382,6 @@ def main() -> None:
         print("no .runner file after waiting; not a runner", flush=True)
         return
     names = {
-        "index": channel_name("sys_time", runner),
         "cpu": channel_name("cpu", runner),
         "mem": channel_name("mem", runner),
         "disk": channel_name("disk_free", runner),

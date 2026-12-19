@@ -22,28 +22,30 @@ from typing import Protocol
 
 import synnax as sy
 
-from common import Frame, add_connection_args, connect, parameter_store
-from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED, SCALER_ENABLED_INDEX
+from common import Frame, Samples, add_connection_args, connect, parameter_store
+from scaler import BEAT_WINDOW, SCALER_CMD, SCALER_ENABLED
 
 LIMIT = 30 * sy.TimeSpan.MINUTE
 # Longer than LIMIT, so the line gives the length of a long off span.
 LOOKBACK = 1 * sy.TimeSpan.DAY
 
 
+class TimedFrame(Frame, Protocol):
+    def time(self, key: str | int, /) -> Samples: ...
+
+
 class Core(Protocol):
     """The part of the Core that reads the scaler state."""
 
-    def read(self, tr: sy.TimeRange, channels: list[str], /) -> Frame: ...
+    def read(self, tr: sy.TimeRange, channels: list[str], /) -> TimedFrame: ...
 
 
 def check(client: Core, *, now: sy.TimeStamp) -> tuple[bool, str]:
     """Whether the scaler is on or off for at most LIMIT, and a line that says so. Fails
     when the controller beat no state for BEAT_WINDOW."""
-    frame = client.read(
-        sy.TimeRange(now - LOOKBACK, now), [SCALER_ENABLED_INDEX, SCALER_ENABLED]
-    )
-    times = frame.get(SCALER_ENABLED_INDEX) or []
+    frame = client.read(sy.TimeRange(now - LOOKBACK, now), [SCALER_ENABLED])
     states = frame.get(SCALER_ENABLED) or []
+    times = frame.time(SCALER_ENABLED) if states else []
     beats = [
         (t, bool(states[i]))
         for i in range(min(len(times), len(states)))

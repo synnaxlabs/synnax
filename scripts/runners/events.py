@@ -24,9 +24,9 @@ MAX_PENDING = 1000
 
 class Events:
     """Writes only for the runners that have new lines, stamped at write time on each
-    runner's own <runner>_events_time index. The Core rejects a timestamp at or before
-    the previous one on an index, or before the writer start, and the writer then
-    fails asynchronously, so timestamps are clamped here."""
+    runner's own <runner>_events_time index, one frame per runner. The Core rejects a
+    timestamp at or before the previous one on an index, or before the writer start,
+    and the writer then fails asynchronously, so timestamps are clamped here."""
 
     def __init__(
         self,
@@ -54,7 +54,7 @@ class Events:
             index = self.channels.index(index_name)
             name = channel_name(SOURCE, runner=r)
             self.channels.data(index=index, channels={name: sy.DataType.STRING})
-            names += [index_name, name]
+            names.append(name)
         self.pending = {r: t for r, t in self.pending.items() if r in runners}
         self.publisher.retarget(names)
 
@@ -65,7 +65,7 @@ class Events:
             pending = self.pending.setdefault(runner, []) + texts
             self.pending[runner] = pending[-MAX_PENDING:]
         now = sy.TimeStamp.now()
-        frame: dict[str, list] = {}
+        frames: list[dict[str, list]] = []
         last: dict[str, sy.TimeStamp] = {}
         for runner, texts in self.pending.items():
             if not texts:
@@ -76,9 +76,8 @@ class Events:
                 stamp = max(now, stamp + sy.TimeSpan.NANOSECOND)
                 stamps.append(stamp)
             last[runner] = stamp
-            frame[channel_name(SOURCE, runner=runner)] = texts
-            frame[channel_name(f"{SOURCE}_time", runner=runner)] = stamps
-        if frame and self.publisher.write(frame):
+            frames.append({"time": stamps, channel_name(SOURCE, runner=runner): texts})
+        if frames and self.publisher.write(*frames):
             self.last.update(last)
             self.pending.clear()
 

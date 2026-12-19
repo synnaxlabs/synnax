@@ -88,7 +88,7 @@ class Writes(Protocol):
         *,
         authorities: sy.Authority = ...,
         name: str = ...,
-        auto_index: bool = ...,
+        arrival_timed: bool = ...,
     ) -> Writer: ...
 
 
