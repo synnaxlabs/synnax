@@ -95,6 +95,9 @@ class Proxy:
         self._server = socket.create_server((self.host, 0))
         self._server.settimeout(0.05)
         self.port = self._server.getsockname()[1]
+        # The thread that removes a pair under the lock is the only one that closes
+        # its sockets: two threads closing one socket can close another socket's
+        # reused file descriptor, or fail with EBADF, on free-threaded Python.
         self._pairs: set[_Pair] = set()
         self._lock = threading.Lock()
         self._closed = threading.Event()
@@ -137,17 +140,20 @@ class Proxy:
                 if not pair.blackholed:
                     dst.sendall(data)
                 if pair.after_open is not None and pair.after_open.stalled:
-                    self._blackhole(pair)
+                    with self._lock:
+                        self._blackhole(pair)
         except OSError:
             pass
-        if src is pair.downstream:
-            pair.closed_by_client = True
-        if not pair.blackholed:
-            self._drop(pair)
-
-    def _drop(self, pair: _Pair) -> None:
         with self._lock:
+            if src is pair.downstream:
+                pair.closed_by_client = True
+            if pair.blackholed or pair not in self._pairs:
+                return
             self._pairs.discard(pair)
+        self._close(pair)
+
+    @staticmethod
+    def _close(pair: _Pair) -> None:
         for s in (pair.downstream, pair.upstream):
             try:
                 s.shutdown(socket.SHUT_RDWR)
@@ -175,13 +181,12 @@ class Proxy:
         """
         with self._lock:
             pairs = [p for p in self._pairs if not p.blackholed]
-        for pair in pairs:
-            self._blackhole(pair)
+            for pair in pairs:
+                self._blackhole(pair)
         return len(pairs)
 
-    @staticmethod
-    def _blackhole(pair: _Pair) -> None:
-        if pair.blackholed:
+    def _blackhole(self, pair: _Pair) -> None:
+        if pair.blackholed or pair not in self._pairs:
             return
         pair.blackholed = True
         pair.upstream.shutdown(socket.SHUT_RDWR)
@@ -192,6 +197,7 @@ class Proxy:
         self._acceptor.join()
         with self._lock:
             pairs = list(self._pairs)
+            self._pairs.clear()
         for pair in pairs:
-            self._drop(pair)
+            self._close(pair)
         self._server.close()
