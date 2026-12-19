@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"bytes"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -213,9 +214,16 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(ctx, reports).WithTimeout(5 * time.Second).Should(
-				Receive(MatchError(ContainSubstring("discontinuous"))),
-			)
+			Eventually(
+				ctx,
+				reports,
+			).WithTimeout(5 * time.Second).
+				Should(Receive(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring(
+						fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
+					)),
+				)))
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {
