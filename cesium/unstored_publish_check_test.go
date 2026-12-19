@@ -58,6 +58,9 @@ var _ = Describe("Check: the publish of the index before the data commits of a "
 				seen    []publishCounts
 				blocked int
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db = nil })
+			})
 			keys := func() []cesium.ChannelKey {
 				return []cesium.ChannelKey{index, data, data2}
 			}
