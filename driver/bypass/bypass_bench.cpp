@@ -81,7 +81,7 @@ struct GroupRig {
     driver::bypass::Bus bus;
     std::shared_ptr<driver::bypass::Subscription> sub;
     std::vector<std::shared_ptr<const driver::bypass::Origin>> origins;
-    x::telem::Frame frame;
+    std::vector<x::telem::Frame> frames;
 
     GroupRig(const uint32_t channels, const int writers) {
         std::vector<synnax::channel::Channel> records(channels + 1);
@@ -101,12 +101,14 @@ struct GroupRig {
                 std::vector<std::vector<synnax::channel::Key>>{keys}
             );
             this->bus.open_writer(origin);
+            x::telem::Frame frame(channels);
+            for (const auto key: keys)
+                frame.emplace(key, x::telem::Series(std::vector{1.0f}));
+            frame.emplace_time(0, x::telem::Series(x::telem::Timestamp(1)));
+            origin->group(frame);
+            this->frames.push_back(std::move(frame));
             this->origins.push_back(std::move(origin));
         }
-        this->frame = x::telem::Frame(channels);
-        for (const auto key: keys)
-            this->frame.emplace(key, x::telem::Series(std::vector{1.0f}));
-        this->frame.emplace_time(0, x::telem::Series(x::telem::Timestamp(1)));
     }
 };
 
@@ -146,11 +148,12 @@ public:
 BENCHMARK_DEFINE_F(GroupBench, Publish)(benchmark::State &state) {
     const auto rig = this->current();
     const auto &origin = *rig->origins[state.thread_index()];
+    const auto &frame = rig->frames[state.thread_index()];
     x::bench::Latency latency;
     x::telem::Frame drained;
     for (auto _: state) {
         const auto start = std::chrono::steady_clock::now();
-        rig->bus.publish(rig->frame, origin);
+        rig->bus.publish(frame, origin);
         latency.record(std::chrono::steady_clock::now() - start);
         while (rig->sub->try_pop(drained)) {}
     }

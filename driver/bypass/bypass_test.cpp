@@ -181,6 +181,35 @@ TEST(BusTest, GivesASubscriberTheTimeOfItsGroupOnly) {
     EXPECT_EQ(r.times->at(0).series.size(), 2);
 }
 
+/// @brief it should give each subscription of a grouped frame its own channels and the
+/// times of their groups, where the last subscription takes the frame and keeps its
+/// channels in place.
+TEST(BusTest, GivesEachSubscriberOfAGroupedFrameItsOwnChannels) {
+    Bus bus;
+    bus.register_channels(unindexed({1, 2, 3}));
+    const auto origin = open_origin(bus, 7, {{1, 2}, {3}});
+    auto all = bus.subscribe({1, 2, 3});
+    auto first = bus.subscribe({1});
+    auto last = bus.subscribe({3});
+    bus.publish(timed({1, 2, 3}, {0, 1}, 2), *origin);
+    x::telem::Frame r;
+    ASSERT_TRUE(all->try_pop(r));
+    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{1, 2, 3}));
+    EXPECT_EQ(*r.groups, (std::vector<std::uint32_t>{0, 0, 1}));
+    ASSERT_EQ(r.times->size(), 2);
+    ASSERT_TRUE(first->try_pop(r));
+    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{1}));
+    ASSERT_EQ(r.times->size(), 1);
+    EXPECT_EQ(r.times->at(0).group, 0);
+    ASSERT_TRUE(last->try_pop(r));
+    EXPECT_EQ(*r.channels, (std::vector<std::uint32_t>{3}));
+    EXPECT_EQ(*r.groups, (std::vector<std::uint32_t>{1}));
+    EXPECT_EQ(r.writer, 7);
+    ASSERT_EQ(r.times->size(), 1);
+    EXPECT_EQ(r.times->at(0).group, 1);
+    EXPECT_FALSE(all->try_pop(r));
+}
+
 /// @brief it should give every series of a group and its time one alignment past the
 /// alignment of each of its channels, and start the next frame past it.
 TEST(BusTest, GivesAGroupAndItsTimeOneAlignment) {

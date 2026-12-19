@@ -118,17 +118,22 @@ Frame Frame::deep_copy() const {
     return Frame(*this);
 }
 
-Frame Frame::shallow_copy() const {
+Frame Frame::shallow_copy(const std::size_t room) const {
     Frame f;
     f.writer = this->writer;
-    if (this->groups != nullptr)
-        f.groups = std::make_unique<std::vector<std::uint32_t>>(*this->groups);
+    if (this->groups != nullptr) {
+        f.groups = std::make_unique<std::vector<std::uint32_t>>();
+        f.groups->reserve(this->groups->size() + room);
+        f.groups->assign(this->groups->begin(), this->groups->end());
+    }
     if (this->channels != nullptr) {
-        f.channels = std::make_unique<std::vector<std::uint32_t>>(*this->channels);
+        f.channels = std::make_unique<std::vector<std::uint32_t>>();
+        f.channels->reserve(this->channels->size() + room);
+        f.channels->assign(this->channels->begin(), this->channels->end());
     }
     if (this->series != nullptr) {
         f.series = std::make_unique<std::vector<Series>>();
-        f.series->reserve(this->series->size());
+        f.series->reserve(this->series->size() + room);
         for (const auto &ser: *this->series)
             f.series->emplace_back(ser.shallow_copy());
     }

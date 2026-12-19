@@ -254,6 +254,28 @@ public:
         return true;
     }
 
+    /// @brief pushes the series of frame whose channels the subscription holds, and
+    /// takes frame to do so without a copy.
+    /// @returns true if the subscription holds any channel of frame.
+    bool filter_and_push(x::telem::Frame &&frame) {
+        const auto keys = this->current_keys();
+        bool all_match = true;
+        for (const auto &[key, _]: frame) {
+            if (!keys->set.contains(key)) {
+                all_match = false;
+                break;
+            }
+        }
+        if (!all_match) {
+            frame = std::move(frame).keep([&keys](const synnax::channel::Key key) {
+                return keys->set.contains(key);
+            });
+            if (frame.empty()) return false;
+        }
+        this->push(std::move(frame));
+        return true;
+    }
+
     void push(x::telem::Frame frame) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
@@ -490,8 +512,16 @@ private:
         const bool grouped = origin != nullptr && !origin->time_groups.empty();
         const std::uint64_t writer = origin != nullptr ? origin->writer : 0;
         x::telem::Frame stamped;
+        // The last subscription takes the stamped frame, so a grouped frame is copied
+        // once for each subscription and not once more.
+        std::shared_ptr<Subscription> held;
         bool aligned = false;
         bool has_expired = false;
+        const auto routed = [&frame](const bool pushed) {
+            if (pushed)
+                VLOG(1) << "[bus] routing frame with " << frame.size()
+                        << " channels to subscription";
+        };
         {
             std::shared_lock lock(this->mu);
             for (auto &weak_sub: this->subscribers) {
@@ -507,18 +537,14 @@ private:
                         this->stamp_keys(frame, alignments, clocks);
                     aligned = true;
                 }
-                const bool pushed = grouped ? sub->filter_and_push(stamped)
-                                            : sub->filter_and_push(
-                                                  frame,
-                                                  alignments,
-                                                  clocks,
-                                                  writer
-                                              );
-                if (pushed) {
-                    VLOG(1) << "[bus] routing frame with " << frame.size()
-                            << " channels to subscription";
+                if (!grouped) {
+                    routed(sub->filter_and_push(frame, alignments, clocks, writer));
+                    continue;
                 }
+                if (held != nullptr) routed(held->filter_and_push(stamped));
+                held = std::move(sub);
             }
+            if (held != nullptr) routed(held->filter_and_push(std::move(stamped)));
         }
         if (has_expired) this->sweep_expired();
     }
@@ -559,7 +585,8 @@ private:
         thread_local std::vector<std::uint64_t> starts;
         thread_local std::vector<std::uint64_t> steps;
         thread_local std::vector<std::uint8_t> present;
-        auto out = frame.shallow_copy();
+        thread_local std::vector<Stamp *> found;
+        auto out = frame.shallow_copy(origin.time_groups.size());
         // The writer groups a frame with times before it routes it, and each filter
         // keeps the groups in step with the channels.
         if (out.groups == nullptr || out.writer != origin.writer) origin.group(out);
@@ -581,16 +608,19 @@ private:
         starts.assign(m, 0);
         steps.assign(m, 0);
         present.assign(m, 0);
+        found.assign(n, nullptr);
         for (size_t i = 0; i < n; i++) {
+            if (const auto it = this->stamps.find(out.channels->at(i));
+                it != this->stamps.end())
+                found[i] = it->second.get();
             const auto g = merged_of(out.groups->at(i));
             if (g == x::telem::NO_GROUP) continue;
             present[g] = 1;
             steps[g] = std::max<std::uint64_t>(steps[g], out.series->at(i).size());
-            if (const auto it = this->stamps.find(out.channels->at(i));
-                it != this->stamps.end())
+            if (found[i] != nullptr)
                 starts[g] = std::max(
                     starts[g],
-                    it->second->alignment.load(std::memory_order_relaxed)
+                    found[i]->alignment.load(std::memory_order_relaxed)
                 );
         }
         if (out.times != nullptr)
@@ -612,16 +642,15 @@ private:
         }
         for (size_t i = 0; i < n; i++) {
             auto &s = out.series->at(i);
-            const auto it = this->stamps.find(out.channels->at(i));
             const auto g = merged_of(out.groups->at(i));
-            if (it == this->stamps.end()) {
+            if (found[i] == nullptr) {
                 s.alignment = x::telem::Alignment(
                     g == x::telem::NO_GROUP ? 0 : starts[g]
                 );
                 s.clock = 0;
                 continue;
             }
-            auto &stamp = *it->second;
+            auto &stamp = *found[i];
             s.clock = stamp.clock;
             if (g == x::telem::NO_GROUP) {
                 s.alignment = x::telem::Alignment(stamp.alignment.fetch_add(

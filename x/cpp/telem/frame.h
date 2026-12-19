@@ -104,7 +104,7 @@ public:
     /// belongs to it: by group when the time has one, else by clock.
     /// @param keep returns true for each channel key to keep.
     template<typename Predicate>
-    [[nodiscard]] Frame keep(const Predicate &keep) const {
+    [[nodiscard]] Frame keep(const Predicate &keep) const & {
         Frame out;
         out.writer = this->writer;
         const auto n = this->size();
@@ -129,6 +129,39 @@ public:
                     GroupTime{.group = t.group, .series = t.series.shallow_copy()}
                 );
         return out;
+    }
+
+    /// @brief keeps the same series as the copying keep, but in place, so it copies
+    /// no series.
+    /// @param keep returns true for each channel key to keep.
+    template<typename Predicate>
+    [[nodiscard]] Frame keep(const Predicate &keep) && {
+        const auto n = this->size();
+        const bool grouped = this->groups != nullptr;
+        size_t kept = 0;
+        for (size_t i = 0; i < n; i++) {
+            const auto key = this->channels->at(i);
+            if (!keep(key)) continue;
+            if (kept != i) {
+                (*this->channels)[kept] = key;
+                (*this->series)[kept] = std::move((*this->series)[i]);
+                if (grouped) (*this->groups)[kept] = (*this->groups)[i];
+            }
+            kept++;
+        }
+        if (n > 0) {
+            this->channels->resize(kept);
+            this->series->erase(
+                this->series->begin() + static_cast<std::ptrdiff_t>(kept),
+                this->series->end()
+            );
+            if (grouped) this->groups->resize(kept);
+        }
+        if (this->times != nullptr)
+            std::erase_if(*this->times, [this](const GroupTime &t) {
+                return !this->timed_by(t);
+            });
+        return std::move(*this);
     }
 
     /// @brief adds the time of the time group at the given position.
@@ -187,7 +220,9 @@ public:
 
     /// @brief returns a shallow copy where each Series shares the underlying data
     /// buffer via copy-on-write. Much cheaper than deep_copy() for read-only use.
-    [[nodiscard]] Frame shallow_copy() const;
+    /// @param room the number of series past the size of the frame that the copy
+    /// holds room for, so that later emplaces do not grow it.
+    [[nodiscard]] Frame shallow_copy(std::size_t room = 0) const;
 
     /// @brief implements iterator support for the frame, allowing the caller to
     /// traverse the channel keys and series in the frame.

@@ -899,6 +899,49 @@ TEST(FrameKeep, DropsTheTimeOfAGroupWithNoChannelLeft) {
     ASSERT_EQ(kept.times->at(0).series.at<std::int64_t>(0), 30);
 }
 
+/// @brief it should keep in place the series, groups, writer, and times that the
+/// copying keep keeps, and share the data of each series.
+TEST(FrameKeep, KeepsInPlaceWhatTheCopyingKeepKeeps) {
+    const auto keep = [](const std::uint32_t k) { return k != 2; };
+    const auto copied = grouped_frame().keep(keep);
+    auto source = grouped_frame();
+    const auto *data = source.series->at(2).data();
+    const auto kept = std::move(source).keep(keep);
+    ASSERT_EQ(*kept.channels, *copied.channels);
+    ASSERT_EQ(*kept.groups, *copied.groups);
+    ASSERT_EQ(kept.writer, copied.writer);
+    ASSERT_EQ(kept.times->size(), copied.times->size());
+    for (size_t i = 0; i < kept.times->size(); i++)
+        ASSERT_EQ(kept.times->at(i).group, copied.times->at(i).group);
+    ASSERT_EQ(kept.series->at(1).data(), data);
+}
+
+/// @brief it should drop in place the time of a group whose last channel goes.
+TEST(FrameKeep, DropsInPlaceTheTimeOfAGroupWithNoChannelLeft) {
+    const auto kept = grouped_frame().keep([](const std::uint32_t k) {
+        return k == 3;
+    });
+    ASSERT_EQ(*kept.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(*kept.groups, (std::vector<std::uint32_t>{1}));
+    ASSERT_EQ(kept.times->size(), 1);
+    ASSERT_EQ(kept.times->at(0).group, 1);
+}
+
+/// @brief it should hold room for more series past its size without a change to what
+/// it holds.
+TEST(FrameShallowCopy, HoldsRoomPastItsSize) {
+    const auto f = grouped_frame();
+    const auto copy = f.shallow_copy(2);
+    ASSERT_EQ(*copy.channels, *f.channels);
+    ASSERT_EQ(*copy.groups, *f.groups);
+    ASSERT_EQ(copy.writer, f.writer);
+    ASSERT_EQ(copy.series->size(), f.size());
+    ASSERT_GE(copy.series->capacity(), f.size() + 2);
+    ASSERT_GE(copy.channels->capacity(), f.size() + 2);
+    ASSERT_GE(copy.groups->capacity(), f.size() + 2);
+    ASSERT_EQ(copy.series->at(0).data(), f.series->at(0).data());
+}
+
 /// @brief it should keep a time with no group while a kept series names its clock.
 TEST(FrameKeep, KeepsATimeByClock) {
     auto f = Frame(2);
