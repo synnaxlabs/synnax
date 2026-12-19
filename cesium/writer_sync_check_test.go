@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,18 +28,19 @@ import (
 var errStopped = errors.New("stopped at the crash point")
 
 // stopCount fails the write of number at, counted from 0 while armed, and every later
-// write, as a crash there stops the process.
+// write, as a crash there stops the process. The goroutines of Run write through it
+// too.
 type stopCount struct {
-	armed bool
-	n, at int
+	armed atomic.Bool
+	n     atomic.Int64
+	at    int64
 }
 
 func (c *stopCount) step() error {
-	if !c.armed {
+	if !c.armed.Load() {
 		return nil
 	}
-	c.n++
-	if c.n > c.at {
+	if c.n.Add(1) > c.at {
 		return errStopped
 	}
 	return nil
@@ -168,14 +170,14 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 			var failures []string
 			for at := 0; ; at++ {
 				disk := MustSucceed(fault.New(fault.Config{}))
-				count := &stopCount{at: at}
+				count := &stopCount{at: int64(at)}
 				db := openDBOnFS(ctx, stopFS{FS: disk, count: count})
-				stopRun := StartRun(db.Run)
+				stopRun := StartRun(db.Run, Or(Succeed(), MatchError(errStopped)))
 				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 				persist, writers := scenario(ctx, db, keys)
-				count.armed = true
+				count.armed.Store(true)
 				persisted := persist() == nil
-				count.armed = false
+				count.armed.Store(false)
 				image := MustSucceed(disk.Crash(fault.CrashConfig{
 					DataSurvivalRate:  1,
 					EntrySurvivalRate: 1,
