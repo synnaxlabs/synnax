@@ -30,4 +30,82 @@ describe("Input.Boolean", () => {
     expect(proceeded).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  describe("Enter", () => {
+    it("should toggle a focused switch", () => {
+      const onChange = vi.fn();
+      const { getByRole } = render(<Input.Switch value onChange={onChange} />);
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(false);
+    });
+
+    it("should keep Enter from a parent form and its key handlers", () => {
+      const onFormKeyDown = vi.fn();
+      const { getByRole } = render(
+        <form onKeyDown={onFormKeyDown}>
+          <Input.Switch value={false} onChange={vi.fn()} />
+        </form>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(proceeded).toBe(false);
+      expect(onFormKeyDown).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Mod", { metaKey: true }],
+      ["Control", { ctrlKey: true }],
+      ["Alt", { altKey: true }],
+      ["Shift", { shiftKey: true }],
+    ])("should pass %s+Enter to the parent and not toggle", (_, modifier) => {
+      const onChange = vi.fn();
+      const onParentKeyDown = vi.fn();
+      const { getByRole } = render(
+        <div onKeyDown={onParentKeyDown}>
+          <Input.Switch value={false} onChange={onChange} />
+        </div>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), {
+        key: "Enter",
+        ...modifier,
+      });
+      expect(proceeded).toBe(true);
+      expect(onParentKeyDown).toHaveBeenCalledOnce();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should not toggle again on a key repeat", () => {
+      const onChange = vi.fn();
+      const onParentKeyDown = vi.fn();
+      const { getByRole } = render(
+        <div onKeyDown={onParentKeyDown}>
+          <Input.Switch value={false} onChange={onChange} />
+        </div>,
+      );
+      const proceeded = fireEvent.keyDown(getByRole("checkbox"), {
+        key: "Enter",
+        repeat: true,
+      });
+      expect(proceeded).toBe(false);
+      expect(onParentKeyDown).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should call the caller's key handler", () => {
+      const onKeyDown = vi.fn();
+      const { getByRole } = render(
+        <Input.Switch value={false} onChange={vi.fn()} onKeyDown={onKeyDown} />,
+      );
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onKeyDown).toHaveBeenCalledOnce();
+    });
+
+    it("should leave a checkbox to the browser", () => {
+      const onChange = vi.fn();
+      const { getByRole } = render(
+        <Input.Checkbox value={false} onChange={onChange} />,
+      );
+      fireEvent.keyDown(getByRole("checkbox"), { key: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
 });

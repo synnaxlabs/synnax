@@ -670,6 +670,16 @@ export const Table = ({
   // Runs before the cell, which blurs on an Esc that is not prevented and discards
   // any text it has not committed.
   const handleKeyDownCapture = (e: KeyboardEvent) => {
+    // Enter moves between cells, so a switch cell must not take it as a toggle.
+    if (
+      e.key === "Enter" &&
+      e.target instanceof HTMLInputElement &&
+      e.target.type === "checkbox" &&
+      inTable(e)
+    ) {
+      e.preventDefault();
+      return;
+    }
     if (e.key !== "Escape" || !inTable(e)) return;
     if (!(e.target instanceof HTMLInputElement) || initial.current == null) return;
     const { value: was, text } = initial.current;
