@@ -779,10 +779,10 @@ func (s *State) reserveForOpen(keys int) {
 		return
 	}
 	next, before := l, s.blocks
-	need := min(max(firstBlock, uint64(keys)+1), laterBlock)
-	if room(s.nextID, l.Segments) < need {
+	if room(s.nextID, l.Segments) < uint64(keys)+1 {
 		s.blocks.segments++
-		next.Segments = max(l.Segments, s.nextID) + need
+		next.Segments = max(l.Segments, s.nextID) +
+			min(max(firstBlock, uint64(keys)+1), laterBlock)
 	}
 	leading := uint64(telem.LeadingDomain)
 	if l.Alignments < leading && room(s.nextAlign, l.Alignments) == 0 {
