@@ -210,25 +210,21 @@ func (p *placer) left() uint32 {
 // advance moves cur to the pointer that holds the next stamp: cur again when its writer
 // extended it, and otherwise the next pointer in time. A stored writer goes ahead in
 // the stretch of cur when there is no such pointer. It also does when that pointer is
-// in another stretch or on another clock, and the clock can still stamp the stretch of
-// cur or a time before the pointer. advance stops the samples when they cannot go on.
+// in another stretch, and the clock can still stamp the stretch of cur or a time before
+// the pointer. advance stops the samples when they cannot go on.
 func (p *placer) advance() error {
 	if p.ahead {
 		p.stop(index.NewDiscontinuousOffsetError(p.placed, p.placed))
 		return nil
 	}
 	r, ok := p.following()
-	// The stretch that the clock keeps for a later session does not hold back a move,
-	// or no source that leaves a clock could be followed.
-	moves := ok && !p.onClock(r)
-	if ok && p.stored &&
-		(moves || r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex()) {
-		ended, err := p.st.EndedOn(
-			p.clock,
-			p.next.DomainIndex(),
-			telem.TimeRange{Start: p.cur.Pointer.Last + 1, End: r.Pointer.First},
-			!moves,
-		)
+	// The source of the samples cannot go back to a clock that it left.
+	if ok && p.stored && p.onClock(r) &&
+		r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
+		ended, err := p.st.EndedOn(p.clock, p.next.DomainIndex(), telem.TimeRange{
+			Start: p.cur.Pointer.Last + 1,
+			End:   r.Pointer.First,
+		})
 		if err != nil {
 			return err
 		}

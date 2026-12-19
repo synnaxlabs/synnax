@@ -69,67 +69,57 @@ var _ = Describe("EndedOn", func() {
 		})
 	})
 
-	It("Should report a stretch that a closed writer of the clock it names kept as "+
-		"ended without kept, and as not ended with it", func() {
-		w, n := stamp(7, 200)
-		keep(w, n, 200)
-		Expect(data.EndedOn(7, n, telem.TimeRangeZero, false)).To(BeTrue())
-		Expect(data.EndedOn(7, n, telem.TimeRangeZero, true)).To(BeFalse())
-		Expect(data.Ended(n, telem.TimeRangeZero)).To(BeTrue())
-	})
-
-	It("Should report a stretch of the clock it names as not ended without kept "+
-		"while an open writer of that clock can stamp it or a time in gap", func() {
-		w, n := stamp(7, 200)
-		Expect(data.EndedOn(7, n, telem.TimeRangeZero, false)).To(BeFalse())
-		Expect(w.Close()).To(Succeed())
-		later := open(clockWriter(300, false, 7))
-		claimed := telem.TimeRange{Start: 250, End: 301}
-		Expect(data.EndedOn(7, n, claimed, false)).To(BeFalse())
-		Expect(data.EndedOn(7, n, claimed, true)).To(BeFalse())
-		free := telem.TimeRange{Start: 250, End: 300}
-		Expect(data.EndedOn(7, n, free, false)).To(BeTrue())
-		Expect(data.Ended(n, claimed)).To(BeTrue())
-		Expect(later.Close()).To(Succeed())
-	})
-
 	DescribeTable(
-		"Should answer with kept as Ended does for the clock of the writer",
-		func(setup func() (uint32, telem.TimeRange), ended bool) {
-			n, gap := setup()
+		"Should answer for the stretch of another clock as Ended does from a writer of "+
+			"that clock, and for clock zero as Ended does",
+		func(setup func(clock uint32) (uint32, telem.TimeRange), ended bool) {
+			other := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 8, DataType: 4}},
+				Clock: 7,
+				Start: 1000,
+			})
+			n, gap := setup(7)
+			Expect(other.Ended(n, gap)).To(Equal(ended))
+			Expect(data.EndedOn(7, n, gap)).To(Equal(ended))
+			n, gap = setup(5)
 			Expect(data.Ended(n, gap)).To(Equal(ended))
-			Expect(data.EndedOn(0, n, gap, true)).To(Equal(ended))
-			Expect(data.EndedOn(5, n, gap, true)).To(Equal(ended))
+			Expect(data.EndedOn(0, n, gap)).To(Equal(ended))
 		},
 		Entry(
 			"while a writer of the stretch is open",
-			func() (uint32, telem.TimeRange) {
-				_, n := stamp(5, 200)
+			func(clock uint32) (uint32, telem.TimeRange) {
+				_, n := stamp(clock, 200)
 				return n, telem.TimeRangeZero
 			},
 			false,
 		),
-		Entry("once the clock keeps the stretch", func() (uint32, telem.TimeRange) {
-			w, n := stamp(5, 200)
-			keep(w, n, 200)
-			return n, telem.TimeRangeZero
-		}, false),
-		Entry("once no writer or kept stretch holds it", func() (
-			uint32,
-			telem.TimeRange,
-		) {
-			w, n := stamp(5, 200)
-			Expect(w.Close()).To(Succeed())
-			return n, telem.TimeRangeZero
-		}, true),
-		Entry("while an open writer of the clock claims a time in gap", func() (
-			uint32,
-			telem.TimeRange,
-		) {
-			w, n := stamp(5, 200)
-			Expect(w.Close()).To(Succeed())
-			open(clockWriter(300, false, 5))
-			return n, telem.TimeRange{Start: 250, End: 301}
-		}, false),
+		Entry(
+			"once the clock keeps the stretch",
+			func(clock uint32) (uint32, telem.TimeRange) {
+				w, n := stamp(clock, 200)
+				keep(w, n, 200)
+				return n, telem.TimeRangeZero
+			},
+			false,
+		),
+		Entry(
+			"once no writer or kept stretch holds it",
+			func(clock uint32) (uint32, telem.TimeRange) {
+				w, n := stamp(clock, 200)
+				Expect(w.Close()).To(Succeed())
+				return n, telem.TimeRange{Start: 250, End: 300}
+			},
+			true,
+		),
+		Entry(
+			"while an open writer of the clock claims a time in gap",
+			func(clock uint32) (uint32, telem.TimeRange) {
+				w, n := stamp(clock, 200)
+				Expect(w.Close()).To(Succeed())
+				open(clockWriter(300, false, clock))
+				return n, telem.TimeRange{Start: 250, End: 301}
+			},
+			false,
+		),
 	)
 })
