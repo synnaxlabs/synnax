@@ -14,6 +14,7 @@ import { memo, type ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Cell } from "@/table/cells";
+import { DragOver, useDroppable } from "@/table/dragOver";
 import { Indicator } from "@/table/indicator";
 import { useCell, useDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
@@ -168,6 +169,8 @@ const VariantCell = memo(
   }: VariantCellProps): ReactElement | null => {
     const cell = useCell({ key: resourceKey, row, cellKey });
     const selected = Selection.useIsMember(cellKey);
+    const droppable = useDroppable();
+    const dragOver = DragOver.useIsMember(cellKey);
     const { dispatch } = useDispatch();
     const b = box.construct(
       xy.construct({ x, y }),
@@ -189,6 +192,8 @@ const VariantCell = memo(
           box={b}
           borderRadius={borderRadius}
           selected={selected}
+          droppable={droppable}
+          dragOver={dragOver}
           editable={editable}
           onSelect={onSelect}
           onChange={handleChange}

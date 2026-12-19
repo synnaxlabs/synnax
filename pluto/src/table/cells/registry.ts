@@ -9,6 +9,7 @@
 
 import { NotFoundError, table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { deep } from "@synnaxlabs/x";
 import type { FC } from "react";
 import type { z } from "zod";
 
@@ -68,3 +69,17 @@ export const resolveSpec = (variant: string): Spec => {
  */
 export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant }) as ConfigOf<V>;
+
+/**
+ * changeVariant returns the config of a cell changed to the given variant. The new
+ * variant's defaults write over the fields of the old config that its schema accepts.
+ */
+export const changeVariant = <V extends Variant>(
+  config: Config,
+  variant: V,
+): ConfigOf<V> =>
+  deep.overrideValidItems(
+    config,
+    defaultConfig(variant),
+    REGISTRY[variant].schema as z.ZodType<Config>,
+  ) as ConfigOf<V>;

@@ -10,6 +10,7 @@
 import "@/table/Table.css";
 
 import { table } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -26,6 +27,7 @@ import {
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { AddCountControl } from "@/table/AddCountControl";
 import { table as aetherTable } from "@/table/aether";
@@ -33,6 +35,7 @@ import { Cell } from "@/table/cells";
 import { useClipboard } from "@/table/clipboard";
 import { ERASE_COMMAND } from "@/table/commands";
 import { ContextMenu } from "@/table/contextMenu";
+import { DragOver, Droppable } from "@/table/dragOver";
 import { Indicator } from "@/table/indicator";
 import { Move } from "@/table/move";
 import {
@@ -49,6 +52,7 @@ import {
 import { Row } from "@/table/Row";
 import { Selection } from "@/table/selection";
 import { useKey } from "@/table/Suspended";
+import { type DropArea, useDropChannels } from "@/table/useDropChannels";
 import { Canvas } from "@/vis/canvas";
 
 const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
@@ -56,6 +60,18 @@ const NAV_KEYS = new Set(["Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDow
 const BASE_ROW_SIZE = table.rowZ.parse({}).size;
 const BASE_COL_SIZE = table.columnZ.parse({}).size;
 const NONE_HIDDEN: string[] = [];
+const CELL_SELECTOR = `.${CSS.BE("table", "cell")}`;
+const NO_CELLS: string[] = [];
+
+// cellKeyOf returns the key of the cell that holds an event target, if any.
+const cellKeyOf = (target: EventTarget | null): string | undefined => {
+  const el =
+    target instanceof Node && !(target instanceof Element)
+      ? target.parentElement
+      : target;
+  if (!(el instanceof Element)) return undefined;
+  return el.closest(CELL_SELECTOR)?.id;
+};
 
 // fullySelectedRows returns the keys of the rows whose every cell is selected.
 const fullySelectedRows = (rows: RowLayout[], selected: string[]): string[] => {
@@ -272,6 +288,56 @@ export const Table = ({
   const rowsRef = useSyncedRef(rows);
   const tableElRef = useRef<HTMLTableElement>(null);
 
+  // An add or a move gives the table the focus and anchors keys on what it selects.
+  const focusSelection = (cells: string[]): void => {
+    tableElRef.current?.focus({ preventScroll: true });
+    lastSelectedRef.current = cells.at(-1) ?? null;
+    onSelectionChange?.(cells);
+  };
+  const dropChannels = useDropChannels({ onSelectionChange: focusSelection });
+  const [enteredCell, setEnteredCell] = useState<string | null>(null);
+  const [area, setArea] = useState<DropArea>("rows");
+  // areaOf returns where a drop outside the cells goes: a new column when the pointer
+  // is further right of the table than below it, or else new rows.
+  const areaOf = ({ clientX, clientY }: React.DragEvent): DropArea => {
+    const b = tableElRef.current?.getBoundingClientRect();
+    if (b == null) return "rows";
+    const right = clientX - b.right;
+    return right > 0 && right > clientY - b.bottom ? "column" : "rows";
+  };
+  const {
+    "data-droppable": droppable,
+    "data-drag-over": dragOver,
+    onDragEnter,
+    ...dropProps
+  } = Haul.useDropTarget({
+    type: "Table",
+    key,
+    canDrop: (props) => editable && Channel.canDropHaulItem(props),
+    onDrop: ({ items, event }) => {
+      const channels = Channel.filterHaulItems(items);
+      const cell = cellKeyOf(event?.target ?? null);
+      dropChannels(
+        channels.map((c) => c.key),
+        cell != null ? { cell } : event != null ? areaOf(event) : "rows",
+      );
+      return channels;
+    },
+    onDragOver: ({ event }) => {
+      if (event != null) setArea(areaOf(event));
+    },
+  });
+  const handleDragEnter = (e: React.DragEvent): void => {
+    setEnteredCell(cellKeyOf(e.target) ?? null);
+    onDragEnter(e);
+  };
+  // While the table can take a drag, the cells and a placeholder row and column show
+  // the light drop highlight. The one under the drag shows the strong one.
+  const dragOverCell = dragOver === true ? enteredCell : null;
+  const dragOverSurface = dragOver === true && enteredCell == null;
+  const dropRow = dragOverSurface && area === "rows";
+  const dropCol = dragOverSurface && area === "column";
+
   const selectedRows = fullySelectedRows(rows, selected);
   const selectedCols = fullySelectedCols(rows, columns, selected);
 
@@ -279,9 +345,7 @@ export const Table = ({
   // keys read before the dispatch name the cells at their new position.
   const finishMove = (cells: string[], actions: table.Action[]): void => {
     if (actions.length > 0) dispatch({ key, actions });
-    tableElRef.current?.focus({ preventScroll: true });
-    lastSelectedRef.current = cells.at(-1) ?? null;
-    onSelectionChange?.(cells);
+    focusSelection(cells);
   };
   const rowMove = Move.use({
     direction: "y",
@@ -511,6 +575,8 @@ export const Table = ({
     <div
       className={CSS.cls(CSS.B("table-surface"), className)}
       onContextMenu={menuProps.open}
+      {...dropProps}
+      onDragEnter={handleDragEnter}
       {...rest}
     >
       <div ref={canvasRef} className={CSS.BE("table-surface", "canvas")} />
@@ -536,6 +602,7 @@ export const Table = ({
             CSS.B("table-frame"),
             CSS.editable(editable),
             (rowShifts != null || colShifts != null) && CSS.BM("table-frame", "moving"),
+            droppable === true && CSS.BM("table-frame", "droppable"),
           )}
           style={frameStyle}
           onPointerDown={handlePointerDown}
@@ -566,28 +633,34 @@ export const Table = ({
                         shifts={colShifts}
                       />
                     )}
-                    {rows.map((row, rowIndex) => (
-                      <Row
-                        key={row.key}
-                        index={rowIndex}
-                        itemKey={row.key}
-                        resourceKey={key}
-                        cells={row.cells}
-                        columns={colSizes}
-                        x={cellXOrigin}
-                        y={rowYs[rowIndex]}
-                        size={row.size}
-                        editable={editable}
-                        last={rowIndex === rows.length - 1}
-                        showIndicator={showIndicators}
-                        onSelect={handleRowSelect}
-                        onResize={handleRowResize}
-                        onCellSelect={handleCellSelect}
-                        onMovePress={editable ? rowMove.press : undefined}
-                        shift={rowShifts?.[rowIndex]}
-                        colShifts={colShifts}
-                      />
-                    ))}
+                    <Droppable value={droppable === true}>
+                      <DragOver.Context
+                        value={dragOverCell == null ? NO_CELLS : [dragOverCell]}
+                      >
+                        {rows.map((row, rowIndex) => (
+                          <Row
+                            key={row.key}
+                            index={rowIndex}
+                            itemKey={row.key}
+                            resourceKey={key}
+                            cells={row.cells}
+                            columns={colSizes}
+                            x={cellXOrigin}
+                            y={rowYs[rowIndex]}
+                            size={row.size}
+                            editable={editable}
+                            last={rowIndex === rows.length - 1}
+                            showIndicator={showIndicators}
+                            onSelect={handleRowSelect}
+                            onResize={handleRowResize}
+                            onCellSelect={handleCellSelect}
+                            onMovePress={editable ? rowMove.press : undefined}
+                            shift={rowShifts?.[rowIndex]}
+                            colShifts={colShifts}
+                          />
+                        ))}
+                      </DragOver.Context>
+                    </Droppable>
                   </Selection.Context>
                 </Aether.Composite>
               </tbody>
@@ -609,6 +682,32 @@ export const Table = ({
               sizes={colSizes}
               shifts={colShifts}
               span={totalRow}
+            />
+          )}
+          {droppable === true && (
+            <div
+              className={CSS.BE("table-frame", "drop-col")}
+              data-droppable
+              data-drag-over={dropCol || undefined}
+              style={{
+                top: indicatorSize,
+                left: indicatorSize + totalCol,
+                width: columns.at(-1)?.size ?? BASE_COL_SIZE,
+                height: totalRow > 0 ? totalRow : BASE_ROW_SIZE,
+              }}
+            />
+          )}
+          {droppable === true && (
+            <div
+              className={CSS.BE("table-frame", "drop-row")}
+              data-droppable
+              data-drag-over={dropRow || undefined}
+              style={{
+                top: indicatorSize + totalRow,
+                left: indicatorSize,
+                width: totalCol > 0 ? totalCol : BASE_COL_SIZE,
+                height: rows.at(-1)?.size ?? BASE_ROW_SIZE,
+              }}
             />
           )}
           {editable && (

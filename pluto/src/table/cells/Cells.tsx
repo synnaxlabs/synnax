@@ -35,6 +35,10 @@ export type CellProps<C extends table.CellConfig = table.CellConfig> = C & {
    */
   borderRadius?: border.CrudeRadius;
   selected: boolean;
+  /** Whether the table can take the current drag. */
+  droppable?: boolean;
+  /** Whether a drag that the table can drop is over the cell. */
+  dragOver?: boolean;
   editable: boolean;
   onSelect: (key: string, ev: React.MouseEvent) => void;
   onChange: (config: C) => void;
@@ -45,6 +49,8 @@ export const Text = ({
   onChange,
   value = "",
   selected,
+  droppable,
+  dragOver,
   editable,
   onSelect,
   box: b,
@@ -74,6 +80,8 @@ export const Text = ({
         CSS.BEM("table", "cell", "text"),
       )}
       selected={selected}
+      droppable={droppable}
+      dragOver={dragOver}
       height={box.height(b)}
       onClick={handleSelect}
       onContextMenu={handleSelect}
@@ -109,6 +117,8 @@ export const Value = ({
   redline,
   fillColor,
   selected,
+  droppable,
+  dragOver,
   box: b,
   onSelect,
   stalenessTimeout,
@@ -144,6 +154,8 @@ export const Value = ({
     <Base
       id={cellKey}
       selected={selected}
+      droppable={droppable}
+      dragOver={dragOver}
       height={box.height(b)}
       onClick={handleSelect}
       onContextMenu={handleSelect}

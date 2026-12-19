@@ -75,6 +75,19 @@
             var(--pluto-shadow-overlay);
     }
 
+    & .pluto-table-frame__drop-row,
+    & .pluto-table-frame__drop-col {
+        position: absolute;
+        z-index: 1;
+        pointer-events: none;
+    }
+
+    /* The placeholder row and column take the place of the add controls in a drag. */
+    &.pluto-table-frame--droppable .pluto-table-frame__add-row,
+    &.pluto-table-frame--droppable .pluto-table-frame__add-col {
+        visibility: hidden;
+    }
+
     & .pluto-table-frame__add-col {
         grid-column: 2 / 2;
         grid-row: 1 / 1;
