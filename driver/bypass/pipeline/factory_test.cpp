@@ -594,7 +594,7 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    trio.assert_stored(forwarder, frames);
+    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
     // The Core holds no sample of the dropped channel for the unstored frames.
     const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
     ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
@@ -632,7 +632,7 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
     constexpr int frames = 10;
     for (int i = 1; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    trio.assert_stored(forwarder, frames);
+    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
     // The forwarder survives one refusal by spooling its queue, but stops at a second
     // one within a minute.
     ASSERT_EQ(gate->refused.load(), 0);
@@ -671,7 +671,7 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
         ASSERT_NIL(forwarder.write(trio.at(i)));
-    trio.assert_stored(forwarder, frames);
+    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
     // The Core holds no sample of the dropped channel for the spilled frames.
     const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
     ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
