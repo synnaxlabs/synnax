@@ -54,11 +54,10 @@ type IteratorConfig struct {
 
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
-// a
-// delete between two calls shows at the second, and an idle iterator keeps no file that
-// a delete or a compaction frees. On the pointer log, a Delete of a channel of the read
-// makes each later seek, Next, Prev, and chunk read fail with ErrChannelNotFound until
-// Close, also when a create makes the key again.
+// a delete between two calls shows at the second, and an idle iterator keeps no file
+// that a delete or a compaction frees. On the pointer log, a Delete of a channel of the
+// read makes each later seek, Next, Prev, and chunk read fail with ErrChannelNotFound
+// until Close, also when a create makes the key again.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
@@ -281,9 +280,9 @@ func (i *Iterator) Valid() bool {
 
 // Error returns the error of the last Next or Prev, or else the ErrChannelNotFound of a
 // deleted channel, or else the first error of a channel's iterator. On the pointer log,
-// if shutdown refuses a seek, Next or Prev, the
-// call returns false and Error and Close report ErrDBClosed. NextChunks and PrevChunks
-// return that error directly. After Close, Error returns ErrIteratorClosed.
+// if shutdown refuses a seek, Next or Prev, the call returns false and Error and Close
+// report ErrDBClosed. NextChunks and PrevChunks return that error directly. After
+// Close, Error returns ErrIteratorClosed.
 func (i *Iterator) Error() error {
 	if i.closed {
 		return ErrIteratorClosed
