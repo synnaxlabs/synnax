@@ -287,6 +287,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			for _, name := range files {
 				Expect(after).To(HaveKeyWithValue(name, before[name]), name)
 			}
+			convert(ctx)
 		},
 		Entry("a _gc or a _temp file beside its data file", func() {},
 			"2/1.domain", "2/2.domain_gc", "3/1.domain", "3/1.domain_temp"),
