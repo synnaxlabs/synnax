@@ -214,8 +214,8 @@ linters:
       must:
         type: "module"
         description: >
-          Detects errors that a test captures in a variable before it asserts on them,
-          which MustSucceed or Expect(f()).Error() replace.
+          Detects errors and ok values that a test captures in a variable before it
+          asserts on them, which MustSucceed, MustBeOK, or Expect(f()).Error() replace.
       set:
         type: "module"
         description: >

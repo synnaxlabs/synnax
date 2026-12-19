@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package must is a golangci-lint plugin that finds tests that store an error in a
-// variable before they assert on it. It suggests a fix that asserts on the call
-// directly, through MustSucceed or Expect.
+// Package must is a golangci-lint plugin that finds tests that store an error or an ok
+// value in a variable before they assert on it. It suggests a fix that asserts on the
+// call directly, through MustSucceed, MustBeOK, or Expect.
 package must
 
 import (
@@ -19,6 +19,7 @@ import (
 	"go/format"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"github.com/synnaxlabs/x/set"
 	"golang.org/x/tools/go/analysis"
@@ -28,10 +29,11 @@ const testutilImport = `"github.com/synnaxlabs/x/testutil"`
 
 var Analyzer = &analysis.Analyzer{
 	Name: "must",
-	Doc: `detects errors that a test captures in a variable before it asserts on them.
+	Doc: `detects errors and ok values that a test captures in a variable before it asserts
+on them.
 
-This analyzer finds statements where an error is assigned from a function call and then
-checked with Expect(err). These can assert on the call itself:
+This analyzer finds statements where an error or an ok value is assigned from a function
+call and then checked with Expect. These can assert on the call itself:
 
   result, err := f()                    →  result := MustSucceed(f())
   Expect(err).ToNot(HaveOccurred())
@@ -41,6 +43,9 @@ checked with Expect(err). These can assert on the call itself:
 
   _, err := f()                         →  Expect(f()).Error().To(MatchError(e))
   Expect(err).To(MatchError(e))
+
+  v, ok := f()                          →  v := MustBeOK(f())
+  Expect(ok).To(BeTrue())
 
 Error() also asserts that every other result is zero. The Expect(err) check does not
 need to be immediately adjacent to the assignment; the analyzer walks backwards to find
@@ -56,6 +61,9 @@ var asyncGomegaFuncs = set.New("Eventually", "Consistently")
 func run(pass *analysis.Pass) (any, error) {
 	for _, file := range pass.Files {
 		info := fileImportInfo(file)
+		if `"`+pass.Pkg.Path()+`"` == testutilImport {
+			info = importInfo{hasTestutil: true}
+		}
 		var needsImport bool
 		skipFuncLits := collectAsyncFuncLits(file)
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -75,7 +83,7 @@ func run(pass *analysis.Pass) (any, error) {
 			pass.Report(analysis.Diagnostic{
 				Pos:     info.insertPos,
 				End:     info.insertPos,
-				Message: "missing testutil import for MustSucceed",
+				Message: "missing testutil import",
 				SuggestedFixes: []analysis.SuggestedFix{
 					{
 						Message: "Add testutil import",
@@ -97,8 +105,8 @@ func run(pass *analysis.Pass) (any, error) {
 // importInfo holds pre-computed import information for a file.
 type importInfo struct {
 	hasTestutil bool
-	// qualifier prefixes MustSucceed in fixes: empty for a dot import, else the import
-	// name and a dot.
+	// qualifier prefixes the testutil calls in fixes: empty for a dot import, else the
+	// import name and a dot.
 	qualifier string
 	// insertPos is the position where a new import line should be inserted. This is
 	// right before the closing paren of the import block, or at the end of a single
@@ -181,13 +189,19 @@ func collectAsyncFuncLits(file *ast.File) set.Set[*ast.BlockStmt] {
 	return skip
 }
 
-// analyzeBlock returns true if any MustSucceed replacement was emitted. qualifier
-// prefixes MustSucceed in fixes.
+// analyzeBlock returns true if any fix that needs the testutil import was emitted.
+// qualifier prefixes the testutil calls in fixes.
 func analyzeBlock(pass *analysis.Pass, stmts []ast.Stmt, qualifier string) bool {
 	var found bool
 	for i := 1; i < len(stmts); i++ {
 		expectStmt, ok := stmts[i].(*ast.ExprStmt)
 		if !ok {
+			continue
+		}
+		if okName, ok := matchExpectOK(pass, expectStmt.X); ok {
+			if reportOK(pass, stmts, i, expectStmt, okName, qualifier) {
+				found = true
+			}
 			continue
 		}
 		if errName, ok := matchExpectErrSucceeds(pass, expectStmt.X); ok {
@@ -383,6 +397,104 @@ func matchExpectErrSucceeds(pass *analysis.Pass, expr ast.Expr) (string, bool) {
 	return expectedIdent(pass, sel.X)
 }
 
+// matchExpectOK checks if an expression matches Expect(<name>).To(BeTrue()) or
+// Expect(<name>).Should(BeTrue()), where <name> is a bool with an ok name. Returns the
+// name and true if matched.
+func matchExpectOK(pass *analysis.Pass, expr ast.Expr) (string, bool) {
+	outerCall, ok := expr.(*ast.CallExpr)
+	if !ok || len(outerCall.Args) != 1 || !isCallTo(outerCall.Args[0], "BeTrue", 0) {
+		return "", false
+	}
+	sel, ok := outerCall.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "To" && sel.Sel.Name != "Should") {
+		return "", false
+	}
+	expectCall, ok := sel.X.(*ast.CallExpr)
+	if !ok || !isFuncCall(pass, expectCall, "Expect") || len(expectCall.Args) != 1 {
+		return "", false
+	}
+	ident, ok := expectCall.Args[0].(*ast.Ident)
+	if !ok || !isOKName(ident.Name) || !isBool(pass.TypesInfo.TypeOf(ident)) {
+		return "", false
+	}
+	return ident.Name, true
+}
+
+// isOKName reports whether a bool named name says only that a value exists. MustBeOK
+// would hide what a bool such as changed or refused means.
+func isOKName(name string) bool {
+	switch name {
+	case "ok", "found", "exists":
+		return true
+	}
+	return strings.HasSuffix(name, "Ok") || strings.HasSuffix(name, "OK")
+}
+
+func isBool(t types.Type) bool {
+	return t != nil && types.Identical(t, types.Typ[types.Bool])
+}
+
+// reportOK reports an Expect(ok) assertion on the ok value of a call that returns a
+// value and a bool, which MustBeOK replaces. Returns true if the fix needs the testutil
+// import.
+func reportOK(
+	pass *analysis.Pass,
+	stmts []ast.Stmt,
+	i int,
+	expectStmt *ast.ExprStmt,
+	okName string,
+	qualifier string,
+) bool {
+	assign, assignIdx, rhsCall := findBinding(stmts, i, okName)
+	if assign == nil || len(assign.Lhs) != 2 {
+		return false
+	}
+	if last, ok := assign.Lhs[1].(*ast.Ident); !ok || last.Name != okName {
+		return false
+	}
+	// MustBeOK(MustSucceed2(f())) reads worse than the assertion it replaces.
+	if isNamedFunc(rhsCall, "MustSucceed2") {
+		return false
+	}
+	results, ok := pass.TypesInfo.TypeOf(rhsCall).(*types.Tuple)
+	if !ok || results.Len() != 2 || !isBool(results.At(1).Type()) {
+		return false
+	}
+	replaceable, fixable := dropBinding(pass, stmts, assign, i, okName)
+	if !replaceable {
+		return false
+	}
+	fixText := fmt.Sprintf("%sMustBeOK(%s)", qualifier, nodeString(pass.Fset, rhsCall))
+	if !isBlank(assign.Lhs[0]) {
+		fixText = fmt.Sprintf(
+			"%s %s %s",
+			nodeString(pass.Fset, assign.Lhs[0]),
+			resultTok(pass, assign),
+			fixText,
+		)
+	}
+	d := analysis.Diagnostic{
+		Pos: assign.Pos(),
+		End: expectStmt.End(),
+		Message: assertionString(pass.Fset, expectStmt.X) +
+			" can be replaced with MustBeOK",
+	}
+	if fixable {
+		d.SuggestedFixes = []analysis.SuggestedFix{{
+			Message: "Replace with MustBeOK",
+			TextEdits: replacementEdits(
+				pass.Fset,
+				assign,
+				expectStmt,
+				fixText,
+				assignIdx == i-1,
+			),
+		}}
+	}
+	pass.Report(d)
+	return fixable
+}
+
 // errorMatchers are the matchers on a captured error that the check moves inline.
 var errorMatchers = set.New(
 	"MatchError",
@@ -526,16 +638,16 @@ func reportInlineDiagnostic(
 	pass.Report(d)
 }
 
-// assertionString prints an assertion that matchExpectErrSucceeds matched on one line,
+// assertionString prints an Expect assertion that the analyzer matched on one line,
 // so a diagnostic quotes the code in the file.
 func assertionString(fset *token.FileSet, expr ast.Expr) string {
 	call, ok := expr.(*ast.CallExpr)
 	if !ok {
-		panic("matchExpectErrSucceeds matched a non-call expression")
+		panic("matched an assertion that is not a call")
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
-		panic("matchExpectErrSucceeds matched a call without a selector")
+		panic("matched an assertion without a selector")
 	}
 	return fmt.Sprintf(
 		"%s.%s(%s)",
