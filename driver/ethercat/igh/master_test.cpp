@@ -1676,6 +1676,18 @@ TEST_F(IGHMasterTest, ReadReturnsTheAbortOfAMissingObject) {
     ASSERT_OCCURRED_AS_P(this->master.read(1, 0x8040, 0x15), coe::OBJECT_MISSING);
 }
 
+/// @brief it should fail a read without a call to IgH once a scan after deactivate()
+/// fails, since the master is closed.
+TEST_F(IGHMasterTest, ReadFailsWhenTheMasterIsClosed) {
+    this->api->add_slave().objects[{0x8040, 0x15}] = 1;
+    ASSERT_NIL_P(this->master.scan());
+    this->master.deactivate();
+    this->api->scan_reads = 1000000;
+    ASSERT_OCCURRED_AS_P(this->master.scan(), errors::MASTER_INIT_ERROR);
+    ASSERT_OCCURRED_AS_P(this->master.read(1, 0x8040, 0x15), coe::NO_REPLY);
+    EXPECT_EQ(this->api->uploads_without_master, 0);
+}
+
 /// @brief it should write nothing on the running bus for a value that the slave holds,
 /// but add it to the startup parameters, so the slave gets it back when it restarts.
 TEST_F(IGHMasterTest, WriteKeepsAValueThatTheSlaveHolds) {

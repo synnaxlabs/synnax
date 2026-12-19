@@ -200,6 +200,29 @@ describe("channel explorer", () => {
       expect(within(lateItem).getByText("float32")).toBeVisible();
     });
 
+    it("should show the channels of a filter in the name order of the tree", async () => {
+      const holder = await createChannelGroup(client);
+      const tok = uniqueToken();
+      // The Core orders a digit before an underscore, and the locale orders the
+      // underscore first.
+      const [digit, underscore] = await client.channels.create(
+        ["x1", "x_"].map((prefix) => ({
+          name: `${prefix}_${tok}`,
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          group: holder.key,
+        })),
+      );
+      await renderExplorer(await createView("tree", { within: [holder.key] }));
+      const digitItem = await screen.findByRole("treeitem", {
+        name: new RegExp(digit.name),
+      });
+      const underscoreItem = screen.getByRole("treeitem", {
+        name: new RegExp(underscore.name),
+      });
+      expect(isBefore(digitItem, underscoreItem)).toBe(true);
+    });
+
     it("should show a spinner in the search field while a search reads slowly", async () => {
       const { inner, zulu, alpha } = await createGrouped();
       await renderExplorer(await createView("tree", { within: [inner.key] }));
