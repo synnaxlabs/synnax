@@ -41,10 +41,12 @@
         border-right: var(--pluto-border);
     }
 
+    /* A zero basis keeps the list's length out of the toolbar's height, so the list
+       scrolls in the height the toolbar gets and never pushes the canvas. */
     .console-schematic__symbols-groups-scroll {
         display: flex;
         flex-direction: column;
-        flex: 1 1 auto;
+        flex: 1 1 0;
         min-height: 0;
         padding: 0.5rem;
         overflow: hidden auto;
