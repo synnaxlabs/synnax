@@ -251,14 +251,14 @@ Open the ICD in the ICD editor and set its
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The port is missing or in use, or the Driver lost it. The task drops the command. It
-does not send the command later.
+The port is missing or in use, or the Driver lost it. The task tries again for up to 5
+seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Check the adapter and the port. After a failure, the Driver waits up to 10 seconds
-before it tries again, and it drops each command in that time. See
+Check the adapter and the port. See
 [connect a serial device](/reference/hardware/serial/connect-port#troubleshooting).
 
 An error in the settings stops the task with "Failed to start task", and the task does

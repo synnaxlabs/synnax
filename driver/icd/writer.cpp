@@ -300,7 +300,7 @@ std::size_t Writer::gather(const x::telem::Frame &fr) {
     return n;
 }
 
-bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
+bool Writer::apply(const std::size_t row, Result &result) {
     bool good = false;
     for (std::size_t b = 0; b < this->channels.size(); b++) {
         const auto cmd = this->command(b, row);
@@ -309,7 +309,9 @@ bool Writer::apply(const std::size_t row, x::errors::Error &refused) {
                 [&](auto &e) { return e.check(b, *cmd->series, cmd->index); },
                 this->encoder
             )) {
-            if (!refused) refused = err;
+            if (!result.refused) result.refused = err;
+            if (!std::ranges::contains(result.refused_channels, this->channels[b]))
+                result.refused_channels.push_back(this->channels[b]);
             continue;
         }
         set_last(this->last[b], *cmd->series, cmd->index);
@@ -322,17 +324,17 @@ Writer::Result Writer::write(const x::telem::Frame &fr, const Send &send) {
     const auto rows = this->gather(fr);
     Result result;
     for (std::size_t row = 0; row < rows; row++)
-        if (this->apply(row, result.refused) && !result.error)
+        if (this->apply(row, result) && !result.error)
             result.error = this->encode(send);
     return result;
 }
 
-x::errors::Error Writer::keep(const x::telem::Frame &fr) {
+Writer::Result Writer::keep(const x::telem::Frame &fr) {
     const auto rows = this->gather(fr);
-    x::errors::Error refused;
+    Result result;
     for (std::size_t row = 0; row < rows; row++)
-        this->apply(row, refused);
-    return refused;
+        this->apply(row, result);
+    return result;
 }
 
 void Writer::reset() {

@@ -47,7 +47,7 @@ inline const auto MULTIPLE_WRITES_PER_CLOCK = x::errors::Error(
 );
 inline const auto TEMPORARILY_UNREACHABLE = x::errors::Error(
     TEMPORARY_ERROR,
-    "The device is temporarily unreachable. The Driver will keep trying to reach it."
+    "The device is temporarily unreachable."
 );
 inline const auto REQUIRES_RESTART = x::errors::Error(
     TEMPORARILY_UNREACHABLE,

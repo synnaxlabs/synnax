@@ -387,6 +387,7 @@ TEST_P(ClassifyTest, Classifies) {
     ASSERT_OCCURRED_AS(err, expected);
     EXPECT_EQ(err.data(), modbus_strerror(errnum));
     EXPECT_EQ(err.matches(UNREACHABLE), expected.matches(UNREACHABLE));
+    EXPECT_EQ(err.matches(REFUSED), expected.matches(REFUSED));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -399,11 +400,11 @@ INSTANTIATE_TEST_SUITE_P(
         ClassifyCase{EMBMDATA, CRITICAL_ERROR},
         ClassifyCase{EINVAL, CRITICAL_ERROR},
         ClassifyCase{ENOMEM, CRITICAL_ERROR},
-        ClassifyCase{EMBXSFAIL, TEMPORARY_ERROR},
-        ClassifyCase{EMBXACK, TEMPORARY_ERROR},
+        ClassifyCase{EMBXSFAIL, REFUSED},
+        ClassifyCase{EMBXACK, REFUSED},
         ClassifyCase{EMBXSBUSY, TEMPORARY_ERROR},
-        ClassifyCase{EMBXNACK, TEMPORARY_ERROR},
-        ClassifyCase{EMBXMEMPAR, TEMPORARY_ERROR},
+        ClassifyCase{EMBXNACK, REFUSED},
+        ClassifyCase{EMBXMEMPAR, REFUSED},
         ClassifyCase{EMBXGPATH, TEMPORARY_ERROR},
         ClassifyCase{EMBXGTAR, TEMPORARY_ERROR},
         ClassifyCase{EMBBADCRC, TEMPORARY_ERROR},
@@ -657,6 +658,7 @@ TEST(DeviceTest, DemotesSilentUnit) {
     auto silent = ASSERT_NIL_P(manager.acquire(silent_cfg));
     auto healthy = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 1)));
     uint16_t reg = 0;
+    ASSERT_NIL(healthy->read_registers(HoldingRegister, 0, 1, &reg));
 
     ASSERT_OCCURRED_AS(
         silent->read_registers(HoldingRegister, 0, 1, &reg),
@@ -693,7 +695,9 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     cfg.timeout = TOGGLED_TIMEOUT;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
     uint16_t reg = 0;
+    ASSERT_NIL(other->read_registers(HoldingRegister, 0, 1, &reg));
 
     slave.set_silent(6, true);
     for (int i = 0; i < 2; i++)
@@ -714,6 +718,113 @@ TEST(DeviceTest, ServesUnitAfterDemotion) {
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 1, &reg));
     EXPECT_EQ(slave.unit_requests(6), 4);
+    slave.stop();
+}
+
+/// @brief it should keep sending requests to a silent unit that is alone on its
+/// connection, so a command reaches it as soon as it answers again.
+TEST(DeviceTest, KeepsTryingALoneUnit) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 0;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 2);
+    slave.stop();
+}
+
+/// @brief it should count only the units that devices use now, so a unit is alone again
+/// once the other one left the connection, as after a change of the unit ID.
+TEST(DeviceTest, KeepsTryingAUnitWhoseNeighborLeft) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 0;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    auto other = ASSERT_NIL_P(manager.acquire(unit(slave.port(), 7)));
+    const uint16_t reg = 1;
+    ASSERT_NIL(other->write_registers(0, 1, &reg));
+    other.reset();
+
+    slave.set_silent(6, true);
+    for (std::size_t i = 0; i <= DEMOTE_AFTER; i++) {
+        const auto err = dev->write_registers(0, 1, &reg);
+        ASSERT_OCCURRED_AS(err, UNREACHABLE);
+        EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    }
+    EXPECT_EQ(slave.unit_requests(6), DEMOTE_AFTER + 1);
+    slave.stop();
+}
+
+/// @brief it should close the connection after a write times out, so that the request
+/// cannot arrive later, and keep it open after a read times out.
+TEST(DeviceTest, ClosesConnectionAfterTimedOutWrite) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 0;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = TOGGLED_TIMEOUT;
+    cfg.retries = 0;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    ASSERT_OCCURRED_AS(dev->read_registers(HoldingRegister, 0, 1, &reg), UNREACHABLE);
+    ASSERT_OCCURRED_AS(dev->write_registers(0, 1, &reg), UNREACHABLE);
+    EXPECT_EQ(slave.connections(), 1);
+    slave.set_silent(6, false);
+    ASSERT_NIL(dev->write_registers(0, 1, &reg));
+    EXPECT_EQ(slave.connections(), 2);
+    slave.stop();
+}
+
+/// @brief it should end a write once MAX_WRITE_DELAY passes, although its retries are
+/// not used up, so that a command never goes out long after it came and the write does
+/// not hold the connection.
+TEST(DeviceTest, StopsSendingALateWrite) {
+    testutil::SlaveConfig slave_config;
+    slave_config.port = 0;
+    testutil::Slave slave(slave_config);
+    ASSERT_NIL(slave.start());
+    Manager manager;
+    auto cfg = unit(slave.port(), 6);
+    cfg.timeout = x::telem::MILLISECOND * 900;
+    cfg.retries = 10;
+    auto dev = ASSERT_NIL_P(manager.acquire(cfg));
+    const uint16_t reg = 1;
+
+    slave.set_silent(6, true);
+    const auto start = std::chrono::steady_clock::now();
+    const auto err = dev->write_registers(0, 1, &reg);
+    const auto took = std::chrono::steady_clock::now() - start;
+    ASSERT_OCCURRED_AS(err, UNREACHABLE);
+    EXPECT_EQ(err.data(), modbus_strerror(ETIMEDOUT));
+    EXPECT_LT(took, (MAX_WRITE_DELAY + cfg.timeout * 2).chrono());
+    const auto sent = slave.unit_requests(6);
+    EXPECT_GE(sent, 2);
+    EXPECT_LE(sent, 4);
+    // The limit can pass during the connect of one more attempt.
+    EXPECT_LE(dev->stats().requests, sent + 1);
     slave.stop();
 }
 
