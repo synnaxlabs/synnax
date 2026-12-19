@@ -479,30 +479,6 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
 			}, false, true),
-			Entry("Kafka cluster", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				c := cluster.Cluster{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Plant Cluster",
-					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-					Brokers:   []net.Address{{Host: "kafka.example.com"}},
-					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-					Reads: []cluster.Read{{
-						Topic:   "plant/temp",
-						Message: uuid.New(),
-						Index:   b.idx,
-						Channel: b.state,
-					}},
-				}
-				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.FormatKey(c.Key), err
-			}, true, false),
 			Entry("LabJack device", func(
 				ctx SpecContext,
 				tx gorp.Tx,
@@ -606,6 +582,60 @@ var _ = Describe("References", Ordered, func() {
 					Exec(ctx, tx)
 				return gorp.FormatKey(br.Key), err
 			}, true, true),
+		)
+
+		It(
+			"Should give a Kafka cluster's read channel a write use, and keep its index "+
+				"through the channel's own index link",
+			func(ctx SpecContext) {
+				idx, state, _ := createBindingChannels(ctx)
+				c := cluster.Cluster{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "Plant Cluster",
+					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+					Brokers:   []net.Address{{Host: "kafka.example.com"}},
+					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+					Reads: []cluster.Read{{
+						Topic:   "plant/temp",
+						Message: uuid.New(),
+						Channel: state.Key(),
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.NewCreate[cluster.Key, *cluster.Cluster]().
+						Entry(&c).
+						Exec(ctx, tx)
+				})).To(Succeed())
+				Expect(
+					layer.Channel.Uses(ctx, db, []channel.Key{idx.Key(), state.Key()}),
+				).
+					To(HaveExactElements(
+						HaveExactElements(channel.Use{
+							Holder:    gorp.NewTarget("channel", state.Key()),
+							Direction: channel.DirectionRead,
+						}),
+						HaveExactElements(SatisfyAll(
+							HaveField("Holder.Key", gorp.FormatKey(c.Key)),
+							HaveField("Direction", channel.DirectionWrite),
+						)),
+					))
+				deleteChannel := func(k channel.Key) error {
+					return db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
+					})
+				}
+				Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", idx.Key()),
+					Holder:    gorp.NewTarget("channel", state.Key()),
+					Reference: "index",
+				}))
+				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", state.Key()),
+					Holder:    gorp.NewTarget("kafka_cluster", c.Key),
+					Reference: "reads.channel",
+				}))
+			},
 		)
 	})
 
