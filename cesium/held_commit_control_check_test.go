@@ -47,6 +47,7 @@ var _ = Describe(
 					DeferCleanup(
 						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 					)
+					StartRun(db.Run)
 				})
 				reported := func() []error {
 					mu.Lock()
