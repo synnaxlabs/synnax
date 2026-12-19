@@ -533,19 +533,14 @@ jobs:
       # files. Three pages starve the 4 CPUs they share with the Core and the dev
       # server, so their waits time out, and the step opens two. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
-      # with no WebKit heap left. Firefox keeps memory from each spec file it runs. On a
-      # slow macOS runner, its pages then stop for 5 to 15 s at a time, more often as
-      # one Firefox runs more files, and specs time out. So each Vitest run of Firefox
-      # takes at most FIREFOX_BATCH spec files, and the next run starts a new Firefox.
-      # Windows on ARM64 runs the x64 builds of the browsers through emulation, and
-      # with a Core its WebKit and Firefox runs take about 14 and 29 minutes.
+      # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
+      # through emulation, and with a Core its two runs take about 14 and 29 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
         timeout-minutes: ${{ matrix.os == 'windows-11-arm' && 50 || 25 }}
         env:
           DIRECTORY: ${{ inputs.directory }}
-          FIREFOX_BATCH: 50
           PACKAGE: ${{ inputs.package }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
@@ -623,19 +618,14 @@ jobs:
           fi
           firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
           if ((SHARD <= firefox_shards)); then
-            shard_files=$(((firefox_files + firefox_shards - 1) / firefox_shards))
-            batches=$(((shard_files + FIREFOX_BATCH - 1) / FIREFOX_BATCH))
-            count=$((firefox_shards * batches))
+            args=()
+            if ((firefox_shards > 1)); then
+              args=(--shard="$SHARD/$firefox_shards")
+            fi
             started=$(date -u +%FT%TZ)
-            for ((batch = 1; batch <= batches; batch++)); do
-              args=()
-              if ((count > 1)); then
-                args=(--shard="$(((SHARD - 1) * batches + batch))/$count")
-              fi
-              pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-                --project '*firefox' --maxWorkers="$pages" "${args[@]}" \
-                "${specs[@]}" || status=1
-            done
+            pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
+              --project '*firefox' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
+              || status=1
           fi
           exit "$status"
 
