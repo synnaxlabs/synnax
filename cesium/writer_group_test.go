@@ -29,6 +29,9 @@ var _ = Describe("Writer groups", func() {
 		db          *cesium.DB
 		index, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db = nil })
+	})
 	open := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
@@ -127,7 +130,7 @@ var _ = Describe("Writer groups", func() {
 		cfg.Start = 10*telem.SecondTS + 1
 		cfg.Inheriting = true
 		to := MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, from, to)).To(Succeed())
+		Expect(db.Handoff(ctx, index, from, to)).To(Succeed())
 		Expect(from.Close(ctx)).To(Succeed())
 		write(to, 11, 2)
 		Expect(to.Close(ctx)).To(Succeed())
@@ -417,20 +420,42 @@ var _ = Describe("Writer groups", func() {
 				To(Equal(telem.NewSeriesV[int64](-1, -2).Data))
 		})
 
-		It("Should refuse a handoff", func(ctx SpecContext) {
-			from := MustSucceed(db.OpenWriter(ctx, both()))
-			cfg := both()
-			cfg.Inheriting = true
-			to := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, from, to)).
-				To(beMarked(cesium.ErrHandoffRefused))
-			Expect(to.Close(ctx)).To(Succeed())
-			mustWrite(ctx, from, frame(10, 30, 1))
-			MustSucceed2(from.Commit(ctx, nil))
-			Expect(from.Close(ctx)).To(Succeed())
-			Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
-			Expect(read(ctx, data2).Data).To(Equal(telem.NewSeriesV[int64](-1).Data))
-		})
+		It("Should hand off one clock, and keep the uncommitted samples of the other",
+			func(ctx SpecContext) {
+				from := MustSucceed(db.OpenWriter(ctx, both()))
+				mustWrite(ctx, from, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data, index2, data2},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV[int64](1),
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](-1, -2),
+					},
+				))
+				cfg := both()
+				cfg.Inheriting = true
+				to := MustSucceed(db.OpenWriter(ctx, cfg))
+				Expect(db.Handoff(ctx, index, from, to)).To(Succeed())
+				Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1).Data))
+				Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).
+					Get(data2).Len()).To(BeZero())
+				mustWrite(ctx, to, telem.MultiFrame(
+					[]cesium.ChannelKey{index, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(12),
+						telem.NewSeriesV[int64](2),
+					},
+				))
+				MustSucceed2(to.Commit(ctx, nil))
+				MustSucceed2(from.Commit(ctx, nil))
+				Expect(from.Close(ctx)).To(Succeed())
+				Expect(to.Close(ctx)).To(Succeed())
+				Expect(
+					read(ctx, data).Data,
+				).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(read(ctx, data2).Data).
+					To(Equal(telem.NewSeriesV[int64](-1, -2).Data))
+			})
 
 		It("Should keep the commit of a group before one whose commit fails", func(
 			ctx SpecContext,
@@ -474,6 +499,28 @@ var _ = Describe("Writer groups", func() {
 			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
 			last, _ := domains(12)
 			Expect(last).ToNot(Equal(first))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
+		It("Should end the domain of only the groups of the clocks named", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			domains := func(at telem.TimeStamp) (uint32, uint32) {
+				GinkgoHelper()
+				written := mustWrite(ctx, w, frame(at, at, 1))
+				return written.Get(index).Series[0].Alignment.DomainIndex(),
+					written.Get(index2).Series[0].Alignment.DomainIndex()
+			}
+			first, second := domains(10)
+			Expect(w.EndDomain(ctx, nil, index2)).To(BeFalse())
+			kept, ended := domains(11)
+			Expect(kept).To(Equal(first))
+			Expect(ended).ToNot(Equal(second))
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
+				Get(data).Len()).To(BeZero())
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).
+				Get(data2).Len()).To(Equal(int64(1)))
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 	})

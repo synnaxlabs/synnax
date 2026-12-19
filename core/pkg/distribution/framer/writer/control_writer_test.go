@@ -1983,10 +1983,10 @@ var _ = Describe("Writer control on the pointer log", func() {
 	)
 
 	It(
-		"Should log a failed handoff and no drop when the writer of the next holder "+
-			"opens over stored data",
+		"Should refuse the first write of the next holder of a clock when its writer "+
+			"starts inside stored data",
 		func(ctx SpecContext) {
-			db, logs := mustOpenLogDBWithLogs(ctx)
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      key,
@@ -2028,15 +2028,6 @@ var _ = Describe("Writer control on the pointer log", func() {
 				key,
 				telem.NewSeriesSecondsTSV(22),
 			))).Error().To(overlap)
-			Expect(logs.FilterMessage(
-				"dropped the uncommitted samples of a session that left a clock",
-			).Len()).To(BeZero())
-			failed := logs.FilterMessage(
-				"failed to hand the writer of a clock to its next holder",
-			).All()
-			Expect(failed).To(HaveLen(1))
-			Expect(failed[0].ContextMap()["error"]).
-				To(ContainSubstring("inside its stored data"))
 			Expect(next.Close()).To(overlap)
 		},
 	)
