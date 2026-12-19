@@ -37,6 +37,10 @@ Each entry of a task reads the messages of one ICD.
 - **Bad values** -> when a field fails to decode, the task writes no sample for that
   frame to the field's index or to any channel on that index. A virtual channel loses
   only its own sample.
+- **Long messages** -> a J1939 message or an NMEA 2000 fast packet can span several
+  frames. Set the **Transport** of its CAN identifier, and the task joins the frames
+  into one message with the time of the last frame. See
+  [CAN transports](/reference/hardware/icds/reference#can-transports).
 
 <Divider.Divider x />
 
@@ -284,12 +288,26 @@ Remove `start_request` from the entry.
 <Problem.Cause>
 
 Frames came in faster than the task or the Driver read them. The description says which
-one dropped them.
+one dropped them, and whether a message of several frames was lost with them.
 
 </Problem.Cause>
 <Problem.Fix>
 
 Read fewer CAN IDs in one task, or lower the load on the Driver's computer.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Lost messages"}>
+<Problem.Cause>
+
+A message of several frames did not arrive whole. A frame was lost, or the sender
+stopped before the last frame. The task skips the message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the bus status for errors, and check that the sender finishes each message.
 
 </Problem.Fix>
 </Problem.Item>

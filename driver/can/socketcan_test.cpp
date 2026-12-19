@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -39,8 +40,10 @@
 
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/link.h"
 #include "driver/can/port.h"
+#include "driver/can/session.h"
 #include "driver/can/socketcan.h"
 #include "driver/can/testutil.h"
 #include "driver/transport/errors.h"
@@ -273,6 +276,47 @@ TEST_F(VCANTest, ReadsExtendedFrame) {
     const auto f = next(*reader);
     EXPECT_EQ(f.id, 0x18FEF100);
     EXPECT_TRUE(f.extended);
+}
+
+/// @brief it should join a J1939 broadcast and an NMEA 2000 fast packet that another
+/// port sends, through the filters of the session.
+TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
+    Sessions sessions(Session::Config{.backend = std::make_shared<Backend>()});
+    const auto session = ASSERT_NIL_P(sessions.acquire(props(), testutil::NO_REPORT));
+    const auto writer = this->open_on(props(), {});
+    synnax::icd::CANIdentifier faults{
+        .id = 0x18FECA21,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    synnax::icd::CANIdentifier position{
+        .id = 0x0DF80521,
+        .extended = true,
+        .transport = synnax::icd::FastPacketTransport{},
+    };
+    // The receive buffer of a socket holds about 222 frames, so a burst of the 256
+    // frames of the largest J1939 message can overflow it.
+    const auto data = testutil::bytes(MAX_FAST_PACKET_LENGTH);
+    for (const auto &[can, frames]: {
+             std::pair{faults, testutil::transfer(0x21, testutil::ALL, 0xFECA, data)},
+             std::pair{position, testutil::fast_packet(0x0DF80521, 4, data)},
+         }) {
+        const auto sub = session->subscribe({selector(can)});
+        const auto before = x::telem::Timestamp::now();
+        for (const auto &f: frames)
+            ASSERT_NIL(writer->write(f, TIMEOUT));
+        const auto after = x::telem::Timestamp::now();
+        std::vector<Message> got;
+        const auto drops = ASSERT_NIL_P(sub->read(got, TIMEOUT, 1));
+        EXPECT_EQ(drops.host, 0U);
+        EXPECT_EQ(drops.transfers, 0U);
+        ASSERT_EQ(got.size(), 1U);
+        const auto &m = std::get<Joined>(got[0]);
+        EXPECT_EQ(m.id & ~PRIORITY_MASK, can.id & ~PRIORITY_MASK);
+        EXPECT_EQ(*m.data, data);
+        EXPECT_GE(m.time, before);
+        EXPECT_LE(m.time, after);
+    }
 }
 
 /// @brief it should send and read a CAN FD frame on an interface with the CAN FD MTU.

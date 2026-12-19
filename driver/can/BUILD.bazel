@@ -136,6 +136,33 @@ cc_test(
 )
 
 cc_library(
+    name = "joiner",
+    srcs = ["joiner.cpp"],
+    hdrs = ["joiner.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        ":port",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "joiner_test",
+    size = "small",
+    srcs = ["joiner_test.cpp"],
+    deps = [
+        ":frame",
+        ":joiner",
+        ":port",
+        ":testutil",
+        "//client/cpp/icd",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "session",
     srcs = ["session.cpp"],
     hdrs = ["session.h"],
@@ -143,6 +170,7 @@ cc_library(
     deps = [
         ":clock",
         ":frame",
+        ":joiner",
         ":link",
         ":port",
         ":status",
@@ -161,6 +189,7 @@ cc_test(
     srcs = ["session_test.cpp"],
     deps = [
         ":frame",
+        ":joiner",
         ":port",
         ":session",
         ":status",
@@ -235,8 +264,10 @@ cc_test(
     deps = [
         ":error_frame",
         ":frame",
+        ":joiner",
         ":link",
         ":port",
+        ":session",
         ":socketcan",
         ":testutil",
         "//client/cpp/can",
@@ -263,6 +294,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":frame",
+        ":joiner",
         ":port",
         ":session",
         ":status",
@@ -311,6 +343,7 @@ cc_test(
     srcs = ["tasks_test.cpp"],
     deps = [
         ":frame",
+        ":joiner",
         ":link",
         ":port",
         ":session",
@@ -328,6 +361,7 @@ cc_test(
         "//driver/transport",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
@@ -369,6 +403,7 @@ cc_test(
     ],
     deps = [
         ":frame",
+        ":joiner",
         ":tasks",
         ":testutil",
         "//client/cpp/bus",
