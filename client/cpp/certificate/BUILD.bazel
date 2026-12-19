@@ -20,6 +20,10 @@ cc_library(
         "proto.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:certificate_grpc",
+        "@protobuf",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/errors",
@@ -28,7 +32,6 @@ cc_library(
         "//client/cpp/secret",
         "//core/pkg/api/certificate:certificate_grpc",
         "//core/pkg/service/certificate:certificate_grpc",
-        "//core/pkg/transport/grpc:certificate_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",
@@ -38,7 +41,6 @@ cc_library(
         "//x/cpp/pb",
         "//x/cpp/telem",
         "//x/cpp/uuid",
-        "@protobuf",
     ],
 )
 

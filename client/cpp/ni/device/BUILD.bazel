@@ -20,6 +20,7 @@ cc_library(
         "proto.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = ["//core/pkg/transport/grpc:ni_device_grpc"],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
@@ -30,7 +31,6 @@ cc_library(
         "//client/cpp/status",
         "//core/pkg/api/ni/device:device_grpc",
         "//core/pkg/service/ni/device:device_grpc",
-        "//core/pkg/transport/grpc:ni_device_grpc",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/filter",

@@ -14,11 +14,9 @@ cc_library(
     name = "subject",
     srcs = ["subject.cpp"],
     hdrs = ["subject.h"],
+    implementation_deps = ["//core/pkg/transport/grpc:auth_grpc"],
     visibility = ["//visibility:public"],
-    deps = [
-        "//client/cpp/resource",
-        "//core/pkg/transport/grpc:auth_grpc",
-    ],
+    deps = ["//client/cpp/resource"],
 )
 
 cc_library(
@@ -29,17 +27,19 @@ cc_library(
         "json.gen.h",
         "types.gen.h",
     ],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:auth_grpc",
+        "//freighter/cpp/grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":subject",
         "//client/cpp/auth/apikey",
         "//client/cpp/resource",
-        "//core/pkg/transport/grpc:auth_grpc",
-        "//freighter/cpp/grpc",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",
-        "@grpc//:grpc++",
     ],
 )
 

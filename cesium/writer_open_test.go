@@ -126,6 +126,9 @@ var _ = Describe("Writer open", func() {
 			idxKey cesium.ChannelKey
 			opened chan error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, gate, opened = nil, nil, nil })
+		})
 
 		BeforeEach(func(ctx SpecContext) {
 			gfs := newGatedFS(FileSystems["memFS"]())
@@ -260,6 +263,9 @@ var _ = Describe("Writer open", func() {
 			deleted         chan error
 			gate            *fileGate
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, deleted, gate = nil, nil, nil })
+		})
 
 		BeforeEach(func(ctx SpecContext) {
 			gfs := newGatedFS(FileSystems["memFS"]())

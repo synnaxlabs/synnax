@@ -23,6 +23,9 @@ var _ = Describe(
 	func() {
 		const index, data cesium.ChannelKey = 1, 2
 		var db *cesium.DB
+		BeforeEach(func() {
+			DeferCleanup(func() { db = nil })
+		})
 		create := func(ctx SpecContext, opts ...cesium.Option) {
 			GinkgoHelper()
 			opened := openDBOnFS(ctx, xfs.NewMem(), opts...)

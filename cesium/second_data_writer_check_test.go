@@ -37,6 +37,9 @@ var _ = Describe(
 					mu      sync.Mutex
 					handled []error
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { fsys, db = nil, nil })
+				})
 				reports := func() []error {
 					mu.Lock()
 					defer mu.Unlock()

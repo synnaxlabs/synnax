@@ -36,6 +36,9 @@ var _ = Describe("Check: a write of the index and a data channel after an unstam
 				mu      sync.Mutex
 				handled []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { fs, db = nil, nil })
+			})
 			handle := cesium.WithErrorHandler(func(err error) {
 				mu.Lock()
 				defer mu.Unlock()

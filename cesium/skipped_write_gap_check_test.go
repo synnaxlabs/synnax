@@ -31,6 +31,9 @@ var _ = Describe(
 					fs        xfs.FS
 					idx, data cesium.ChannelKey
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { db, fs = nil, nil })
+				})
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
 					db = openDBOnFS(ctx, fs)

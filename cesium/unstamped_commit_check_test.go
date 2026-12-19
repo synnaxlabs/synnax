@@ -37,6 +37,9 @@ var _ = Describe(
 			mu      sync.Mutex
 			handled []error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, fs = nil, nil })
+		})
 		// record keeps each error that the DB sends to its error handler.
 		record := func(err error) {
 			mu.Lock()

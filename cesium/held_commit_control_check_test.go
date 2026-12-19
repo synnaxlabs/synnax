@@ -32,6 +32,9 @@ var _ = Describe(
 					mu      sync.Mutex
 					reports []error
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { db = nil })
+				})
 				BeforeEach(func(ctx SpecContext) {
 					reports = nil
 					db = openDBOnFS(ctx, openFS(), cesium.WithErrorHandler(

@@ -25,6 +25,9 @@ lost runner only to the annotations. It returns one of these kinds:
   integration conductor are known.
 - unknown: none of the above, such as a build or lint error.
 
+Each kind but collateral also names the integration conductor cases that failed and
+then passed on their retry.
+
 `flaky` matches tests against the list of files in `.github/flakes.json`, which holds
 the test files that two or more flake fixes changed. Each entry has:
 
@@ -110,6 +113,8 @@ _ROOTDIR = re.compile(r"^rootdir: (.+)$")
 _GTEST = re.compile(r"^\[\s+FAILED\s+\] ([\w/]+\.[\w/]+)(?:,| \(| *$)")
 _BAZEL = re.compile(r"^(//[^\s:]+):(\S+)\s+(FAILED|TIMEOUT) in")
 _CONDUCTOR = re.compile(r"^(?:❌|⏰|💀) (\S+)")
+# A case that failed and then passed when the conductor ran it again.
+_RETRIED = re.compile(r"^\u26a0\ufe0f? (\S+)")
 _RULE = "=" * 60
 _SUMMARY = "TEST EXECUTION SUMMARY"
 _TAIL_LINES = 60
@@ -172,6 +177,8 @@ class Verdict:
     # The first error that GitHub logged other than the exit code of a step, or else
     # the last output line of the step that failed.
     error: str = ""
+    # The integration conductor cases that failed and then passed on their retry.
+    retried: tuple[FailedTest, ...] = ()
 
 
 def clean(log: str) -> list[str]:
@@ -253,20 +260,52 @@ def _bazel(lines: list[str]) -> list[FailedTest]:
     return found + [FailedTest(file=t, name=t.rsplit("/", 1)[1]) for t in targets]
 
 
-def _conductor(lines: list[str]) -> list[FailedTest]:
-    # The conductor prints one line per case between a rule and the rule above its
-    # summary. Other scripts print ❌ lines too, so only that block counts.
+def _cases(lines: list[str]) -> list[str]:
+    """Returns the lines of each conductor case. The conductor prints one line per case
+    between a rule and the rule above its summary, each with the lines of its error
+    after it. Other scripts print ❌ lines too, so only that block counts."""
     found = []
     for end, line in enumerate(lines):
         if line != _SUMMARY or end == 0 or lines[end - 1] != _RULE:
             continue
         start = next((i for i in range(end - 2, -1, -1) if lines[i] == _RULE), end - 1)
-        found += [
-            FailedTest(file="", name=f"integration {m.group(1)}")
-            for m in map(_CONDUCTOR.match, lines[start + 1 : end - 1])
-            if m
-        ]
+        found += lines[start + 1 : end - 1]
     return found
+
+
+def _conductor(lines: list[str]) -> list[FailedTest]:
+    return [
+        FailedTest(file="", name=f"integration {m.group(1)}")
+        for m in map(_CONDUCTOR.match, _cases(lines))
+        if m
+    ]
+
+
+def _conductor_causes(lines: list[str]) -> dict[str, str]:
+    """Returns the first line of the error that the conductor's summary gives each
+    failed case, by its key."""
+    causes: dict[str, str] = {}
+    key = None
+    for line in _cases(lines):
+        if match := _CONDUCTOR.match(line):
+            key = f"integration {match.group(1)}"
+        elif _RETRIED.match(line) or line.startswith("✅"):
+            key = None
+        elif key and key not in causes:
+            text = _PREFIX.sub("", line).strip()
+            if text.startswith("ERROR: "):
+                causes[key] = text
+    return causes
+
+
+def _retried(lines: list[str]) -> tuple[FailedTest, ...]:
+    """Returns the conductor cases that failed and then passed on their retry."""
+    found = [
+        FailedTest(file="", name=f"integration {m.group(1)}")
+        for m in map(_RETRIED.match, _cases(lines))
+        if m
+    ]
+    return tuple(dict.fromkeys(found))
 
 
 def failed_tests(lines: list[str]) -> list[FailedTest]:
@@ -430,13 +469,16 @@ def read(log: str, annotations: str = "") -> Verdict:
     text = "\n".join([*clean(annotations), *lines])
     tail = _tail(lines) or annotations.strip()
     error = _error(lines)
+    again = _retried(lines)
     if any(_COLLATERAL.match(line) for line in lines):
         return Verdict(
             kind="collateral", reason="group left the queue", tests=(), tail=tail
         )
     hard = _cause(_HARD, text)
     if hard:
-        return Verdict(kind="infra", reason=hard, tests=(), tail=tail, error=error)
+        return Verdict(
+            kind="infra", reason=hard, tests=(), tail=tail, error=error, retried=again
+        )
     tests = tuple(failed_tests(lines))
     if tests:
         errors, causes = _errors(lines, tests)
@@ -446,14 +488,22 @@ def read(log: str, annotations: str = "") -> Verdict:
             tests=tests,
             tail=tail,
             errors=errors,
-            causes=causes,
+            causes={**causes, **_conductor_causes(lines)},
             error=error,
+            retried=again,
         )
     soft = _cause(_SOFT, text)
     if soft:
-        return Verdict(kind="infra", reason=soft, tests=(), tail=tail, error=error)
+        return Verdict(
+            kind="infra", reason=soft, tests=(), tail=tail, error=error, retried=again
+        )
     return Verdict(
-        kind="unknown", reason="no test failed", tests=(), tail=tail, error=error
+        kind="unknown",
+        reason="no test failed",
+        tests=(),
+        tail=tail,
+        error=error,
+        retried=again,
     )
 
 

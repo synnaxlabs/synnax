@@ -29,6 +29,9 @@ var _ = Describe("Virtual channel directories", func() {
 		mem *xfs.MemFS
 		key cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { mem = nil })
+	})
 	metaPath := func() string { return channelKeyToPath(key) + "/" + meta.File }
 	BeforeEach(func() {
 		mem = xfs.NewMem()
