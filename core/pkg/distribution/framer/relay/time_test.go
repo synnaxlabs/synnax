@@ -16,12 +16,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -237,4 +239,70 @@ var _ = Describe("Time", func() {
 			Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
 		},
 	)
+
+	DescribeTable(
+		"Should keep a repeated clock only beside a kept series that names it",
+		func(keys, untimed channel.Keys, want []channel.Key) {
+			writes := confluence.NewStream[relay.Response](10)
+			r := MustSucceed(relay.Open(relay.Config{Writes: writes}))
+			StartRun(r.Run)
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        keys,
+				UntimedKeys: untimed,
+				SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			req, res := confluencetestutil.Attach(s, 10)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				req.Close()
+				cancel()
+				confluence.Drain(res)
+			})
+			Eventually(res.Outlet()).Should(Receive())
+			written := func(stamps ...telem.TimeStamp) frame.Frame {
+				values := telem.NewSeriesV(make([]int64, len(stamps))...)
+				values.Clock = uint32(repeatClock)
+				return frame.NewMulti(
+					channel.Keys{repeatData, repeatClock},
+					[]telem.Series{values, telem.NewSeriesSecondsTSV(stamps...)},
+				)
+			}
+			writes.Inlet() <- relay.Response{
+				Frame:   written(10, 11),
+				Repeats: channel.Keys{repeatClock},
+			}
+			// A frame after the repeat shows that the streamer sent all it kept.
+			writes.Inlet() <- relay.Response{Frame: written(12)}
+			if len(want) > 0 {
+				Expect(receive(res).KeysSlice()).To(Equal(want))
+			}
+			Expect(receive(res).Get(repeatClock).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(12))))
+		},
+		Entry("not for the clock alone", channel.Keys{repeatClock}, nil, nil),
+		Entry(
+			"beside the data",
+			channel.Keys{repeatClock, repeatData},
+			nil,
+			[]channel.Key{repeatData, repeatClock},
+		),
+		Entry(
+			"for the data alone",
+			channel.Keys{repeatData},
+			nil,
+			[]channel.Key{repeatData, repeatClock},
+		),
+		Entry(
+			"not beside untimed data",
+			channel.Keys{repeatClock, repeatData},
+			channel.Keys{repeatData},
+			[]channel.Key{repeatData},
+		),
+	)
 })
+
+var (
+	repeatClock = channel.NewKey(node.KeyFree, 1)
+	repeatData  = channel.NewKey(node.KeyFree, 2)
+)
