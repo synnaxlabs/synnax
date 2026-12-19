@@ -109,20 +109,7 @@ func openConverted(
 // filesOf returns the bytes of each file under fs by its path.
 func filesOf(fs xfs.FS) map[string][]byte {
 	GinkgoHelper()
-	out := make(map[string][]byte)
-	var walk func(dir string)
-	walk = func(dir string) {
-		for _, info := range MustSucceed(fs.List(dir)) {
-			name := path.Join(dir, info.Name())
-			if info.IsDir() {
-				walk(name)
-				continue
-			}
-			out[name] = MustSucceed(xfs.ReadFile(fs, name))
-		}
-	}
-	walk("")
-	return out
+	return MustSucceed(treeOf(fs))
 }
 
 // sameOldFiles reports whether a and b hold the same old files of one key: meta.json,
