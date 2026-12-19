@@ -25,7 +25,24 @@
 #include "x/cpp/mem/indirect.h"
 
 #include "arc/cpp/types/types.gen.h"
-#include "arc/go/ir/pb/ir.pb.h"
+
+namespace arc::ir::pb {
+class Activation;
+class Authorities;
+class Body;
+class Edge;
+class Function;
+class Handle;
+class IR;
+class Member;
+class Node;
+class Scope;
+class Target;
+class TargetExitPayload;
+class TargetScopePayload;
+class TargetStepPayload;
+class Transition;
+}
 
 namespace arc::ir {
 

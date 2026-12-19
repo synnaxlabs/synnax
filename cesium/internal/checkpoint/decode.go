@@ -53,12 +53,17 @@ func (f *format) corrupt(format string, args ...any) error {
 // decodeSector decodes the header sector of b, the file of a head of generation file or
 // of the part of identity file.
 func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
-	s := b[:min(len(b), sectorSize)]
+	return f.decodeSectorOf(b[:min(len(b), sectorSize)], uint64(len(b)), file)
+}
+
+// decodeSectorOf decodes s, the first bytes up to a header sector of a file of size
+// bytes, as decodeSector does.
+func (f *format) decodeSectorOf(s []byte, size, file uint64) (Header, error) {
 	if allZero(s) {
 		return Header{}, ErrIncomplete
 	}
 	if len(s) < sectorSize {
-		return Header{}, f.corrupt("file of %d bytes has no header sector", len(b))
+		return Header{}, f.corrupt("file of %d bytes has no header sector", size)
 	}
 	h := Header{
 		DB:         binary.LittleEndian.Uint64(s[16:]),
@@ -80,10 +85,10 @@ func (f *format) decodeSector(b []byte, file uint64) (Header, error) {
 			version,
 		)
 	}
-	if h.length != uint64(len(b)) {
+	if h.length != size {
 		return Header{}, f.corrupt(
 			"file is %d bytes, but its header says %d",
-			len(b),
+			size,
 			h.length,
 		)
 	}
@@ -146,11 +151,12 @@ type section struct {
 	count uint64
 }
 
-func (f *format) sectionsOf(b []byte, h Header) ([sectionCount + 1]section, error) {
+// sectionsOf returns the sections of h from table, its section table.
+func (f *format) sectionsOf(table []byte, h Header) ([sectionCount + 1]section, error) {
 	var out [sectionCount + 1]section
 	end := uint64(bodyStart)
 	for i, kind := range f.sections {
-		e := b[h.table+uint64(i)*tableEntry:]
+		e := table[uint64(i)*tableEntry:]
 		if k := binary.LittleEndian.Uint16(e); k != uint16(kind) {
 			return [sectionCount + 1]section{}, f.corrupt(
 				"section %d of the table has kind %d",
@@ -210,14 +216,18 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 			Parts:      binary.LittleEndian.Uint64(b[56:]),
 		},
 	}
-	secs, err := f.sectionsOf(b, h)
+	secs, err := f.sectionsOf(b[h.table:h.chunks], h)
 	if err != nil {
 		return body{}, err
 	}
 	if bd.parts, err = f.parseParts(b, secs); err != nil {
 		return body{}, err
 	}
-	if bd.channels, err = f.parseChannels(b, secs); err != nil {
+	if bd.channels, err = f.parseChannels(
+		b,
+		secs,
+		make([]state.Pointer, secs[sectionPtrs].count),
+	); err != nil {
 		return body{}, err
 	}
 	clocks := clocksOf(bd.channels)
@@ -323,6 +333,7 @@ func (f *format) parseBitmaps(
 func (f *format) parseChannels(
 	b []byte,
 	secs [sectionCount + 1]section,
+	ptrs []state.Pointer,
 ) ([]channel, error) {
 	cs, ss := secs[sectionChans], secs[sectionSegs]
 	var channels []channel
@@ -331,7 +342,7 @@ func (f *format) parseChannels(
 	}
 	sl := slabs{
 		segs: make([]state.Segment, ss.count),
-		ptrs: make([]state.Pointer, secs[sectionPtrs].count),
+		ptrs: ptrs,
 	}
 	var nextSeg, nextPtr uint64
 	size := uint64(f.sizes[sectionChans])
@@ -421,29 +432,15 @@ func (f *format) parseSegment(
 ) (state.Segment, error) {
 	ss, ps := secs[sectionSegs], secs[sectionPtrs]
 	size := uint64(f.sizes[sectionSegs])
-	r := b[ss.off+index*size:]
-	seg := state.Segment{
-		ID:       binary.LittleEndian.Uint64(r),
-		Clock:    binary.LittleEndian.Uint32(r[8:]),
-		Length:   binary.LittleEndian.Uint32(r[12:]),
-		TailCRC:  binary.LittleEndian.Uint32(r[16:]),
-		Version:  binary.LittleEndian.Uint16(r[24:]),
-		DataType: r[26],
-		Sealed:   r[27]&flagSealed != 0,
-		Kept:     r[27]&flagKept != 0,
+	seg, first, err := f.decodeSegment(b[ss.off+index*size:])
+	if err != nil {
+		return state.Segment{}, err
 	}
-	first := uint64(binary.LittleEndian.Uint32(r[20:]))
 	end := ps.count
 	if index+1 < ss.count {
 		end = uint64(binary.LittleEndian.Uint32(b[ss.off+(index+1)*size+20:]))
 	}
-	switch {
-	case r[27]&^(flagSealed|flagKept) != 0 || !allZero(r[28:32]):
-		return state.Segment{}, f.corrupt(
-			"segment %d has unknown flags or a set reserved byte",
-			seg.ID,
-		)
-	case first != *nextPtr || end < first || end > ps.count:
+	if first != *nextPtr || end < first || end > ps.count {
 		return state.Segment{}, f.corrupt(
 			"segment %d has pointer records %d to %d",
 			seg.ID,
@@ -469,17 +466,43 @@ func (f *format) parsePointers(
 	ptrs := sl.ptrs[first:end:end]
 	size := uint64(f.sizes[sectionPtrs])
 	for i := range ptrs {
-		r := b[ps.off+(first+uint64(i))*size:]
-		ptrs[i] = state.Pointer{
-			First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
-			Last:      telem.TimeStamp(binary.LittleEndian.Uint64(r[8:])),
-			Alignment: telem.Alignment(binary.LittleEndian.Uint64(r[16:])),
-			Offset:    binary.LittleEndian.Uint32(r[24:]),
-			Length:    binary.LittleEndian.Uint32(r[28:]),
-			Samples:   binary.LittleEndian.Uint32(r[32:]),
-		}
+		ptrs[i] = decodePointer(b[ps.off+(first+uint64(i))*size:])
 	}
 	seg.Pointers = state.NewPointers(ptrs...)
+}
+
+// decodeSegment decodes the segment record at the start of r, and returns it with the
+// index of its first pointer record.
+func (f *format) decodeSegment(r []byte) (state.Segment, uint64, error) {
+	seg := state.Segment{
+		ID:       binary.LittleEndian.Uint64(r),
+		Clock:    binary.LittleEndian.Uint32(r[8:]),
+		Length:   binary.LittleEndian.Uint32(r[12:]),
+		TailCRC:  binary.LittleEndian.Uint32(r[16:]),
+		Version:  binary.LittleEndian.Uint16(r[24:]),
+		DataType: r[26],
+		Sealed:   r[27]&flagSealed != 0,
+		Kept:     r[27]&flagKept != 0,
+	}
+	if r[27]&^(flagSealed|flagKept) != 0 || !allZero(r[28:32]) {
+		return state.Segment{}, 0, f.corrupt(
+			"segment %d has unknown flags or a set reserved byte",
+			seg.ID,
+		)
+	}
+	return seg, uint64(binary.LittleEndian.Uint32(r[20:])), nil
+}
+
+// decodePointer decodes the pointer record at the start of r.
+func decodePointer(r []byte) state.Pointer {
+	return state.Pointer{
+		First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
+		Last:      telem.TimeStamp(binary.LittleEndian.Uint64(r[8:])),
+		Alignment: telem.Alignment(binary.LittleEndian.Uint64(r[16:])),
+		Offset:    binary.LittleEndian.Uint32(r[24:]),
+		Length:    binary.LittleEndian.Uint32(r[28:]),
+		Samples:   binary.LittleEndian.Uint32(r[32:]),
+	}
 }
 
 func allZero(b []byte) bool {

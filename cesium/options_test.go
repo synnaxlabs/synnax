@@ -26,6 +26,9 @@ import (
 
 var _ = Describe("Log delete reserve", func() {
 	var fs xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { fs = xfs.NewMem() })
 	open := func(ctx SpecContext, opts ...cesium.Option) (*cesium.DB, error) {
 		return cesium.Open(ctx, "", append([]cesium.Option{

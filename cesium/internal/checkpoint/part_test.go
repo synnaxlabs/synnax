@@ -143,10 +143,57 @@ var _ = Describe("Parts", func() {
 		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
 	})
 
+	It("Should name the file of a part by its identity", func() {
+		switchTo(2, withSealed(sealed(1, 10)), checkpoint.PartName(1))
+		Expect(checkpoint.PartName(0x1a)).To(Equal("000000000000001a.part"))
+	})
+
 	It("Should give back the whole state from a head and its parts", func() {
 		whole := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
 		switchTo(2, whole, partFile)
 		Expect(load(2).Channels).To(Equal(whole.Channels))
+	})
+
+	It("Should hand the tags of the part segments that are not dead to OnParted when "+
+		"it opens", func() {
+		switchTo(
+			2,
+			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
+			partFile,
+		)
+		switchTo(3, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
+		h, s := MustSucceed2(checkpoint.Read(fs, 3))
+		var tags [][]state.Tag
+		MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   noFailure,
+			Executor:   goExec,
+			Parts:      MustSucceed(checkpoint.LoadParts(fs, h, s)),
+			OnParted: func(t []state.Tag, _ []uint64) {
+				tags = append(tags, t)
+			},
+		}))
+		Expect(tags).To(Equal([][]state.Tag{{
+			{Part: 1, Segment: sealed(1, 10)},
+			{Part: 1, Segment: sealed(2, 20)},
+		}}))
+	})
+
+	It("Should hand no tags to OnParted when it opens with no parts", func() {
+		var calls int
+		MustSucceed(checkpoint.New(checkpoint.Config{
+			FS:         fs,
+			DB:         db,
+			LogSize:    logSize,
+			OnPrepared: func(uint64, error) {},
+			OnFailed:   noFailure,
+			Executor:   goExec,
+			OnParted:   func([]state.Tag, []uint64) { calls++ },
+		}))
+		Expect(calls).To(BeZero())
 	})
 
 	It("Should keep the parts of a loaded head at the next switch of a new owner",
@@ -192,11 +239,14 @@ var _ = Describe("Parts", func() {
 				withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
 				partFile,
 			)
-			switchTo(3, withSealed(sealed(1, 10)), "0000000000000002.part")
+			// The root keeps the part of the head before for readers.
+			switchTo(3, withSealed(sealed(1, 10)), partFile, "0000000000000002.part")
 			b := fileBytes(fs, checkpoint.Name(3))
 			_, n := section(b, sectionDead)
 			Expect(n).To(BeZero())
 			Expect(ids(load(3))).To(Equal([]uint64{1, 100}))
+			// The owner leaves part 1, which no live head names, to OnParted.
+			switchTo(4, withSealed(sealed(1, 10)), partFile, "0000000000000002.part")
 		})
 
 	It("Should write a part again under a new identity when a segment in it is cut",
@@ -211,12 +261,37 @@ var _ = Describe("Parts", func() {
 			switchTo(
 				3,
 				withSealed(sealed(1, 10), cut, sealed(3, 30)),
+				partFile,
 				"0000000000000002.part",
 			)
 			loaded := load(3)
 			Expect(ids(loaded)).To(Equal([]uint64{1, 2, 3, 100}))
 			segs := slices.Collect(loaded.Channels[0].All())
 			Expect(segs[1].Pointers.Len()).To(BeZero())
+		})
+
+	It("Should write the part of a switch after a failed switch under a new identity",
+		func() {
+			fs = xfs.NewMem()
+			failed := make(chan uint64, 1)
+			c = MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:         fs,
+				DB:         db,
+				LogSize:    logSize,
+				OnPrepared: func(uint64, error) {},
+				OnFailed:   func(generation uint64, _ error) { failed <- generation },
+				Executor:   goExec,
+				PartSize:   1,
+			}))
+			start(c)
+			// A file in place of head 2 fails the switch after it writes part 1.
+			Expect(
+				MustSucceed(fs.Open(checkpoint.Name(2), os.O_CREATE|os.O_RDWR)).Close(),
+			).To(Succeed())
+			c.Head(2, withSealed(sealed(1, 10)))
+			Eventually(failed).Should(Receive(Equal(uint64(2))))
+			Expect(partFiles()).To(BeEmpty())
+			switchTo(3, withSealed(sealed(1, 10)), "0000000000000002.part")
 		})
 
 	// kept returns the identities of the segments of key 5 in s with a Kept mark.
@@ -244,9 +319,11 @@ var _ = Describe("Parts", func() {
 		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)), partFile)
 		two := sealed(2, 20)
 		two.Kept = true
+		// The root keeps the part of the head before for readers.
 		switchTo(
 			3,
 			withSealed(sealed(1, 10), two, sealed(3, 30)),
+			partFile,
 			"0000000000000002.part",
 		)
 		Expect(kept(load(3))).To(Equal(set.New[uint64](2)))
@@ -281,8 +358,9 @@ var _ = Describe("Parts", func() {
 
 	It("Should drop a part whose segments are all dead", func() {
 		switchTo(2, withSealed(sealed(1, 10)), partFile)
-		switchTo(3, withSealed())
+		switchTo(3, withSealed(), partFile)
 		Expect(ids(load(3))).To(Equal([]uint64{100}))
+		switchTo(4, withSealed(), partFile)
 	})
 
 	It("Should refuse to load a part that the head names and the root lacks", func() {

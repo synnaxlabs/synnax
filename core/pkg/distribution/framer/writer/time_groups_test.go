@@ -801,6 +801,72 @@ var _ = Describe("Time groups", func() {
 			Entry("at the close", false),
 		)
 
+		DescribeTable("Should refuse a control handoff of a channel into or out of a "+
+			"time_of writer with an error that names the channel and its source, and "+
+			"keep the channel with its holder", func(ctx SpecContext, intoTimeOf bool) {
+			writeSource(ctx, 10, 11, 12, 13)
+			plain := writer.Config{
+				ControlSubject: control.Subject{Key: "plain", Name: "plain"},
+				Keys:           channel.Keys{idx, a},
+				Start:          sec(14),
+				Authorities:    []control.Authority{100},
+			}
+			timeOf := writer.Config{
+				ControlSubject: timeOfSubject,
+				Keys:           channel.Keys{a},
+				TimeOf:         src,
+				Start:          sec(10),
+				Authorities:    []control.Authority{100},
+			}
+			holderCfg, takerCfg := plain, timeOf
+			if !intoTimeOf {
+				holderCfg, takerCfg = timeOf, plain
+			}
+			holder := MustSucceed(open(ctx, holderCfg))
+			holderWrite := func(n int64) {
+				GinkgoHelper()
+				if intoTimeOf {
+					Expect(holder.Write(frameOf(
+						channel.Keys{idx, a},
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(13+n)),
+						values(1),
+					))).To(BeTrue())
+				} else {
+					Expect(holder.Write(frame.NewUnary(a, telem.NewSeriesV[int64](n)))).
+						To(BeTrue())
+				}
+				commit(holder)
+			}
+			holderWrite(1)
+			takerCfg.Authorities = []control.Authority{200}
+			taker := MustSucceed(open(ctx, takerCfg))
+			var fr frame.Frame
+			if intoTimeOf {
+				fr = frame.NewUnary(a, telem.NewSeriesV[int64](7))
+			} else {
+				fr = frameOf(
+					channel.Keys{idx, a},
+					telem.NewSeriesSecondsTSV(20),
+					values(1),
+				)
+			}
+			refused := SatisfyAll(
+				MatchError(errors.ErrUnsupported),
+				MatchError(ContainSubstring(
+					"a handoff moves no key into or out of a group with a source",
+				)),
+				MatchError(ContainSubstring(text("channel <%d>", a))),
+				MatchError(ContainSubstring(text("source <%d>", src))),
+			)
+			Expect(taker.Write(fr)).Error().To(refused)
+			Expect(taker.Close()).To(refused)
+			holderWrite(2)
+			Expect(holder.Close()).To(Succeed())
+		},
+			Entry("into a time_of writer", true),
+			Entry("out of a time_of writer", false),
+		)
+
 		It("Should fail the next commit after a delete of the source with a not "+
 			"found error that names the source", func(ctx SpecContext) {
 			writeSource(ctx, 10, 11, 12)

@@ -26,6 +26,9 @@ var _ = Describe(
 	func() {
 		const clock, own, other cesium.ChannelKey = 1, 2, 3
 		var db *cesium.DB
+		BeforeEach(func() {
+			DeferCleanup(func() { db = nil })
+		})
 		stored := func(ctx SpecContext, key cesium.ChannelKey) (values []int64) {
 			GinkgoHelper()
 			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))

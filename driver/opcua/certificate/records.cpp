@@ -13,6 +13,8 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
+
 #include "driver/opcua/certificate/records.h"
 
 namespace driver::opcua::certificate {

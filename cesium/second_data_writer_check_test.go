@@ -33,9 +33,13 @@ var _ = Describe(
 				var (
 					fsys    xfs.FS
 					db      *cesium.DB
+					stopRun func()
 					mu      sync.Mutex
 					handled []error
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { fsys, db = nil, nil })
+				})
 				reports := func() []error {
 					mu.Lock()
 					defer mu.Unlock()
@@ -53,6 +57,7 @@ var _ = Describe(
 					DeferCleanup(
 						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 					)
+					stopRun = StartRun(db.Run)
 				})
 				DescribeTable(
 					"Should store the samples of the first writer at their "+
@@ -128,8 +133,10 @@ var _ = Describe(
 						)
 						Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 						By("Keeping the same samples after a reopen")
+						stopRun()
 						Expect(db.Close(ctx)).To(Succeed())
 						db = openDBOnFS(ctx, fsys, report)
+						stopRun = StartRun(db.Run)
 						stored()
 					},
 					Entry("with the clock writer open", false),
