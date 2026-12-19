@@ -39,6 +39,7 @@ import {
   useState,
 } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
@@ -105,12 +106,58 @@ const MethodSelect: FC<{ path: deep.Path<ReadEndpoint> }> = ({ path }) => {
 
 interface RequestSectionProps extends PropsWithChildren {
   path: deep.Path<ReadEndpoint>;
+  server: http.server.Server;
   actions?: ReactNode;
 }
 
-/** The request that polls an endpoint. Children follow the path and body. */
-const RequestSection: FC<RequestSectionProps> = ({ path, actions, children }) => {
+const READ_METHODS = new Set<xhttp.Method>(["GET", "POST"]);
+
+/** @returns the request of an endpoint, as a cURL command sends it. */
+const curlRequestOf = (ep: ReadEndpoint): Curl.Request => ({
+  method: ep.method,
+  path: ep.path,
+  queryParams: ep.queryParams,
+  headers: ep.headers,
+  body: ep.method === "POST" ? ep.body : "",
+});
+
+/**
+ * The request that polls an endpoint. Children follow the path and body. A paste of a
+ * cURL command into the path fills in the request.
+ */
+const RequestSection: FC<RequestSectionProps> = ({
+  path,
+  server,
+  actions,
+  children,
+}) => {
+  const ctx = PForm.useContext();
   const method = PForm.useFieldValue(path.method);
+  const isPreview = Task.useIsPreview();
+  const handlePaste = Curl.usePaste(server, ({ contentType, ...req }) => {
+    if (!READ_METHODS.has(req.method))
+      throw new Error(
+        `A read endpoint sends GET or POST, and the command sends ${req.method}.`,
+      );
+    const notes: Curl.Note[] = [];
+    if (req.method === "GET" && req.body !== "")
+      notes.push({
+        variant: "warning",
+        message: "Left out body of cURL command",
+        description: "A GET request sends no body. To send the body, use POST.",
+      });
+    const post = req.method === "POST";
+    ctx.set(path, {
+      ...ctx.get(path).value,
+      ...req,
+      headers:
+        post && contentType != null
+          ? [...req.headers, { name: "Content-Type", value: contentType }]
+          : req.headers,
+      body: post ? req.body : "",
+    });
+    return notes;
+  });
   return (
     <PForm.Section title="Request" actions={actions}>
       <MethodSelect path={path} />
@@ -118,7 +165,8 @@ const RequestSection: FC<RequestSectionProps> = ({ path, actions, children }) =>
         path={path.path}
         label="Path"
         padHelpText={false}
-        inputProps={PATH_INPUT_PROPS}
+        helpText={isPreview ? undefined : PATH_HELP}
+        inputProps={{ ...PATH_INPUT_PROPS, onPaste: handlePaste }}
       />
       {method === "POST" && (
         <PForm.TextField
@@ -146,6 +194,8 @@ const RequestSection: FC<RequestSectionProps> = ({ path, actions, children }) =>
 };
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
 
 const REQUEST_BODY_INPUT_PROPS = {
   placeholder: "None",
@@ -381,6 +431,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
       <PForm.Sections className={CSS.B("endpoint-form")}>
         <RequestSection
           path={path}
+          server={device}
           actions={
             !isPreview && (
               <>
@@ -504,6 +555,12 @@ const Endpoints: FC<EndpointsProps> = ({
     expanded,
     onExpand,
     treeRef,
+    copyMenuItems: (key) => (
+      <Curl.CopyMenuItem
+        server={device}
+        request={curlRequestOf(ctx.get(root.config.endpoints[key]).value)}
+      />
+    ),
   });
 
   /**

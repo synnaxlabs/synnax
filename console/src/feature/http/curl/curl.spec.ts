@@ -1,0 +1,372 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { http } from "@synnaxlabs/client";
+import { describe, expect, it } from "vitest";
+
+import { Curl } from "@/feature/http/curl";
+
+const createServer = (overrides: Partial<http.server.New> = {}): http.server.Server =>
+  http.server.serverZ.parse({
+    rack: 1,
+    name: "Shelly",
+    address: { host: "192.168.1.20" },
+    transport: { type: "plaintext" },
+    ...overrides,
+  });
+
+const SECRET = "0b8f6a3e-5d0c-4f1e-9a2b-3c4d5e6f7a8b";
+
+describe("Curl.is", () => {
+  it("should find a cURL command", () => {
+    expect(Curl.is("curl http://a")).toBe(true);
+    expect(Curl.is("  $ curl -X POST http://a")).toBe(true);
+  });
+
+  it("should find curl.exe and a path to curl", () => {
+    expect(Curl.is("curl.exe -X POST http://a")).toBe(true);
+    expect(Curl.is("/usr/bin/curl http://a")).toBe(true);
+  });
+
+  it("should not find a path", () => {
+    expect(Curl.is("/rpc/Switch.GetStatus")).toBe(false);
+    expect(Curl.is("curling http://a")).toBe(false);
+    expect(Curl.is("/curl")).toBe(false);
+  });
+});
+
+describe("Curl.parse", () => {
+  it("should split the URL into a path and query parameters", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl 'http://192.168.1.20/rpc/Switch.GetStatus?id=0&x=a%20b'",
+    );
+    expect(request).toEqual({
+      method: "GET",
+      path: "/rpc/Switch.GetStatus",
+      queryParams: [
+        { parameter: "id", value: "0" },
+        { parameter: "x", value: "a b" },
+      ],
+      headers: [],
+      body: "",
+    });
+    expect(notes).toEqual([]);
+  });
+
+  it("should read the method, headers, and body", () => {
+    const { request } = Curl.parse(
+      createServer(),
+      `curl -X POST http://192.168.1.20/rpc \\
+        -H 'Content-Type: application/json' \\
+        --data-raw '{"id":1,"method":"Switch.Set"}'`,
+    );
+    expect(request).toMatchObject({
+      method: "POST",
+      path: "/rpc",
+      headers: [{ name: "Content-Type", value: "application/json" }],
+      body: '{"id":1,"method":"Switch.Set"}',
+    });
+  });
+
+  it("should keep the Content-Type that curl gives the body apart", () => {
+    const { request } = Curl.parse(createServer(), "curl -d x=1 http://192.168.1.20/a");
+    expect(request).toMatchObject({
+      headers: [],
+      body: "x=1",
+      contentType: "application/x-www-form-urlencoded",
+    });
+  });
+
+  it("should take the path under the base path of the server", () => {
+    const server = createServer({
+      address: { host: "plc.local", port: 8443 },
+      transport: { type: "tls" },
+      basePath: "/api/v1/",
+    });
+    expect(
+      Curl.parse(server, "curl https://plc.local:8443/api/v1/data").request.path,
+    ).toBe("/data");
+    expect(Curl.parse(server, "curl https://PLC.local:8443/api/v1").request.path).toBe(
+      "",
+    );
+  });
+
+  it("should match a default port to a server with no port", () => {
+    const server = createServer({ transport: { type: "tls" } });
+    const { notes } = Curl.parse(server, "curl https://192.168.1.20:443/a");
+    expect(notes).toEqual([]);
+  });
+
+  it("should note a command that sends to another server", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl https://other.local/a/b",
+    );
+    expect(request.path).toBe("/a/b");
+    expect(notes).toEqual([
+      expect.objectContaining({ message: "cURL command sends to another server" }),
+    ]);
+    expect(notes[0].description).toContain("https://other.local/a/b");
+    expect(notes[0].description).toContain("http://192.168.1.20");
+  });
+
+  it("should note a path outside the base path of the server", () => {
+    const server = createServer({ basePath: "/api" });
+    const { notes } = Curl.parse(server, "curl http://192.168.1.20/other");
+    expect(notes.map(({ message }) => message)).toEqual([
+      "cURL command sends to another server",
+    ]);
+  });
+
+  it("should leave out the credentials of -u", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -u admin:secret http://192.168.1.20/a",
+    );
+    expect(JSON.stringify(request)).not.toContain("secret");
+    expect(notes).toEqual([
+      {
+        variant: "info",
+        message: "Left out credentials of cURL command",
+        description:
+          "An endpoint does not store credentials. Set them in the authentication of Shelly.",
+      },
+    ]);
+  });
+
+  it("should leave out an Authorization header in any case", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'authorization: Bearer abc' -H 'Accept: */*' http://192.168.1.20/a",
+    );
+    expect(request.headers).toEqual([{ name: "Accept", value: "*/*" }]);
+    expect(notes).toHaveLength(1);
+  });
+
+  it("should leave out the API key header and parameter of the server", () => {
+    const header = createServer({
+      auth: { type: "api_key_header", header: "X-Api-Key", key: SECRET },
+    });
+    expect(
+      Curl.parse(header, "curl -H 'x-api-key: k' http://192.168.1.20/a").request
+        .headers,
+    ).toEqual([]);
+    const param = createServer({
+      auth: { type: "api_key_query_param", parameter: "key", key: SECRET },
+    });
+    const { request, notes } = Curl.parse(
+      param,
+      "curl 'http://192.168.1.20/a?key=k&id=1'",
+    );
+    expect(request.queryParams).toEqual([{ parameter: "id", value: "1" }]);
+    expect(notes).toHaveLength(1);
+  });
+
+  it("should leave out the credentials of the URL", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://admin:secret@192.168.1.20/a",
+    );
+    expect(request.path).toBe("/a");
+    expect(notes.map(({ message }) => message)).toEqual([
+      "Left out credentials of cURL command",
+    ]);
+  });
+
+  it("should encode the path as the Driver does", () => {
+    const server = createServer({ basePath: "/live feed" });
+    const { request, notes } = Curl.parse(
+      server,
+      "curl 'http://192.168.1.20/live%20feed/data [1]'",
+    );
+    expect(request.path).toBe("/data%20%5B1%5D");
+    expect(notes).toEqual([]);
+  });
+
+  it("should keep the last value of a repeated header or query parameter", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'Accept: a' -H 'accept: b' 'http://192.168.1.20/a?id=1&x=2&id=3'",
+    );
+    expect(request.headers).toEqual([{ name: "accept", value: "b" }]);
+    expect(request.queryParams).toEqual([
+      { parameter: "x", value: "2" },
+      { parameter: "id", value: "3" },
+    ]);
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out repeated values of cURL command",
+        description:
+          "An endpoint sends one value for each header and query parameter. The import kept the last value of `id`, `accept`.",
+      },
+    ]);
+  });
+
+  it("should leave out a header with no value", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl -H 'X-Empty;' http://192.168.1.20/a",
+    );
+    expect(request.headers).toEqual([]);
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out empty headers of cURL command",
+        description:
+          "An endpoint sends no header without a value. The import left out `X-Empty`.",
+      },
+    ]);
+  });
+
+  it("should read every query parameter of an unquoted URL", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://192.168.1.20/rpc/Switch.Set?id=0&on=true",
+    );
+    expect(request.queryParams).toEqual([
+      { parameter: "id", value: "0" },
+      { parameter: "on", value: "true" },
+    ]);
+    expect(notes).toEqual([]);
+  });
+
+  it("should warn of the text after a shell operator", () => {
+    const { request, notes } = Curl.parse(
+      createServer(),
+      "curl http://192.168.1.20/status | jq .",
+    );
+    expect(request.path).toBe("/status");
+    expect(notes).toEqual([
+      {
+        variant: "warning",
+        message: "Left out end of cURL command",
+        description:
+          "The shell runs `| jq .` apart from curl, so the endpoint does not send it.",
+      },
+    ]);
+  });
+
+  it("should throw on a command it cannot read", () => {
+    expect(() => Curl.parse(createServer(), "curl -d @body.json http://a")).toThrow(
+      "The command reads the body from the file `body.json`",
+    );
+  });
+});
+
+describe("Curl.format", () => {
+  const request: Curl.Request = {
+    method: "POST",
+    path: "/rpc",
+    queryParams: [{ parameter: "id", value: "a b" }],
+    headers: [{ name: "Accept", value: "application/json" }],
+    body: '{"on":true}',
+  };
+
+  it("should send the request to the base URL of the server", () => {
+    const server = createServer({
+      address: { host: "fe80::1", port: 8080 },
+      basePath: "api/",
+    });
+    expect(Curl.format(server, request)).toBe(
+      [
+        "curl -X POST 'http://[fe80::1]:8080/api/rpc?id=a%20b' \\",
+        "  -H 'Accept: application/json' \\",
+        "  -H 'Content-Type: application/json' \\",
+        `  --data-raw '{"on":true}'`,
+      ].join("\n"),
+    );
+  });
+
+  it("should encode the base path and path as the Driver does", () => {
+    const server = createServer({ basePath: "/live feed" });
+    const command = Curl.format(server, {
+      method: "GET",
+      path: "/données/a%20b?raw=1#top",
+      queryParams: [{ parameter: "id", value: "0" }],
+      headers: [],
+      body: "",
+    });
+    expect(command).toBe(
+      "curl 'http://192.168.1.20/live%20feed/donn%C3%A9es/a%20b?raw=1&id=0'",
+    );
+  });
+
+  it("should keep the Content-Type header of the endpoint", () => {
+    const command = Curl.format(createServer(), {
+      ...request,
+      headers: [{ name: "content-type", value: "text/plain" }],
+    });
+    expect(command).toContain("-H 'content-type: text/plain'");
+    expect(command).not.toContain("application/json");
+  });
+
+  it("should send the contentType of a request with no Content-Type header", () => {
+    const command = Curl.format(createServer(), {
+      ...request,
+      contentType: "text/csv",
+    });
+    expect(command).toContain("-H 'Content-Type: text/csv'");
+    expect(command).not.toContain("Content-Type: application/json");
+  });
+
+  it("should send a GET to the base URL with no path", () => {
+    expect(
+      Curl.format(createServer(), {
+        method: "GET",
+        path: "",
+        queryParams: [],
+        headers: [],
+        body: "",
+      }),
+    ).toBe("curl http://192.168.1.20");
+  });
+
+  it("should put a placeholder for each secret of the server", () => {
+    const bearer = Curl.format(
+      createServer({ auth: { type: "bearer", token: SECRET } }),
+      request,
+    );
+    expect(bearer).toContain("-H 'Authorization: Bearer <TOKEN>'");
+    const basic = Curl.format(
+      createServer({ auth: { type: "basic", username: "admin", password: SECRET } }),
+      request,
+    );
+    expect(basic).toContain("-u 'admin:<PASSWORD>'");
+    const header = Curl.format(
+      createServer({ auth: { type: "api_key_header", header: "X-Key", key: SECRET } }),
+      request,
+    );
+    expect(header).toContain("-H 'X-Key: <API_KEY>'");
+    const param = Curl.format(
+      createServer({
+        auth: { type: "api_key_query_param", parameter: "key", key: SECRET },
+      }),
+      request,
+    );
+    expect(param).toContain("?id=a%20b&key=<API_KEY>'");
+    for (const command of [bearer, basic, header, param])
+      expect(command).not.toContain(SECRET);
+  });
+
+  it("should read back as the request it formats", () => {
+    const server = createServer({ basePath: "/api" });
+    expect(Curl.parse(server, Curl.format(server, request))).toEqual({
+      request: {
+        ...request,
+        headers: [
+          ...request.headers,
+          { name: "Content-Type", value: "application/json" },
+        ],
+      },
+      notes: [],
+    });
+  });
+});

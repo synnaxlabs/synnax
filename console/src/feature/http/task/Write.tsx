@@ -22,6 +22,7 @@ import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
@@ -69,9 +70,21 @@ type RequestLine = Pick<WriteEndpoint, "method" | "path">;
 
 interface RequestSectionProps {
   path: deep.Path<WriteEndpoint>;
+  server: http.server.Server;
   /** Called with each change to the method or path, before the form applies it. */
   onChange: (change: Partial<RequestLine>) => void;
 }
+
+const WRITE_METHODS = new Set<xhttp.Method>(["POST", "PUT", "PATCH"]);
+
+/** @returns the request of an endpoint, as a cURL command sends it. */
+const curlRequestOf = (ep: WriteEndpoint): Curl.Request => ({
+  method: ep.method,
+  path: ep.path,
+  queryParams: ep.queryParams,
+  headers: ep.headers,
+  body: "",
+});
 
 /** Methods whose commands are not idempotent unless the endpoint says so. */
 const NON_IDEMPOTENT_METHODS = new Set<xhttp.Method>(["POST", "PATCH"]);
@@ -88,33 +101,65 @@ const IdempotentField = ({ path }: { path: deep.Path<WriteEndpoint> }) => {
   );
 };
 
-const RequestSection = ({ path, onChange }: RequestSectionProps) => (
-  <PForm.Section title="Request">
-    <MethodSelect path={path.method} onChange={(method) => onChange({ method })} />
-    <IdempotentField path={path} />
-    <PForm.TextField
-      path={path.path}
-      label="Path"
-      padHelpText={false}
-      inputProps={PATH_INPUT_PROPS}
-      onChange={(p) => onChange({ path: p })}
-    />
-    <PlatformForm.KeyValueEditor
-      path={path.queryParams}
-      resourceName="parameter"
-      label="Query parameters"
-      keyField="parameter"
-    />
-    <PlatformForm.KeyValueEditor
-      path={path.headers}
-      resourceName="header"
-      label="Headers"
-      keyField="name"
-    />
-  </PForm.Section>
-);
+/**
+ * The request of an endpoint. A paste of a cURL command into the path fills in the
+ * request, but not the body, which the message of the endpoint sets.
+ */
+const RequestSection = ({ path, server, onChange }: RequestSectionProps) => {
+  const ctx = PForm.useContext();
+  const isPreview = Task.useIsPreview();
+  const handlePaste = Curl.usePaste(server, ({ body, contentType: _, ...req }) => {
+    if (!WRITE_METHODS.has(req.method))
+      throw new Error(
+        `A write endpoint sends POST, PUT, or PATCH, and the command sends ${req.method}.`,
+      );
+    // A change to the request unbinds the channels of the message, so only a new
+    // method or path calls onChange, as a typed edit does.
+    const current = ctx.get(path).value;
+    if (current.method !== req.method || current.path !== req.path)
+      onChange({ method: req.method, path: req.path });
+    ctx.set(path, { ...ctx.get(path).value, ...req });
+    if (body === "") return [];
+    return [
+      {
+        variant: "warning",
+        message: "Left out body of cURL command",
+        description:
+          "The message of a write endpoint sets the request body. Add a field to the message for each value that the body sends.",
+      },
+    ];
+  });
+  return (
+    <PForm.Section title="Request">
+      <MethodSelect path={path.method} onChange={(method) => onChange({ method })} />
+      <IdempotentField path={path} />
+      <PForm.TextField
+        path={path.path}
+        label="Path"
+        padHelpText={false}
+        helpText={isPreview ? undefined : PATH_HELP}
+        inputProps={{ ...PATH_INPUT_PROPS, onPaste: handlePaste }}
+        onChange={(p) => onChange({ path: p })}
+      />
+      <PlatformForm.KeyValueEditor
+        path={path.queryParams}
+        resourceName="parameter"
+        label="Query parameters"
+        keyField="parameter"
+      />
+      <PlatformForm.KeyValueEditor
+        path={path.headers}
+        resourceName="header"
+        label="Headers"
+        keyField="name"
+      />
+    </PForm.Section>
+  );
+};
 
 const PATH_INPUT_PROPS = { placeholder: "None" } as const;
+
+const PATH_HELP = "Paste a cURL command to fill in the endpoint.";
 
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {
@@ -239,11 +284,17 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
 };
 
 interface EndpointDetailsProps extends DetailsProps {
+  server: http.server.Server;
   /** The key of each message that this form created. */
   created: icd.MessageKey[];
 }
 
-const EndpointDetails = ({ epKey, onAddField, created }: EndpointDetailsProps) => {
+const EndpointDetails = ({
+  epKey,
+  server,
+  onAddField,
+  created,
+}: EndpointDetailsProps) => {
   const path = root.config.endpoints[epKey];
   const ctx = PForm.useContext();
   const formats = ICD.useFormats();
@@ -279,7 +330,7 @@ const EndpointDetails = ({ epKey, onAddField, created }: EndpointDetailsProps) =
   return (
     <Flex.Box y grow empty className={CSS.B("endpoint-details")}>
       <PForm.Sections className={CSS.B("endpoint-form")}>
-        <RequestSection path={path} onChange={handleRequestChange} />
+        <RequestSection path={path} server={server} onChange={handleRequestChange} />
         {sends ? (
           <MessageDetails epKey={epKey} onAddField={onAddField} />
         ) : (
@@ -351,6 +402,7 @@ const Endpoints = ({
         <EndpointDetails
           key={ep.key}
           epKey={ep.key}
+          server={device}
           onAddField={onAddField}
           created={created}
         />
@@ -361,6 +413,12 @@ const Endpoints = ({
     onSelect,
     expanded,
     onExpand,
+    copyMenuItems: (key) => (
+      <Curl.CopyMenuItem
+        server={device}
+        request={curlRequestOf(ctx.get(root.config.endpoints[key]).value)}
+      />
+    ),
   });
 
   /**

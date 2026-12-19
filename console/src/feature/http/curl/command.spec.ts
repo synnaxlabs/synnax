@@ -56,11 +56,12 @@ describe("Curl.parseCommand", () => {
     expect(req.body).toBe('{"id":1,"method":"Switch.Set"}');
   });
 
-  it("should give the body of -d the form Content-Type that curl sends", () => {
-    for (const option of ["-d", "--data-raw", "--data-urlencode"])
-      expect(Curl.parseCommand(`curl ${option} a=1 http://a`).headers).toEqual([
-        { name: "Content-Type", value: "application/x-www-form-urlencoded" },
-      ]);
+  it("should give the body of -d the form Content-Type apart from the headers", () => {
+    for (const option of ["-d", "--data-raw", "--data-urlencode"]) {
+      const req = Curl.parseCommand(`curl ${option} a=1 http://a`);
+      expect(req.headers).toEqual([]);
+      expect(req.contentType).toBe("application/x-www-form-urlencoded");
+    }
   });
 
   it("should keep the Content-Type that -H gives a body of -d", () => {
@@ -68,10 +69,13 @@ describe("Curl.parseCommand", () => {
       "curl -d '{}' -H 'content-type: application/json' http://a",
     );
     expect(req.headers).toEqual([{ name: "content-type", value: "application/json" }]);
+    expect(req.contentType).toBeUndefined();
   });
 
   it("should give no Content-Type when -G moves the body to the query", () => {
-    expect(Curl.parseCommand("curl -G -d a=1 http://a").headers).toEqual([]);
+    const req = Curl.parseCommand("curl -G -d a=1 http://a");
+    expect(req.headers).toEqual([]);
+    expect(req.contentType).toBeUndefined();
   });
 
   it("should read --data, --data-raw, and --data-binary bodies", () => {
@@ -107,10 +111,8 @@ describe("Curl.parseCommand", () => {
   it("should set JSON headers with --json", () => {
     const req = Curl.parseCommand(`curl --json '{"on":true}' http://a`);
     expect(req.method).toBe("POST");
-    expect(req.headers).toEqual([
-      { name: "Content-Type", value: "application/json" },
-      { name: "Accept", value: "application/json" },
-    ]);
+    expect(req.headers).toEqual([{ name: "Accept", value: "application/json" }]);
+    expect(req.contentType).toBe("application/json");
   });
 
   it("should let a -H after --json replace or remove its headers", () => {
@@ -121,15 +123,13 @@ describe("Curl.parseCommand", () => {
     expect(req.headers).toEqual([
       { name: "Accept", value: "application/vnd.api+json" },
     ]);
+    expect(req.contentType).toBeUndefined();
   });
 
   it("should prefer the JSON Content-Type over the form one", () => {
     const req = Curl.parseCommand(`curl -d a=1 --json '{}' http://a`);
-    expect(req.headers).toContainEqual({
-      name: "Content-Type",
-      value: "application/json",
-    });
-    expect(req.headers).toHaveLength(2);
+    expect(req.contentType).toBe("application/json");
+    expect(req.headers).toHaveLength(1);
   });
 
   it("should read the credentials of -u and --user", () => {
@@ -400,6 +400,22 @@ describe("Curl.formatCommand", () => {
     ).toBe(
       "curl -X POST http://a \\\n  -H 'content-type: text/plain' \\\n  --data-raw x",
     );
+  });
+
+  it("should send contentType when the headers hold no Content-Type", () => {
+    const req = Curl.parseCommand("curl -d a=1 http://a");
+    expect(Curl.parseCommand(Curl.formatCommand(req)).headers).toEqual([
+      { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+    ]);
+    expect(
+      Curl.formatCommand({
+        method: "POST",
+        url: "http://a",
+        headers: [{ name: "content-type", value: "text/plain" }],
+        contentType: "application/json",
+        body: "x",
+      }),
+    ).not.toContain("application/json");
   });
 
   it("should read back as the request it formats", () => {
