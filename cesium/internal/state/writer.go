@@ -65,6 +65,10 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Continuing bool
+	// Offers are the offers that PickClocks took when it picked Clock.
+	//
+	// [OPTIONAL]
+	Offers []Offer
 	// Start is the first stamp that the writer may write.
 	//
 	// [OPTIONAL]
@@ -340,7 +344,7 @@ func (s *State) admit(
 ) (<-chan struct{}, error) {
 	if w.cfg.Continuing && (s.core.dropped[w.cfg.Clock] > w.cfg.Drops ||
 		!s.core.canContinue(w.cfg.Clock, start) ||
-		w.cfg.Idle && !s.core.endsWithKeys(w.cfg.Clock, keys)) {
+		w.cfg.Idle && !s.core.endsWithKeys(w.cfg.Clock, keys, w.cfg.Offers)) {
 		return nil, ErrClockTaken
 	}
 	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {

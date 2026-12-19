@@ -86,6 +86,26 @@ var _ = Describe("Forget", func() {
 		},
 	)
 
+	It("Should count in a pick the offer of a key that the state holds no segment of, "+
+		"until its parts change", func(ctx SpecContext) {
+		parted(5, 0, state.Part{ID: 7})
+		MustSucceed(s.Snapshot())
+		ch := s.Channel(6)
+		offer := state.Offer{
+			Key: 6, Clock: 5, Last: 30, Parts: ch.Parts, Kills: ch.Kills,
+		}
+		pick := func(offers ...state.Offer) uint32 {
+			GinkgoHelper()
+			return MustSucceed(
+				s.PickClocks(ctx, [][]uint32{{6}}, nil, offers, 60, false),
+			)[0]
+		}
+		Expect(pick()).To(BeZero())
+		Expect(pick(offer)).To(Equal(uint32(5)))
+		parted(6, 0, state.Part{ID: 7}, state.Part{ID: 8})
+		Expect(pick(offer)).To(BeZero())
+	})
+
 	reached := telem.TimeRange{Start: 15, End: 25}
 	DescribeTable(
 		"Should keep a segment that a delete in progress can read, until a head after "+

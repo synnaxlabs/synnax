@@ -56,7 +56,7 @@ func (g *logGroup) setClock(key ChannelKey, continuing bool) {
 func (g *logGroup) dropClock() {
 	delete(g.w.byKey, g.w.clock)
 	g.w.clock, g.w.keys = 0, g.w.keys[1:]
-	g.cfg.Clock, g.cfg.Continuing, g.cfg.Keys = 0, false, g.cfg.Keys[1:]
+	g.cfg.Clock, g.cfg.Continuing, g.cfg.Offers, g.cfg.Keys = 0, false, nil, g.cfg.Keys[1:]
 }
 
 // checkGroups returns the error that the open of one of groups would return now. It
@@ -100,9 +100,10 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 		return nil
 	}
 	clocks := make([]ChannelKey, len(pick))
+	var offers []state.Offer
 	if !pick[0].w.unstored {
 		var err error
-		if clocks, err = db.continuedClocks(ctx, groups, pick); err != nil {
+		if clocks, offers, err = db.continuedClocks(ctx, groups, pick); err != nil {
 			return err
 		}
 	}
@@ -119,6 +120,7 @@ func (db *DB) pickClocks(ctx context.Context, groups []logGroup) error {
 	for i, g := range pick {
 		if clocks[i] != 0 {
 			g.setClock(clocks[i], true)
+			g.cfg.Offers = offers
 			continue
 		}
 		g.setClock(fresh[0], false)
@@ -134,7 +136,7 @@ func (db *DB) continuedClocks(
 	ctx context.Context,
 	groups []logGroup,
 	pick []*logGroup,
-) ([]ChannelKey, error) {
+) ([]ChannelKey, []state.Offer, error) {
 	keys := make([][]ChannelKey, len(pick))
 	for i, g := range pick {
 		keys[i] = lo.Map(
@@ -143,22 +145,65 @@ func (db *DB) continuedClocks(
 		)
 	}
 	for {
+		offers := db.engine.offers(keys)
 		clocks, err := db.engine.state.PickClocks(
 			ctx,
 			keys,
 			db.takenClocks(groups, keys),
+			offers,
 			pick[0].cfg.Start,
 			pick[0].cfg.Idle,
 		)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// A key can gain a segment on an index channel after takenClocks read its
 		// clocks.
 		if !db.anyChannel(clocks) {
-			return clocks, nil
+			return clocks, offers, nil
 		}
 	}
+}
+
+// offers returns the offer of each key of groups whose parts can hold a record that
+// ends after its segments in the state, in rising order of key. A part that it cannot
+// read goes to the error handler, and its key then offers no clock.
+func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
+	var offers []state.Offer
+	keys := slices.Sorted(slices.Values(slices.Concat(groups...)))
+	for _, key := range slices.Compact(keys) {
+		if o, ok := e.offer(key); ok {
+			offers = append(offers, o)
+		}
+	}
+	return offers
+}
+
+// offer returns the offer of key, when its parts can hold a record that ends after its
+// segments in the state.
+func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
+	if ch := e.state.Channel(key); ch == nil || ch.Oldest == 0 ||
+		ch.PartedLast < ch.Last() {
+		return state.Offer{}, false
+	}
+	count := e.register()
+	defer e.unregister(count)
+	ch := e.loadChannel(key)
+	if ch == nil || ch.Oldest == 0 {
+		return state.Offer{}, false
+	}
+	r, found, err := e.ckpt.Cache().Newest(ch)
+	if err != nil {
+		e.errorHandler(err)
+		return state.Offer{}, false
+	}
+	return state.Offer{
+		Key:   key,
+		Clock: r.Segment.Clock,
+		Last:  r.Pointer.Last,
+		Parts: ch.Parts,
+		Kills: ch.Kills,
+	}, found
 }
 
 // takenClocks returns the clocks that no group with the channels of keys may continue
