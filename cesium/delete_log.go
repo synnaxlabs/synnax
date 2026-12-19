@@ -441,6 +441,9 @@ func (e *engine) deleteRange(
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
 			return nil, indexInUse(ce.Clock, ce.Key, tr)
 		}
+		if fe, ok := errors.AsType[state.FallError](err); ok {
+			return nil, uncheckedFall(fe.Key, tr)
+		}
 		return nil, err
 	}
 	return deleted, nil
@@ -481,7 +484,9 @@ func (e *engine) tombstone(
 
 // cutPointer returns the cut of the pointer of edge, a pointer of ch, at the first
 // sample whose stamp is at or after at: a left cut, which keeps the samples before it,
-// or a right cut, which keeps it and the samples after it. It reads through rd.
+// or a right cut, which keeps it and the samples after it. The stamp of a left cut is
+// at least the first stamp of the pointer, which an unchecked stamp of a converted
+// clock can fall below. It reads through rd.
 func (e *engine) cutPointer(
 	rd *segment.Reader,
 	buf []byte,
@@ -495,6 +500,9 @@ func (e *engine) cutPointer(
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
+	}
+	if left {
+		stamp = max(stamp, p.First)
 	}
 	var offset uint32
 	if ch.DataType.IsVariable() {
@@ -531,9 +539,10 @@ type stampReader struct {
 	from    uint32
 	samples int
 	spans   []stampSpan
-	// h is the handle of segment hSeg, or nil.
+	// h is the handle of segment hSeg, whose committed part is com, or nil.
 	h    *segment.Handle
 	hSeg uint64
+	com  segment.Committed
 	// own is the reader that r takes to decode a version 2 segment when rd is nil.
 	own *segment.Reader
 }
@@ -619,11 +628,15 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		if err := r.closeHandle(); err != nil {
 			return 0, err
 		}
+		com, err := r.e.readCommitted(r.clock, sp.seg)
+		if err != nil {
+			return 0, err
+		}
 		r.h = r.e.budget.Open(
 			r.e.dataFS(sp.seg.File),
 			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
 		)
-		r.hSeg = sp.seg.ID
+		r.hSeg, r.com = sp.seg.ID, com
 	}
 	rd := r.rd
 	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
@@ -632,8 +645,7 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		}
 		rd = r.own
 	}
-	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
@@ -656,7 +668,8 @@ func (r *stampReader) closeHandle() error {
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
-// scratch space. It reads the trailers of a few blocks, not the whole pointer.
+// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
+// which has none, the pointer from its start to the sample.
 func (e *engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,
@@ -665,11 +678,14 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
+	com, err := e.readCommitted(key, edge.Segment)
+	if err != nil {
+		return 0, err
+	}
 	h := e.budget.Open(
 		e.dataFS(edge.Segment.File),
 		dataFileName(key, edge.Segment.ID, edge.Segment.File),
 	)
-	com := e.committed(key, edge.Segment)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

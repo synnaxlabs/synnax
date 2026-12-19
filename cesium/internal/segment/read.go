@@ -26,6 +26,9 @@ type Committed struct {
 	Length int64
 	// TailCRC is the running checksum of the unfinished last block at Length.
 	TailCRC uint32
+	// Checks are the checksums of a bare segment that has its check file, which Read
+	// then checks, or nil.
+	Checks *Checks
 }
 
 // Reader reads and checks stream bytes of segments. It holds the last block that it
@@ -77,10 +80,11 @@ func (rd *Reader) UseCache(use bool) { rd.cacheOff = !use }
 // reads a block that fails its check once more before it decides. A block that fails
 // twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
-// shorter than s.Length returns an error that wraps place.ErrCorrupt. A bare segment
-// has no checksums, so Read reads it as ReadStored does.
+// shorter than s.Length returns an error that wraps place.ErrCorrupt. Read checks each
+// block of a bare segment against its Checks, and reads a bare segment with no Checks
+// as ReadStored does.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
-	if s.Bare {
+	if s.Bare && s.Checks == nil {
 		return s.ReadStored(r, p, off)
 	}
 	probe := rd.cache != nil && !rd.cacheOff &&
@@ -132,7 +136,7 @@ func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, e
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
 // does, or as ReadStored does when rd is nil.
 func (s *Committed) read(rd *Reader, r io.ReaderAt, p []byte, off int64) error {
-	if rd == nil || s.Bare {
+	if rd == nil || (s.Bare && s.Checks == nil) {
 		return s.ReadStored(r, p, off)
 	}
 	return rd.Read(r, *s, p, off)
@@ -149,7 +153,7 @@ func (rd *Reader) hold(r io.ReaderAt, s Committed, start, end int64, probe bool)
 		return nil
 	}
 	rd.held.size = 0
-	if err := rd.fill(r, s, start, size, probe && size > BlockSize); err != nil {
+	if err := rd.fill(r, s, start, size, probe && end-start == BlockSize); err != nil {
 		return err
 	}
 	rd.held.db, rd.held.id, rd.held.start, rd.held.size = s.DB, s.ID, start, size
@@ -267,12 +271,15 @@ func (rd *Reader) readBlock(r io.ReaderAt, s Committed, start int64, b []byte) e
 	if _, err := r.ReadAt(b, fileOff); err != nil {
 		return err
 	}
-	data, want := b, s.TailCRC
-	if len(b) > BlockSize {
+	at, data, want := s.place(fileOff), b, s.TailCRC
+	switch {
+	case s.Bare:
+		at, want = s.barePlace(fileOff), s.Checks.Sums[start/BlockSize-s.Checks.From]
+	case len(b) > BlockSize:
 		data = b[:BlockSize]
 		want = binary.LittleEndian.Uint32(b[BlockSize+crcOffset(s.Variable):])
 	}
-	if s.place(fileOff).Sum(data) != want {
+	if at.Sum(data) != want {
 		return errors.Wrapf(place.ErrCorrupt, "block at file offset %d fails its check",
 			fileOff)
 	}

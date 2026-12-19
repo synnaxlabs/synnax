@@ -257,6 +257,17 @@ func (c *keyEntry) toDurable(s *segEntry) {
 	c.respan()
 }
 
+// reseal puts the visible view of s, a sealed segment of c, back in the sealed views,
+// in a new array, as published Channels share the old one.
+func (c *keyEntry) reseal(s *segEntry) {
+	c.sealed = slices.Clone(c.sealed)
+	for i := range c.sealed {
+		if c.sealed[i].ID == s.vis.ID {
+			c.sealed[i] = s.vis
+		}
+	}
+}
+
 // remove takes s out of c. A sealed s leaves the sealed views in a new array, as
 // published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
@@ -453,8 +464,8 @@ func sameSegment(a, b Segment) bool {
 func sameRecord(a, b Segment) bool {
 	return a.ID == b.ID && a.Clock == b.Clock && a.Version == b.Version &&
 		a.File == b.File && a.DataType == b.DataType && a.Sealed == b.Sealed &&
-		a.Length == b.Length && a.TailCRC == b.TailCRC && a.Kept == b.Kept &&
-		a.Pointers.equal(b.Pointers)
+		a.Checked == b.Checked && a.Length == b.Length && a.TailCRC == b.TailCRC &&
+		a.Kept == b.Kept && a.Pointers.equal(b.Pointers)
 }
 
 // publish stores a new visible Channel of c for readers, which holds no segment when c
@@ -540,6 +551,46 @@ func (c *keyEntry) overlaps(
 func (c *keyEntry) visible(r ref) Pointer {
 	i, _ := slices.BinarySearchFunc(c.segs, r.seg, byID)
 	return c.segs[i].vis.Pointers.At(int(r.ptr))
+}
+
+// sharing returns the first visible pointer of c that reaches sp and holds a sample at
+// one of the n alignments from a, and false when there is none. With pre, the records
+// of pre stand for the segments that a part holds.
+func (c *keyEntry) sharing(
+	a telem.Alignment,
+	n uint32,
+	sp span,
+	pre *Preload,
+) (Pointer, bool) {
+	end := a.AddSamples(n)
+	shares := func(ptrs Pointers) (Pointer, bool) {
+		for _, p := range ptrs.All() {
+			if sp.overlaps(p.First, p.Last) && p.Alignment < end &&
+				a < p.Alignment.AddSamples(p.Samples) {
+				return p, true
+			}
+		}
+		return Pointer{}, false
+	}
+	if c.visSpan.overlaps(sp.first, sp.last) {
+		for _, s := range c.segs {
+			if (pre != nil && s.vis.Part != 0) ||
+				!s.visSpan.overlaps(sp.first, sp.last) {
+				continue
+			}
+			if p, ok := shares(s.vis.Pointers); ok {
+				return p, true
+			}
+		}
+	}
+	if pre != nil {
+		for _, seg := range pre.Segments {
+			if p, ok := shares(seg.Pointers); ok {
+				return p, true
+			}
+		}
+	}
+	return Pointer{}, false
 }
 
 // overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp

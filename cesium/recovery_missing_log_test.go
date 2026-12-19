@@ -42,6 +42,9 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		// each second from 1.
 		last int
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, key, last = nil, 0, 0 }) })
 	BeforeEach(func() { fs, key = xfs.NewMem(), GenerateChannelKey() })
 	// open opens the database with the identity that the root holds, or with opts in
