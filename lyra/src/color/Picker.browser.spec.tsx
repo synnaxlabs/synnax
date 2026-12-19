@@ -29,6 +29,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Color } from "@/color";
+import { PALETTES } from "@/color/testutil";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
@@ -109,27 +110,16 @@ const SwatchMenu = (): ReactElement | null => {
   );
 };
 
+// A context menu takes its place before it shows, and WebKit can draw no frame for
+// seconds after a pointer move, so a click on its item does not wait for a frame.
+const clickMenuItem = (name: string): Promise<void> =>
+  userEvent.click(page.getByRole("menuitem", { name }), { force: true });
+
 describe("Picker", () => {
   afterEach(cleanup);
 
   describe("library", () => {
     describe("slots", () => {
-      const PALETTES: Color.Palette[] = [
-        {
-          key: "series",
-          name: "Series",
-          colors: [
-            { key: "ocean", name: "Ocean", light: "#3e8bff", dark: "#1a4f99" },
-            { key: "moss", name: "Moss", light: "#4caf50" },
-          ],
-        },
-        {
-          key: "status",
-          name: "Status",
-          colors: [{ key: "alarm", name: "Alarm", light: "#ff0000" }],
-        },
-      ];
-
       const search = (c: RenderResult, term: string): void => {
         fireEvent.change(c.getByPlaceholderText("Search colors"), {
           target: { value: term },
@@ -443,7 +433,7 @@ describe("Picker", () => {
       await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickMenuItem("Edit");
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Back" }));
       expect(document.activeElement).toBe(swatch.element());
@@ -453,7 +443,7 @@ describe("Picker", () => {
       const picker = await renderLibrary({ swatchMenu: <SwatchMenu /> });
       const swatch = page.getByRole("button", { name: "Color 2", exact: true });
       await userEvent.click(swatch, { button: "right" });
-      await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+      await clickMenuItem("Edit");
       await expect.element(page.getByText("editing Color 2")).toBeVisible();
       picker.style.setProperty("--pluto-dialog-views-width", "300px");
       expect(picker.getBoundingClientRect().width).toBeCloseTo(300, 0);

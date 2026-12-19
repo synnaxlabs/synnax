@@ -116,7 +116,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		keys      []cesium.ChannelKey
 	)
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
-	BeforeEach(func() { DeferCleanup(func() { db, stop = nil, nil }) })
+	BeforeEach(func() { DeferCleanup(func() { db, stop, done = nil, nil, nil }) })
 	start := func(ctx context.Context, suffix string) {
 		GinkgoHelper()
 		fail.Store(false)
@@ -131,7 +131,7 @@ var _ = Describe("Pointer log storage fault breaker", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -229,7 +229,7 @@ var _ = Describe("Pointer log breaker", func() {
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),

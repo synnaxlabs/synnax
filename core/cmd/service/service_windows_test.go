@@ -99,7 +99,7 @@ var _ = Describe("WriteConfig", func() {
 	})
 
 	It("Should create a config file on fresh install", func() {
-		Expect(service.WriteConfig()).To(Succeed())
+		Expect(service.WriteConfig(service.ConfigPath())).To(Succeed())
 		Expect(configPath).To(BeAnExistingFile())
 		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(configPath)))
 		Expect(string(data)).To(ContainSubstring("listen"))
@@ -111,7 +111,7 @@ var _ = Describe("WriteConfig", func() {
 		Expect(os.WriteFile(configPath, originalContent, 0o644)).To(Succeed())
 
 		viper.Set("listen", "localhost:9999")
-		Expect(service.WriteConfig()).To(Succeed())
+		Expect(service.WriteConfig(service.ConfigPath())).To(Succeed())
 
 		data := testutil.MustSucceed(os.ReadFile(filepath.Clean(configPath)))
 		Expect(string(data)).To(Equal(string(originalContent)))

@@ -750,7 +750,13 @@ const addTopics = async ({
 };
 
 const SourceItem = (props: Tree.ItemRenderProps<string>) => (
-  <EntryItem {...props} path={root.config.entries[props.itemKey]} />
+  <EntryItem
+    {...props}
+    path={root.config.entries[props.itemKey]}
+    channel={
+      deep.variant(root.config.entries[props.itemKey], "type", "sparkplug").channel
+    }
+  />
 );
 
 /** @returns the props that the panels of a message of a topic share. */

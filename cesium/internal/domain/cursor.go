@@ -32,6 +32,15 @@ type Ranges interface {
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
+	currentRange
+	// Error returns the error that stopped a move, until SetBounds clears it.
+	Error() error
+	// Close closes the cursor.
+	Close() error
+}
+
+// currentRange describes the range that a cursor is at.
+type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// Alignment returns the alignment of the first sample of the current range.
@@ -47,8 +56,6 @@ type Ranges interface {
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
-	// Close closes the cursor.
-	Close() error
 }
 
 // Location is the place of the first byte of a committed range: a stream offset in a
@@ -65,6 +72,10 @@ type Location struct {
 type RangeReader interface {
 	// ReadAt reads len(p) bytes at off of the range.
 	ReadAt(p []byte, off int64) (int, error)
+	// Search returns where stamp falls in a range of rising index stamps: the first
+	// position that holds stamp as both lower and upper, or the positions before and
+	// after it.
+	Search(stamp telem.TimeStamp) (lower, upper int64, err error)
 	// Size returns the bytes of the range.
 	Size() telem.Size
 	// Close closes the reader.
@@ -245,6 +256,14 @@ func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	return c.ranges.OpenReader(ctx)
 }
 
+// Error returns the error that stopped a move, until SetBounds clears it.
+func (c *Cursor) Error() error {
+	if c.ranges == nil {
+		return c.it.Error()
+	}
+	return c.ranges.Error()
+}
+
 // Close closes the cursor.
 func (c *Cursor) Close() error {
 	if c.ranges == nil {
@@ -252,6 +271,9 @@ func (c *Cursor) Close() error {
 	}
 	return c.ranges.Close()
 }
+
+// Error implements Ranges. A move on the old layout does no I/O.
+func (*Iterator) Error() error { return nil }
 
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.

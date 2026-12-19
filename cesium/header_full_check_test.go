@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // errKilled is the error of each call that a killed process makes to its disk.
@@ -397,7 +399,7 @@ func openHeaderDB(
 	opts ...cesium.Option,
 ) (*cesium.DB, error) {
 	return cesium.Open(ctx, "", append([]cesium.Option{
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
@@ -825,8 +827,8 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 		Entry("in the second copy", int64(log.HeaderCopy), 40),
 	)
 
-	DescribeTable("Should open with every acked sample once the disk works again, "+
-		"after each open on a broken disk refused",
+	DescribeTable("Should keep every acked sample when an open fails or must wait for "+
+		"disk space",
 		func(ctx SpecContext, clean, next bool) {
 			count := int64(10)
 			if next {
@@ -844,12 +846,54 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			refused := 0
 			for from := 1; ; from++ {
 				d := &fillingDisk{from: from}
-				db, err := openHeaderDB(ctx, fillingFS{FS: disk, d: d})
+				timer := timetestutil.NewClock(time.Unix(1000000, 0))
+				var reported atomic.Bool
+				db, err := openHeaderDB(ctx, fillingFS{FS: disk, d: d},
+					cesium.WithClock(timer),
+					cesium.WithErrorHandler(func(err error) {
+						if errors.Is(err, syscall.ENOSPC) {
+							reported.Store(true)
+						}
+					}),
+				)
 				if err == nil {
-					Expect(d.full()).To(BeFalse(), "an open past a failed write")
+					if !d.full() {
+						d.makeRoom()
+						Expect(db.Close(ctx)).To(Succeed())
+						break
+					}
+					// A refused startup frame can leave a reader open. No writer can
+					// pass it.
+					stop := GoRun(ctx, db.Run)
+					Expect(reported.Load()).To(BeTrue())
+					Expect(storedSeconds(ctx, db)).To(Equal(count))
+					cfg := cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{headerClock},
+						Clock:    headerClock,
+						Start:    telem.TimeStamp(count+1) * telem.SecondTS,
+					}
+					Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
+						MatchError(
+							syscall.ENOSPC,
+						),
+						MatchError(ContainSubstring("pending")),
+					))
+					// Keep sweeping the same startup sequence on the image before the
+					// retry.
+					disk = MustSucceed(disk.Crash(all))
 					d.makeRoom()
-					Expect(db.Close(ctx)).To(Succeed())
-					break
+					var w *cesium.Writer
+					Eventually(func() error {
+						timer.Advance(time.Second)
+						w, err = db.OpenWriter(ctx, cfg)
+						return err
+					}).WithTimeout(time.Minute).Should(Succeed())
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(storedSeconds(ctx, db)).To(Equal(count))
+					Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+					refused++
+					goesOn(ctx, MustSucceed(disk.Crash(all)), count)
+					continue
 				}
 				Expect(err).To(MatchError(syscall.ENOSPC))
 				refused++

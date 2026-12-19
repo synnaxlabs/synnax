@@ -18,7 +18,10 @@
 
 #include "arc/cpp/compiler/types.gen.h"
 #include "arc/cpp/ir/types.gen.h"
-#include "arc/go/program/pb/program.pb.h"
+
+namespace arc::program::pb {
+class Program;
+}
 
 namespace arc::program {
 

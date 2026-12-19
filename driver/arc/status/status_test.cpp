@@ -20,6 +20,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -126,6 +127,7 @@ class StatusTest : public ::testing::Test {
 protected:
     std::shared_ptr<synnax::Synnax> client;
     std::filesystem::path dir;
+    std::unique_ptr<CorePipe> refusing;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::filesystem::path keys_path;
     std::shared_ptr<Keys> keys;
@@ -164,6 +166,17 @@ protected:
                 return this->keys->set(key_or_name, key);
             };
         return ASSERT_NIL_P(::driver::outbox::Outbox::open(cfg));
+    }
+
+    /// @returns a client of a Core that refuses each connection at once. A closed
+    /// port is not enough: Windows tries a refused connect again for about 2 s.
+    [[nodiscard]] std::shared_ptr<synnax::Synnax> unreachable_client() {
+        this->refusing = std::make_unique<CorePipe>(test_client_config().port);
+        this->refusing->pause();
+        auto cfg = test_client_config();
+        cfg.host = "127.0.0.1";
+        cfg.port = this->refusing->port;
+        return std::make_shared<synnax::Synnax>(cfg);
     }
 
     void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
@@ -308,9 +321,7 @@ TEST_F(StatusTest, OutputsKeyOfReplayedSet) {
     const auto name = unique_name("set_replay_");
     const auto f = set_spec().config({name, "the message", "info"});
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
+    this->outbox = this->open_outbox(this->unreachable_client());
     {
         Module module(this->outbox, this->keys, noopReporter());
         auto created = ASSERT_NIL_P(module.create(f.make_config()));
@@ -400,9 +411,7 @@ TEST_F(StatusTest, NextWarnsOnInvalidVariant) {
 /// @brief it should queue a set and return at once while the Core is unreachable.
 TEST_F(StatusTest, NeverBlocksWithCoreUnreachable) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
+    this->outbox = this->open_outbox(this->unreachable_client());
     const auto reports = std::make_shared<Reports>();
     const auto f = set_spec().config({unique_name("set_down_"), "msg", "info"});
     Module module(this->outbox, this->keys, recordingReporter(reports));
@@ -435,9 +444,7 @@ TEST_F(StatusTest, IsOutputTruthyDoesNotThrow) {
 /// resolves, and falsy again after a reset.
 TEST_F(StatusTest, OutputIsTruthyOnceQueued) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
+    this->outbox = this->open_outbox(this->unreachable_client());
     const auto f = set_spec().config({unique_name("set_truthy_"), "msg", "info"});
     Module module(this->outbox, this->keys, noopReporter());
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
@@ -455,9 +462,7 @@ TEST_F(StatusTest, OutputIsTruthyOnceQueued) {
 /// sequence step does not move on.
 TEST_F(StatusTest, OutputIsFalsyWhenRefused) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg), 1);
+    this->outbox = this->open_outbox(this->unreachable_client(), 1);
     const auto f = set_spec().config({unique_name("set_refused_"), "msg", "info"});
     Module module(this->outbox, this->keys, noopReporter());
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
@@ -487,13 +492,8 @@ TEST_F(StatusTest, DropsASetTooLargeForTheOutbox) {
 /// set, and stop once the outbox takes the set.
 TEST_F(StatusTest, RetriesARefusedSet) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
-    this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
-        1,
-        250 * x::telem::MILLISECOND
-    );
+    const auto down = this->unreachable_client();
+    this->outbox = this->open_outbox(down, 1, 250 * x::telem::MILLISECOND);
     const auto f = set_spec().config({unique_name("set_retry_"), "msg", "info"});
     bool replay = false;
     x::telem::TimeSpan deadline;
@@ -512,7 +512,7 @@ TEST_F(StatusTest, RetriesARefusedSet) {
     EXPECT_TRUE(replay);
     EXPECT_EQ(deadline, x::telem::SECOND + 250 * x::telem::MILLISECOND);
     this->outbox.reset();
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
+    this->outbox = this->open_outbox(down);
     Module taken(this->outbox, this->keys, noopReporter());
     auto again = ASSERT_NIL_P(taken.create(f.make_config()));
     replay = false;
@@ -525,10 +525,8 @@ TEST_F(StatusTest, RetriesARefusedSet) {
 /// deadline on an earlier wake.
 TEST_F(StatusTest, RetriesARefusedSetOnlyAtItsDeadline) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
     this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
+        this->unreachable_client(),
         1,
         250 * x::telem::MILLISECOND
     );
@@ -561,10 +559,8 @@ TEST_F(StatusTest, RetriesARefusedSetOnlyAtItsDeadline) {
 /// no later set, since the caller must never wait on the Core.
 TEST_F(StatusTest, ReportsARefusedSetFromTheOutboxThread) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
     this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
+        this->unreachable_client(),
         1,
         x::telem::MILLISECOND
     );
@@ -655,10 +651,8 @@ TEST_F(StatusTest, SendsSetsQueuedDuringAnOutageAfterARestart) {
                                   ))
                          .key;
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
     this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
+        this->unreachable_client(),
         ::driver::outbox::Config{}.max_bytes,
         x::telem::HOUR
     );
@@ -683,8 +677,6 @@ TEST_F(StatusTest, SendsSetsQueuedDuringAnOutageAfterARestart) {
 /// @brief it should report a refused set while the outbox waits to retry a send.
 TEST_F(StatusTest, ReportsARefusedSetDuringARetryWait) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
     const auto name = unique_name("set_wait_");
     ::driver::outbox::pb::Call call;
     auto *set = call.mutable_set_status();
@@ -697,7 +689,7 @@ TEST_F(StatusTest, ReportsARefusedSetDuringARetryWait) {
     const auto call_bytes = ::driver::journal::RECORD_PREFIX_SIZE + call.ByteSizeLong();
     // Room for one set, with or without the header of a new segment.
     this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
+        this->unreachable_client(),
         2 * ::driver::journal::HEADER_SIZE + call_bytes + call_bytes / 2,
         x::telem::HOUR
     );
@@ -755,10 +747,8 @@ TEST(SetsTest, ReportsHeldSetsApartFromDroppedSets) {
 /// @brief it should count a set that a node tries again as held only once.
 TEST_F(StatusTest, CountsARetriedSetAsHeldOnce) {
     this->outbox.reset();
-    auto cfg = test_client_config();
-    cfg.port = 1;
     this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
+        this->unreachable_client(),
         1,
         250 * x::telem::MILLISECOND
     );

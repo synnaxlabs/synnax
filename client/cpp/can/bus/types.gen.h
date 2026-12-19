@@ -28,8 +28,21 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/can/bus/pb/can_bus.pb.h"
-#include "core/pkg/service/can/bus/pb/can_bus.pb.h"
+namespace api::can_bus::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::can_bus::pb {
+class Adapter;
+class AdapterSocketcanPayload;
+class Bus;
+class FD;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::can::bus {
 

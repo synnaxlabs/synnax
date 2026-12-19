@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax } from "@synnaxlabs/client";
-import { caseconv, DataType, id } from "@synnaxlabs/x";
+import { caseconv, DataType, id, map } from "@synnaxlabs/x";
 
 import type { Channel, ReadChannel, WriteChannel } from "@/feature/modbus/task/types";
 
@@ -106,7 +106,7 @@ export const heldBy = (
 ): ((entry: Channel, key: channel.Key) => boolean) => {
   const held = new Map<channel.Key, string[]>();
   for (const c of holders)
-    if (c.channel !== 0) held.set(c.channel, [...(held.get(c.channel) ?? []), c.key]);
+    if (c.channel !== 0) map.getOrInsert(held, c.channel, () => []).push(c.key);
   return (entry, key) => held.get(key)?.some((k) => k !== entry.key) ?? false;
 };
 

@@ -901,10 +901,172 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     EXPECT_EQ(hw->wait_call_count.load(), 0);
 }
 
+/// @brief it should warn with the channel and the value of a command that DAQmx
+/// refuses as out of range, keep the old state, and clear the warning at the next
+/// write that DAQmx accepts.
+TEST(WriteTaskSinkTest, testOutOfRangeCommandWarns) {
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame refused(1, x::telem::Series(12.5));
+    ASSERT_NIL(s.write(refused));
+    const auto warning = s.take_warning();
+    EXPECT_EQ(warning.message, "Skipped out-of-range command");
+    EXPECT_NE(warning.description.find("12.5 for channel cmd_1"), std::string::npos);
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 0);
+    }
+    x::telem::Frame accepted(1, x::telem::Series(1.0));
+    ASSERT_NIL(s.write(accepted));
+    EXPECT_TRUE(s.take_warning().empty());
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 1);
+    }
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should write the other outputs of a write that DAQmx refuses as out of
+/// range, and warn with only the output that DAQmx refuses alone.
+TEST(WriteTaskSinkTest, testOutOfRangeCommandKeepsOtherOutputs) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{
+            daqmx::ANALOG_WRITE_OUT_OF_BOUNDS,
+            daqmx::ANALOG_WRITE_OUT_OF_BOUNDS,
+            x::errors::NIL
+        }
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(99.0));
+    both.emplace(2, x::telem::Series(2.0));
+    ASSERT_NIL(s.write(both));
+    const auto warning = s.take_warning();
+    EXPECT_NE(warning.description.find("99 for channel cmd_1"), std::string::npos);
+    EXPECT_EQ(warning.description.find("cmd_2"), std::string::npos);
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 0);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 2);
+    }
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(1), (std::vector<double>{99, 0}));
+    EXPECT_EQ(written->at(2), (std::vector<double>{0, 2}));
+}
+
+/// @brief it should return an error other than out of range from the writes of each
+/// output alone, keep the state of the outputs that DAQmx took, and put back the
+/// others.
+TEST(WriteTaskSinkTest, testOutOfRangeRetryReturnsOtherError) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{
+            daqmx::ANALOG_WRITE_OUT_OF_BOUNDS,
+            x::errors::NIL,
+            daqmx::DEVICE_DISCONNECTED
+        }
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(3.0));
+    both.emplace(2, x::telem::Series(4.0));
+    ASSERT_OCCURRED_AS(s.write(both), daqmx::TEMPORARILY_UNREACHABLE);
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(11)), 3);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 0);
+    }
+    ASSERT_EQ(written->size(), 3);
+    EXPECT_EQ(written->at(1), (std::vector<double>{3, 0}));
+    EXPECT_EQ(written->at(2), (std::vector<double>{3, 4}));
+}
+
+/// @brief it should keep the warning of a command that does not convert when DAQmx
+/// refuses another command of the same write as out of range.
+TEST(WriteTaskSinkTest, testOutOfRangeKeepsInvalidCommandWarning) {
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS}
+    );
+    const auto sink = create_sink(
+        create_two_output_config("ni_analog_write", x::telem::FLOAT64_T),
+        hw
+    );
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(std::string("open")));
+    mixed.emplace(2, x::telem::Series(99.0));
+    ASSERT_NIL(s.write(mixed));
+    const auto warning = s.take_warning();
+    EXPECT_EQ(warning.message, "Skipped invalid and out-of-range commands");
+    EXPECT_NE(warning.description.find("channel cmd_1"), std::string::npos);
+    EXPECT_NE(warning.description.find("99 for channel cmd_2"), std::string::npos);
+    ASSERT_NIL(s.stop());
+}
+
+/// @brief it should give an output with no command the value in its range nearest to
+/// 0, so that DAQmx does not refuse a write to another output.
+TEST(WriteTaskSinkTest, testOutputWithNoCommandWritesValueInRange) {
+    auto written = std::make_shared<std::vector<std::vector<double>>>();
+    auto hw = std::make_shared<hardware::mock::Writer<double>>(written);
+    auto cfg = create_two_output_config("ni_analog_write", x::telem::FLOAT64_T);
+    ::synnax::ni::AOCurrentChannel current;
+    current.range = {.lower = 0.004, .upper = 0.02};
+    cfg.channels[2]->channel = ::synnax::ni::AOChannel(current);
+    const auto sink = create_sink(std::move(cfg), hw);
+    common::Sink &s = *sink;
+    {
+        std::lock_guard lock(s.chan_state_lock);
+        EXPECT_EQ(std::get<double>(s.chan_state.at(12)), 0.004);
+    }
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame first(1, x::telem::Series(3.0));
+    ASSERT_NIL(s.write(first));
+    ASSERT_NIL(s.stop());
+    ASSERT_EQ(written->size(), 1);
+    EXPECT_EQ(written->at(0), (std::vector<double>{3, 0.004}));
+}
+
 namespace {
 /// @brief returns the configuration of an analog write task with two outputs, on
-/// devices dev1 and dev2. The outputs take commands on channels 1 and 2, and write
-/// their state to channels 11 and 12.
+/// devices dev1 and dev2. The outputs take commands on channels 1 and 2, named cmd_1
+/// and cmd_2, and write their state to channels 11 and 12.
 WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
     x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
     WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
@@ -912,6 +1074,7 @@ WriteTaskConfig two_output_config(const x::telem::Rate execution_rate) {
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();
         out->cmd_ch_key = key;
+        out->cmd_ch_name = "cmd_" + std::to_string(key);
         out->state_ch = {.key = key + 10, .data_type = x::telem::FLOAT64_T};
         out->dev_loc = "dev" + std::to_string(key);
         cfg.buf_indexes[key] = cfg.channels.size();
@@ -1168,6 +1331,8 @@ TEST(WriteTaskSinkTest, testClockedRefusedValueIsNotWrittenAgain) {
     auto refused = command(1, 99);
     ASSERT_NIL(s.write(refused));
     ASSERT_EVENTUALLY_EQ(mock->wait_call_count.load(), 2);
+    // Joins the loop thread, which clears the warning after the wait returns.
+    ASSERT_NIL(s.flush());
     EXPECT_TRUE(s.held_warning().empty());
     EXPECT_EQ(state_of(s, 11), 1);
     EXPECT_EQ(state_of(s, 12), 5);
@@ -1175,6 +1340,62 @@ TEST(WriteTaskSinkTest, testClockedRefusedValueIsNotWrittenAgain) {
     ASSERT_EQ(written->size(), 3);
     EXPECT_EQ(written->at(1), (std::vector<double>{99, 0}));
     EXPECT_EQ(written->at(2), (std::vector<double>{1, 5}));
+}
+
+/// @brief it should hold a warning with the channel and the value of a command that a
+/// clocked write refuses as out of range until a later write succeeds.
+TEST(WriteTaskSinkTest, testClockedOutOfRangeCommandWarns) {
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(mock);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto refused = command(2, 42);
+    ASSERT_NIL(s.write(refused));
+    ASSERT_EVENTUALLY_EQ(s.held_warning().message, "Skipped out-of-range command");
+    EXPECT_NE(
+        s.held_warning().description.find("42 for channel cmd_2"),
+        std::string::npos
+    );
+    EXPECT_EQ(state_of(s, 12), 0);
+    auto accepted = command(2, 3);
+    ASSERT_NIL(s.write(accepted));
+    ASSERT_NIL(s.flush());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(mock->wait_call_count.load(), 1);
+    EXPECT_EQ(state_of(s, 12), 3);
+}
+
+/// @brief it should keep the warning of a command that does not convert in the held
+/// warning when a clocked write refuses another command of the same write.
+TEST(WriteTaskSinkTest, testClockedOutOfRangeKeepsInvalidCommandWarning) {
+    const auto mock = std::make_shared<hardware::mock::Writer<double>>(
+        std::make_shared<std::vector<std::vector<double>>>(),
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::ANALOG_WRITE_OUT_OF_BOUNDS}
+    );
+    const auto sink = clocked_sink(mock);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    x::telem::Frame mixed(2);
+    mixed.emplace(1, x::telem::Series(std::string("open")));
+    mixed.emplace(2, x::telem::Series(42.0));
+    ASSERT_NIL(s.write(mixed));
+    EXPECT_EQ(s.take_warning().message, "Skipped invalid command");
+    ASSERT_NIL(s.flush());
+    const auto held = s.held_warning();
+    EXPECT_EQ(held.message, "Skipped invalid and out-of-range commands");
+    EXPECT_NE(held.description.find("channel cmd_1"), std::string::npos);
+    EXPECT_NE(held.description.find("42 for channel cmd_2"), std::string::npos);
+    ASSERT_NIL(s.stop());
 }
 
 /// @brief it should show a missed tick of a clocked write that came right after the
@@ -1227,6 +1448,53 @@ TEST(WriteTaskSinkTest, testClockedLateWriteAfterIdleIsNotMissed) {
     EXPECT_TRUE(s.held_warning().empty());
     ASSERT_EQ(written->size(), 1);
     EXPECT_EQ(written->at(0), (std::vector<double>{0, 7}));
+}
+
+/// @brief it should wait once per clocked write when DAQmx flags each wait as late,
+/// since a late wait still returns at the tick that applies the write.
+TEST(WriteTaskSinkTest, testClockedLateWaitWaitsOncePerWrite) {
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>();
+    hw->wait_responses = {{.late = true}};
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    for (std::size_t i = 1; i <= 3; i++) {
+        auto fr = command(1, static_cast<double>(i));
+        ASSERT_NIL(s.write(fr));
+        ASSERT_EVENTUALLY_EQ(hw->write_call_count.load(), i);
+    }
+    ASSERT_NIL(s.stop());
+    EXPECT_EQ(hw->wait_call_count.load(), 3);
+}
+
+/// @brief it should keep the values of a clocked write that DAQmx reports as a second
+/// write in one tick after a wait that reported it, since DAQmx still applies them.
+TEST(WriteTaskSinkTest, testClockedWriteReportedAsMultipleWritesIsKept) {
+    const auto written = std::make_shared<std::vector<std::vector<double>>>();
+    const auto hw = std::make_shared<hardware::mock::Writer<double>>(
+        written,
+        std::vector{x::errors::NIL},
+        std::vector{x::errors::NIL},
+        std::vector{daqmx::MULTIPLE_WRITES_PER_CLOCK, x::errors::NIL}
+    );
+    const auto sink = clocked_sink(hw);
+    common::Sink &s = *sink;
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(s.start("", cancel));
+    auto first = command(1, 1);
+    ASSERT_NIL(s.write(first));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 1);
+    EXPECT_TRUE(s.held_warning().empty());
+    EXPECT_EQ(state_of(s, 11), 1);
+    auto next = command(1, 2);
+    ASSERT_NIL(s.write(next));
+    ASSERT_EVENTUALLY_EQ(hw->wait_call_count.load(), 2);
+    ASSERT_NIL(s.stop());
+    EXPECT_TRUE(s.held_warning().empty());
+    ASSERT_EQ(written->size(), 2);
+    EXPECT_EQ(written->at(0), (std::vector<double>{1, 0}));
+    EXPECT_EQ(written->at(1), (std::vector<double>{2, 0}));
 }
 
 /// @brief it should write the pending command of a clocked sink before it stops, and

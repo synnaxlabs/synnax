@@ -341,7 +341,8 @@ class Writer:
             4. A dictionary of channel ids to series i.e. write the series for the
             given channel id.
             5. A pandas DataFrame where the columns are the channel ids and the rows
-            are the series to write.
+            are the series to write. A blank or NaN cell raises a ValueError, except a
+            None for a JSON channel. To store NaN, use a dictionary.
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 

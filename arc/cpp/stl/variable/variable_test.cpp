@@ -18,7 +18,6 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/ir/ir.h"
-#include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/state/state.h"
 #include "arc/cpp/runtime/testutil/stamps.h"
 #include "arc/cpp/stl/testutil/testutil.h"
@@ -117,8 +116,6 @@ public:
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;
-
-    [[nodiscard]] const ir::IR &ir() const { return this->prog; }
 
     runtime::state::Node node(const std::string &key) {
         return ASSERT_NIL_P(this->state->node(key));

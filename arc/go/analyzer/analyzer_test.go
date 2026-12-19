@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -34,24 +35,38 @@ var chResolver = []symbol.Symbol{
 	{Name: "ch", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 10},
 }
 
+// analyzeAndExpect analyzes source and expects one diagnostic of each of warnings and
+// no other.
 func analyzeAndExpect(
 	bCtx SpecContext,
 	source string,
+	warnings ...diagnostics.Kind,
 ) context.Context[parser.IProgramContext] {
 	GinkgoHelper()
-	return analyzeAndExpectWithResolver(bCtx, source, nil)
+	return analyzeAndExpectWithResolver(bCtx, source, nil, warnings...)
 }
 
+// analyzeAndExpectWithResolver analyzes source against resolver and expects one
+// diagnostic of each of warnings and no other.
 func analyzeAndExpectWithResolver(
 	bCtx SpecContext,
 	source string,
 	resolver []symbol.Symbol,
+	warnings ...diagnostics.Kind,
 ) context.Context[parser.IProgramContext] {
 	GinkgoHelper()
 	prog := MustSucceed(parser.Parse(source))
 	ctx := context.NewRoot(bCtx, prog, NewRoot(nil, resolver...))
 	analyzer.AnalyzeProgram(ctx)
-	Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	if len(warnings) == 0 {
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+	} else {
+		matchers := make([]any, len(warnings))
+		for i, w := range warnings {
+			matchers[i] = HaveField("Code", w.Code)
+		}
+		Expect(*ctx.Diagnostics).To(ConsistOf(matchers...))
+	}
 	return ctx
 }
 
@@ -127,7 +142,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It(
@@ -144,7 +159,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 				ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 				analyzer.AnalyzeProgram(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 				blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 				varScope := MustSucceed(blockScope.Resolve(ctx, "value"))
@@ -165,7 +180,7 @@ var _ = Describe("Analyzer Integration", func() {
 			`))
 			ctx := context.NewRoot(bCtx, prog, NewRoot(nil, globalResolver...))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			funcScope := MustSucceed(ctx.Scope.Resolve(ctx, "test"))
 			blockScope := MustSucceed(FirstChildOfKind(funcScope, symbol.KindBlock))
 			yScope := MustSucceed(blockScope.Resolve(ctx, "y"))
@@ -345,7 +360,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x := 42 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -419,7 +434,7 @@ var _ = Describe("Analyzer Integration", func() {
 				block := MustSucceed(parser.ParseBlock("{ x f32 := 100 }"))
 				ctx := context.NewRoot(bCtx, block, nil)
 				analyzer.AnalyzeBlock(ctx)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 
 				blocks := ctx.Scope.FilterChildrenByKind(symbol.KindBlock)
 				Expect(blocks).To(HaveLen(1))
@@ -446,7 +461,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -483,7 +498,7 @@ var _ = Describe("Analyzer Integration", func() {
 				progCtx := context.NewRoot(bCtx, prog, nil)
 				blockCtx := progCtx.Child(block)
 				analyzer.AnalyzeBlock(blockCtx)
-				Expect(blockCtx.Diagnostics.Ok()).To(BeTrue())
+				Expect(blockCtx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 	})
@@ -1748,7 +1763,7 @@ sequence main() {
 				},
 			))
 			analyzer.AnalyzeProgram(ctx)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			var fn *symbol.Symbol
 			for _, c := range ctx.Scope.Children() {
 				if _, ok := c.AST.(parser.IFunctionContext); ok {
@@ -1777,11 +1792,7 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main()`)
-			Expect(*ctx.Diagnostics).To(HaveLen(1))
-			Expect(
-				(*ctx.Diagnostics)[0].Code,
-			).To(Equal(codes.DeclarationAfterStep.Code))
+			true => main()`, codes.DeclarationAfterStep)
 			Expect((*ctx.Diagnostics)[0].Severity).To(
 				Equal(protocol.DiagnosticSeverityWarning),
 			)
@@ -1789,19 +1800,17 @@ var _ = Describe("Declaration order", func() {
 	)
 
 	It("Should warn on a declaration after a flow in a stage", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+		analyzeAndExpect(bCtx, `
 			import time
 			stage main() {
 			    time.wait(1s)
 			    x := 1
 			}
-			true => main()`)
-		Expect(*ctx.Diagnostics).To(HaveLen(1))
-		Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.DeclarationAfterStep.Code))
+			true => main()`, codes.DeclarationAfterStep)
 	})
 
 	It("Should warn once per late declaration", func(bCtx SpecContext) {
-		ctx := analyzeAndExpect(bCtx, `
+		analyzeAndExpect(bCtx, `
 			import time
 			sequence main() {
 			    base := 1
@@ -1819,11 +1828,11 @@ var _ = Describe("Declaration order", func() {
 			        time.wait(1s)
 			    }
 			}
-			true => main()`)
-		Expect(*ctx.Diagnostics).To(HaveLen(3))
-		for _, d := range *ctx.Diagnostics {
-			Expect(d.Code).To(Equal(codes.DeclarationAfterStep.Code))
-		}
+			true => main()`,
+			codes.DeclarationAfterStep,
+			codes.DeclarationAfterStep,
+			codes.DeclarationAfterStep,
+		)
 	})
 
 	It("Should accept declarations before the steps", func(bCtx SpecContext) {

@@ -73,12 +73,15 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		mu      sync.Mutex
 		handled []error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, failing, db, stop = nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {

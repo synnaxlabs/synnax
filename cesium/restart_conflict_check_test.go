@@ -32,6 +32,9 @@ var _ = Describe(
 			mu      sync.Mutex
 			handled []error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db = nil })
+		})
 		reports := func() []error {
 			mu.Lock()
 			defer mu.Unlock()
@@ -53,6 +56,7 @@ var _ = Describe(
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(opened.Close(ctx)).To(Succeed()) },
 			)
+			StartRun(opened.Run)
 			db = opened
 			createWithIndex(ctx, db, idx, data, telem.Int64T)
 			for _, seconds := range sessions {
@@ -101,24 +105,28 @@ var _ = Describe(
 			return out
 		}
 
-		DescribeTable("Should drop the write with one report and no error, change "+
-			"nothing, and let the other writer go on", func(
+		// conflict opens the database with o and the sessions of stamps, and opens a
+		// writer d that writes at second first. It then opens a writer e that writes
+		// values from second start, which claims a stamp that d wrote.
+		conflict := func(
 			ctx SpecContext,
 			sessions [][]int,
 			first, start int,
 			values []int64,
 			o ...cesium.Option,
-		) {
+		) (d, e *cesium.Writer) {
+			GinkgoHelper()
 			create(ctx, sessions, o...)
-			d := open(ctx, first)
+			d = open(ctx, first)
 			MustSucceed2(d.Write(ctx, frame(int64(10*first)), nil))
-			e := open(ctx, start)
+			e = open(ctx, start)
 			MustSucceed2(e.Write(ctx, frame(values...), nil))
-			for s := 10; s <= 13; s++ {
-				Expect(at(ctx, s)).To(BeEmpty())
-			}
-			MustSucceed2(d.Write(ctx, frame(int64(10*(first+1))), nil))
-			MustSucceed2(d.Commit(ctx, nil))
+			return d, e
+		}
+		// expectOnlyWritten expects that the seconds from 10 to 13 hold only the two
+		// samples that d wrote from second first.
+		expectOnlyWritten := func(ctx SpecContext, first int) {
+			GinkgoHelper()
 			for s := 10; s <= 13; s++ {
 				if s == first || s == first+1 {
 					Expect(at(ctx, s)).To(Equal([]int64{int64(10 * s)}))
@@ -126,12 +134,15 @@ var _ = Describe(
 					Expect(at(ctx, s)).To(BeEmpty())
 				}
 			}
-			Expect(d.Close(ctx)).To(Succeed())
-			Expect(e.Close(ctx)).To(Succeed())
+		}
+		expectOneReport := func() {
+			GinkgoHelper()
 			Eventually(reports).Should(HaveLen(1))
 			Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
 			Expect(reports()).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
-		},
+		}
+		// conflicts are the writes that claim a stamp that the other writer wrote.
+		conflicts := []TableEntry{
 			Entry(
 				"at the stamp of the first sample of the other writer",
 				[][]int{{10, 11, 12, 13}},
@@ -172,6 +183,28 @@ var _ = Describe(
 				[]int64{100, 101, 102, 103, 104},
 				cesium.WithFileSizeCap(8*telem.Byte),
 			),
+		}
+
+		DescribeTable("Should drop the write with one report and no error, change "+
+			"nothing, and let the other writer go on", func(
+			ctx SpecContext,
+			sessions [][]int,
+			first, start int,
+			values []int64,
+			o ...cesium.Option,
+		) {
+			d, e := conflict(ctx, sessions, first, start, values, o...)
+			for s := 10; s <= 13; s++ {
+				Expect(at(ctx, s)).To(BeEmpty())
+			}
+			MustSucceed2(d.Write(ctx, frame(int64(10*(first+1))), nil))
+			MustSucceed2(d.Commit(ctx, nil))
+			expectOnlyWritten(ctx, first)
+			Expect(d.Close(ctx)).To(Succeed())
+			Expect(e.Close(ctx)).To(Succeed())
+			expectOneReport()
+		},
+			conflicts,
 		)
 
 		DescribeTable("Should commit the domain of the other writer up to the drop, "+
@@ -182,11 +215,7 @@ var _ = Describe(
 			values []int64,
 			o ...cesium.Option,
 		) {
-			create(ctx, sessions, o...)
-			d := open(ctx, first)
-			MustSucceed2(d.Write(ctx, frame(int64(10*first)), nil))
-			e := open(ctx, start)
-			MustSucceed2(e.Write(ctx, frame(values...), nil))
+			d, e := conflict(ctx, sessions, first, start, values, o...)
 			By("Committing the writer whose write dropped")
 			end, skipped := MustSucceed2(e.Commit(ctx, nil))
 			committed := at(ctx, first)
@@ -197,57 +226,10 @@ var _ = Describe(
 			Expect(skipped).To(BeFalse())
 			Expect(end).To(Equal(telem.TimeStamp(first)*telem.SecondTS + 1))
 			Expect(committed).To(Equal([]int64{int64(10 * first)}))
-			for s := 10; s <= 13; s++ {
-				if s == first || s == first+1 {
-					Expect(at(ctx, s)).To(Equal([]int64{int64(10 * s)}))
-				} else {
-					Expect(at(ctx, s)).To(BeEmpty())
-				}
-			}
-			Eventually(reports).Should(HaveLen(1))
-			Consistently(reports, 250*time.Millisecond).Should(HaveLen(1))
-			Expect(reports()).To(ConsistOf(MatchError(index.ErrDiscontinuous)))
+			expectOnlyWritten(ctx, first)
+			expectOneReport()
 		},
-			Entry(
-				"at the stamp of the first sample of the other writer",
-				[][]int{{10, 11, 12, 13}},
-				10,
-				10,
-				[]int64{110},
-			),
-			Entry(
-				"from a stamp before the samples of the other writer into them",
-				[][]int{{10, 11, 12, 13}},
-				11,
-				10,
-				[]int64{100, 101},
-			),
-			Entry(
-				"from a stamp before the samples of the other writer past the last "+
-					"stamp of the index",
-				[][]int{{10, 11, 12, 13}},
-				11,
-				10,
-				[]int64{100, 101, 102, 103, 104},
-			),
-			Entry(
-				"from a stamp before the samples of the other writer past the last "+
-					"stamp of the index, with each stamp of the index in its own file",
-				[][]int{{10, 11, 12, 13}},
-				12,
-				10,
-				[]int64{100, 101, 102, 103, 104},
-				cesium.WithFileSizeCap(8*telem.Byte),
-			),
-			Entry(
-				"from a stamp before the samples of the other writer past the last "+
-					"file of a run of index files, before a later index domain",
-				[][]int{{10, 11, 12, 13}, {20, 21, 22}},
-				12,
-				10,
-				[]int64{100, 101, 102, 103, 104},
-				cesium.WithFileSizeCap(8*telem.Byte),
-			),
+			conflicts,
 		)
 	},
 )

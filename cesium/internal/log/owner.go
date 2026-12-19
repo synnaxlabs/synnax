@@ -100,7 +100,8 @@ type Config struct {
 	OnDurable func(sequence uint64, records []Record)
 	// OnRefused gets the records of each entry that the log refuses and the error that
 	// refuses it, before the entry's ack. The log calls it on its step, or on the
-	// caller of Append for an entry refused at once. It must return at once.
+	// caller of Append for an entry refused at once. It must return at once. The log
+	// does not hold the entry, unless the error wraps ErrSyncFailed.
 	//
 	// [REQUIRED]
 	OnRefused func(records []Record, err error)
@@ -221,7 +222,6 @@ type Log struct {
 	size int64
 	gen  uint64
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		queue   []pending
@@ -314,7 +314,6 @@ func newLog(cfg Config) (*Log, error) {
 		cfg:     cfg,
 		gen:     cfg.Generation,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
@@ -433,18 +432,20 @@ func (l *Log) refused(records []Record, err error) {
 }
 
 // refuseFit refuses p, which did not fit, with err and the last failure of the next log
-// file, if any. When the flush of the entries ahead of p failed, it refuses p with
-// failed alone. A refused fenced entry stops every later fenced entry until the next
-// log file.
+// file, if any. An entry that is too large for an empty log gets err alone. When the
+// flush of the entries ahead of p failed, it refuses p with failed alone. A refused
+// fenced entry stops every later fenced entry until the next log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
 	l.fencedFull = l.fencedFull || p.fenced
-	l.mu.Lock()
-	err = errors.Join(err, l.mu.prepareErr)
-	l.mu.Unlock()
+	if l.inside(p, FramesStart, int64(FrameHeaderSize+len(p.entry))) {
+		l.mu.Lock()
+		err = errors.Join(err, l.mu.prepareErr)
+		l.mu.Unlock()
+	}
 	l.refuse(p, err)
 }
 
@@ -475,7 +476,6 @@ func (l *Log) signal() {
 // close of the file. A failed sync fails the log, whose queued and later entries fail
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
-	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
 	var after <-chan struct{}
 	done := ctx.Done()
@@ -496,9 +496,6 @@ func (l *Log) Run(ctx context.Context) error {
 		}
 	}
 }
-
-// Done returns a channel that closes once Run returns.
-func (l *Log) Done() <-chan struct{} { return l.exit }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark.
@@ -604,6 +601,16 @@ func (l *Log) write(queue []pending) {
 	flush()
 }
 
+// inside reports whether a frame of size bytes at start, which ends with entry p, stays
+// inside the frame limit and the end limit of p.
+func (l *Log) inside(p pending, start, size int64) bool {
+	limit := l.size - 2*BlockSize
+	if p.fenced {
+		limit = l.size - l.cfg.DeleteReserve
+	}
+	return size <= MaxFrame && start+size <= limit
+}
+
 // fits returns an error that wraps errFull when a frame of size bytes at start, which
 // ends with entry p, passes its end limit, or when p is fenced and a fenced entry did
 // not fit in the log before it. An idle mark and the clean last mark must still fit
@@ -616,11 +623,7 @@ func (l *Log) fits(p pending, start, size int64) error {
 			l.gen,
 		)
 	}
-	limit := l.size - 2*BlockSize
-	if p.fenced {
-		limit = l.size - l.cfg.DeleteReserve
-	}
-	if size > MaxFrame || start+size > limit {
+	if !l.inside(p, start, size) {
 		return errors.Wrapf(
 			errFull,
 			"an entry of %d bytes does not fit in log %d",
@@ -674,10 +677,14 @@ func (l *Log) writeFrame(start int64) error {
 }
 
 // mark writes and syncs a frame with no entry at the next block boundary, which
-// confirms every frame before it.
+// confirms every frame before it. It writes nothing when a recovery entry took the last
+// block of the log.
 func (l *Log) mark(clean bool) {
 	l.frame = Frame{Sequence: l.seq, PrevCRC: l.prevCRC, Clean: clean}
 	start := (l.lastEnd + BlockSize - 1) &^ (BlockSize - 1)
+	if start+int64(l.frame.Size()) > l.size {
+		return
+	}
 	if err := l.writeFrame(start); err == nil {
 		l.markDue = false
 	}

@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -36,7 +38,7 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append(
 			[]cesium.Option{
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			},
@@ -365,6 +367,45 @@ var _ = Describe("Writer stretches on the pointer log", func() {
 			Expect(of[second(15)]).To(Equal(of[second(14)].AddSamples(1)))
 		},
 	)
+
+	It("Should keep the time between two segments of one stretch after a switch "+
+		"and a reopen", func(ctx SpecContext) {
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		open(ctx, cesium.WithClock(clock), cesium.WithPartSize(1),
+			cesium.WithFileSizeCap(16))
+		w := bounded(ctx, second(10))
+		write(ctx, w, second(10), second(11), second(12))
+		MustSucceed2(w.Commit(ctx, nil))
+		write(ctx, w, second(14), second(15), second(16))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		// Both commits sealed their segments. One switch writes the part.
+		Eventually(func() (bool, error) {
+			clock.Advance(25 * time.Hour)
+			return fs.Exists("0000000000000002.head")
+		}).Should(BeTrue())
+		Expect(fs.Exists(partFile)).To(BeTrue())
+		stop()
+		Expect(db.Close(ctx)).To(Succeed())
+		open(ctx)
+		of := alignments(ctx)
+		Expect(of[second(14)]).To(Equal(of[second(12)].AddSamples(1)))
+		other, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    second(13),
+			Bounded:  true,
+		})
+		if err == nil {
+			Expect(other.Close(ctx)).To(Succeed())
+		}
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("inside its stored data")),
+		))
+	})
 
 	It("Should refuse a writer that starts in the gap that a session that went on "+
 		"stores", func(ctx SpecContext) {

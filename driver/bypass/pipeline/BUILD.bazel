@@ -13,6 +13,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "pipeline",
+    srcs = ["factory.cpp"],
     hdrs = [
         "factory.h",
         "forwarder.h",
@@ -33,6 +34,7 @@ cc_library(
         "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -109,7 +111,10 @@ cc_test(
 cc_test(
     name = "factory_test",
     srcs = ["factory_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp/testutil",
         "//driver/bypass",

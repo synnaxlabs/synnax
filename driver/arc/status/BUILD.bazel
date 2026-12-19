@@ -12,11 +12,15 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "status",
-    srcs = ["keys.cpp"],
+    srcs = [
+        "keys.cpp",
+        "status.cpp",
+    ],
     hdrs = [
         "keys.h",
         "status.h",
     ],
+    implementation_deps = ["//core/pkg/transport/grpc:status_grpc"],
     visibility = ["//visibility:public"],
     deps = [
         "//arc/cpp/program",
@@ -29,6 +33,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/fs:file",
         "//x/cpp/telem",
+        "@abseil-cpp//absl/log",
     ],
 )
 
@@ -48,7 +53,10 @@ cc_test(
 cc_test(
     name = "status_test",
     srcs = ["status_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":status",
         "//arc/cpp/runtime/errors",

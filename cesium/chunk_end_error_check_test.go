@@ -29,6 +29,9 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		db     *cesium.DB
 		keys   []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { faulty, db = nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		faulty = WrapFaultyFS(fs.NewMem())
 		// A file size cap of one byte puts each write in its own file.
