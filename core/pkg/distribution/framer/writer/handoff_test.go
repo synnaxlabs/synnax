@@ -240,8 +240,8 @@ var _ = Describe("Writes across a handoff", func() {
 			DeferClose(high)
 			highWrites := write(high, frameOf(keys, 11, 2))
 			release()
-			Expect(receive(ctx, lowWrites)).To(Succeed())
-			Expect(receive(ctx, highWrites)).To(Succeed())
+			Expect(receive(ctx, lowWrites)).To(BeTrue())
+			Expect(receive(ctx, highWrites)).To(BeTrue())
 			var first, second relay.Response
 			Eventually(ctx, r.Outlet()).Should(Receive(&first))
 			Eventually(ctx, r.Outlet()).Should(Receive(&second))
@@ -869,8 +869,8 @@ var _ = Describe("Writes across a handoff", func() {
 				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
 			)
 			fs.free()
-			Expect(receive(ctx, lowWrites)).To(BeTrue())
-			Expect(receive(ctx, highWrites)).To(BeTrue())
+			Expect(receive(ctx, lowWrites)).To(Succeed())
+			Expect(receive(ctx, highWrites)).To(Succeed())
 			if !autoCommit {
 				MustSucceed2(high.Commit())
 			}
