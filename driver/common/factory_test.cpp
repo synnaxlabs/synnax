@@ -50,7 +50,6 @@ public:
     bool should_fail = false;
 };
 
-/// @brief it should create a new task when type does not exist on rack.
 /// @brief TestFactory creates and configures the tasks of a factory on a rack of a
 /// live Core.
 class TestFactory : public ::testing::Test {
@@ -101,10 +100,12 @@ protected:
     }
 };
 
+/// @brief it should create a new task when type does not exist on rack.
 TEST_F(TestFactory, TestCreateIfTypeNotExistsOnRack_NewTask) {
     auto task = this->task_of("test_task");
     auto created = ASSERT_NIL_P(create_if_type_not_exists_on_rack(this->rack, task));
     ASSERT_TRUE(created);
+    ASSERT_FALSE(task.key.is_nil());
     ASSERT_EQ(task.rack, this->rack.key);
     ASSERT_EQ(task.name, "test_task");
     ASSERT_EQ(task.type, SYNTHETIC_TASK_TYPE);
