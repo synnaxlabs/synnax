@@ -112,6 +112,21 @@ var _ = Describe("WaitRemoved", func() {
 			Expect(fs.Exists(dirOf(idx))).To(BeFalse())
 		})
 
+		It("Should return a removal of the index that fails during the wait", func(
+			ctx SpecContext,
+		) {
+			waited := wait(ctx, idx)
+			Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
+			dir := dirOf(idx)
+			fs.prefix.Store(&dir)
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Eventually(waited).Should(Receive(SatisfyAll(
+				MatchError(errRemoveRefused),
+				beMarked(cesium.ErrRemoveFailed),
+			)))
+			Eventually(errs).Should(Receive(MatchError(errRemoveRefused)))
+		})
+
 		It("Should return an error when Run returns before the removal", func(
 			ctx SpecContext,
 		) {

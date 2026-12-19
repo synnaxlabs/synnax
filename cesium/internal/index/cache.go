@@ -37,7 +37,8 @@ type indexCount struct {
 }
 
 // The from of each key below is the alignment that a lookup from a Sample starts at. It
-// is zero for a lookup by time, since no sample has the alignment zero.
+// is zero for a lookup by time. Only the pointer log looks up from a Sample, and it
+// numbers alignments from 1, so no Sample has the alignment zero.
 
 type distanceKey struct {
 	idx        *Domain
