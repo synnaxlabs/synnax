@@ -808,6 +808,45 @@ folder, so that user owns the files that it writes.
 
 <Divider.Divider x />
 
+## Repair
+
+The `repair` command settles a Core that refuses its data because the telemetry files
+belong to a database other than the one that the metadata store records. Stop the Core
+first. Without `--data`, the command uses the data folder of the
+[Core service](#service), or `synnax-data` when there is no service. Give one of two
+flags. The command says what it keeps and asks before it writes. It changes nothing when
+the metadata store and the telemetry files agree.
+
+After an undo of an update, use `--convert`. It moves the files of the new storage
+layout aside, with names that end in `.undone`, and the next start converts the old
+files again. The data then lacks the telemetry written between the update and the undo,
+which stays in the `.undone` files:
+
+```bash
+synnax repair --convert
+```
+
+After a lost or restored metadata store, or after a start on another telemetry folder,
+use `--adopt`. It keeps every telemetry file, and records their database in the metadata
+store. Do not use it after an undo of an update: the data then lacks the telemetry that
+the older Core wrote after the undo:
+
+```bash
+synnax repair --adopt
+```
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--adopt` -> keep the telemetry files, and record their database in the metadata
+  store.
+- `--convert` -> move the files of the new storage layout aside, so the next start
+  converts the old files again.
+- `--yes` -> repair without asking. Without a terminal, the command needs it.
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
 ## Version
 
 The `version` command, or `synnax --version`, prints the version of the Core:
