@@ -16,7 +16,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,6 +28,8 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/synnax/cmd/repair"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -250,17 +254,24 @@ var _ = Describe("Repair", func() {
 			Expect(stamps(ctx, dir)).To(Equal([]telem.TimeStamp{1 * telem.SecondTS}))
 		})
 
-		DescribeTable("Should refuse a repair with no flag or both, and change nothing",
-			func(ctx SpecContext, args ...string) {
-				Expect(runRepair(dir, args...)).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("give --adopt or --convert")),
-				))
-				expectRefused(ctx)
-			},
-			Entry("no flag", "--yes"),
-			Entry("both flags", "--adopt", "--convert", "--yes"),
-		)
+		It("Should refuse a repair with both flags, and change nothing", func(
+			ctx SpecContext,
+		) {
+			Expect(runRepair(dir, "--adopt", "--convert", "--yes")).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("give --adopt or --convert, not both")),
+			))
+			expectRefused(ctx)
+		})
+
+		It("Should name both flags when a repair with no flag finds the files of "+
+			"another database, and change nothing", func(ctx SpecContext) {
+			Expect(runRepair(dir, "--yes")).Error().To(And(
+				MatchError(cesium.ErrIdentity),
+				MatchError(ContainSubstring("`synnax repair --adopt`")),
+			))
+			expectRefused(ctx)
+		})
 
 		It("Should take neither the flags nor the answer from the environment", func(
 			ctx SpecContext,
@@ -271,8 +282,7 @@ var _ = Describe("Repair", func() {
 			viper.SetEnvPrefix("synnax")
 			viper.AutomaticEnv()
 			DeferCleanup(viper.Reset)
-			Expect(runRepair(dir)).Error().
-				To(MatchError(ContainSubstring("give --adopt or --convert")))
+			Expect(runRepair(dir)).Error().To(MatchError(cesium.ErrIdentity))
 			out, err := runRepair(dir, "--adopt")
 			Expect(err).To(MatchError(ContainSubstring("--yes")))
 			Expect(out).To(ContainSubstring("--adopt keeps every telemetry file"))
@@ -304,17 +314,183 @@ var _ = Describe("Repair", func() {
 		Entry("--convert", "--convert"),
 	)
 
-	It("Should name both cases in the help text", func() {
+	It("Should name each way in the help text", func() {
 		var out bytes.Buffer
 		cmd := repair.NewCmd()
 		cmd.SetOut(&out)
 		cmd.SetArgs([]string{"--help"})
 		Expect(cmd.Execute()).To(Succeed())
 		Expect(out.String()).To(And(
+			ContainSubstring("With no flag, the command finds the damage of the "+
+				"telemetry files"),
 			ContainSubstring("--adopt keeps every telemetry file. Use it after a lost "+
 				"or restored metadata store"),
 			ContainSubstring("--convert goes back to the old files. Use it after an "+
 				"undo of the update that converted the files."),
 		))
+	})
+
+	Describe("damage of the telemetry files", func() {
+		damage := func(ctx SpecContext) {
+			GinkgoHelper()
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3},
+				[]telem.TimeStamp{4})
+			BreakCommit(dir, 3*telem.SecondTS)
+		}
+		expectCorrupt := func(ctx SpecContext) {
+			GinkgoHelper()
+			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+				To(MatchError(ContainSubstring("corrupt")))
+		}
+
+		It("Should list the damage and refuse, naming --yes, with no terminal", func(
+			ctx SpecContext,
+		) {
+			damage(ctx)
+			out, err := runRepair(dir)
+			Expect(err).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("--yes")),
+			))
+			Expect(out).To(And(
+				ContainSubstring("Bad frames in the storage log"),
+				ContainSubstring("Data to rebuild"),
+			))
+			expectCorrupt(ctx)
+		})
+
+		It("Should repair with --yes, so the Core opens the data", func(
+			ctx SpecContext,
+		) {
+			damage(ctx)
+			Expect(MustSucceed(runRepair(dir, "--yes"))).
+				To(ContainSubstring("Repaired. The Core can start."))
+			Expect(Stamps(ctx, dir)).To(HaveLen(4))
+		})
+
+		It("Should repair on a yes answer, after the list", func(ctx SpecContext) {
+			damage(ctx)
+			out := MustSucceed(runRepairIn(strings.NewReader("y\n"), dir))
+			Expect(out).To(MatchRegexp(
+				`(?s)Bad frames in the storage log.*Repair the data\? \[y/N\] .*` +
+					`Repaired\. The Core can start\.`,
+			))
+			Expect(Stamps(ctx, dir)).To(HaveLen(4))
+		})
+
+		It("Should change nothing on an answer that is not yes", func(ctx SpecContext) {
+			damage(ctx)
+			logFile := filepath.Join(dir, "cesium", "0000000000000001.log")
+			before := MustSucceed(os.ReadFile(logFile))
+			out := MustSucceed(runRepairIn(strings.NewReader("n\n"), dir))
+			Expect(out).To(And(
+				ContainSubstring("Bad frames in the storage log"),
+				HaveSuffix("[y/N] \nChanged nothing.\n"),
+			))
+			Expect(os.ReadFile(logFile)).To(Equal(before))
+			expectCorrupt(ctx)
+		})
+
+		It("Should list old files that stay in place before and after confirmation",
+			func(ctx SpecContext) {
+				damage(ctx)
+				key := strconv.Itoa(int(IndexKey))
+				path := filepath.Join(dir, "cesium", key)
+				empty := filepath.Join(path, "2.domain")
+				old := filepath.Join(path, "10.domain")
+				Expect(os.WriteFile(old, []byte("data"), 0o600)).To(Succeed())
+				Expect(os.WriteFile(empty, nil, 0o600)).To(Succeed())
+				preview, err := runRepair(dir)
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(preview).To(ContainSubstring(
+					"Old files left in place without a segment\nFILE\n" +
+						key + "/2.domain\n" + key + "/10.domain\n",
+				))
+				Expect(preview).NotTo(ContainSubstring("Files to set aside"))
+				out := MustSucceed(runRepair(dir, "--yes"))
+				Expect(out).To(HavePrefix(preview))
+				Expect(out).To(ContainSubstring("Repaired. The Core can start."))
+				Expect(os.ReadFile(old)).To(Equal([]byte("data")))
+				Expect(os.ReadFile(empty)).To(BeEmpty())
+				Expect(runRepair(dir)).
+					To(Equal("Nothing to repair: the database opens.\n"))
+			})
+
+		It("Should list the samples that a segment file cut short lacks, with their "+
+			"time range", func(ctx SpecContext) {
+			damage(ctx)
+			files := MustSucceed(
+				filepath.Glob(filepath.Join(dir, "cesium", "*", "*.seg")),
+			)
+			Expect(files).To(HaveLen(1))
+			// The four stamps take 32 bytes.
+			Expect(os.Truncate(files[0], 8)).To(Succeed())
+			out := MustSucceed(runRepair(dir, "--yes"))
+			tr := (1 * telem.SecondTS).Range(4*telem.SecondTS + 1)
+			Expect(out).To(MatchRegexp(
+				`%d +%[1]d/0000000000000001\.seg +3 +24 +%s +its file holds 8 of its 32 `+
+					`committed bytes`,
+				IndexKey,
+				regexp.QuoteMeta(tr.String()),
+			))
+			Expect(out).To(And(
+				ContainSubstring("To keep it, copy these files"),
+				ContainSubstring("Repaired. The Core can start."),
+			))
+		})
+
+		It("Should list a segment file that is gone first, with the data that it "+
+			"times, and say to put it back", func(ctx SpecContext) {
+			WriteSyncedData(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3},
+				[]telem.TimeStamp{4})
+			BreakCommit(dir, 3*telem.SecondTS)
+			files := MustSucceed(filepath.Glob(filepath.Join(
+				dir, "cesium", strconv.Itoa(int(IndexKey)), "*.seg",
+			)))
+			Expect(files).To(HaveLen(1))
+			Expect(os.Remove(files[0])).To(Succeed())
+			out, err := runRepair(dir)
+			Expect(err).To(MatchError(validate.ErrValidation))
+			file := `/[0-9a-f]{16}\.seg`
+			Expect(out).To(MatchRegexp(
+				`^\nSegments whose files are gone\nCHANNEL +FILE +TIME RANGE\n`+
+					`%d +%[1]d%s +%s\n\nData that loses its stamps\n`+
+					`CHANNEL +FILE +SAMPLES +BYTES +TIME RANGE\n%d +%[4]d%[2]s +2 +16 `,
+				IndexKey,
+				file,
+				regexp.QuoteMeta(
+					(1 * telem.SecondTS).Range(4*telem.SecondTS+1).String(),
+				),
+				DataKey,
+			))
+			Expect(
+				out,
+			).To(ContainSubstring("Put the files back in the cesium directory"))
+		})
+
+		It("Should say that data that opens has nothing to repair", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2})
+			Expect(runRepair(dir)).
+				To(Equal("Nothing to repair: the database opens.\n"))
+		})
+
+		It("Should refuse while an update of the data did not commit, and change "+
+			"nothing", func(ctx SpecContext) {
+			damage(ctx)
+			Expect(os.WriteFile(
+				filepath.Join(dir, "UPDATING"),
+				[]byte("backup\n0.60.0"),
+				0o600,
+			)).To(Succeed())
+			out, err := runRepair(dir, "--yes")
+			Expect(err).To(MatchError(func(err error) bool {
+				return errors.Is(err, storage.ErrUpdatePending)
+			}, "storage.ErrUpdatePending"))
+			Expect(out).To(BeEmpty())
+			Expect(os.Remove(filepath.Join(dir, "UPDATING"))).To(Succeed())
+			expectCorrupt(ctx)
+		})
 	})
 })
