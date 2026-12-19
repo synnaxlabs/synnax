@@ -330,8 +330,11 @@ func (db *DB) removeDirs(names ...string) {
 // clocks. A record of keys in a part that is not packed can make it return each clock
 // of that part, also one that keys do not use in tr; DeleteTimeRange skips such a
 // clock. It never returns a clock with a channel, such as an index. The answer can be
-// old once it returns, and the delete checks it again. On the old layout, it returns no
-// clock. It returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
+// old once it returns, and the delete checks it again. A part that it cannot read goes
+// to the error handler, and it leaves out each clock that it could find or prove
+// unused only through that part, so the delete of keys goes on and the clock stays for
+// a later delete. On the old layout, it returns no clock. It returns ErrDBClosed after
+// Close, and the error of ctx when ctx ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
 	keys []ChannelKey,

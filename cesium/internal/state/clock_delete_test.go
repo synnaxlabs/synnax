@@ -112,4 +112,32 @@ var _ = Describe("The free parts of a clock delete", func() {
 			Expect(spans(d)).To(Equal([]telem.TimeRange{{Start: 0, End: 100}}))
 			Expect(d.Release()).To(Succeed())
 		})
+
+	It("Should take the stamps of each clock that no key uses when the delete names "+
+		"no key", func() {
+		snap := sample()
+		// Clock 9 holds stamps from 60 to 70 that no key uses.
+		snap.Channels = append(snap.Channels, state.NewChannel(9, state.Segment{
+			ID: 11, Clock: 9, Version: 1, DataType: 7, Sealed: true,
+			Length: 16, TailCRC: 5,
+			Pointers: state.NewPointers(pointer(3, 0, 60, 70, 0, 16, 2)),
+		}))
+		s = MustSucceed(state.Open(config(&appended{}), snap))
+		run(s)
+		d := MustSucceed(s.BeginDelete(nil, s.Drops(), 0, 100, 5, 9))
+		// Key 6 keeps the stamps of clock 5 from 10 to 30.
+		Expect(d.Free).To(ConsistOf(
+			SatisfyAll(
+				HaveField("Ends.Key", uint32(5)),
+				HaveField("Start", telem.TimeStamp(31)),
+				HaveField("End", telem.TimeStamp(100)),
+			),
+			SatisfyAll(
+				HaveField("Ends.Key", uint32(9)),
+				HaveField("Start", telem.TimeStamp(0)),
+				HaveField("End", telem.TimeStamp(100)),
+			),
+		))
+		Expect(d.Release()).To(Succeed())
+	})
 })

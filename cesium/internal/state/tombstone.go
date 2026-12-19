@@ -807,7 +807,8 @@ func (r *beginDeleteRequest) run(s *State) {
 	for _, clock := range r.clocks {
 		ch := s.core.channels[clock]
 		if ch == nil || s.core.intents.Contains(clock) || r.d.keys.Contains(clock) ||
-			!r.d.whole && !s.usesClock(r.d.keys, pres, clock, r.start, last) {
+			!r.d.whole && len(r.keys) > 0 &&
+				!s.usesClock(r.d.keys, pres, clock, r.start, last) {
 			continue
 		}
 		pl, _ := r.d.pre.of(ch, r.start, last)
@@ -1018,7 +1019,8 @@ func outside(in span, used []span) []span {
 //
 // BeginDelete also takes the free parts of clocks in the range: the stamps of each
 // clock that a key of keys uses there and that no key outside keys uses. It returns
-// them in Free. A writer claim of a clock never refuses the delete, and the stamps
+// them in Free. A delete that names no key takes the stamps of each clock in the range
+// that no key uses. A writer claim of a clock never refuses the delete, and the stamps
 // that it reaches are not free. Each free part takes a claim of the delete, which
 // writers wait for as they wait for the claim of a key. A clock that keys holds or that
 // the state does not hold gets no part.
