@@ -7,23 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/bus/testutil/testutil.h"
+#include "driver/common/write_task.h"
+#include "driver/pipeline/testutil/pipeline.h"
+#include "driver/task/task.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 
@@ -61,6 +71,14 @@ Sink create_sink() {
         {valve()},
     };
 }
+
+/// @returns a float channel with key and name.
+synnax::channel::Channel
+command(const synnax::channel::Key key, const std::string &name) {
+    auto ch = testutil::channel(key, x::telem::FLOAT64_T, 0);
+    ch.name = name;
+    return ch;
+}
 }
 
 /// @brief it should give the name of each command channel, and nothing for another
@@ -86,6 +104,85 @@ TEST(Sink, RefusesACommandOutOfRange) {
     EXPECT_EQ(sink.take_warning().message, "Skipped invalid command");
     EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{2});
     ASSERT_NIL(sink.stop());
+}
+
+/// @brief it should drop and name each command of a first message that the device did
+/// not take within the command age, when the control pipeline sends the message again.
+TEST(Sink, DropsEachCommandOfFailedFirstMessage) {
+    const auto heater = command(1, "heater");
+    const auto pump = command(2, "pump");
+    const auto heater_field = testutil::text_field("heater");
+    const auto pump_field = testutil::text_field("pump", 1);
+    auto ic = testutil::text_icd(heater_field);
+    std::get<synnax::icd::TextPayload>(ic.messages[0].payload)
+        .fields.emplace_back(pump_field);
+    // Neither field has a default, so the heater command waits for a pump command.
+    auto target = testutil::write_target(ic, heater_field, heater.key);
+    target.message.bindings.push_back(
+        testutil::write_target(ic, pump_field, pump.key).message.bindings[0]
+    );
+    const pipeline::testutil::Clock clock;
+    const auto failure_time = x::telem::MINUTE;
+    // Each write opens the device again. The open fails and moves the clock past the
+    // command age, so the retry of a failed message finds its commands too old.
+    const auto conn = std::make_shared<transport::Connection>(
+        transport::Connection::Config{
+            .open = [clock, failure_time]
+            -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
+                clock.advance(failure_time);
+                return {
+                    nullptr,
+                    x::errors::Error(transport::UNREACHABLE_ERROR, "device is off")
+                };
+            },
+            .min_backoff = x::telem::TimeSpan::ZERO(),
+        }
+    );
+    auto commands = std::make_shared<std::vector<x::telem::Frame>>();
+    commands->emplace_back(heater.key, x::telem::Series(1.0));
+    commands->emplace_back(pump.key, x::telem::Series(5.0));
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    common::WriteTask task(
+        synnax::task::Task{.key = x::uuid::create(), .name = "heater and pump"},
+        ctx,
+        x::breaker::Config{
+            .name = "heater and pump",
+            .base_interval = x::telem::MILLISECOND,
+            .max_retries = x::breaker::RETRY_INFINITELY,
+            .scale = 1,
+        },
+        std::make_unique<Sink>(
+            [conn] { return std::pair{conn, x::errors::NIL}; },
+            ASSERT_NIL_P(
+                Sender::create(
+                    {target},
+                    {ic},
+                    {{heater.key, heater}, {pump.key, pump}},
+                    {},
+                    false
+                )
+            ),
+            std::vector{heater, pump}
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({heater.key, pump.key}, commands),
+        common::MAX_COMMAND_AGE,
+        clock.now()
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(task.start("start", cancel));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return ctx->last_status().message; },
+        std::string("Dropped commands"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+    EXPECT_EQ(
+        ctx->last_status().description,
+        "The hardware did not take the last commands on heater, pump within 5 s. "
+        "device is off. Check the hardware, then send the commands again."
+    );
+    task.stop("", false);
 }
 
 /// @brief it should name only the channel of a refused command when the same write
