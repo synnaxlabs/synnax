@@ -139,6 +139,9 @@ var _ = Describe("Delete crashes", func() {
 		db   *cesium.DB
 		stop func()
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { disk, m, db, stop = nil, nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		disk = MustSucceed(fault.New(fault.Config{}))
 		m = &imager{

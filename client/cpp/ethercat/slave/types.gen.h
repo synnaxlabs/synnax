@@ -33,8 +33,49 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
-#include "core/pkg/service/ethercat/slave/pb/ethercat_slave.pb.h"
+namespace api::ethercat_slave::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ethercat_slave::pb {
+class Address;
+class Calibration;
+class CatalogEntry;
+class CatalogInput;
+class CatalogMode;
+class Condition;
+class Identity;
+class InputEntry;
+class OpMode;
+class OpModeChoice;
+class Option;
+class OutputEntry;
+class PDOEntry;
+class PDOs;
+class ReadBinding;
+class Requirement;
+class Setting;
+class Settings;
+class Slave;
+class StartupParameter;
+class StartupParameterBase;
+class StartupParameterFloat32Payload;
+class StartupParameterFloat64Payload;
+class StartupParameterInt16Payload;
+class StartupParameterInt32Payload;
+class StartupParameterInt64Payload;
+class StartupParameterInt8Payload;
+class StartupParameterUint16Payload;
+class StartupParameterUint32Payload;
+class StartupParameterUint64Payload;
+class StartupParameterUint8Payload;
+class StatusDetails;
+class Where;
+class WriteBinding;
+}
 
 namespace synnax::ethercat::slave {
 
