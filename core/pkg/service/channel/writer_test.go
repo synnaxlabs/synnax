@@ -1277,7 +1277,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					slowSvc := openService(ctx, slow)
 					ch := channel.Channel{
@@ -1328,7 +1333,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
