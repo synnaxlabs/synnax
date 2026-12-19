@@ -721,7 +721,7 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		return
 	}
 	switch {
-	case funcName == "len" || funcName == "series.len":
+	case isBuiltinLen(callee, funcName):
 		analyzeLen(ctx, funcName, fnType, args, site)
 	case hasMultipleNamedOutputs(fnType):
 		ctx.Diagnostics.Add(
@@ -755,6 +755,12 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		CallSite:    ctx.AST,
 		ArgChannels: argChannels,
 	})
+}
+
+// isBuiltinLen reports whether callee, called as funcName, is the builtin len. A
+// declared function can take its name.
+func isBuiltinLen(callee *symbol.Symbol, funcName string) bool {
+	return callee.AST == nil && (funcName == "len" || funcName == "series.len")
 }
 
 // analyzeLen checks a call of the function len, which takes one series, or one string
