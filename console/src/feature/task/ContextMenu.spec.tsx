@@ -9,8 +9,10 @@
 
 import type { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import type { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,12 +23,12 @@ import { renderResourceMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
 
-const createTask = async (): Promise<task.Task> => {
+const createTask = async (config: record.Unknown = {}): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   return await rack.createTask({
     name: uniqueName("task"),
     type: NI.Task.ANALOG_READ_TYPE,
-    config: {},
+    config,
   });
 };
 
@@ -46,6 +48,33 @@ describe("Task.ContextMenu", () => {
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }));
     for (const item of ["Edit configuration", "Export", "Copy link", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
+  });
+
+  it("should copy the configuration of the task as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const config = { sampleRate: 10, channels: [] };
+    const t = await createTask(config);
+    await renderMenu(<Task.ContextMenu keys={[t.key]} />);
+    fireEvent.click(await screen.findByText("Copy configuration as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      sample_rate: 10,
+      channels: [],
+    });
+  });
+
+  it("should copy the whole task as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const t = await createTask({ sampleRate: 10, channels: [] });
+    await renderMenu(<Task.ContextMenu keys={[t.key]} />);
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      key: t.key,
+      name: t.name,
+      type: NI.Task.ANALOG_READ_TYPE,
+      config: { sample_rate: 10, channels: [] },
+    });
   });
 
   it("should be the menu of the Arc for the task of an Arc", async () => {
