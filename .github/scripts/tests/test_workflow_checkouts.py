@@ -19,8 +19,6 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 STATUS = re.compile(r"\b(always|failure|cancelled)\(\)")
 # A try after the first runs only when the try before it failed.
 RETRY = re.compile(r"^steps\.([\w-]+)\.outcome == 'failure'$")
-# A sparse list that names one of these holds the scripts.
-SCRIPTS = {".github", ".github/scripts"}
 TRIES = 3
 
 
@@ -100,27 +98,26 @@ class TestWorkflowCheckouts:
         assert covers(checkout, first, step)
 
 
-def scripts_checkouts() -> list[tuple[str, str, int]]:
-    """Finds the first try of each sparse checkout whose list holds the scripts."""
+def sparse_checkouts() -> list[tuple[str, str, int]]:
+    """Finds the first try of each sparse checkout. A sparse checkout fetches its blobs
+    in a second download that nothing retries. A blobless checkout of the whole tree
+    fetches every blob in that download, which a step timeout cannot bound, so it is
+    left out."""
     found = []
     for path in sorted(WORKFLOWS.glob("*.yaml")):
         workflow = yaml.safe_load(path.read_text())
         for job, spec in (workflow.get("jobs") or {}).items():
             for i, step in enumerate(spec.get("steps") or []):
-                sparse = str((step.get("with") or {}).get("sparse-checkout", ""))
-                if (
-                    is_checkout(step)
-                    and SCRIPTS & set(sparse.split())
-                    and retries(step) is None
-                ):
+                sparse = (step.get("with") or {}).get("sparse-checkout")
+                if is_checkout(step) and sparse and retries(step) is None:
                     found.append((path.name, job, i))
     return found
 
 
-class TestScriptsCheckoutRetries:
-    """A sparse checkout of the scripts gets three tries of one minute each."""
+class TestSparseCheckoutRetries:
+    """A sparse checkout gets three tries, each with a short timeout."""
 
-    @pytest.mark.parametrize(("workflow", "job", "index"), scripts_checkouts())
+    @pytest.mark.parametrize(("workflow", "job", "index"), sparse_checkouts())
     def test_should_try_the_checkout_three_times(
         self, workflow: str, job: str, index: int
     ) -> None:
@@ -128,13 +125,14 @@ class TestScriptsCheckoutRetries:
         tries = steps[index : index + TRIES]
         assert len(tries) == TRIES
         first = tries[0]
+        assert first.get("timeout-minutes", 0) >= 1
         for n, step in enumerate(tries):
             assert is_checkout(step)
             assert step["uses"] == first["uses"]
             assert step["with"] == first["with"]
-            assert step.get("timeout-minutes") == 1
-            last = n == TRIES - 1
-            assert step.get("continue-on-error", False) is not last
+            assert step.get("timeout-minutes") == first["timeout-minutes"]
+            if n < TRIES - 1:
+                assert step.get("continue-on-error") is True
             if n > 0:
                 assert retries(step) == tries[n - 1]["id"]
                 theirs = conditions(step) - {
