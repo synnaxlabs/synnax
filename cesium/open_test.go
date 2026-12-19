@@ -709,7 +709,7 @@ func writeOldDeletes(disk fs.FS, keys ...cesium.ChannelKey) {
 	// then the records. A record is a key and zero flags.
 	var records []byte
 	for _, key := range keys {
-		records = binary.LittleEndian.AppendUint32(records, uint32(key))
+		records = binary.LittleEndian.AppendUint32(records, key)
 		records = binary.LittleEndian.AppendUint32(records, 0)
 	}
 	table := crc32.MakeTable(crc32.Castagnoli)
@@ -779,17 +779,6 @@ func (f badFile) ReadAt(p []byte, off int64) (int, error) {
 		return f.File.ReadAt(p, off)
 	}
 	return f.r.ReadAt(p, off)
-}
-
-// createIndexed creates an index channel and a data channel on it in a DB on s, then
-// closes the DB.
-func createIndexed(ctx SpecContext, s fs.FS) (idx, data cesium.ChannelKey) {
-	GinkgoHelper()
-	db := openDBOnFS(ctx, s)
-	idx, data = GenerateChannelKey(), GenerateChannelKey()
-	createWithIndex(ctx, db, idx, data, telem.Int64T)
-	Expect(db.Close(ctx)).To(Succeed())
-	return idx, data
 }
 
 // oldKey returns the old layout of ch, which holds the samples of s in one pointer with

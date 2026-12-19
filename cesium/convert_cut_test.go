@@ -434,7 +434,8 @@ var _ = Describe("Conversion of old files that a power loss cut short", func() {
 		// their files.
 		crashed := func(deleted ...cesium.ChannelKey) *fault.FS {
 			GinkgoHelper()
-			var intents []byte
+			// Each batch holds an 8 byte header and one 8 byte record.
+			intents := make([]byte, 0, 16*len(deleted))
 			for _, key := range deleted {
 				intents = append(intents, oldIntentBatch(len(intents), key)...)
 			}

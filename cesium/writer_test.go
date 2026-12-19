@@ -1104,11 +1104,13 @@ var _ = Describe("Writer Behavior", func() {
 									data    = GenerateChannelKey()
 									reports = make(chan error, 4)
 								)
-								opts := []cesium.Option{cesium.WithErrorHandler(
-									func(err error) { reports <- err },
-								)}
+								opts := []cesium.Option{
+									cesium.WithErrorHandler(
+										func(err error) { reports <- err },
+									),
+									cesium.WithPointerLog(),
+								}
 								dir := "advanced-pointer-log"
-								opts = append(opts, cesium.WithPointerLog())
 								adb := mustOpenDBOnFS(
 									ctx,
 									MustSucceed(fs.Sub(dir)),
@@ -4906,14 +4908,6 @@ var _ = Describe("Writer start and keys", func() {
 		Entry("the clock", true),
 	)
 })
-
-// matchDiscontinuous matches an error that wraps index.ErrDiscontinuous and holds msg.
-func matchDiscontinuous(msg string) OmegaMatcher {
-	return SatisfyAll(
-		MatchError(index.ErrDiscontinuous),
-		MatchError(ContainSubstring(msg)),
-	)
-}
 
 var _ = Describe("Writer alignments with a stream-only writer", func() {
 	var (

@@ -30,7 +30,7 @@ import (
 func oldIntentBatch(off int, keys ...cesium.ChannelKey) []byte {
 	records := make([]byte, 0, 8*len(keys))
 	for _, k := range keys {
-		records = binary.LittleEndian.AppendUint32(records, uint32(k))
+		records = binary.LittleEndian.AppendUint32(records, k)
 		records = binary.LittleEndian.AppendUint32(records, 0)
 	}
 	table := crc32.MakeTable(crc32.Castagnoli)

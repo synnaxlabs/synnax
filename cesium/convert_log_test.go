@@ -109,7 +109,7 @@ func heldBy(_ context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byt
 		if k.Channel.Virtual {
 			continue
 		}
-		key := cesium.ChannelKey(k.Channel.Key)
+		key := k.Channel.Key
 		data[key] = []byte{}
 		ptrs := slices.SortedFunc(
 			slices.Values(k.Pointers),
