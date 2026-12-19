@@ -241,9 +241,25 @@ var _ = Describe("Repair", func() {
 		}
 		Expect(w.Close(ctx)).To(Succeed())
 	}
-	// switched reports whether the log has switched to log 2 and written its head.
+	// switched reports whether the log has switched to log 2, then waits for its head.
+	// The header of log 2 shows the switch, as its prepared file holds only zeros.
+	// Writes stop at the switch, so log 2 does not fill while the head write waits.
 	switched := func(telem.TimeStamp) bool {
-		return MustSucceed(fs.Exists(checkpoint.Name(2)))
+		GinkgoHelper()
+		if !MustSucceed(fs.Exists(log.Name(2))) {
+			return false
+		}
+		f := MustSucceed(fs.Open(log.Name(2), os.O_RDONLY))
+		header := make([]byte, log.HeaderSize)
+		MustSucceed(f.ReadAt(header, 0))
+		Expect(f.Close()).To(Succeed())
+		if slices.Max(header) == 0 {
+			return false
+		}
+		Eventually(func() bool {
+			return MustSucceed(fs.Exists(checkpoint.Name(2)))
+		}).Should(BeTrue())
+		return true
 	}
 	// stretch returns n stamps, one second apart, from from.
 	stretch := func(from telem.TimeStamp, n int) []telem.TimeStamp {
