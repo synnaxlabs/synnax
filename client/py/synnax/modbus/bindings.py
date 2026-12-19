@@ -159,8 +159,9 @@ def write(
     srv = servers.retrieve(key)
     reads = [r for r in reads if r.channel != 0]
     keys = [r.channel for r in reads]
+    values = {_read_key(_read_location(r)) for r in reads}
     found = channel.Retriever(client=client).retrieve(
-        [*keys, *(b.channel for b in srv.reads)]
+        [*keys, *(b.channel for b in srv.reads if _read_key(b.location) in values)]
     )
     indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in found}
     missing = [k for k in keys if k not in indexes]

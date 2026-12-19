@@ -218,7 +218,9 @@ const Form: FC = () => {
   const held = heldBy(channels);
   const resolve = (c: ReadChannel) => {
     if (dev == null || c.disabled) return null;
-    const bound = readChannels(dev, c).at(0) ?? 0;
+    // Another index can read the same value, so an entry keeps a channel bound to it.
+    const reads = readChannels(dev, c);
+    const bound = reads.includes(c.channel) ? c.channel : (reads.at(0) ?? 0);
     return held(c, bound) ? null : { channel: bound };
   };
   const [plan] = Task.useChannelPlans(
