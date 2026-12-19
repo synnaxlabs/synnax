@@ -164,7 +164,8 @@ class TestPoolReport:
             r.step(
                 ready=True, counts={QUEUED: 2}, waits={WAIT: 30}, now=sy.TimeStamp.now()
             )
-        assert len(client.frames) == 1
+        # One frame for each clock, the counts' and the waits'.
+        assert [set(f) - {"time"} for f in client.frames] == [{QUEUED}, {WAIT}]
 
     def test_should_write_again_after_a_failed_write(self, client: Client) -> None:
         r = report(client)

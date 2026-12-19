@@ -23,16 +23,16 @@ ANCHOR = sy.TimeSpan.MILLISECOND
 
 
 def on_change[V](
-    index: str, *, last: dict[str, V], current: dict[str, V], now: sy.TimeStamp
+    *, last: dict[str, V], current: dict[str, V], now: sy.TimeStamp
 ) -> dict[str, object] | None:
     """The frame for a change, None without one. The first is one sample per channel,
     later ones [previous, current] at [now - ANCHOR, now]."""
     if current == last:
         return None
     if not last:
-        return {index: now, **current}
+        return {"time": now, **current}
     return {
-        index: [now - ANCHOR, now],
+        "time": [now - ANCHOR, now],
         **{c: [last.get(c, v), v] for c, v in current.items()},
     }
 
@@ -50,16 +50,16 @@ class Publisher:
         channels: list[str],
         authority: sy.Authority = PUBLISH_AUTHORITY,
         report: Callable[[str, Exception], None] = warn,
-        auto_index: bool = False,
+        arrival_timed: bool = False,
     ) -> None:
         self.client = client
         self.name = name
         self.channels = channels
         self.authority = authority
         self.report = report
-        # With auto_index the Core stamps the index at write time, so the caller
+        # With arrival_timed the Core stamps each write as it arrives, so the caller
         # writes values only and cannot land a sample before the writer's start.
-        self.auto_index = auto_index
+        self.arrival_timed = arrival_timed
         self.writer: Writer | None = None
 
     def retarget(self, channels: list[str]) -> None:
@@ -70,13 +70,13 @@ class Publisher:
 
     def open(self) -> bool:
         """Opens ahead of the first write, to hold control while idle."""
-        return self.write(None)
+        return self.write()
 
-    def write(
-        self, frame: dict | None, *, authority: sy.Authority | None = None
-    ) -> bool:
-        """Writes frame, raising authority for the write itself when one is given so
-        control is held no longer than the write takes. None opens without writing."""
+    def write(self, *frames: dict, authority: sy.Authority | None = None) -> bool:
+        """Writes each frame in order, raising authority for the writes themselves when
+        one is given so control is held no longer than they take. No frame opens
+        without writing. A frame holds one "time", so channels with their own times go
+        in frames of their own."""
         if not self.channels:
             return False
         try:
@@ -86,13 +86,14 @@ class Publisher:
                     self.channels,
                     authorities=self.authority,
                     name=self.name,
-                    auto_index=self.auto_index,
+                    arrival_timed=self.arrival_timed,
                 )
-            if frame is None:
+            if not frames:
                 return True
             if authority is not None:
                 self.writer.set_authority(authority)
-            self.writer.write(frame)
+            for frame in frames:
+                self.writer.write(frame)
             if authority is not None:
                 self.writer.set_authority(self.authority)
             return True

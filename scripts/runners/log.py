@@ -44,7 +44,7 @@ class Log:
             name=channel,
             channels=[channel],
             report=to_stdout,
-            auto_index=persisted,
+            arrival_timed=persisted,
         )
 
     def __call__(self, line: str) -> None:

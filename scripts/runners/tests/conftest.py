@@ -31,18 +31,38 @@ from github import API, REPO, GitHub
 from logins import Listed, Secret
 
 
+def samples(value: object) -> list[object]:
+    return value if isinstance(value, list) else [value]
+
+
 class Writer:
-    def __init__(self, *, client: "Client", start: sy.TimeStamp) -> None:
+    """Refuses what the Core refuses: a time before the start, a timestamp outside
+    "time", a series whose length differs from its "time", and "time" in a writer
+    that the Core stamps."""
+
+    def __init__(
+        self, *, client: "Client", start: sy.TimeStamp, arrival_timed: bool = False
+    ) -> None:
         self.client = client
         self.start = start
+        self.arrival_timed = arrival_timed
 
     def write(self, frame: dict) -> None:
         if self.client.failing:
             raise ConnectionError("Core unreachable")
-        for value in frame.values():
-            for sample in value if isinstance(value, list) else [value]:
-                if isinstance(sample, sy.TimeStamp) and sample < self.start:
-                    raise ValueError(f"sample {sample} is before start {self.start}")
+        time = frame.get("time")
+        if time is not None and self.arrival_timed:
+            raise ValueError('"time" in a writer that the Core stamps')
+        for key, value in frame.items():
+            if key == "time":
+                continue
+            if any(isinstance(s, sy.TimeStamp) for s in samples(value)):
+                raise ValueError(f'{key}: a timestamp outside "time"')
+            if time is not None and len(samples(value)) != len(samples(time)):
+                raise ValueError(f'{key}: a length other than that of "time"')
+        for sample in samples(time):
+            if isinstance(sample, sy.TimeStamp) and sample < self.start:
+                raise ValueError(f"sample {sample} is before start {self.start}")
         self.client.frames.append(frame)
 
     def set_authority(self, authority: int) -> None:
@@ -168,9 +188,13 @@ class Client:
         self.calculations = CalculationStore(self.channels)
 
     def open_writer(
-        self, start: sy.TimeStamp, *args: object, **kwargs: object
+        self,
+        start: sy.TimeStamp,
+        *args: object,
+        arrival_timed: bool = False,
+        **_: object,
     ) -> Writer:
-        return Writer(client=self, start=start)
+        return Writer(client=self, start=start, arrival_timed=arrival_timed)
 
     def open_streamer(self, *args: object, **kwargs: object) -> Streamer:
         self.elapsed += self.latency

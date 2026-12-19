@@ -52,3 +52,17 @@ class TestEvents:
         e.write({RUNNER: ["started"]})
         e.retarget(set())
         assert e.pending == {}
+
+    def test_should_write_each_runner_at_its_own_times(self, client: Client) -> None:
+        other = "ubuntu-build-bot-i-0f45"
+        e = Events(
+            client=client,
+            channels=Channels(client=client, enabled=False),
+            runners={RUNNER, other},
+        )
+        e.write({RUNNER: ["started", "done"], other: ["started"]})
+        assert [set(f) - {"time"} for f in client.frames] == [
+            {CHANNEL},
+            {channel_name("events", runner=other)},
+        ]
+        assert [len(f["time"]) for f in client.frames] == [2, 1]

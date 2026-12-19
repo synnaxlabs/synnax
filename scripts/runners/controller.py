@@ -328,15 +328,18 @@ class Controller:
             for r, v in instance_status(self.known, found=found).items()
         }
         self.uptime.update(states, found=found, now=now)
-        frame = on_change(GH_INDEX, last=self.last_gh, current=values, now=now) or {}
-        frame |= (
-            on_change(EC2_INDEX, last=self.last_ec2, current=ec2_values, now=now) or {}
-        )
         if cost:
             self.cost_pending = cost
-        if self.cost_pending:
-            frame |= {QUERY_TIME: now, **self.cost_pending}
-        if frame and self.status.write(frame):
+        frames = [
+            f
+            for f in (
+                on_change(last=self.last_gh, current=values, now=now),
+                on_change(last=self.last_ec2, current=ec2_values, now=now),
+                {"time": now, **self.cost_pending} if self.cost_pending else None,
+            )
+            if f is not None
+        ]
+        if frames and self.status.write(*frames):
             self.last_gh, self.last_ec2, self.cost_pending = values, ec2_values, {}
         self.events.write(events)
         self.gate.step(self.known)
@@ -413,15 +416,10 @@ class Controller:
         self.channels.agent(self.known)
         self.status.retarget(
             [
-                GH_INDEX,
                 *gh_channels(self.known),
-                EC2_INDEX,
                 *ec2_channels(self.known),
-                QUERY_TIME,
                 *cost,
-                POOL_INDEX,
                 *count_channels(),
-                WAIT_INDEX,
                 *wait_channels(),
             ]
         )

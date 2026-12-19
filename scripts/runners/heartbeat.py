@@ -44,7 +44,7 @@ class Heartbeat:
             channels={name: sy.DataType.BOOLEAN},
         )
         self.publisher = Publisher(
-            client=client, name=name, channels=[name], auto_index=True
+            client=client, name=name, channels=[name], arrival_timed=True
         )
         atexit.register(self.stop)
         self.thread = threading.Thread(target=self._run, daemon=True)

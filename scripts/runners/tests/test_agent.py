@@ -52,7 +52,6 @@ from gh_runner import Runner, Sink
 
 RUNNER = "ubuntu-build-bot-i-0f44"
 NAMES = {
-    "index": "ubuntu_build_i_0f44_sys_time",
     "cpu": "ubuntu_build_i_0f44_cpu",
     "mem": "ubuntu_build_i_0f44_mem",
     "disk": "ubuntu_build_i_0f44_disk_free",
@@ -61,7 +60,7 @@ NAMES = {
     "cmd": "ubuntu_build_i_0f44_gh_cmd",
     "state": "ubuntu_build_i_0f44_gh_state",
 }
-USAGE = [NAMES[k] for k in ("index", "cpu", "mem", "disk", "disk_percent")]
+USAGE = [NAMES[k] for k in ("cpu", "mem", "disk", "disk_percent")]
 
 
 def arguments(*, secure: bool = False, no_runner: bool = False) -> argparse.Namespace:
@@ -535,8 +534,8 @@ class TestRun:
         self, session: Core, store: Store
     ) -> None:
         run(arguments(no_runner=True), NAMES, RUNNER, None, store)
-        assert [sorted(f) for f in session.frames] == [sorted(USAGE)] * 2
-        first, second = session.written(NAMES["index"])
+        assert [sorted(f) for f in session.frames] == [sorted(["time", *USAGE])] * 2
+        first, second = session.written("time")
         assert isinstance(first, sy.TimeStamp)
         assert isinstance(second, sy.TimeStamp)
         assert first < second

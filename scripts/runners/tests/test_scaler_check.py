@@ -11,11 +11,26 @@ import pytest
 import synnax as sy
 
 import scaler_check
-from scaler import BEAT_WINDOW, SCALER_ENABLED, SCALER_ENABLED_INDEX
+from scaler import BEAT_WINDOW, SCALER_ENABLED
 from scaler_check import LIMIT, LOOKBACK, check
 
 NOW = sy.TimeStamp(1_800_000_000 * sy.TimeSpan.SECOND)
 BEAT = 5 * sy.TimeSpan.SECOND
+
+
+class Read:
+    """Stands in for a read: the scaler states and their times."""
+
+    def __init__(self, found: list[tuple[sy.TimeStamp, bool]]) -> None:
+        self.found = found
+
+    def get(self, key: str | int) -> list[object]:
+        assert key == SCALER_ENABLED
+        return [on for _, on in self.found]
+
+    def time(self, key: str | int) -> list[object]:
+        assert key == SCALER_ENABLED
+        return [t for t, _ in self.found]
 
 
 class Core:
@@ -25,14 +40,9 @@ class Core:
         self.beats = beats
         self.closed = False
 
-    def read(
-        self, tr: sy.TimeRange, channels: list[str]
-    ) -> dict[str | int, list[object]]:
-        found = [(t, on) for t, on in self.beats if tr.start <= t <= tr.end]
-        return {
-            SCALER_ENABLED_INDEX: [t for t, _ in found],
-            SCALER_ENABLED: [on for _, on in found],
-        }
+    def read(self, tr: sy.TimeRange, channels: list[str]) -> Read:
+        assert channels == [SCALER_ENABLED]
+        return Read([(t, on) for t, on in self.beats if tr.start <= t <= tr.end])
 
     def close(self) -> None:
         self.closed = True
