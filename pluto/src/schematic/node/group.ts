@@ -35,30 +35,32 @@ const createGroup = (
   symbols,
 });
 
+const GENERAL = createGroup("general", "General", Icon.Widgets, [
+  "box",
+  "button",
+  "circle",
+  "gauge",
+  "input",
+  "line",
+  "off_page_reference",
+  "polygon",
+  "scale",
+  "select",
+  "setpoint",
+  "state_indicator",
+  "string_display",
+  "switch",
+  "text_box",
+  "value",
+]);
+
 /**
  * FULL are the groups of the full set. A group holds one kind of part, such as a
  * vessel or a sensor, whatever field uses it. Propulsion, Test equipment, and
  * Cryogenics hold only the parts that their field alone uses.
  */
 const FULL: Group[] = [
-  createGroup("general", "General", Icon.Widgets, [
-    "box",
-    "button",
-    "circle",
-    "gauge",
-    "input",
-    "line",
-    "off_page_reference",
-    "polygon",
-    "scale",
-    "select",
-    "setpoint",
-    "state_indicator",
-    "string_display",
-    "switch",
-    "text_box",
-    "value",
-  ]),
+  GENERAL,
   createGroup("vessels", "Vessels", Icon.Tank, [
     "tank",
     "cylinder",
@@ -260,7 +262,7 @@ export const SET_NAMES: Record<SymbolSet, string> = { full: "Full", iso: "ISO" }
  */
 export const SET_GROUPS: Record<SymbolSet, Group[]> = {
   full: FULL,
-  iso: [FULL[0], ...Iso.GROUPS],
+  iso: [GENERAL, ...Iso.GROUPS],
 };
 
 /** GROUPS are the groups of every set. */
