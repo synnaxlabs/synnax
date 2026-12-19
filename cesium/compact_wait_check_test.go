@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -210,7 +212,8 @@ func (w *waitDB) drain(ctx context.Context) {
 	settle()
 }
 
-// files returns the size of each file in a channel directory.
+// files returns the size of each file in a channel directory. A directory that the DB
+// removes between the two lists counts as empty.
 func (w *waitDB) files() map[string]int64 {
 	GinkgoHelper()
 	out := map[string]int64{}
@@ -218,7 +221,12 @@ func (w *waitDB) files() map[string]int64 {
 		if _, err := strconv.ParseUint(dir.Name(), 10, 32); err != nil || !dir.IsDir() {
 			continue
 		}
-		for _, f := range MustSucceed(w.disk.List(dir.Name())) {
+		entries, err := w.disk.List(dir.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		Expect(err).ToNot(HaveOccurred())
+		for _, f := range entries {
 			out[dir.Name()+"/"+f.Name()] = f.Size()
 		}
 	}
