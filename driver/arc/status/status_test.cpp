@@ -140,6 +140,9 @@ protected:
                           ("status_keys_" + x::uuid::create().to_string());
         this->keys = ASSERT_NIL_P(Keys::open(this->keys_path, "cluster"));
         this->outbox = this->open_outbox(this->client);
+        // A login can wait over a second for the password checks that every test on the
+        // Core shares, so it happens here and not in a send that wait_sent times.
+        ASSERT_NIL(this->client->auth->authenticate());
     }
 
     void TearDown() override {

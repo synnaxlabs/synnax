@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -62,9 +61,9 @@ spec_of(const std::string &type, const std::vector<std::string> &inputs) {
     return spec_of("end", {"key"});
 }
 
-/// @brief the byte cap of an outbox that holds one range create and no more, with or
-/// without the header of its spare segment.
-constexpr std::uint64_t ONE_CREATE_BYTES = 180;
+/// @brief the call cap of an outbox that holds one range create and no more. A byte cap
+/// would depend on whether the outbox has opened its spare segment yet.
+constexpr std::size_t ONE_CALL = 1;
 
 std::string output_of(const ::arc::stl::testutil::Fixture &f) {
     return std::get<std::string>((*f.make_node().output(0)).at(0));
@@ -83,6 +82,9 @@ protected:
         this->dir = std::filesystem::temp_directory_path() /
                     ("ranges_test_" + x::uuid::create().to_string());
         this->outbox = this->open_outbox(this->client);
+        // A login can wait over a second for the password checks that every test on the
+        // Core shares, so it happens here and not in a send that wait_sent times.
+        ASSERT_NIL(this->client->auth->authenticate());
     }
 
     void TearDown() override {
@@ -92,13 +94,13 @@ protected:
 
     [[nodiscard]] std::shared_ptr<::driver::outbox::Outbox> open_outbox(
         const std::shared_ptr<synnax::Synnax> &c,
-        const std::uint64_t max_bytes = ::driver::outbox::Config{}.max_bytes
+        const std::size_t max_calls = ::driver::outbox::Config{}.max_calls
     ) const {
         ::driver::outbox::Config cfg{
             .dir = this->dir,
             .statuses = c->statuses,
             .ranges = c->ranges,
-            .max_bytes = max_bytes,
+            .max_calls = max_calls,
         };
         cfg.retry.base_interval = 10 * x::telem::MILLISECOND;
         cfg.retry.max_interval = 10 * x::telem::MILLISECOND;
@@ -106,7 +108,7 @@ protected:
     }
 
     void open_unreachable(
-        const std::uint64_t max_bytes = ::driver::outbox::Config{}.max_bytes
+        const std::size_t max_calls = ::driver::outbox::Config{}.max_calls
     ) {
         this->outbox.reset();
         // A closed port is not enough: Windows tries a refused connect again for
@@ -118,7 +120,7 @@ protected:
         cfg.port = this->refusing->port;
         this->outbox = this->open_outbox(
             std::make_shared<synnax::Synnax>(cfg),
-            max_bytes
+            max_calls
         );
     }
 
@@ -383,7 +385,7 @@ TEST_F(RangesTest, WarnsOnInvalidEndKey) {
 /// @brief it should refuse and count a create when the outbox is full, and still
 /// take an end.
 TEST_F(RangesTest, RefusesCreateButNotEndWhenFull) {
-    this->open_unreachable(ONE_CREATE_BYTES);
+    this->open_unreachable(ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     const auto first = create_spec().config({unique_name("cpp_full_"), "", ""});
@@ -407,7 +409,7 @@ TEST_F(RangesTest, RefusesCreateButNotEndWhenFull) {
 /// @brief it should warn from the outbox thread when the full outbox refuses an end,
 /// while the Core stays unreachable.
 TEST_F(RangesTest, WarnsOnRefusedEndWhileCoreUnreachable) {
-    this->open_unreachable(ONE_CREATE_BYTES);
+    this->open_unreachable(ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();
@@ -465,12 +467,15 @@ TEST(CallsTest, ReportsLastReasonOfAMessage) {
 /// Core should hold the range with the times of the runs after it reconnects.
 TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     CorePipe pipe(test_client_config().port);
-    pipe.pause();
     auto cfg = test_client_config();
     cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
+    const auto piped = std::make_shared<synnax::Synnax>(cfg);
+    // Logs in before the pipe pauses, so the send that wait_sent times needs no login.
+    ASSERT_NIL(piped->auth->authenticate());
+    pipe.pause();
     this->outbox.reset();
-    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
+    this->outbox = this->open_outbox(piped);
     Module module(this->outbox, noopReporter());
     auto ctx = make_context();
 
@@ -507,15 +512,15 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
 /// @brief it should report the creates a full outbox refused once it sends a call.
 TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     CorePipe pipe(test_client_config().port);
-    pipe.pause();
     auto cfg = test_client_config();
     cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
+    const auto piped = std::make_shared<synnax::Synnax>(cfg);
+    // Logs in before the pipe pauses, so the send that wait_sent times needs no login.
+    ASSERT_NIL(piped->auth->authenticate());
+    pipe.pause();
     this->outbox.reset();
-    this->outbox = this->open_outbox(
-        std::make_shared<synnax::Synnax>(cfg),
-        ONE_CREATE_BYTES
-    );
+    this->outbox = this->open_outbox(piped, ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();
