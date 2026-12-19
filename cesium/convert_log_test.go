@@ -100,9 +100,8 @@ func bytesOutside(
 }
 
 // heldBy returns the bytes of each stored key of root that v0.62 reads: the bytes that
-// each
-// pointer of the key names, in time order. It reads no DB, so a spec that compares a
-// converted read with it checks the conversion against the root as v0.62 wrote it.
+// each pointer of the key names, in time order. It reads no DB, so a spec that compares
+// a converted read with it checks the conversion against the root as v0.62 wrote it.
 func heldBy(_ context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byte {
 	GinkgoHelper()
 	data := make(map[cesium.ChannelKey][]byte, len(root))
