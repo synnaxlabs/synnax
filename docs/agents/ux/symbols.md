@@ -336,8 +336,8 @@
   meter sets its own ports, so a change to or from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
-- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
-  the node's color. Steel is in the sensors' grays.
+- The medium tints a meter's bore at 10%, as it tints a pipe's bore at rest, and the
+  walls take the node's color. Steel is in the sensors' grays.
 - A meter has no flange face of its own. A flanged pipe draws the whole flange at a
   meter, just past the fillets of its spool, as it does at every symbol but a valve.
 - `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
@@ -357,7 +357,7 @@
 - Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
   5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
   gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
-  spiral's winding) tints its bore at 28%, as a pipe does.
+  spiral's winding) tints its bore at 10%, as a pipe at rest does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
 - A plate and frame exchanger flanges its four ports itself, as the board draws them.
