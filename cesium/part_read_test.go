@@ -649,6 +649,91 @@ var _ = Describe("Part keep", func() {
 		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
 		Expect(frame.Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))
 	})
+
+	It("Should read every sample of a data key with its stamps after a switch "+
+		"removes the part of its clock between two calls", func(ctx SpecContext) {
+		mem := fs.NewMem()
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(mem), heldIdentity(mem),
+			cesium.WithPointerLog(),
+			cesium.WithClock(clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+		))
+		stop := StartRun(db.Run)
+		DeferCleanup(func(ctx SpecContext) {
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+		})
+		createWithIndex(ctx, db, 1, 2, telem.Int64T)
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
+			cesium.Channel{Key: 5, Index: 1, DataType: telem.Int64T},
+		)).To(Succeed())
+		stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
+		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{1, 2, 4, 5},
+			[]telem.Series{
+				telem.NewSeries(stamps),
+				telem.NewSeriesV[int64](1, 2),
+				telem.NewSeriesV[int64](3, 4),
+				telem.NewSeriesV[int64](5, 6),
+			},
+		))).To(Succeed())
+		// Part 1 holds the records of the clock and of the three data keys.
+		switchTwice(clock, mem)
+		const part = "0000000000000001.part"
+		Expect(mem.Exists(part)).To(BeTrue())
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{2},
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
+		first := iter.Value().Get(2).Series
+		Expect(first).To(ConsistOf(MatchSeriesDataV[int64](1)))
+		Expect(first[0].TimeRange).To(Equal(telem.SecondTS.SpanRange(telem.Second)))
+		// The delete leaves part 1 half dead, so switch 4 writes the live records of
+		// the clock and key 2 to part 2, and switch 5 leaves part 1 out of both live
+		// heads. A log switches only when it holds an entry, so a write to key 3 fills
+		// log 4.
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{4, 5},
+			telem.TimeRangeMax,
+		)).To(Succeed())
+		clock.Advance(25 * time.Hour)
+		Eventually(func() (bool, error) {
+			return mem.Exists("0000000000000004.head")
+		}).Should(BeTrue())
+		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      3,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
+			cesium.ChannelKey(3),
+			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
+		))).To(Succeed())
+		clock.Advance(25 * time.Hour)
+		Eventually(func() (bool, error) {
+			return mem.Exists("0000000000000005.head")
+		}).Should(BeTrue())
+		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
+		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
+		second := iter.Value().Get(2).Series
+		Expect(second).To(ConsistOf(MatchSeriesDataV[int64](2)))
+		Expect(second[0].TimeRange).To(
+			Equal((2 * telem.SecondTS).Range(2*telem.SecondTS + 1)),
+		)
+		Expect(iter.Next(ctx, telem.Second)).To(BeFalse())
+		Expect(iter.Error()).To(Succeed())
+	})
 })
 
 var _ = Describe("Deletes over parts", func() {
