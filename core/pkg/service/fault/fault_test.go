@@ -329,6 +329,19 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"samples that the index has no stamps for",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Wrapf(cesium.ErrSamplesDropped, "count %d", 3),
+			},
+			"storage_fault/samples_dropped/7",
+			"Dropped samples that have no timestamps",
+			SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("count 3"),
+			),
+		),
+		Entry(
 			"a data file that does not exist",
 			cesium.ChannelError{
 				Key: 7,
