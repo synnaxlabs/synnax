@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 )
@@ -353,7 +352,7 @@ var _ = Describe("Repair of a short data segment", func() {
 			Expect(notices).To(BeEmpty())
 		})
 
-	It("keeps the samples after the damage of a key that stops before its clock",
+	It("keeps the samples of the clock when a key written on its stored stamps tears",
 		func(ctx SpecContext) {
 			const stopped = 100
 			db := MustSucceed(cesium.Open(ctx, "db", opts...))
@@ -384,17 +383,13 @@ var _ = Describe("Repair of a short data segment", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			closeDB()
 			next := MustOpenContext(cesium.Open(ctx, "db", opts...))
-			read(ctx, next, kept+1-stopped)
+			read(ctx, next, kept+1)
 			Expect(MustSucceed(next.Read(ctx, tr, 3)).Get(3).Len()).To(BeZero())
-			first := MustSucceed(next.Read(ctx, telem.TimeRange{
-				Start: stopped + 1, End: stopped + 2,
-			}, 1)).Get(1)
-			Expect(first.Series).To(HaveLen(1))
-			Expect(first.Series[0]).
-				To(MatchSeriesDataV(telem.TimeStamp(stopped + 1)))
 			var report error
 			Eventually(notices).Should(Receive(&report))
 			Expect(report.Error()).To(ContainSubstring("of channel 3"))
-			Expect(report.Error()).To(ContainSubstring("key 1 from 1 to 101"))
+			Expect(report.Error()).To(ContainSubstring("key 3 from 1 to 101"))
+			Expect(report.Error()).NotTo(ContainSubstring("key 1 from"))
+			Expect(report.Error()).NotTo(ContainSubstring("key 2 from"))
 		})
 })

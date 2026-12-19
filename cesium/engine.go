@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/convert"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -69,6 +70,9 @@ type engine struct {
 	log      *log.Log
 	ckpt     *checkpoint.Owner
 	budget   *segment.Budget
+	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
+	// writes them.
+	links commitLinks
 	// compact rewrites the segments that pass the candidate test of the state.
 	compact *compactor
 	// bounds are the bounds at which an open segment seals.
@@ -326,9 +330,11 @@ func (e *engine) recover(r *recovery) (err error) {
 		return err
 	}
 	e.clearDue.Store(true)
+	e.links.begin(e.state.Unsealed())
 	if err = r.replay(e.replay); err != nil {
 		return err
 	}
+	e.links.end(e.state.Unsealed())
 	if err = r.rewrite(); err != nil {
 		return err
 	}
@@ -795,6 +801,7 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 		case *log.Drop:
 			e.stored.Remove(r.Key)
 		}
+		e.links.replay(r)
 	}
 	return e.state.Replay(sequence, records)
 }
@@ -834,6 +841,15 @@ func dataFileName(key ChannelKey, id uint64, n uint16) string {
 		return fmt.Sprintf("%d/%d.domain", key, n)
 	}
 	return segmentName(key, id)
+}
+
+// dataFS returns the file system that opens the data file of a segment whose old data
+// file is n: convert.OldFS of e.fs for a version 0 segment, and e.fs otherwise.
+func (e *engine) dataFS(n uint16) xfs.FS {
+	if n != 0 {
+		return convert.OldFS{FS: e.fs}
+	}
+	return e.fs
 }
 
 // segmentFile reports whether name is the file of a segment or of its check.

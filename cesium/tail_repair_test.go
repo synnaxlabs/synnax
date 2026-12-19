@@ -453,7 +453,7 @@ var _ = Describe("Repair of damaged segment tails", func() {
 	})
 	DescribeTable(
 		"Should keep a clock suffix that another key uses",
-		func(ctx SpecContext, reopen bool) {
+		func(ctx SpecContext, reopen bool, kept ...int) {
 			session(ctx, 0, 3, data)
 			session(ctx, 3, 2, text)
 			tear(fs, data, 24, true)
@@ -471,15 +471,166 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, idx, data, text))
 			Expect(fr.Get(data).Len()).To(BeZero())
 			Expect(fr.Get(text).Len()).To(Equal(int64(2)))
-			stamps := fr.Get(idx)
-			Expect(stamps.Len()).To(Equal(int64(2)))
-			Expect(
-				stamps.Series[0].Unmarshal[telem.TimeStamp](),
-			).To(Equal([]telem.TimeStamp{stamp(3), stamp(4)}))
+			stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
+			for _, s := range fr.Get(idx).Series {
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			want := make([]telem.TimeStamp, 0, len(kept))
+			for _, i := range kept {
+				want = append(want, stamp(i))
+			}
+			Expect(stamps).To(Equal(want))
 		},
-		Entry("on an unclean open", true),
-		Entry("at takeover", false),
+		Entry("on an unclean open, which replays the Commit of the clock", true, 3, 4),
+		Entry(
+			"at takeover, where no replayed Commit links the clock",
+			false,
+			0, 1, 2, 3, 4,
+		),
 	)
+	Describe("A torn key that is not a clock", func() {
+		var late cesium.ChannelKey
+		BeforeEach(func(ctx SpecContext) {
+			late = GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: late, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+		})
+		backfill := func(ctx context.Context, first, n int) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{late},
+				Clock:    idx,
+				Start:    stamp(first),
+			}))
+			values := make([]int64, n)
+			for i := range values {
+				values[i] = int64(first + i)
+			}
+			MustSucceed2(
+				w.Write(ctx, telem.UnaryFrame(late, telem.NewSeries(values)), nil),
+			)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		reopen := func(ctx context.Context, end int64) (*cesium.DB, []error) {
+			GinkgoHelper()
+			cp := image(fs)
+			tear(cp, late, end, true)
+			var reported []error
+			re := DeferCloseContext(openDBOnFS(
+				ctx,
+				cp,
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(func(err error) {
+					reported = append(reported, err)
+				}),
+			))
+			return re, reported
+		}
+		It(
+			"Should keep the samples of the clock and of other keys",
+			func(ctx SpecContext) {
+				session(ctx, 0, 100, data)
+				backfill(ctx, 0, 100)
+				re, reported := reopen(ctx, 800)
+				expectSamples(ctx, re, late, 0, 0)
+				expectSamples(ctx, re, idx, 0, 100)
+				expectSamples(ctx, re, data, 0, 100)
+				Expect(reported).To(ConsistOf(SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("dropped the samples of key %d", late)),
+					Not(
+						MatchError(
+							ContainSubstring("dropped the samples of key %d ", idx),
+						),
+					),
+					Not(
+						MatchError(
+							ContainSubstring("dropped the samples of key %d ", data),
+						),
+					),
+				)))
+			},
+		)
+		It(
+			"Should keep the first of two linked Commits of a writer in the clock when "+
+				"the second tears",
+			func(ctx SpecContext) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{idx, late},
+					Clock:    idx,
+					Start:    stamp(0),
+				}))
+				for c := range 2 {
+					stamps := make([]telem.TimeStamp, 12000)
+					values := make([]int64, len(stamps))
+					for i := range stamps {
+						stamps[i], values[i] = stamp(c*12000+i), int64(c*12000+i)
+					}
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{idx, late},
+						[]telem.Series{
+							telem.NewSeries(stamps),
+							telem.NewSeries(values),
+						},
+					), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+				}
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				// The cut starts at the last full 64 KiB block: 8192 samples into the
+				// second Commit.
+				re, _ := reopen(ctx, 192008)
+				expectSamples(ctx, re, late, 0, 16384)
+				expectSamples(ctx, re, idx, 0, 16384)
+			},
+		)
+		It(
+			"Should keep the other key of a backfill of two keys when one tears",
+			func(ctx SpecContext) {
+				other := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key: other, Index: idx, DataType: telem.Int64T,
+				})).To(Succeed())
+				session(ctx, 0, 100, data)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{late, other},
+					Clock:    idx,
+					Start:    stamp(0),
+				}))
+				values := make([]int64, 100)
+				for i := range values {
+					values[i] = int64(i)
+				}
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(
+					[]cesium.ChannelKey{late, other},
+					[]telem.Series{telem.NewSeries(values), telem.NewSeries(values)},
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				re, _ := reopen(ctx, 800)
+				expectSamples(ctx, re, late, 0, 0)
+				expectSamples(ctx, re, other, 0, 100)
+				expectSamples(ctx, re, idx, 0, 100)
+				expectSamples(ctx, re, data, 0, 100)
+			},
+		)
+		It(
+			"Should cut the other keys only over the Commits that held the clock",
+			func(ctx SpecContext) {
+				session(ctx, 0, 100, data)
+				backfill(ctx, 0, 100)
+				session(ctx, 100, 100, late)
+				re, _ := reopen(ctx, 1600)
+				expectSamples(ctx, re, late, 0, 0)
+				expectSamples(ctx, re, idx, 0, 100)
+				expectSamples(ctx, re, data, 0, 100)
+			},
+		)
+	})
 	It(
 		"Should check a tear before the first commit after a clean reopen",
 		func(ctx SpecContext) {
@@ -520,6 +671,23 @@ var _ = Describe("Repair of damaged segment tails", func() {
 		},
 	)
 	It(
+		"Should cut every key over a replayed Commit at a takeover after a clean reopen",
+		func(ctx SpecContext) {
+			session(ctx, 0, 3, data)
+			session(ctx, 3, 2)
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			tear(fs, data, 24, true)
+			re := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			w := MustSucceed(re.OpenWriter(ctx, cesium.WriterConfig{
+				Clock: idx, Channels: []cesium.ChannelKey{idx, data}, Start: stamp(5),
+			}))
+			Expect(w.Close(ctx)).To(Succeed())
+			expectSamples(ctx, re, data, 0, 0)
+			expectSamples(ctx, re, idx, 3, 5)
+		},
+	)
+	It(
 		"Should keep data on its second clock when the first tears",
 		func(ctx SpecContext) {
 			session(ctx, 0, 3, data)
@@ -542,13 +710,16 @@ var _ = Describe("Repair of damaged segment tails", func() {
 			expectSamples(ctx, re, data, 3, 5)
 		},
 	)
-	It("Should cut on takeover before the next write", func(ctx SpecContext) {
-		session(ctx, 0, 12000, data)
-		tear(fs, data, 96004, true)
-		Expect(open(ctx, 20000, data).Close(ctx)).To(Succeed())
-		expectSamples(ctx, db, idx, 0, 8192)
-		expectSamples(ctx, db, data, 0, 8192)
-	})
+	It(
+		"Should cut only the torn key on takeover when no replayed Commit links its clock",
+		func(ctx SpecContext) {
+			session(ctx, 0, 12000, data)
+			tear(fs, data, 96004, true)
+			Expect(open(ctx, 20000, data).Close(ctx)).To(Succeed())
+			expectSamples(ctx, db, idx, 0, 12000)
+			expectSamples(ctx, db, data, 0, 8192)
+		},
+	)
 	It("Should keep the samples of each commit that succeeds when the repair of a "+
 		"takeover cuts the stamps that the writer wrote data on", func(ctx SpecContext) {
 		session(ctx, 0, 12000, data)

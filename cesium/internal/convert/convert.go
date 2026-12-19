@@ -658,6 +658,9 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 		if size, err = h.size(f.key, p.file); err != nil {
 			return pointer{}, err
 		}
+		if err = h.warnBoth(f.key, p.file); err != nil {
+			return pointer{}, err
+		}
 		f.sizes[p.file] = size
 	}
 	if int64(p.offset)+int64(p.size) <= size {
@@ -677,9 +680,10 @@ func decodePointer(b []byte) pointer {
 	}
 }
 
-// size returns the length of old data file file of key. A missing file has length zero.
-func (h *handle) size(key uint32, file uint16) (int64, error) {
-	info, err := h.fs.Stat(fileName(key, file))
+// size returns the length of old data file n of key, as OldFS opens it. A missing file
+// has length zero.
+func (h *handle) size(key uint32, n uint16) (int64, error) {
+	info, err := OldFS{FS: h.fs}.Stat(fileName(key, n))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
@@ -687,6 +691,26 @@ func (h *handle) size(key uint32, file uint16) (int64, error) {
 		return 0, err
 	}
 	return info.Size(), nil
+}
+
+// warnBoth warns when an old compaction left both N.domain and N.domain_temp of old
+// data file n of key. Read keeps N.domain at its stored offsets, but the old pointers
+// can match either file.
+func (h *handle) warnBoth(key uint32, n uint16) error {
+	name := fileName(key, n)
+	for _, f := range []string{name, name + tempSuffix} {
+		if ok, err := h.fs.Exists(f); err != nil || !ok {
+			return err
+		}
+	}
+	h.w.warn(
+		key,
+		"read a data file that an old compaction did not finish; its values can be "+
+			"wrong",
+		zap.String("file", name),
+		zap.String("copy", name+tempSuffix),
+	)
+	return nil
 }
 
 // fileName returns the name of old data file n of key, or of its index.domain for n
@@ -729,8 +753,9 @@ func (r *reader) unreadFiles() []UnreadFile {
 	return files
 }
 
-// handle reads old data files of fs, and keeps the last file it read open until the
-// next one or close. It adds each cut to w. A handle serves one goroutine.
+// handle reads old data files of fs as OldFS opens them, and keeps the last file it
+// read open until the next one or close. It adds each cut to w. A handle serves one
+// goroutine.
 type handle struct {
 	fs xfs.FS
 	w  *warnings
@@ -793,7 +818,7 @@ func (h *handle) read(key uint32, file uint16, off int64, n int) ([]byte, error)
 		if err := h.close(); err != nil {
 			return nil, err
 		}
-		f, err := h.fs.Open(fileName(key, file), os.O_RDONLY)
+		f, err := OldFS{FS: h.fs}.Open(fileName(key, file), os.O_RDONLY)
 		if err != nil {
 			return nil, err
 		}

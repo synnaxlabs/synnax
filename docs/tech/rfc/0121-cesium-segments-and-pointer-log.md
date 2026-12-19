@@ -928,12 +928,18 @@ to a writer, and the Core and its other writers go on.
    crash can tear durable bytes in it; after a clean mark no write passed a durable end.
    Only a file that is shorter than its durable length proves a loss. The cut then
    starts at the end of the last full 64 KiB block that the file holds, and open logs a
-   Tombstone per pointer from the first sample past it, over the same alignments for
-   every key that the clock times, the clock last. A failed checksum in a file of full
-   length cuts nothing, since it does not prove which bytes are bad. A read error cuts
-   nothing on any segment of that clock. A lost trailer leaves its block readable
-   unchecked. The error handler (§7) gets an error that lists each cut, each failed
-   check, and each lost trailer.
+   Tombstone per pointer from the first sample past it. A cut of a clock goes over the
+   same alignments for every key that the clock times, the clock last. A cut of another
+   key goes over that key alone, except over the alignments of replayed Commits that
+   hold a slot of the clock and a slot past the cut: there every key is cut, so a commit
+   that wrote stamps stays whole. A Commit with no slot of the clock wrote against
+   stored stamps, so the other keys in it keep their samples. Only the Commits that the
+   last open replayed count: a Commit that a head took in, or that a writer made after
+   the open, leaves no such proof, and a gap in one key is the worst result. A takeover
+   follows the same rule. A failed checksum in a file of full length cuts nothing, since
+   it does not prove which bytes are bad. A read error cuts nothing on any segment of
+   that clock. A lost trailer leaves its block readable unchecked. The error handler
+   (§7) gets an error that lists each cut, each failed check, and each lost trailer.
 
    When the log is past three quarters and the file of the next log exists at its full
    size, open writes its header first and puts the entry there. When that file is

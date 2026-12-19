@@ -57,7 +57,7 @@ func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
 		}
 	}
 	for name := range olds {
-		g.Go(func() error { return syncFile(o.fs, name) })
+		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
 	}
 	if err := g.Wait(); err != nil {
 		return nil, err
