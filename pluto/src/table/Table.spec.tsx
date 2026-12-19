@@ -12,10 +12,18 @@ import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/te
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, scheduler, xy } from "@synnaxlabs/x";
+import { type border, box, type runtime, scheduler, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
@@ -419,7 +427,11 @@ describe("Table", () => {
 
     // renderLeftRight renders an editable table of one row: cell a holds "left", and
     // cell b holds "right".
-    const renderLeftRight = async (name: string) => {
+    const renderLeftRight = async (
+      name: string,
+      os: runtime.OS = "Linux",
+      selected?: string[],
+    ) => {
       const project = await client.projects.create({ name });
       const created = await client.tables.create({
         project: project.key,
@@ -439,9 +451,16 @@ describe("Table", () => {
       await loadTable(wrapper, created.key);
       const onSelectionChange = vi.fn();
       const c = render(
-        <Table.Suspended tableKey={created.key}>
-          <Table.Table editable visible onSelectionChange={onSelectionChange} />
-        </Table.Suspended>,
+        <Shortcut.Provider os={os}>
+          <Table.Suspended tableKey={created.key}>
+            <Table.Table
+              editable
+              visible
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </Table.Suspended>
+        </Shortcut.Provider>,
         { wrapper },
       );
       return {
@@ -451,6 +470,102 @@ describe("Table", () => {
         text: await c.findByText("left"),
       };
     };
+
+    describe("modifier clicks", () => {
+      // A contextmenu event opens the menu, which needs the popover API that jsdom
+      // lacks.
+      const stubPopover = (): void => {
+        for (const method of ["showPopover", "hidePopover"] as const) {
+          if (method in HTMLElement.prototype) continue;
+          Object.defineProperty(HTMLElement.prototype, method, {
+            configurable: true,
+            value: () => {},
+          });
+          onTestFinished(() => {
+            Reflect.deleteProperty(HTMLElement.prototype, method);
+          });
+        }
+      };
+
+      it("should leave the selection alone on a Control click on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_ctrl",
+          "macOS",
+        );
+        fireEvent.click(text);
+        onSelectionChange.mockClear();
+        fireEvent.click(c.getByText("right"), { ctrlKey: true });
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      });
+
+      it("should select a cell as a right click does on a Control click on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_menu",
+          "macOS",
+        );
+        stubPopover();
+        fireEvent.click(text);
+        fireEvent.contextMenu(c.getByText("right"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["b"]);
+      });
+
+      it("should toggle a cell on a Command click on macOS", async () => {
+        const { c, onSelectionChange } = await renderLeftRight("mac_cmd", "macOS", [
+          "a",
+        ]);
+        fireEvent.click(c.getByText("right"), { metaKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should toggle a cell on a Control click off macOS", async () => {
+        const { c, onSelectionChange } = await renderLeftRight("linux_ctrl", "Linux", [
+          "a",
+        ]);
+        fireEvent.click(c.getByText("right"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should leave the selection alone on a Control click of an indicator on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_ctrl_indicator",
+          "macOS",
+        );
+        fireEvent.click(text);
+        onSelectionChange.mockClear();
+        fireEvent.click(c.getByText("B"), { ctrlKey: true });
+        fireEvent.click(c.getByText("1"), { ctrlKey: true });
+        expect(onSelectionChange).not.toHaveBeenCalled();
+      });
+
+      it("should select a row as a right click does on a Control click on macOS", async () => {
+        const { c, onSelectionChange, text } = await renderLeftRight(
+          "mac_menu_row",
+          "macOS",
+        );
+        stubPopover();
+        fireEvent.click(text);
+        fireEvent.contextMenu(c.getByText("1"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should add a column on a Command click on macOS", async () => {
+        const { c, onSelectionChange } = await renderLeftRight("mac_cmd_col", "macOS", [
+          "a",
+        ]);
+        fireEvent.click(c.getByText("B"), { metaKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+
+      it("should add a column on a Control click off macOS", async () => {
+        const { c, onSelectionChange } = await renderLeftRight(
+          "linux_ctrl_col",
+          "Linux",
+          ["a"],
+        );
+        fireEvent.click(c.getByText("B"), { ctrlKey: true });
+        expect(onSelectionChange).toHaveBeenLastCalledWith(["a", "b"]);
+      });
+    });
 
     it("should leave arrow keys to the text of a cell under edit", async () => {
       const { onSelectionChange, text } = await renderLeftRight("arrows");

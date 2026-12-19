@@ -28,5 +28,5 @@ export * from "@/select/SingleTrigger";
 export * from "@/select/text";
 export * from "@/select/TriggerClear";
 export type * from "@/select/use";
-export { hasModifier } from "@/select/use";
+export { hasModifier, opensMenu, togglesKey } from "@/select/use";
 export * from "@/select/useCursor";

@@ -16,8 +16,9 @@
   inspector is at the right.
 - Each pane header is one line: the name, then its actions.
 - A click on a shape selects it as its part holds it, and the inspector shows that part.
-  Shift, Cmd, or Ctrl adds or removes a shape. A double click selects the shape itself.
-  A Shift+drag or a middle-button drag pans. A right click opens the menu of the
+  Shift or Cmd (Ctrl off macOS) adds or removes a shape. On macOS, a Ctrl click acts as
+  a right click and does not toggle a shape. A double click selects the shape itself. A
+  Shift+drag or a middle-button drag pans. A right click opens the menu of the
   selection's actions, and Cmd+G makes a part of the selected shapes.
 - A click never edits the drawing. Every shape gets its id when the drawing loads or
   imports.

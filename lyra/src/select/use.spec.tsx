@@ -7,13 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { runtime } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 
 const DATA = ["1", "2", "3"];
+const DATA_FN = () => DATA;
 
 interface Harness<V> {
   value: V;
@@ -50,17 +53,20 @@ const renderMultiple = (
   props: Partial<Select.UseMultipleProps<string>> = {},
   initial: string[] = [],
   getData: () => string[] = () => DATA,
+  os?: runtime.OS,
 ) =>
   renderFrame(initial, (value, onChange, children) => (
-    <Select.Frame
-      multiple
-      data={getData()}
-      value={value}
-      onChange={onChange}
-      {...props}
-    >
-      {children}
-    </Select.Frame>
+    <Shortcut.Provider os={os}>
+      <Select.Frame
+        multiple
+        data={getData()}
+        value={value}
+        onChange={onChange}
+        {...props}
+      >
+        {children}
+      </Select.Frame>
+    </Shortcut.Provider>
   ));
 
 interface SingleOptions {
@@ -162,6 +168,53 @@ describe("useSelect", () => {
       fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
       act(() => result.current.onSelect("3"));
       expect(result.current.value).toEqual(["1", "3"]);
+    });
+
+    describe("modifier clicks", () => {
+      const click = (
+        result: { current: Harness<string[]> },
+        key: string,
+        mods: { ctrlKey?: boolean; metaKey?: boolean },
+      ) => {
+        fireEvent.keyDown(document.body, { key: "Control", ...mods });
+        act(() => result.current.onSelect(key));
+      };
+
+      it("should leave the selection alone on a Control click on macOS", () => {
+        const { result } = renderMultiple(
+          { replaceOnSingle: true },
+          [],
+          DATA_FN,
+          "macOS",
+        );
+        act(() => result.current.onSelect("1"));
+        click(result, "2", { ctrlKey: true });
+        expect(result.current.value).toEqual(["1"]);
+      });
+
+      it("should toggle an item on a Command click on macOS", () => {
+        const { result } = renderMultiple(
+          { replaceOnSingle: true },
+          [],
+          DATA_FN,
+          "macOS",
+        );
+        act(() => result.current.onSelect("1"));
+        click(result, "2", { metaKey: true });
+        expect(result.current.value).toEqual(["1", "2"]);
+      });
+
+      it("should toggle an item on a Control click off macOS", () => {
+        const { result } = renderMultiple(
+          { replaceOnSingle: true },
+          [],
+          DATA_FN,
+          "Windows",
+        );
+        act(() => result.current.onSelect("1"));
+        click(result, "2", { ctrlKey: true });
+        expect(result.current.value).toEqual(["1", "2"]);
+      });
     });
 
     it("should clear the selection when clear() is called", () => {
@@ -324,6 +377,29 @@ describe("useSelect", () => {
         expect(result.current.value).toEqual("2");
       });
     });
+  });
+});
+
+describe("opensMenu", () => {
+  it("should report a Control click on macOS", () => {
+    expect(Select.opensMenu({ ctrlKey: true }, "macOS")).toBe(true);
+  });
+
+  it.each([undefined, "Windows", "Linux"] as const)(
+    "should not report a Control click on %s",
+    (os) => expect(Select.opensMenu({ ctrlKey: true }, os)).toBe(false),
+  );
+});
+
+describe("togglesKey", () => {
+  it.each([
+    ["macOS", { ctrlKey: false, metaKey: true }, true],
+    ["macOS", { ctrlKey: true, metaKey: false }, false],
+    ["Windows", { ctrlKey: true, metaKey: false }, true],
+    [undefined, { ctrlKey: false, metaKey: true }, true],
+    ["Linux", { ctrlKey: false, metaKey: false }, false],
+  ] as const)("should read %s %o as %s", (os, mods, expected) => {
+    expect(Select.togglesKey(mods, os)).toBe(expected);
   });
 });
 
