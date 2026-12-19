@@ -1,0 +1,21 @@
+{
+  "auto_start": false,
+  "data_saving": true,
+  "sample_rate": 50,
+  "stream_rate": 25,
+  "device": "DEVICE",
+  "sampling": { "type": "unary" },
+  "channels": [
+    {
+      "key": "NS=1;S=TestTimes",
+      "name": "Test Times",
+      "disabled": false,
+      "node_id": "NS=1;S=TestTimes",
+      "node_name": "Test Times",
+      "data_type": "timestamp",
+      "channel": 0,
+      "field": ""
+    }
+  ],
+  "nan_fill_enabled": false
+}
