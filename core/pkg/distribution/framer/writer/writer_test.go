@@ -1207,8 +1207,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					// More data channels widen the window between the reads of control
-					// of
-					// the keys of the clock.
+					// of the keys of the clock.
 					extra := make([]channel.Channel, 31)
 					for i := range extra {
 						extra[i] = channel.Channel{
@@ -1251,8 +1250,7 @@ var _ = Describe("Writer", func() {
 					}
 					// low writes until high is done. high gives control to low and
 					// takes it back between its writes, so control moves while low
-					// takes the clock
-					// from high.
+					// takes the clock from high.
 					wg.Go(func() {
 						defer GinkgoRecover()
 						for {
