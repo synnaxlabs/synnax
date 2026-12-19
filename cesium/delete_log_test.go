@@ -1036,6 +1036,36 @@ var _ = Describe("Delete on the pointer log", func() {
 			Entry("Prev", true, span(25, 35), []int64{30, 31}, []int64{20, 21}),
 		)
 
+		DescribeTable("Should read every sample in its bounds of a segment that a "+
+			"write puts back over the same stamps between a seek and its next step",
+			func(
+				ctx SpecContext,
+				prev bool,
+			) {
+				write(ctx, 10, 12)
+				iter = MustOpen(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   span(11, 13),
+					Channels: []cesium.ChannelKey{data},
+				}))
+				if prev {
+					Expect(iter.SeekLast(ctx)).To(BeTrue())
+				} else {
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				}
+				Expect(db.DeleteTimeRange(ctx, keys, span(0, 15))).To(Succeed())
+				write(ctx, 10, 11, 12)
+				if prev {
+					Expect(iter.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+				} else {
+					Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+				}
+				Expect(iter.Value().Get(data).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](11, 12)))
+			},
+			Entry("Next", false),
+			Entry("Prev", true),
+		)
+
 		It("Should fail each call after a Delete of its key until Close, also once a "+
 			"create makes the key again, and let the files of the key go while it "+
 			"stays open", func(ctx SpecContext) {

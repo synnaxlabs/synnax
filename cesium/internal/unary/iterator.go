@@ -139,7 +139,8 @@ type Iterator struct {
 // sought holds the positions that a seek looked up in a domain, so a later read does
 // not look them up again: start is the first sample of the domain at or after at.Start,
 // and end the first at or after at.End. They hold while the cuts of the resolver equal
-// cuts. A zero domain holds no positions.
+// cuts. A zero domain holds no positions. A read of the pointer log keeps none, since
+// each call loads its segments again.
 type sought struct {
 	domain, at telem.TimeRange
 	start, end int64
@@ -401,6 +402,9 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 	start, end, err := i.samples(ctx, tr)
 	if err != nil || start >= end {
 		return false, err
+	}
+	if i.reads != nil {
+		return true, nil
 	}
 	i.sought = sought{
 		domain: domainTR,
