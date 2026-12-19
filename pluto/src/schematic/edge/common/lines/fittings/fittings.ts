@@ -23,6 +23,8 @@ export type Look = schematic.Ends | "mate" | "olet" | "block";
 /** Fitting is the look a line draws at one of its ends, and where. */
 export interface Fitting {
   look: Look;
+  /** origin follows the port when a tube eases off its editing axis. */
+  origin?: xy.XY;
   /** at is how far into the line from its end the look starts. */
   at: number;
   /** half is the half width the look draws for, the line's own when absent. */
@@ -158,14 +160,19 @@ const shapes = (look: Look, a: number): Shapes => {
 /** frame returns the frame that draws shapes at the end of points, where first is true
  * for the end at points[0], starting at along the line. It returns null for a line
  * with no length. */
-const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null => {
+const frame = (
+  points: xy.XY[],
+  first: boolean,
+  at: number,
+  origin?: xy.XY,
+): Part.Frame | null => {
   const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
     const len = xy.distance(start, points[i]);
     if (len === 0) continue;
     const u = xy.scale(xy.sub(points[i], start), 1 / len);
-    const o = xy.translate(start, xy.scale(u, at));
+    const o = xy.translate(origin ?? start, xy.scale(u, at));
     return {
       origin: { x: n(o.x), y: n(o.y) },
       along: { x: n(u.x), y: n(u.y) },
@@ -185,12 +192,12 @@ interface Placed {
 /** place returns the shapes of fitting at the end of points that first names, for a
  * line of half width half. It returns null for a line with no length. */
 const place = (
-  { look, at, half: own }: Fitting,
+  { look, at, half: own, origin }: Fitting,
   points: xy.XY[],
   first: boolean,
   half: number,
 ): Placed | null => {
-  const f = frame(points, first, at);
+  const f = frame(points, first, at, origin);
   if (f == null) return null;
   const { walls, over, ground } = shapes(look, own ?? half);
   return {

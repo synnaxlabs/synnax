@@ -193,7 +193,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 		id := convert(ctx)
 		const orphan = "2/00000000000000ff.seg"
 		writeInPlace(disk, orphan, []byte{1})
-		errs := make(chan error, 1)
+		// Each open also reports the skipped directory 50.
+		errs := make(chan error, 16)
 		db, closeDB := openConverted(
 			ctx,
 			WrapFaultyFS(disk, WithFailRemove("1-DELETE-7")),
@@ -201,7 +202,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		)
 		Expect(afterOrphans(ctx, db)).To(Succeed())
-		Expect(errs).To(Receive(beMarked(cesium.ErrCleanFailed)))
+		Eventually(errs).Should(Receive(beMarked(cesium.ErrCleanFailed)))
 		Expect(disk.Exists(orphan)).To(BeFalse())
 		closeDB()
 		reopen(ctx, id)
@@ -215,7 +216,8 @@ var _ = Describe("Leftovers of the old layout", func() {
 		// copy.
 		const orphan = "3/00000000000000ff.seg"
 		writeInPlace(disk, orphan, []byte{1})
-		errs := make(chan error, 1)
+		// Each open also reports the skipped directory 50.
+		errs := make(chan error, 16)
 		db, closeDB := openConverted(
 			ctx,
 			WrapFaultyFS(disk, WithFailRemove("2/1-5.truncated.tmp")),
@@ -223,7 +225,7 @@ var _ = Describe("Leftovers of the old layout", func() {
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		)
 		Expect(afterOrphans(ctx, db)).To(Succeed())
-		Expect(errs).To(Receive(beMarked(cesium.ErrCleanFailed)))
+		Eventually(errs).Should(Receive(beMarked(cesium.ErrCleanFailed)))
 		Expect(disk.Exists(orphan)).To(BeFalse())
 		Expect(disk.Exists("9-DELETE-77")).To(BeTrue())
 		closeDB()

@@ -168,6 +168,38 @@ var _ = Describe("Head", func() {
 		Expect(hex.EncodeToString(b[ptrs : ptrs+36*m])).To(Equal(pointers))
 	})
 
+	It("Should keep the Kept mark of a segment record in flag bit 2", func() {
+		seg := func(id uint64, kept bool) state.Segment {
+			return state.Segment{
+				ID: id, Clock: 5, Version: 1, DataType: 7, Sealed: true, Kept: kept,
+				Length: 8,
+				Pointers: state.NewPointers(state.Pointer{
+					First:     telem.TimeStamp(id),
+					Last:      telem.TimeStamp(id),
+					Alignment: telem.NewAlignment(uint32(id), 0),
+					Length:    8,
+					Samples:   1,
+				}),
+			}
+		}
+		b := MustSucceed(encode(db, generation, &state.Snapshot{
+			Sequence: 77,
+			Limits:   state.Limits{Segments: 64, Alignments: 1 << 20, Parts: 3},
+			Channels: []*state.Channel{
+				state.NewChannel(5, seg(2, true), seg(3, false)),
+			},
+		}))
+		segs, _ := section(b, 5)
+		Expect(b[segs+27]).To(Equal(byte(5)))
+		Expect(b[segs+32+27]).To(Equal(byte(1)))
+		_, got := MustSucceed2(decode(b))
+		var kept []bool
+		for s := range got.Channels[0].All() {
+			kept = append(kept, s.Kept)
+		}
+		Expect(kept).To(Equal([]bool{true, false}))
+	})
+
 	It("Should encode one state to the same bytes every time", func() {
 		Expect(encode(db, generation, sample(300))).
 			To(Equal(MustSucceed(encode(db, generation, sample(300)))))

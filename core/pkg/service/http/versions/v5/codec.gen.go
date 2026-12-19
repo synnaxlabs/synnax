@@ -305,6 +305,7 @@ func (we WriteEndpoint) EncodeOrc(w *orc.Writer) error {
 	w.String(we.Key)
 	w.Bool(we.Disabled)
 	w.String(string(we.Method))
+	w.Bool(we.Idempotent)
 	w.String(we.Path)
 	w.Bool(we.Headers != nil)
 	if we.Headers != nil {
@@ -356,6 +357,9 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		we.Method = http.Method(rawV)
+	}
+	if we.Idempotent, err = r.Bool(); err != nil {
+		return err
 	}
 	if we.Path, err = r.String(); err != nil {
 		return err

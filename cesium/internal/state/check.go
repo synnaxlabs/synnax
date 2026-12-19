@@ -17,11 +17,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// ErrStale is returned by Check when the segment no longer reaches the last stamp that
-// the check read, or when a delete or a Drop may change the segment before the Check
-// applies.
-var ErrStale = errors.New("segment changed during its check")
-
 // checking is the Check that the owner appended and has yet to see applied or refused.
 // The state holds at most one Check in flight.
 type checking struct {

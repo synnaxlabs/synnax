@@ -69,6 +69,9 @@ type Segment struct {
 	// Part is the identity of a part that holds the record of the sealed segment as it
 	// is, or 0. A reader may read the pointers of the segment from that part.
 	Part uint64
+	// Kept is true for a clock segment whose stamps a try did not encode as
+	// progressions in half of its live bytes. It is then no candidate of encoding.
+	Kept bool
 }
 
 // Channel is the state of one key. A Channel that the state publishes never changes.
@@ -183,6 +186,21 @@ func addClock(clocks []uint32, clock uint32) []uint32 {
 		return clocks
 	}
 	return slices.Concat(clocks[:i], []uint32{clock}, clocks[i:])
+}
+
+// NewestClock returns the clock of the last visible sample. Without samples, it uses
+// the newest open segment, if any.
+func (c *Channel) NewestClock() (uint32, bool) {
+	if c == nil {
+		return 0, false
+	}
+	if n := len(c.order); n > 0 {
+		return c.segment(c.order[n-1].seg).Clock, true
+	}
+	if n := len(c.open); n > 0 {
+		return c.open[n-1].Clock, true
+	}
+	return 0, false
 }
 
 // Clocks returns the clocks that the segments of c name, in rising order. The caller
@@ -333,7 +351,8 @@ func (c *Channel) segment(id uint64) *Segment {
 
 // Kill marks dead the record of a segment of Key, or of every segment of Key when All
 // is set, in each part that the switch of Generation or an older one wrote. The state
-// adds a kill when a cut or a Drop changes a sealed segment that a part may hold.
+// adds a kill when a cut, a Replace, or a Drop changes a sealed segment that a part may
+// hold.
 type Kill struct {
 	Key     uint32
 	All     bool
@@ -384,4 +403,7 @@ type Snapshot struct {
 	// Parted is the generation of the head whose Parted the state last applied, or 0.
 	// Only the state sets it, and no head holds it.
 	Parted uint64
+	// Candidates are the segments that pass the candidate test of a rewrite, in rising
+	// order. The head holds each one.
+	Candidates []uint64
 }

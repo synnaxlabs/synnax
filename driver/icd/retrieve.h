@@ -32,6 +32,22 @@ struct Resources {
     /// @brief enumerations holds each enumeration that a field of icds links and that
     /// exists, by key.
     codec::Enumerations enumerations;
+
+    /// @returns the channel of each key in keys, in key order. A key that channels
+    /// does not hold gives a channel with only that key.
+    [[nodiscard]] std::vector<synnax::channel::Channel>
+    channels_of(const std::set<synnax::channel::Key> &keys) const {
+        std::vector<synnax::channel::Channel> out;
+        out.reserve(keys.size());
+        for (const auto key: keys) {
+            const auto it = this->channels.find(key);
+            out.push_back(
+                it != this->channels.end() ? it->second
+                                           : synnax::channel::Channel{.key = key}
+            );
+        }
+        return out;
+    }
 };
 
 /// @brief retrieves the ICDs and channels with the given keys, and the enumerations

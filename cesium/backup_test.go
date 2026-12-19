@@ -96,6 +96,9 @@ func backUpMeta(fs, backup xfs.FS) {
 
 var _ = Describe("Meta backup", func() {
 	var fs, backup xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, backup = nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, backup = nil, nil }) })
 	BeforeEach(func() {
 		root := xfs.NewMem()
@@ -419,10 +422,7 @@ var _ = Describe("Meta backup", func() {
 			start telem.TimeStamp,
 		) []string {
 			GinkgoHelper()
-			files := MustSucceed(cesium.MetaFiles(fs))
-			for _, file := range files {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
 			id = db.Identity().DB
 			stop := StartRun(db.Run)
@@ -430,6 +430,7 @@ var _ = Describe("Meta backup", func() {
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 			return logFiles(fs)
 		}
 		// undone returns the names that an undo gives files of the database whose
@@ -1090,3 +1091,29 @@ var _ = Describe("Meta backup", func() {
 		})
 	})
 })
+
+// takeOldMeta removes each meta.json of the old layout from fs and sets the old data
+// files of its directory aside, since Open skips a directory with old data files and no
+// meta.json. It returns a function that puts the old data files back.
+func takeOldMeta(fs xfs.FS) func() {
+	GinkgoHelper()
+	aside := map[string][]byte{}
+	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
+		Expect(fs.Remove(file)).To(Succeed())
+		dir := path.Dir(file)
+		for _, name := range entryNames(fs, dir) {
+			if !strings.HasSuffix(name, ".domain") {
+				continue
+			}
+			old := path.Join(dir, name)
+			aside[old] = MustSucceed(xfs.ReadFile(fs, old))
+			Expect(fs.Remove(old)).To(Succeed())
+		}
+	}
+	return func() {
+		GinkgoHelper()
+		for old, b := range aside {
+			Expect(xfs.WriteFile(fs, old, b)).To(Succeed())
+		}
+	}
+}

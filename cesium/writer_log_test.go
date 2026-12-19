@@ -44,6 +44,9 @@ var _ = Describe("Writer on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
@@ -932,6 +935,9 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		stop      func()
 		idx, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	// open opens fs with files that are full at 24 bytes, so three stamps fill a file
 	// of the clock, and the few samples of a spec fill none of the data.
@@ -1328,6 +1334,9 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		clock   cesium.ChannelKey
 		dir     string
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { gate, mem, db, stop, release = nil, nil, nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		gate = &logGate{release: make(chan struct{})}
 		release = sync.OnceFunc(func() { close(gate.release) })
@@ -1899,6 +1908,9 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			idxKey cesium.ChannelKey
 			opened chan error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, clock, opened = nil, nil, nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 
 		BeforeEach(func(ctx SpecContext) {

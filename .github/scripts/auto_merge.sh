@@ -11,22 +11,24 @@
 
 # Turns auto-merge on or off for a pull request. Usage: auto_merge.sh <pr_number>. It
 # turns auto-merge on for a pull request into main or a release branch that is labeled
-# review/bot, not review/human, and is not a draft. It also turns auto-merge on for a
-# review/human pull request that the bot opened, once a maintainer approved its head
-# commit and no maintainer's last review of the head requests changes. When the approval
-# stops holding, after a push or a request for changes, it turns that auto-merge off and
-# removes the pull request from the merge queue. It removes a bot pull request that a
-# maintainer queued by hand only when a maintainer's last review requests changes. A
-# maintainer is a person with write access, and only the last approval or request for
-# changes of each on the head counts. A review/human pull request that a person opened
-# stays as its author left it. When a pull request stops qualifying, it turns off only
-# auto-merge that the bot turned on; auto-merge that a person turned on stays on. GitHub
-# does not allow auto-merge on a pull request in a stack, so the script leaves a stacked
-# pull request unchanged. A closed or merged pull request needs no change, and GitHub
-# rejects both calls on one. Prints the decision. A release branch requires a pull
-# request to be up to date, so the script then updates a release pull request with
-# auto-merge on that is behind. For a pull request labeled hold, it turns auto-merge
-# off, whoever turned it on, and removes the pull request from the merge queue.
+# review/bot, not review/human or agent/needs-human, and is not a draft. The agents
+# stopped on an agent/needs-human pull request, so a person merges it. It also turns
+# auto-merge on for a review/human pull request that the bot opened, once a maintainer
+# approved its head commit and no maintainer's last review of the head requests changes.
+# When the approval stops holding, after a push or a request for changes, it turns that
+# auto-merge off and removes the pull request from the merge queue. It removes a bot
+# pull request that a maintainer queued by hand only when a maintainer's last review
+# requests changes. A maintainer is a person with write access, and only the last
+# approval or request for changes of each on the head counts. A review/human pull
+# request that a person opened stays as its author left it. When a pull request stops
+# qualifying, it turns off only auto-merge that the bot turned on; auto-merge that a
+# person turned on stays on. GitHub does not allow auto-merge on a pull request in a
+# stack, so the script leaves a stacked pull request unchanged. A closed or merged pull
+# request needs no change, and GitHub rejects both calls on one. Prints the decision. A
+# release branch requires a pull request to be up to date, so the script then updates a
+# release pull request with auto-merge on that is behind. For a pull request labeled
+# hold, it turns auto-merge off, whoever turned it on, and removes the pull request from
+# the merge queue.
 
 set -euo pipefail
 
@@ -52,7 +54,7 @@ read -r state want approvable enabled ours held head base < <(
             and (.base.ref == "main" or (.base.ref | startswith("release/"))))
           as $eligible
         | ($eligible and any($l[]; . == "review/bot")
-            and all($l[]; . != "review/human")) as $want
+            and all($l[]; . != "review/human" and . != "agent/needs-human")) as $want
         | ($eligible and any($l[]; . == "review/human")
             and .user.login == "'"$BOT"'") as $approvable
         | (.auto_merge.enabled_by.login == "'"$BOT"'") as $ours
@@ -122,11 +124,16 @@ dequeue() {
 }
 
 # Turns auto-merge on. GitHub refuses it to an App without the workflows permission
-# when the pull request changes a workflow, and this App has none.
+# when the pull request changes a workflow, and this App has none. A pull request that
+# joins a stack after the stack read is left unchanged, as a stacked one is.
 enable() {
     local out
     out=$(gh pr merge "$PR" --repo "$REPO" --auto --squash 2>&1) && return 0
     echo "$out" >&2
+    if grep -q 'not supported for stacked pull requests' <<< "$out"; then
+        echo "::notice::unchanged: the pull request is in a stack"
+        exit 0
+    fi
     # shellcheck disable=SC2016 # The backticks are literal.
     if grep -q 'without `workflows` permission' <<< "$out"; then
         echo "::error::The ${BOT%\[bot\]} App has no workflows permission, so it" \

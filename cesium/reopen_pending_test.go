@@ -165,6 +165,11 @@ var _ = Describe("Pending pointer log recovery", func() {
 		cfg     = cesium.WriterConfig{Clock: 1, Channels: keys}
 		tr      = telem.TimeRange{Start: 1, End: 100}
 	)
+	BeforeEach(func() {
+		DeferCleanup(
+			func() { root, dir, fault, timers, notices = nil, nil, nil, nil, nil },
+		)
+	})
 	run := func(ctx context.Context, db *cesium.DB) chan error {
 		done := make(chan error, 1)
 		go func() { done <- db.Run(ctx) }()
@@ -433,6 +438,29 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(plain.Sequence).To(Equal(header.Sequence))
 		Expect(plain.PrevCRC).To(Equal(header.CRC()))
 	})
+
+	It(
+		"refuses a writer of a group with no index before it checks the group or "+
+			"takes a clock key",
+		func(ctx SpecContext) {
+			lease := &clockLease{}
+			db := MustSucceed(cesium.Open(
+				ctx,
+				"db",
+				append(opts, cesium.WithClockKeys(lease.take))...,
+			))
+			Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: 2, Index: 1, DataType: telem.Int64T,
+			})).To(Succeed())
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
+				Start:  telem.SecondTS,
+			})).Error().To(MatchError(syscall.ENOSPC))
+			Expect(lease.count()).To(BeZero())
+			Expect(db.Close(ctx)).To(Succeed())
+		},
+	)
 
 	It(
 		"refuses stored mutations before Run and closes without a mark",

@@ -1027,6 +1027,22 @@ class TestChannelWriteRead:
         )
         assert np.array_equal(data, d)
 
+    def test_read_crude_range(self, client: sy.Synnax) -> None:
+        """Should read the range given as a tuple or a mapping"""
+        channel = client.channels.create(
+            sy.Channel(
+                name=channel_name(),
+                is_index=True,
+                data_type=sy.DataType.TIMESTAMP,
+            )
+        )
+        d = seconds_linspace(1, count=10)
+        start = 1 * sy.TimeSpan.SECOND
+        end = start + len(d) * sy.TimeSpan.SECOND
+        channel.write(start, d)
+        assert np.array_equal(channel.read((start, end)), d)
+        assert np.array_equal(channel.read({"start": start, "end": end}), d)
+
 
 @pytest.mark.channel
 class TestChannelGroup:

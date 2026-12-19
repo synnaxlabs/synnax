@@ -39,7 +39,8 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.channels[key]
-		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
+		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) ||
+			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
 		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
@@ -542,6 +543,8 @@ type stampReader struct {
 	h    *segment.Handle
 	hSeg uint64
 	com  segment.Committed
+	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	own *segment.Reader
 }
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
@@ -622,7 +625,7 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	})
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
-		if err := r.close(); err != nil {
+		if err := r.closeHandle(); err != nil {
 			return 0, err
 		}
 		com, err := r.e.readCommitted(r.clock, sp.seg)
@@ -635,11 +638,26 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		)
 		r.hSeg, r.com = sp.seg.ID, com
 	}
-	stamp, err := r.com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	rd := r.rd
+	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+		if r.own == nil {
+			r.own = r.e.decoder()
+		}
+		rd = r.own
+	}
+	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
+// close closes the handle of the segment that r reads, and gives back the reader that r
+// took to decode a version 2 segment.
 func (r *stampReader) close() error {
+	r.e.giveSegmentReader(r.own)
+	r.own = nil
+	return r.closeHandle()
+}
+
+func (r *stampReader) closeHandle() error {
 	if r.h == nil {
 		return nil
 	}

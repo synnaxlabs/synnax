@@ -22,7 +22,8 @@ import (
 )
 
 // KeptData returns each key that has data in ts and no channel record, pending drop, or
-// live delete, with the bytes of its data, in key order. No Core may run on db or ts.
+// live delete, with the bytes of its data, in key order. It leaves out each clock that
+// has no channel by design. No Core may run on db or ts.
 func KeptData(
 	ctx context.Context,
 	db *gorp.DB,
@@ -38,9 +39,9 @@ func KeptData(
 // Purge removes from ts the files of each key of keys with no channel record, pending
 // drop, or live delete, empty directories included. It returns each key of keys that
 // has no files, or whose delete is in progress, and leaves it as it is. It refuses a
-// key with a channel record, a key whose data a pending drop holds, and a key that
-// another channel of ts names as its index, and then removes nothing. No Core may run
-// on db or ts.
+// key with a channel record, a key whose data a pending drop holds, a clock that holds
+// the stamps of other channels, and a key that another channel of ts names as its
+// index, and then removes nothing. No Core may run on db or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,
@@ -65,8 +66,8 @@ func Purge(
 }
 
 // splitKeys returns the keys of keys that unaccounted lists, and the keys of keys that
-// have no files or whose delete is in progress. It refuses a key with a channel record
-// and a key whose data a pending drop holds.
+// have no files or whose delete is in progress. It refuses a key with a channel record,
+// a clock with no channel, and a key whose data a pending drop holds.
 func splitKeys(
 	ctx context.Context,
 	db *gorp.DB,
@@ -84,10 +85,20 @@ func splitKeys(
 	held := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
 		return Key(k.Key), !k.Deleted
 	})...)
+	clocks := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
+		return Key(k.Key), k.Clock
+	})...)
 	for _, k := range keys {
 		if removable.Contains(k) {
 			removed = append(removed, k)
 			continue
+		}
+		if clocks.Contains(k) {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"%d is a clock that holds the stamps of other channels, not a channel",
+				k,
+			)
 		}
 		recorded, err := gorp.NewRetrieve[Key, *Channel]().
 			Where(gorp.MatchKeys[Key, *Channel](k)).
@@ -172,7 +183,7 @@ func keptData(
 }
 
 // unaccounted returns each key of stored with no channel record in db, no pending drop,
-// and no live delete.
+// and no live delete, except the clocks, which have no channel by design.
 func unaccounted(
 	ctx context.Context,
 	db *gorp.DB,
@@ -196,6 +207,6 @@ func unaccounted(
 		accounted.Add(d.Keys...)
 	}
 	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
-		return !k.Deleted && !accounted.Contains(Key(k.Key))
+		return !k.Deleted && !k.Clock && !accounted.Contains(Key(k.Key))
 	}), nil
 }

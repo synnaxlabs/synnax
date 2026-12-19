@@ -233,9 +233,11 @@ class Overview(Surface):
         link_btn.click(timeout=5000)
 
     def open_csv_download_modal(self) -> None:
-        """Click the CSV download button in the range overview and wait for
+        """Click the download button in the range overview and wait for the
         modal."""
-        click_past(self.layout.page.locator("button:has(svg.lyra-icon--csv)"))
+        click_past(
+            self.layout.page.get_by_role("button", name="Download data", exact=True)
+        )
         self.layout.page.get_by_text("Download data for").wait_for(
             state="visible", timeout=5000
         )

@@ -16,8 +16,15 @@
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
-#include "core/pkg/api/channel/pb/channel.pb.h"
-#include "core/pkg/transport/grpc/channel/channel.pb.h"
+namespace api::channel::pb {
+class RetrieveResponse;
+}
+
+namespace grpc::channel {
+class CreateRequest;
+class CreateResponse;
+class RetrieveRequest;
+}
 
 namespace synnax::channel {
 const std::string SET_CHANNEL = "sy_channel_set";

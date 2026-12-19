@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -44,7 +45,7 @@ var _ = Describe("On source mark checks", func() {
 			}},
 		}
 		inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-		Expect(diagnostics.Ok()).To(BeTrue())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		channelState = channels.NewProgramState([]channels.Digest{
 			{Key: 10, DataType: telem.Float32T, Index: 99},
 		})

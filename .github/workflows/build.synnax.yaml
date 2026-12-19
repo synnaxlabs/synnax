@@ -221,7 +221,6 @@ jobs:
       console_tauri_matrix: ${{ steps.set-console-tauri-matrix.outputs.matrix }}
       tauri_macos_matrix: ${{ steps.set-console-tauri-matrix.outputs.macos }}
       tauri_windows_matrix: ${{ steps.set-console-tauri-matrix.outputs.windows }}
-      GO_BUILD_TAGS: ${{ steps.go-tags.outputs.GO_BUILD_TAGS }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -324,24 +323,6 @@ jobs:
             "${{ inputs.debug }}" \
             "${{ inputs.sign_binaries }}" \
             "${{ inputs.desktop }}"
-
-      - name: Generate Go build tags
-        id: go-tags
-        env:
-          CONSOLE: ${{ inputs.console }}
-          CONSOLE_RELEASE: ${{ inputs.console_release }}
-          DRIVER: ${{ inputs.driver }}
-          DRIVER_RELEASE: ${{ inputs.driver_release }}
-        run: |
-          TAGS=""
-          if [ "$CONSOLE" = "true" ] || [ -n "$CONSOLE_RELEASE" ]; then
-            TAGS="console"
-          fi
-          if [ "$DRIVER" = "true" ] || [ -n "$DRIVER_RELEASE" ]; then
-            TAGS="${TAGS:+$TAGS,}driver"
-          fi
-          if [ -n "$TAGS" ]; then TAGS="-tags $TAGS"; fi
-          echo "GO_BUILD_TAGS=$TAGS" >> "$GITHUB_OUTPUT"
 
   # The Linux Drivers build in this image.
   driver-image:
@@ -927,16 +908,29 @@ jobs:
         working-directory: core
         shell: bash
         env:
-          GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
+          DRIVER_ENABLED: ${{ inputs.driver || inputs.driver_release != '' }}
+          CONSOLE_ENABLED: ${{ inputs.console || inputs.console_release != '' }}
           CORE_VERSION: ${{ inputs.version_skew && '0.2.0' || env.VERSION }}
         run: |
-          read -ra tags <<< "$GO_BUILD_TAGS"
-          go build -p 4 "${tags[@]}" -gcflags=all=-dwarf=false \
+          ./require-assets.sh
+          ./go.sh build -p 4 \
+            -gcflags=all=-dwarf=false \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$CORE_VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      - name: Check the cryptography of the Core
+        if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
+        working-directory: core
+        shell: bash
+        run: |
+          info=$(go version -m "synnax-v$VERSION$EXE")
+          echo "$info" | grep "GOFIPS140=\|DefaultGODEBUG=\|-tags="
+          echo "$info" | grep -q "GOFIPS140=$(cat fips140.version)"
+          echo "$info" | grep -q -- "-tags=.*tlsoverlay"
+          echo "$info" | grep -q "DefaultGODEBUG=.*fips140=off"
 
       - name: Sign Windows Core binary
         if: inputs.sign_binaries && inputs.core && matrix.os == 'windows-build-bot'
@@ -1122,12 +1116,13 @@ jobs:
       ENTITLEMENTS: allow-jit allow-unsigned-executable-memory
     steps: *sign_macos_steps
 
-  # Signs each Core and Driver binary of the release with the ML-DSA release key, next
-  # to the minisign signature that the sign jobs of the release add. The job reads only
-  # the ML-DSA key and runs only the signing tool of the checkout. It downloads the
-  # binaries by exact name, so a rerun signs no signature file.
-  sign-ml-dsa:
-    name: Sign binaries with ML-DSA
+  # Signs a statement of each Core and Driver binary of the release with the Ed25519
+  # and the ML-DSA release keys, next to the minisign signature that the sign jobs of
+  # the release add. Each leg reads only its own key and runs only the signing tool of
+  # the checkout, so no job holds both keys. It downloads the binaries by exact name, so
+  # a rerun signs no signature file.
+  sign-statements:
+    name: Sign binaries with ${{ matrix.alg }}
     needs: [setup, build, build-macos, sign-macos-driver, sign-macos-core]
     if: >-
       ${{ !cancelled() && !failure() && inputs.sign_binaries && inputs.release_tag != ''
@@ -1137,6 +1132,15 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - alg: Ed25519
+            ext: ed25519
+            secret: RELEASE_ED25519_KEY
+          - alg: ML-DSA-87
+            ext: mldsa
+            secret: RELEASE_ML_DSA_KEY
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.setup.outputs.VERSION }}
@@ -1182,21 +1186,28 @@ jobs:
             gh release download "$RELEASE_TAG" --dir files --pattern "$NAME"
           done
 
+      # The seed goes to the tool on stdin, since the name of its variable depends on
+      # the leg.
       - name: Sign binaries
         env:
-          RELEASE_ML_DSA_KEY: ${{ secrets.RELEASE_ML_DSA_KEY }}
+          ALG: ${{ matrix.alg }}
+          EXT: ${{ matrix.ext }}
+          SECRET: ${{ matrix.secret }}
+          SEED: ${{ secrets[matrix.secret] }}
         run: |
-          if [ -z "$RELEASE_ML_DSA_KEY" ]; then
-            echo "::error::release-signing has no RELEASE_ML_DSA_KEY"
+          if [ -z "$SEED" ]; then
+            echo "::error::release-signing has no $SECRET"
             exit 1
           fi
           for FILE in files/*; do
-            "$RUNNER_TEMP/sign" -kid 1 -version "$VERSION" "$FILE" \
-              > "$FILE.mldsa"
+            printf '%s' "$SEED" | "$RUNNER_TEMP/sign" -alg "$ALG" -kid 1 \
+              -version "$VERSION" "$FILE" > "$FILE.$EXT"
           done
 
       - name: Upload signatures
-        run: gh release upload --clobber "$RELEASE_TAG" files/*.mldsa
+        env:
+          EXT: ${{ matrix.ext }}
+        run: gh release upload --clobber "$RELEASE_TAG" files/*."$EXT"
 
   republish:
     name: Republish cached (${{ matrix.os-name }})

@@ -45,6 +45,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		// reports receives the errors that db hands to its error handler.
 		reports chan error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop, reports = nil, nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -510,6 +513,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			held cesium.ChannelKey
 			w    *cesium.Writer
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { w = nil })
+		})
 		hold := func(key cesium.ChannelKey) bool { return key == held }
 		// write writes v for both keys, without the ones that skip holds.
 		write := func(
@@ -751,6 +757,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	Describe("With an unreadable part after the retained clock segments", func() {
 		var bad *unreadFS
+		BeforeEach(func() {
+			DeferCleanup(func() { bad = nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -936,10 +945,14 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			clock := openClock(10)
 			stampTo(clock, 10)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:     idx,
-				Channels:  []cesium.ChannelKey{data},
-				Start:     10 * telem.SecondTS,
-				SyncClock: func(ctx context.Context) error { return clock.Sync(ctx) },
+				Groups: []cesium.Group{
+					{
+						Index:     idx,
+						Keys:      []cesium.ChannelKey{data},
+						SyncClock: func(ctx context.Context) error { return clock.Sync(ctx) },
+					},
+				},
+				Start: 10 * telem.SecondTS,
 			}))
 			steps(session{
 				stamp: func(seconds ...telem.TimeStamp) {
@@ -1470,10 +1483,12 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		clock, stamp := liveClock(ctx)
 		stamp(10)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:     idx,
-			Channels:  []cesium.ChannelKey{key},
-			Start:     10 * telem.SecondTS,
-			SyncClock: clock.Sync,
+			Groups: []cesium.Group{{
+				Index:     idx,
+				Keys:      []cesium.ChannelKey{key},
+				SyncClock: clock.Sync,
+			}},
+			Start: 10 * telem.SecondTS,
 		}))
 		write := func(v ...int64) {
 			GinkgoHelper()
@@ -1908,6 +1923,20 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			))
 		})
 
+		It("Should commit nothing and stay a writer of data at a write whose series "+
+			"of the clock is empty", func(ctx SpecContext) {
+			writeClock(ctx, 10, 11, 12)
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2), nil))
+			_, skipped := MustSucceed2(w.Write(ctx, stamped(nil), nil))
+			Expect(skipped).To(BeFalse())
+			Expect(read(ctx, data)).To(BeEmpty())
+			MustSucceed2(w.Write(ctx, values(3), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
+		})
+
 		It("Should take the free claim of the clock, which refuses a writer of the "+
 			"clock that opens after it", func(ctx SpecContext) {
 			writeClock(ctx, 10, 11)
@@ -2118,6 +2147,9 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 				// reports receives the errors that db hands to its error handler.
 				reports chan error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, reports = nil, nil })
+			})
 			BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 			BeforeEach(func(ctx SpecContext) {
 				reports = make(chan error, 64)
@@ -2466,6 +2498,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		data  []cesium.ChannelKey
 		clock *cesium.Writer
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { db, clock = nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { db, clock = nil, nil }) })
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(
@@ -2509,10 +2544,12 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 	) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Clock:     idx,
-			Channels:  data,
-			Start:     telem.SecondTS,
-			SyncClock: syncClock,
+			Groups: []cesium.Group{{
+				Index:     idx,
+				Keys:      data,
+				SyncClock: syncClock,
+			}},
+			Start: telem.SecondTS,
 		}))
 	}
 	// commitOne writes one sample to each channel of data through w and commits it,
@@ -2540,6 +2577,121 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 		defer cancel()
 		return w.Sync(sCtx)
 	}
+
+	Describe("beside another group", func() {
+		var idx2, data2 cesium.ChannelKey
+		BeforeEach(func(ctx SpecContext) {
+			idx2, data2 = GenerateChannelKey(), GenerateChannelKey()
+			createWithIndex(ctx, db, idx2, data2, telem.Int64T)
+		})
+		// frame holds the sample v of each channel of data and of data2, and more.
+		frame := func(v int64, more ...telem.Frame[cesium.ChannelKey]) cesium.Frame {
+			keys := append(slices.Clone(data), data2)
+			series := make([]telem.Series, len(keys))
+			for i := range series {
+				series[i] = telem.NewSeriesV(v)
+			}
+			fr := telem.MultiFrame(keys, series)
+			for _, m := range more {
+				fr = fr.Extend(m)
+			}
+			return fr
+		}
+		// commitUntilWait writes and commits frames of write until a commit ends in the
+		// wait for stamps, and returns the number of commits.
+		commitUntilWait := func(
+			ctx context.Context,
+			w *cesium.Writer,
+			write func(i int64) cesium.Frame,
+		) int64 {
+			GinkgoHelper()
+			for i := range int64(1000) {
+				MustSucceed2(w.Write(ctx, write(i), nil))
+				short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+				_, _, err := w.Commit(short, nil)
+				cancel()
+				if err != nil {
+					Expect(err).To(MatchError(context.DeadlineExceeded))
+					return i + 1
+				}
+			}
+			Fail("no commit waited for stamps")
+			return 0
+		}
+
+		It("Should commit the groups after one whose wait for stamps ended", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{
+					{Index: idx, Keys: data},
+					{Index: idx2, Keys: []cesium.ChannelKey{idx2, data2}},
+				},
+				Start: telem.SecondTS,
+			}))
+			commits := commitUntilWait(ctx, w, func(i int64) cesium.Frame {
+				return frame(i, telem.UnaryFrame(
+					idx2,
+					telem.NewSeriesSecondsTSV(telem.TimeStamp(i+1)),
+				))
+			})
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2).
+				Len()).To(Equal(commits))
+			Expect(clock.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
+		})
+
+		It("Should take no clock when the wait for stamps of one group ends", func(
+			ctx SpecContext,
+		) {
+			clock2 := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx2,
+				Channels: []cesium.ChannelKey{idx2},
+				Start:    telem.SecondTS,
+			}))
+			stamps := make([]telem.TimeStamp, 2000)
+			for i := range stamps {
+				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+			}
+			MustSucceed2(clock2.Write(
+				ctx, telem.UnaryFrame(idx2, telem.NewSeries(stamps)), nil,
+			))
+			MustSucceed2(clock2.Commit(ctx, nil))
+			Expect(clock2.Close(ctx)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{
+					{Index: idx2, Keys: []cesium.ChannelKey{data2}},
+					{Index: idx, Keys: data},
+				},
+				Start: telem.SecondTS,
+			}))
+			commits := commitUntilWait(ctx, w, func(i int64) cesium.Frame {
+				return frame(i)
+			})
+			MustSucceed2(w.Write(ctx, frame(commits), nil))
+			short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			defer cancel()
+			stamped := func() cesium.Frame {
+				return frame(
+					commits+2,
+					telem.UnaryFrame(idx2, telem.NewSeriesSecondsTSV(3000)),
+					telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(3000)),
+				)
+			}
+			Expect(w.Write(short, stamped(), nil)).Error().
+				To(MatchError(context.DeadlineExceeded))
+			// A writer that took a clock would refuse a frame that leaves it out.
+			MustSucceed2(w.Write(ctx, frame(commits+1), nil))
+			Expect(clock.Sync(ctx)).To(Succeed())
+			Expect(clock.Close(ctx)).To(Succeed())
+			MustSucceed2(w.Write(ctx, stamped(), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2).
+				Len()).To(Equal(commits + 3))
+		})
+	})
 
 	DescribeTable("Should keep its commits visible and its writer open when the "+
 		"context ends in the wait for stamps", func(
@@ -2678,7 +2830,9 @@ var _ = Describe("A Commit that syncs a writer of data against an idle clock", f
 	It("Should take back its commits at Close with an error that keeps the error of a "+
 		"failed SyncClock", func(ctx SpecContext) {
 		errSync := errors.New("clock sync failed")
-		w := openData(ctx, func(context.Context) error { return errSync })
+		w := openData(ctx, func(context.Context) error {
+			return errSync
+		})
 		Expect(commitOne(ctx, w, 1, 5*time.Second)).To(Succeed())
 		Expect(w.Close(ctx)).To(SatisfyAll(
 			MatchError(index.ErrDiscontinuous),

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor } from "@synnaxlabs/x";
+import { array, type destructor, type patch } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -415,5 +415,34 @@ export class Client<
         return { records: res[spec.records], seq: res.seq };
       },
     );
+  }
+}
+
+/** GroupedClient is a {@link Client} of resources that sit in groups under a rack. */
+export class GroupedClient<
+  Z extends z.ZodType<Request>,
+  S extends Stored,
+  St extends status.Status,
+  A extends { type: string },
+  New,
+  P extends string,
+> extends Client<Z, S, St, A | patch.Action, New, P> {
+  /**
+   * Builds requests that move records between groups. The group must sit under the
+   * rack of each one.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
+    (key, acts) => this.dispatchRequest(key, acts),
+  );
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
+
+  constructor(
+    cfg: Config,
+    schemas: Schemas<Z>,
+    spec: Spec<Z, S, St, A | patch.Action, P>,
+  ) {
+    super(cfg, schemas, spec);
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 }
