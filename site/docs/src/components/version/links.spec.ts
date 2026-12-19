@@ -51,6 +51,15 @@ describe("track", () => {
     expect(a.href).toEqual(`${ORIGIN}/reference/?platform=windows#install`);
   });
 
+  it("should follow a changed query when the reader presses the link", () => {
+    const a = link();
+    history.replaceState(null, "", "/reference/");
+    document.dispatchEvent(new Event("astro:page-load"));
+    history.replaceState(null, "", "/reference/?platform=windows#install");
+    a.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(a.href).toEqual(`${ORIGIN}/reference/?platform=windows#install`);
+  });
+
   it("should leave other links alone", () => {
     const other = document.createElement("a");
     other.href = "https://example.com/";
