@@ -83,6 +83,10 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// relayed closes once the running write relays. It is nil until the write stores
+	// samples through a clock member, and marked holds those members.
+	relayed *chan struct{}
+	marked  []*clockMember
 }
 
 func (s *Service) newSession(
@@ -235,14 +239,16 @@ func (s *session) exec(
 
 // write writes fr except the channels the session does not control, and relays the
 // frame that the Cesium writers return with the series of the leased virtual channels.
-// A session that auto commits commits after the relay, so the stamps of a commit reach
-// the relay before another session can write data on them and relay them again. A
-// refusal for no control is not an error: write returns authorized false.
+// A session that auto commits commits after the relay, and a handoff of another session
+// that would commit the stored samples waits for the relay, so the stamps of a commit
+// reach the relay before another session can write data on them and relay them again.
+// A refusal for no control is not an error: write returns authorized false.
 func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
 ) (authorized bool, err error) {
 	defer s.gates.end()
+	defer s.endRelay()
 	fr, leased := s.split(fr)
 	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
@@ -532,6 +538,35 @@ func (s *session) relay(
 		Group:   s.group,
 		Repeats: repeats(in, written),
 	})
+}
+
+// markStored records that the running write stored samples through m, the member of a
+// clock, and has not relayed them, so that a handoff of another session that would
+// commit them waits for the relay. The caller holds the read lock of m's entry.
+func (s *session) markStored(m *clockMember) {
+	if !s.mode.stream() || slices.Contains(s.marked, m) {
+		return
+	}
+	if s.relayed == nil {
+		relayed := make(chan struct{})
+		s.relayed = &relayed
+	}
+	m.relaying.Store(s.relayed)
+	s.marked = append(s.marked, m)
+}
+
+// endRelay clears the marks of markStored at the end of the running write, after its
+// relay or its failure, and lets the handoffs that wait for the relay go on.
+func (s *session) endRelay() {
+	if s.relayed == nil {
+		return
+	}
+	for _, m := range s.marked {
+		m.relaying.Store(nil)
+	}
+	close(*s.relayed)
+	clear(s.marked)
+	s.relayed, s.marked = nil, s.marked[:0]
 }
 
 // repeats returns the keys of the series of written, the frame that the Cesium writers

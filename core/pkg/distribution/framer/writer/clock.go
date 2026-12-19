@@ -91,6 +91,10 @@ type clockMember struct {
 	// closed is true once the own writer of the session in the entry's own closed. Its
 	// close sets it under the entry's lock to read.
 	closed bool
+	// relaying holds the channel that closes once the running write of the session
+	// relays, while that write stored samples on the clock and did not relay them. The
+	// write sets it under the entry's lock to read.
+	relaying atomic.Pointer[chan struct{}]
 }
 
 // lose records err as the loss of the samples that m wrote.
@@ -244,9 +248,11 @@ func (e *clockEntry) movedTo(m *clockMember) (*clockMember, bool) {
 // stamps of the clock's holder, so that the commit of the move stores the data against
 // them. It returns false when a holder is no member, such as a writer that only
 // persists, and the write keeps its refusal. It returns the ready channel of a member
-// whose writer did not open yet, so the caller waits for it with no lock held and
-// writes again. A handoff that the writer from refuses closes from, whose session then
-// fails, and the next write of to claims the keys. The caller holds mu.
+// whose writer did not open yet, and the channel of a write that stored samples
+// through a writer that the handoff commits and did not relay them, so the caller
+// waits for it with no lock held and writes again. A handoff that the writer from
+// refuses closes from, whose session then fails, and the next write of to claims the
+// keys. The caller holds mu.
 func (e *clockEntry) handOff(
 	ctx context.Context,
 	ts *cesium.DB,
@@ -259,6 +265,9 @@ func (e *clockEntry) handOff(
 		return wait, members, nil
 	}
 	whole := slices.Contains(keys, e.clock)
+	if wait = e.unrelayed(froms, to, whole); wait != nil {
+		return wait, true, nil
+	}
 	for _, from := range froms {
 		holder := e.holder.Load()
 		if !whole && holder != nil && holder != from && holder != to {
@@ -295,6 +304,30 @@ func (e *clockEntry) handOff(
 		}
 	}
 	return nil, true, nil
+}
+
+// unrelayed returns the channel of a write in flight that stored samples through the
+// writer of a member that a handoff to to commits, and did not relay them yet: each of
+// froms, whose writer the move commits, and for a part move the clock's holder. A
+// commit of those stamps would let to write data on them and relay them before the
+// write that stored them does. It returns nil when no such write is in flight. The
+// caller holds mu.
+func (e *clockEntry) unrelayed(
+	froms []*clockMember,
+	to *clockMember,
+	whole bool,
+) <-chan struct{} {
+	for _, from := range froms {
+		if relayed := from.relaying.Load(); relayed != nil {
+			return *relayed
+		}
+	}
+	if holder := e.holder.Load(); !whole && holder != nil && holder != to {
+		if relayed := holder.relaying.Load(); relayed != nil {
+			return *relayed
+		}
+	}
+	return nil
 }
 
 // holders returns the members other than to whose claims held names, the clock's
