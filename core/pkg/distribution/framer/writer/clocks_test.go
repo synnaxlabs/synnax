@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -203,7 +202,7 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				clockC channel.Keys
 			)
 			BeforeEach(func(ctx SpecContext) {
-				db = openTestDB(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{})
+				db = openTestDB(ctx, fs.NewMem(), pointerLog)
 				newClock := func(data int) channel.Keys {
 					idx := channel.Key(GenerateChannelKey())
 					Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
