@@ -622,6 +622,37 @@ var _ = Describe("Hash slots", func() {
 	})
 })
 
+var _ = Describe("Hash wait", func() {
+	It(
+		"Should return the context error when the context ended and the wait expired",
+		func(ctx SpecContext) {
+			changing := &changingAEAD{AEAD: aead}
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:              changing,
+				DB:                  db,
+				WeakHashes:          new(true),
+				MaxConcurrentHashes: 1,
+				HashWait:            time.Nanosecond,
+			}))
+			holder := uuid.New().String()
+			createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			changing.change = func() {
+				// The ended context and the expired wait are both ready, and the
+				// wait picks one at random, so the attempt repeats.
+				for range 100 {
+					Expect(svc.Authenticate(cancelled, proof("nobody", "p"))).Error().
+						To(MatchError(context.Canceled))
+				}
+			}
+			Expect(svc.Authenticate(ctx, proof(holder, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(changing.change).To(BeNil())
+		},
+	)
+})
+
 var _ = Describe("Hash strength", func() {
 	DescribeTable(
 		"Should store the parameters of each new hash",
