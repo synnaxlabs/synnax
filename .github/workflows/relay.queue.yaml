@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 10
     # Lets GITHUB_TOKEN rerun the failed jobs of a merge group, as Merge - Rerun does,
     # and mark a group commit with the Relay alert status. This file runs from the
-    # default branch, so the queued commit cannot edit the steps that post it.
+    # default branch, so the queued commit cannot edit the step that posts it.
     permissions:
       actions: write
       statuses: write
@@ -65,6 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           RERUN_TOKEN: ${{ github.token }}
+          RELAY_ALERT_SHAS: ${{ runner.temp }}/relay_alert_shas
         run: python3 -I .github/scripts/requeue_stalled.py | tee "$RUNNER_TEMP/line.txt"
 
       # A removal by the App token starts Cancel - Merge group, which frees the runners
@@ -81,10 +82,12 @@ jobs:
 
       # The removal script prints only a line that a person must act on, since its
       # comment tells the author of a removal. This step also runs after a failure,
-      # which can print the pull request it left out of the queue. Each line ends with
-      # its own link.
+      # which can print the pull request it left out of the queue, and after a failed
+      # sweep, which keeps the alert lines it printed. Each line ends with its own
+      # link.
       - name: Post the lines to Slack
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        id: slack
+        if: ${{ always() && github.event_name == 'schedule' }}
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
         run: |
@@ -93,6 +96,24 @@ jobs:
           jq --null-input --arg text "$line" '{text: $text}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" --data @- "$SLACK_WEBHOOK_URL"
+
+      # The mark stops later sweeps from sending the alert again, so it goes on only
+      # once Slack has the line. When Slack fails, the next sweep sends it again.
+      - name: Mark the alerted merge group commits
+        if: ${{ always() && steps.slack.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          shas="$RUNNER_TEMP/relay_alert_shas"
+          [ -s "$shas" ] || exit 0
+          sort -u "$shas" | while read -r sha; do
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state=failure \
+              -f context="Relay alert" -f description="Sent to Slack" \
+              -f target_url="$RUN_URL" > /dev/null
+          done
 
   relay-failure:
     name: Relay the failure

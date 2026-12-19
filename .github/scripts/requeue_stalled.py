@@ -29,15 +29,17 @@ network fault can fail its Relay - Merge group run, or the Check - Review queue 
 that the relay started, and then no gate posts. It reruns the failed run, or the relay
 when no gate run started, up to attempt MAX_ATTEMPTS. A rerun is safe: a second gate
 run posts the same status. When the last attempt fails, it prints a line that a person
-must act on, and marks the group commit with the ALERT status, so no later sweep prints
-it again. ALERT is not a required check.
+must act on, and writes the group commit to the file at RELAY_ALERT_SHAS. Relay - Queue
+marks each commit in that file with the ALERT status once Slack has the line, so no
+later sweep prints it again. ALERT is not a required check. The script never posts the
+status itself.
 
 It prints one line when it requeues a pull request, and the reruns to stderr. It
 retries a failed add; when the pull request may be out of the queue, it prints a line
 that names it and exits with status 1. Any other failed request also exits with status
 1. The token must be an App token: a queue add by GITHUB_TOKEN starts no workflow.
-Environment: GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs and post commit
-statuses), and GITHUB_REPOSITORY.
+Environment: GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), RELAY_ALERT_SHAS,
+and GITHUB_REPOSITORY.
 """
 
 import json
@@ -98,16 +100,9 @@ ENQUEUE = """mutation($id: ID!, $jump: Boolean!) {
 Api = Callable[..., str]
 Entry = dict[str, Any]
 Run = dict[str, Any]
-Line = tuple[str, bool]
-
-
-class Unmarked(Exception):
-    """The sweep printed the alert of a group but could not mark its commit."""
-
-    def __init__(self, lines: list[Line], numbers: list[int]) -> None:
-        super().__init__(numbers)
-        self.lines = lines
-        self.numbers = numbers
+# Takes a line, whether a person must act on it, and the commit that the line alerts
+# for, if any.
+Emit = Callable[[str, bool, str | None], None]
 
 
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
@@ -196,16 +191,12 @@ def _target(read: Api, repo: str, sha: str, now: datetime) -> tuple[Run, str] | 
 
 
 def rerun_gates(
-    read: Api, rerun: Api, repo: str, entries: list[Entry], now: datetime
-) -> list[Line]:
+    read: Api, rerun: Api, repo: str, entries: list[Entry], now: datetime, emit: Emit
+) -> None:
     """For each entry in ungated, reruns the failed relay or Check - Review queue run
     of its group, or the relay whose dispatch started no run, below attempt
-    MAX_ATTEMPTS. At MAX_ATTEMPTS, alerts once for each group commit: when the commit
-    has no ALERT status, it adds a line that a person must act on and posts the
-    status. Returns a line for each, and whether a person must act on it. Raises
-    Unmarked, with the lines, when a status post failed."""
-    lines: list[Line] = []
-    unmarked = []
+    MAX_ATTEMPTS, and emits a line. At MAX_ATTEMPTS, when the group commit has no
+    ALERT status, emits a line that a person must act on, with the commit."""
     for entry in ungated(entries):
         sha = entry["headCommit"]["oid"]
         found = _target(read, repo, sha, now)
@@ -216,27 +207,14 @@ def rerun_gates(
         if run["run_attempt"] < MAX_ATTEMPTS:
             how = "rerun-failed-jobs" if run["conclusion"] in FAILED else "rerun"
             rerun(f"repos/{repo}/actions/runs/{run['id']}/{how}", "-X", "POST")
-            lines.append((f"Reran the {what} of #{number}. {run['html_url']}", False))
-            continue
-        if _alerted(entry):
-            continue
-        line = (
-            f"The {what} of #{number} ran {MAX_ATTEMPTS} times, and its Review gate "
-            f"never posted. Fix it or remove the pull request. {run['html_url']}"
-        )
-        lines.append((line, True))
-        try:
-            rerun(
-                f"repos/{repo}/statuses/{sha}",
-                *("-f", "state=failure", "-f", f"context={ALERT}"),
-                *("-f", f"description=The {what} ran {MAX_ATTEMPTS} times"),
-                *("-f", f"target_url={run['html_url']}"),
+            emit(f"Reran the {what} of #{number}. {run['html_url']}", False, None)
+        elif not _alerted(entry):
+            line = (
+                f"The {what} of #{number} ran {MAX_ATTEMPTS} times, and its Review "
+                f"gate never posted. Fix it or remove the pull request. "
+                f"{run['html_url']}"
             )
-        except subprocess.CalledProcessError:
-            unmarked.append(number)
-    if unmarked:
-        raise Unmarked(lines, unmarked)
-    return lines
+            emit(line, True, sha)
 
 
 def _queue(read: Api, repo: str) -> list[Entry]:
@@ -338,22 +316,18 @@ def sweep(
     rerun: Api,
     repo: str,
     now: datetime,
+    emit: Emit,
     sleep: Callable[[float], None] = time.sleep,
-) -> list[Line]:
+) -> None:
     """Requeues the first stalled merge queue entry, then reruns the runs that keep a
-    Review gate from posting. Returns a line for each action, and whether a person
-    must act on it. Raises Unmarked with every line when rerun_gates does. Read calls
-    may be retried; write and rerun calls must not be, because a write that fails can
-    still land."""
+    Review gate from posting. Emits a line for each action as it happens, so an error
+    later in the sweep keeps it. Read calls may be retried; write and rerun calls must
+    not be, because a write that fails can still land."""
     entries = _queue(read, repo)
     entry = stalled(entries, now)
-    lines: list[Line] = []
     if entry is not None:
-        lines.append((requeue(read, write, repo, entry, sleep), True))
-    try:
-        return lines + rerun_gates(read, rerun, repo, entries, now)
-    except Unmarked as e:
-        raise Unmarked(lines + e.lines, e.numbers) from e
+        emit(requeue(read, write, repo, entry, sleep), True, None)
+    rerun_gates(read, rerun, repo, entries, now, emit)
 
 
 def _gh(*args: str, retry: bool, token: str | None = None) -> str:
@@ -367,6 +341,7 @@ def _gh(*args: str, retry: bool, token: str | None = None) -> str:
 def main() -> None:
     repo = os.environ["GITHUB_REPOSITORY"]
     rerun_token = os.environ["RERUN_TOKEN"]
+    shas = Path(os.environ["RELAY_ALERT_SHAS"])
 
     def read(*args: str) -> str:
         return _gh(*args, retry=True)
@@ -377,13 +352,14 @@ def main() -> None:
     def rerun(*args: str) -> str:
         return _gh(*args, retry=False, token=rerun_token)
 
+    def emit(line: str, act: bool, sha: str | None) -> None:
+        print(line, file=sys.stdout if act else sys.stderr, flush=True)
+        if sha is not None:
+            with shas.open("a") as f:
+                f.write(f"{sha}\n")
+
     try:
-        result = sweep(read, write, rerun, repo, datetime.now(UTC))
-    except Unmarked as e:
-        _print(e.lines)
-        numbers = ", ".join(f"#{n}" for n in e.numbers)
-        print(f"Could not post the {ALERT} status of {numbers}.", file=sys.stderr)
-        sys.exit(1)
+        sweep(read, write, rerun, repo, datetime.now(UTC), emit)
     except Lost as e:
         print(
             f"Could not requeue #{e.args[0]}: it may be out of the merge queue. "
@@ -391,12 +367,6 @@ def main() -> None:
             f"{e.args[0]}"
         )
         sys.exit(1)
-    _print(result)
-
-
-def _print(lines: list[Line]) -> None:
-    for line, act in lines:
-        print(line, file=sys.stdout if act else sys.stderr)
 
 
 if __name__ == "__main__":
