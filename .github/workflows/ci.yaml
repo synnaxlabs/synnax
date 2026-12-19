@@ -862,7 +862,7 @@ jobs:
           runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
           github.ref == 'refs/heads/main'
         run: |
-          sudo apt-get autoclean -y
+          .github/scripts/apt_lock_retry.sh sudo apt-get autoclean -y
           rm -rf ~/.cache/apt-archives
           mkdir -p ~/.cache/apt-archives
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
