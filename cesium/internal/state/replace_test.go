@@ -144,7 +144,7 @@ var _ = Describe("Candidates", func() {
 		// parted hands s the head of generation 5 with tags.
 		parted := func(s *state.State, tags ...state.Tag) {
 			GinkgoHelper()
-			Expect(s.Parted(5, tags, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Parted(5, tags, nil, nil, nil, func(uint64) {})).To(Succeed())
 		}
 
 		It("Should name no segment that a part holds at open", func() {

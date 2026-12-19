@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -191,18 +192,10 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e.stored = set.New[ChannelKey]()
 	for _, ch := range snapshot.Channels {
 		e.stored.Add(ch.Key)
-		for seg := range ch.All() {
-			if seg.File != 0 {
-				e.cover.oldFiles[oldFile{key: ch.Key, n: seg.File}]++
-			}
-		}
 	}
 	// A head whose sealed segment records pass the part size, such as the head of a
 	// conversion, asks for a switch, which moves them to a part.
-	sealedSize, oversized, err := checkpoint.Oversized(snapshot, r.parts, e.partSize)
-	if err != nil {
-		return nil, nil, err
-	}
+	sealedSize, oversized := checkpoint.Oversized(snapshot, e.partSize)
 	if e.state, err = state.Open(state.Config{
 		Versions:   set.New[uint16](0, segmentVersion, segment.ProgressionVersion),
 		Version:    segmentVersion,
@@ -219,7 +212,6 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		After:      e.drained,
 		Generation: r.head.Generation,
 		Parts:      r.parts.Parts(),
-		Tags:       r.parts.Tags(),
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
@@ -432,14 +424,16 @@ func (e *engine) checkpointed() {
 }
 
 // parted hands the state what a head holds: the tags of the records in its parts, the
-// part range of each key, and its parts. As the state publishes them, cover takes the
-// parts that the head dropped, which reads registered before then may still use. The
-// checkpoint owner calls it at each head that commits, so it also calls checkpointed.
+// part range of each key, its parts, and the kills that it carries. As the state
+// publishes them, cover takes the parts that the head dropped, which reads registered
+// before then may still use. The checkpoint owner calls it at each head that commits,
+// so it also calls checkpointed.
 func (e *engine) parted(
 	generation uint64,
 	tags []state.Tag,
 	ranges []state.PartRange,
 	parts []state.Part,
+	carried []state.Kill,
 	dropped []uint64,
 ) {
 	e.checkpointed()
@@ -452,8 +446,14 @@ func (e *engine) parted(
 		e.cover.Unlock()
 		e.unlinkLater(free)
 	}
-	if err := e.state.Parted(generation, tags, ranges, parts, retire); err != nil &&
-		!e.appends.closingStarted() {
+	if err := e.state.Parted(
+		generation,
+		tags,
+		ranges,
+		parts,
+		carried,
+		retire,
+	); err != nil && !e.appends.closingStarted() {
 		e.errorHandler(errors.Wrap(err, "state refused what a head holds"))
 	}
 }
@@ -806,6 +806,20 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
+// closeHandles closes the read handles of every segment of key. It waits for the reads
+// that hold them.
+func (e *engine) closeHandles(key ChannelKey) error {
+	e.handles.Lock()
+	segs := e.handles.m[key]
+	delete(e.handles.m, key)
+	e.handles.Unlock()
+	var err error
+	for _, hs := range segs {
+		err = errors.Join(err, hs.close())
+	}
+	return err
+}
+
 // closeAllHandles closes the read handles of every segment. It waits for the reads that
 // hold them.
 func (e *engine) closeAllHandles() error {
@@ -857,23 +871,49 @@ func segmentFile(name string) bool {
 	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
-// orphans removes each segment and check file of a channel directory that snapshot does
-// not name, and cuts each named segment file to its committed length. The checkpointer
+// orphans removes each segment and check file of a channel directory that neither
+// snapshot nor a live record in a part names, and cuts each named segment file to its
+// committed length. It leaves the directory of a key that a part it cannot read can
+// hold, and sends the error of each such part to the error handler. The checkpointer
 // cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
-	named := make(map[string]state.Segment)
-	for _, ch := range snapshot.Channels {
+	named := make(map[uint64]int64)
+	keep := func(key ChannelKey, seg state.Segment) {
+		com := e.committed(key, seg)
+		named[seg.ID] = max(named[seg.ID], com.FileOffset(com.Length))
+	}
+	files := make(map[oldFile]int)
+	name := func(key ChannelKey, seg state.Segment) {
+		if seg.File != 0 {
+			files[oldFile{key: key, n: seg.File}]++
+			return
+		}
+		keep(key, seg)
+	}
+	// A read registered before a repair at Run can use a segment of snapshot that the
+	// repair took out. Cover removes its file once no such read remains.
+	keys := make([]ChannelKey, len(snapshot.Channels))
+	for i, ch := range snapshot.Channels {
+		keys[i] = ch.Key
 		for seg := range ch.All() {
-			named[segmentName(ch.Key, seg.ID)] = *seg
+			if seg.File == 0 && seg.Part == 0 {
+				keep(ch.Key, *seg)
+			}
 		}
 	}
+	unread, err := e.scanSegments(keys, name)
+	if err != nil {
+		e.countOldFiles(nil, nil)
+		return err
+	}
+	e.countOldFiles(files, unread)
 	infos, err := e.fs.List("")
 	if err != nil {
 		return err
 	}
 	for _, info := range infos {
 		key, err := dirNameToKey(info.Name())
-		if err != nil || !info.IsDir() {
+		if err != nil || !info.IsDir() || unread.Contains(key) {
 			continue
 		}
 		if err = e.orphansOf(key, named); err != nil {
@@ -883,7 +923,63 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 	return nil
 }
 
-func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error {
+// scanSegments calls f with each live record of keys in one load. A switch can move
+// a record from the head to a part between loads. It returns the keys that a part it
+// cannot read can hold and sends each such error to the error handler.
+func (e *engine) scanSegments(
+	keys []ChannelKey,
+	f func(key ChannelKey, record state.Segment),
+) (set.Set[ChannelKey], error) {
+	// The registered count keeps the parts that the load names.
+	count := e.register()
+	defer e.unregister(count)
+	chs := make([]*state.Channel, len(keys))
+	e.state.Load(keys, chs)
+	var parts []state.Part
+	for _, ch := range chs {
+		if ch == nil {
+			continue
+		}
+		for seg := range ch.All() {
+			if seg.Part == 0 {
+				f(ch.Key, *seg)
+			}
+		}
+		if ch.Oldest != 0 {
+			parts = ch.Parts
+		}
+	}
+	holds := func(ch *state.Channel, part uint64) bool {
+		return ch != nil && ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest
+	}
+	unread := set.New[ChannelKey]()
+	for _, p := range parts {
+		err := e.ckpt.Cache().Scan(p, func(key ChannelKey) ([]state.Kill, bool) {
+			i, ok := slices.BinarySearch(keys, key)
+			if !ok || !holds(chs[i], p.ID) {
+				return nil, false
+			}
+			return chs[i].Kills, true
+		}, f)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, ErrPartReadFailed) {
+			return nil, err
+		}
+		e.errorHandler(err)
+		for i, ch := range chs {
+			if holds(ch, p.ID) {
+				unread.Add(keys[i])
+			}
+		}
+	}
+	return unread, nil
+}
+
+// orphansOf removes each segment and check file in the directory of key that named does
+// not name, and cuts each other segment file to the size that named gives its identity.
+func (e *engine) orphansOf(key ChannelKey, named map[uint64]int64) error {
 	dir := keyToDirName(key)
 	infos, err := e.fs.List(dir)
 	if err != nil {
@@ -895,18 +991,18 @@ func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error
 		if !segmentFile(name) {
 			continue
 		}
-		seg, ok := named[name]
-		if !ok {
-			// No read opens a file that the state does not name, so no read handle
-			// needs a close first.
+		id, ok := numberOf(info.Name(), ".seg")
+		end, live := named[id]
+		if !ok || !live {
+			// No read opens a file that neither the state nor a part names, so no read
+			// handle needs a close first.
 			if err = e.fs.Remove(name); err != nil {
 				return err
 			}
 			removed = true
 			continue
 		}
-		com := e.committed(key, seg)
-		if end := com.FileOffset(com.Length); info.Size() > end {
+		if info.Size() > end {
 			if err = e.cut(name, end); err != nil {
 				return err
 			}
@@ -972,4 +1068,79 @@ func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed 
 		Length:   int64(seg.Length),
 		TailCRC:  seg.TailCRC,
 	}
+}
+
+// nextPointer returns the first pointer of key in time that ends at or after from, of
+// those that readers see, with its segment, and false when there is none. It reads the
+// parts of key only when one can hold a sample at or after from.
+func (e *engine) nextPointer(
+	key ChannelKey,
+	from telem.TimeStamp,
+) (state.Ref, bool, error) {
+	ch := e.state.Channel(key)
+	if ch == nil || ch.Last() < from {
+		return state.Ref{}, false, nil
+	}
+	if ch.PartedLast < from {
+		next, ok := nextHeld(ch, from)
+		return next, ok, nil
+	}
+	count := e.register()
+	defer e.unregister(count)
+	_, next, ok, err := e.loadNext(key, from)
+	return next, ok, err
+}
+
+// partAfter confirms a possible backfill against parts alone. A failed read goes to the
+// error handler and leaves the change possible.
+func (e *engine) partAfter(key ChannelKey, from telem.TimeStamp) bool {
+	count := e.register()
+	defer e.unregister(count)
+	ch := e.loadChannel(key)
+	if ch == nil || ch.Oldest == 0 || ch.PartedLast < from {
+		return false
+	}
+	_, found, err := e.ckpt.Cache().Next(ch, from, state.Ref{})
+	if err != nil {
+		e.errorHandler(err)
+		return true
+	}
+	return found
+}
+
+// The caller keeps a registered count until it finishes reading the parts of ch.
+func (e *engine) loadChannel(key ChannelKey) *state.Channel {
+	var chs [1]*state.Channel
+	e.state.Load([]ChannelKey{key}, chs[:])
+	return chs[0]
+}
+
+// loadNext searches both the retained pointers and the parts under the caller's count.
+func (e *engine) loadNext(
+	key ChannelKey,
+	from telem.TimeStamp,
+) (*state.Channel, state.Ref, bool, error) {
+	ch := e.loadChannel(key)
+	if ch == nil || ch.Last() < from {
+		return ch, state.Ref{}, false, nil
+	}
+	next, found := nextHeld(ch, from)
+	if ch.Oldest == 0 || ch.PartedLast < from {
+		return ch, next, found, nil
+	}
+	next, found, err := e.ckpt.Cache().Next(ch, from, next)
+	if err != nil {
+		return nil, state.Ref{}, false, err
+	}
+	return ch, next, found, nil
+}
+
+// nextHeld returns the pointer that nextPointer returns, of those of the segments that
+// the state holds in ch.
+func nextHeld(ch *state.Channel, from telem.TimeStamp) (state.Ref, bool) {
+	r, ok := ch.At(ch.SearchGE(from))
+	if !ok {
+		return state.Ref{}, false
+	}
+	return state.Ref{Segment: *r.Segment, Pointer: r.Pointer}, true
 }

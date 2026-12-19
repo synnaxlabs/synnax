@@ -79,7 +79,7 @@ var _ = Describe("Switch at open", func() {
 			return err
 		}).Should(Succeed())
 		_, s := MustSucceed2(checkpoint.Read(fs, generation))
-		_, over := MustSucceed2(checkpoint.Oversized(s, nil, int(partSize)))
+		_, over := checkpoint.Oversized(s, int(partSize))
 		Expect(over).To(BeFalse())
 		Expect(MustSucceed(fs.List(""))).To(ContainElement(WithTransform(
 			func(info xfs.FileInfo) bool { return strings.HasSuffix(info.Name(), ".part") },

@@ -50,6 +50,11 @@ var _ = Describe("Pointers", func() {
 		Entry("several pointers", []state.Pointer{a, b, c}),
 	)
 
+	It("Should give the size of its samples", func() {
+		Expect(state.NewPointers().Size()).To(BeZero())
+		Expect(state.NewPointers(a, b, c).Size()).To(Equal(telem.Size(48)))
+	})
+
 	It("Should panic at an index that it holds no pointer at", func() {
 		ps := state.NewPointers(a, b)
 		Expect(func() { ps.At(2) }).To(Panic())
@@ -79,6 +84,38 @@ var _ = Describe("Pointers", func() {
 		Entry("before the first pointer", a.First-5, a.First-1),
 		Entry("between two pointers", a.Last+1, b.First-1),
 		Entry("after the last pointer", c.Last+1, c.Last+5),
+	)
+
+	DescribeTable(
+		"Should give the first pointer in time that ends at or after a stamp",
+		func(from telem.TimeStamp, want state.Pointer) {
+			// A backfill puts a pointer after later ones in the stream.
+			Expect(MustBeOk(state.NewPointers(b, c, a).Next(from))).To(Equal(want))
+		},
+		Entry("before the first pointer", a.First-5, a),
+		Entry("on a last stamp", a.Last, a),
+		Entry("between two pointers", a.Last+1, b),
+		Entry("inside a pointer", b.Last, b),
+		Entry("in the last pointer", c.Last, c),
+	)
+
+	It("Should give no pointer after the last stamp", func() {
+		_, ok := state.NewPointers(b, c, a).Next(c.Last + 1)
+		Expect(ok).To(BeFalse())
+		_, ok = state.NewPointers().Next(0)
+		Expect(ok).To(BeFalse())
+	})
+
+	DescribeTable(
+		"Should report whether a pointer continues the stretch of another",
+		func(next telem.Alignment, want bool) {
+			prev := state.Pointer{Alignment: telem.NewAlignment(2, 5), Samples: 3}
+			Expect(state.Pointer{Alignment: next}.Follows(prev)).To(Equal(want))
+		},
+		Entry("at the sample after its last", telem.NewAlignment(2, 8), true),
+		Entry("with a sample missing between them", telem.NewAlignment(2, 9), false),
+		Entry("over its last sample", telem.NewAlignment(2, 7), false),
+		Entry("in another domain", telem.NewAlignment(3, 0), false),
 	)
 
 	It("Should keep its pointers when the slice it was made of changes", func() {

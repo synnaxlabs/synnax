@@ -104,7 +104,8 @@ func (s span) overlaps(first, last telem.TimeStamp) bool {
 }
 
 // keyEntry is the state of one key: its segments, in rising order of identity, and the
-// visible Channel that readers load.
+// visible Channel that readers load. A segment whose record a part holds leaves segs at
+// the Parted that names the part.
 type keyEntry struct {
 	key  uint32
 	segs []*segEntry
@@ -135,14 +136,38 @@ type keyEntry struct {
 	// head, which published Channels share.
 	oldest, newest uint64
 	parts          []Part
+	// partedSize is the size of the samples of the live records of the key in parts. It
+	// also counts a record that a kill ends in a part that no switch could read.
+	partedSize telem.Size
+	// partedLast is a stamp that no live sample of the key in a part comes after, or
+	// telem.TimeStampMin when there is none. It may be too high, but never too low.
+	partedLast telem.TimeStamp
 	// kills are the kills of segments of the key that no head holds as dead marks yet.
 	// Published Channels share the array, so a change other than an append makes a new
 	// one.
 	kills []Kill
 }
 
+// last returns a stamp that no visible sample of c comes after, in the segments of c or
+// in a part, or telem.TimeStampMin when c holds no sample.
+func (c *keyEntry) last() telem.TimeStamp { return max(c.visSpan.last, c.partedLast) }
+
 // kill adds k to the kills of c.
 func (c *keyEntry) kill(k Kill) { c.kills = append(c.kills, k) }
+
+// tag notes that part holds the record of s, a segment of c, or that no part does when
+// part is 0. The parted size of c counts s while a part holds it, and the last stamp in
+// parts of c covers it.
+func (c *keyEntry) tag(s *segEntry, part uint64) {
+	if s.vis.Part != 0 {
+		c.partedSize -= s.vis.Pointers.Size()
+	}
+	if part != 0 {
+		c.partedSize += s.vis.Pointers.Size()
+		c.partedLast = max(c.partedLast, s.visSpan.last)
+	}
+	s.vis.Part = part
+}
 
 // pubCount counts the publishes of the owner, for a reader that loads more than one
 // Channel: it is odd while a request of the owner publishes, and grows by two with each
@@ -327,6 +352,11 @@ func (c *keyEntry) checkViews() {
 		if s.visSpan != spanOf(s.vis.Pointers) || s.dur.span != spanOf(s.dur.pointers) {
 			panic(errors.Newf("state: span of segment %d is stale", s.vis.ID))
 		}
+		if s.vis.Part != 0 && s.visSpan.last > c.partedLast {
+			panic(errors.Newf("state: part %d holds segment %d of key %d, which ends "+
+				"at %d, after the last stamp in parts, %d", s.vis.Part, s.vis.ID, c.key,
+				s.visSpan.last, c.partedLast))
+		}
 		visSpan, durSpan = visSpan.join(s.visSpan), durSpan.join(s.dur.span)
 		if s.vis.Sealed {
 			sealed = append(sealed, s.vis)
@@ -431,15 +461,18 @@ func sameRecord(a, b Segment) bool {
 // has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
 	ch := &Channel{
-		Key:    c.key,
-		Cuts:   c.cuts,
-		Oldest: c.oldest,
-		Newest: c.newest,
-		Parts:  c.parts,
-		Kills:  slices.Clip(c.kills),
-		sealed: c.sealed,
-		order:  c.order,
-		clocks: c.clocks,
+		Key:        c.key,
+		Cuts:       c.cuts,
+		Oldest:     c.oldest,
+		Newest:     c.newest,
+		PartedSize: c.partedSize,
+		PartedLast: c.partedLast,
+		Parts:      c.parts,
+		Kills:      slices.Clip(c.kills),
+		sealed:     c.sealed,
+		order:      c.order,
+		clocks:     c.clocks,
+		last:       c.last(),
 	}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
@@ -450,11 +483,11 @@ func (c *keyEntry) publish() {
 }
 
 // overlaps returns the first pointer of c, in the durable view or the visible one, that
-// shares a stamp with [first, last], and false when there is none. In the visible view,
-// a pointer also holds the time after the pointer that it goes on with, as Channel.At
-// gives it, and overlaps then returns it with First at the start of that time. With
-// pre, the records of pre stand for the segments that a part holds, except for that
-// time after a pointer, which overlaps reads from the copies in memory.
+// shares a stamp with [first, last], and false when there is none. With no pre, the
+// visible view also gives the time after a pointer that it goes on with, as Channel.At
+// does, with First at the start of that time. With pre, the records of pre stand for
+// the segments that a part holds, and preloads.overlaps checks that time after a
+// pointer.
 func (c *keyEntry) overlaps(
 	first, last telem.TimeStamp,
 	durableView bool,
@@ -500,19 +533,7 @@ func (c *keyEntry) overlaps(
 			return p, true
 		}
 	}
-	if durableView {
-		return Pointer{}, false
-	}
-	i := after(c.order, last)
-	if i == 0 || i == len(c.order) {
-		return Pointer{}, false
-	}
-	prev, p := c.visible(c.order[i-1]), c.visible(c.order[i])
-	if prev.next() != p.Alignment {
-		return Pointer{}, false
-	}
-	p.First = prev.Last + 1
-	return p, true
+	return Pointer{}, false
 }
 
 // visible returns the visible pointer that r names.

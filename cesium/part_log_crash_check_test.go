@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
@@ -102,6 +103,31 @@ func partedNewest(fs xfs.FS) (uint64, int) {
 // write of a workload before its first switch, so one key can name no part.
 var partedRunKeys = []uint64{0, 1, 4, 5}
 
+// partedOptions returns the options of a DB on clock with a part at each switch. It
+// reads each write back under a profile with read faults.
+func partedOptions(
+	clock *timetestutil.Clock,
+	profile crash.Profile,
+) []func() cesium.Option {
+	opts := []func() cesium.Option{
+		cesium.WithPointerLog,
+		func() cesium.Option { return cesium.WithRandom(rand.NewPCG(5, 6)) },
+		func() cesium.Option {
+			return cesium.WithLogDeleteReserve(log.MinDeleteReserve)
+		},
+		func() cesium.Option {
+			return cesium.WithLogFileSize(8 * log.MinDeleteReserve)
+		},
+		func() cesium.Option { return cesium.WithPartSize(1) },
+		func() cesium.Option { return cesium.WithFileSizeCap(1) },
+		func() cesium.Option { return cesium.WithClock(clock) },
+	}
+	if faultsReads(profile) {
+		opts = append(opts, cesium.WithReadsChecked)
+	}
+	return opts
+}
+
 // runParted runs the harness on the pointer log with a part at each switch, and returns
 // its counts and the number of part files that the heads of the workload named.
 func runParted(
@@ -113,31 +139,28 @@ func runParted(
 ) (crash.Result, int64) {
 	GinkgoHelper()
 	var (
-		parts    atomic.Int64
-		workload atomic.Bool
+		parts, skips atomic.Int64
+		workload     atomic.Bool
 	)
 	open := func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 		// The first call opens the workload. Its disk calls open the recoveries of
 		// their images before it returns.
 		first := workload.CompareAndSwap(false, true)
 		clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
-		opts := []func() cesium.Option{
-			cesium.WithPointerLog,
-			func() cesium.Option { return cesium.WithRandom(rand.NewPCG(5, 6)) },
-			func() cesium.Option {
-				return cesium.WithLogDeleteReserve(log.MinDeleteReserve)
-			},
-			func() cesium.Option {
-				return cesium.WithLogFileSize(8 * log.MinDeleteReserve)
-			},
-			func() cesium.Option { return cesium.WithPartSize(1) },
-			func() cesium.Option { return cesium.WithFileSizeCap(1) },
-			func() cesium.Option { return cesium.WithClock(clock) },
-		}
-		if faultsReads(profile) {
-			opts = append(opts, cesium.WithReadsChecked)
-		}
+		opts := partedOptions(clock, profile)
 		eng, err := openCrashEngine(ack, opts...)(ctx, fs)
+		if profile == crash.RepeatedReadFaults && err != nil &&
+			strings.Contains(err.Error(), "Open skipped a directory with its key") {
+			// Both reads of a channel file failed, so the open skipped the channel and
+			// keeps its files. An open after a crash, with no read fault, must have the
+			// channel whole.
+			disk, ok := fs.(*fault.FS)
+			Expect(ok).To(BeTrue(), "%T", fs)
+			Expect(len(disk.ReadFaults())).To(BeNumerically(">", 1))
+			skips.Add(1)
+			fs = MustSucceed(disk.Crash(fault.CrashConfig{RunKey: runKey}))
+			eng, err = openCrashEngine(ack, opts...)(ctx, fs)
+		}
 		if err != nil || !first {
 			return eng, err
 		}
@@ -157,6 +180,9 @@ func runParted(
 			return errors.Is(err, place.ErrCorrupt) || skipped(err)
 		},
 	}))
+	if n := skips.Load(); n > 0 {
+		AddReportEntry("opens that skipped a channel", n)
+	}
 	return res, parts.Load()
 }
 

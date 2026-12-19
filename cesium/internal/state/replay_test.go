@@ -390,15 +390,15 @@ var _ = Describe("Replay", func() {
 			Expect(head.Sequence).To(Equal(uint64(10)))
 			Expect(head.Kills).To(HaveExactElements(before))
 			run(s)
-			Expect(s.Parted(1, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Parted(1, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
 			Expect(s.Durable(12, []log.Record{
 				&log.Tombstone{Key: 6, Start: 30, End: 31},
 			})).To(Succeed())
 			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(before, after))
-			Expect(s.Parted(5, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Parted(5, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
 			Expect(MustSucceed(s.Snapshot()).Kills).To(HaveExactElements(after))
 			Expect(s.Switch(6)).To(Succeed())
-			Expect(s.Parted(6, nil, nil, nil, func(uint64) {})).To(Succeed())
+			Expect(s.Parted(6, nil, nil, nil, nil, func(uint64) {})).To(Succeed())
 			Expect(MustSucceed(s.Snapshot()).Kills).To(BeEmpty())
 			Expect(a.switched()).To(HaveLen(1))
 			Expect(a.switched()[0].Kills).To(HaveExactElements(after))

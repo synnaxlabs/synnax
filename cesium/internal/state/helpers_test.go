@@ -347,3 +347,35 @@ func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatche
 		"Sequence": Equal(sequence),
 	})
 }
+
+// deleteRange logs t in s through a delete, which puts back the part records that t
+// reaches.
+func deleteRange(s *state.State, t *log.Tombstone) {
+	GinkgoHelper()
+	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
+	d := MustSucceed(s.BeginDelete([]uint32{t.Key}, s.Drops(), start, end))
+	Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
+}
+
+// preloadOf returns a Preload of *s that gives record for key 6, and no record for each
+// other key.
+func preloadOf(
+	s **state.State,
+	record *state.Segment,
+) func([]state.Preload, state.Needs) ([]state.Preload, error) {
+	return func(_ []state.Preload, needs state.Needs) ([]state.Preload, error) {
+		pre := make([]state.Preload, len(needs.Keys))
+		for i, key := range needs.Keys {
+			pre[i] = state.Preload{
+				Key:       key,
+				Parts:     (*s).Parts(),
+				Kills:     (*s).Channel(key).Kills,
+				UserParts: (*s).Parts(),
+			}
+			if key == 6 {
+				pre[i].Segments = []state.Segment{*record}
+			}
+		}
+		return pre, nil
+	}
+}

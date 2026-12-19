@@ -116,10 +116,6 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Parts []Part
-	// Tags are the tags of the segments of that head that Parts hold.
-	//
-	// [OPTIONAL]
-	Tags []Tag
 }
 
 // openPointers is the default of Config.OpenPointers.
@@ -266,10 +262,10 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	}
 	s.core.generation = cfg.Generation
 	s.core.parts.Store(new(cfg.Parts))
-	if err := s.core.load(head, cfg.Tags); err != nil {
+	if err := s.core.load(head); err != nil {
 		return nil, err
 	}
-	s.cfg.Parts, s.cfg.Tags = nil, nil
+	s.cfg.Parts = nil
 	s.storeKeys()
 	s.core.count.end()
 	s.step = s.run
@@ -650,19 +646,24 @@ type Tag struct {
 
 // Parted queues what the head of generation holds once it commits: the tags of the
 // records in its parts, the part range of each key that its parts hold, in rising order
-// of key, and its parts, in rising order of identity. The owner first calls onCount
-// with the publish count at the end of the request, from which a read may load the
-// parts of the head. onCount runs on a step of the owner, so it must return at once.
-// The owner then tags each sealed segment whose record is still the one that its part
-// holds and clears the tag of each other segment that a tag names, gives each key its
-// range or none, and drops the kills from before generation, which the head holds as
-// dead marks. Published Channels share parts, so the caller must not change them. It
-// does not wait for the owner.
+// of key, its parts, in rising order of identity, and carried, the kills that the head
+// keeps because its switch could not fold them. The owner first calls onCount with the
+// publish count at the end of the request, from which a read may load the parts of the
+// head. onCount runs on a step of the owner, so it must return at once. The owner then
+// tags each sealed segment whose record is still the one that its part holds and clears
+// the tag of each other segment that a tag names, gives each key its range or none, and
+// drops the kills from before generation that carried does not hold, which the head
+// holds as dead marks. Last, it forgets each segment that one of parts holds: the state
+// no longer holds the segment, and a step or a reader that needs it takes its record
+// from the part. A segment that a delete in progress reads stays until the next Parted
+// after the delete. Published Channels share parts, so the caller must not change them.
+// It does not wait for the owner.
 func (s *State) Parted(
 	generation uint64,
 	tags []Tag,
 	ranges []PartRange,
 	parts []Part,
+	carried []Kill,
 	onCount func(count uint64),
 ) error {
 	return s.enqueue(&partedRequest{
@@ -670,6 +671,7 @@ func (s *State) Parted(
 		tags:       tags,
 		ranges:     ranges,
 		parts:      parts,
+		carried:    carried,
 		onCount:    onCount,
 	})
 }
@@ -683,6 +685,7 @@ type partedRequest struct {
 	tags       []Tag
 	ranges     []PartRange
 	parts      []Part
+	carried    []Kill
 	onCount    func(count uint64)
 }
 
@@ -691,33 +694,22 @@ func (*partedRequest) fail(error) {}
 func (r *partedRequest) run(s *State) {
 	c := s.core
 	r.onCount(c.endCount())
+	c.parted = r.generation
 	c.parts.Store(new(r.parts))
-	changed := set.New[uint32]()
-	for _, t := range r.tags {
-		seg, ok := c.segments[t.Segment.ID]
-		if !ok {
-			continue
-		}
-		part := uint64(0)
-		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
-			part = t.Part
-		}
-		if seg.vis.Part != part {
-			seg.vis.Part = part
-			c.testCandidate(seg)
-			changed.Add(seg.key)
-		}
+	changed := c.retag(r.tags)
+	carried := set.New(r.carried...)
+	folded := func(k Kill) bool {
+		return k.Generation < r.generation && !carried.Contains(k)
 	}
-	for key := range changed {
-		c.channels[key].refreshTags(c.segments)
-	}
-	folded := func(k Kill) bool { return k.Generation < r.generation }
 	// A key that a Drop took out after the snapshot of the head is a new key, which the
-	// records of the parts of the head do not belong to.
+	// records of the parts of the head do not belong to. A carried kill is older: the
+	// range of the head leaves out the records that it ended.
 	c.dropKills = slices.DeleteFunc(c.dropKills, folded)
 	recreated := set.New[uint32]()
 	for _, k := range c.dropKills {
-		recreated.Add(k.Key)
+		if k.Generation >= r.generation {
+			recreated.Add(k.Key)
+		}
 	}
 	for key, ch := range c.channels {
 		var rg PartRange
@@ -728,16 +720,83 @@ func (r *partedRequest) run(s *State) {
 		// A range names the parts of the new head even when its bounds stay.
 		if ch.oldest != 0 || rg.Oldest != 0 {
 			ch.oldest, ch.newest, ch.parts = rg.Oldest, rg.Newest, r.parts
+			if rg.Oldest == 0 {
+				ch.partedLast = telem.TimeStampMin
+			}
 			changed.Add(key)
 		}
 		if slices.ContainsFunc(ch.kills, folded) {
 			ch.kills = slices.DeleteFunc(slices.Clone(ch.kills), folded)
 			changed.Add(key)
 		}
+		if len(ch.kills) == 0 {
+			// The head counts each live record, and no cut came after its snapshot.
+			ch.partedSize = rg.Size
+		}
+	}
+	for key, ch := range c.channels {
+		if c.forget(ch) {
+			ch.split()
+			ch.respan()
+		} else if !changed.Contains(key) {
+			continue
+		}
+		ch.publish()
+	}
+}
+
+// retag gives each segment that tags name the part of its tag, or none when the record
+// of the tag is not that of the segment, and returns the keys whose tags changed.
+func (c *core) retag(tags []Tag) set.Set[uint32] {
+	changed := set.New[uint32]()
+	for _, t := range tags {
+		seg, ok := c.segments[t.Segment.ID]
+		if !ok {
+			continue
+		}
+		part := uint64(0)
+		if seg.vis.Sealed && sameRecord(seg.vis, t.Segment) {
+			part = t.Part
+		}
+		if seg.vis.Part != part {
+			c.channels[seg.key].tag(seg, part)
+			c.testCandidate(seg)
+			changed.Add(seg.key)
+		}
 	}
 	for key := range changed {
-		c.channels[key].publish()
+		c.channels[key].refreshTags(c.segments)
 	}
+	return changed
+}
+
+// forget takes each segment whose record a part of the last head holds out of ch, and
+// reports whether it took one. It leaves a segment that a delete in progress reads, and
+// one whose part the head does not name, which the next switch writes to a new part.
+func (c *core) forget(ch *keyEntry) bool {
+	parts := c.headParts()
+	kept := ch.segs[:0]
+	for _, s := range ch.segs {
+		_, named := slices.BinarySearchFunc(
+			parts,
+			s.vis.Part,
+			func(p Part, id uint64) int { return cmp.Compare(p.ID, id) },
+		)
+		// The check of the Tombstones of a delete reads the segments that it reaches.
+		first, last := s.visSpan.first, s.visSpan.last
+		if !named || c.deleting(s.key, first, last) != nil ||
+			c.deleting(s.vis.Clock, first, last) != nil {
+			kept = append(kept, s)
+			continue
+		}
+		c.removeSegment(s)
+	}
+	if len(kept) == len(ch.segs) {
+		return false
+	}
+	clear(ch.segs[len(kept):])
+	ch.segs = kept
+	return true
 }
 
 func byKey(r PartRange, key uint32) int { return cmp.Compare(r.Key, key) }

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -81,6 +82,25 @@ const (
 	sectionDead  = 2
 )
 
+// reopenState returns the first snapshot after the state opens with head and parts.
+func reopenState(
+	generation uint64,
+	head *state.Snapshot,
+	parts *checkpoint.Index,
+) *state.Snapshot {
+	GinkgoHelper()
+	st := MustSucceed(state.Open(state.Config{
+		Versions:   set.New[uint16](1),
+		Version:    1,
+		Append:     func(*log.Entry) {},
+		Executor:   goExec,
+		OnHead:     func(uint64, *state.Snapshot) {},
+		Generation: generation,
+		Parts:      parts.Parts(),
+	}, head))
+	return st.EndReplay()
+}
+
 var _ = Describe("Parts", func() {
 	var (
 		fs xfs.FS
@@ -130,7 +150,7 @@ var _ = Describe("Parts", func() {
 	load := func(generation uint64) *state.Snapshot {
 		GinkgoHelper()
 		h, s := MustSucceed2(checkpoint.Read(fs, generation))
-		MustSucceed(checkpoint.LoadParts(fs, h, s))
+		loadParts(fs, h, s)
 		return s
 	}
 	// ids returns the identities of the segments of key 5 in s.
@@ -169,45 +189,16 @@ var _ = Describe("Parts", func() {
 
 	DescribeTable("Should return the size of the sealed segment records that no part "+
 		"holds, and whether it passes the part size", func(partSize int, oversized bool) {
-		// The records of key 5 and its 3 sealed segments take 20 + 3 * (32 + 36) bytes.
+		// The records of key 5 and its 3 sealed segments take 32 + 3 * (32 + 36) bytes.
 		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
-		size, over := MustSucceed2(checkpoint.Oversized(s, nil, partSize))
-		Expect(size).To(Equal(224))
+		size, over := checkpoint.Oversized(s, partSize)
+		Expect(size).To(Equal(236))
 		Expect(over).To(Equal(oversized))
 	},
-		Entry("a part size below their size", 223, true),
-		Entry("a part size of their size", 224, false),
+		Entry("a part size below their size", 235, true),
+		Entry("a part size of their size", 236, false),
 		Entry("a part size of zero, which means 8 MiB", 0, false),
 	)
-
-	It("Should leave out of the part size the sealed segment records that a part holds",
-		func() {
-			h := switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
-			_, s := MustSucceed2(checkpoint.Read(fs, 2))
-			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
-			// Segment 3 alone, no part holds it: 20 + 32 + 36 bytes.
-			s = withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
-			size, over := MustSucceed2(checkpoint.Oversized(s, parts, 88))
-			Expect(size).To(Equal(88))
-			Expect(over).To(BeFalse())
-			_, over = MustSucceed2(checkpoint.Oversized(s, parts, 87))
-			Expect(over).To(BeTrue())
-			size, over = MustSucceed2(checkpoint.Oversized(s, nil, 88))
-			Expect(size).To(Equal(224))
-			Expect(over).To(BeTrue())
-		})
-
-	It("Should return no size for a state that lacks the segment of a live part record",
-		func() {
-			h := switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
-			_, s := MustSucceed2(checkpoint.Read(fs, 2))
-			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
-			Expect(checkpoint.Oversized(withSealed(sealed(1, 10)), parts, 88)).
-				Error().To(MatchError(ContainSubstring(
-				"part 1 holds a live record of segment 2 of key 5 that the state does " +
-					"not hold",
-			)))
-		})
 
 	It("Should name the file of a part by its identity", func() {
 		switchTo(2, withSealed(sealed(1, 10)), checkpoint.PartName(1))
@@ -241,8 +232,8 @@ var _ = Describe("Parts", func() {
 
 	It("Should give each key the range of the parts that hold its live records, after "+
 		"a switch that changes only a dead mark and one that changes nothing", func() {
-		// snapshot returns a state of key 5 with the sealed segments fives and of key
-		// 6 with the sealed segments sixes, each key with one open segment.
+		// snapshot returns a state of key 5 with the sealed segments fives and of key 6
+		// with the sealed segments sixes, each key with one open segment.
 		snapshot := func(fives, sixes []uint64, kills ...state.Kill) *state.Snapshot {
 			segs := func(ids []uint64, open uint64) []state.Segment {
 				out := make([]state.Segment, 0, len(ids)+1)
@@ -289,26 +280,12 @@ var _ = Describe("Parts", func() {
 		Expect(ranges(5)).To(Equal(map[uint32][2]uint64{5: {1, 2}}))
 	})
 
-	It("Should return a tag for each part segment that is not dead", func() {
-		switchTo(
-			2,
-			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
-			partFile,
-		)
-		switchTo(3, withKills(withSealed(sealed(1, 10), sealed(2, 20)), 2, 3), partFile)
-		h, s := MustSucceed2(checkpoint.Read(fs, 3))
-		Expect(MustSucceed(checkpoint.LoadParts(fs, h, s)).Tags()).To(Equal([]state.Tag{
-			{Part: 1, Segment: sealed(1, 10)},
-			{Part: 1, Segment: sealed(2, 20)},
-		}))
-	})
-
 	It("Should keep the parts of a loaded head at the next switch of a new owner",
 		func() {
 			whole := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
 			switchTo(2, whole, partFile)
 			h, s := MustSucceed2(checkpoint.Read(fs, 2))
-			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
+			parts := checkpoint.NewIndex(h, s)
 			c = MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:         fs,
 				DB:         db,
@@ -321,7 +298,7 @@ var _ = Describe("Parts", func() {
 				Live:       2,
 			}))
 			start(c)
-			switchTo(3, s, partFile)
+			switchTo(3, reopenState(2, s, parts), partFile)
 			Expect(field(3, 0, 0)).To(Equal(uint64(1)))
 			loaded := load(3)
 			Expect(loaded.Channels).To(HaveLen(1))
@@ -343,11 +320,24 @@ var _ = Describe("Parts", func() {
 		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 100}))
 	})
 
+	It("Should keep in their part the segments that the state tags once it applied "+
+		"the Parted of the switch that wrote them", func() {
+		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
+		one, two := sealed(1, 10), sealed(2, 20)
+		one.Part, two.Part = 1, 1
+		s := withSealed(one, two)
+		s.Parted = 2
+		switchTo(3, s, partFile)
+		_, head := MustSucceed2(checkpoint.Read(fs, 3))
+		Expect(ids(head)).To(Equal([]uint64{100}))
+		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 100}))
+	})
+
 	It("Should give the parts of a head with their dead marks in that head", func() {
 		index := func(generation uint64) *checkpoint.Index {
 			GinkgoHelper()
 			h, s := MustSucceed2(checkpoint.Read(fs, generation))
-			return MustSucceed(checkpoint.LoadParts(fs, h, s))
+			return checkpoint.NewIndex(h, s)
 		}
 		switchTo(
 			2,
@@ -359,6 +349,135 @@ var _ = Describe("Parts", func() {
 		switchTo(3, withKills(withSealed(sealed(1, 10), sealed(2, 20)), 2, 3), partFile)
 		Expect(second.Parts()).To(Equal([]state.Part{{ID: 1}}))
 		Expect(index(3).Parts()).To(Equal([]state.Part{{ID: 1, Dead: []byte{0b100}}}))
+	})
+
+	It("Should give each key the size of its live part records in each head", func() {
+		// size returns the parted size of key 5 in the head of generation, which the
+		// live records of its parts must add up to.
+		size := func(generation uint64) telem.Size {
+			GinkgoHelper()
+			h, s := MustSucceed2(checkpoint.Read(fs, generation))
+			size := s.Channels[0].PartedSize
+			held := s.Channels[0].Size() - size
+			loadParts(fs, h, s)
+			var sum telem.Size
+			for seg := range s.Channels[0].All() {
+				sum += seg.Pointers.Size()
+			}
+			Expect(sum - held).To(Equal(size))
+			return size
+		}
+		five := []state.Segment{
+			sealed(1, 10), sealed(2, 20), sealed(3, 30), sealed(4, 40), sealed(5, 50),
+		}
+		names := []string{
+			partFile,
+			checkpoint.PartName(2),
+			checkpoint.PartName(3),
+			checkpoint.PartName(4),
+		}
+		switchTo(2, withSealed(five...), names[:1]...)
+		Expect(size(2)).To(Equal(telem.Size(40)))
+		switchTo(3, withKills(withSealed(five[0]), 2, 2), names[:1]...)
+		Expect(size(3)).To(Equal(telem.Size(32)))
+		// The snapshot repeats a kill that the last head folded.
+		switchTo(4, withKills(withSealed(five[0], sealed(6, 60)), 2, 2), names[:2]...)
+		Expect(size(4)).To(Equal(telem.Size(40)))
+		_, loaded := MustSucceed2(checkpoint.Read(fs, 4))
+		Expect(loaded.Channels[0].Oldest).To(Equal(uint64(1)))
+		Expect(loaded.Channels[0].Newest).To(Equal(uint64(2)))
+		// The kills leave part 1 half dead, so its live records move to part 3.
+		switchTo(5, withKills(withSealed(five[0]), 4, 3, 4), names[:3]...)
+		Expect(size(5)).To(Equal(telem.Size(24)))
+		drop := withSealed(sealed(7, 70))
+		drop.Kills = []state.Kill{
+			{Key: 5, Segment: 5, Generation: 5},
+			{Key: 5, All: true, Generation: 5},
+		}
+		switchTo(6, drop, names...)
+		Expect(size(6)).To(Equal(telem.Size(8)))
+	})
+
+	It("Should give each key a last stamp in parts that covers the state's and each "+
+		"segment that the switch leaves to a part", func() {
+		// last returns the last stamp in parts of key 5 in the head of generation.
+		last := func(generation uint64) telem.TimeStamp {
+			GinkgoHelper()
+			_, s := MustSucceed2(checkpoint.Read(fs, generation))
+			return s.Channels[0].PartedLast
+		}
+		// snapshot returns a snapshot of segs whose last stamp in parts is stamp.
+		snapshot := func(stamp telem.TimeStamp, segs ...state.Segment) *state.Snapshot {
+			s := withSealed(segs...)
+			s.Channels[0].PartedLast = stamp
+			return s
+		}
+		names := []string{partFile, checkpoint.PartName(2)}
+		none := telem.TimeStampMin
+		switchTo(2, snapshot(none, sealed(1, 20), sealed(2, 10)), names[:1]...)
+		Expect(last(2)).To(Equal(telem.TimeStamp(20)))
+		// The state has not taken the parts of head 2 yet.
+		switchTo(3, snapshot(none, sealed(1, 20), sealed(2, 10)), names[:1]...)
+		Expect(last(3)).To(Equal(telem.TimeStamp(20)))
+		switchTo(4, snapshot(90, sealed(1, 20), sealed(2, 10)), names[:1]...)
+		Expect(last(4)).To(Equal(telem.TimeStamp(90)))
+		// A tombstone cut segment 1 and lowered the stamp of the state.
+		cut := withKills(snapshot(15, sealed(2, 10)), 4, 1)
+		switchTo(5, cut, names...)
+		Expect(last(5)).To(Equal(telem.TimeStamp(15)))
+	})
+
+	It("Should give each key of a head its own last stamp in parts", func() {
+		s := withSealed(sealed(1, 20))
+		s.Channels = []*state.Channel{
+			state.NewChannel(
+				4,
+				state.Segment{ID: 99, Clock: 4, Version: 1, DataType: 7},
+			),
+			s.Channels[0],
+			state.NewChannel(6, sealed(2, 10)),
+		}
+		switchTo(2, s, partFile)
+		_, read := MustSucceed2(checkpoint.Read(fs, 2))
+		lasts := make(map[uint32]telem.TimeStamp)
+		for _, ch := range read.Channels {
+			lasts[ch.Key] = ch.PartedLast
+		}
+		Expect(lasts).To(Equal(map[uint32]telem.TimeStamp{
+			4: telem.TimeStampMin,
+			5: 20,
+			6: 10,
+		}))
+	})
+
+	It("Should keep the parted size of a key that is recreated after its drop when a "+
+		"snapshot repeats the drop", func() {
+		// snapshot holds sealed segments of key 5, and two of key 6 that keep part 1.
+		snapshot := func(segs ...state.Segment) *state.Snapshot {
+			s := withSealed(segs...)
+			s.Channels = append(
+				s.Channels,
+				state.NewChannel(6, sealed(3, 30), sealed(4, 40)),
+			)
+			return s
+		}
+		size := func(generation uint64) telem.Size {
+			GinkgoHelper()
+			_, s := MustSucceed2(checkpoint.Read(fs, generation))
+			return s.Channels[0].PartedSize
+		}
+		drop := []state.Kill{{Key: 5, All: true, Generation: 2}}
+		names := []string{partFile, checkpoint.PartName(2), checkpoint.PartName(3)}
+		switchTo(2, snapshot(sealed(1, 10)), names[:1]...)
+		Expect(size(2)).To(Equal(telem.Size(8)))
+		recreated := snapshot(sealed(7, 70))
+		recreated.Kills = drop
+		switchTo(3, recreated, names[:2]...)
+		Expect(size(3)).To(Equal(telem.Size(8)))
+		repeated := snapshot(sealed(7, 70), sealed(8, 80))
+		repeated.Kills = drop
+		switchTo(4, repeated, names...)
+		Expect(size(4)).To(Equal(telem.Size(16)))
 	})
 
 	It("Should write a part again under a new identity when half of it is dead",
@@ -427,30 +546,11 @@ var _ = Describe("Parts", func() {
 			switchTo(3, withSealed(sealed(1, 10)), "0000000000000002.part")
 		})
 
-	It("Should fail a switch whose state lacks the segment of a live part record, "+
-		"keep the last head, and write the head of a later switch", func() {
-		fs = xfs.NewMem()
-		failed := make(chan error, 1)
-		c = MustSucceed(checkpoint.New(checkpoint.Config{
-			FS:         fs,
-			DB:         db,
-			LogSize:    logSize,
-			OnPrepared: func(uint64, error) {},
-			OnFailed:   func(_ uint64, err error) { failed <- err },
-			Executor:   goExec,
-			PartSize:   1,
-		}))
-		start(c)
+	It("Should keep live a part record whose segment the state leaves out, until a "+
+		"kill marks it dead", func() {
 		switchTo(2, withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)), partFile)
-		c.Head(3, withSealed(sealed(1, 10), sealed(3, 30)))
-		Eventually(failed).Should(Receive(SatisfyAll(
-			beMarked(checkpoint.ErrWriteFailed),
-			MatchError(ContainSubstring("failed to write the head of log 3")),
-			MatchError(ContainSubstring("part 1 holds a live record of segment 2 of "+
-				"key 5 that the state does not hold")),
-		)))
-		Expect(readErr(fs, 3)).To(MatchError(os.ErrNotExist))
-		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
+		switchTo(3, withSealed(sealed(1, 10), sealed(3, 30)), partFile)
+		Expect(ids(load(3))).To(Equal([]uint64{1, 2, 3, 100}))
 		switchTo(4, withKills(withSealed(sealed(1, 10), sealed(3, 30)), 3, 2), partFile)
 		Expect(ids(load(4))).To(Equal([]uint64{1, 3, 100}))
 	})
@@ -491,13 +591,21 @@ var _ = Describe("Parts", func() {
 		switchTo(4, withSealed(), partFile)
 	})
 
-	It("Should refuse to load a part that the head names and the root lacks", func() {
+	It("Should name the parts of a head without a read of their files", func() {
 		h := switchTo(2, withSealed(sealed(1, 10)), partFile)
 		Expect(fs.Remove(partFile)).To(Succeed())
 		_, s := MustSucceed2(checkpoint.Read(fs, 2))
-		Expect(checkpoint.LoadParts(fs, h, s)).Error().To(And(
+		Expect(checkpoint.NewIndex(h, s).Parts()).To(Equal([]state.Part{{ID: 1}}))
+	})
+
+	It("Should refuse to read a part that the head names and the root lacks", func() {
+		h := switchTo(2, withSealed(sealed(1, 10)), partFile)
+		Expect(fs.Remove(partFile)).To(Succeed())
+		_, s := MustSucceed2(checkpoint.Read(fs, 2))
+		cache, x := readParts(fs, h, s)
+		Expect(partRecords(cache, 5, x.Parts(), 1, 1, nil)).Error().To(And(
 			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring("part 1 that head 2 names is missing")),
+			MatchError(ContainSubstring("part 1 is missing")),
 		))
 	})
 
@@ -510,7 +618,8 @@ var _ = Describe("Parts", func() {
 		MustSucceed(f.WriteAt(reseal(b), 0))
 		Expect(f.Close()).To(Succeed())
 		h, s := MustSucceed2(checkpoint.Read(fs, 2))
-		Expect(checkpoint.LoadParts(fs, h, s)).Error().To(And(
+		cache, x := readParts(fs, h, s)
+		Expect(partRecords(cache, 5, x.Parts(), 1, 1, nil)).Error().To(And(
 			MatchError(place.ErrCorrupt),
 			MatchError(ContainSubstring("not the part that its head names")),
 		))

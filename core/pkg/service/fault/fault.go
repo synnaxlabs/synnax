@@ -29,8 +29,8 @@ import (
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place. The keys of a metadata, a torn, a missing file, a place, and a truncate
-// fault end in the key of the channel.
+// in place. A channel fault key ends in the channel key. A part fault key ends in the
+// part identity.
 const (
 	removeKey     = "storage_fault/remove"
 	cleanKey      = "storage_fault/clean"
@@ -42,6 +42,7 @@ const (
 	truncateKey   = "storage_fault/truncate"
 	logSyncKey    = "storage_fault/log_sync"
 	checkpointKey = "storage_fault/checkpoint"
+	partKey       = "storage_fault/part"
 	otherKey      = "storage_fault/other"
 )
 
@@ -56,11 +57,11 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, and for each channel of a metadata, torn, missing
-// file, place, or truncate fault. A repeat updates its status in place, and Clear
-// deletes the status of a fault that cleared. It logs each error, and it raises the
-// statuses once Bind gives it the status service. A Reporter is safe for concurrent
-// use.
+// status for each kind of fault, for each channel of a metadata, torn, missing file,
+// place, or truncate fault, and for each part of a part fault. A repeat updates its
+// status in place. Clear deletes the status of a fault that cleared. A Reporter logs
+// each error and raises the statuses once Bind gives it the status service. It is safe
+// for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -279,6 +280,23 @@ func build(err error) status.Status[any] {
 			"Storage failed to sync its log. From then until the next restart of the "+
 				"Core, each write failed. Fix the storage, then restart the Core if it "+
 				"has not restarted since. %s",
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrPartReadFailed):
+		partErr, _ := errors.AsType[cesium.PartError](err)
+		id := strconv.FormatUint(partErr.ID, 10)
+		st.Key = partKey + "/" + id
+		st.Message = "Failed to read a storage part"
+		st.Description = fmt.Sprintf(
+			"The Core works, but storage could not read part %s of its checkpoints, "+
+				"which holds samples from %s to %s. A read of a channel with samples "+
+				"in or around the part can fail, whatever its time range. The samples "+
+				"stay on disk. Each log switch tries the part again, and keeps the "+
+				"deletes of its samples until a read passes. Check the disk. This "+
+				"status stays until you delete it. %s",
+			id,
+			partErr.TimeRange.Start,
+			partErr.TimeRange.End,
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrMetaInvalid):

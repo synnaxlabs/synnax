@@ -71,6 +71,8 @@ type core struct {
 	generation uint64
 	// dropKills holds the kills of the keys that a Drop took out of the state.
 	dropKills []Kill
+	// parted is the generation of the head of the last Parted, or 0 before the first.
+	parted uint64
 	// parts holds the parts of the last head that Open or Parted gave.
 	parts atomic.Pointer[[]Part]
 }
@@ -101,10 +103,11 @@ func (c *core) channel(key uint32) *keyEntry {
 	ch, ok := c.channels[key]
 	if !ok {
 		ch = &keyEntry{
-			key:     key,
-			count:   c.count,
-			visSpan: noSpan(),
-			durSpan: noSpan(),
+			key:        key,
+			count:      c.count,
+			visSpan:    noSpan(),
+			durSpan:    noSpan(),
+			partedLast: telem.TimeStampMin,
 		}
 		c.channels[key] = ch
 		c.keysChanged = true

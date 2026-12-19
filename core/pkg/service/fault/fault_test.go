@@ -380,6 +380,29 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"a part that a log switch cannot read",
+			cesium.PartError{
+				ID:        3,
+				TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				Err:       errors.New("chunk at 4096 fails its check"),
+			},
+			"storage_fault/part/3",
+			"Failed to read a storage part",
+			SatisfyAll(
+				ContainSubstring("The Core works"),
+				ContainSubstring("could not read part 3"),
+				ContainSubstring("from 1970-01-01T00:00:10Z to 1970-01-01T00:00:20Z"),
+				ContainSubstring(
+					"a channel with samples in or around the part can fail",
+				),
+				ContainSubstring("stay on disk"),
+				ContainSubstring("Each log switch tries the part again"),
+				ContainSubstring("Check the disk"),
+				Not(ContainSubstring("repair")),
+				ContainSubstring("chunk at 4096 fails its check"),
+			),
+		),
+		Entry(
 			"a failed checkpoint of the storage log",
 			checkpointFailed("disk failed a sync"),
 			"storage_fault/checkpoint",

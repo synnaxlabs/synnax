@@ -1243,6 +1243,9 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 	w.reclaim()
 	for _, b := range backfills {
 		c := w.commits[b.Commit]
+		if b.Uncertain && !w.e.partAfter(b.Key, telem.TimeStamp(c.Last)+1) {
+			continue
+		}
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
 		start := telem.TimeStamp(c.First)

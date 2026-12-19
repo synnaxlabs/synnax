@@ -32,7 +32,7 @@ import (
 // header sector. That last sync is the commit point. On an error, Write removes the
 // file with no further sync of it, and syncs the root.
 func Write(fs xfs.FS, db, generation uint64, s *state.Snapshot) error {
-	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil)
+	b := encodeHead(db, generation, s, fileChannels(s.Channels), nil, nil)
 	_, err := writeFile(fs, Name(generation), b)
 	return err
 }
@@ -89,12 +89,12 @@ func Sync(fs xfs.FS, generation uint64) (err error) {
 }
 
 // Read reads and checks the head of generation in the root fs, and returns the state
-// that the head itself holds: LoadParts adds the segments of the parts that it names. A
-// header sector, chunk table, or chunk that fails its check is read a second time, and
-// only a second failure of the same range decides. It checks no byte between the header
-// sector and the body, which no checksum covers. It returns ErrIncomplete for a zero
-// header sector, an error for a format this binary does not know, and an error that
-// wraps place.ErrCorrupt for any other check that fails.
+// that the head itself holds, without the records of the parts that it names. A header
+// sector, chunk table, or chunk that fails its check is read a second time, and only a
+// second failure of the same range decides. It checks no byte between the header sector
+// and the body, which no checksum covers. It returns ErrIncomplete for a zero header
+// sector, an error for a format this binary does not know, and an error that wraps
+// place.ErrCorrupt for any other check that fails.
 func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	h, b, err := headFormat.load(fs, Name(generation), generation)
 	if err != nil {
@@ -110,20 +110,21 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 		Limits:   bd.limits,
 		Channels: stateChannels(bd.channels),
 		Intents:  bd.intents,
+		Kills:    bd.kills,
 	}, nil
 }
 
 // readPart reads and checks the part p that a head names in the root fs of database db,
 // as Read does a head. It returns the channels of the part, and an error that wraps
-// place.ErrCorrupt when the part is not the one that the head names.
+// place.ErrCorrupt when the part is missing or not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, missingPart(p.ID)
+	}
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
-	}
-	if errors.Is(err, ErrIncomplete) {
-		err = errors.Wrap(place.ErrCorrupt, err.Error())
 	}
 	if err != nil {
 		return nil, err
@@ -158,6 +159,12 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 		return io.ErrUnexpectedEOF
 	}
 	return err
+}
+
+// missingPart returns the error of a read of the part id, which a head names and the
+// root lacks.
+func missingPart(id uint64) error {
+	return partFormat.corrupt("part %d is missing", id)
 }
 
 // load reads and checks the file name of the head of generation file, or of the part of

@@ -335,6 +335,9 @@ var _ = Describe("Reads on the pointer log", func() {
 			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(MatchError(ContainSubstring("its delete has not finished")))
 		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
+		// The end of a read takes each directory that is due. This one is not again.
+		MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, r.idx))
+		Consistently(r.errs).ShouldNot(Receive())
 		r.fs.prefix.Store(nil)
 		deleteKeys(r.db, r.data)
 		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).

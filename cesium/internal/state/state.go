@@ -80,8 +80,16 @@ type Channel struct {
 	// the state publishes carries it.
 	Cuts uint64
 	// Oldest and Newest are the identities of the oldest and newest part of Parts that
-	// hold live records of the key, or 0 when no part does.
+	// hold live records of the key, or 0 when no part does. A part that no switch since
+	// the open could read can widen the range.
 	Oldest, Newest uint64
+	// PartedSize is the size of the samples of those records, and of each record that a
+	// kill ends in a part that no switch could read. A segment of the key with a Part
+	// counts here.
+	PartedSize telem.Size
+	// PartedLast is a stamp that no sample of those records comes after, or
+	// telem.TimeStampMin when no part holds a live record of the key.
+	PartedLast telem.TimeStamp
 	// Parts holds the parts of the head that Oldest and Newest name, in rising order of
 	// identity. Published Channels share it, and the caller must not change it.
 	Parts []Part
@@ -97,6 +105,8 @@ type Channel struct {
 	// clocks holds the clocks that the segments name, in rising order. Published
 	// Channels share it.
 	clocks []uint32
+	// last is what Last returns.
+	last telem.TimeStamp
 }
 
 // ref names pointer ptr of segment seg, whose First is first.
@@ -126,7 +136,11 @@ func sortRefs(order []ref) {
 // NewChannel returns the Channel of key with segs, which are in rising order of
 // identity.
 func NewChannel(key uint32, segs ...Segment) *Channel {
-	c := &Channel{Key: key}
+	c := &Channel{
+		Key:        key,
+		PartedLast: telem.TimeStampMin,
+		last:       telem.TimeStampMin,
+	}
 	var sealed, pointers int
 	for _, seg := range segs {
 		if seg.Sealed {
@@ -143,28 +157,22 @@ func NewChannel(key uint32, segs ...Segment) *Channel {
 			c.open = append(c.open, seg)
 		}
 		c.order = appendRefs(c.order, &seg, 0)
+		c.last = max(c.last, spanOf(seg.Pointers).last)
 		c.clocks = addClock(c.clocks, seg.Clock)
 	}
 	sortRefs(c.order)
 	return c
 }
 
-// WithRecords returns a Channel of the key of c with the segments of c that no part
-// holds and records, the live records that the parts of the range of c hold. It keeps
-// the Cuts, the range, and the Kills of c. The caller must not change records.
-func (c *Channel) WithRecords(records []Segment) *Channel {
-	segs := make([]Segment, 0, c.Len()+len(records))
+// Size returns the size of the samples that readers see in c.
+func (c *Channel) Size() telem.Size {
+	size := c.PartedSize
 	for seg := range c.All() {
 		if seg.Part == 0 {
-			segs = append(segs, *seg)
+			size += seg.Pointers.Size()
 		}
 	}
-	segs = append(segs, records...)
-	slices.SortFunc(segs, func(a, b Segment) int { return cmp.Compare(a.ID, b.ID) })
-	out := NewChannel(c.Key, segs...)
-	out.Cuts, out.Kills = c.Cuts, c.Kills
-	out.Oldest, out.Newest, out.Parts = c.Oldest, c.Newest, c.Parts
-	return out
+	return size
 }
 
 // addClock returns clocks with clock, in rising order. It returns clocks itself when
@@ -196,14 +204,9 @@ func (c *Channel) NewestClock() (uint32, bool) {
 // must not change them.
 func (c *Channel) Clocks() []uint32 { return c.clocks }
 
-// Last returns the last stamp in c, or telem.TimeStampMin when c holds no sample.
-func (c *Channel) Last() telem.TimeStamp {
-	if len(c.order) == 0 {
-		return telem.TimeStampMin
-	}
-	_, p := c.pointer(len(c.order) - 1)
-	return p.Last
-}
+// Last returns a stamp that no sample of c comes after, or telem.TimeStampMin when c
+// holds no sample: the later of PartedLast and the last stamp of the pointers of c.
+func (c *Channel) Last() telem.TimeStamp { return c.last }
 
 // All returns the segments of c in rising order of identity. The caller must not change
 // them.
@@ -277,6 +280,9 @@ func (c *Channel) At(i int) (Range, bool) {
 	}
 	return r, true
 }
+
+// Follows reports whether p continues the stretch of prev.
+func (p Pointer) Follows(prev Pointer) bool { return prev.next() == p.Alignment }
 
 // next returns the alignment of the sample after the last sample of p. A pointer at
 // that alignment goes on with p, and its time range starts at the stamp after p.
@@ -352,10 +358,13 @@ type Kill struct {
 	Generation uint64
 }
 
-// PartRange names the oldest and newest part that hold live records of Key.
+// PartRange names the oldest and newest part that hold live records of Key, and the
+// size of the samples of those records. A record is live until a dead mark of the head
+// kills it. A part that the switch could not read can widen the range.
 type PartRange struct {
 	Key            uint32
 	Oldest, Newest uint64
+	Size           telem.Size
 }
 
 // Part is a part that a head names, with the dead marks of its records in that head.
@@ -381,12 +390,16 @@ type Snapshot struct {
 	// Sequence is the sequence of the last log entry that the state covers.
 	Sequence uint64
 	Limits   Limits
-	// Channels are in rising order of key.
+	// Channels are in rising order of key. The Channel of a key that only parts hold
+	// has no segment.
 	Channels []*Channel
 	// Intents are the keys of the live delete intents, in rising order.
 	Intents []uint32
 	// Kills lists the deletes that no head holds as dead marks yet.
 	Kills []Kill
+	// Parted is the generation of the head whose Parted the state last applied, or 0.
+	// Only the state sets it, and no head holds it.
+	Parted uint64
 	// Candidates are the segments that pass the candidate test of a rewrite, in rising
 	// order. The head holds each one.
 	Candidates []uint64

@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -46,10 +48,38 @@ type partFailStep struct {
 type partFault struct {
 	step partFailStep
 	mu   sync.Mutex
-	// armed and last are guarded by mu. last is the file of step whose directory entry
-	// no sync covered yet.
+	// armed, last, and gate are guarded by mu. last is the file of step whose directory
+	// entry no sync covered yet. gate holds the next open of a new head, or is nil.
 	armed bool
 	last  string
+	gate  *partFailGate
+}
+
+// partFailGate closes opened at the open of a new head, which then waits for release.
+type partFailGate struct{ opened, release chan struct{} }
+
+// hold returns a gate for the next open of a new head.
+func (f *partFault) hold() *partFailGate {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gate = &partFailGate{
+		opened: make(chan struct{}), release: make(chan struct{}),
+	}
+	return f.gate
+}
+
+// pass waits at the gate when name is a head.
+func (f *partFault) pass(name string) {
+	f.mu.Lock()
+	gate := f.gate
+	if gate == nil || !strings.HasSuffix(name, ".head") {
+		f.mu.Unlock()
+		return
+	}
+	f.gate = nil
+	f.mu.Unlock()
+	close(gate.opened)
+	<-gate.release
 }
 
 func (f *partFault) arm(armed bool) {
@@ -93,8 +123,12 @@ func (f *partFailFS) Sub(name string) (xfs.FS, error) {
 
 func (f *partFailFS) Open(name string, flag int) (xfs.File, error) {
 	if flag&os.O_CREATE == 0 {
+		if f.fault.fails(name, "read") {
+			return nil, errPartFail
+		}
 		return f.FS.Open(name, flag)
 	}
+	f.fault.pass(name)
 	if f.fault.fails(name, "open") {
 		return nil, errPartFail
 	}
@@ -176,7 +210,18 @@ func (s partFailState) String() string {
 	return fmt.Sprintf("%v, %v", s.data, s.gone)
 }
 
+// partFailRead returns what db holds, or an error when the size of a key is not that of
+// its samples.
 func partFailRead(ctx context.Context, db *cesium.DB) (string, error) {
+	return partFailReadKept(ctx, db, nil)
+}
+
+// partFailReadKept is partFailRead for a DB whose sizes also hold kept, by key.
+func partFailReadKept(
+	ctx context.Context,
+	db *cesium.DB,
+	kept map[cesium.ChannelKey]telem.Size,
+) (string, error) {
 	values, err := partDelRead(ctx, db)
 	if err != nil {
 		return "", err
@@ -184,6 +229,11 @@ func partFailRead(ctx context.Context, db *cesium.DB) (string, error) {
 	var s partFailState
 	for _, v := range values {
 		s.data = append(s.data, int(v))
+	}
+	if err = partFailSizes(
+		db, len(values), kept, partDelIndex, partDelData,
+	); err != nil {
+		return "", err
 	}
 	_, err = db.RetrieveChannel(ctx, partFailGone)
 	if errors.Is(err, cesium.ErrChannelNotFound) {
@@ -202,11 +252,61 @@ func partFailRead(ctx context.Context, db *cesium.DB) (string, error) {
 			s.gone = append(s.gone, int(t/telem.SecondTS))
 		}
 	}
-	return s.String(), nil
+	return s.String(), partFailSizes(db, len(s.gone), kept, partFailGone)
 }
 
-// partFailRecover opens a DB on image and returns what it reads.
+// partFailSizes returns an error when DB.Keys gives a size other than that of samples
+// samples of 8 bytes, and that of kept, for one of keys.
+func partFailSizes(
+	db *cesium.DB,
+	samples int,
+	kept map[cesium.ChannelKey]telem.Size,
+	keys ...cesium.ChannelKey,
+) error {
+	stored, err := db.Keys()
+	if err != nil {
+		return err
+	}
+	for _, k := range stored {
+		want := telem.Size(8*samples) + kept[k.Key]
+		if slices.Contains(keys, k.Key) && k.Size != want {
+			return errors.Newf("key %d has size %d, not %d", k.Key, k.Size, want)
+		}
+	}
+	return nil
+}
+
+// partFailLive reports whether log generation of fs has a header.
+func partFailLive(fs xfs.FS, generation uint64) (live bool, err error) {
+	f, err := fs.Open(log.Name(generation), os.O_RDONLY)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	header := make([]byte, 512)
+	if _, err = f.ReadAt(header, 0); err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+	return slices.ContainsFunc(header, func(b byte) bool { return b != 0 }), nil
+}
+
+// partFailRecover opens a DB on image and returns what it reads. The sizes of that DB
+// come from its newest head, so they also hold each segment whose kill the head keeps.
+// When the log after that head is live, the DB writes the head of that log at once. It
+// folds those kills, and the sizes are then exact.
 func partFailRecover(ctx context.Context, image xfs.FS) (got string, err error) {
+	kept, err := partKeptSizes(image)
+	if err != nil {
+		return "", errors.Wrap(err, "kept kills")
+	}
+	head, _ := partedNewest(image)
+	live, err := partFailLive(image, head+1)
+	if err != nil {
+		return "", errors.Wrap(err, "the log after the newest head")
+	}
 	clock := timetestutil.NewClock(time.Unix(2_000_000, 0))
 	db, err := partDelOpen(ctx, image, clock, telem.Byte)
 	if err != nil {
@@ -214,7 +314,10 @@ func partFailRecover(ctx context.Context, image xfs.FS) (got string, err error) 
 	}
 	stop := GoRun(ctx, db.Run)
 	defer func() { err = errors.Join(err, stop(), db.Close(ctx)) }()
-	return partFailRead(ctx, db)
+	if got, err = partFailReadKept(ctx, db, kept); err != nil && live {
+		got, err = partFailRead(ctx, db)
+	}
+	return got, err
 }
 
 // partFailOp is a change of the DB, and the same change of the state that it must hold.
@@ -239,6 +342,9 @@ type partFailRun struct {
 	// and ends the number of images at the start and the end of each op.
 	states       []partFailState
 	starts, ends []int
+	// blind skips the read after each op. A read caches the records of the parts, so a
+	// later switch reads no file for them.
+	blind bool
 }
 
 func (r *partFailRun) event(e string) {
@@ -329,7 +435,9 @@ func (r *partFailRun) op(ctx context.Context, op partFailOp) {
 	next.data, next.gone = slices.Clone(next.data), slices.Clone(next.gone)
 	op.change(&next)
 	r.states = append(r.states, next)
-	Expect(partFailRead(ctx, r.db)).To(Equal(next.String()))
+	if !r.blind {
+		Expect(partFailRead(ctx, r.db)).To(Equal(next.String()))
+	}
 }
 
 // check returns an error for each crash image that opens with a state other than the
@@ -364,7 +472,11 @@ func (r *partFailRun) check(ctx context.Context) []string {
 	return failures
 }
 
-func openPartFailRun(ctx context.Context, step partFailStep) *partFailRun {
+func openPartFailRun(
+	ctx context.Context,
+	step partFailStep,
+	opts ...cesium.Option,
+) *partFailRun {
 	GinkgoHelper()
 	disk := MustSucceed(fault.New(fault.Config{}))
 	r := &partFailRun{
@@ -373,24 +485,109 @@ func openPartFailRun(ctx context.Context, step partFailStep) *partFailRun {
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 		fault: &partFault{step: step},
 	}
+	r.open(ctx, opts...)
+	return r
+}
+
+// open opens the DB on the disk of r with opts.
+func (r *partFailRun) open(ctx context.Context, opts ...cesium.Option) {
+	GinkgoHelper()
 	r.db = MustSucceed(partDelOpen(
 		ctx,
-		&partFailFS{FS: &partDelFS{FS: disk, im: r.im}, fault: r.fault},
+		&partFailFS{FS: &partDelFS{FS: r.disk, im: r.im}, fault: r.fault},
 		r.clock,
 		telem.Byte,
-		cesium.WithErrorHandler(func(err error) {
+		append(opts, cesium.WithErrorHandler(func(err error) {
 			if errors.Is(err, cesium.ErrCheckpointFailed) &&
 				errors.Is(err, errPartFail) {
 				r.event("failed")
 				return
 			}
 			r.event(err.Error())
-		}),
-		cesium.WithClearHandler(func(err error) {
+		}), cesium.WithClearHandler(func(err error) {
 			r.event(fmt.Sprintf("%v cleared at head %d", err, r.newest()))
-		}),
+		}))...,
 	))
-	return r
+}
+
+var (
+	partFailKeys    = []cesium.ChannelKey{partDelIndex, partDelData}
+	partFailChannel = cesium.Channel{
+		Key: partFailGone, IsIndex: true, DataType: telem.TimestampT,
+	}
+)
+
+// create makes the channels with their first samples, and switches until parts hold
+// them. It returns the event of the first switch.
+func (r *partFailRun) create(ctx context.Context) string {
+	GinkgoHelper()
+	Expect(r.db.CreateChannel(
+		ctx,
+		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
+		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
+		partFailChannel,
+	)).To(Succeed())
+	first := partFailState{gone: []int{50, 51, 52, 53}}
+	for s := 100; s <= 600; s += 100 {
+		r.commit(ctx, s, s+9, partFailKeys...)
+		for j := range 10 {
+			first.data = append(first.data, s+j)
+		}
+	}
+	r.commit(ctx, 50, 53, partFailGone)
+	r.states = []partFailState{first}
+	r.switchHead(ctx)
+	cleared := fmt.Sprintf(
+		"%v cleared at head %d", cesium.ErrCheckpointFailed, r.newest(),
+	)
+	Eventually(r.events).Should(Equal([]string{cleared}))
+	r.switchHead(ctx)
+	_, parts := partedNewest(r.disk)
+	Expect(parts).To(BeNumerically(">", 0), "parts before the fault")
+	return cleared
+}
+
+// write commits the samples from first to last.
+func (r *partFailRun) write(ctx context.Context, first, last int) {
+	GinkgoHelper()
+	r.op(ctx, partFailOp{
+		do: func() { r.commit(ctx, first, last, partFailKeys...) },
+		change: func(s *partFailState) {
+			for v := first; v <= last; v++ {
+				s.data = append(s.data, v)
+			}
+		},
+	})
+}
+
+// cut deletes the samples from first up to last.
+func (r *partFailRun) cut(ctx context.Context, first, last int) {
+	GinkgoHelper()
+	r.op(ctx, partFailOp{
+		do: func() {
+			Expect(r.db.DeleteTimeRange(ctx, partFailKeys, telem.TimeRange{
+				Start: telem.TimeStamp(first) * telem.SecondTS,
+				End:   telem.TimeStamp(last) * telem.SecondTS,
+			})).To(Succeed())
+		},
+		change: func(s *partFailState) {
+			s.data = slices.DeleteFunc(s.data, func(v int) bool {
+				return v >= first && v < last
+			})
+		},
+	})
+}
+
+// drop deletes the channel partFailGone.
+func (r *partFailRun) drop(ctx context.Context) {
+	GinkgoHelper()
+	r.op(ctx, partFailOp{
+		do: func() {
+			Expect(r.db.Delete([]cesium.ChannelKey{partFailGone})).To(Succeed())
+		},
+		change: func(s *partFailState) { s.gone, s.missing = nil, true },
+	})
 }
 
 var _ = Describe(
@@ -405,89 +602,19 @@ var _ = Describe(
 			) {
 				r := openPartFailRun(ctx, step)
 				stop := StartRun(r.db.Run)
-				keys := []cesium.ChannelKey{partDelIndex, partDelData}
-				gone := cesium.Channel{
-					Key: partFailGone, IsIndex: true, DataType: telem.TimestampT,
-				}
-				Expect(r.db.CreateChannel(
-					ctx,
-					cesium.Channel{
-						Key:      partDelIndex,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesium.Channel{
-						Key: partDelData, Index: partDelIndex, DataType: telem.Float64T,
-					},
-					cesium.Channel{
-						Key:      partDelNudge,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					gone,
-				)).To(Succeed())
-				first := partFailState{gone: []int{50, 51, 52, 53}}
-				for s := 100; s <= 600; s += 100 {
-					r.commit(ctx, s, s+9, keys...)
-					for j := range 10 {
-						first.data = append(first.data, s+j)
-					}
-				}
-				r.commit(ctx, 50, 53, partFailGone)
-				r.states = []partFailState{first}
-				r.switchHead(ctx)
-				cleared := fmt.Sprintf(
-					"%v cleared at head %d", cesium.ErrCheckpointFailed, r.newest(),
-				)
-				Eventually(r.events).Should(Equal([]string{cleared}))
-				r.switchHead(ctx)
-				_, parts := partedNewest(r.disk)
-				Expect(parts).To(BeNumerically(">", 0), "parts before the fault")
-
-				write := func(first, last int) partFailOp {
-					return partFailOp{
-						do: func() { r.commit(ctx, first, last, keys...) },
-						change: func(s *partFailState) {
-							for v := first; v <= last; v++ {
-								s.data = append(s.data, v)
-							}
-						},
-					}
-				}
-				cut := func(first, last int) partFailOp {
-					return partFailOp{
-						do: func() {
-							Expect(r.db.DeleteTimeRange(ctx, keys, telem.TimeRange{
-								Start: telem.TimeStamp(first) * telem.SecondTS,
-								End:   telem.TimeStamp(last) * telem.SecondTS,
-							})).To(Succeed())
-						},
-						change: func(s *partFailState) {
-							s.data = slices.DeleteFunc(s.data, func(v int) bool {
-								return v >= first && v < last
-							})
-						},
-					}
-				}
+				cleared := r.create(ctx)
 				r.im.set(true, false)
-				r.op(ctx, cut(205, 305))
+				r.cut(ctx, 205, 305)
 				r.fault.arm(true)
 				r.failSwitch(ctx)
-				r.op(ctx, write(700, 709))
-				r.op(ctx, cut(508, 703))
-				r.op(ctx, partFailOp{
-					do: func() {
-						Expect(
-							r.db.Delete([]cesium.ChannelKey{partFailGone}),
-						).To(Succeed())
-					},
-					change: func(s *partFailState) { s.gone, s.missing = nil, true },
-				})
+				r.write(ctx, 700, 709)
+				r.cut(ctx, 508, 703)
+				r.drop(ctx)
 				r.failSwitch(ctx)
 				r.op(ctx, partFailOp{
 					do: func() {
 						Eventually(func() error {
-							err := r.db.CreateChannel(ctx, gone)
+							err := r.db.CreateChannel(ctx, partFailChannel)
 							if err != nil && !strings.Contains(
 								err.Error(), "its delete has not finished",
 							) {
@@ -502,7 +629,7 @@ var _ = Describe(
 					do:     func() { r.commit(ctx, 80, 82, partFailGone) },
 					change: func(s *partFailState) { s.gone = []int{80, 81, 82} },
 				})
-				r.op(ctx, write(800, 809))
+				r.write(ctx, 800, 809)
 				Expect(r.events()).To(Equal([]string{cleared, "failed", "failed"}))
 
 				r.fault.arm(false)
@@ -511,7 +638,7 @@ var _ = Describe(
 					"%v cleared at head %d", cesium.ErrCheckpointFailed, r.newest(),
 				)}
 				Eventually(r.events).Should(Equal(events))
-				r.op(ctx, cut(100, 104))
+				r.cut(ctx, 100, 104)
 				r.switchHead(ctx)
 				r.im.set(false, true)
 				want := r.states[len(r.states)-1].String()

@@ -15,8 +15,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/place"
-	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -39,20 +38,33 @@ import (
 // when parted is true.
 type partedDB struct {
 	*cesium.DB
-	fs     fs.FS
-	clock  *timetestutil.Clock
-	parted bool
-	stop   func()
-	heads  int
+	fs       fs.FS
+	clock    *timetestutil.Clock
+	parted   bool
+	fileSize telem.Size
+	stop     func()
+	heads    int
 }
 
 func openPartedDB(ctx context.Context, parted bool) *partedDB {
 	GinkgoHelper()
+	return openSizedPartedDB(ctx, parted, 800*telem.Byte)
+}
+
+// openSizedPartedDB opens a partedDB whose channel files hold at most fileSize bytes,
+// so a writer starts a segment each fileSize bytes.
+func openSizedPartedDB(
+	ctx context.Context,
+	parted bool,
+	fileSize telem.Size,
+) *partedDB {
+	GinkgoHelper()
 	d := &partedDB{
-		fs:     fs.NewMem(),
-		clock:  timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)),
-		parted: parted,
-		heads:  1,
+		fs:       fs.NewMem(),
+		clock:    timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)),
+		parted:   parted,
+		fileSize: fileSize,
+		heads:    1,
 	}
 	d.open(ctx)
 	DeferCleanup(func(ctx SpecContext) { d.close(ctx) })
@@ -72,7 +84,7 @@ func (d *partedDB) open(ctx context.Context) {
 		cesium.WithPointerLog(),
 		cesium.WithClock(d.clock),
 		cesium.WithLogFileSize(minLogFileSize),
-		cesium.WithFileSizeCap(800*telem.Byte),
+		cesium.WithFileSizeCap(d.fileSize),
 		cesium.WithPartSize(size),
 	))
 	d.stop = StartRun(d.Run)
@@ -92,6 +104,18 @@ func (d *partedDB) switchHead() {
 	Eventually(func() (bool, error) {
 		return d.fs.Exists(fmt.Sprintf("%016x.head", d.heads))
 	}).Should(BeTrue())
+}
+
+// catchUp sets the head count of d to its newest head, after switches that a full log
+// started.
+func (d *partedDB) catchUp() {
+	GinkgoHelper()
+	for _, info := range MustSucceed(d.fs.List("")) {
+		var n int
+		if _, err := fmt.Sscanf(info.Name(), "%016x.head", &n); err == nil {
+			d.heads = max(d.heads, n)
+		}
+	}
 }
 
 // parts returns the names of the part files in rising order.
@@ -541,6 +565,44 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		expectOld(ctx, iter)
 	})
 
+	// switchAway switches the log twice, so the heads after it hold no record that a
+	// delete before it took.
+	switchAway := func(ctx context.Context) {
+		GinkgoHelper()
+		db.switchHead()
+		fr := slotFrame(rand.New(rand.NewPCG(3, 964)), 5, 20, clock1)
+		Expect(write(ctx, db.DB, slot(5), fr)).To(Succeed())
+		db.switchHead()
+	}
+
+	It("Should read the history outside its bounds after a delete took its part",
+		func(ctx SpecContext) {
+			iter := open(ctx)
+			cutClock(ctx)
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			cutSlot(ctx, clock2, 0)
+			switchAway(ctx)
+			expectOld(ctx, iter)
+		})
+
+	DescribeTable("Should freeze and read on after a delete during the read",
+		func(ctx SpecContext, remove func(context.Context)) {
+			iter := open(ctx)
+			remove(ctx)
+			switchAway(ctx)
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			expectOld(ctx, iter)
+		},
+		Entry("a range delete", func(ctx context.Context) {
+			GinkgoHelper()
+			cutSlot(ctx, clock1, 2)
+		}),
+		Entry("a channel delete", func(context.Context) {
+			GinkgoHelper()
+			deleteKeys(db.DB, data1)
+		}),
+	)
+
 	It(
 		"Should fail on an old part whose clock got other stamps before the read loaded it",
 		func(ctx SpecContext) {
@@ -550,12 +612,6 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 			Expect(write(ctx, db.DB, slot(0), other)).To(Succeed())
 			cutClock(ctx)
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			if !invariants.Enabled {
-				// The state still holds a copy of each record in a part, so the first
-				// load had clock2.
-				expectOld(ctx, iter)
-				return
-			}
 			_, stamps := readOld(ctx, iter)
 			Expect(stamps).To(BeEmpty())
 			Expect(iter.Error()).To(MatchError(index.ErrDiscontinuous))
@@ -688,7 +744,7 @@ var _ = Describe("The parts that a read takes", func() {
 			Expect(iter.SeekLast(ctx)).To(BeTrue())
 			iter.SetBounds(stamp(0).Range(stamp(2020)))
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Close()).To(MatchError(os.ErrNotExist))
+			Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
 		})
 
 	It("Should widen the bounds over a new head after an empty read", func(
@@ -730,7 +786,7 @@ var _ = Describe("The parts that a read takes", func() {
 			db.reopen(ctx)
 			Expect(db.fs.Remove(db.parts()[0])).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data1)).
-				Error().To(MatchError(os.ErrNotExist))
+				Error().To(MatchError(place.ErrCorrupt))
 			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{data1},
 				Bounds:   stamp(3000).Range(stamp(3020)),
@@ -910,3 +966,71 @@ func expectSameFrame(got, want cesium.Frame, trace func() string) {
 		Expect(gotSeries[i].Data).To(Equal(s.Data), trace)
 	}
 }
+
+var _ = Describe("A frozen key over parts", func() {
+	It("Should hold only the windows that it reads", func(ctx SpecContext) {
+		// One sample fills a file, so each sample of the history is a segment.
+		const history = 5000
+		db := openSizedPartedDB(ctx, true, 8*telem.Byte)
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: clock1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data1, Index: clock1, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock1, data1},
+			Clock:    clock1,
+			Start:    slot(0),
+		}))
+		// A write after a full file starts a segment in a new file.
+		old := make([]int64, history)
+		for j := range history {
+			old[j] = int64(j)
+			fr := telem.UnaryFrame(clock1, telem.NewSeriesV(slot(0)+telem.TimeStamp(j)))
+			fr = fr.Append(data1, telem.NewSeriesV(old[j]))
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		db.catchUp()
+		db.switchHead()
+		r := rand.New(rand.NewPCG(4, 964))
+		for i := 1; i < 3; i++ {
+			Expect(write(ctx, db.DB, slot(i), slotFrame(r, i, 4, clock1, data1))).
+				To(Succeed())
+			db.switchHead()
+		}
+		db.reopen(ctx)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Bounds:   slot(2).Range(slot(3)),
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{clock1, data1},
+			slot(1).Range(slot(2)),
+		)).To(Succeed())
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		runtime.ReadMemStats(&after)
+		// The records of both keys would take about 104 bytes each in memory.
+		Expect(
+			after.TotalAlloc - before.TotalAlloc,
+		).To(BeNumerically("<", 2*history*104))
+		iter.SetBounds(slot(0).Range(slot(1)))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		var values []int64
+		for iter.Next(ctx, cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(data1).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(values).To(Equal(old))
+	})
+})

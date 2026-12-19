@@ -36,7 +36,7 @@ func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix)
 // aside by its form and not by its extension.
 func layoutFile(name string) bool {
 	ext := path.Ext(name)
-	_, ok := generationOf(name, ext)
+	_, ok := numberOf(name, ext)
 	return ok && ext != ""
 }
 

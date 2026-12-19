@@ -43,8 +43,8 @@ func CheckOldLayout(root fs.FS) error {
 
 func checkOldLayout(info []fs.FileInfo) error {
 	for _, i := range info {
-		_, head := generationOf(i.Name(), ".head")
-		_, log := generationOf(i.Name(), ".log")
+		_, head := numberOf(i.Name(), ".head")
+		_, log := numberOf(i.Name(), ".log")
 		if !i.IsDir() && (head || log) {
 			return errors.Mark(errors.New(
 				"a newer version of Synnax wrote this data, and this version cannot "+

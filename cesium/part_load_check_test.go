@@ -716,7 +716,10 @@ func (p partLoadPair) fault(ctx context.Context, plan partLoadPlan) string {
 	case len(origins) > 0:
 		did = "went on"
 		Expect(origins).To(
-			HaveEach(ContainSubstring("storedAfter")), "%s goes on", plan.kind,
+			HaveEach(SatisfyAll(
+				ContainSubstring("(*engine).partAfter"),
+				ContainSubstring("(*logWriter).commitRanges"),
+			)), "%s goes on", plan.kind,
 		)
 	}
 	if did != "fault" {

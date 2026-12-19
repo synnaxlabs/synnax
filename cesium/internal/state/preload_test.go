@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -54,6 +55,7 @@ var _ = Describe("Preloads", func() {
 				{Key: 6, Oldest: 7, Newest: 7},
 			},
 			[]state.Part{{ID: 7}},
+			nil,
 			func(uint64) {},
 		)).To(Succeed())
 		MustSucceed(s.Snapshot())
@@ -76,6 +78,7 @@ var _ = Describe("Preloads", func() {
 		run(s)
 		MustSucceed(s.Snapshot())
 		five, six = segments(sample().Channels[0])[0], segments(s.Channel(6))[0]
+		five.Part, six.Part = 7, 7
 		parted(5)
 	}
 	BeforeEach(func() {
@@ -108,13 +111,20 @@ var _ = Describe("Preloads", func() {
 		}
 		open(load)
 	})
+	// remove logs t, a Tombstone of key 6, through a delete. It leaves loads as it is.
+	remove := func(t *log.Tombstone) {
+		GinkgoHelper()
+		before := loads
+		deleteRange(s, t)
+		loads = before
+	}
 	// kill cuts the sample at 20 out of key 6, which kills the record six.
 	kill := func() {
 		GinkgoHelper()
-		Expect(a.durable([]log.Record{&log.Tombstone{
+		records[6] = []state.Segment{six}
+		remove(&log.Tombstone{
 			Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
-		}})).To(Succeed())
-		MustSucceed(s.Snapshot())
+		})
 		records[6] = nil
 	}
 	// needs returns the Needs of keys at stamp alone.
@@ -200,7 +210,6 @@ var _ = Describe("Preloads", func() {
 
 	It("Should commit against the stamps of a clock that only a part holds", func() {
 		open(load, func(d *draft) { d.five = d.five[1:] })
-		kill()
 		records[5] = []state.Segment{five}
 		w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
 		id := MustSucceed(w.NewSegment(6))
@@ -274,8 +283,9 @@ var _ = Describe("Preloads", func() {
 				conflict(),
 				MatchError(ContainSubstring("overlaps its stored data from 10 to 30")),
 			))
-			kill()
-			after = func() { parted(6) }
+			records[6] = nil
+			parted(6)
+			after = func() { parted(7) }
 			Expect(w.Commit(nil, inner())).Error().To(Succeed())
 			Expect(loads).To(HaveExactElements(
 				needs(20, 5, 6), needs(20, 5, 6), needs(20, 5, 6),
@@ -284,14 +294,30 @@ var _ = Describe("Preloads", func() {
 
 		It("Should load every key of a commit again when the records of one change",
 			func() {
-				after = kill
+				// The delete of segment 8 lies before the claim of the writer.
+				open(load, func(d *draft) {
+					d.six = append(d.six, state.Segment{
+						ID: 8, Clock: 5, Version: 1, DataType: 4, Sealed: true,
+						Length: 4, Pointers: state.NewPointers(
+							pointer(5, 0, 2, 2, 0, 4, 1),
+						),
+					})
+				})
+				w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				id = MustSucceed(w.NewSegment(6))
+				loads = nil
+				after = func() {
+					records[6] = nil
+					remove(&log.Tombstone{Key: 6, Start: 2, End: 3})
+				}
 				Expect(w.Commit(nil, inner())).Error().To(Succeed())
 				Expect(loads).To(HaveExactElements(needs(20, 5, 6), needs(20, 5, 6)))
 			})
 
 		It("Should load from the first stamp to the last of every record of a commit",
 			func() {
-				kill()
+				records[6] = nil
 				Expect(w.Commit(
 					nil,
 					inner(),
@@ -303,7 +329,6 @@ var _ = Describe("Preloads", func() {
 			})
 
 		It("Should check a stretch across two preloaded clock segments", func() {
-			kill()
 			left, right := five, five
 			left.ID = 7
 			left.Pointers = state.NewPointers(pointer(1, 0, 10, 10, 0, 8, 1))
@@ -317,12 +342,12 @@ var _ = Describe("Preloads", func() {
 			records[5] = []state.Segment{left}
 			Expect(data.Commit(nil, rec)).Error().To(MatchError(index.ErrDiscontinuous))
 			records[5] = []state.Segment{right, left}
+			parted(6)
 			Expect(data.Commit(nil, rec)).Error().To(Succeed())
 		})
 
 		It("Should take the stamps of a clock that parts hold from a preload", func() {
-			kill()
-			records[5] = nil
+			records[5], records[6] = nil, nil
 			Expect(w.Commit(nil, inner())).Error().To(SatisfyAll(
 				MatchError(index.ErrDiscontinuous),
 				MatchError(ContainSubstring("finds no stored stamps of clock 5")),
@@ -382,8 +407,9 @@ var _ = Describe("Preloads", func() {
 				Eventually(loaded).Should(BeClosed())
 				Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 				// A wait that does not load again finds the stamps of first gone.
-				five = segments(s.Channel(5))[2]
+				five = segments(s.Channel(5))[1]
 				Expect(five.ID).To(Equal(first))
+				five.Part = 7
 				records[5] = []state.Segment{five}
 				parted(6)
 				Expect(a.durable([]log.Record{create(second, 5, 5), late})).
@@ -456,6 +482,33 @@ var _ = Describe("Preloads", func() {
 			Expect(loads).To(HaveExactElements(both, both, both))
 		})
 
+	It("Should check the gap again after a switch before moving a claim",
+		func(ctx SpecContext) {
+			from := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5)))
+			DeferCleanup(func() { Expect(from.Close()).To(Succeed()) })
+			cfg := clockWriter(20, false, 5)
+			cfg.Inheriting = true
+			to := MustSucceed(s.OpenWriter(ctx, cfg))
+			DeferCleanup(func() { Expect(to.Close()).To(Succeed()) })
+			after = func() {
+				records[5] = []state.Segment{{
+					ID: 2, Part: 7, Pointers: state.NewPointers(
+						pointer(1, 0, 10, 10, 0, 8, 1),
+						pointer(1, 1, 30, 30, 8, 8, 1),
+					),
+				}}
+				parted(6)
+			}
+			loads = nil
+			Expect(from.HandTo(ctx, to, []uint32{5})).Error().To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
+			))
+			Expect(from.Unclaimed(5)).To(Succeed())
+			Expect(to.Unclaimed(5)).To(MatchError(claim.ErrHeld))
+			Expect(loads).To(HaveLen(2))
+		})
+
 	Describe("Kept stretch", func() {
 		var (
 			next *state.Writer
@@ -525,30 +578,29 @@ var _ = Describe("Preloads", func() {
 					ID: 5, Clock: 5, Version: 1, DataType: 4, Length: 4, TailCRC: 12,
 					Pointers: state.NewPointers(pointer(4, 0, 60, 60, 0, 4, 1)),
 				})
-				five, six = d.five[0], d.six[0]
 			})
 			for _, ch := range h.Channels {
-				ch.Oldest, ch.Newest = 7, 7
+				ch.Oldest, ch.Newest, ch.PartedSize = 7, 7, 4
 			}
 			cfg.Parts = []state.Part{{ID: 7}}
-			cfg.Tags = []state.Tag{{Part: 7, Segment: five}, {Part: 7, Segment: six}}
 			s = MustSucceed(state.Open(cfg, h))
 			records[6] = []state.Segment{nine}
 		})
 		// whole removes segment 9 whole.
 		whole := &log.Tombstone{Key: 6, Start: 35, End: 36}
 
-		It("Should open with the parts of the head, the part range of each key, and "+
-			"the part of each segment", func() {
-			Expect(s.Parts()).To(Equal(cfg.Parts))
-			for _, key := range []uint32{5, 6} {
-				ch := s.Channel(key)
-				Expect(ch.Parts).To(Equal(cfg.Parts))
-				Expect([]uint64{ch.Oldest, ch.Newest}).To(Equal([]uint64{7, 7}))
-				segs := segments(ch)
-				Expect([]uint64{segs[0].Part, segs[1].Part}).To(Equal([]uint64{7, 0}))
-			}
-		})
+		It(
+			"Should open with the parts of the head and the part range of each key",
+			func() {
+				Expect(s.Parts()).To(Equal(cfg.Parts))
+				for _, key := range []uint32{5, 6} {
+					ch := s.Channel(key)
+					Expect(ch.Parts).To(Equal(cfg.Parts))
+					Expect([]uint64{ch.Oldest, ch.Newest}).To(Equal([]uint64{7, 7}))
+					Expect(ch.PartedSize).To(Equal(telem.Size(4)))
+				}
+			},
+		)
 
 		It("Should put back the part records that a Tombstone cuts", func() {
 			Expect(s.Replay(10, []log.Record{whole})).To(Succeed())
@@ -586,7 +638,6 @@ var _ = Describe("Preloads", func() {
 			failed = errors.New("part read failed")
 			h := sample()
 			h.Channels[1].Oldest, h.Channels[1].Newest = 7, 7
-			cfg.Tags = nil
 			s = MustSucceed(state.Open(cfg, h))
 			Expect(s.Replay(10, []log.Record{
 				&log.Tombstone{Key: 6, Start: 0, End: 40},

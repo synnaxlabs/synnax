@@ -42,6 +42,10 @@ type (
 	// ChannelError is an error of one channel. It carries the key of the channel, so a
 	// caller that holds channel records can name it.
 	ChannelError = channel.Error
+	// PartError is the error of a failed read of a part, which holds old records. It
+	// carries the identity of the part and the time range of its samples, and wraps
+	// ErrPartReadFailed.
+	PartError = checkpoint.PartError
 )
 
 var (
@@ -63,6 +67,11 @@ var (
 	// switch writes one, when the clear handler gets ErrCheckpointFailed. Once the root
 	// holds 16 logs, the log stops switching, and writes fail when it fills.
 	ErrCheckpointFailed = checkpoint.ErrWriteFailed
+	// ErrPartReadFailed marks an error of the error handler: the start or a log switch
+	// could not read the records of a part, which a PartError names. Its file stays,
+	// and each later switch tries the read again. It also marks the error of a call
+	// that needs those records.
+	ErrPartReadFailed = checkpoint.ErrPartReadFailed
 	// ErrHandoffRefused marks an error of Handoff because the first writer cannot give
 	// its keys: on the old layout, or when it failed, closed, or is bounded, or when
 	// the commit or the sync of the handoff breaks it. Handoff moved nothing. Once that

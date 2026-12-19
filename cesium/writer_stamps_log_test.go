@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -694,16 +695,26 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	DescribeTable("Should check a data start between two clock segments", func(
 		ctx SpecContext,
-		linked bool,
+		linked, switched bool,
 	) {
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
 		dir := strconv.FormatUint(uint64(idx), 10)
 		var reads atomic.Int64
 		fs = countFS{FS: fs, counted: dir, reads: &reads}
-		open(ctx, cesium.WithFileSizeCap(16))
+		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		open(ctx, cesium.WithClock(now), cesium.WithPartSize(1),
+			cesium.WithFileSizeCap(16))
 		clock, stamp := liveClock(ctx)
 		stamp(10, 11)
+		if switched {
+			Expect(clock.Sync(ctx)).To(Succeed())
+			Eventually(func() (bool, error) {
+				now.Advance(25 * time.Hour)
+				return fs.Exists("0000000000000002.head")
+			}).Should(BeTrue())
+			Expect(fs.Exists(partFile)).To(BeTrue())
+		}
 		if !linked {
 			Expect(clock.EndDomain(ctx, nil)).To(BeFalse())
 		}
@@ -737,9 +748,67 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(reads.Load()).To(BeNumerically(">", 0))
 		Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
 	},
-		Entry("in one stretch", true),
-		Entry("in separate stretches", false),
+		Entry("in one stretch", true, false),
+		Entry("in separate stretches", false, false),
+		Entry("in one stretch across a switch", true, true),
+		Entry("in separate stretches across a switch", false, true),
 	)
+
+	Describe("With an unreadable part after the retained clock segments", func() {
+		var bad *unreadFS
+		BeforeEach(func(ctx SpecContext) {
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			bad = &unreadFS{FS: fs}
+			fs = bad
+			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			open(ctx, cesium.WithClock(now), cesium.WithPartSize(1))
+			writeClock(ctx, 30, 31)
+			switchTwice(now, fs)
+			Expect(fs.Exists(partFile)).To(BeTrue())
+			writeClock(ctx, 14, 15)
+			writeClock(ctx, 10, 11)
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			bad.fail(partFile)
+			open(ctx)
+			// The orphan scan reports the unreadable part once at startup.
+			Eventually(reports).Should(Receive(MatchError(cesium.ErrPartReadFailed)))
+		})
+
+		It("Should place data on retained stamps", func(ctx SpecContext) {
+			Expect(write(ctx, db, 14*telem.SecondTS, values(3, 4))).To(Succeed())
+			bad.fail("")
+			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](3, 4)))
+		})
+
+		It("Should follow the next retained stretch", func(ctx SpecContext) {
+			w := openData(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, values(1, 2, 3, 4), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(15*telem.SecondTS + 1))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(reports).ToNot(Receive())
+		})
+
+		It("Should leave samples before a new stretch unplaced", func(ctx SpecContext) {
+			Expect(write(ctx, db, 12*telem.SecondTS, values(1, 2))).To(Succeed())
+			Expect(reports).To(Receive(dropped(2)))
+			bad.fail("")
+			Expect(read(ctx, data)).To(BeEmpty())
+		})
+
+		It("Should admit a clock writer between the stretches", func(ctx SpecContext) {
+			writeClock(ctx, 12)
+		})
+
+		It(
+			"Should report a read failure for a stamp in the part",
+			func(ctx SpecContext) {
+				Expect(write(ctx, db, 30*telem.SecondTS, values(1))).
+					To(MatchError(cesium.ErrPartReadFailed))
+			},
+		)
+	})
 
 	It("Should place the samples from a start that the clock does not stamp yet at "+
 		"the next stamp of the writer of the clock, and store them there", func(

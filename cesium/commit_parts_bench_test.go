@@ -22,16 +22,29 @@ import (
 
 // BenchmarkCommitParts commits one frame per iteration after the last stamp of keys
 // whose older records parts hold. With ahead, each part also holds a key whose clock is
-// far ahead, so the stamps of each part reach past the commit.
+// far ahead, so the stamps of each part reach past the commit. With reopened, the
+// database opens again after the parts, so no part is in its cache.
 func BenchmarkCommitParts(b *testing.B) {
 	for _, parts := range []int{0, 1, 10, 100} {
-		for _, ahead := range []bool{false, true} {
-			if parts == 0 && ahead {
+		for _, c := range []struct{ ahead, reopened bool }{
+			{},
+			{ahead: true},
+			{ahead: true, reopened: true},
+		} {
+			if parts == 0 && c.ahead {
 				continue
 			}
-			b.Run(fmt.Sprintf("parts=%d/ahead=%t", parts, ahead), func(b *testing.B) {
-				benchmarkCommitParts(b, 32, parts, ahead)
-			})
+			b.Run(
+				fmt.Sprintf(
+					"parts=%d/ahead=%t/reopened=%t",
+					parts,
+					c.ahead,
+					c.reopened,
+				),
+				func(b *testing.B) {
+					benchmarkCommitParts(b, 32, parts, c.ahead, c.reopened)
+				},
+			)
 		}
 	}
 }
@@ -58,13 +71,17 @@ func createPartsChannels(
 	return keys
 }
 
-func benchmarkCommitParts(b *testing.B, channels, parts int, ahead bool) {
+func benchmarkCommitParts(
+	b *testing.B,
+	channels, parts int,
+	ahead, reopened bool,
+) {
 	b.Helper()
 	const samples = 10
 	ctx, fs := b.Context(), xfs.NewMem()
 	clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 	db, stop := runPartsDB(b, ctx, fs, clock, telem.Byte)
-	defer stop()
+	defer func() { stop() }()
 	keys := createPartsChannels(b, db, 1, channels)
 	far := createPartsChannels(b, db, 1000, 1)
 	// A head parts the stretch before the last one, so the last switch has no stretch.
@@ -79,6 +96,10 @@ func benchmarkCommitParts(b *testing.B, channels, parts int, ahead bool) {
 	if parts > 0 {
 		clock.Advance(25 * time.Hour)
 		waitFor(b, fs, fmt.Sprintf("%016x.head", parts+2))
+	}
+	if reopened {
+		stop()
+		db, stop = runPartsDB(b, ctx, fs, clock, telem.Byte)
 	}
 	start := telem.TimeStamp(parts*samples+10) * telem.SecondTS
 	w, err := db.OpenWriter(ctx, cesium.WriterConfig{

@@ -59,7 +59,7 @@ var _ = Describe("Cleanup after fallback", func() {
 	load := func(g uint64) *checkpoint.Index {
 		GinkgoHelper()
 		h, s := MustSucceed2(checkpoint.Read(fs, g))
-		return MustSucceed(checkpoint.LoadParts(fs, h, s))
+		return checkpoint.NewIndex(h, s)
 	}
 	// cut returns the state after a delete of segment 2, with the kill that log 4
 	// holds.
@@ -88,6 +88,7 @@ var _ = Describe("Cleanup after fallback", func() {
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(second)).To(BeTrue())
 
+		fs.flipped = checkpoint.Name(5)
 		fs.Flip(0, 2)
 		Expect(checkpoint.Read(fs, 5)).Error().To(MatchError(place.ErrCorrupt))
 		cfg.Live, cfg.Parts = 4, load(4)
@@ -115,6 +116,7 @@ var _ = Describe("Cleanup after fallback", func() {
 			_ []state.Tag,
 			_ []state.PartRange,
 			_ []state.Part,
+			_ []state.Kill,
 			ids []uint64,
 		) {
 			dropped = append(dropped, ids...)
@@ -230,6 +232,7 @@ var _ = Describe("Cleanup after fallback", func() {
 			_ []state.Tag,
 			_ []state.PartRange,
 			_ []state.Part,
+			_ []state.Kill,
 			ids []uint64,
 		) {
 			dropped = append(dropped, ids...)
@@ -272,8 +275,10 @@ var _ = Describe("Cleanup after fallback", func() {
 			f := MustSucceed(fs.Open(last, os.O_CREATE|os.O_RDWR))
 			Expect(f.Close()).To(Succeed())
 			c := MustSucceed(checkpoint.New(cfg))
-			c.Head(6, withSealed(sealed(1, 10), sealed(2, 20)))
-			c.Head(7, withKills(withSealed(sealed(1, 10)), 6, 2))
+			one, two := sealed(1, 10), sealed(2, 20)
+			one.Part, two.Part = 1, 1
+			c.Head(6, withSealed(one, two))
+			c.Head(7, withKills(withSealed(one), 6, 2))
 			start(c)()
 			Expect(failures.generations).To(Equal([]uint64{7}))
 			Expect(failures.errs[0]).To(MatchError(ContainSubstring("part identities")))
