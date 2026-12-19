@@ -449,6 +449,38 @@ var _ = Describe("Writer time groups", func() {
 			)))
 		})
 
+		DescribeTable("Should stop a time_of write that holds time, and store "+
+			"nothing", func(ctx SpecContext, withData bool) {
+			writeSource(ctx, 10, 11)
+			client, done := open(ctx, apiframer.WriterConfig{
+				Keys:   channel.Keys{b.Key()},
+				TimeOf: c.Key(),
+			}, []channel.Channel{b, i2}, c)
+			opened(client)
+			fr := frame.NewUnary(i2.Key(), telem.NewSeriesSecondsTSV(10))
+			if withData {
+				fr = fr.Append(b.Key(), telem.NewSeriesV[int64](1))
+			}
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: apiframer.WriterCommandWrite,
+				Frame:   fr,
+			})).To(Succeed())
+			Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
+				`channel %q: is time, and the writer takes its time from its time_of `+
+					`channel, so a write cannot hold "time"`,
+				i2.Name,
+			))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).
+				Should(Receive(MatchError(validate.ErrValidation)))
+			Expect(stored(ctx, b)).To(BeEmpty())
+			Expect(stored(ctx, i2)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
+		},
+			Entry("the index alone", false),
+			Entry("the index and data", true),
+			SpecTimeout(30*time.Second),
+		)
+
 		It("Should store a time_of write ahead of the source once the source "+
 			"commits its stamps", func(ctx SpecContext) {
 			source, sourceDone := open(ctx, apiframer.WriterConfig{

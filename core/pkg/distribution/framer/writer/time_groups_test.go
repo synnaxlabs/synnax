@@ -713,6 +713,30 @@ var _ = Describe("Time groups", func() {
 			))
 		})
 
+		DescribeTable("Should fail a write that holds time with an error that names "+
+			"the index, and store nothing", func(ctx SpecContext, withData bool) {
+			writeSource(ctx, 10, 11)
+			w := MustSucceed(openTimeOf(ctx, 10))
+			fr := frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10))
+			if withData {
+				fr = fr.Append(a, values(1))
+			}
+			Expect(w.Write(fr)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text(
+					`channel <%d>: is time, and the writer takes its time from its `+
+						`time_of channel, so a write cannot hold "time"`,
+					idx,
+				))),
+			))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			Expect(read(ctx)).To(BeEmpty())
+			Expect(stamps(ctx, idx)).To(Equal([]telem.TimeStamp{sec(10), sec(11)}))
+		},
+			Entry("the index alone", false),
+			Entry("the index and data", true),
+		)
+
 		It("Should store samples written ahead of the source once the source "+
 			"commits their stamps", func(ctx SpecContext) {
 			s := MustSucceed(open(ctx, writer.Config{

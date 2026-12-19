@@ -64,8 +64,7 @@ type session struct {
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
-	// autoIndex is nil when the writer neither stamps its indexes nor declares time
-	// groups.
+	// autoIndex is nil when the writer neither stamps its indexes nor declares time.
 	autoIndex *indexStamper
 	// autoCommit is true when the session commits after each write.
 	autoCommit bool
