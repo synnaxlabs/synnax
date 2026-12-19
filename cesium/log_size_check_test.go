@@ -32,7 +32,7 @@ import (
 )
 
 // noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
-// and keeps in end the furthest end of a write to the file of log 1.
+// and keeps in end the furthest end of a synced write to the file of log 1.
 type noNextLogFS struct {
 	xfs.FS
 	end *atomic.Int64
@@ -55,7 +55,7 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return liveLogFile{File: file, end: f.end}, nil
+		return &liveLogFile{File: file, end: f.end}, nil
 	}
 	return f.FS.Open(name, flag)
 }
