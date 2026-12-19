@@ -14,15 +14,17 @@ cc_library(
     name = "control",
     srcs = ["control.cpp"],
     hdrs = ["control.h"],
+    implementation_deps = [
+        "//core/pkg/transport/grpc:control_grpc",
+        "//freighter/cpp/grpc",
+        "@grpc//:grpc++",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
-        "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
-        "//freighter/cpp/grpc",
         "//x/cpp/control",
         "//x/cpp/errors",
-        "@grpc//:grpc++",
     ],
 )
 

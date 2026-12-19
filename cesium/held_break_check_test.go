@@ -34,6 +34,9 @@ var _ = Describe("Check: CommitHeld of a data writer beside another holder of it
 				mu        sync.Mutex
 				handled   []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db = nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				mu.Lock()
 				handled = nil

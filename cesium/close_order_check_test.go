@@ -45,6 +45,9 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				mu      sync.Mutex
 				handled []error
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { base, db, ran = nil, nil, nil })
+			})
 			open := func(ctx context.Context) {
 				GinkgoHelper()
 				db = MustSucceed(cesium.Open(
