@@ -92,8 +92,8 @@ var _ = Describe("Create rollback", func() {
 					return err
 				}
 				gorp.BeforeCommit(tx, func(context.Context) error {
-					// A storage delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					// A storage delete fails when its entry fails to append to the log.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					return rollback
 				})
 				return nil
