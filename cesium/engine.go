@@ -71,6 +71,9 @@ type engine struct {
 	// entryLimit is the size of the records since the last sync at which a commit
 	// syncs, so that the entry of a sync always fits in one log frame and one log file.
 	entryLimit int64
+	// partSize is the size of the sealed segment records in a head at which a switch
+	// moves them to a part, or zero for the default of the checkpoint owner.
+	partSize int
 	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
 	// values that a Close gave back, for the reads of every key. A Close clears each
 	// value first, so a pooled value holds nothing of its key or its read, and no value
@@ -145,6 +148,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
 		clock:        o.clock,
+		partSize:     int(o.partSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
@@ -323,10 +327,30 @@ func (e *engine) resume(r *recovery) (err error) {
 		Clock:          e.clock,
 		Switch:         e.log.Switch,
 		Parts:          r.parts,
+		PartSize:       e.partSize,
 		Live:           r.head.Generation,
 		After:          e.log.Done(),
+		OnParted:       e.parted,
 	})
 	return err
+}
+
+// parted hands the state the tags of the records in the parts of a head. As the state
+// publishes the tags, cover takes the parts that the head dropped, which reads
+// registered before then, or frozen keys that name them, may still use.
+func (e *engine) parted(tags []state.Tag, dropped []uint64) {
+	retire := func(count uint64) {
+		e.cover.Lock()
+		for _, id := range dropped {
+			e.cover.parts = append(e.cover.parts, retired{id: id, count: count})
+		}
+		free := e.free()
+		e.cover.Unlock()
+		e.unlinkLater(free)
+	}
+	if err := e.state.Parted(tags, retire); err != nil && !e.appends.closingStarted() {
+		e.errorHandler(errors.Wrap(err, "state refused the part tags of a head"))
+	}
 }
 
 // Pending recovery admits readers of the replayed state. Run starts no owners

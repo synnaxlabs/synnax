@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -102,11 +104,21 @@ var _ = Describe("Cleanup after fallback", func() {
 		load(4)
 		load(5)
 		cfg.Live, cfg.Parts = 6, load(6)
+		var dropped []uint64
+		cfg.OnParted = func(_ []state.Tag, ids []uint64) {
+			dropped = append(dropped, ids...)
+		}
 		c = MustSucceed(checkpoint.New(cfg))
+		Expect(dropped).To(BeEmpty())
 		c.Head(7, withSealed(sealed(1, 10)))
 		start(c)()
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(checkpoint.Name(5))).To(BeFalse())
+		Expect(dropped).To(Equal([]uint64{2}))
+		for _, id := range dropped {
+			Expect(fs.Remove(checkpoint.PartName(id))).To(Succeed())
+		}
+		Expect(fs.SyncDir("")).To(Succeed())
 		Expect(fs.Exists(second)).To(BeFalse())
 		load(6)
 		load(7)
@@ -186,12 +198,40 @@ var _ = Describe("Cleanup after fallback", func() {
 			start(c)()
 			Expect(failures.generations).To(Equal([]uint64{4}))
 			Expect(failures.errs[0]).To(MatchError(errSync))
+			Expect(fs.Exists(second)).To(BeFalse())
 			Expect(fs.Exists(third)).To(BeTrue())
 			load(6)
 		},
 		Entry("when removal fails", false),
 		Entry("when the directory sync fails", true),
 	)
+
+	It("Should retry only failed startup removals while cover holds a part", func() {
+		Expect(fs.Remove(checkpoint.Name(5))).To(Succeed())
+		part := MustSucceed(fs.Open(third, os.O_CREATE|os.O_RDWR))
+		Expect(part.Close()).To(Succeed())
+		Expect(log.Prepare(fs, 8, logSize)).To(Succeed())
+		f := &cleanupFS{FS: fs, failedRemove: second}
+		cfg.FS = &cleanupFS{FS: f, failedRemove: second}
+		var dropped []uint64
+		cfg.OnParted = func(_ []state.Tag, ids []uint64) {
+			dropped = append(dropped, ids...)
+		}
+		c := MustSucceed(checkpoint.New(cfg))
+		for g := uint64(6); g <= 8; g++ {
+			c.Head(g, withSealed(sealed(1, 10)))
+		}
+		start(c)()
+		Expect(failures.generations).To(Equal([]uint64{4, 6}))
+		Expect(failures.errs[1]).To(MatchError(errSync))
+		Expect(errors.Is(failures.errs[1], checkpoint.ErrCleanFailed)).To(BeTrue())
+		Expect(fs.Exists(second)).To(BeFalse())
+		Expect(fs.Exists(third)).To(BeFalse())
+		Expect(fs.Exists(checkpoint.PartName(4))).To(BeTrue())
+		Expect(dropped).To(Equal([]uint64{1}))
+		Expect(fs.Exists(partFile)).To(BeTrue())
+		load(8)
+	})
 
 	It("Should reject a two-part switch if only one ID is left", func() {
 		c := MustSucceed(checkpoint.New(cfg))

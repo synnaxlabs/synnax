@@ -702,16 +702,43 @@ var _ = Describe("Time groups", func() {
 			writeSource(ctx, 10, 11)
 			Expect(openTimeOf(ctx, 20)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(cesium.ErrNoSampleAtStart),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
 					return MustBeOk(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
-					"time_of: channel <%d>: start is not a sample of the source",
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
 					src,
 				))),
 			))
 		})
+
+		DescribeTable("Should fail a write that holds time with an error that names "+
+			"the index, and store nothing", func(ctx SpecContext, withData bool) {
+			writeSource(ctx, 10, 11)
+			w := MustSucceed(openTimeOf(ctx, 10))
+			fr := frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10))
+			if withData {
+				fr = fr.Append(a, values(1))
+			}
+			Expect(w.Write(fr)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text(
+					`channel <%d>: is time, and the writer takes its time from its `+
+						`time_of channel, so a write cannot hold "time"`,
+					idx,
+				))),
+			))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			Expect(read(ctx)).To(BeEmpty())
+			Expect(stamps(ctx, idx)).To(Equal([]telem.TimeStamp{sec(10), sec(11)}))
+		},
+			Entry("the index alone", false),
+			Entry("the index and data", true),
+		)
 
 		It("Should store samples written ahead of the source once the source "+
 			"commits their stamps", func(ctx SpecContext) {
@@ -737,6 +764,109 @@ var _ = Describe("Time groups", func() {
 			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
 		})
 
+		DescribeTable("Should fail the wait for samples written ahead of the source "+
+			"once no writer of the source can write their start, with an error of "+
+			"time_of that names the source", func(ctx SpecContext, commits bool) {
+			s := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{idx, src},
+				Start: sec(5),
+			}))
+			stamp(s, 5, 6)
+			w := MustSucceed(openTimeOf(ctx, 7))
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2)))).
+				To(BeTrue())
+			commit(w)
+			Expect(s.Close()).To(Succeed())
+			unsampled := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
+				WithTransform(func(err error) []string {
+					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"time_of"})),
+				MatchError(ContainSubstring(text(
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
+					src,
+				))),
+			)
+			if commits {
+				Expect(w.Commit()).Error().To(unsampled)
+			}
+			Expect(w.Close()).To(unsampled)
+			Expect(read(ctx)).To(BeEmpty())
+		},
+			Entry("at the next commit", true),
+			Entry("at the close", false),
+		)
+
+		DescribeTable("Should refuse a control handoff of a channel into or out of a "+
+			"time_of writer with an error that names the channel and its source, and "+
+			"keep the channel with its holder", func(ctx SpecContext, intoTimeOf bool) {
+			writeSource(ctx, 10, 11, 12, 13)
+			plain := writer.Config{
+				ControlSubject: control.Subject{Key: "plain", Name: "plain"},
+				Keys:           channel.Keys{idx, a},
+				Start:          sec(14),
+				Authorities:    []control.Authority{100},
+			}
+			timeOf := writer.Config{
+				ControlSubject: timeOfSubject,
+				Keys:           channel.Keys{a},
+				TimeOf:         src,
+				Start:          sec(10),
+				Authorities:    []control.Authority{100},
+			}
+			holderCfg, takerCfg := plain, timeOf
+			if !intoTimeOf {
+				holderCfg, takerCfg = timeOf, plain
+			}
+			holder := MustSucceed(open(ctx, holderCfg))
+			holderWrite := func(n int64) {
+				GinkgoHelper()
+				if intoTimeOf {
+					Expect(holder.Write(frameOf(
+						channel.Keys{idx, a},
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(13+n)),
+						values(1),
+					))).To(BeTrue())
+				} else {
+					Expect(holder.Write(frame.NewUnary(a, telem.NewSeriesV[int64](n)))).
+						To(BeTrue())
+				}
+				commit(holder)
+			}
+			holderWrite(1)
+			takerCfg.Authorities = []control.Authority{200}
+			taker := MustSucceed(open(ctx, takerCfg))
+			var fr frame.Frame
+			if intoTimeOf {
+				fr = frame.NewUnary(a, telem.NewSeriesV[int64](7))
+			} else {
+				fr = frameOf(
+					channel.Keys{idx, a},
+					telem.NewSeriesSecondsTSV(20),
+					values(1),
+				)
+			}
+			refused := SatisfyAll(
+				MatchError(errors.ErrUnsupported),
+				MatchError(ContainSubstring(
+					"a handoff moves no key into or out of a group with a source",
+				)),
+				MatchError(ContainSubstring(text("channel <%d>", a))),
+				MatchError(ContainSubstring(text("source <%d>", src))),
+			)
+			Expect(taker.Write(fr)).Error().To(refused)
+			Expect(taker.Close()).To(refused)
+			holderWrite(2)
+			Expect(holder.Close()).To(Succeed())
+		},
+			Entry("into a time_of writer", true),
+			Entry("out of a time_of writer", false),
+		)
+
 		It("Should fail the next commit after a delete of the source with a not "+
 			"found error that names the source", func(ctx SpecContext) {
 			writeSource(ctx, 10, 11, 12)
@@ -748,7 +878,7 @@ var _ = Describe("Time groups", func() {
 			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](2)))).
 				To(BeTrue())
 			deleted := SatisfyAll(
-				MatchError(cesium.ErrSourceDeleted),
+				MatchError(ContainSubstring("the source of the group was deleted")),
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring(text("channel <%d>", src))),
 			)

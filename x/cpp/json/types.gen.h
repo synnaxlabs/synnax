@@ -21,7 +21,11 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/types.gen.h"
 
-#include "x/go/json/pb/json.pb.h"
+namespace x::json::pb {
+class InferredContainer;
+class InferredField;
+class Shape;
+}
 
 namespace x::json {
 

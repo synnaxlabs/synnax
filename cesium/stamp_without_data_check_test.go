@@ -28,6 +28,9 @@ var _ = Describe("Writer of the index after a stamp with no data", func() {
 				reports chan error
 				idx, d  cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, reports = nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				reports = make(chan error, 16)
 				db = mustOpenDBOnFS(ctx, openFS(), cesium.WithErrorHandler(

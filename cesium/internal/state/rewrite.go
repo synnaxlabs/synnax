@@ -235,7 +235,7 @@ func (s *State) checkKeep(seg *segEntry, tried Segment) error {
 			"segment %d is no candidate of encoding",
 			tried.ID,
 		)
-	case !slices.Equal(seg.dur.pointers.slice(), tried.Pointers.slice()):
+	case !seg.dur.pointers.equal(tried.Pointers):
 		return errors.Wrapf(ErrStale, "segment %d changed during its try", tried.ID)
 	}
 	return s.checkReaders(seg)

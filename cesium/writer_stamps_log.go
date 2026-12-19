@@ -221,7 +221,7 @@ func (p *placer) advance() error {
 	// The source of the samples cannot go back to a clock that it left.
 	if ok && p.stored && p.onClock(r) &&
 		r.Pointer.Alignment.DomainIndex() != p.next.DomainIndex() {
-		ended, err := p.st.Ended(p.next.DomainIndex(), telem.TimeRange{
+		ended, err := p.st.EndedOn(p.clock, p.next.DomainIndex(), telem.TimeRange{
 			Start: p.cur.Pointer.Last + 1,
 			End:   r.Pointer.First,
 		})
@@ -740,16 +740,18 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 		if ended, err = w.stamps.ended(); err != nil {
 			return false, err
 		}
+		// orphaned reads before anchored, so a source that stamps start and then closes
+		// between the two reads counts as anchored.
 		orphaned, err := w.stamps.orphaned()
 		if err != nil {
 			return false, err
 		}
-		ended = ended || orphaned
 		anchored, err := w.stamps.anchored()
 		if err != nil {
 			return false, err
 		}
 		hold = !anchored
+		ended = ended || (orphaned && hold)
 		if w.stamps.source != 0 {
 			elsewhere := false
 			if hold {

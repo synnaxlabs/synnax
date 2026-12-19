@@ -27,8 +27,19 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ni/chassis/pb/ni_chassis.pb.h"
-#include "core/pkg/service/ni/chassis/pb/ni_chassis.pb.h"
+namespace api::ni_chassis::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ni_chassis::pb {
+class Chassis;
+class Identity;
+class StatusDetails;
+class Where;
+}
 
 namespace synnax::ni::chassis {
 
