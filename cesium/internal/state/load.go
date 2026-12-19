@@ -80,6 +80,11 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 	case !c.versions.Contains(seg.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d", seg.ID,
 			seg.Version)
+	case seg.Version == 0 && (!seg.Sealed || seg.File == 0):
+		return refuse("segment %d of version 0 is not a sealed old file", seg.ID)
+	case seg.Version != 0 && seg.File != 0:
+		return refuse("segment %d of version %d names old file %d", seg.ID,
+			seg.Version, seg.File)
 	case (seg.Kept || seg.Version == progressionVersion) &&
 		(!seg.Sealed || seg.Clock != key):
 		return refuse("head names segment %d, kept or of version %d but no sealed "+

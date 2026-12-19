@@ -193,10 +193,20 @@ type cover struct {
 	failed set.Set[ChannelKey]
 	// closed is true once the engine closes. From then on, free takes no file.
 	closed bool
+	// oldFiles counts, for each old data file, the version 0 segments that name it and
+	// that no unlink has taken. A conversion can split one old file into several
+	// segments, so only the unlink of the last one removes the file.
+	oldFiles map[oldFile]int
 	// parts holds the parts that switches dropped, whose files reads may still use.
 	// partUnlinks counts the unlinks of parts that have not ended.
 	parts       []retired
 	partUnlinks int
+}
+
+// oldFile is old data file n of key.
+type oldFile struct {
+	key ChannelKey
+	n   uint16
 }
 
 func newCover() cover {
@@ -207,6 +217,7 @@ func newCover() cover {
 		unlinked:  make(chan struct{}),
 		dropped:   make(set.Set[ChannelKey]),
 		failed:    make(set.Set[ChannelKey]),
+		oldFiles:  map[oldFile]int{},
 	}
 }
 
@@ -319,16 +330,20 @@ func (e *engine) takeFailed() []ChannelKey {
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
-// its file. It tries every removal, then ends the unlink of each segment, and returns
-// the keys whose directory is due. The orphan pass of the next Open removes a file that
-// unlink fails to remove.
+// its file once no other segment names it. It tries every removal, then ends the unlink
+// of each segment, and returns the keys whose directory is due. The orphan pass of the
+// next Open removes a segment file that unlink fails to remove. An old data file stays.
 func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	var err error
 	for _, d := range dead {
-		if segErr := errors.Join(
-			e.closeHandle(d.Key, d.Segment),
-			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		); segErr != nil {
+		segErr := e.closeHandle(d.Key, d.Segment)
+		if e.lastOfFile(d) {
+			segErr = errors.Join(
+				segErr,
+				e.fs.Remove(dataFileName(d.Key, d.Segment, d.File)),
+			)
+		}
+		if segErr != nil {
 			err = errors.Join(err, errors.Wrapf(
 				segErr,
 				"segment %d of channel %d",
@@ -351,6 +366,23 @@ func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	e.cover.ended()
 	e.cover.Unlock()
 	return dirs, err
+}
+
+// lastOfFile reports whether no other segment names the file of d: always for a segment
+// file, and for an old data file once the unlink of each version 0 segment that names
+// it has taken it.
+func (e *engine) lastOfFile(d state.Dead) bool {
+	if d.File == 0 {
+		return true
+	}
+	f := oldFile{key: d.Key, n: d.File}
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	if e.cover.oldFiles[f]--; e.cover.oldFiles[f] > 0 {
+		return false
+	}
+	delete(e.cover.oldFiles, f)
+	return true
 }
 
 // unlinkParts removes the file of each part of ids, which free took, then syncs the

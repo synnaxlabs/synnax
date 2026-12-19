@@ -166,6 +166,15 @@ var _ = Describe("Load", func() {
 		Entry("a version this binary does not read", func(d *draft) {
 			d.six[0].Version = 2
 		}, MatchError(log.ErrUnknown), "segment 3 has format version 2"),
+		Entry("a version 0 segment that is not sealed", func(d *draft) {
+			d.six[0].Version, d.six[0].File = 0, 4
+		}, refused(), "segment 3 of version 0 is not a sealed old file"),
+		Entry("a version 0 segment with no old file", func(d *draft) {
+			d.six[0].Version, d.six[0].Sealed = 0, true
+		}, refused(), "segment 3 of version 0 is not a sealed old file"),
+		Entry("a version 1 segment that names an old file", func(d *draft) {
+			d.six[0].File = 4
+		}, refused(), "segment 3 of version 1 names old file 4"),
 		Entry("a pointer of no samples", func(d *draft) {
 			d.six[0].Pointers = state.NewPointers(pointer(1, 0, 10, 30, 0, 12, 0))
 		}, refused(), "a pointer of 0 samples"),
@@ -492,6 +501,12 @@ var _ = Describe("Replay", func() {
 			},
 			MatchError(log.ErrUnknown),
 			"segment 7 has format version 2",
+		),
+		Entry(
+			"a create of version 0",
+			&log.Create{Segment: 7, Key: 9, Clock: 5},
+			refused(),
+			"create of segment 7 of version 0",
 		),
 		Entry("a commit with no slot", commit(1, 3, 0, 60, 60), refused(),
 			"commit with no slot"),

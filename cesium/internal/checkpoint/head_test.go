@@ -46,6 +46,17 @@ var _ = Describe("Head", func() {
 		Entry("a small state", sample(2)),
 		Entry("a state over three chunks", sample(4000)),
 		Entry("an empty state", &state.Snapshot{Sequence: 1}),
+		Entry("a state with an old data file", &state.Snapshot{
+			Sequence: 1,
+			Limits:   state.Limits{Segments: 3, Alignments: 2},
+			Channels: []*state.Channel{state.NewChannel(5, state.Segment{
+				ID: 2, Clock: 5, File: 513, DataType: 7, Sealed: true, Length: 24,
+				Pointers: state.NewPointers(state.Pointer{
+					First: 10, Last: 30, Alignment: telem.NewAlignment(1, 0),
+					Offset: 0, Length: 24, Samples: 3,
+				}),
+			})},
+		}),
 	)
 
 	It("Should lay out the header sector, the sections, and both tables", func() {

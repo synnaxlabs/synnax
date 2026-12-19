@@ -250,6 +250,31 @@ var _ = Describe("Bounds", func() {
 		),
 		Entry("with no pointer, at any stamp", seg(100), telem.TimeStamp(1000), false),
 	)
+	DescribeTable(
+		"Should fill each zero field with its default",
+		func(in, out state.Bounds) { Expect(in.OrDefault()).To(Equal(out)) },
+		Entry(
+			"with no field set",
+			state.Bounds{},
+			state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the length set",
+			state.Bounds{Length: 8},
+			state.Bounds{Length: 8, Pointers: 4096, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the pointer count set",
+			state.Bounds{Pointers: 2},
+			state.Bounds{Length: 1 << 30, Pointers: 2, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the span set",
+			state.Bounds{Span: 5},
+			state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 5},
+		),
+		Entry("with every field set", b, b),
+	)
 })
 
 var _ = Describe("Segment", func() {
@@ -265,6 +290,7 @@ var _ = Describe("Segment", func() {
 			"ID",
 			"Clock",
 			"Version",
+			"File",
 			"DataType",
 			"Sealed",
 			"Length",

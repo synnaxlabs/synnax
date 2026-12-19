@@ -198,6 +198,9 @@ func (c *core) create(r *log.Create) error {
 	case !c.versions.Contains(r.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d",
 			r.Segment, r.Version)
+	case r.Version == 0:
+		return refuse("create of segment %d of version 0, which only a conversion "+
+			"makes", r.Segment)
 	case s != nil && (s.key != r.Key || s.vis.Clock != r.Clock ||
 		s.vis.Version != r.Version || s.vis.DataType != r.DataType):
 		return refuse("create of segment %d differs from the segment it names",
@@ -327,7 +330,12 @@ func (c *core) bury(s *segEntry) {
 	ch := c.channels[s.key]
 	ch.remove(s)
 	c.removeSegment(s)
-	c.addDead(Dead{Segment: s.vis.ID, Key: s.key, Sequence: c.sequence + 1})
+	c.addDead(Dead{
+		Segment:  s.vis.ID,
+		Key:      s.key,
+		File:     s.vis.File,
+		Sequence: c.sequence + 1,
+	})
 	ch.publish()
 }
 
@@ -363,7 +371,12 @@ func (c *core) drop(key uint32) error {
 		// and no read may use it.
 		for _, s := range ch.segs {
 			c.removeSegment(s)
-			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
+			c.addDead(Dead{
+				Segment:  s.vis.ID,
+				Key:      key,
+				File:     s.vis.File,
+				Sequence: c.sequence + 1,
+			})
 		}
 		delete(c.channels, key)
 		c.count.begin()

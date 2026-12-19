@@ -128,8 +128,9 @@ func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
 		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
 }
 
-// orDefault returns b with each zero field set to its default.
-func (b Bounds) orDefault() Bounds {
+// OrDefault returns b with each zero field set to its default: the bounds that Open
+// uses for b.
+func (b Bounds) OrDefault() Bounds {
 	if b.Length == 0 {
 		b.Length = defaultBounds.Length
 	}
@@ -221,7 +222,7 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
-	cfg.Bounds = cfg.Bounds.orDefault()
+	cfg.Bounds = cfg.Bounds.OrDefault()
 	if cfg.OpenPointers == 0 {
 		cfg.OpenPointers = openPointers
 	}
@@ -693,6 +694,9 @@ type Dead struct {
 	Segment uint64
 	// Key is the key whose samples the segment held.
 	Key uint32
+	// File is the old file number of a version 0 segment, and zero for every other
+	// version.
+	File uint16
 	// Sequence is the entry whose record took the segment out of the state, or 0 when
 	// no durable record named the segment.
 	Sequence uint64

@@ -60,12 +60,14 @@ func checkOldLayout(info []fs.FileInfo) error {
 // channel directory whose metadata is missing or invalid, reports it to the error
 // handler, and continues. It does not report a directory that holds only files that
 // RestoreMeta renamed. Open finishes each delete that a crash or a Close cut short.
-// Open refuses a root of the other layout with errors.ErrUnsupported, and writes
-// nothing to it. After an unclean stop on the pointer log layout, Open drops the
-// samples that a short segment file lost, from each channel on their index, and reports
-// them. When the log refuses the entry of that recovery, as on a full disk, Open
-// reports the cause and serves reads, and Run writes the entry again. ctx covers only
-// the open.
+// The old layout refuses a root of the pointer log with errors.ErrUnsupported, and
+// writes nothing to it. The pointer log converts a root of the old layout, and the
+// conversion changes no file of the old layout. A later delete removes an old data file
+// once no segment names it. After an unclean stop on the pointer log layout, Open drops
+// the samples that a short segment file lost, from each channel on their index, and
+// reports them. When the log refuses the entry of that recovery, as on a full disk,
+// Open reports the cause and serves reads, and Run writes the entry again. ctx covers
+// only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -92,12 +94,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 		return nil, err
 	}
 	if corrupt > 0 {
-		o.errorHandler(errors.Wrapf(
-			ErrDeletesDamaged,
-			"%d damaged batches of the delete intents come before an intact one, so "+
-				"the channels that they deleted keep their data",
-			corrupt,
-		))
+		o.errorHandler(damagedIntentsError(corrupt))
 	}
 	db := &DB{
 		options:        o,

@@ -1,0 +1,98 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium
+
+import (
+	"os"
+
+	"github.com/synnaxlabs/cesium/internal/convert"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
+	"golang.org/x/sync/errgroup"
+)
+
+// convertRoot reads the state of the old layout in the root of o, in segments of at
+// most pointers pointers, and writes the channel file of each of its channels for
+// database db. It syncs each old data file that the state names, syncWidth files at a
+// time. It changes no old file.
+func convertRoot(o *options, db uint64, pointers int) (*state.Snapshot, error) {
+	intents, err := oldIntents(o)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := convert.Read(convert.Config{
+		Instrumentation: o.Instrumentation,
+		FS:              o.fs,
+		Codec:           o.metaCodec,
+		Intents:         intents,
+		Pointers:        pointers,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var g errgroup.Group
+	g.SetLimit(syncWidth)
+	for _, ch := range plan.Channels {
+		g.Go(func() error {
+			fs, err := o.fs.Sub(keyToDirName(ch.Key))
+			if err != nil {
+				return err
+			}
+			return writeChannelFile(fs, o.metaCodec, db, ch)
+		})
+	}
+	olds := set.New[string]()
+	for _, ch := range plan.Snapshot.Channels {
+		for seg := range ch.All() {
+			olds.Add(dataFileName(ch.Key, seg.ID, seg.File))
+		}
+	}
+	for name := range olds {
+		g.Go(func() error { return syncFile(o.fs, name) })
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return plan.Snapshot, nil
+}
+
+// oldIntents returns the keys of the live delete intents of the old layout in the root
+// of o, and writes nothing. It sends damaged batches to the error handler, as the old
+// layout's Open does.
+func oldIntents(o *options) ([]ChannelKey, error) {
+	ok, err := o.fs.Exists(intentsFile)
+	if err != nil || !ok {
+		return nil, err
+	}
+	f, err := o.fs.Open(intentsFile, os.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	r, _, err := readIntents(f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return nil, err
+	}
+	if r.corrupt > 0 {
+		o.errorHandler(damagedIntentsError(r.corrupt))
+	}
+	return r.keys.Slice(), nil
+}
+
+// syncFile syncs the file name of fs. It opens the file to write, as some systems sync
+// only such a file, and writes nothing.
+func syncFile(fs xfs.FS, name string) error {
+	f, err := fs.Open(name, os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}

@@ -87,9 +87,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			// The smallest log switches, and writes the next head, after the fewest
 			// commits.
 			db := openDBOnFS(
@@ -126,6 +124,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 		}
 		for _, u := range earlier {
 			convert(u)

@@ -167,6 +167,48 @@ var _ = Describe("Parts", func() {
 		Expect(ids(load(2))).To(Equal([]uint64{1, 2, 3, 100}))
 	})
 
+	DescribeTable("Should return the size of the sealed segment records that no part "+
+		"holds, and whether it passes the part size", func(partSize int, oversized bool) {
+		// The records of key 5 and its 3 sealed segments take 20 + 3 * (32 + 36) bytes.
+		s := withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+		size, over := MustSucceed2(checkpoint.Oversized(s, nil, partSize))
+		Expect(size).To(Equal(224))
+		Expect(over).To(Equal(oversized))
+	},
+		Entry("a part size below their size", 223, true),
+		Entry("a part size of their size", 224, false),
+		Entry("a part size of zero, which means 8 MiB", 0, false),
+	)
+
+	It("Should leave out of the part size the sealed segment records that a part holds",
+		func() {
+			h := switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
+			_, s := MustSucceed2(checkpoint.Read(fs, 2))
+			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
+			// Segment 3 alone, no part holds it: 20 + 32 + 36 bytes.
+			s = withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30))
+			size, over := MustSucceed2(checkpoint.Oversized(s, parts, 88))
+			Expect(size).To(Equal(88))
+			Expect(over).To(BeFalse())
+			_, over = MustSucceed2(checkpoint.Oversized(s, parts, 87))
+			Expect(over).To(BeTrue())
+			size, over = MustSucceed2(checkpoint.Oversized(s, nil, 88))
+			Expect(size).To(Equal(224))
+			Expect(over).To(BeTrue())
+		})
+
+	It("Should return no size for a state that lacks the segment of a live part record",
+		func() {
+			h := switchTo(2, withSealed(sealed(1, 10), sealed(2, 20)), partFile)
+			_, s := MustSucceed2(checkpoint.Read(fs, 2))
+			parts := MustSucceed(checkpoint.LoadParts(fs, h, s))
+			Expect(checkpoint.Oversized(withSealed(sealed(1, 10)), parts, 88)).
+				Error().To(MatchError(ContainSubstring(
+				"part 1 holds a live record of segment 2 of key 5 that the state does " +
+					"not hold",
+			)))
+		})
+
 	It("Should name the file of a part by its identity", func() {
 		switchTo(2, withSealed(sealed(1, 10)), checkpoint.PartName(1))
 		Expect(checkpoint.PartName(0x1a)).To(Equal("000000000000001a.part"))

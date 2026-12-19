@@ -284,6 +284,7 @@ func putChannels(b []byte, l *layout, channels []channel, parts []part) {
 			if seg.Sealed {
 				b[sAt+27] = flagSealed
 			}
+			binary.LittleEndian.PutUint16(b[sAt+28:], seg.File)
 			if seg.Kept {
 				b[sAt+27] |= flagKept
 			}

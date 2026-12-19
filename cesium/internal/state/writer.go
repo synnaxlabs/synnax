@@ -1392,7 +1392,7 @@ func (s *State) sealUnheld(seg *segEntry) log.Seal {
 func (s *State) discard(seg *segEntry) {
 	s.core.channels[seg.key].remove(seg)
 	s.core.removeSegment(seg)
-	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
+	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key, File: seg.vis.File})
 }
 
 // Switch queues the switch of the state to the log of generation, which the log owner
