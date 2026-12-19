@@ -28,6 +28,13 @@ const RETRIEVE_RANGES: access.GrantedQuery = {
   action: "retrieve",
 };
 
+// createRangesPolicy returns a new policy that allows a retrieve of ranges.
+const createRangesPolicy = (): TestPolicy => ({
+  name: id.create(),
+  objects: [ranger.TYPE_RESOURCE_ID],
+  actions: ["retrieve"],
+});
+
 const createSubjectWithPolicy = async (pol: TestPolicy) => {
   const r = await client.access.roles.create({
     name: id.create(),
@@ -43,11 +50,7 @@ const createSubjectWithPolicy = async (pol: TestPolicy) => {
 
 describe("Granted", () => {
   it("answers a fetched question", async () => {
-    const { grantee } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const { grantee } = await createSubjectWithPolicy(createRangesPolicy());
     expect(await client.access.granted.retrieve(grantee, RETRIEVE_RANGES)).toBe(true);
     expect(
       await client.access.granted.retrieve(grantee, {
@@ -58,11 +61,7 @@ describe("Granted", () => {
   });
 
   it("answers for a user whose role cannot retrieve policies", async () => {
-    const userClient = await createTestClientWithPolicy(client, {
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
     const grantee = await userClient.users.current.retrieve();
     expect(await userClient.access.granted.retrieve(grantee, RETRIEVE_RANGES)).toBe(
       true,
@@ -70,16 +69,8 @@ describe("Granted", () => {
   });
 
   it("throws for a user of another role when the caller cannot retrieve every policy", async () => {
-    const userClient = await createTestClientWithPolicy(client, {
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
-    const { grantee: other } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
+    const { grantee: other } = await createSubjectWithPolicy(createRangesPolicy());
     await expect(
       userClient.access.granted.retrieve(other, RETRIEVE_RANGES),
     ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -89,16 +80,8 @@ describe("Granted", () => {
   });
 
   it("answers once the caller gains permission to retrieve policies", async () => {
-    const userClient = await createTestClientWithPolicy(client, {
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
-    const { grantee: other } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
+    const { grantee: other } = await createSubjectWithPolicy(createRangesPolicy());
     await expect(
       userClient.access.granted.retrieve(other, RETRIEVE_RANGES),
     ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -130,11 +113,7 @@ describe("Granted", () => {
   });
 
   it("answers for a user of the caller's role", async () => {
-    const userClient = await createTestClientWithPolicy(client, {
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const userClient = await createTestClientWithPolicy(client, createRangesPolicy());
     const { role } = await userClient.users.current.retrieve();
     const coworker = await client.users.create({ name: "test", role });
     expect(await userClient.access.granted.retrieve(coworker, RETRIEVE_RANGES)).toBe(
@@ -146,11 +125,8 @@ describe("Granted", () => {
   });
 
   it("answers each grantee of one role on its own", async () => {
-    const { grantee: first, role } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const { grantee: first, role } =
+      await createSubjectWithPolicy(createRangesPolicy());
     const second = await client.users.create({ name: "test", role: role.key });
     const q: access.GrantedQuery = {
       objects: user.resourceID(first.key),
@@ -164,11 +140,7 @@ describe("Granted", () => {
   });
 
   it("re-evaluates the verdict when a policy is removed", async () => {
-    const { grantee, policy: p } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    const { grantee, policy: p } = await createSubjectWithPolicy(createRangesPolicy());
     const q = { ...RETRIEVE_RANGES };
     const stop = client.access.granted.watch(grantee, q).onChange(() => {});
     await client.access.policies.watch({ roles: [grantee.role] }).retrieve();
@@ -192,11 +164,7 @@ describe("Granted", () => {
       grantee,
       policy: p,
       role: r,
-    } = await createSubjectWithPolicy({
-      name: id.create(),
-      objects: [ranger.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
-    });
+    } = await createSubjectWithPolicy(createRangesPolicy());
     const handler = vi.fn();
     const stop = client.access.granted
       .watch(grantee, RETRIEVE_RANGES)
