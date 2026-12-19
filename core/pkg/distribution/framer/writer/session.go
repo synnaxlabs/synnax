@@ -536,7 +536,7 @@ func (s *session) relay(
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
 		Frame:   fr,
 		Group:   s.group,
-		Repeats: repeats(in, written),
+		Repeats: s.repeats(in, written),
 	})
 }
 
@@ -569,15 +569,14 @@ func (s *session) endRelay() {
 	s.relayed, s.marked = nil, s.marked[:0]
 }
 
-// repeats returns the keys of the series of written, the frame that the Cesium writers
-// returned for a write of the keys in, that in does not hold: the stamps of data that
-// the session wrote without its clock.
-func repeats(in []cesium.ChannelKey, written cesium.Frame) channel.Keys {
+// repeats returns the clocks of the session that written, the frame that the Cesium
+// writers returned for a write of the keys in, holds samples of and in does not: the
+// stamps of data that the session wrote without its clock.
+func (s *session) repeats(in []cesium.ChannelKey, written cesium.Frame) channel.Keys {
 	var keys channel.Keys
-	for i, k := range written.RawKeys() {
-		if !written.ShouldExcludeRaw(i) && !slices.Contains(in, k) &&
-			!slices.Contains(keys, channel.Key(k)) {
-			keys = append(keys, channel.Key(k))
+	for _, c := range s.ws {
+		if !slices.Contains(in, c.clock) && holdsSamples(written, c.clock) {
+			keys = append(keys, channel.Key(c.clock))
 		}
 	}
 	return keys

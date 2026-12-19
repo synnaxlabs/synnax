@@ -93,7 +93,8 @@ type clockMember struct {
 	closed bool
 	// relaying holds the channel that closes once the running write of the session
 	// relays, while that write stored samples on the clock and did not relay them. The
-	// write sets it under the entry's lock to read.
+	// write sets it under the entry's lock to read, and clears it at its end with no
+	// lock held, so a handoff that reads it late waits on a closed channel.
 	relaying atomic.Pointer[chan struct{}]
 }
 
