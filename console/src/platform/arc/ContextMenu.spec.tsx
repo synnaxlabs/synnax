@@ -9,6 +9,7 @@
 
 import { type arc, type Synnax as Client, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -20,8 +21,11 @@ import {
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { createConsoleWrapper, createTestStore, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
+const CORE = createCore("test");
 const roles = new RoleClients(client);
 
 // Only the keys reach the menu, as from a surface that holds no Arc.
@@ -48,6 +52,41 @@ describe("Arc.ContextMenu", () => {
     expect(await screen.findByText("Edit")).toBeTruthy();
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(await screen.findByText("Delete")).toBeTruthy();
+  });
+
+  it("should copy the Arc as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const a = await createArc();
+    await renderMenu(a);
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      key: a.key,
+      name: a.name,
+    });
+  });
+
+  it("should copy a link to the Arc", async () => {
+    const writeText = stubClipboardWriteText();
+    const a = await createArc();
+    const store = await createTestStore({
+      preloadedState: createCoreState([CORE], CORE.key),
+    });
+    const { wrapper } = await createConsoleWrapper({ client, store });
+    await renderSuspended(<Arc.ContextMenu keys={[a.key]} />, { wrapper });
+    fireEvent.click(await screen.findByText("Copy link"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining(`?type=arc&key=${a.key}`),
+      ),
+    );
+  });
+
+  it("should leave out Copy as JSON for several Arcs", async () => {
+    const keys = [(await createArc()).key, (await createArc()).key];
+    await renderResourceMenu(<Arc.ContextMenu keys={keys} />, { client });
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should offer Reload Console", async () => {

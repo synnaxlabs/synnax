@@ -109,6 +109,25 @@ describe("Range.ContextMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
   });
 
+  describe("Copy as JSON", () => {
+    it("should copy the range as JSON", async () => {
+      const writeText = stubClipboardWriteText();
+      const rng = await createTestRange(client);
+      await renderMenu([rng]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Copy as JSON" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+      expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+        key: rng.key,
+        name: rng.name,
+      });
+    });
+
+    it("should leave out Copy as JSON for several ranges", async () => {
+      await renderMenu([await createTestRange(client), await createTestRange(client)]);
+      expect(screen.queryByRole("menuitem", { name: "Copy as JSON" })).toBeNull();
+    });
+  });
+
   describe("replaced items", () => {
     const renderReplaced = async (
       rng: ranger.Range,

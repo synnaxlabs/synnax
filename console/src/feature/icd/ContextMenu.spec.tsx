@@ -7,12 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, screen } from "@testing-library/react";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ICD } from "@/feature/icd";
 import { client, createICD } from "@/feature/icd/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
+import { createCore, createCoreState } from "@/session/core/testutil";
+import { createConsoleWrapper, createTestStore, renderSuspended } from "@/testutil";
+
+const CORE = createCore("test");
 
 describe("ICD.ContextMenu", () => {
   it("should act on the ICD from its key alone", async () => {
@@ -23,8 +28,43 @@ describe("ICD.ContextMenu", () => {
     });
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ic.key }));
-    for (const item of ["Open", "Import", "Copy link", "Delete"])
+    for (const item of ["Open", "Import", "Copy link", "Copy as JSON", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
+  });
+
+  it("should copy the ICD as JSON", async () => {
+    const writeText = stubClipboardWriteText();
+    const ic = await createICD();
+    await renderResourceMenu(<ICD.ContextMenu keys={[ic.key]} />, { client });
+    fireEvent.click(await screen.findByText("Copy as JSON"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+      key: ic.key,
+      name: ic.name,
+    });
+  });
+
+  it("should copy a link to the ICD", async () => {
+    const writeText = stubClipboardWriteText();
+    const ic = await createICD();
+    const store = await createTestStore({
+      preloadedState: createCoreState([CORE], CORE.key),
+    });
+    const { wrapper } = await createConsoleWrapper({ client, store });
+    await renderSuspended(<ICD.ContextMenu keys={[ic.key]} />, { wrapper });
+    fireEvent.click(await screen.findByText("Copy link"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining(`?type=icd&key=${ic.key}`),
+      ),
+    );
+  });
+
+  it("should leave out Copy as JSON for several ICDs", async () => {
+    const keys = [(await createICD()).key, (await createICD()).key];
+    await renderResourceMenu(<ICD.ContextMenu keys={keys} />, { client });
+    expect(await screen.findByText("Delete")).toBeTruthy();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should leave out Open when the surface replaces it", async () => {
