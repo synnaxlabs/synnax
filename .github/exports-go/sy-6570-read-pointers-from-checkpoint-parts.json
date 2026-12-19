@@ -1,0 +1,9 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+    "receiver": "Cache",
+    "name": "Records",
+    "caller": "sy-6570-read-pointers-from-checkpoint-parts"
+  }
+]
