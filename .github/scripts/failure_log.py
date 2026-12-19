@@ -131,7 +131,6 @@ _AFTER = 50
 _GH_ERROR = "##[error]"
 _GROUP_RUN = "##[group]Run "
 _CHECKOUT = "##[group]Run actions/checkout@"
-_TIMED_OUT = "##[error]The action has timed out."
 # A line that tells what went wrong, such as `TimeoutError: …` or `panic: …`.
 _CAUSE = re.compile(
     r"\b\w*(?:Error|Exception)\b:|\bAssertionError\b|\b(?:ERROR|EXCEPTION):"
@@ -462,29 +461,34 @@ def _error(lines: list[str]) -> str:
 
 
 def _drop_retried(lines: list[str], notes: list[str]) -> tuple[list[str], list[str]]:
-    """Returns lines and notes, the job's annotations, without each checkout that timed
-    out right before another checkout. A workflow tries a stalled checkout again, so
-    its timeout did not fail the job."""
+    """Returns lines and notes, the job's annotations, without each checkout that failed
+    right before another checkout. A workflow tries a failed checkout again, so its
+    error did not fail the job."""
     starts = [i for i, line in enumerate(lines) if line.startswith(_GROUP_RUN)]
     out = lines[: starts[0]] if starts else list(lines)
-    dropped = 0
+    dropped: list[str] = []
     for n, start in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(lines)
         step = lines[start:end]
+        errors = [
+            line.removeprefix(_GH_ERROR).strip()
+            for line in step
+            if line.startswith(_GH_ERROR)
+        ]
         if (
             step[0].startswith(_CHECKOUT)
-            and _TIMED_OUT in step
+            and errors
             and end < len(lines)
             and lines[end].startswith(_CHECKOUT)
         ):
-            dropped += 1
+            dropped += errors
         else:
             out += step
-    # Each timeout also leaves an annotation.
+    # Each error also leaves an annotation.
     kept = []
     for note in notes:
-        if dropped and note.strip() == _TIMED_OUT.removeprefix(_GH_ERROR):
-            dropped -= 1
+        if note.strip() in dropped:
+            dropped.remove(note.strip())
         else:
             kept.append(note)
     return out, kept
