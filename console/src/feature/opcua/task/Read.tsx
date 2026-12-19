@@ -310,6 +310,8 @@ const planReads = (
     if (plan.conflict == null && !ch.virtual && ch.index !== index)
       plan.conflict = { entry: c, channel: ch };
   }
+  // A channel that holds the name could be the index of another task, so the task does
+  // not take it.
   if (index === 0 && plan.creates.size > 0)
     plan.indexName = planner.claim(
       `${channel.escapeInvalidName(server)}_time_for_${channel.escapeInvalidName(taskName)}`,
@@ -317,8 +319,6 @@ const planReads = (
   return plan;
 };
 
-// A channel that holds the name could be the index of another task, so the task does
-// not take it.
 const nodeLabel = ({ nodeName, nodeId }: ReadChannel): string =>
   primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
 
