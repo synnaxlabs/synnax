@@ -194,6 +194,15 @@ var _ = Describe("Writer", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should run each step of the owner on the goroutine of Run without an executor",
+		func() {
+			start(head(5, 3), func(c *state.Config) { c.Executor = nil })
+			w := open(clockWriter(0, false, 1))
+			Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+			Expect(w.NewAlignment()).To(Equal(uint32(3)))
+			Expect(w.Close()).To(Succeed())
+		})
+
 	It("Should append no Reserve at an open with room for its keys", func() {
 		start(head(5, 3))
 		open(clockWriter(0, false, 1))

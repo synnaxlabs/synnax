@@ -88,9 +88,10 @@ type Config struct {
 	// [REQUIRED]
 	FS xfs.FS
 	// Executor runs each step of the log owner: one batch of entries, or a mark. It
-	// must run every function it gets.
+	// must run every function it gets. When it is nil, the owner runs each step on its
+	// own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
@@ -187,7 +188,6 @@ func (c Config) withDefaults() Config {
 func (c Config) validate() error {
 	v := validate.New()
 	v.NotNil("fs", c.FS)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
 	v.NotNil("on_refused", c.OnRefused)
 	v.NotNil("prepare", c.Prepare)
@@ -467,8 +467,8 @@ func (l *Log) signal() {
 	}
 }
 
-// Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued. Once ctx is done, it goes on until
+// Run asks for the file of the next log, then runs one step of the owner each time
+// entries are queued. Once ctx is done, it goes on until
 // After closes, then refuses new entries, writes the queued ones and a last mark, and
 // closes the file. The mark is clean unless the log refused an entry that holds a Seal:
 // the caller then holds that Seal in memory, so the next start's Restart must seal the
@@ -490,7 +490,11 @@ func (l *Log) Run(ctx context.Context) error {
 			l.mu.Unlock()
 		case <-l.wake:
 		}
-		l.cfg.Executor(l.step)
+		if l.cfg.Executor == nil {
+			l.step()
+		} else {
+			l.cfg.Executor(l.step)
+		}
 		if closing := <-l.stepped; closing {
 			return errors.Join(l.failure(), l.file.Close())
 		}
