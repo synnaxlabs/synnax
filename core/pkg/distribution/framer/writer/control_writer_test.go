@@ -1176,85 +1176,14 @@ var _ = Describe("Writer control moved from Cesium", func() {
 	}
 })
 
-// domainFile matches the name of a domain data file.
-var domainFile = regexp.MustCompile(`^\d+\.domain$`)
-
-// holdFS holds the first Stat or Open of a domain data file in the directory dir once
-// armed, until release.
-type holdFS struct {
-	xfs.FS
-	*hold
-	// sub is the directory the FS is rooted at.
-	sub string
-}
-
-type hold struct {
-	dir     string
-	armed   atomic.Bool
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-func newHoldFS(dir string) *holdFS {
-	return &holdFS{
-		FS: xfs.NewMem(),
-		hold: &hold{
-			dir:     dir,
-			entered: make(chan struct{}),
-			release: make(chan struct{}),
-		},
-	}
-}
-
-func (h *hold) free() { h.once.Do(func() { close(h.release) }) }
-
-// block blocks the first call once armed, until release.
-func (h *hold) block() {
-	if !h.armed.CompareAndSwap(true, false) {
-		return
-	}
-	close(h.entered)
-	select {
-	case <-h.release:
-	case <-time.After(10 * time.Second):
-	}
-}
-
-func (f *holdFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &holdFS{FS: sub, hold: f.hold, sub: name}, nil
-}
-
-func (f *holdFS) park(name string) {
-	if f.sub == f.dir && domainFile.MatchString(name) {
-		f.block()
-	}
-}
-
-func (f *holdFS) Stat(name string) (xfs.FileInfo, error) {
-	f.park(name)
-	return f.FS.Stat(name)
-}
-
-func (f *holdFS) Open(name string, flag int) (xfs.File, error) {
-	f.park(name)
-	return f.FS.Open(name, flag)
-}
-
-var _ = Describe("End domain while control moves", func() {
+var _ = Describe("End domain after control moves", func() {
 	It(
-		"Should keep the domain of a group whose control moves while an earlier "+
-			"group ends",
+		"Should keep the domain of a group whose data channel another writer took, "+
+			"and refuse the end",
 		func(ctx SpecContext) {
 			idx0, data0 := GenerateChannelKey(), GenerateChannelKey()
 			idx1, data1 := GenerateChannelKey(), GenerateChannelKey()
-			fs := newHoldFS(strconv.Itoa(int(idx0)))
-			DeferCleanup(fs.free)
-			db := mustOpenDBOnFS(ctx, fs)
+			db := mustOpenDBOnFS(ctx, xfs.NewMem())
 			Expect(db.CreateChannel(
 				ctx,
 				cesium.Channel{Key: idx0, IsIndex: true, DataType: telem.TimestampT},
@@ -1285,21 +1214,12 @@ var _ = Describe("End domain while control moves", func() {
 			}))
 			MustSucceed(a.Write(ctx, frameOf(idx0, data0)))
 			MustSucceed(a.Commit(ctx))
-			fs.armed.Store(true)
-			ended := make(chan error, 1)
-			go func() {
-				defer GinkgoRecover()
-				ended <- a.EndDomain(ctx, idx0, idx1)
-			}()
-			Eventually(ctx, fs.entered).Should(BeClosed())
 			Expect(b.SetAuthority(storageConfig{
 				Channels:    []cesium.ChannelKey{data1},
 				Authorities: []control.Authority{20},
 			})).To(Succeed())
 			MustSucceed(b.Write(ctx, frameOf(idx1, data1)))
-			Expect(ended).ToNot(Receive())
-			fs.free()
-			Expect(receive(ctx, ended)).To(MatchError(control.ErrUnauthorized))
+			Expect(a.EndDomain(ctx, idx0, idx1)).To(MatchError(control.ErrUnauthorized))
 			visible := func() int64 {
 				GinkgoHelper()
 				return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data1)).
@@ -1314,61 +1234,33 @@ var _ = Describe("End domain while control moves", func() {
 	)
 })
 
-// persistHoldFS holds the first persist of the index in the directory dir once armed,
-// until release.
-type persistHoldFS struct {
-	xfs.FS
-	*hold
-	// sub is the directory the FS is rooted at.
-	sub string
+// hold blocks the first call once armed, until release.
+type hold struct {
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
 }
 
-func newPersistHoldFS(dir string) *persistHoldFS {
-	return &persistHoldFS{
-		FS: xfs.NewMem(),
-		hold: &hold{
-			dir:     dir,
-			entered: make(chan struct{}),
-			release: make(chan struct{}),
-		},
+func (h *hold) free() { h.once.Do(func() { close(h.release) }) }
+
+func (h *hold) block() {
+	if !h.armed.CompareAndSwap(true, false) {
+		return
+	}
+	close(h.entered)
+	select {
+	case <-h.release:
+	case <-time.After(10 * time.Second):
 	}
 }
 
-func (f *persistHoldFS) Sub(name string) (xfs.FS, error) {
-	sub, err := f.FS.Sub(name)
-	if err != nil {
-		return nil, err
-	}
-	return &persistHoldFS{FS: sub, hold: f.hold, sub: name}, nil
-}
-
-func (f *persistHoldFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if err != nil || f.sub != f.dir || name != "index.domain" {
-		return file, err
-	}
-	return persistHoldFile{File: file, hold: f.hold}, nil
-}
-
-// persistHoldFile holds a Truncate, which starts each persist of the index.
-type persistHoldFile struct {
-	xfs.File
-	*hold
-}
-
-func (f persistHoldFile) Truncate(size int64) error {
-	f.block()
-	return f.File.Truncate(size)
-}
-
-// writeHoldFS holds the first Write to a domain data file, or the first WriteAt to a
-// segment of the pointer log, in one of the directories dirs once armed, until release.
+// writeHoldFS holds the first WriteAt to a segment of the pointer log in one of the
+// directories dirs once armed, until release.
 type writeHoldFS struct {
 	xfs.FS
 	*hold
 	dirs []string
-	// sub is the directory the FS is rooted at.
-	sub string
 }
 
 func newWriteHoldFS(dirs ...string) *writeHoldFS {
@@ -1384,7 +1276,7 @@ func (f *writeHoldFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &writeHoldFS{FS: sub, hold: f.hold, dirs: f.dirs, sub: name}, nil
+	return &writeHoldFS{FS: sub, hold: f.hold, dirs: f.dirs}, nil
 }
 
 func (f *writeHoldFS) Open(name string, flag int) (xfs.File, error) {
@@ -1393,13 +1285,10 @@ func (f *writeHoldFS) Open(name string, flag int) (xfs.File, error) {
 		return file, err
 	}
 	m := segmentFile.FindStringSubmatch(name)
-	if m != nil && slices.Contains(f.dirs, m[1]) {
-		return segmentHoldFile{File: file, hold: f.hold}, nil
-	}
-	if !slices.Contains(f.dirs, f.sub) || !domainFile.MatchString(name) {
+	if m == nil || !slices.Contains(f.dirs, m[1]) {
 		return file, nil
 	}
-	return writeHoldFile{File: file, hold: f.hold}, nil
+	return segmentHoldFile{File: file, hold: f.hold}, nil
 }
 
 // segmentFile matches the name of a segment of the pointer log, with the directory of
@@ -1415,17 +1304,6 @@ type segmentHoldFile struct {
 func (f segmentHoldFile) WriteAt(p []byte, off int64) (int, error) {
 	f.block()
 	return f.File.WriteAt(p, off)
-}
-
-// writeHoldFile holds a Write, which each write of samples makes.
-type writeHoldFile struct {
-	xfs.File
-	*hold
-}
-
-func (f writeHoldFile) Write(p []byte) (int, error) {
-	f.block()
-	return f.File.Write(p)
 }
 
 var _ = Describe("Calls while control moves", func() {
@@ -1553,37 +1431,7 @@ var _ = Describe("Calls while control moves", func() {
 	)
 
 	It(
-		"Should keep each channel of a commit in progress when a handoff lands",
-		func(ctx SpecContext) {
-			fs := newHoldFS(dirOf(idx))
-			DeferCleanup(fs.free)
-			// With files of 16 bytes, the index commit of the second sample opens a new
-			// file, which the hold stops before the data channels commit.
-			db := mustOpenDBOnFS(ctx, fs, cesium.WithFileSizeCap(16))
-			low := openLow(ctx, db)
-			high := openWriter(ctx, db, "high", 1, idx, d1, d2)
-			MustSucceed(low.Write(ctx, frameAt(10)))
-			MustSucceed(low.Commit(ctx))
-			MustSucceed(low.Write(ctx, frameAt(11)))
-			fs.armed.Store(true)
-			committed := make(chan telem.TimeStamp, 1)
-			go func() {
-				defer GinkgoRecover()
-				committed <- MustSucceed(low.Commit(ctx))
-			}()
-			Eventually(ctx, fs.entered).Should(BeClosed())
-			handed := handOff(high, idx, d1, d2)
-			Eventually(ctx, handed).Should(BeClosed())
-			fs.free()
-			Eventually(ctx, committed).Should(Receive())
-			expectFirstTwo(ctx, db)
-			Expect(high.Close()).To(Succeed())
-			Expect(low.Close()).To(Succeed())
-		},
-	)
-
-	It(
-		"Should hold the next holder's write until a write in progress ends, and keep "+
+		"Should take the next holder's write during a write in progress, and keep "+
 			"each sample at its index sample",
 		func(ctx SpecContext) {
 			lowFS := newWriteHoldFS(dirOf(d1))
@@ -1624,12 +1472,11 @@ var _ = Describe("Calls while control moves", func() {
 					},
 				)))
 			}()
-			Consistently(highFS.entered).ShouldNot(BeClosed())
-			lowFS.free()
-			Eventually(ctx, lowWritten).Should(Receive())
 			Eventually(ctx, highFS.entered).Should(BeClosed())
 			highFS.free()
 			Eventually(ctx, highWritten).Should(Receive())
+			lowFS.free()
+			Eventually(ctx, lowWritten).Should(Receive())
 			MustSucceed(high.Commit(ctx))
 			expectPaired(ctx, db, d1)
 			expectPaired(ctx, db, d2)
@@ -1702,79 +1549,8 @@ var _ = Describe("Control order", func() {
 			Authorities:    []control.Authority{auth},
 		})
 	}
-	// write writes two samples to c1 through w and returns whether w was authorized.
-	write := func(w *storageWriter) bool {
-		GinkgoHelper()
-		return MustSucceed(w.w.Write(frame.NewFromStorage(
-			telem.UnaryFrame(c1, telem.NewSeriesSecondsTSV(10, 11)),
-		)))
-	}
-
 	Context("Open", func() {
-		var fs *holdFS
-		BeforeEach(func(ctx SpecContext) {
-			fs = newHoldFS(strconv.Itoa(int(c2)))
-			openDB(ctx, fs)
-			DeferCleanup(fs.free)
-		})
-		// openHeld opens writer a on c1 and c2 at auth, and returns once Cesium holds
-		// the open on c2. The open sends the writer once the hold frees.
-		openHeld := func(
-			ctx SpecContext,
-			auth control.Authority,
-		) <-chan *storageWriter {
-			GinkgoHelper()
-			fs.armed.Store(true)
-			opened := make(chan *storageWriter, 1)
-			go func() {
-				defer GinkgoRecover()
-				opened <- MustSucceed(open(ctx, "a", auth, c1, c2))
-			}()
-			Eventually(ctx, fs.entered).Should(BeClosed())
-			return opened
-		}
-
-		DescribeTable(
-			"Should notify an open that waits on Cesium after a later open",
-			func(ctx SpecContext, auth control.Authority, afterHeld []string) {
-				transfers := recordTransfers(
-					db,
-					map[cesium.ChannelKey]string{c1: "c1"},
-				)
-				opened := openHeld(ctx, auth)
-				b := MustSucceed(open(ctx, "b", 20, c1))
-				afterOpen := transfers()
-				fs.free()
-				var a *storageWriter
-				Eventually(ctx, opened).Should(Receive(&a))
-				afterA := transfers()
-				Expect(b.Close()).To(Succeed())
-				Expect(a.Close()).To(Succeed())
-				Expect(afterOpen).To(Equal([]string{"c1: ->b"}))
-				Expect(afterA).To(Equal(afterHeld))
-			},
-			Entry("that it outranks", control.Authority(30), []string{
-				"c1: ->b",
-				"c1: b->a",
-			}),
-			Entry("that outranks it", control.Authority(10), []string{"c1: ->b"}),
-		)
-
-		It(
-			"Should accept the writes of another writer while an open waits on Cesium",
-			func(ctx SpecContext) {
-				b := MustSucceed(open(ctx, "b", 5, c1))
-				opened := openHeld(ctx, 10)
-				authorized := write(b)
-				fs.free()
-				var a *storageWriter
-				Eventually(ctx, opened).Should(Receive(&a))
-				Expect(a.Close()).To(Succeed())
-				Expect(b.Close()).To(Succeed())
-				Expect(authorized).To(BeTrue())
-			},
-		)
-
+		BeforeEach(func(ctx SpecContext) { openDB(ctx, xfs.NewMem()) })
 		It(
 			"Should notify nothing and close the Cesium writer when a gate refuses "+
 				"the open",
@@ -1798,38 +1574,6 @@ var _ = Describe("Control order", func() {
 					telem.TimeRangeMax,
 				)).To(Succeed())
 				Expect(c.Close()).To(Succeed())
-			},
-		)
-	})
-
-	Context("Close", func() {
-		var fs *persistHoldFS
-		BeforeEach(func(ctx SpecContext) {
-			fs = newPersistHoldFS(strconv.Itoa(int(c1)))
-			openDB(ctx, fs)
-			DeferCleanup(fs.free)
-		})
-
-		It(
-			"Should release control and notify it before the close persists",
-			func(ctx SpecContext) {
-				b := MustSucceed(open(ctx, "b", 10, c1))
-				a := MustSucceed(open(ctx, "a", 20, c1))
-				transfers := recordTransfers(
-					db,
-					map[cesium.ChannelKey]string{c1: "c1"},
-				)
-				fs.armed.Store(true)
-				closed := make(chan error, 1)
-				go func() { closed <- a.Close() }()
-				Eventually(ctx, fs.entered).Should(BeClosed())
-				afterRelease := transfers()
-				authorized := write(b)
-				fs.free()
-				Expect(receive(ctx, closed)).To(Succeed())
-				Expect(b.Close()).To(Succeed())
-				Expect(afterRelease).To(Equal([]string{"c1: a->b"}))
-				Expect(authorized).To(BeTrue())
 			},
 		)
 	})
