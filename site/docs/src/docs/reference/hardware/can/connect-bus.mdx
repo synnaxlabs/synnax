@@ -191,7 +191,7 @@ Check the name with `ip link show`.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. To bring it up, run '<command>' as root."}>
+<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
 The interface exists, but it is not up.
@@ -204,7 +204,7 @@ Run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run '<command>' as root."}>
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -236,7 +236,7 @@ message says that the Driver cannot, run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"The kernel of this host has no CAN support. Run 'modprobe can_raw' as root."}>
+<Problem.Item message={"The kernel of this host has no CAN support. Run `modprobe can_raw` as root."}>
 <Problem.Cause>
 
 The kernel has no CAN modules loaded.

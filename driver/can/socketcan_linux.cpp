@@ -671,8 +671,8 @@ Backend::open(const synnax::can::bus::Bus &props) {
                 nullptr,
                 x::errors::Error(
                     transport::CONFIG_ERROR,
-                    "The kernel of this host has no CAN support. Run 'modprobe "
-                    "can_raw' as root."
+                    "The kernel of this host has no CAN support. Run `modprobe "
+                    "can_raw` as root."
                 ),
             };
         return {nullptr, os(transport::CRITICAL_ERROR, "failed to open a CAN socket")};

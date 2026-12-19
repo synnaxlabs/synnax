@@ -20,7 +20,7 @@ namespace driver::can {
 namespace {
 /// @returns the end of a sentence that tells the user to run cmd.
 std::string run(const std::string &cmd) {
-    return "run '" + cmd + "' as root.";
+    return "run `" + cmd + "` as root.";
 }
 
 /// @returns the command that brings the interface of props up with its settings.
@@ -67,8 +67,8 @@ bool Link::is_virtual() const {
 x::errors::Error restart_refused(const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
     return refuse(
-        "The Driver cannot restart it without the CAP_NET_ADMIN capability. To restart "
-        "it, " +
+        "The Driver cannot restart it without the `CAP_NET_ADMIN` capability. To "
+        "restart it, " +
         run("ip link set " + port + " down && ip link set " + port + " up")
     );
 }
