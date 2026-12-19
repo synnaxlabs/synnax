@@ -21,17 +21,25 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
+// channels holds the channels that writeOld writes, by key.
+var channels = map[cesium.ChannelKey]oldlayout.Channel{
+	12: {Key: 12, Index: 12, IsIndex: true, DataType: telem.TimestampT, Version: 3},
+	13: {Key: 13, Index: 12, DataType: telem.Float64T, Version: 3},
+}
+
 // createKept makes a data directory in a new temporary directory that holds channel 12
-// with data and no channel record, and returns it.
+// with data and no channel record, in the layout of a Core before 0.63, and returns it.
 func createKept(ctx SpecContext) string {
 	GinkgoHelper()
 	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
@@ -40,31 +48,50 @@ func createKept(ctx SpecContext) string {
 		ctx,
 		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
 	))
-	Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-		Key:      12,
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	})).To(Succeed())
-	write(ctx, l, telem.SecondTS, telem.UnaryFrame(
-		cesium.ChannelKey(12),
-		telem.NewSeriesSecondsTSV(1, 2, 3),
-	))
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
+	root := filepath.Join(dir, "cesium")
+	Expect(os.RemoveAll(root)).To(Succeed())
+	Expect(os.Mkdir(root, 0o700)).To(Succeed())
+	writeOld(dir, 1, map[cesium.ChannelKey]telem.Series{
+		12: telem.NewSeriesSecondsTSV(1, 2, 3),
+	})
 	return dir
 }
 
-// write writes fr to the Cesium DB of l from start through one writer on the clock of
-// channel 12, and commits it.
-func write(ctx SpecContext, l *storage.Layer, start telem.TimeStamp, fr cesium.Frame) {
+// writeOld writes the series of each channel to the Cesium directory of dir from start
+// seconds, as a Core before 0.63 does: one more data file and pointer per channel.
+func writeOld(
+	dir string,
+	start telem.TimeStamp,
+	series map[cesium.ChannelKey]telem.Series,
+) {
 	GinkgoHelper()
-	w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: fr.KeysSlice(),
-		Clock:    12,
-		Start:    start,
-	}))
-	MustSucceed2(w.Write(ctx, fr, nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	fs := MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium")))
+	held := make(map[cesium.ChannelKey]oldlayout.Key)
+	for _, k := range MustSucceed(oldlayout.Read(fs)) {
+		held[k.Channel.Key] = k
+	}
+	written := make([]oldlayout.Key, 0, len(series))
+	for key, s := range series {
+		k, ok := held[key]
+		if !ok {
+			k = oldlayout.Key{Channel: channels[key], Files: map[uint16][]byte{}}
+		}
+		k.Counter++
+		file := uint16(k.Counter)
+		k.Files[file] = s.Data
+		first := start * telem.SecondTS
+		k.Pointers = append(k.Pointers, oldlayout.Pointer{
+			TimeRange: first.Range(
+				first + telem.TimeStamp(s.Len()-1)*telem.SecondTS + 1,
+			),
+			File: file,
+			Size: uint32(len(s.Data)),
+		})
+		written = append(written, k)
+	}
+	Expect(oldlayout.Write(fs, written...)).To(Succeed())
 }
 
 // holdInDrop writes a pending drop of key to the data directory dir, as a channel
@@ -180,26 +207,11 @@ var _ = Describe("Purge", func() {
 		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
 	})
 
-	It("Should remove the files of an index purged with its data channel", func(
-		ctx SpecContext,
-	) {
-		l := MustSucceed(storage.OpenLayer(
-			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
-		))
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      13,
-			Index:    12,
-			DataType: telem.Float64T,
-		})).To(Succeed())
-		write(ctx, l, 10*telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{12, 13},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV(1.0, 2.0, 3.0),
-			},
-		))
-		Expect(l.Close(ctx)).To(Succeed())
+	It("Should remove the files of an index purged with its data channel", func() {
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
 		Expect(MustSucceed(run("12", "13"))).
 			To(Equal("Removed the data of channels 12 and 13.\n"))
 		for _, key := range []string{"12", "13"} {
