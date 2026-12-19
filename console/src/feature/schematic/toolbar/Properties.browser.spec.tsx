@@ -1824,14 +1824,8 @@ describe("Schematic toolbar Properties", () => {
         });
     });
 
-    it("sets the glow and staleness timeout of all selected lines", async () => {
+    it("sets the staleness timeout of all selected lines", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "e2"] });
-      await openTab("Style");
-      fireEvent.click(await screen.findByText("While changing"));
-      fireEvent.click(await screen.findByText("While flowing"));
-      await expect
-        .poll(async () => await linesOf(key, "glow"))
-        .toEqual(["flowing", "flowing"]);
       await openTab("Telemetry");
       await screen.findByText("Timeout");
       const input = getInputByItemLabel(result.container, "Timeout");

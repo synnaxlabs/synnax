@@ -44,8 +44,8 @@ export interface PaintContext {
   /** defaultEntryColor is the color of an entry that has no color. */
   defaultEntryColor: color.Color;
   /**
-   * mutedEntryColor is the color of the entry of driven equipment at rest, such as a
-   * shut valve or a stopped pump, when it has no color.
+   * mutedEntryColor is the color of driven equipment at rest, such as a stopped pump,
+   * or of a valve whose reading is lost, when its entry has no color.
    */
   mutedEntryColor: color.Color;
   /** gray returns the gray of the theme that `theme` paint of a role draws. */
@@ -138,6 +138,12 @@ export const drawn = (state: schematic.symbol.State, value: StateValues): number
 const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
   typeof value === "number" || value.has(state.key);
 
+// lost says whether the source of state reads no number, as when its channel stops.
+const lost = (state: schematic.symbol.State, value: StateValues): boolean => {
+  const v = typeof value === "number" ? value : value.get(state.key);
+  return v != null && Number.isNaN(v);
+};
+
 const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
   state.enumeration != null &&
@@ -160,10 +166,11 @@ const entryColor = (
     entries.find((e) => e.value === state.default);
   const own = entry?.color == null ? undefined : ctx.resolve(entry.color);
   if (own != null) return own;
-  // A valve with no source shows no state, so it never draws muted.
-  return sourced(state, ctx.value) && muted === value
-    ? ctx.mutedEntryColor
-    : ctx.defaultEntryColor;
+  // A valve with no source shows no state, so it never draws muted. A valve at rest
+  // keeps its color, so it draws muted only when its reading is lost.
+  if (muted == null || !sourced(state, ctx.value)) return ctx.defaultEntryColor;
+  const rest = isValve(state) ? lost(state, ctx.value) : muted === value;
+  return rest ? ctx.mutedEntryColor : ctx.defaultEntryColor;
 };
 
 // The detail lines of built-in symbols draw contrast at 90% opacity. The steep ramp

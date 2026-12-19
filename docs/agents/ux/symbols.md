@@ -73,7 +73,12 @@
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
-  the level, or darker where the level is already light.
+  the level, or darker where the level is already light. With its level color on Auto,
+  the line draws in the wall color.
+- A vessel shows its medium. A tank or cylinder with no fill color tints its inside in
+  the wall color at 10%, over an opaque ground, as a pipe at rest does. With its level
+  color on Auto, a tank's level fills at 65% of the wall color, opaque. A color that a
+  person picks draws as picked.
 
 ## Live lines
 
@@ -82,15 +87,16 @@
   State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
   With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
   electric signal and connection take Rate. Data takes Messages.
-- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
-  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
+  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
+  stops motion. A missing reading or deleted channel clears the tint and turns the line
+  gray. The tint eases between values over 250 ms.
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
 - A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
-  while the line moves. Off removes it.
+  motion holds the marks still. A line has no glow.
 
 ## Line parts
 
@@ -159,12 +165,12 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
-  unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
-  state has no source draws hollow in its color, a normally open valve too, so it reads
-  as neither open nor shut. Its Default field shows no entry, and an entry that a person
-  picks there draws instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
+  channel has no data draws as shut, a custom symbol's too, in the theme's line gray
+  unless its shut state has a color of its own. A built-in valve whose state has no
+  source draws hollow in its color, a normally open valve too, so it reads as neither
+  open nor shut. Its Default field shows no entry, and an entry that a person picks
+  there draws instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -766,7 +772,7 @@
   scale on the screen. Handles keep their size up to 100% and grow with the square root
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
-  size.
+  size. The grid draws under every fill, so a tank or a group box covers it.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode

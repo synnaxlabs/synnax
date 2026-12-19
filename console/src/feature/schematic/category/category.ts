@@ -134,10 +134,8 @@ const writes = (
       ]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
-    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target)) {
+    if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
       out.push(["variant", source.variant]);
-      if (source.variant !== "capillary") out.push(["glow", source.glow]);
-    }
   }
   if (category === "telemetry") {
     const src = rateOf(source);

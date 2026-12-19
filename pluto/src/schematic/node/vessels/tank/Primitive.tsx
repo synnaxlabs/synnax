@@ -305,9 +305,15 @@ export const Drawing = ({
   className,
   preview = false,
   live = false,
+  tint,
 }: Pick<RenderProps, "strokeColor" | "fillColor" | "className" | "preview"> & {
   geometry: Geometry;
   live?: boolean;
+  /**
+   * tint is the opacity of the medium in the interior. It draws in the wall's color
+   * over an opaque ground, as the bore of a line does.
+   */
+  tint?: number;
 }): ReactElement => {
   const {
     openings,
@@ -358,6 +364,21 @@ export const Drawing = ({
           <>
             {fillCSS != null && (
               <path className={CSS.BE("tank", "body")} d={interior} fill={fillCSS} />
+            )}
+            {tint != null && (
+              <>
+                <path
+                  className={CSS.BE("tank", "body")}
+                  d={interior}
+                  fill="var(--pluto-gray-l0)"
+                />
+                <path
+                  className={CSS.BE("tank", "body")}
+                  d={interior}
+                  fill="var(--pluto-symbol-display)"
+                  fillOpacity={tint}
+                />
+              </>
             )}
             <path className={CSS.BE("tank", "tint")} d={outline} />
           </>

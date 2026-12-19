@@ -428,9 +428,9 @@ describe("Schematic.Node.BUILTINS", () => {
         expect(spec?.states[0]).toMatchObject({ enumeration: VALVE });
       });
 
-      it("should draw a valve that reads shut in the theme's line gray, with no fill", async () => {
-        const { paints, gray } = await paintsOf("solenoid_valve", 0, RED);
-        expect(paints).toEqual([{ stroke: gray }]);
+      it("should draw a valve that reads shut hollow in its color", async () => {
+        const { paints } = await paintsOf("solenoid_valve", 0, RED);
+        expect(paints).toEqual([{ stroke: RED }]);
       });
 
       it("should draw a valve whose channel has no data in the line gray", async () => {
@@ -524,16 +524,25 @@ describe("Schematic.Node.BUILTINS", () => {
         ]);
       });
 
-      it("should mute a normally open valve when it is shut", async () => {
-        const { paints, gray } = await paintsOf("normally_open_solenoid_valve", 1, RED);
+      it("should draw a shut normally open valve in its color", async () => {
+        const { paints } = await paintsOf("normally_open_solenoid_valve", 1, RED);
         expect(paints).toEqual([
-          { stroke: gray },
-          { selectors: [VALVE_ACTUATOR], fill: gray },
+          { stroke: RED },
+          { selectors: [VALVE_ACTUATOR], fill: RED },
         ]);
       });
 
       it("should draw a stopped pump in the theme's line gray, with no fill", async () => {
         const { paints, gray } = await paintsOf("pump", 0, RED);
+        expect(paints).toEqual([{ stroke: gray }]);
+      });
+
+      it("should draw a pump whose channel has no data in the line gray", async () => {
+        const { paints, gray } = await paintsOf(
+          "pump",
+          new Map([["active", NaN]]),
+          RED,
+        );
         expect(paints).toEqual([{ stroke: gray }]);
       });
 

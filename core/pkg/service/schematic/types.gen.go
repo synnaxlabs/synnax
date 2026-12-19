@@ -437,18 +437,6 @@ const (
 	WallKindScope WallKind = versions.WallKindScope
 )
 
-// Glow sets when a line lights up.
-type Glow = versions.Glow
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = versions.GlowOff
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = versions.GlowFlowing
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = versions.GlowChanging
-)
-
 // Where is a filter that selects schematics.
 type Where struct {
 	// And matches when every child matches.
