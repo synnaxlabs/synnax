@@ -172,6 +172,17 @@ var _ = Describe("Reads", func() {
 			Expect(dataDB.Holds()).To(BeZero())
 		})
 
+		It("Should give each iterator the Reads that opened it", func() {
+			reads := unary.NewReads(PanicLogger(), data)
+			i := MustSucceed(reads.OpenIterator(
+				dataDB,
+				&index.Domain{DB: idxDB, Channel: idx},
+			))
+			Expect(i.Reads()).To(BeIdenticalTo(reads))
+			Expect(i.Reads()).ToNot(BeIdenticalTo(unary.NewReads(PanicLogger(), data)))
+			Expect(i.Close()).To(Succeed())
+		})
+
 		It("Should refuse a config that is not valid", func() {
 			reads := unary.NewReads(PanicLogger(), data)
 			Expect(reads.OpenIterator(

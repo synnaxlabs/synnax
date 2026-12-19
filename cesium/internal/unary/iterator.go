@@ -101,7 +101,9 @@ type Iterator struct {
 	internal cursor
 	idx      *index.Domain
 	resolver *offsetResolver
-	Channel  channel.Channel
+	// reads is the Reads that opened the iterator, and nil on the old layout.
+	reads   *Reads
+	Channel channel.Channel
 	// track holds the series that the iterator read.
 	track
 	// time holds the stamps of the series of track when the iterator is timed. It keeps
@@ -927,6 +929,10 @@ func (i *Iterator) failure() error {
 	}
 	return i.internal.Error()
 }
+
+// Reads returns the Reads that opened the iterator, and nil for an iterator that a DB
+// of the old layout opened.
+func (i *Iterator) Reads() *Reads { return i.reads }
 
 // Valid checks if an iterator has accumulated no errors and has at least one series in
 // its current frame.
