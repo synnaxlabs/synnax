@@ -15,13 +15,17 @@
 #include <string>
 #include <utility>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/http/server/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/curl/curl.h"
 #include "driver/http/types/types.h"
 #include "driver/secret/secret.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::http::device {
 /// @brief the settings that every request to an HTTP server shares, with the

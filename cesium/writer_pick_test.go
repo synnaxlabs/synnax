@@ -117,6 +117,9 @@ var _ = Describe("Picked clocks", func() {
 		idx, other          cesium.ChannelKey
 		d1, d2, d3, onOther cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, lease, stop = nil, nil, nil, nil })
+	})
 	// start opens db on fs and starts its Run.
 	start := func(ctx SpecContext, opts ...cesium.Option) {
 		GinkgoHelper()
