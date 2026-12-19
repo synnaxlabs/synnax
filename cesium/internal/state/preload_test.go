@@ -417,6 +417,34 @@ var _ = Describe("Preloads", func() {
 		})
 	})
 
+	It(
+		"Should load again when a record of a commit falls outside the last load, after "+
+			"a claim that stopped the step before that record goes away",
+		func(ctx SpecContext) {
+			kill()
+			bounded := func(start int64) state.WriterConfig {
+				cfg := writer(start)
+				cfg.Bounded = true
+				return cfg
+			}
+			w := MustSucceed(s.OpenWriter(ctx, bounded(5)))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			id := MustSucceed(w.NewSegment(6))
+			other := MustSucceed(s.OpenWriter(ctx, bounded(40)))
+			records[5], loads = []state.Segment{five}, nil
+			after = func() { Expect(other.Close()).To(Succeed()) }
+			Expect(w.Commit(
+				nil,
+				commit(1, 1, 1, 20, 20, slot(id, 8)),
+				commit(1, 2, 0, 40, 40, slot(id, 16)),
+			)).Error().To(Succeed())
+			Expect(loads).To(HaveExactElements(
+				state.Needs{Keys: []uint32{5, 6}, First: 20, Last: 20},
+				state.Needs{Keys: []uint32{5, 6}, First: 20, Last: 40},
+			))
+		},
+	)
+
 	It("Should check both keys again before handing their claims to a writer",
 		func(ctx SpecContext) {
 			w := MustSucceed(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))

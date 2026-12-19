@@ -159,7 +159,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				dataDB,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(telem.TimeRangeMax),
+				unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
@@ -366,7 +366,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				src,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(start.Range(telem.TimeStampMax)),
+				unary.IteratorConfig{Bounds: start.Range(telem.TimeStampMax)},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())

@@ -285,7 +285,9 @@ func cutViewOf(s *state.Snapshot) cutView {
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {
 			v := cutSegView{Segment: *seg}
-			v.Pointers = state.Pointers{}
+			// No file stores the part tag: a load sets it from the part, and the model
+			// writes none, so the view leaves it out.
+			v.Pointers, v.Part = state.Pointers{}, 0
 			for _, p := range seg.Pointers.All() {
 				v.Ptrs = append(v.Ptrs, p)
 			}

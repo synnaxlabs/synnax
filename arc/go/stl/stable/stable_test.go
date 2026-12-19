@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -82,7 +83,7 @@ var _ = Describe("StableFor", func() {
 			},
 		}
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-		Expect(diagnostics.Ok()).To(BeTrue())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		s = MustSucceed(node.New(analyzed))
 	})
 
@@ -572,7 +573,7 @@ var _ = Describe("StableFor", func() {
 				},
 			}
 			a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			analyzed = a
 			state = MustSucceed(node.New(analyzed))
 		})
@@ -918,7 +919,7 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 		},
 	}
 	analyzed, diags := graph.Analyze(ctx, g, NewGraphRoot(nil))
-	Expect(diags.Ok()).To(BeTrue())
+	Expect(diags).To(HaveNoDiagnostics())
 	return MustSucceed(node.New(analyzed))
 }
 

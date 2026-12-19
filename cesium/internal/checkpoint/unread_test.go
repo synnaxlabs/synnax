@@ -184,6 +184,7 @@ var _ = Describe("Faults that a switch goes on from", func() {
 		Eventually(failures).Should(ConsistOf(isPartError, isPartError))
 		failReads("")
 		Expect(live(h, s, 5)).To(Equal([]uint64{1, 2, 3, 4, 100}))
+		rest.Part = 2
 		Expect(slices.Collect(s.Channels[0].All())).
 			To(ContainElement(HaveValue(Equal(rest))))
 	})

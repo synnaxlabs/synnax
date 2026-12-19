@@ -35,6 +35,20 @@ class Harness:
         }
         self.gh.serve("api */statuses/*")
         self.gh.serve("api */git/ref/heads/*", {"object": {"sha": SHA}})
+        # The pull request the agent gate reads: a person opened it.
+        self.gh.serve(
+            "api */pulls/*",
+            {
+                "state": "open",
+                "user": {"login": "someone"},
+                "labels": [],
+                "head": {
+                    "sha": "head42",
+                    "ref": "fix",
+                    "repo": {"full_name": "synnaxlabs/synnax"},
+                },
+            },
+        )
         self.score(5)
 
     def labels(self, *labels: str, pr: int = 42) -> None:

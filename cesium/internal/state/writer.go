@@ -60,13 +60,18 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Clock uint32
+	// Continuing rechecks a clock from PickClocks, with the rule of an idle pick when
+	// Idle is set. Include Clock in Keys.
+	//
+	// [OPTIONAL]
+	Continuing bool
 	// Start is the first stamp that the writer may write.
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Idle opens the writer with claims that hold no time until ClaimFrom gives them a
-	// start. Start then only picks the open segments that the open takes over. A second
-	// writer that is not bounded still fails to open on a key of an idle one.
+	// start. Start then selects the clock and open segments. A second writer that is
+	// not bounded still fails to open on a key of an idle one.
 	//
 	// [OPTIONAL]
 	Idle bool
@@ -193,6 +198,9 @@ type Writer struct {
 	// number is the alignment number of the stretch that the writer took last, from
 	// NewAlignment or a Continue that goes on, or zero before its first.
 	number uint32
+	// uncommitted is the alignment of the first stamp of the clock that w has not
+	// committed in that stretch, or zero before its first stretch.
+	uncommitted telem.Alignment
 }
 
 // call queues r for the owner and waits for its error.
@@ -204,7 +212,8 @@ func (w *Writer) call(r request) error {
 }
 
 type openRequest struct {
-	w *Writer
+	checkOnly bool
+	w         *Writer
 	// released is that of the delete claim that the open waits for, or nil when the
 	// open ran. The owner sets it before it answers.
 	released <-chan struct{}
@@ -214,41 +223,59 @@ func (r *openRequest) fail(err error) { r.w.done <- err }
 
 func (r *openRequest) run(s *State) {
 	var err error
-	r.released, err = s.openWriter(r.w)
+	r.released, err = s.openWriter(r.w, r.checkOnly)
 	r.w.done <- err
 }
 
-// OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
+// CheckOpen checks admission without taking claims or segments. Set Clock to zero to
+// check the data keys before a lease.
+func (s *State) CheckOpen(ctx context.Context, cfg WriterConfig) error {
+	_, err := s.requestOpen(ctx, cfg, true)
+	return err
+}
+
+// OpenWriter opens a writer of cfg. It returns ErrClockTaken when a clock selected by
+// PickClocks can no longer continue. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
 // cfg.Drops dropped one of its keys. When its claim of a key it writes or of its clock
 // reaches the claim of a delete, it waits until the delete releases it and tries again.
 // It returns an error that wraps validate.ErrValidation when the start lies in stored
 // data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
 // inside the claim of another writer, or when the writer is not bounded and another
-// writer that is not bounded holds the key. An idle writer waits for no delete, and its
-// start is not checked. An inheriting writer gets no claim on such a key instead, and
+// writer that is not bounded holds the key. An idle writer skips delete waits and
+// stored range checks. An inheriting writer gets no claim on such a key instead, and
 // Unclaimed returns the refusal of its writes of that key. The writer takes over each
 // open segment of its claimed keys that no writer holds, when it has the same clock,
 // type, and version, and every commit of it is durable. The open queues until Run runs
 // it: when ctx ends first, or during a wait, OpenWriter returns the error of ctx, and
 // the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
+	return s.requestOpen(ctx, cfg, false)
+}
+
+func (s *State) requestOpen(
+	ctx context.Context,
+	cfg WriterConfig,
+	checkOnly bool,
+) (*Writer, error) {
 	w := &Writer{
 		pre:       preloads{ordered: true},
 		s:         s,
 		cfg:       cfg,
 		done:      make(chan error, 1),
-		claims:    map[uint32]*claim{},
-		held:      map[uint32]*segEntry{},
-		types:     map[uint32]uint8{},
-		last:      map[uint32]Pointer{},
+		types:     make(map[uint32]uint8, len(cfg.Keys)),
 		unclaimed: map[uint32]error{},
+	}
+	if !checkOnly {
+		w.claims = map[uint32]*claim{}
+		w.held = map[uint32]*segEntry{}
+		w.last = map[uint32]Pointer{}
 	}
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
 	}
 	for {
-		r := &openRequest{w: w}
+		r := &openRequest{w: w, checkOnly: checkOnly}
 		if err := s.preloaded(&w.pre, func() error {
 			return waitFor(ctx, s, r, w.done)
 		}); err != nil {
@@ -268,14 +295,17 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
-func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	clear(w.unclaimed)
 	start, end := w.claimFrom(w.cfg.Start)
-	released, err := s.admit(w, start, end)
-	if err != nil || released != nil {
+	keys := slices.Collect(maps.Keys(w.types))
+	if !checkOnly || w.cfg.Clock != 0 {
+		keys = append(keys, w.cfg.Clock)
+	}
+	released, err := s.admit(w, keys, start, end)
+	if err != nil || released != nil || checkOnly {
 		return released, err
 	}
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue
@@ -312,8 +342,16 @@ func (w *Writer) claimFrom(start telem.TimeStamp) (telem.TimeStamp, telem.TimeSt
 // admit checks a claim of w from start to end as an open of w does. It returns the
 // released channel of a delete claim that the claim reaches, before it checks the
 // stored data that the delete changes.
-func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, error) {
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+func (s *State) admit(
+	w *Writer,
+	keys []uint32,
+	start, end telem.TimeStamp,
+) (<-chan struct{}, error) {
+	if w.cfg.Continuing && (s.core.dropped[w.cfg.Clock] > w.cfg.Drops ||
+		!s.core.canContinue(w.cfg.Clock, start) ||
+		w.cfg.Idle && !s.core.endsWithKeys(w.cfg.Clock, keys)) {
+		return nil, ErrClockTaken
+	}
 	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
 		return nil, err
 	}
@@ -593,6 +631,7 @@ func (r *alignmentRequest) run(s *State) {
 	case s.nextAlign < s.core.limits.Alignments:
 		r.number = s.nextAlign
 		r.w.number = uint32(r.number)
+		r.w.uncommitted = telem.NewAlignment(r.w.number, 0)
 		s.nextAlign++
 		s.reserveAhead()
 		r.w.done <- nil
@@ -733,6 +772,7 @@ func (*refusedRequest) fail(error) {}
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
 	s.endCheck(r.records, r.err)
+	s.endReplace(r.records, r.err)
 	reserve := false
 	var e log.Entry
 	for _, rec := range r.records {
@@ -1109,6 +1149,9 @@ func (s *State) commitVisible(r *commitRequest) error {
 		for _, slot := range c.Slots {
 			seg := s.core.segments[slot.Segment]
 			seg.commits = append(seg.commits, start)
+			if seg.key == w.cfg.Clock && w.held[seg.key] == seg {
+				w.uncommitted = start.alignment.AddSamples(c.Samples)
+			}
 			ch, last := s.core.channels[seg.key], telem.TimeStamp(c.Last)
 			if ch.last() > last {
 				r.backfills = append(r.backfills, Backfill{
@@ -1534,6 +1577,7 @@ func (r *continueRequest) run(s *State) {
 	delete(s.core.stretches, r.w.cfg.Clock)
 	if r.continues {
 		r.w.number = r.stretch.Number
+		r.w.uncommitted = telem.NewAlignment(r.stretch.Number, r.stretch.Next)
 		for _, c := range r.w.claims {
 			c.start = min(c.start, gap)
 		}
@@ -1583,10 +1627,33 @@ func (w *Writer) Continue(first telem.TimeStamp, n int64) (Stretch, bool, error)
 // the Cursor of another writer. A zero a records none. It does not wait for the owner.
 func (w *Writer) Publish(a telem.Alignment) { w.next.Store(uint64(a)) }
 
+// Cursor tells where the writer of a clock stamps next, for another writer that places
+// its samples on those stamps.
+type Cursor struct {
+	// Next is the alignment of the next stamp, as the writer of the clock published it.
+	Next telem.Alignment
+	// Uncommitted is the alignment of the first stamp that the writer has not
+	// committed. When it lies in the stretch of Next, the stamps from Uncommitted to
+	// Next lie in Segment from its committed Length on, and their bytes are written.
+	Uncommitted telem.Alignment
+	// Segment is the open segment of the clock that the writer holds, with no pointers.
+	// Its ID is zero when the writer holds none.
+	Segment Segment
+	writer  *Writer
+}
+
+// Same reports whether c and o come from the same writer, with the same first
+// uncommitted stamp, open segment, and committed length. Stamps between Uncommitted and
+// Next that a read found under c are then still there under o.
+func (c Cursor) Same(o Cursor) bool {
+	return c.writer == o.writer && c.Uncommitted == o.Uncommitted &&
+		c.Segment.ID == o.Segment.ID && c.Segment.Length == o.Segment.Length
+}
+
 type cursorRequest struct {
 	w      *Writer
 	at     telem.TimeStamp
-	cursor telem.Alignment
+	cursor Cursor
 	ok     bool
 }
 
@@ -1596,8 +1663,16 @@ func (r *cursorRequest) run(s *State) {
 	if ch := s.core.channels[r.w.cfg.Clock]; ch != nil {
 		for _, c := range ch.claims {
 			if c.w != nil && c.w != r.w && !c.pinned && c.reaches(r.at, r.at) {
-				r.cursor = telem.Alignment(c.w.next.Load())
-				r.ok = r.cursor != 0
+				r.cursor = Cursor{
+					Next:        telem.Alignment(c.w.next.Load()),
+					Uncommitted: c.w.uncommitted,
+					writer:      c.w,
+				}
+				if seg := c.w.held[r.w.cfg.Clock]; seg != nil {
+					r.cursor.Segment = seg.vis
+					r.cursor.Segment.Pointers = Pointers{}
+				}
+				r.ok = r.cursor.Next != 0
 				break
 			}
 		}
@@ -1605,13 +1680,12 @@ func (r *cursorRequest) run(s *State) {
 	r.w.done <- nil
 }
 
-// Cursor returns the alignment of the next stamp of the other writer whose claim on the
-// clock of w reaches at, as that writer published it, and true. It returns false when
-// no such writer published one.
-func (w *Writer) Cursor(at telem.TimeStamp) (telem.Alignment, bool, error) {
+// Cursor returns the Cursor of the other writer whose claim on the clock of w reaches
+// at, and true. It returns false when no such writer published its next stamp.
+func (w *Writer) Cursor(at telem.TimeStamp) (Cursor, bool, error) {
 	r := &cursorRequest{w: w, at: at}
 	if err := w.call(r); err != nil {
-		return 0, false, err
+		return Cursor{}, false, err
 	}
 	return r.cursor, r.ok, nil
 }

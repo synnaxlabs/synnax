@@ -65,7 +65,7 @@ func loadParts(
 }
 
 // partRecords returns the live records of key in parts, from part oldest to part
-// newest, with kills, in rising order of identity and as the parts hold them. It reads
+// newest, with kills, in rising order of identity, each tagged with its part. It reads
 // each part whole, and returns the errors of Scan.
 func partRecords(
 	cache *checkpoint.Cache,
@@ -82,7 +82,10 @@ func partRecords(
 		if err := cache.Scan(
 			p,
 			func(k uint32) ([]state.Kill, bool) { return kills, k == key },
-			func(_ uint32, seg state.Segment) { out = append(out, seg) },
+			func(_ uint32, seg state.Segment) {
+				seg.Part = p.ID
+				out = append(out, seg)
+			},
 		); err != nil {
 			return nil, err
 		}

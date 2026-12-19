@@ -35,7 +35,9 @@ const createClient = (info: license.Info): license.Client =>
 describe("license", () => {
   it("should retrieve the Core's license state", async () => {
     const info = await client.license.retrieve();
-    for (const hash of info.fingerprint) expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    for (const hash of info.fingerprint) expect(hash).toMatch(/^(2:)?[0-9a-f]{64}$/);
+    const pbkdf2 = info.fingerprint.filter((h) => h.startsWith("2:"));
+    expect(pbkdf2).toHaveLength(info.fingerprint.length - pbkdf2.length);
     expect(info.license == null).toBe(info.state === "missing");
   });
 

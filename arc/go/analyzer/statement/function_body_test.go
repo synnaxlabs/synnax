@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,7 +37,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 
 	analyzeBodySuccess := func(ctx context.Context[parser.IBlockContext]) types.Type {
 		result := statement.AnalyzeFunctionBody(ctx)
-		ExpectWithOffset(1, ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 		return result
 	}
 

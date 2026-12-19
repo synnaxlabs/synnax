@@ -173,6 +173,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		// once.
 		changesMu sync.Mutex
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
@@ -251,6 +254,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			all  []cesium.ChannelKey
 			iter *cesium.Iterator
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
@@ -645,6 +651,9 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	Describe("A delete that waits for its log write", func() {
 		var deleted chan error
+		BeforeEach(func() {
+			DeferCleanup(func() { deleted = nil })
+		})
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12)
 			tr := span(11, 12)
@@ -878,6 +887,9 @@ var _ = Describe("Delete on the pointer log", func() {
 
 	Describe("An open read across a delete of one key", func() {
 		var iter *cesium.Iterator
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		BeforeEach(func(ctx SpecContext) {
 			write(ctx, 10, 11, 12, 13)
@@ -1298,6 +1310,9 @@ var _ = Describe("Delete on the pointer log", func() {
 			iter *cesium.Iterator
 			dir  string
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { iter = nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { iter = nil }) })
 		// A read holds the segments of a key only during a call, and Run returns after
 		// each call ends, so the image of the disk comes from a crash during a call

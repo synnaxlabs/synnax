@@ -12,7 +12,6 @@ package cesium_test
 import (
 	"path"
 	"strings"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,8 +26,12 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 		"Should seal the segment at the close of the writer, so its files go "+
 			"with no switch of the log",
 		func(ctx SpecContext, failSync bool) {
+			// Only segment syncs fail: the log can sync the mark of the delete after
+			// the close starts, and a fault on that sync fails the log instead.
+			var faults syncFaults
 			fs := MustSucceed(fault.New(fault.Config{}))
-			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			faulty := syncFaultFS{FS: fs, faults: &faults}
+			db := openDBOnFS(ctx, faulty, cesium.WithPointerLog())
 			stop := StartRun(db.Run)
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
@@ -86,8 +89,9 @@ var _ = Describe("Check: a writer that holds a segment that a delete emptied", f
 					telem.NewSeriesSecondsTSV(20, 21),
 					telem.NewSeriesV(4.0, 5.0),
 				}), nil))
-				Expect(fs.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
-				Expect(next.Close(ctx)).To(MatchError(syscall.EIO))
+				faults.segmentSyncs.Store(true)
+				Expect(next.Close(ctx)).To(MatchError(errSyncFault))
+				faults.segmentSyncs.Store(false)
 			}
 			Eventually(segments).
 				ShouldNot(ContainElement(BeElementOf(written)))

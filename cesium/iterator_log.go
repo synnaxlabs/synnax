@@ -881,9 +881,14 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		c.open++
 	}
 	c.seeked = false
+	var own *segment.Reader
+	if lender == nil && r.Segment.Version == segment.ProgressionVersion {
+		own = e.decoder()
+	}
 	*lr = logReader{
 		e:      e,
 		lender: lender,
+		own:    own,
 		seg:    com,
 		hs:     hs,
 		h:      h,
@@ -933,6 +938,8 @@ type logReader struct {
 	// lender is the cursor whose segment reader r reads through, or nil when reads are
 	// not checked.
 	lender *logCursor
+	// own is the reader that r takes to decode a version 2 segment when lender is nil.
+	own    *segment.Reader
 	seg    segment.Committed
 	hs     *segmentHandles
 	h      *segment.Handle
@@ -945,7 +952,8 @@ var _ domain.RangeReader = (*logReader)(nil)
 
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
 // bytes before it with io.EOF. A segment file shorter than the pointer, or a block that
-// fails its check on two reads, returns an error that wraps place.ErrCorrupt.
+// fails its check on two reads, returns an error that wraps place.ErrCorrupt. A read of
+// a version 2 segment decodes its stamps, so it must cover whole stamps.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	r.live()
 	if off >= int64(r.size) {
@@ -954,7 +962,13 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	n := int(min(int64(len(p)), int64(r.size)-off))
 	at := int64(r.offset) + off
 	var err error
-	if r.lender != nil {
+	if r.seg.Version == segment.ProgressionVersion {
+		if at%stampSize != 0 || n%stampSize != 0 {
+			return 0, errors.Newf("read of %d bytes at offset %d of a version 2 "+
+				"segment holds no whole stamps", n, at)
+		}
+		err = r.reader().Stamps(r.file, r.seg, p[:n], at/stampSize)
+	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
 		err = r.seg.ReadStored(r.file, p[:n], at)
@@ -968,6 +982,31 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// Search implements domain.RangeReader. A version 2 segment answers from its table.
+func (r *logReader) Search(
+	stamp telem.TimeStamp,
+) (lower, upper int64, err error) {
+	r.live()
+	if r.seg.Version != segment.ProgressionVersion {
+		return domain.SearchStamps(r, telem.Size(r.size), stamp)
+	}
+	return r.reader().Search(
+		r.file,
+		r.seg,
+		int64(stamp),
+		int64(r.offset)/stampSize,
+		int64(r.size)/stampSize,
+	)
+}
+
+// reader returns the segment reader that r decodes a version 2 segment through.
+func (r *logReader) reader() *segment.Reader {
+	if r.lender != nil {
+		return r.lender.rd
+	}
+	return r.own
 }
 
 // Size implements domain.RangeReader.
@@ -986,6 +1025,7 @@ func (r *logReader) Close() error {
 	r.h.Release()
 	r.hs.give(r.h)
 	e := r.e
+	e.giveSegmentReader(r.own)
 	*r = logReader{}
 	e.readers.Put(r)
 	return nil

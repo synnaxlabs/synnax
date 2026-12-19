@@ -51,7 +51,10 @@ cc_library(
 cc_test(
     name = "records_test",
     srcs = ["records_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         ":certificate",
         ":records",
@@ -72,6 +75,7 @@ cc_test(
     deps = [
         ":certificate",
         "//driver/opcua/errors",
+        "//x/cpp/fs/testutil",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import ssl
 from typing import Any
 
 from pydantic import BaseModel
@@ -78,3 +79,15 @@ def create_async_ws_client(url: URL, **kwargs: Any) -> AsyncWebsocketClient:
     return AsyncWebsocketClient(
         encoder=JSONCodec(), registry=create_registry(), base_url=url, **kwargs
     )
+
+
+def echo(url: URL, ssl_context: ssl.SSLContext | None) -> Message:
+    """Sends a message to the echo route of url and returns the reply."""
+    client = create_http_client(url, ssl_context=ssl_context)
+    return client.send("/echo", Message(id=1, message="hi"), Message)
+
+
+def open_stream(url: URL, ssl_context: ssl.SSLContext | None) -> None:
+    """Opens a stream to the stream route of url and closes its sending end."""
+    client = create_ws_client(url, ssl_context=ssl_context)
+    client.stream("/stream", Message, Message).close_send()

@@ -169,6 +169,27 @@ func Read(cfg Config) (*Plan, error) {
 	}
 }
 
+// Skips reports whether the old layout's Open skips the channel directory of key as
+// invalid, as Read does: for a meta.json that is missing, is invalid, or has no two
+// agreeing reads in three, and for a channel with storage whose index it skips. It
+// reports false for a virtual channel and for a channel that the old open ignores.
+func Skips(cfg Config, key uint32) (bool, error) {
+	r := &reader{Config: cfg}
+	d := dir{key: key}
+	if err := r.readMeta(&d); err != nil {
+		return false, err
+	}
+	if skipped := d.missing || d.unread || d.invalid != nil; skipped || !d.kept ||
+		d.ch.IsIndex {
+		return skipped, nil
+	}
+	idx := dir{key: d.ch.Index}
+	if err := r.readMeta(&idx); err != nil {
+		return false, err
+	}
+	return !idx.kept || !idx.ch.IsIndex, nil
+}
+
 // warnings holds the warnings of one pass of Read, which Read logs only for the pass
 // that it keeps, with the key and the name of the channel of each. It is safe for
 // concurrent use.
@@ -611,7 +632,9 @@ func (r *reader) pointers(
 		if p, err = r.fit(h, &f, p); err != nil {
 			return nil, nil, err
 		}
-		if p.size > 0 || ch.IsIndex || p.sizeTorn() {
+		// A pointer of an unread file, or of no file, has no size to win back.
+		if p.size > 0 || ch.IsIndex || p.sizeTorn() && p.file != 0 &&
+			!r.unread.Contains(fileKey{key: key, file: p.file}) {
 			ptrs = append(ptrs, p)
 		}
 	}
@@ -658,10 +681,10 @@ func (r *reader) fit(h *handle, f *keyFiles, p pointer) (pointer, error) {
 	if !ok {
 		var err error
 		if size, err = h.size(f.key, p.file); err != nil {
-			return p, err
+			return pointer{}, err
 		}
 		if err = h.warnBoth(f.key, p.file); err != nil {
-			return p, err
+			return pointer{}, err
 		}
 		f.sizes[p.file] = size
 	}
@@ -778,7 +801,7 @@ func (h *handle) cutPastFile(
 ) (pointer, error) {
 	kept, err := h.inside(key, p.file, int64(p.offset), size, density)
 	if err != nil {
-		return p, err
+		return pointer{}, err
 	}
 	h.w.warn(
 		key,

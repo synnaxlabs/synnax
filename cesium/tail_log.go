@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // tails holds what the check of the open segments found.
@@ -183,6 +184,25 @@ func (e *engine) readParts(r *repair) error {
 		r.parts[ch.Key] = p
 	}
 	return nil
+}
+
+// refuseCut refuses the cut of r when it reaches committed, the time range of the
+// commits of a writer.
+func (r repair) refuseCut(committed telem.TimeRange) error {
+	cut := telem.TimeRange{Start: r.start, End: r.end}
+	if committed.Span() <= 0 || !cut.OverlapsWith(committed) {
+		return nil
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"cannot repair the damaged tail of clock %d from %d to %d, which holds the "+
+			"stamps of samples that the writer committed from %d to %d",
+		r.clock.Key,
+		r.start,
+		r.end,
+		committed.Start,
+		committed.End,
+	)
 }
 
 // clockGroup returns the clock of snapshot with key clock, and the keys that it times
@@ -674,7 +694,34 @@ func (t *tails) report(e *engine, records []log.Record) {
 	}
 }
 
-func (e *engine) repairHeld(t *tails) error {
+// regroup reads the clock group of r again, keeping only keys, since a delete may have
+// split a pointer while BeginDelete waited for its claim.
+func (e *engine) regroup(r *repair, keys []uint32) error {
+	current, err := e.state.Snapshot()
+	if err != nil {
+		return err
+	}
+	clock := r.clock.Key
+	if r.clock, r.keys, err = e.clockGroup(current, clock); err != nil {
+		return err
+	}
+	if r.clock == nil {
+		return errors.Newf("cannot repair missing clock %d", clock)
+	}
+	r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
+		return !slices.Contains(keys, ch.Key)
+	})
+	return nil
+}
+
+// repairHeld cuts the damaged ranges of t at a takeover by the writer st, whose claims
+// do not refuse the cut. It refuses a cut that reaches committed, the time range of the
+// commits of st, since the cut would take the stamps of those samples.
+func (e *engine) repairHeld(
+	st *state.Writer,
+	committed telem.TimeRange,
+	t *tails,
+) error {
 	if !e.appends.enter() {
 		return ErrDBClosed
 	}
@@ -688,32 +735,20 @@ func (e *engine) repairHeld(t *tails) error {
 		return err
 	}
 	for _, r := range e.repairs(snapshot, t) {
+		if err := r.refuseCut(committed); err != nil {
+			return err
+		}
 		keys := make([]uint32, len(r.keys))
 		for i, ch := range r.keys {
 			keys[i] = ch.Key
 		}
-		d, err := e.state.BeginDelete(keys, drops, r.start, r.end)
+		d, err := st.BeginDelete(keys, drops, r.start, r.end)
 		if err != nil {
 			return err
 		}
-		// A delete may have split a pointer while BeginDelete waited for its claim.
-		current, err := e.state.Snapshot()
-		if err != nil {
+		if err = e.regroup(&r, keys); err != nil {
 			return errors.Join(err, d.Release())
 		}
-		clock := r.clock.Key
-		if r.clock, r.keys, err = e.clockGroup(current, clock); err != nil {
-			return errors.Join(err, d.Release())
-		}
-		if r.clock == nil {
-			return errors.Join(
-				errors.Newf("cannot repair missing clock %d", clock),
-				d.Release(),
-			)
-		}
-		r.keys = slices.DeleteFunc(r.keys, func(ch *state.Channel) bool {
-			return !slices.Contains(keys, ch.Key)
-		})
 		var ts []*log.Tombstone
 		if err = e.readParts(&r); err == nil {
 			ts, err = e.repairRecords(r)

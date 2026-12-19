@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // oldRootOf returns the keys of a root that Cesium at core/v0.62.0 wrote, from
@@ -257,6 +258,77 @@ var _ = Describe("Conversion on the pointer log", func() {
 			closeDB()
 		})
 
+	It("Should delete a time range and a channel of a converted root whose old data "+
+		"files only an old compaction's N.domain_temp holds, and remove those files",
+		func(ctx SpecContext) {
+			root := oldRootOf("two-writers")
+			keys := keysOf(root)
+			stamps := telem.Series{
+				DataType: telem.TimestampT,
+				Data:     heldBy(ctx, root)[keys[0]],
+			}
+			tr := telem.TimeRange{
+				Start: stamps.ValueAt[telem.TimeStamp](3),
+				End:   stamps.ValueAt[telem.TimeStamp](-3),
+			}
+			mem := xfs.NewMem()
+			Expect(oldlayout.Write(mem, root...)).To(Succeed())
+			old := openDBOnFS(ctx, mem)
+			Expect(old.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			want := bytesOf(ctx, old, keys)
+			Expect(old.Close(ctx)).To(Succeed())
+
+			disk := xfs.NewMem()
+			Expect(oldlayout.Write(disk, root...)).To(Succeed())
+			var (
+				data  []cesium.ChannelKey
+				temps []string
+			)
+			for _, k := range root {
+				if k.Channel.Virtual {
+					continue
+				}
+				dir := strconv.Itoa(int(k.Channel.Key))
+				for _, info := range MustSucceed(disk.List(dir)) {
+					name := path.Join(dir, info.Name())
+					n, ok := strings.CutSuffix(info.Name(), ".domain")
+					if _, err := strconv.Atoi(n); !ok || err != nil {
+						continue
+					}
+					Expect(disk.Rename(name, name+"_temp")).To(Succeed())
+					if !k.Channel.IsIndex {
+						temps = append(temps, name+"_temp")
+					}
+				}
+				if !k.Channel.IsIndex {
+					data = append(data, k.Channel.Key)
+				}
+			}
+			Expect(temps).ToNot(BeEmpty())
+			Expect(len(data)).To(BeNumerically(">", 1))
+
+			db, closeDB := openConverted(ctx, disk)
+			Expect(db.DeleteTimeRange(ctx, keys[1:], tr)).To(Succeed())
+			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+			closeDB()
+			db, closeDB = openConverted(ctx, disk)
+			Expect(bytesOf(ctx, db, keys)).To(Equal(want))
+
+			last := data[len(data)-1]
+			Expect(db.Delete([]cesium.ChannelKey{last})).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, data[:len(data)-1], telem.TimeRangeMax)).
+				To(Succeed())
+			Eventually(func(g Gomega) {
+				for _, name := range temps {
+					g.Expect(disk.Exists(name)).To(BeFalse(), name)
+					g.Expect(disk.Exists(strings.TrimSuffix(name, "_temp"))).
+						To(BeFalse(), name)
+				}
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+			Expect(bytesOf(ctx, db, data[:len(data)-1])).To(HaveEach(BeEmpty()))
+			closeDB()
+		})
+
 	It("Should convert the channels of a root with no samples", func(ctx SpecContext) {
 		root := oldRootOf("no-samples")
 		disk := xfs.NewMem()
@@ -444,6 +516,94 @@ var _ = Describe("Conversion on the pointer log", func() {
 		Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
 		closeDB()
 		Expect(xfs.ReadFile(disk, "7/1.domain")).To(Equal([]byte{1, 2, 3, 4}))
+	})
+
+	DescribeTable("Should keep a channel directory that the conversion skipped as "+
+		"skipped, and report it, at each open", func(ctx SpecContext, write func(
+		disk xfs.FS,
+	),
+	) {
+		root := oldRootOf("two-writers")
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		write(disk)
+		sub := MustSucceed(disk.Sub("7"))
+		f := MustSucceed(sub.Open("1.domain", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.Write([]byte{1, 2, 3, 4}))
+		Expect(f.Close()).To(Succeed())
+		files := filesOf(sub)
+		expectSkippedDir := func() {
+			GinkgoHelper()
+			errs := make(chan error, 4)
+			db, closeDB := openConverted(
+				ctx,
+				disk,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			Expect(errs).To(Receive(SatisfyAll(
+				beMarked(cesium.ErrMetaInvalid),
+				MatchError(ContainSubstring("old layout")),
+			)))
+			Expect(db.RetrieveChannel(ctx, 7)).Error().To(beSkipped())
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      7,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("Open skipped a directory with its key")),
+			))
+			closeDB()
+			Expect(errs).ToNot(Receive())
+		}
+		expectSkippedDir()
+		expectSkippedDir()
+		Expect(filesOf(sub)).To(Equal(files))
+	},
+		// A power loss during a create of the old layout can leave old data files
+		// with no meta.json.
+		Entry("with no meta.json", func(xfs.FS) {}),
+		// A crash can leave an empty meta.json beside the old data files.
+		Entry("with an empty meta.json", func(disk xfs.FS) {
+			sub := MustSucceed(disk.Sub("7"))
+			f := MustSucceed(sub.Open("meta.json", os.O_CREATE|os.O_RDWR))
+			Expect(f.Close()).To(Succeed())
+		}),
+		Entry("of a data channel whose index has no meta.json", func(disk xfs.FS) {
+			Expect(oldlayout.Write(disk, oldlayout.Key{Channel: oldlayout.Channel{
+				Key:      7,
+				DataType: telem.Float64T,
+				Index:    9,
+				Version:  3,
+			}})).To(Succeed())
+		}),
+	)
+
+	It("Should open a root whose old layout held a virtual channel with no error and "+
+		"no stored size at each open", func(ctx SpecContext) {
+		root := append(oldRootOf("two-writers"), oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Key:      7,
+				DataType: telem.StringT,
+				Virtual:  true,
+				Version:  3,
+			},
+		})
+		held := heldBy(ctx, root)
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, root...)).To(Succeed())
+		for range 2 {
+			errs := make(chan error, 4)
+			db, closeDB := openConverted(
+				ctx,
+				disk,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			)
+			Expect(bytesOf(ctx, db, keysOf(root))).To(Equal(held))
+			Expect(db.Keys()).To(ContainElement(cesium.StoredKey{Key: 7}))
+			closeDB()
+			Expect(errs).ToNot(Receive())
+		}
 	})
 
 	It("Should convert again at the open after one that could not write the first head",

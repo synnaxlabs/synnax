@@ -67,7 +67,10 @@ func convertRoot(
 		g.Go(func() error { return syncFile(convert.OldFS{FS: o.fs}, name) })
 	}
 	unread, err := unreadOf(o.fs, plan)
-	return plan.Snapshot, unread, errors.Join(err, g.Wait())
+	if err = errors.Join(err, g.Wait()); err != nil {
+		return nil, nil, err
+	}
+	return plan.Snapshot, unread, nil
 }
 
 // unreadOf returns the old files and channel directories of fs that plan holds no

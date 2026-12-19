@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
@@ -58,7 +59,7 @@ func splitNamespace(id string) (namespace, body string, err error) {
 			return "", "", errors.New("no identifier after the namespace URI")
 		}
 		decoded, err := url.PathUnescape(uri)
-		if err != nil || decoded == "" {
+		if err != nil || decoded == "" || !utf8.ValidString(decoded) {
 			return "", "", errors.New("malformed namespace URI")
 		}
 		return decoded, rest, nil

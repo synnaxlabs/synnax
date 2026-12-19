@@ -10,11 +10,13 @@
 package storage_test
 
 import (
+	"context"
 	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -319,6 +322,65 @@ var _ = Describe("storage", func() {
 		})).Error().To(MatchError(
 			ContainSubstring("part_size: must be greater than or equal to 0"),
 		))
+	})
+
+	Describe("Clock keys", func() {
+		// open opens a writer of a group with no index in a layer of cfg, and returns
+		// the clocks of the writer.
+		open := func(
+			ctx SpecContext,
+			cfg storage.LayerConfig,
+		) ([]cesium.ChannelKey, error) {
+			GinkgoHelper()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:          new(true),
+				PointerLogEnabled: new(true),
+				LogFileSize:       8 << 20,
+			}, cfg))
+			StartRun(l.Run)
+			Expect(l.TS.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+			)).To(Succeed())
+			w, err := l.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
+				Start:  10 * telem.SecondTS,
+			})
+			if err != nil {
+				return nil, err
+			}
+			clocks := w.Clocks()
+			return clocks, w.Close(ctx)
+		}
+
+		It("Should give the time-series engine its new clock keys", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx, storage.LayerConfig{
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					return slices.Repeat([]cesium.ChannelKey{77}, n), nil
+				},
+			})).To(Equal([]cesium.ChannelKey{77}))
+		})
+
+		It("Should return the error of the source from the open of a writer", func(
+			ctx SpecContext,
+		) {
+			errSource := errors.New("no key left")
+			Expect(open(ctx, storage.LayerConfig{
+				ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+					return nil, errSource
+				},
+			})).Error().To(MatchError(errSource))
+		})
+
+		It("Should refuse an open that needs a new clock with no source", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx, storage.LayerConfig{})).Error().
+				To(MatchError(ContainSubstring("clock key")))
+		})
 	})
 
 	It("Should check the blocks of each data read of the pointer log when read checks "+

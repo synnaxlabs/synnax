@@ -48,8 +48,9 @@ type GCConfig struct {
 	//
 	// [OPTIONAL] Default: 0.2
 	Threshold float32
-	// Rate is the most bytes a second that the check of the converted segments reads
-	// on the pointer log layout.
+	// Rate is the most bytes a second that the background reads of the pointer log
+	// layout take together: the rewrites of the segments that pass Threshold, and the
+	// check of the converted segments.
 	//
 	// [OPTIONAL] Default: 16 MiB
 	Rate telem.Size

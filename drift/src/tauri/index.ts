@@ -317,9 +317,10 @@ export class TauriRuntime<
     return await this.win.center();
   }
 
-  async setPosition(xy: xy.XY): Promise<void> {
-    const logicalPos = new LogicalPosition(xy.x, xy.y);
-    const isVisible = await isPositionVisible(xy);
+  async setPosition(crude: xy.Crude): Promise<void> {
+    const pos = xy.construct(crude);
+    const logicalPos = new LogicalPosition(pos.x, pos.y);
+    const isVisible = await isPositionVisible(pos);
     if (!isVisible) {
       logicalPos.x = 0;
       logicalPos.y = 0;
@@ -327,18 +328,18 @@ export class TauriRuntime<
     await this.win.setPosition(logicalPos);
   }
 
-  async setSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setSize(new LogicalSize(dims.width, dims.height));
   }
 
-  async setMinSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setMinSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setMinSize(new LogicalSize(dims.width, dims.height));
   }
 
-  async setMaxSize(dims: dimensions.Dimensions): Promise<void> {
-    dims = clampDims(dims) as dimensions.Dimensions;
+  async setMaxSize(crude: dimensions.Crude): Promise<void> {
+    const dims = clampDims(dimensions.construct(crude)) as dimensions.Dimensions;
     await this.win.setMaxSize(new LogicalSize(dims.width, dims.height));
   }
 
