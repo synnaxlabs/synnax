@@ -854,12 +854,14 @@ to a writer, and the Core and its other writers go on.
    an older head passes, or in a root that step 3 takes as new. If not, refuse to open
    with `ErrCorrupt`.
 3. When no head passes, the root is new only when it holds no more heads and logs than
-   an incomplete head 1 and a log 1 of zeros. A first start that a crash cut short
-   leaves no more than that: log 1 gets its header after head 1 is complete, and only a
-   running log makes the file of log 2. With a `<key>/meta.json`, such a root runs the
-   conversion (§9). Every other root refuses to open with `ErrCorrupt`, and the open
-   changes no file. If not, one lost head file would cost the logs and then, through the
-   orphan pass, every segment.
+   an incomplete head 1 and a log 1 of zeros, and no part file and no segment file of a
+   channel directory. Only a running log makes those files, so a root that holds one
+   lost its heads and logs. A first start that a crash cut short leaves no more than
+   that: log 1 gets its header after head 1 is complete, and only a running log makes
+   the file of log 2. With a `<key>/meta.json`, such a root runs the conversion (§9).
+   Every other root refuses to open with `ErrCorrupt`, and the open changes no file. If
+   not, one lost head file would cost the logs and then, through the orphan pass, every
+   segment.
 4. Check that each part that the head names exists with its length, and read no part
    byte. A part that is missing or has another length is a bad part (§6, row 5c): the
    open goes on, unless a Tombstone needs its records (step 5). Then check the logs
