@@ -19,6 +19,7 @@
 
 #include "client/cpp/auth/auth.h"
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/control/control.h"
 #include "x/cpp/thread/thread.h"
 
