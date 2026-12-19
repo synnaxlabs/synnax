@@ -119,10 +119,11 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
     x::errors::Error transport_err;
     x::errors::Error error;
     x::errors::Error refused;
+    this->refused_channels.clear();
     for (auto &d: this->deliveries) {
         icd::Writer::Result res;
         if (d.period.has_value() || transport_err)
-            res.refused = d.writer.keep(fr);
+            res = d.writer.keep(fr);
         else
             res = d.writer.write(fr, [&](const auto payload) {
                 if (closed) return closed;
@@ -131,6 +132,9 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
                 return transport->write(bytes, d.kind, transport::WRITE_TIMEOUT);
             });
         if (!refused) refused = res.refused;
+        for (const auto ch: res.refused_channels)
+            if (!std::ranges::contains(this->refused_channels, ch))
+                this->refused_channels.push_back(ch);
         if (transport::closes(res.error))
             transport_err = res.error;
         else if (!error)

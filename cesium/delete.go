@@ -75,10 +75,15 @@ func (cfg GCConfig) Validate() error {
 
 func keyToDirName(ch ChannelKey) string { return strconv.FormatUint(uint64(ch), 10) }
 
+// dirNameToKey returns the key whose directory is name. A name that keyToDirName does
+// not write, such as 07, names no channel.
 func dirNameToKey(name string) (ChannelKey, error) {
 	key, err := strconv.ParseUint(name, 10, 32)
 	if err != nil {
 		return 0, err
+	}
+	if keyToDirName(ChannelKey(key)) != name {
+		return 0, errors.Newf("%s is not the directory of a channel", name)
 	}
 	return ChannelKey(key), nil
 }

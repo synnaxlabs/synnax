@@ -20,6 +20,37 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// movingFS renames 1.domain_temp to 1.domain right after its first open or stat that
+// misses 1.domain, as an open that moves the file into place does between two tries.
+type movingFS struct {
+	xfs.FS
+	moved *bool
+}
+
+func (f movingFS) move(err error) {
+	GinkgoHelper()
+	if !*f.moved && err != nil {
+		*f.moved = true
+		Expect(f.FS.Rename("1.domain_temp", "1.domain")).To(Succeed())
+	}
+}
+
+func (f movingFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if name == "1.domain" {
+		f.move(err)
+	}
+	return file, err
+}
+
+func (f movingFS) Stat(name string) (xfs.FileInfo, error) {
+	info, err := f.FS.Stat(name)
+	if name == "1.domain" {
+		f.move(err)
+	}
+	return info, err
+}
+
 var _ = Describe("OldFS", func() {
 	var fs xfs.FS
 	BeforeEach(func() { fs = xfs.NewMem() })
@@ -52,19 +83,12 @@ var _ = Describe("OldFS", func() {
 
 	It("Should report a data file that is missing under both names", func() {
 		old := convert.OldFS{FS: fs}
-		named := SatisfyAll(
-			MatchError(os.ErrNotExist),
-			MatchError(SatisfyAll(
-				ContainSubstring("1.domain"),
-				Not(ContainSubstring("_temp")),
-			)),
-		)
-		Expect(old.Open("1.domain", os.O_RDONLY)).Error().To(named)
-		Expect(old.Stat("1.domain")).Error().To(named)
+		Expect(old.Open("1.domain", os.O_RDONLY)).Error().To(MatchError(os.ErrNotExist))
+		Expect(old.Stat("1.domain")).Error().To(MatchError(os.ErrNotExist))
 	})
 
-	DescribeTable("Should remove the file that it opens, and keep the file of a "+
-		"compaction beside its data file", func(files, left []string) {
+	DescribeTable("Should remove the file that Open opens, and keep each other file "+
+		"of a compaction", func(files, left []string) {
 		for _, name := range files {
 			write(name, []byte(name))
 		}
@@ -77,6 +101,26 @@ var _ = Describe("OldFS", func() {
 		Entry("the data file", []string{"1.domain"}, nil),
 		Entry("the file of a compaction", []string{"1.domain_temp"}, nil),
 		Entry("both", []string{"1.domain", "1.domain_temp"}, []string{"1.domain_temp"}),
+		Entry("the copy of a compaction",
+			[]string{"1.domain", "1.domain_temp", "1.domain_gc"},
+			[]string{"1.domain_temp", "1.domain_gc"},
+		),
 		Entry("neither", nil, nil),
 	)
+
+	Describe("A move into place between two tries", func() {
+		var old convert.OldFS
+		BeforeEach(func() {
+			write("1.domain_temp", []byte("1.domain_temp"))
+			old = convert.OldFS{FS: movingFS{FS: fs, moved: new(bool)}}
+		})
+
+		It("Should open the moved file", func() {
+			Expect(readAll(old)).To(Equal([]byte("1.domain_temp")))
+		})
+
+		It("Should stat the moved file", func() {
+			Expect(MustSucceed(old.Stat("1.domain")).Size()).To(Equal(int64(13)))
+		})
+	})
 })

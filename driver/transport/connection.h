@@ -61,9 +61,13 @@ public:
         Opener open;
         /// @brief min_backoff is the wait before the first open after a failure. Each
         /// failure in a row doubles it, up to max_backoff. A turn that takes the open
-        /// transport and does not fail resets it.
+        /// transport and does not fail resets it. The longest wait is short, so a
+        /// write task gets several tries before its command is too old.
         x::telem::TimeSpan min_backoff = 250 * x::telem::MILLISECOND;
-        x::telem::TimeSpan max_backoff = 10 * x::telem::SECOND;
+        x::telem::TimeSpan max_backoff = x::telem::SECOND;
+        /// @brief max_rejected_backoff takes the place of max_backoff after a
+        /// REJECTED_ERROR.
+        x::telem::TimeSpan max_rejected_backoff = 10 * x::telem::SECOND;
         Clock now = std::chrono::steady_clock::now;
         /// @brief report gets the Reach of each turn that changes it, before the next
         /// turn starts, so it must not take a turn. Empty reports nothing.

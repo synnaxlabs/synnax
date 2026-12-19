@@ -252,14 +252,14 @@ Open the ICD in the ICD editor and set its
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The Driver cannot connect to the device, or the connection dropped. The task drops the
-command. It does not send the command later.
+The Driver cannot connect to the device, or the connection dropped. The task tries again
+for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
 
-Check that the device is on and listens on its port. After a failure, the Driver waits
-up to 10 seconds before it tries again, and it drops each command in that time. See
+Check that the device is on and listens on its port. See
 [connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
 
 A command whose message does not fit the framing stops the task with the error "Failed

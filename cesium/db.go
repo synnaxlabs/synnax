@@ -208,22 +208,26 @@ type Identity struct {
 	DB uint64
 	// Converted is true when the Open converted the old layout.
 	Converted bool
-	// Unread holds the old files that the conversion left unread, in rising order of
-	// channel key, then of file number, with the index file of a key first.
+	// Unread holds the old files and channel directories that the conversion left
+	// unread, in rising order of channel key, then of file number, with the index file
+	// of a key first.
 	Unread []UnreadFile
 }
 
-// UnreadFile is a file of the old layout with no two agreeing reads in three. A
-// conversion leaves it unread in place, where an undo still finds it, and converts its
-// channel without the samples of the file.
+// UnreadFile is a file of the old layout with no two agreeing reads in three, or the
+// directory of a channel that does not convert. A conversion leaves it unread in place,
+// where an undo still finds it. It converts the channel of a file without the samples
+// of that file, and no sample of a directory.
 type UnreadFile struct {
 	// Channel is the key of the channel of the file.
 	Channel ChannelKey
-	// Name is the path of the file from the root of the DB.
+	// Name is the path of the file or directory from the root of the DB.
 	Name string
+	// Cause is why the channel of a directory does not convert. It is nil for a file.
+	Cause error
 	// TimeRange is the time range of the samples of the file. It is zero for the index
 	// file of a channel, whose time ranges are unread, so its channel converts with no
-	// samples.
+	// samples, and for a directory.
 	TimeRange telem.TimeRange
 }
 

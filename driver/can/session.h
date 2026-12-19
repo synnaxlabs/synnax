@@ -115,9 +115,10 @@ public:
         std::shared_ptr<Backend> backend;
         /// @brief min_backoff is the wait before the first open after a failure. Each
         /// failure in a row doubles it, up to max_backoff. A read that does not fail
-        /// resets it.
+        /// resets it. The longest wait is short, so a write task gets several tries
+        /// before its command is too old.
         x::telem::TimeSpan min_backoff = 250 * x::telem::MILLISECOND;
-        x::telem::TimeSpan max_backoff = 10 * x::telem::SECOND;
+        x::telem::TimeSpan max_backoff = x::telem::SECOND;
         /// @brief min_restart is the wait before the first restart after the controller
         /// goes bus-off. Each restart that does not hold doubles it, up to max_restart.
         /// A controller that stays on the bus for max_restart resets it.

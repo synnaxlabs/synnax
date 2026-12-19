@@ -187,6 +187,23 @@ cc_library(
 )
 
 cc_test(
+    name = "write_task_test",
+    size = "small",
+    srcs = ["write_task_test.cpp"],
+    deps = [
+        ":sender",
+        ":tasks",
+        "//client/cpp/channel",
+        "//driver/bus/testutil",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "receiver_test",
     srcs = ["receiver_test.cpp"],
     deps = [
