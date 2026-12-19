@@ -536,20 +536,26 @@ func (e *engine) sourceSample(
 	at telem.TimeStamp,
 ) (r state.Ref, k int, found, spans bool, err error) {
 	r, spans, err = e.clockAt(source, at)
-	for err == nil && spans && r.Pointer.First <= at {
-		k, stamp, err := e.searchDataStamps(r.Segment.Clock, r.Pointer, at)
-		if err != nil {
+	if err != nil || !spans {
+		return state.Ref{}, 0, false, false, err
+	}
+	for ok := true; ok && r.Pointer.First <= at; {
+		var stamp telem.TimeStamp
+		if k, stamp, err = e.searchDataStamps(
+			r.Segment.Clock,
+			r.Pointer,
+			at,
+		); err != nil {
 			return state.Ref{}, 0, false, false, err
 		}
 		if stamp == at {
 			return r, k, true, false, nil
 		}
-		var ok bool
-		if r, ok, err = e.nextPointer(source, r.Pointer.Last+1); !ok {
-			break
+		if r, ok, err = e.nextPointer(source, r.Pointer.Last+1); err != nil {
+			return state.Ref{}, 0, false, false, err
 		}
 	}
-	return state.Ref{}, 0, false, spans, err
+	return state.Ref{}, 0, false, true, nil
 }
 
 // searchDataStamps returns the index in p, a pointer of data on clock, of the first
