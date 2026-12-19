@@ -110,6 +110,9 @@ func (s *session) handOff(
 	if !ok {
 		return false, err
 	}
+	// One hold of the lock covers the reads of the leads and the move, so no transfer
+	// lands between the reads of two keys to move the index without its data.
+	c.entry.mu.Lock()
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -125,9 +128,9 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
+		c.entry.mu.Unlock()
 		return true, nil
 	}
-	c.entry.mu.Lock()
 	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
 	c.entry.mu.Unlock()
 	switch {
