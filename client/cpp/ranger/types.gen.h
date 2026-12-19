@@ -30,8 +30,17 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/ranger/pb/ranger.pb.h"
-#include "core/pkg/service/ranger/pb/ranger.pb.h"
+namespace api::ranger::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::ranger::pb {
+class Range;
+class Where;
+}
 
 namespace synnax::ranger {
 

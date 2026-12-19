@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/http/device/device.h"
