@@ -72,7 +72,7 @@ func install() (err error) {
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(); err != nil {
+	if err = WriteConfig(ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 
@@ -331,7 +331,7 @@ func (s *synnaxService) Execute(
 	}
 	changes <- status
 
-	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins)
+	cfg, err := cmdstart.GetCoreConfigFromViper(s.ins, ConfigPath())
 	if err != nil {
 		return s.fail(err)
 	}
@@ -416,7 +416,11 @@ func Run() error {
 	if err := viper.ReadInConfig(); err != nil {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
-	return svc.Run(name, &synnaxService{ins: cmdinst.Configure()})
+	ins, err := cmdinst.Configure()
+	if err != nil {
+		return err
+	}
+	return svc.Run(name, &synnaxService{ins: ins})
 }
 
 // withManager connects to the service manager and calls f with it.

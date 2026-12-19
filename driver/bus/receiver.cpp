@@ -217,6 +217,11 @@ void Receiver::parse(
         err = this->reader.failures().front().error;
     if (err && warning.empty())
         warning = {.message = "Failed to decode message", .description = err.data()};
+    if (auto stall = this->reader.stall_warning(); !stall.empty() && warning.empty())
+        warning = {
+            .message = "Index timestamps not increasing",
+            .description = std::move(stall),
+        };
 }
 
 std::size_t

@@ -204,7 +204,7 @@ x::telem::Frame frame(
 /// @brief returns the payloads that w sends for fr, and expects no error.
 std::vector<std::string> sent(Writer &w, const x::telem::Frame &fr) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -221,7 +221,7 @@ void assert_refuses_command(
     const std::string &text
 ) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -366,7 +366,7 @@ TEST(Writer, DropRefusedCommands) {
 TEST(Writer, StopOnSendError) {
     auto w = ASSERT_NIL_P(setpoints().create());
     int calls = 0;
-    const auto [error, refused] = w.write(
+    const auto [error, refused, _] = w.write(
         frame(2, x::telem::Series(std::vector<double>{1, 2}), 3, x::telem::Series(1.0)),
         [&](std::span<const std::uint8_t>) {
             calls++;
@@ -392,10 +392,18 @@ TEST(Writer, KeepCommands) {
     c.bind(a, 2);
     c.bind(at("b", 1), 3);
     auto w = ASSERT_NIL_P(c.create());
-    ASSERT_NIL(w.keep(frame(2, x::telem::Series(std::vector<double>{1, 2}))));
-    const auto refused = w.keep(frame(2, x::telem::Series(11.0)));
-    ASSERT_OCCURRED_AS(refused, x::errors::VALIDATION);
-    EXPECT_EQ(refused.data(), "message cmd: field a: 11 is above the max 10");
+    const auto good = w.keep(frame(2, x::telem::Series(std::vector<double>{1, 2})));
+    ASSERT_NIL(good.refused);
+    EXPECT_TRUE(good.refused_channels.empty());
+    const auto bad = w.keep(frame(
+        2,
+        x::telem::Series(std::vector<double>{11, 12}),
+        3,
+        x::telem::Series(4.0)
+    ));
+    ASSERT_OCCURRED_AS(bad.refused, x::errors::VALIDATION);
+    EXPECT_EQ(bad.refused.data(), "message cmd: field a: 11 is above the max 10");
+    EXPECT_EQ(bad.refused_channels, std::vector<synnax::channel::Key>{2});
     EXPECT_EQ(
         sent(w, frame(3, x::telem::Series(5.0))),
         (std::vector<std::string>{"2,5"})
@@ -418,7 +426,7 @@ TEST(Writer, EncodeLastCommands) {
     };
     ASSERT_NIL(w.encode(send));
     EXPECT_TRUE(out.empty());
-    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))));
+    ASSERT_NIL(w.keep(frame(2, x::telem::Series(1.0))).refused);
     ASSERT_NIL(w.encode(send));
     ASSERT_NIL(w.encode(send));
     EXPECT_EQ(out, (std::vector<std::string>{"1,5", "1,5"}));
@@ -830,7 +838,7 @@ TEST(Writer, DropRefusedBinaryCommands) {
         "message cmd: field a: 11 is above the max 10"
     );
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(
+    const auto [error, refused, _] = w.write(
         frame(2, x::telem::Series(-1.0), 3, x::telem::Series(256.0)),
         [&](std::span<const std::uint8_t> p) {
             out.emplace_back(p.begin(), p.end());

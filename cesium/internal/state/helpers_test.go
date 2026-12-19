@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -159,6 +161,37 @@ func (a *appended) append(e *log.Entry) {
 	Expect(a.s.Durable(a.seq, records)).To(Succeed())
 }
 
+// all returns the records of each appended entry, in order.
+func (a *appended) all() [][]log.Record {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([][]log.Record, len(a.entries))
+	for i, b := range a.entries {
+		out[i] = decode(b)
+	}
+	return out
+}
+
+// replaceEntries returns the records of each appended entry that holds a Replace, in
+// order.
+func (a *appended) replaceEntries() [][]log.Record {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out [][]log.Record
+	for _, b := range a.entries {
+		records := decode(b)
+		if slices.ContainsFunc(records, func(r log.Record) bool {
+			_, ok := r.(*log.Replace)
+			return ok
+		}) {
+			out = append(out, records)
+		}
+	}
+	return out
+}
+
 // decode returns a copy of each record of the entry b, since the decoder reuses them.
 func decode(b []byte) []log.Record {
 	GinkgoHelper()
@@ -200,7 +233,7 @@ func (a *appended) reserves() []log.Reserve {
 
 func config(a *appended) state.Config {
 	return state.Config{
-		Versions: set.New[uint16](1),
+		Versions: set.New[uint16](0, 1),
 		Version:  1,
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
@@ -227,6 +260,11 @@ func segments(ch *state.Channel) []state.Segment {
 		out = append(out, *seg)
 	}
 	return out
+}
+
+// beMarked matches an error that is ref or carries its mark.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
 }
 
 // emptyChannel matches the Channel of a key that the state holds with no segment.
@@ -308,4 +346,36 @@ func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatche
 		"Key":      Equal(key),
 		"Sequence": Equal(sequence),
 	})
+}
+
+// deleteRange logs t in s through a delete, which puts back the part records that t
+// reaches.
+func deleteRange(s *state.State, t *log.Tombstone) {
+	GinkgoHelper()
+	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
+	d := MustSucceed(s.BeginDelete([]uint32{t.Key}, s.Drops(), start, end))
+	Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
+}
+
+// preloadOf returns a Preload of *s that gives record for key 6, and no record for each
+// other key.
+func preloadOf(
+	s **state.State,
+	record *state.Segment,
+) func([]state.Preload, state.Needs) ([]state.Preload, error) {
+	return func(_ []state.Preload, needs state.Needs) ([]state.Preload, error) {
+		pre := make([]state.Preload, len(needs.Keys))
+		for i, key := range needs.Keys {
+			pre[i] = state.Preload{
+				Key:       key,
+				Parts:     (*s).Parts(),
+				Kills:     (*s).Channel(key).Kills,
+				UserParts: (*s).Parts(),
+			}
+			if key == 6 {
+				pre[i].Segments = []state.Segment{*record}
+			}
+		}
+		return pre, nil
+	}
 }

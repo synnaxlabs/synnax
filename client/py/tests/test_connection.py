@@ -30,6 +30,7 @@ from synnax.connection import (
     _versions_compatible,
 )
 from synnax.license import State as LicenseState
+from tests.user import log_in
 from x.telem import TimeSpan, Timestamp
 
 
@@ -405,10 +406,8 @@ class TestClientShutdown:
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should stop the polling thread when an unclosed client is collected."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         thread = client.connectivity._thread
         # Sub-clients refer back to the client, so building one must not pin it.
         assert client.channels is not None
@@ -421,10 +420,8 @@ class TestClientShutdown:
 
     def test_close_idempotent(self, login_info: tuple[str, int, str, str]) -> None:
         """Should tolerate repeated close calls."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()

@@ -34,8 +34,75 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/icd/pb/icd.pb.h"
-#include "core/pkg/service/icd/pb/icd.pb.h"
+namespace api::icd::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+class Sample;
+class ShapesRequest;
+class ShapesResponse;
+}
+
+namespace service::icd::pb {
+class BaseField;
+class BinaryBaseField;
+class BinaryField;
+class BinaryFieldFloatPayload;
+class BinaryFieldIntegerPayload;
+class BinaryFieldUnsignedPayload;
+class Checksum;
+class Framing;
+class FramingCobsPayload;
+class FramingDelimitedPayload;
+class FramingFixedPayload;
+class FramingSlipPayload;
+class FramingSyncPayload;
+class ICD;
+class Identifier;
+class IdentifierCanPayload;
+class IdentifierFieldPayload;
+class JSONBaseField;
+class JSONBaseMatch;
+class JSONField;
+class JSONFieldBooleanPayload;
+class JSONFieldBytesPayload;
+class JSONFieldFloatPayload;
+class JSONFieldIntegerPayload;
+class JSONFieldJsonPayload;
+class JSONFieldStringPayload;
+class JSONFieldTimestampPayload;
+class JSONFieldUnsignedPayload;
+class JSONFieldUuidPayload;
+class JSONMatch;
+class JSONMatchBooleanPayload;
+class JSONMatchFloatPayload;
+class JSONMatchIntegerPayload;
+class JSONMatchPresentPayload;
+class JSONMatchStringPayload;
+class JSONMatchUnsignedPayload;
+class Message;
+class Payload;
+class PayloadBinaryPayload;
+class PayloadJsonPayload;
+class PayloadTextPayload;
+class RawValue;
+class RawValueIntegerPayload;
+class RawValueUnsignedPayload;
+class States;
+class TextBaseField;
+class TextField;
+class TextFieldDelimitedPayload;
+class TextFieldTaggedPayload;
+class TimestampDefault;
+class TimestampDefaultConstantPayload;
+class TimestampDefaultNowPayload;
+class UUIDDefault;
+class UUIDDefaultConstantPayload;
+class UUIDDefaultRandomPayload;
+class Where;
+class Word;
+}
 
 namespace synnax::icd {
 

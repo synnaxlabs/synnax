@@ -21,7 +21,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "x/go/control/pb/control.pb.h"
+namespace x::control::pb {
+class Subject;
+}
 
 namespace x::control {
 

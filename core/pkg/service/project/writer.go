@@ -72,20 +72,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
-			if lo.FromPtr(next.Group) == lo.FromPtr(p.Group) {
-				return &next, nil
-			}
-			if err = group.CheckMember(
-				ctx,
-				w.tx,
-				next.Group,
-				resource.TypeProject,
-				nil,
-			); err != nil {
-				return nil, err
+			if lo.FromPtr(next.Group) != lo.FromPtr(p.Group) {
+				if err := group.CheckMember(
+					ctx,
+					w.tx,
+					next.Group,
+					resource.TypeProject,
+					nil,
+				); err != nil {
+					return nil, err
+				}
 			}
 			return &next, nil
 		}).

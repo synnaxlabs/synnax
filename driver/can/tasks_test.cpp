@@ -511,8 +511,8 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     const auto st = down_status();
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
-        "can0 is down. To bring it up, run 'ip link set can0 up type can bitrate "
-        "500000' as root. Next retry 1/∞ in"
+        "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
+        "500000` as root. Next retry 1/∞ in"
     ));
     tsk.stop("stop", true);
 }

@@ -2,8 +2,8 @@
 title: "Export data"
 heading: "Export data"
 description:
-  "Download channel data from a range or a line plot as a CSV file, or export it in
-  code."
+  "Download channel data from a range or a line plot as a CSV or NI TDMS file, or export
+  it in code."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -13,24 +13,24 @@ import { Client } from "@/components/client";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The Console exports channel data as a CSV file. You can export the data of a
-[range](/reference/ranges), of a [line plot](/reference/visualize/line-plots), or of a
-region that you select on a line plot. Each way opens the same download dialog. To send
-data to Sift instead, see [Send data to Sift](/reference/ranges/sift).
+The Console exports channel data as a CSV file or an NI TDMS file. You can export the
+data of a [range](/reference/ranges), of a [line plot](/reference/visualize/line-plots),
+or of a region that you select on a line plot. Each way opens the same download dialog.
+To send data to Sift instead, see [Send data to Sift](/reference/ranges/sift).
 
 <Divider.Divider x />
 
 ## Export a range
 
 1. Open the [range overview](/reference/ranges/find#range-overview).
-2. Click <Icon.CSV /> (**Download as CSV**) at the top of the overview.
-3. In the dialog, select the channels to export.
+2. Click <Icon.DownloadData /> (**Download data**) at the top of the overview.
+3. In the dialog, select the channels to export and the format.
 4. Click **Download**, then choose where to save the file.
 
 The dialog uses the start and end of the range. It has no channels selected, because a
 range does not hold a list of channels.
 
-To export several ranges, select them, right-click one, and select **Download as CSV**.
+To export several ranges, select them, right-click one, and select **Download data**.
 The file holds only the data in those ranges, in time order.
 
 <Divider.Divider x />
@@ -41,20 +41,20 @@ When you export from a line plot, the dialog selects the channels of the plot fo
 
 ### Whole line plot
 
-Open the component toolbar of the line plot and click <Icon.CSV />. The dialog selects
-the X and Y channels of the plot. Its time span covers all the ranges on the plot, and a
-live window ends at the newest sample of the plot's channels.
+Open the component toolbar of the line plot and click <Icon.DownloadData />. The dialog
+selects the X and Y channels of the plot. Its time span covers all the ranges on the
+plot, and a live window ends at the newest sample of the plot's channels.
 
 ### Selected region
 
 1. [Select a region](/reference/visualize/line-plots#select-a-region) of the line plot.
-2. Right-click the selection and select **Download region as CSV**.
+2. Right-click the selection and select **Download region**.
 
 The dialog uses the start and end of the selection.
 
 ### Range bar
 
-Right-click a range bar on the line plot and select **Download as CSV**. The dialog uses
+Right-click a range bar on the line plot and select **Download data**. The dialog uses
 the start and end of that range.
 
 <Divider.Divider x />
@@ -70,6 +70,8 @@ The download dialog has these fields:
   each span in time order, and you cannot change them. To export another span, select a
   region of a line plot.
 - **Channels**: The channels to export. Virtual channels are not in the list.
+- **Format**: CSV or TDMS. The default is CSV. See [CSV format](#csv-format) and
+  [TDMS format](#tdms-format).
 - **Downsample factor**: Keeps one sample of every N samples. It is a whole number, 1 or
   more. The default is 1, which keeps all samples.
 
@@ -96,12 +98,29 @@ before the start time. Press **Ctrl+Enter** (**Cmd+Enter** on macOS) to download
 
 <Divider.Divider x />
 
+## TDMS format
+
+A TDMS file opens in NI tools such as LabVIEW and DIAdem.
+
+- The `time` group holds a `time` channel with one timestamp per row, then the float
+  channels.
+- An index channel has no channel of its own. Its timestamps are in the `time` channel.
+- A float channel holds NaN where it has no sample. NI tools read NaN as no value.
+- Each channel of a different data type gets a group of its own, with a `time` channel
+  of the timestamps of its samples, then the samples.
+
+<Divider.Divider x />
+
 ## Export data in code
 
 A script exports data on a schedule, or as the last step of a test. The Core writes the
 file, so the script never holds the whole export in memory.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps are in "Export a range" and "Export from a line plot".',
+  }}
+>
 
   <Fragment slot="python">
 
@@ -127,7 +146,7 @@ await csv.pipeTo(Writable.toWeb(createWriteStream("test.csv")));
 
 </Client.Tabs>
 
-The file has the same format as a Console export. The clients can also write an NI TDMS
-file. See [export to CSV](/reference/client/read-data#export-to-csv) and
+The file has the same format as a Console export. See
+[export to CSV](/reference/client/read-data#export-to-csv) and
 [export to TDMS](/reference/client/read-data#export-to-tdms), which use the Python or
 TypeScript client.

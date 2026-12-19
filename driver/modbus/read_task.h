@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "client/cpp/modbus/json.gen.h"
+#include "client/cpp/synnax.h"
 
 #include "driver/common/read_task.h"
 #include "driver/common/sample_clock.h"
@@ -495,6 +496,7 @@ public:
             const auto start = this->sample_clock.wait(breaker);
             for (const auto &op: this->config.readers)
                 if (res.error = op->read(this->dev, fr, offset); res.error) {
+                    fr.clear();
                     if (!breaker.running())
                         res.error = driver::errors::NOMINAL_SHUTDOWN_ERROR;
                     return res;

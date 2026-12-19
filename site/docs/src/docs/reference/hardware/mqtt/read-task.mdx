@@ -66,8 +66,8 @@ into a new ICD named after the task, with one message for each topic.
 
 1. In the devices toolbar, right-click the broker and select **Create read task**. You
    can also run the "Create MQTT read task" command.
-2. Click **Add data**. The dialog listens to the broker for 3 seconds and lists the
-   topics that it saw.
+2. Click **Add data**. The dialog listens to the broker for up to 3 seconds and lists
+   the topics that it saw. It stops early when the list is full.
 3. Select a topic to see the last value and the type of each field, then select the
    values to read. For a topic that publishes rarely, click **Add a topic by name**,
    enter the topic, and click **Add**.
@@ -353,7 +353,11 @@ quality of service 1.
 In code, bind the timestamp field to the index channel, and put the key of the field in
 `index` on the message:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: 'The Console steps start at "To read the time from the payload".',
+  }}
+>
   <Fragment slot="python">
 
 ```python

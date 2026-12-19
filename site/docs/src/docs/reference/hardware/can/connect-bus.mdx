@@ -115,7 +115,16 @@ interface, the Driver checks only CAN FD.
 
 ## Find and delete buses
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs>
+  <Fragment slot="console">
+
+In the [devices toolbar](/reference/hardware/devices#devices-toolbar), each bus shows
+under the Driver that connects to it. Hover over its status dot to see its status.
+
+To delete buses, select them, right-click one, and select **Delete**. Then click
+**Delete** to confirm.
+
+  </Fragment>
   <Fragment slot="python">
 
 ```python
@@ -144,15 +153,16 @@ While a task on the bus runs, the Driver reports the health of the bus. The Cons
 shows it as a dot in the list of buses, and as a badge on the selected bus. Hover over
 either one for the details.
 
-| Message           | Meaning                                                                     |
-| ----------------- | --------------------------------------------------------------------------- |
-| Connected         | The bus works.                                                              |
-| Bus errors        | The controller counts many errors.                                          |
-| Error passive     | The controller counted too many errors to signal new ones.                  |
-| Bus off           | The controller left the bus after too many errors. No frame goes in or out. |
-| Adapter not found | The computer has no interface with the name in **Interface**.               |
-| Adapter not ready | The interface is down, or its settings do not match the bus.                |
-| Bus not connected | No task on the bus runs.                                                    |
+| Message                | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| Connected              | The bus works.                                                              |
+| Bus errors             | The controller counts many errors.                                          |
+| Error passive          | The controller counted too many errors to signal new ones.                  |
+| Bus off                | The controller left the bus after too many errors. No frame goes in or out. |
+| Adapter not found      | The computer has no interface with the name in **Interface**.               |
+| Adapter not ready      | The interface is down, or its settings do not match the bus.                |
+| Bus not connected      | The last task on the bus stopped.                                           |
+| Waiting for the Driver | No task opened the bus since you created it.                                |
 
 In a client, pass `include_status=True`. The status details also count the error frames
 on the bus, the frames that the computer dropped, and the frames that the adapter lost.
@@ -182,7 +192,7 @@ Check the name with `ip link show`.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. To bring it up, run '<command>' as root."}>
+<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
 The interface exists, but it is not up.
@@ -195,7 +205,7 @@ Run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run '<command>' as root."}>
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -227,7 +237,7 @@ message says that the Driver cannot, run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"The kernel of this host has no CAN support. Run 'modprobe can_raw' as root."}>
+<Problem.Item message={"The kernel of this host has no CAN support. Run `modprobe can_raw` as root."}>
 <Problem.Cause>
 
 The kernel has no CAN modules loaded.

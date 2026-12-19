@@ -146,6 +146,7 @@ SYNNAX_DRIVER_POLL_INTERVAL=1
 SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
+SYNNAX_DRIVER_CALCULATION_RELOAD_DELAY=0.1
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
 SYNNAX_DRIVER_RENEW_LEAD=0.2
 SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10s
@@ -167,8 +168,8 @@ SYNNAX_DRIVER_SPILL_SIZE=67108864
 To learn what each parameter does, see [Parameters](#parameters).
 
 The embedded Driver of a Core ignores the variables that set the connection: `HOST`,
-`PORT`, `USERNAME`, `PASSWORD`, `API_KEY`, `SECURE`, and `CA_CERT`, each with the
-`SYNNAX_DRIVER_` prefix. It always connects to its own Core.
+`PORT`, `USERNAME`, `PASSWORD`, `API_KEY`, `INSECURE`, `SECURE`, and `CA_CERT`, each
+with the `SYNNAX_DRIVER_` prefix. It always connects to its own Core.
 
 ### Environment file
 
@@ -246,6 +247,9 @@ The file cannot hold comments.
     "shutdown_timeout": 30,
     "worker_count": 4,
     "core_warning_delay": 30
+  },
+  "arc": {
+    "calculation_reload_delay": 0.1
   },
   "api_key": {
     "renew_lead": 0.2,
@@ -572,6 +576,12 @@ names.
   The number of bytes of spooled frames that the Driver sends to the Core before it
   marks them as sent. After a restart, the Driver can send these bytes again. Use a
   value greater than 0. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="calculation_reload_delay" default="0.1">
+  The time, or number of seconds, that an Arc task waits after a calculated channel
+  changes before it loads its calculations again. Changes in that time load once. Use
+  zero or more. In the configuration file, it goes in `arc`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">

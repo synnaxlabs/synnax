@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -249,7 +248,8 @@ export class Channel {
   }
 
   /**
-   * Writes telemetry to the channel starting at the given timestamp.
+   * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
+   * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
    */
   async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
@@ -271,10 +271,7 @@ export class Channel {
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
@@ -525,13 +522,14 @@ export class Client extends query.Retriever<
 
   /**
    * Creates a single channel with the given properties.
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channel - The properties of the channel. `name` is a human-readable name.
+   * `dataType` is the data type of its samples. `index` is the key of the index channel
+   * that stores its timestamps: create the index channel first, and leave `index` out
+   * for an index channel or a virtual channel. `isIndex` is true for an index channel,
+   * which must have the data type `DataType.TIMESTAMP`. See
+   * https://docs.synnaxlabs.com/reference/channels.
+   * @param options - Set `retrieveIfNameExists` to true to return the channel of the
+   * same name in the same group, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
@@ -557,15 +555,9 @@ export class Client extends query.Retriever<
   /**
    * Creates multiple channels with the given properties. The order of the channels
    * returned is guaranteed to match the order of the channels passed in.
-   * @param channels - An array of channel properties to create. For each channel, the
-   * following properties should be considered:
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channels - The properties of each channel, as for a single channel.
+   * @param options - Set `retrieveIfNameExists` to true to return each channel of the
+   * same name in the same group, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 

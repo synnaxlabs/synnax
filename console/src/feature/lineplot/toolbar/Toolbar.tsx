@@ -17,7 +17,7 @@ import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Access, LinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { CSV } from "@/feature/lineplot/csv";
+import { Download } from "@/feature/lineplot/download";
 import { Annotations } from "@/feature/lineplot/toolbar/Annotations";
 import { Axes } from "@/feature/lineplot/toolbar/Axes";
 import { Data } from "@/feature/lineplot/toolbar/Data";
@@ -44,7 +44,7 @@ const Internal = (): ReactElement => {
       }),
     );
   };
-  const downloadAsCSV = CSV.useDownloadPlot(key);
+  const download = Download.usePlot(key);
   const x1 = LinePlot.useXAxis({ axisKey: "x1" });
   const relative = LinePlot.isRelative(x1);
   return (
@@ -63,12 +63,12 @@ const Internal = (): ReactElement => {
             >
               {!relative && (
                 <Button.Button
-                  tooltip="Download as CSV"
+                  tooltip="Download data"
                   size="medium"
                   variant="text"
-                  onClick={downloadAsCSV}
+                  onClick={download}
                 >
-                  <Icon.CSV />
+                  <Icon.DownloadData />
                 </Button.Button>
               )}
               <Export.ToolbarButton id={lineplot.resourceID(key)} />

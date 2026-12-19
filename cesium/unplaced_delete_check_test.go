@@ -36,6 +36,9 @@ var _ = Describe("Check: a delete over a domain with no place", func() {
 		clock, value cesium.ChannelKey
 	)
 	BeforeEach(func() {
+		DeferCleanup(func() { disk = nil })
+	})
+	BeforeEach(func() {
 		disk = WrapFaultyFS(xfs.NewMem())
 		clock, value = GenerateChannelKey(), GenerateChannelKey()
 	})

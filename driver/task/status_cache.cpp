@@ -23,6 +23,7 @@
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
+#include "client/cpp/synnax.h"
 #include "client/cpp/tcp/server/server.h"
 #include "client/cpp/tcp/server/types.gen.h"
 #include "client/cpp/websocket/server/server.h"

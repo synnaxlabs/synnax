@@ -14,20 +14,25 @@ import (
 	"math/rand/v2"
 	"os"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
-// and keeps in end the furthest end of a write to the file of log 1.
+// and keeps in end the furthest end of a synced write to the file of log 1.
 type noNextLogFS struct {
 	xfs.FS
 	end *atomic.Int64
@@ -50,7 +55,7 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return liveLogFile{File: file, end: f.end}, nil
+		return &liveLogFile{File: file, end: f.end}, nil
 	}
 	return f.FS.Open(name, flag)
 }
@@ -130,7 +135,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
@@ -154,7 +159,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(noNextLogFS{FS: disk, end: end}),
+				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
@@ -164,30 +169,39 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			return disk, db, end, GoRun(ctx, db.Run)
 		}
 
+		exhaust := func(ctx SpecContext, db *cesium.DB, end *atomic.Int64) {
+			GinkgoHelper()
+			Expect(fillLog(ctx, db, 1, func() (bool, error) {
+				return false, nil
+			})).To(full)
+			// The commits stop at the delete reserve, which deletes then fill.
+			channels := make([]cesium.Channel, 400)
+			for i := range channels {
+				channels[i] = cesium.Channel{
+					Key:      cesium.ChannelKey(1000 + i),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}
+			}
+			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			var err error
+			for i := 0; err == nil; i++ {
+				Expect(i).To(BeNumerically("<", len(channels)))
+				err = db.Delete([]cesium.ChannelKey{channels[i].Key})
+			}
+			Expect(err).To(full)
+			// The log answers the refused delete before it writes the idle mark of the
+			// last delete that fit. The mark takes the second to last block, so the
+			// Restart of a recovery starts in the last block.
+			Eventually(end.Load).Should(BeNumerically(">", size-2*log.BlockSize))
+		}
+
 		It(
 			"Should keep the Restart in a full log, whose last two blocks only marks "+
 				"and the Restart may take",
 			func(ctx SpecContext) {
-				disk, db, _, stop := opened(ctx)
-				Expect(fillLog(ctx, db, 1, func() (bool, error) {
-					return false, nil
-				})).To(full)
-				// The commits stop at the delete reserve, which deletes then fill.
-				channels := make([]cesium.Channel, 400)
-				for i := range channels {
-					channels[i] = cesium.Channel{
-						Key:      cesium.ChannelKey(1000 + i),
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					}
-				}
-				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
-				var err error
-				for i := 0; err == nil; i++ {
-					Expect(i).To(BeNumerically("<", len(channels)))
-					err = db.Delete([]cesium.ChannelKey{channels[i].Key})
-				}
-				Expect(err).To(full)
+				disk, db, end, stop := opened(ctx)
+				exhaust(ctx, db, end)
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				Expect(recovered(ctx, image)).To(BeNil())
@@ -210,4 +224,177 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				// The head of log 2 must not hold the Restart that log 2 holds.
 				Expect(recovered(ctx, image)).To(HaveLen(int(size)))
 			})
+
+		It("Should keep a repair pending across Close and put it first in the "+
+			"next log when space returns", func(ctx SpecContext) {
+			const clock = cesium.ChannelKey(2)
+			// kept is the count of samples in the first full block of a data
+			// segment, which a repair of the tail after it keeps.
+			const kept = segment.BlockSize / 8
+			disk, db, end, stop := opened(ctx)
+			keys := make([]cesium.ChannelKey, 101)
+			chs := make([]cesium.Channel, len(keys))
+			for i := range keys {
+				keys[i] = clock + cesium.ChannelKey(i)
+				chs[i] = cesium.Channel{
+					Key:      keys[i],
+					Index:    clock,
+					DataType: telem.Int64T,
+				}
+			}
+			chs[0] = cesium.Channel{
+				Key:      clock,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
+			Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
+			stamps := make([]telem.TimeStamp, kept+2)
+			values := make([]int64, len(stamps))
+			for i := range stamps {
+				stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, int64(i)
+			}
+			series := make([]telem.Series, len(keys))
+			series[0] = telem.NewSeries(stamps)
+			for i := 1; i < len(series); i++ {
+				series[i] = telem.NewSeries(values)
+			}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    clock,
+				Start:    telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			Expect(w.Close(ctx)).To(Succeed())
+			exhaust(ctx, db, end)
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+			// A crash lost the last byte of each data segment.
+			for _, key := range keys[1:] {
+				names := filesEnding(image, key, ".seg")
+				Expect(names).To(HaveLen(1))
+				f := MustSucceed(image.Open(
+					channelKeyToPath(key)+"/"+names[0],
+					os.O_RDWR,
+				))
+				last := MustSucceed(f.Stat()).Size() - 1
+				Expect(f.Truncate(last)).To(Succeed())
+				Expect(f.Sync()).To(Succeed())
+				Expect(f.Close()).To(Succeed())
+			}
+			// repaired checks that the repair dropped the tail of each key and kept
+			// the samples before it.
+			repaired := func(db *cesium.DB) {
+				GinkgoHelper()
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+				read := make([]telem.TimeStamp, 0, kept)
+				for _, s := range fr.Get(clock).Series {
+					read = append(read, s.Unmarshal[telem.TimeStamp]()...)
+				}
+				Expect(read).To(Equal(stamps[:kept]))
+				for _, key := range keys[1:] {
+					got := make([]int64, 0, kept)
+					for _, s := range fr.Get(key).Series {
+						got = append(got, s.Unmarshal[int64]()...)
+					}
+					Expect(got).To(Equal(values[:kept]), "key %d", key)
+				}
+			}
+			timer := timetestutil.NewClock(time.Unix(1_000_000, 0))
+			noSpace, reported := &atomic.Bool{}, &atomic.Bool{}
+			noSpace.Store(true)
+			open := func(fs xfs.FS) *cesium.DB {
+				GinkgoHelper()
+				return MustSucceed(cesium.Open(
+					ctx, "",
+					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
+					cesium.WithPointerLog(),
+					cesium.WithClock(timer),
+					cesium.WithRandom(rand.NewPCG(1, 2)),
+					cesium.WithLogFileSize(2*size),
+					cesium.WithErrorHandler(func(err error) {
+						if errors.Is(err, syscall.ENOSPC) {
+							reported.Store(true)
+						}
+					}),
+				))
+			}
+			// A pending repair must leave the replayed clock intact. Even a clean
+			// Close must leave the next open to check the damaged segments again.
+			live := MustSucceed(xfs.ReadFile(image, log.Name(1)))
+			for attempt := range 2 {
+				reported.Store(false)
+				db = open(image)
+				stop = GoRun(ctx, db.Run)
+				Eventually(reported.Load).Should(BeTrue())
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock))
+				Expect(fr.Get(clock).Len()).To(BeEquivalentTo(len(stamps)))
+				Expect(db.DeleteTimeRange(ctx, keys, telem.TimeRangeMax)).
+					To(MatchError(ContainSubstring("repair pending")))
+				Expect(image.Exists(checkpoint.Name(2))).To(BeFalse())
+				if attempt == 0 {
+					Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+					Expect(
+						MustSucceed(xfs.ReadFile(image, log.Name(1))),
+					).To(Equal(live))
+				}
+			}
+			noSpace.Store(false)
+			Eventually(func() error {
+				timer.Advance(time.Second)
+				_, _, err := checkpoint.Read(image, 2)
+				return err
+			}).WithTimeout(time.Minute).Should(Succeed())
+			repaired(db)
+			crashed := MustSucceed(image.Crash(fault.CrashConfig{}))
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+			checkRepairHead(image, keys, len(stamps), 2*size)
+			db = open(crashed)
+			repaired(db)
+			Expect(errors.Join(GoRun(ctx, db.Run)(), db.Close(ctx))).To(Succeed())
+		}, SpecTimeout(3*time.Minute))
 	})
+
+// The new head precedes every cut. A head after the cuts with its sequence moved
+// back would give the same samples on replay, but would no longer describe that point.
+func checkRepairHead(fs xfs.FS, keys []cesium.ChannelKey, n, size int) {
+	GinkgoHelper()
+	h, snapshot := MustSucceed2(checkpoint.Read(fs, 2))
+	seen := 0
+	for _, ch := range snapshot.Channels {
+		if ch.Key < keys[0] || ch.Key > keys[len(keys)-1] {
+			continue
+		}
+		for seg := range ch.All() {
+			Expect(seg.Sealed).To(BeFalse())
+			Expect(seg.Length).To(BeEquivalentTo(8 * n))
+			Expect(seg.Pointers.Len()).To(Equal(1))
+			Expect(seg.Pointers.At(0).Samples).To(BeEquivalentTo(n))
+			seen++
+		}
+	}
+	Expect(seen).To(Equal(len(keys)))
+	b := MustSucceed(xfs.ReadFile(fs, log.Name(2)))
+	Expect(b).To(HaveLen(size))
+	f := MustSucceed(log.DecodeFrame(b[log.FramesStart:], h.DB, 2, log.FramesStart))
+	Expect(f.Sequence).To(Equal(snapshot.Sequence + 1))
+	Expect(f.Count).To(Equal(uint32(1)))
+	var d log.Decoder
+	Expect(MustSucceed(d.Reset(f.Entries))).To(Equal(len(f.Entries)))
+	var cut []cesium.ChannelKey
+	for {
+		rec, ok := MustSucceed2(d.Next())
+		Expect(ok).To(BeTrue())
+		if _, restart := rec.(*log.Restart); restart {
+			break
+		}
+		tomb, ok := rec.(*log.Tombstone)
+		Expect(ok).To(BeTrue())
+		cut = append(cut, tomb.Key)
+	}
+	Expect(cut).To(ConsistOf(keys))
+	Expect(cut[len(cut)-1]).To(Equal(keys[0]))
+	_, more := MustSucceed2(d.Next())
+	Expect(more).To(BeFalse())
+}

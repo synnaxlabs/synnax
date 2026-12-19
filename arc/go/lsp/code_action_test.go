@@ -180,6 +180,38 @@ var _ = Describe("CodeAction", func() {
 			))
 		})
 
+		It(
+			"should delete the blank line above a declaration at the end",
+			func(ctx SpecContext) {
+				content := "import time\n\n" +
+					"sequence main() {\n" +
+					"    stage a {\n" +
+					"        time.wait(1s)\n" +
+					"    }\n" +
+					"\n" +
+					"    t0 := time.now()\n" +
+					"}\n\n" +
+					"true => main()\n"
+				OpenArcDocument(server, ctx, uri, content)
+				diags := client.Diagnostics()
+				Expect(diags).To(HaveLen(1))
+				actions := asCodeActions(
+					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+				)
+				Expect(actions).To(HaveLen(1))
+				Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+					"import time\n\n" +
+						"sequence main() {\n" +
+						"    t0 := time.now()\n" +
+						"    stage a {\n" +
+						"        time.wait(1s)\n" +
+						"    }\n" +
+						"}\n\n" +
+						"true => main()\n",
+				))
+			},
+		)
+
 		It("should move a dashed-name declaration", func(ctx SpecContext) {
 			server, uri, client = SetupTestServerWithClient(
 				lsp.Config{AllowDashedNames: true},

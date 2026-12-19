@@ -278,15 +278,7 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 		return
 	}
 	if stateful {
-		if expr == nil || sym.DefaultValue != nil {
-			return
-		}
-		if bound, _ := rhsBindsChannel(ctx, expr); bound {
-			rejectStatefulChannelInit(ctx.Diagnostics, ctx.AST.StatefulVariable())
-			return
-		}
-		flow.AnalyzeSingleExpression(ctx.Child(expr))
-		flow.BindOutput(ctx, expr, sym.Type)
+		bindStatefulInit(ctx, sym, expr)
 		return
 	}
 	// Channel read/write and folded initializers already carry their value.
@@ -326,6 +318,24 @@ func inferVarKind(ctx context.Context[parser.IVariableDeclarationContext]) {
 			sym.Type = types.ReadChan(sym.Type)
 		}
 	}
+}
+
+// bindStatefulInit binds the output of the initializer expr of the stateful variable
+// sym, and rejects an initializer that binds a channel.
+func bindStatefulInit(
+	ctx context.Context[parser.IVariableDeclarationContext],
+	sym *symbol.Symbol,
+	expr parser.IExpressionContext,
+) {
+	if expr == nil || sym.DefaultValue != nil {
+		return
+	}
+	if bound, _ := rhsBindsChannel(ctx, expr); bound {
+		rejectStatefulChannelInit(ctx.Diagnostics, ctx.AST.StatefulVariable())
+		return
+	}
+	flow.AnalyzeSingleExpression(ctx.Child(expr))
+	flow.BindOutput(ctx, expr, sym.Type)
 }
 
 // rhsTracksChannel reports whether expr binds a channel or reads one via a
@@ -486,66 +496,105 @@ func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 	expr parser.IExpressionContext,
 	typeCtx parser.ITypeContext,
 ) types.Type {
-	if typeCtx != nil {
-		varType, err := atypes.InferFromTypeContext(typeCtx)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return types.Type{}
-		}
+	if typeCtx == nil {
 		if expr != nil {
-			exprType := atypes.InferFromExpression(ctx.Child(expr))
-			if exprType.IsValid() && varType.IsValid() {
-				// A declaration with no unit takes the unit of its value.
-				if value := varType.Unwrap(); value.IsNumeric() && value.Unit == nil {
-					varType = types.WithUnit(varType, exprType.Unwrap().Unit)
-				}
-				if _, ok := checkUnits(
-					ctx, name, ctx.AST, expr, exprType, varType,
-				); !ok {
-					return types.Type{}
-				}
-				// Check magnitude safety for unit conversions (warnings only)
-				if varType.Unit != nil && exprType.Unit != nil {
-					units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-				}
-
-				// If either type is a type variable, add a constraint instead of
-				// checking directly
-				if exprType.Kind == types.KindVariable ||
-					varType.Kind == types.KindVariable {
-					if err := atypes.Check(
-						ctx.Constraints,
-						varType,
-						exprType,
-						ctx.AST,
-						"assignment type compatibility",
-					); err != nil {
-						ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-						return types.Type{}
-					}
-				} else {
-					isLiteral := isLiteralExpression(ctx.Child(expr))
-					if (isLiteral && !atypes.LiteralAssignmentCompatible(ctx.Constraints, varType, exprType, ctx.AST)) ||
-						(!isLiteral && !assignable(varType, exprType)) {
-						ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-							ctx.AST,
-							"type mismatch: cannot assign %s to '%s' (type %s)",
-							exprType,
-							name,
-							varType,
-						))
-						return types.Type{}
-					}
-				}
-			}
+			return atypes.InferFromExpression(ctx.Child(expr))
 		}
+		ctx.Diagnostics.Add(
+			codes.UnresolvedType.Atf(ctx.AST, "no type declaration found"),
+		)
+		return types.Type{}
+	}
+	varType, err := atypes.InferFromTypeContext(typeCtx)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return types.Type{}
+	}
+	if expr == nil {
 		return varType
 	}
-	if expr != nil {
-		return atypes.InferFromExpression(ctx.Child(expr))
+	exprType := atypes.InferFromExpression(ctx.Child(expr))
+	if !exprType.IsValid() || !varType.IsValid() {
+		return varType
 	}
-	ctx.Diagnostics.Add(codes.UnresolvedType.Atf(ctx.AST, "no type declaration found"))
-	return types.Type{}
+	// A declaration with no unit takes the unit of its value.
+	if value := varType.Unwrap(); value.IsNumeric() && value.Unit == nil {
+		varType = types.WithUnit(varType, exprType.Unwrap().Unit)
+	}
+	if !checkDeclaredValue(ctx, name, expr, varType, exprType) {
+		return types.Type{}
+	}
+	return varType
+}
+
+// checkDeclaredValue reports whether a value of exprType can initialize the variable
+// name of varType, and adds a diagnostic when it cannot.
+func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	name string,
+	expr parser.IExpressionContext,
+	varType, exprType types.Type,
+) bool {
+	if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
+		return false
+	}
+	// Check magnitude safety for unit conversions (warnings only)
+	if varType.Unit != nil && exprType.Unit != nil {
+		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
+	}
+	mismatch := func() diagnostics.Diagnostic {
+		return codes.TypeMismatch.Atf(
+			ctx.AST,
+			"type mismatch: cannot assign %s to '%s' (type %s)",
+			exprType,
+			name,
+			varType,
+		)
+	}
+	return checkValueType(
+		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
+	)
+}
+
+// checkValueType reports whether a value of type value, from expr, can go into
+// target, and adds a diagnostic when it cannot. A type variable on either side adds a
+// constraint named by reason instead of a direct check. mismatch builds the diagnostic
+// of a failed direct check.
+func checkValueType[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	target, value types.Type,
+	expr parser.IExpressionContext,
+	reason string,
+	mismatch func() diagnostics.Diagnostic,
+) bool {
+	if value.Kind == types.KindVariable || target.Kind == types.KindVariable {
+		if err := atypes.Check(
+			ctx.Constraints,
+			target,
+			value,
+			ctx.AST,
+			reason,
+		); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+			return false
+		}
+		return true
+	}
+	var fits bool
+	if isLiteralExpression(ctx.Child(expr)) {
+		fits = atypes.LiteralAssignmentCompatible(
+			ctx.Constraints,
+			target,
+			value,
+			ctx.AST,
+		)
+	} else {
+		fits = assignable(target, value)
+	}
+	if !fits {
+		ctx.Diagnostics.Add(mismatch())
+	}
+	return fits
 }
 
 // assignable reports whether value can go into target. Unlike atypes.Compatible, it
@@ -625,28 +674,9 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	expr := ctx.AST.Expression()
 	rejectParameterAlias(ctx, expr)
 
-	if expr != nil && ctx.AST.Type_() == nil {
-		childCtx := ctx.Child(expr)
-		if chanSym := getChannelSymbol(childCtx); chanSym != nil {
-			// Global channel - create a variable that holds the channel key
-			// Use KindVariable so it gets a WASM local assigned
-			sourceID := chanSym.ID
-			chanType := chanSym.Type
-			chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
-			_, err := childCtx.Scope.Add(ctx, symbol.Symbol{
-				Name:     name,
-				Kind:     symbol.KindVariable,
-				Type:     chanType,
-				AST:      ctx.AST,
-				SourceID: &sourceID,
-			})
-			if err != nil {
-				ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			}
-			return
-		}
+	if expr != nil && ctx.AST.Type_() == nil && declareChannelAlias(ctx, name, expr) {
+		return
 	}
-
 	if expr != nil {
 		expression.Analyze(ctx.Child(expr))
 	}
@@ -688,6 +718,34 @@ func analyzeLocalVariable(ctx context.Context[parser.ILocalVariableContext]) {
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
+}
+
+// declareChannelAlias declares name as a variable that holds the key of the global
+// channel that expr names. It reports false when expr names no global channel.
+func declareChannelAlias(
+	ctx context.Context[parser.ILocalVariableContext],
+	name string,
+	expr parser.IExpressionContext,
+) bool {
+	childCtx := ctx.Child(expr)
+	chanSym := getChannelSymbol(childCtx)
+	if chanSym == nil {
+		return false
+	}
+	// Use KindVariable so it gets a WASM local assigned
+	sourceID := chanSym.ID
+	chanType := chanSym.Type
+	chanType.ChanDirection = types.ChanDirectionRead | types.ChanDirectionWrite
+	if _, err := childCtx.Scope.Add(ctx, symbol.Symbol{
+		Name:     name,
+		Kind:     symbol.KindVariable,
+		Type:     chanType,
+		AST:      ctx.AST,
+		SourceID: &sourceID,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+	}
+	return true
 }
 
 // rejectParameterAlias reports a declaration that aliases a channel parameter.
@@ -1030,13 +1088,40 @@ func analyzeForRange(
 		return
 	}
 
+	loopVarType, ok := rangeLoopType(ctx, argExprs)
+	if !ok {
+		return
+	}
+	_, err := ctx.Scope.Add(ctx, symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindLoopVariable,
+		Type: loopVarType,
+		AST:  clause,
+	})
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+
+	addHiddenLocal(ctx, clause, "__for_limit", loopVarType)
+	if len(argExprs) >= 3 {
+		addHiddenLocal(ctx, clause, "__for_step", loopVarType)
+	}
+}
+
+// rangeLoopType returns the type of the loop variable of a range() call with the
+// arguments argExprs, and false when an argument is not an integer.
+func rangeLoopType(
+	ctx context.Context[parser.IForStatementContext],
+	argExprs []parser.IExpressionContext,
+) (types.Type, bool) {
 	argTypes := make([]types.Type, 0, len(argExprs))
 	var loopVarType types.Type
 	for i, argExpr := range argExprs {
 		expression.Analyze(ctx.Child(argExpr))
 		argType := atypes.InferFromExpression(ctx.Child(argExpr))
 		if !argType.IsValid() {
-			return
+			return types.Type{}, false
 		}
 		if !argType.IsInteger() && !isIntegerLiteral(argType) {
 			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
@@ -1044,7 +1129,7 @@ func analyzeForRange(
 				"range() argument %d must be an integer type, got %s",
 				i+1, argType,
 			))
-			return
+			return types.Type{}, false
 		}
 		argTypes = append(argTypes, argType)
 		if !argType.IsInteger() {
@@ -1071,25 +1156,10 @@ func analyzeForRange(
 			argType, loopVarType, argExprs[i], "range() arguments must share one type",
 		); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return
+			return types.Type{}, false
 		}
 	}
-
-	_, err := ctx.Scope.Add(ctx, symbol.Symbol{
-		Name: name,
-		Kind: symbol.KindLoopVariable,
-		Type: loopVarType,
-		AST:  clause,
-	})
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
-	}
-
-	addHiddenLocal(ctx, clause, "__for_limit", loopVarType)
-	if len(argExprs) >= 3 {
-		addHiddenLocal(ctx, clause, "__for_step", loopVarType)
-	}
+	return loopVarType, true
 }
 
 func isIntegerLiteral(t types.Type) bool {
@@ -1182,102 +1252,15 @@ func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 	}
 	funcName := enclosingScope.Name
 	var expectedReturnType types.Type
-	if enclosingScope.Kind == symbol.KindFunction {
-		if param, ok := enclosingScope.Type.Outputs.Get(ir.DefaultOutputParam); ok {
-			expectedReturnType = param.Type
-		}
+	// A function with named outputs writes them and returns no value.
+	outputs := enclosingScope.Type.Outputs
+	if enclosingScope.Kind == symbol.KindFunction && len(outputs) == 1 &&
+		outputs[0].Name == ir.DefaultOutputParam {
+		expectedReturnType = outputs[0].Type
 	}
 	returnExpr := ctx.AST.Expression()
 	if returnExpr != nil {
-		expression.Analyze(ctx.Child(returnExpr))
-		actualReturnType := atypes.InferFromExpression(
-			ctx.Child(returnExpr).WithTypeHint(expectedReturnType),
-		).UnwrapChan()
-
-		// Check for void function first - this error applies even in type inference
-		// mode
-		if !expectedReturnType.IsValid() && !ctx.InTypeInferenceMode {
-			d := codes.ReturnValue.Atf(
-				ctx.AST,
-				"cannot return a value from a function with no return type",
-			).WithEdits("Remove value", formatter.Replace(ctx.AST, "return"))
-			fn, ok := enclosingScope.AST.(parser.IFunctionDeclarationContext)
-			if ok && fn.OutputType() == nil {
-				if source, ok := typeSource(actualReturnType); ok {
-					d = d.WithEdits(
-						"Add return type `"+source+"`",
-						formatter.InsertBefore(fn.Block(), source+" "),
-					)
-				}
-			}
-			ctx.Diagnostics.Add(d)
-			return
-		}
-
-		// Skip type compatibility validation in type inference mode - we're just
-		// collecting types
-		if ctx.InTypeInferenceMode {
-			return
-		}
-		if actualReturnType.IsValid() && expectedReturnType.IsValid() {
-			write := expression.Write{
-				AST:     ctx.AST,
-				Expr:    returnExpr,
-				Source:  actualReturnType,
-				Target:  expectedReturnType,
-				Subject: "the result of '" + funcName + "'",
-			}
-			if fn, ok := enclosingScope.AST.(parser.IFunctionDeclarationContext); ok &&
-				fn.OutputType() != nil {
-				write.Declaration = fn.OutputType().Type_()
-			}
-			if _, ok := expression.CheckUnits(ctx, write); !ok {
-				return
-			}
-			// If either type is a type variable, add a constraint instead of checking
-			// directly
-			if actualReturnType.Kind == types.KindVariable ||
-				expectedReturnType.Kind == types.KindVariable {
-				if err = atypes.Check(
-					ctx.Constraints,
-					expectedReturnType,
-					actualReturnType,
-					ctx.AST,
-					"return type compatibility",
-				); err != nil {
-					ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-					return
-				}
-			} else {
-				isLiteral := isLiteralExpression(ctx.Child(returnExpr))
-				if isLiteral {
-					if !atypes.LiteralAssignmentCompatible(
-						ctx.Constraints,
-						expectedReturnType,
-						actualReturnType,
-						ctx.AST,
-					) {
-						ctx.Diagnostics.Add(codes.TypeMismatch.Atf(ctx.AST,
-							"cannot return %s from '%s': expected %s",
-							actualReturnType,
-							funcName,
-							expectedReturnType,
-						))
-						return
-					}
-				} else {
-					if !assignable(expectedReturnType, actualReturnType) {
-						ctx.Diagnostics.Add(codes.TypeMismatch.Atf(ctx.AST,
-							"cannot return %s from '%s': expected %s",
-							actualReturnType,
-							funcName,
-							expectedReturnType,
-						))
-						return
-					}
-				}
-			}
-		}
+		analyzeReturnValue(ctx, enclosingScope, returnExpr, expectedReturnType)
 		return
 	}
 	if expectedReturnType.IsValid() {
@@ -1287,6 +1270,78 @@ func analyzeReturnStatement(ctx context.Context[parser.IReturnStatementContext])
 			expectedReturnType,
 		))
 	}
+}
+
+// analyzeReturnValue checks the value that a return statement in fn returns against
+// the expected return type of fn.
+func analyzeReturnValue(
+	ctx context.Context[parser.IReturnStatementContext],
+	fn *symbol.Symbol,
+	returnExpr parser.IExpressionContext,
+	expected types.Type,
+) {
+	expression.Analyze(ctx.Child(returnExpr))
+	actual := atypes.InferFromExpression(
+		ctx.Child(returnExpr).WithTypeHint(expected),
+	).UnwrapChan()
+	// Check for void function first - this error applies even in type inference mode
+	if !expected.IsValid() && !ctx.InTypeInferenceMode {
+		rejectVoidReturn(ctx, fn, actual)
+		return
+	}
+	// Skip type compatibility validation in type inference mode - we're just
+	// collecting types
+	if ctx.InTypeInferenceMode || !actual.IsValid() || !expected.IsValid() {
+		return
+	}
+	write := expression.Write{
+		AST:     ctx.AST,
+		Expr:    returnExpr,
+		Source:  actual,
+		Target:  expected,
+		Subject: "the result of '" + fn.Name + "'",
+	}
+	if decl, ok := fn.AST.(parser.IFunctionDeclarationContext); ok &&
+		decl.OutputType() != nil {
+		write.Declaration = decl.OutputType().Type_()
+	}
+	if _, ok := expression.CheckUnits(ctx, write); !ok {
+		return
+	}
+	checkValueType(
+		ctx, expected, actual, returnExpr, "return type compatibility",
+		func() diagnostics.Diagnostic {
+			return codes.TypeMismatch.Atf(ctx.AST,
+				"cannot return %s from '%s': expected %s",
+				actual,
+				fn.Name,
+				expected,
+			)
+		},
+	)
+}
+
+// rejectVoidReturn reports a value of type actual returned from fn, which has no
+// return type, with edits that remove the value or add the return type.
+func rejectVoidReturn(
+	ctx context.Context[parser.IReturnStatementContext],
+	fn *symbol.Symbol,
+	actual types.Type,
+) {
+	d := codes.ReturnValue.Atf(
+		ctx.AST,
+		"cannot return a value from a function with no return type",
+	).WithEdits("Remove value", formatter.Replace(ctx.AST, "return"))
+	decl, ok := fn.AST.(parser.IFunctionDeclarationContext)
+	if ok && decl.OutputType() == nil {
+		if source, ok := typeSource(actual); ok {
+			d = d.WithEdits(
+				"Add return type `"+source+"`",
+				formatter.InsertBefore(decl.Block(), source+" "),
+			)
+		}
+	}
+	ctx.Diagnostics.Add(d)
 }
 
 // analyzeExprReadReassignment re-points an expression-read variable at a new
@@ -1360,31 +1415,17 @@ func analyzeChannelAssignment(
 		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
 
-	// If either type is a type variable, add a constraint instead of checking directly
-	if exprType.Kind == types.KindVariable || chanValueType.Kind == types.KindVariable {
-		if err := atypes.Check(
-			ctx.Constraints,
-			chanValueType,
-			exprType,
-			ctx.AST,
-			"channel write type compatibility",
-		); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return
-		}
-	} else {
-		isLiteral := isLiteralExpression(ctx.Child(expr))
-		if (isLiteral && !atypes.LiteralAssignmentCompatible(ctx.Constraints, chanValueType, exprType, ctx.AST)) ||
-			(!isLiteral && !assignable(chanValueType, exprType)) {
-			channelName := parser.AssignmentName(ctx.AST).String()
-			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+	checkValueType(
+		ctx, chanValueType, exprType, expr, "channel write type compatibility",
+		func() diagnostics.Diagnostic {
+			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
 				exprType,
-				channelName,
+				parser.AssignmentName(ctx.AST).String(),
 				chanValueType,
-			))
-		}
-	}
+			)
+		},
+	)
 }
 
 // analyzeIndexedAssignment validates indexed assignment statements (series[i] = value).
@@ -1438,30 +1479,17 @@ func analyzeIndexedAssignment(
 		return
 	}
 
-	// If either type is a type variable, add a constraint instead of checking directly
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		if err := atypes.Check(
-			ctx.Constraints,
-			elemType,
-			exprType,
-			ctx.AST,
-			"indexed assignment type compatibility",
-		); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		}
-		return
-	}
-
-	isLiteral := isLiteralExpression(ctx.Child(valueExpr))
-	if (isLiteral && !atypes.LiteralAssignmentCompatible(ctx.Constraints, elemType, exprType, ctx.AST)) ||
-		(!isLiteral && !assignable(elemType, exprType)) {
-		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-			ctx.AST,
-			"type mismatch: cannot assign %s to series element of type %s",
-			exprType,
-			elemType,
-		))
-	}
+	checkValueType(
+		ctx, elemType, exprType, valueExpr, "indexed assignment type compatibility",
+		func() diagnostics.Diagnostic {
+			return codes.TypeMismatch.Atf(
+				ctx.AST,
+				"type mismatch: cannot assign %s to series element of type %s",
+				exprType,
+				elemType,
+			)
+		},
+	)
 }
 
 // analyzeIndexedCompoundAssignment validates indexed compound assignment statements
@@ -1491,22 +1519,7 @@ func analyzeIndexedCompoundAssignment(
 	}
 
 	elemType := *varScope.Type.Elem
-	if elemType.Kind == types.KindString {
-		if compoundOp.PLUS_ASSIGN() == nil {
-			ctx.Diagnostics.Add(
-				codes.InvalidOperand.Atf(
-					ctx.AST,
-					"string series elements only support += operator",
-				),
-			)
-			return
-		}
-	} else if !atypes.Numeric(ctx.Constraints, elemType, ctx.AST) {
-		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-			ctx.AST,
-			"compound assignment requires numeric element type, got %s",
-			elemType,
-		))
+	if !checkCompoundElem(ctx, elemType, compoundOp, "string series elements") {
 		return
 	}
 
@@ -1530,24 +1543,46 @@ func analyzeIndexedCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		if err := atypes.Check(ctx.Constraints, elemType, exprType, ctx.AST,
-			"indexed compound assignment type compatibility"); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		}
-		return
-	}
+	checkValueType(
+		ctx, elemType, exprType, expr, "indexed compound assignment type compatibility",
+		func() diagnostics.Diagnostic {
+			return codes.TypeMismatch.Atf(
+				ctx.AST,
+				"type mismatch: cannot use %s in compound assignment to series element of type %s",
+				exprType,
+				elemType,
+			)
+		},
+	)
+}
 
-	isLiteral := isLiteralExpression(ctx.Child(expr))
-	if (isLiteral && !atypes.LiteralAssignmentCompatible(ctx.Constraints, elemType, exprType, ctx.AST)) ||
-		(!isLiteral && !assignable(elemType, exprType)) {
-		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+// checkCompoundElem reports whether the compound operator op applies to a series
+// element of type elemType, and adds a diagnostic when it does not. A string element
+// takes only +=, and subject names a string series in that diagnostic.
+func checkCompoundElem(
+	ctx context.Context[parser.IAssignmentContext],
+	elemType types.Type,
+	op parser.ICompoundOpContext,
+	subject string,
+) bool {
+	if elemType.Kind == types.KindString {
+		if op.PLUS_ASSIGN() == nil {
+			ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+				ctx.AST, "%s only support += operator", subject,
+			))
+			return false
+		}
+		return true
+	}
+	if !atypes.Numeric(ctx.Constraints, elemType, ctx.AST) {
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
 			ctx.AST,
-			"type mismatch: cannot use %s in compound assignment to series element of type %s",
-			exprType,
+			"compound assignment requires numeric element type, got %s",
 			elemType,
 		))
+		return false
 	}
+	return true
 }
 
 // analyzeSeriesCompoundAssignment validates whole-series compound assignment (series +=
@@ -1558,25 +1593,7 @@ func analyzeSeriesCompoundAssignment(
 	compoundOp parser.ICompoundOpContext,
 ) {
 	elemType := *varScope.Type.Elem
-
-	if elemType.Kind == types.KindString {
-		if compoundOp.PLUS_ASSIGN() == nil {
-			ctx.Diagnostics.Add(
-				codes.InvalidOperand.Atf(
-					ctx.AST,
-					"string series only support += operator",
-				),
-			)
-			return
-		}
-	} else if !atypes.Numeric(ctx.Constraints, elemType, ctx.AST) {
-		ctx.Diagnostics.Add(
-			codes.InvalidOperand.Atf(
-				ctx.AST,
-				"compound assignment requires numeric element type, got %s",
-				elemType,
-			),
-		)
+	if !checkCompoundElem(ctx, elemType, compoundOp, "string series") {
 		return
 	}
 
@@ -1596,6 +1613,18 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
+	checkSeriesCompoundValue(ctx, varScope, expr, exprType)
+}
+
+// checkSeriesCompoundValue checks that a scalar or a series of type exprType, from
+// expr, can go into a compound assignment to the series varScope.
+func checkSeriesCompoundValue(
+	ctx context.Context[parser.IAssignmentContext],
+	varScope *symbol.Symbol,
+	expr parser.IExpressionContext,
+	exprType types.Type,
+) {
+	elemType := *varScope.Type.Elem
 	valueType := exprType
 	if exprType.Kind == types.KindSeries {
 		valueType = *exprType.Elem
@@ -1690,6 +1719,15 @@ func analyzeCompoundAssignment(
 	) {
 		return
 	}
+	checkCompoundValue(ctx, varType, exprType)
+}
+
+// checkCompoundValue checks that a value of type exprType can go into a compound
+// assignment to a variable of type varType.
+func checkCompoundValue(
+	ctx context.Context[parser.IAssignmentContext],
+	varType, exprType types.Type,
+) {
 	if exprType.Kind == types.KindVariable || varType.Kind == types.KindVariable {
 		if err := atypes.Check(
 			ctx.Constraints,
@@ -1829,6 +1867,16 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		}
 	}
 
+	analyzeValueAssignment(ctx, varScope, name)
+}
+
+// analyzeValueAssignment checks the value assigned to the variable varScope, named
+// name, against the type of the variable.
+func analyzeValueAssignment(
+	ctx context.Context[parser.IAssignmentContext],
+	varScope *symbol.Symbol,
+	name string,
+) {
 	expr := ctx.AST.Expression()
 	if expr == nil {
 		return
@@ -1839,7 +1887,6 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		return
 	}
 	varType := varScope.Type
-
 	converted, ok := checkUnits(ctx, name, varScope.AST, expr, exprType, varType)
 	if !ok {
 		return
@@ -1848,7 +1895,6 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		// Check magnitude safety for unit conversions (warnings only)
 		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	}
-
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
@@ -1860,13 +1906,8 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		))
 		return
 	}
-
-	if target := ctx.Constraints.ApplySubstitutions(
-		varType,
-	); !atypes.AssignmentCompatible(
-		target,
-		exprType,
-	) {
+	target := ctx.Constraints.ApplySubstitutions(varType)
+	if !atypes.AssignmentCompatible(target, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
 			ctx.AST,
 			"type mismatch: cannot assign %s to '%s' (type %s)",

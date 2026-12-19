@@ -276,7 +276,7 @@ func (p EraseCellsPayload) Handle(state Table) (Table, error) {
 	}
 	fullRowIdx := []int{}
 	for rowIdx, tally := range rowTally {
-		if tally > 0 && tally == len(state.Rows[rowIdx].Cells) {
+		if tally == len(state.Rows[rowIdx].Cells) {
 			fullRowIdx = append(fullRowIdx, rowIdx)
 		}
 	}
@@ -336,7 +336,7 @@ func apply[A patch.Action](state Table, a A) (Table, error) {
 	if err != nil {
 		return Table{}, err
 	}
-	if err = state.Patch(c); err != nil {
+	if err := state.Patch(c); err != nil {
 		return Table{}, err
 	}
 	return state, nil

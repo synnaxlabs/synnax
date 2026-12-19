@@ -10,19 +10,52 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "x/cpp/sync/list.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/control.h"
 
+namespace synnax {
+class Synnax;
+}
+
 namespace driver::pipeline::testutil {
+/// @brief the steady clock plus an offset that a spec moves ahead, so that a command
+/// gets old when the spec chooses and not when the machine is slow. It is safe for
+/// concurrent use.
+struct Clock {
+    std::shared_ptr<std::atomic<std::int64_t>>
+        offset = std::make_shared<std::atomic<std::int64_t>>(0);
+
+    /// @returns a function that reads the clock, which outlives this Clock.
+    [[nodiscard]] std::function<std::chrono::steady_clock::time_point()> now() const {
+        return [offset = this->offset] {
+            return std::chrono::steady_clock::now() +
+                   std::chrono::nanoseconds(offset->load());
+        };
+    }
+
+    /// @brief moves the clock ahead by span.
+    void advance(const x::telem::TimeSpan span) const {
+        this->offset->fetch_add(span.nanoseconds());
+    }
+
+    /// @brief sets the clock back to the steady clock.
+    void reset() const { this->offset->store(0); }
+};
+
 /// @brief the channels of each set_channels() call on a mock Streamer.
 class ChannelSets {
     std::mutex mu;
@@ -461,11 +494,25 @@ public:
     // Counts how many times the pipeline reported missed commands.
     std::atomic<int> misses{0};
 
+    // Stores the channels of each drop that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> drops;
+
+    // Stores the channels of each skip that the pipeline reported.
+    x::sync::List<std::vector<synnax::channel::Key>> skips;
+
     // Counts how many times the pipeline reported a wait for the Core.
     std::atomic<int> core_waits{0};
 
     // Counts how many times the pipeline reported a reopened Core half.
     std::atomic<int> core_reopens{0};
+
+    /// @brief the clock of the pipeline, which each failed write moves ahead by
+    /// failure_time.
+    Clock clock;
+
+    /// @brief how far each failed write moves clock, so that a spec makes a command
+    /// old with no wait. Set it before the command whose write fails.
+    x::telem::TimeSpan failure_time = x::telem::TimeSpan::ZERO();
 
     Sink():
         writes(std::make_shared<x::sync::List<x::telem::Frame>>()),
@@ -479,6 +526,14 @@ public:
 
     void missed() override { ++this->misses; }
 
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        this->drops.push_back(channels);
+    }
+
+    void skipped(const std::vector<synnax::channel::Key> &channels) override {
+        this->skips.push_back(channels);
+    }
+
     x::errors::Error write(x::telem::Frame &frame) override {
         if (frame.empty()) return x::errors::NIL;
         this->writes->push_back(frame.deep_copy());
@@ -486,6 +541,7 @@ public:
         if (this->write_errors->empty()) return x::errors::NIL;
         auto err = this->write_errors->front();
         this->write_errors->erase(this->write_errors->begin());
+        if (err) this->clock.advance(this->failure_time);
         return err;
     }
 
