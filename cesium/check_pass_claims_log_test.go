@@ -201,6 +201,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 				ctx, gate, func() { gate.arm("read", ".domain") }, opts...,
 			)
 			Eventually(gate.waiting).Should(Receive())
+			switchArmed(fake)
 			base := fake.Pending()
 			// The cut raises the last stamp of the first pointer of the index from 5 to
 			// 9.
@@ -267,6 +268,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			ctx, gate, func() { gate.armAfter(2, "read", "1/1.domain") }, opts...,
 		)
 		Eventually(gate.waiting).Should(Receive())
+		switchArmed(fake)
 		base := fake.Pending()
 		at := 7000 * telem.SecondTS
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -322,6 +324,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			ctx, gate, func() { gate.arm("read", ".domain") }, opts...,
 		)
 		Eventually(gate.waiting).Should(Receive())
+		switchArmed(fake)
 		base := fake.Pending()
 		tr := telem.TimeRange{Start: telem.SecondTS, End: 2 * telem.SecondTS}
 		disk.hold(binary.LittleEndian.AppendUint64(
@@ -367,6 +370,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 				ctx, gate, func() { gate.arm("read", ".domain") }, opts...,
 			)
 			Eventually(gate.waiting).Should(Receive())
+			switchArmed(fake)
 			base := fake.Pending()
 			createLate(ctx, db, passIdx)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
