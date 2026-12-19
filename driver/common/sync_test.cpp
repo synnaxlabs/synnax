@@ -7,17 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -60,10 +63,19 @@ struct FakeStore final : Store<Resource> {
     std::vector<Resource> identity_updates;
     std::vector<Resource> statuses;
     int creates = 0;
+    /// @brief the serial numbers of each create call.
+    std::vector<std::vector<std::string>> created;
     x::errors::Error create_err;
+    /// @brief the serial numbers that the Core refuses. A create that holds one fails
+    /// whole.
+    std::vector<std::string> refused;
     x::errors::Error retrieve_err;
     x::errors::Error find_err;
     x::errors::Error update_err;
+    x::errors::Error statuses_err;
+    /// @brief the error of a create that holds only the resource with the serial
+    /// number.
+    std::unordered_map<std::string, x::errors::Error> alone_errs;
     /// @brief runs inside update_identity, as a signal that arrives during a scan.
     std::function<void()> during_update;
     /// @brief runs inside retrieve, as a signal that arrives while a scan reads the
@@ -110,7 +122,17 @@ struct FakeStore final : Store<Resource> {
 
     x::errors::Error create(std::vector<Resource> &resources) override {
         this->creates++;
+        auto &serials = this->created.emplace_back();
+        for (const auto &r: resources)
+            serials.push_back(r.serial);
         if (this->create_err) return this->create_err;
+        if (resources.size() == 1)
+            if (const auto it = this->alone_errs.find(resources.front().serial);
+                it != this->alone_errs.end())
+                return it->second;
+        for (const auto &r: resources)
+            if (std::ranges::find(this->refused, r.serial) != this->refused.end())
+                return x::errors::Error(x::errors::VALIDATION, "invalid model");
         for (auto &r: resources) {
             r.key = "key-" + r.serial;
             this->stored.push_back(r);
@@ -128,7 +150,7 @@ struct FakeStore final : Store<Resource> {
 
     x::errors::Error set_statuses(const std::vector<Resource> &resources) override {
         this->statuses = resources;
-        return x::errors::NIL;
+        return this->statuses_err;
     }
 };
 
@@ -143,10 +165,26 @@ Resource found(const std::string &serial, const std::string &model = "9205") {
     };
 }
 
+/// @brief a clock that moves only when a spec moves it.
+struct FakeClock {
+    std::shared_ptr<x::telem::Timestamp> now = std::make_shared<x::telem::Timestamp>(
+        x::telem::SECOND * 1000
+    );
+
+    void advance(const x::telem::TimeSpan span) const {
+        *this->now = *this->now + span;
+    }
+
+    [[nodiscard]] std::function<x::telem::Timestamp()> func() const {
+        return [now = this->now] { return *now; };
+    }
+};
+
 /// @brief returns a sync over a fake store, and the store.
 std::pair<std::unique_ptr<Sync<Resource>>, FakeStore *> new_sync(
     std::vector<Resource> stored = {},
-    const x::telem::TimeSpan takeover_threshold = TAKEOVER_THRESHOLD
+    const x::telem::TimeSpan takeover_threshold = TAKEOVER_THRESHOLD,
+    const FakeClock &clock = FakeClock()
 ) {
     auto store = std::make_unique<FakeStore>();
     store->stored = std::move(stored);
@@ -156,7 +194,8 @@ std::pair<std::unique_ptr<Sync<Resource>>, FakeStore *> new_sync(
             std::move(store),
             RACK,
             "[test] ",
-            takeover_threshold
+            takeover_threshold,
+            clock.func()
         ),
         ptr,
     };
@@ -260,16 +299,174 @@ TEST(Sync, KeepsHardwareOnAnActiveRack) {
     ASSERT_TRUE(store->statuses.empty());
 }
 
-/// @brief it should create hardware again on the next scan after a create fails.
+/// @brief it should create hardware again on the next scan after a create fails for
+/// now.
 TEST(Sync, RetriesFailedCreate) {
     auto [sync, store] = new_sync();
-    store->create_err = x::errors::Error(x::errors::VALIDATION, "rejected");
-    ASSERT_OCCURRED_AS(sync->sync({found("01A")}), x::errors::VALIDATION);
+    store->create_err = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(sync->sync({found("01A")}), freighter::UNREACHABLE);
     ASSERT_FALSE(sync->get("01A").has_value());
     store->create_err = x::errors::NIL;
     ASSERT_NIL(sync->sync({found("01A")}));
     ASSERT_EQ(store->creates, 2);
     ASSERT_TRUE(sync->get("01A").has_value());
+}
+
+/// @brief it should create the other hardware of a batch when the Core refuses one as
+/// invalid, and name the refused hardware in a REFUSED_ERROR.
+TEST(Sync, CreatesHardwareBesideRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
+    ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model.");
+    ASSERT_EQ(store->stored.size(), 2);
+    ASSERT_TRUE(sync->get("01A").has_value());
+    ASSERT_FALSE(sync->get("02B").has_value());
+    ASSERT_TRUE(sync->get("03C").has_value());
+    ASSERT_EQ(sync->refused("02B").value().model, "9205");
+}
+
+/// @brief it should not send refused hardware again while a scan finds it unchanged
+/// before its backoff ends.
+TEST(Sync, SkipsUnchangedRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B"), found("03C")}),
+        REFUSED_ERROR
+    );
+    const auto creates = store->creates;
+    const auto err = sync->sync({found("01A"), found("02B"), found("03C")});
+    ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
+    ASSERT_EQ(err.data(), "The Core refused to create NI 9205 (02B): invalid model.");
+    ASSERT_EQ(store->creates, creates);
+    ASSERT_EQ(store->stored.size(), 2);
+}
+
+/// @brief it should send unchanged refused hardware again once its backoff ends, and
+/// double the backoff when the Core refuses it again.
+TEST(Sync, RetriesRefusedHardwareAfterBackoff) {
+    const FakeClock clock;
+    auto [sync, store] = new_sync({}, TAKEOVER_THRESHOLD, clock);
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    clock.advance(REFUSAL_BACKOFF - x::telem::SECOND);
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    ASSERT_EQ(store->creates, 1);
+    clock.advance(x::telem::SECOND);
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    ASSERT_EQ(store->creates, 2);
+    clock.advance(REFUSAL_BACKOFF);
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    ASSERT_EQ(store->creates, 2);
+    store->refused.clear();
+    clock.advance(REFUSAL_BACKOFF);
+    ASSERT_NIL(sync->sync({found("02B")}));
+    ASSERT_EQ(store->creates, 3);
+    ASSERT_TRUE(sync->get("02B").has_value());
+}
+
+/// @brief it should send refused hardware again once a scan finds it with a changed
+/// identity, with the name and status that the scan found.
+TEST(Sync, RetriesChangedRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    ASSERT_OCCURRED_AS(sync->sync({found("02B")}), REFUSED_ERROR);
+    ASSERT_EQ(store->creates, 1);
+    store->refused.clear();
+    auto changed = found("02B", "9211");
+    changed.status = Status{.message = "Reported"};
+    ASSERT_NIL(sync->sync({changed}));
+    ASSERT_EQ(store->created.back(), std::vector<std::string>{"02B"});
+    const auto stored = sync->get("02B").value();
+    ASSERT_EQ(stored.model, "9211");
+    ASSERT_EQ(stored.name, "NI 9211");
+    ASSERT_EQ(stored.status.value().message, "Reported");
+    ASSERT_FALSE(sync->refused("02B").has_value());
+}
+
+/// @brief it should create no hardware one at a time when a batch fails for now.
+TEST(Sync, KeepsBatchWhenCreateFailsForNow) {
+    auto [sync, store] = new_sync();
+    store->create_err = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B")}),
+        freighter::UNREACHABLE
+    );
+    ASSERT_EQ(store->creates, 1);
+    ASSERT_FALSE(sync->refused("01A").has_value());
+}
+
+/// @brief it should send hardware again on the next scan when the Core refuses a batch
+/// for a cause outside the hardware, such as a query error.
+TEST(Sync, RetriesBatchRefusedForCoreState) {
+    auto [sync, store] = new_sync();
+    store->create_err = x::errors::Error(x::errors::QUERY, "query failed");
+    ASSERT_OCCURRED_AS(sync->sync({found("01A"), found("02B")}), x::errors::QUERY);
+    ASSERT_EQ(store->creates, 1);
+    ASSERT_FALSE(sync->refused("01A").has_value());
+    store->create_err = x::errors::NIL;
+    ASSERT_NIL(sync->sync({found("01A"), found("02B")}));
+    ASSERT_EQ(store->stored.size(), 2);
+}
+
+/// @brief it should name each refused hardware in its own sentence.
+TEST(Sync, NamesEachRefusedHardware) {
+    auto [sync, store] = new_sync();
+    store->refused = {"01A", "02B"};
+    const auto err = sync->sync({found("01A"), found("02B")});
+    ASSERT_OCCURRED_AS(err, REFUSED_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The Core refused to create NI 9205 (01A): invalid model. The Core refused "
+        "to create NI 9205 (02B): invalid model."
+    );
+}
+
+/// @brief it should not mark hardware refused when its own create fails for now after
+/// the Core refuses the batch.
+TEST(Sync, KeepsHardwareWhoseOwnCreateFailsForNow) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    store->alone_errs["03C"] = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B"), found("03C")}),
+        freighter::UNREACHABLE
+    );
+    ASSERT_TRUE(sync->get("01A").has_value());
+    ASSERT_TRUE(sync->refused("02B").has_value());
+    ASSERT_FALSE(sync->refused("03C").has_value());
+    store->alone_errs.clear();
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B"), found("03C")}),
+        REFUSED_ERROR
+    );
+    ASSERT_TRUE(sync->get("03C").has_value());
+}
+
+/// @brief it should return the error of another step over a refusal.
+TEST(Sync, ReturnsOtherErrorOverRefusal) {
+    auto [sync, store] = new_sync();
+    store->refused = {"02B"};
+    store->statuses_err = x::errors::Error(freighter::UNREACHABLE, "unreachable");
+    ASSERT_OCCURRED_AS(
+        sync->sync({found("01A"), found("02B")}),
+        freighter::UNREACHABLE
+    );
+    ASSERT_TRUE(sync->refused("02B").has_value());
+}
+
+/// @brief it should join two refusals, and let any other error win.
+TEST(JoinSyncErrors, JoinsRefusals) {
+    const x::errors::Error a(REFUSED_ERROR, "A.");
+    const x::errors::Error b(REFUSED_ERROR, "B.");
+    const x::errors::Error other(freighter::UNREACHABLE, "unreachable");
+    ASSERT_EQ(join_sync_errors(a, b).data(), "A. B.");
+    ASSERT_OCCURRED_AS(join_sync_errors(a, other), freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(join_sync_errors(other, a), freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(join_sync_errors(x::errors::NIL, a), REFUSED_ERROR);
+    ASSERT_NIL(join_sync_errors(x::errors::NIL, x::errors::NIL));
 }
 
 /// @brief it should keep the configuration that a set signal reports while a scan

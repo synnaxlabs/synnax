@@ -32,6 +32,7 @@
 #include "x/cpp/thread/thread.h"
 
 #include "driver/common/status.h"
+#include "driver/common/sync.h"
 #include "driver/errors/errors.h"
 #include "driver/pipeline/base.h"
 #include "driver/pipeline/control.h"
@@ -50,12 +51,6 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
     explicit ScanTaskConfig(x::json::Parser &cfg):
         ::synnax::task::ScanConfig(::synnax::task::ScanConfig::parse(cfg)) {}
 };
-
-/// @brief returned by a scanner whose scan failed in part. The scan task reports the
-/// error as a warning.
-inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
-    "partial_scan"
-);
 
 /// @brief sets statuses, named after their servers. It drops each status whose server
 /// is not in current, as a server can move or go away during a slow probe.

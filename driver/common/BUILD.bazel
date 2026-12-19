@@ -84,6 +84,7 @@ cc_test(
         "//driver/common",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",
