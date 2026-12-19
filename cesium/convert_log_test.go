@@ -99,15 +99,31 @@ func bytesOutside(
 	return data
 }
 
-// heldBy returns the bytes of each key of root that the old layout reads, from a copy
-// of root, so the root of a spec stays as v0.62.0 wrote it.
-func heldBy(ctx context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byte {
+// heldBy returns the bytes of each stored key of root that v0.62 reads: the bytes that
+// each
+// pointer of the key names, in time order. It reads no DB, so a spec that compares a
+// converted read with it checks the conversion against the root as v0.62 wrote it.
+func heldBy(_ context.Context, root []oldlayout.Key) map[cesium.ChannelKey][]byte {
 	GinkgoHelper()
-	mem := xfs.NewMem()
-	Expect(oldlayout.Write(mem, root...)).To(Succeed())
-	db := openDBOnFS(ctx, mem)
-	data := bytesOf(ctx, db, keysOf(root))
-	Expect(db.Close(ctx)).To(Succeed())
+	data := make(map[cesium.ChannelKey][]byte, len(root))
+	for _, k := range root {
+		if k.Channel.Virtual {
+			continue
+		}
+		key := cesium.ChannelKey(k.Channel.Key)
+		data[key] = []byte{}
+		ptrs := slices.SortedFunc(
+			slices.Values(k.Pointers),
+			func(a, b oldlayout.Pointer) int {
+				return cmp.Compare(a.Start, b.Start)
+			},
+		)
+		for _, p := range ptrs {
+			file := k.Files[p.File]
+			Expect(int(p.Offset + p.Size)).To(BeNumerically("<=", len(file)))
+			data[key] = append(data[key], file[p.Offset:p.Offset+p.Size]...)
+		}
+	}
 	return data
 }
 
