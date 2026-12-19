@@ -204,6 +204,23 @@ var _ = Describe("Budget", func() {
 			)
 
 			It(
+				"Should return the error of each sync at the index of its handle",
+				func() {
+					b := MustSucceed(segment.NewBudget(16, 32, goExec))
+					hs := dirty(b, 3, "")
+					fs.FailSync("1.seg", errInjected)
+					errs := b.SyncEach(hs)
+					Expect(errs).To(HaveLen(3))
+					Expect(errs[0]).To(Succeed())
+					Expect(errs[1]).To(SatisfyAll(
+						MatchError(errInjected),
+						MatchError(ContainSubstring("file 1.seg")),
+					))
+					Expect(errs[2]).To(Succeed())
+				},
+			)
+
+			It(
 				"Should run every sync on its executor and return after the last",
 				func() {
 					q := &queue{}

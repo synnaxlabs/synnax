@@ -53,6 +53,10 @@ func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation
 // entry in fs synced. When a write or the sync fails, it removes the file, so a full
 // disk keeps no part of it.
 func Prepare(fs xfs.FS, generation uint64, size int64) error {
+	return errors.Wrap(prepare(fs, generation, size), "log create failed")
+}
+
+func prepare(fs xfs.FS, generation uint64, size int64) error {
 	name := Name(generation)
 	f, err := fs.Open(name, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
@@ -659,7 +663,7 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		return err
+		return errors.Wrap(err, "log append failed")
 	}
 	if err := l.file.Sync(); err != nil {
 		l.fail(errors.Join(ErrSyncFailed, err))

@@ -129,7 +129,7 @@ type logWriter struct {
 	frames   int
 	entry    log.Entry
 	excluded []ChannelKey
-	sealed   []*segment.Handle
+	sealed   []sealedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
 	// that skip keeps out of it, records its records, and commits the copies of the
 	// records that the state commits and the entry logs.
@@ -964,7 +964,7 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 		lk.dirty = true
 	}
 	if err := lk.w.Write(p); err != nil {
-		return err
+		return channel.Wrap(lk.ch.Key, err)
 	}
 	lk.dirty = true
 	return nil
@@ -1463,9 +1463,16 @@ func (w *logWriter) seal(lk *logKey) error {
 	}
 	w.entry.Add(&seal)
 	w.pendingSeals = append(w.pendingSeals, seal)
-	w.sealed = append(w.sealed, lk.h)
+	w.sealed = append(w.sealed, sealedHandle{key: lk.ch.Key, h: lk.h})
 	lk.h, lk.w = nil, nil
 	return nil
+}
+
+// sealedHandle is the sealed segment file of the channel key that a sync must still
+// make durable.
+type sealedHandle struct {
+	key ChannelKey
+	h   *segment.Handle
 }
 
 // endStretch commits, then breaks the stretch of a writer of its clock. A writer that
@@ -1907,10 +1914,10 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 		handles := slices.Clone(w.sealed)
 		for lk := range w.claimed() {
 			if lk.dirty && lk.h != nil {
-				handles = append(handles, lk.h)
+				handles = append(handles, sealedHandle{key: lk.ch.Key, h: lk.h})
 			}
 		}
-		err = w.e.budget.Sync(handles)
+		err = w.syncHandles(handles)
 	}
 	if err != nil {
 		w.resetEntry()
@@ -1941,11 +1948,24 @@ func (w *logWriter) syncWith(ctx context.Context, wait bool) error {
 		w.pinned = false
 		err = w.st.Unpin()
 	}
-	for _, h := range w.sealed {
-		err = errors.Join(err, h.Close())
+	for _, s := range w.sealed {
+		err = errors.Join(err, s.h.Close())
 	}
 	w.sealed = w.sealed[:0]
 	return err
+}
+
+// syncHandles syncs the segment files of hs and names the channel of each that fails.
+func (w *logWriter) syncHandles(hs []sealedHandle) error {
+	files := make([]*segment.Handle, len(hs))
+	for i, s := range hs {
+		files[i] = s.h
+	}
+	errs := w.e.budget.SyncEach(files)
+	for i, err := range errs {
+		errs[i] = channel.Wrap(hs[i].key, err)
+	}
+	return errors.Join(errs...)
 }
 
 // takeBack takes back the samples of w that no durable record covers after a lost
@@ -2105,7 +2125,7 @@ func (w *logWriter) sealEmpty() error {
 		w.pendingSeals = append(w.pendingSeals, seals[i])
 		for lk := range w.claimed() {
 			if lk.h != nil && lk.id == seals[i].Segment {
-				w.sealed = append(w.sealed, lk.h)
+				w.sealed = append(w.sealed, sealedHandle{key: lk.ch.Key, h: lk.h})
 				lk.h, lk.w = nil, nil
 			}
 		}
@@ -2116,8 +2136,8 @@ func (w *logWriter) sealEmpty() error {
 // closeFiles closes the segment files of w.
 func (w *logWriter) closeFiles() error {
 	var err error
-	for _, h := range w.sealed {
-		err = errors.Join(err, h.Close())
+	for _, s := range w.sealed {
+		err = errors.Join(err, s.h.Close())
 	}
 	w.sealed = w.sealed[:0]
 	for lk := range w.claimed() {

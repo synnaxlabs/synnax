@@ -1278,13 +1278,44 @@ var _ = Describe("Task", func() {
 	})
 
 	Describe("Write Error Paths", func() {
+		// segmentFaultsOn returns the faults of ops on the segment files of idx and
+		// out.
+		segmentFaultsOn := func(
+			ops ...fstestutil.FaultOp,
+		) func(idx, out channel.Channel) []fstestutil.FaultyFSOption {
+			return func(idx, out channel.Channel) []fstestutil.FaultyFSOption {
+				segment := func(name string) bool {
+					return strings.HasSuffix(name, ".seg") &&
+						(strings.HasPrefix(name, idx.Key().String()+"/") ||
+							strings.HasPrefix(name, out.Key().String()+"/"))
+				}
+				opts := make([]fstestutil.FaultyFSOption, len(ops))
+				for i, op := range ops {
+					opts[i] = fstestutil.WithFailWhere(op, segment)
+				}
+				return opts
+			}
+		}
+		segmentFaults := segmentFaultsOn(
+			fstestutil.FaultOpWriteAt,
+			fstestutil.FaultOpSync,
+		)
+		// logFaults fails the writes of the log file, which a later write retries.
+		logFaults := func(channel.Channel, channel.Channel) []fstestutil.FaultyFSOption {
+			return []fstestutil.FaultyFSOption{fstestutil.WithFailWhere(
+				fstestutil.FaultOpWriteAt,
+				func(name string) bool { return strings.HasSuffix(name, ".log") },
+			)}
+		}
 		// startFailedWrite starts a task that runs src, then fails the writes of the
-		// task in storage. src formats with the names of a virtual channel and of the
-		// stored channel that the task writes. It returns the task, its stored
-		// record, and the index and channel that the task writes.
+		// task in storage with the options that faults returns for the index and
+		// channel that the task writes. src formats with the names of a virtual
+		// channel and of the stored channel. It returns the task, its stored record,
+		// and the index and channel that the task writes.
 		startFailedWrite := func(
 			ctx SpecContext,
 			src string,
+			faults func(idx, out channel.Channel) []fstestutil.FaultyFSOption,
 		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
 			GinkgoHelper()
 			idx, out := createIndexed(ctx, "faulty_out")
@@ -1301,7 +1332,7 @@ var _ = Describe("Task", func() {
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
 				To(Succeed())
-			faultyFS.SetOptions(fstestutil.WithFailWrite())
+			faultyFS.SetOptions(faults(idx, out)...)
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				ControlSubject: testSubject,
@@ -1313,12 +1344,20 @@ var _ = Describe("Task", func() {
 			Expect(w.Close()).To(Succeed())
 			return t, svcTask, idx, out
 		}
-		// named matches the description of the error that the write of idx or out
-		// returned, which names its channel.
+		// named matches the description of the errors that the writes or syncs of the
+		// files of idx, out, or both returned, one line for each, which names its
+		// channel.
 		named := func(idx, out channel.Channel) types.GomegaMatcher {
-			return Or(
-				Equal(fmt.Sprintf("channel %q: %v", idx.Name, fstestutil.ErrFault)),
-				Equal(fmt.Sprintf("channel %q: %v", out.Name, fstestutil.ErrFault)),
+			line := SatisfyAll(
+				Or(
+					HavePrefix(fmt.Sprintf("channel %q: ", idx.Name)),
+					HavePrefix(fmt.Sprintf("channel %q: ", out.Name)),
+				),
+				HaveSuffix(fstestutil.ErrFault.Error()),
+			)
+			return WithTransform(
+				func(d string) []string { return strings.Split(d, "\n") },
+				SatisfyAll(Not(BeEmpty()), HaveEach(line)),
 			)
 		}
 		retrieve := func(ctx SpecContext, t task.Task) task.Status {
@@ -1335,7 +1374,7 @@ var _ = Describe("Task", func() {
 
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc, segmentFaults)
 				DeferCleanup(func(ctx SpecContext) {
 					Expect(t.Stop(ctx)).To(MatchError(fstestutil.ErrFault))
 				})
@@ -1347,9 +1386,51 @@ var _ = Describe("Task", func() {
 			},
 		)
 
+		// stopWithFaults starts a copy with faults, waits until the copy is stored, and
+		// stops the task, which syncs the writer. It returns the status of the stop and
+		// the index and channel that the task writes.
+		stopWithFaults := func(
+			ctx SpecContext,
+			faults func(idx, out channel.Channel) []fstestutil.FaultyFSOption,
+		) (task.Status, channel.Channel, channel.Channel) {
+			GinkgoHelper()
+			t, svcTask, idx, out := startFailedWrite(ctx, copySrc, faults)
+			Eventually(func() []uint8 {
+				values, _ := readStored(ctx, idx, out)
+				return values
+			}).Should(HaveLen(1))
+			Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+				To(Succeed())
+			stat := retrieve(ctx, svcTask)
+			Expect(stat.Message).To(Equal("Failed to stop task"))
+			return stat, idx, out
+		}
+
+		It(
+			"Should name the channel of a segment that fails its sync",
+			func(ctx SpecContext) {
+				stat, idx, out := stopWithFaults(
+					ctx,
+					segmentFaultsOn(fstestutil.FaultOpSync),
+				)
+				Expect(stat.Description).To(named(idx, out))
+			},
+		)
+
+		It(
+			"Should name no channel for a failed write of the log",
+			func(ctx SpecContext) {
+				stat, _, _ := stopWithFaults(ctx, logFaults)
+				Expect(stat.Description).To(SatisfyAll(
+					ContainSubstring("log append failed: %v", fstestutil.ErrFault),
+					Not(ContainSubstring("channel ")),
+				))
+			},
+		)
+
 		It("Should name the channel of a storage error that a stop returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc, segmentFaults)
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx, svcTask).Message).
 						To(Equal("Failed to write channel data"))
@@ -1519,6 +1600,7 @@ var _ = Describe("Task", func() {
 				t, svcTask, idx, out := startFailedWrite(
 					ctx,
 					"import program\n"+copySrc+`%[1]s => program.exit(message="Done")`,
+					segmentFaults,
 				)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(t.Stop(ctx)).To(Succeed()) },
