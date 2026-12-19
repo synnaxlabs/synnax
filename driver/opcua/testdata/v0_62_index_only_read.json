@@ -1,21 +1,22 @@
 {
   "auto_start": false,
-  "data_saving": true,
-  "sample_rate": 50,
-  "stream_rate": 25,
-  "device": "DEVICE",
-  "sampling": { "type": "unary" },
   "channels": [
     {
+      "channel": 0,
+      "data_type": "timestamp",
+      "disabled": false,
+      "field": "",
       "key": "NS=1;S=TestTimes",
       "name": "Test Times",
-      "disabled": false,
       "node_id": "NS=1;S=TestTimes",
-      "node_name": "Test Times",
-      "data_type": "timestamp",
-      "channel": 0,
-      "field": ""
+      "node_name": "Test Times"
     }
   ],
-  "nan_fill_enabled": false
+  "data_saving_disabled": false,
+  "device": "DEVICE",
+  "key": "3f0c8d2e-6b1a-4c5e-9d7f-2a4b6c8e0f13",
+  "nan_fill_enabled": false,
+  "sample_rate": 50,
+  "sampling": { "type": "unary" },
+  "stream_rate": 25
 }
