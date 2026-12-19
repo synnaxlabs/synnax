@@ -793,6 +793,9 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if !isCallee(ctx.AST) && rejectNonValue(ctx, n, resolved) {
+		return
+	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
 		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
 		*ctx.VarReads = append(
@@ -806,6 +809,43 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
+}
+
+// isCallee reports whether primary is the name of a function that a call follows.
+func isCallee(primary parser.IPrimaryExpressionContext) bool {
+	postfix, ok := primary.GetParent().(parser.IPostfixExpressionContext)
+	if !ok || postfix.GetChildCount() < 2 {
+		return false
+	}
+	_, ok = postfix.GetChild(1).(parser.IFunctionCallSuffixContext)
+	return ok
+}
+
+// rejectNonValue reports the name n of a function or a module that is read as a value,
+// and reports whether it did.
+func rejectNonValue(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+	resolved *symbol.Symbol,
+) bool {
+	switch resolved.Kind {
+	case symbol.KindFunction:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use function '%s' as a value", n,
+		).WithNote("call it with " + n.String() + "()"))
+	case symbol.KindModule, symbol.KindModuleAlias:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use module '%s' as a value", n,
+		))
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
+		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindSequence,
+		symbol.KindStage, symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
+		symbol.KindAmbient:
+		return false
+	default:
+		panic("unknown symbol kind " + resolved.Kind.String())
+	}
+	return true
 }
 
 // recordChannelRead records that the function that encloses scope reads the channel
