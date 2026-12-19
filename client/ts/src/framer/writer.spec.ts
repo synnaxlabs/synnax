@@ -217,6 +217,54 @@ describe("Writer", () => {
       expect(f.length).toEqual(5);
     });
 
+    describe("channel objects", () => {
+      it("should write one channel object", async () => {
+        const [index, data] = await newIndexedPair(client);
+        {
+          await using writer = await client.openWriter({
+            start: TimeStamp.seconds(1),
+            channels: [data],
+            autoIndex: true,
+          });
+          await writer.write(
+            data,
+            new Series({ data: [1, 2], dataType: data.dataType }),
+          );
+          await writer.commit();
+        }
+        const fr = await client.read(TimeRange.MAX, [index.key, data.key]);
+        expect(Array.from(fr.get(data.key).series[0])).toEqual([1, 2]);
+      });
+
+      it("should write a list of channel objects", async () => {
+        const channels = await newIndexedPair(client);
+        const [index, data] = channels;
+        {
+          await using writer = await client.openWriter({
+            start: TimeStamp.seconds(1),
+            channels,
+          });
+          await writer.write(channels, [
+            secondsLinspace(1, 2),
+            new Series({ data: [3, 4], dataType: data.dataType }),
+          ]);
+          await writer.commit();
+        }
+        const fr = await client.read(TimeRange.MAX, [index.key, data.key]);
+        expect(Array.from(fr.get(data.key).series[0])).toEqual([3, 4]);
+      });
+
+      it("should set the authority of one channel object", async () => {
+        const channels = await newIndexedPair(client);
+        const [, data] = channels;
+        await using writer = await client.openWriter({
+          start: TimeStamp.seconds(1),
+          channels,
+        });
+        await expect(writer.setAuthority(data, 100)).resolves.toBeUndefined();
+      });
+    });
+
     test("auto-index mixes user-provided and generated timestamps in one writer", async () => {
       const [index, data] = await newIndexedPair(client);
       const userStamps = secondsLinspace(200, 2);
