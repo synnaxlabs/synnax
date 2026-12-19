@@ -110,6 +110,38 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText("Ball")).toBeDefined();
   });
 
+  it("should show the first group when the saved group is no longer listed", async () => {
+    // v0.62 saved "process", a group that the built-in groups no longer hold.
+    await renderSchematic(TabToolbar, {
+      sessionState: {
+        editable: true,
+        toolbar: {
+          selectedTab: "symbols",
+          selectedSymbolGroup: "process",
+          symbolSet: "full",
+          changing: false,
+        },
+      },
+      additionalRegistry: theming.REGISTRY,
+    });
+    expect(await screen.findByText("Gauge")).toBeDefined();
+  });
+
+  it("should list the symbols placed last under Recent, newest first", async () => {
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText("Gauge"));
+    fireEvent.click(screen.getByText("Valves"));
+    fireEvent.click(await screen.findByText("Ball"));
+    fireEvent.click(screen.getByText("Recent"));
+    await waitFor(() => {
+      const names = Array.from(
+        document.querySelectorAll(".console-schematic-symbols__button > small"),
+        (el) => el.textContent,
+      );
+      expect(names.slice(0, 2)).toEqual(["Ball", "Gauge"]);
+    });
+  });
+
   it("lists a symbol group past the first page of groups", async () => {
     const keys: group.Key[] = [];
     onTestFinished(async () => await client.groups.delete(keys));
