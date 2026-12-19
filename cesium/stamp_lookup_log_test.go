@@ -60,7 +60,7 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 		GinkgoHelper()
 		disk := xfs.NewMem()
 		Expect(oldlayout.Write(disk, keys...)).To(Succeed())
-		gate := newGateFS(disk)
+		gate := newOpGateFS(disk)
 		ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
 		db, _ = startPass(
 			ctx,
@@ -237,18 +237,11 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				search = 11
 			)
 			reads := &atomic.Int64{}
-			db := MustOpen(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(countFS{
-					FS:      xfs.NewMem(),
-					counted: strconv.Itoa(int(index)),
-					reads:   reads,
-				}),
-				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			StartRun(db.Run)
+			db := mustOpenDBOnFS(ctx, countFS{
+				FS:      xfs.NewMem(),
+				counted: strconv.Itoa(int(index)),
+				reads:   reads,
+			}, cesium.WithPointerLog())
 			createWithIndex(ctx, db, index, data, telem.Int32T)
 			write := func(key cesium.ChannelKey, start int, s telem.Series) {
 				GinkgoHelper()
@@ -259,7 +252,7 @@ var _ = Describe("Stamps of a read on the pointer log", func() {
 				}))
 				MustSucceed2(w.Write(ctx, telem.UnaryFrame(key, s), nil))
 				MustSucceed2(w.Commit(ctx, nil))
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
 			}
 			stamps := make([]telem.TimeStamp, samples)
 			for i := range stamps {
