@@ -39,9 +39,6 @@ type target struct {
 	// key is the key of each record, nil for none.
 	key      []byte
 	payloads *write.Payloads
-	// indexes holds the index of each command channel of payloads, in binding order, 0
-	// for a channel with no index.
-	indexes channel.Keys
 }
 
 // newTarget returns the target of wt, built from the ICD and the command channels that
@@ -56,15 +53,11 @@ func newTarget(wt WriteTarget, c write.Checker) (*target, error) {
 	if wt.RecordKey != "" {
 		t.key = []byte(wt.RecordKey)
 	}
-	channels := c.Channels()
-	for _, key := range payloads.Channels() {
-		t.indexes = append(t.indexes, channels[key].IndexKey)
-	}
 	return t, nil
 }
 
 // records returns the record of each payload that the commands in fr build. now is the
-// time of a record whose command channel has no index. records counts each command in
+// time of a record whose command has no clock. records counts each command in
 // skips as read, and each command that it drops as skipped.
 func (t *target) records(
 	fr framer.Frame,
@@ -76,7 +69,7 @@ func (t *target) records(
 			ts, ok := t.stamp(fr, row, now)
 			if !ok {
 				skips.Skip(time.Now(), fmt.Sprintf(
-					"Command for %s: the command arrived without its index", t.name,
+					"Command for %s: the command arrived without its time", t.name,
 				))
 				continue
 			}
@@ -92,51 +85,46 @@ func (t *target) records(
 	}
 }
 
-// stamp returns the time of the record of row: the time in the index of the first
-// command channel with a command at row, or now when that channel has no index. It
-// returns false when fr holds no such time.
+// stamp returns the time of the record of row: the time of the command at row of the
+// first command channel with one, from fr.Time, or now when that command has no clock.
+// It returns false when fr holds no time for it.
 func (t *target) stamp(
 	fr framer.Frame,
 	row int,
 	now telem.TimeStamp,
 ) (telem.TimeStamp, bool) {
-	for b, key := range t.payloads.Channels() {
-		if sampleCount(fr, key) <= int64(row) {
+	for _, key := range t.payloads.Channels() {
+		i, at, ok := sampleOf(fr, key, row)
+		if !ok {
 			continue
 		}
-		if t.indexes[b] == 0 {
+		if fr.RawSeriesAt(i).Clock == 0 {
 			return now, true
 		}
-		return sampleAt(fr, t.indexes[b], row)
+		times, ok := fr.Time(i)
+		if !ok || int(times.Len()) <= at {
+			return 0, false
+		}
+		return times.ValueAt[telem.TimeStamp](at), true
 	}
 	return 0, false
 }
 
-// sampleCount returns the number of samples of key in fr.
-func sampleCount(fr framer.Frame, key channel.Key) int64 {
-	var n int64
-	for k, s := range fr.Entries() {
-		if k == key {
-			n += s.Len()
-		}
-	}
-	return n
-}
-
-// sampleAt returns sample i of the timestamps of key in fr, and false when fr holds
-// fewer.
-func sampleAt(fr framer.Frame, key channel.Key, i int) (telem.TimeStamp, bool) {
-	for k, s := range fr.Entries() {
-		if k != key {
+// sampleOf returns the raw position in fr of the series of key that holds sample row
+// of key, and the position of that sample in the series. It returns false when fr
+// holds fewer samples of key.
+func sampleOf(fr framer.Frame, key channel.Key, row int) (int, int, bool) {
+	for i, k := range fr.RawKeys() {
+		if k != key || fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		if n := int(s.Len()); i >= n {
-			i -= n
+		if n := int(fr.RawSeriesAt(i).Len()); row >= n {
+			row -= n
 			continue
 		}
-		return s.ValueAt[telem.TimeStamp](i), true
+		return i, row, true
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 // writeSink is the driver.Sink of a Kafka write task with targets.
@@ -340,7 +328,6 @@ func (f *factory) buildWriteTargets(
 			}
 			targets = append(targets, built)
 			streamed = append(streamed, built.payloads.Channels()...)
-			streamed = append(streamed, lo.Compact(built.indexes)...)
 		}
 		return nil
 	}); err != nil {
