@@ -19,7 +19,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -1639,7 +1638,7 @@ func (w *logWriter) syncStored(ctx context.Context) error {
 // stamps of its clock, that its last commit asked to store and could not. It reports
 // them to the error handler in one error.
 func (w *logWriter) dropUnstamped(moved []*logKey) {
-	var dropped uint32
+	var dropped []error
 	for _, lk := range moved {
 		n := lk.dropped
 		for _, r := range lk.ranges {
@@ -1649,7 +1648,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 			lk.w.PutBack()
 		}
 		lk.ranges, lk.asked, lk.dropped = lk.ranges[:0], 0, 0
-		dropped = max(dropped, n)
+		dropped = appendDropped(dropped, lk.ch.Key, n)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -2047,45 +2046,51 @@ func (w *logWriter) dropFinal() {
 	}
 }
 
-// askedSamples returns the most samples of one key that commits asked to store and
-// that no commit stored: those that a drop took out, and those that the key holds.
-func (w *logWriter) askedSamples() uint32 {
-	var most uint32
-	for _, lk := range w.keys {
-		n := lk.dropped
-		for _, r := range lk.ranges[:lk.asked] {
-			n += r.samples
-		}
-		most = max(most, n)
+// askedSamples returns the samples of lk that commits asked to store and that no commit
+// stored: those that a drop took out, those that lk holds, and, for a key that w wrote,
+// those that w wrote before its first sample had a place.
+func (w *logWriter) askedSamples(lk *logKey) uint32 {
+	n := lk.dropped
+	for _, r := range lk.ranges[:lk.asked] {
+		n += r.samples
 	}
-	return most
+	if lk.frame > 0 {
+		n += w.stamps.asked
+	}
+	return n
 }
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and
 // reports to the error handler the samples that a commit asked to store.
 func (w *logWriter) dropHeld() {
-	dropped := w.stamps.asked + w.askedSamples()
-	w.putBack()
+	var dropped []error
 	for _, lk := range w.keys {
+		dropped = appendDropped(dropped, lk.ch.Key, w.askedSamples(lk))
 		lk.dropped = 0
 	}
+	w.putBack()
 	w.stamps.unplaced, w.stamps.asked = 0, 0
 	w.reportDropped(dropped)
 }
 
-// reportDropped reports to the error handler the n samples that a commit asked to store
-// and that w dropped.
-func (w *logWriter) reportDropped(n uint32) {
+// appendDropped appends to dropped an ErrSamplesDropped for the n samples of key that a
+// commit asked to store, when n is not zero.
+func appendDropped(dropped []error, key ChannelKey, n uint32) []error {
 	if n == 0 {
-		return
+		return dropped
 	}
-	w.e.errorHandler(errors.Wrapf(
-		index.ErrDiscontinuous,
-		"dropped %d of the samples that a commit asked to store, as clock %d did "+
-			"not stamp them where the writer placed them",
-		n,
-		w.clock,
-	))
+	return append(
+		dropped,
+		channel.Wrap(key, errors.Wrapf(ErrSamplesDropped, "count %d", n)),
+	)
+}
+
+// reportDropped reports to the error handler, in one error, the samples that w dropped,
+// one error of dropped for each key.
+func (w *logWriter) reportDropped(dropped []error) {
+	if len(dropped) > 0 {
+		w.e.errorHandler(errors.Join(dropped...))
+	}
 }
 
 // sealEmpty seals each open segment that w holds and a delete emptied, so its file goes

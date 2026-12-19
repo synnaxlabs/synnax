@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
@@ -114,6 +115,16 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
+	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
+	// dropped samples that a commit asked to store, because the index of the channel
+	// has no stamps for them: at a close of the writer, at a handoff of the channel, or
+	// when the writer takes the index. Each drop reports once, with one error for each
+	// channel that names the channel and the count of samples. The calls of the writer
+	// do not fail.
+	ErrSamplesDropped = errors.Wrap(
+		index.ErrDiscontinuous,
+		"dropped samples that the index has no stamps for",
+	)
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
