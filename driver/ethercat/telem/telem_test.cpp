@@ -243,6 +243,25 @@ TEST(Decoder, ByteAligned32Bit) {
     EXPECT_EQ(series.at<uint32_t>(0), 0x12345678);
 }
 
+/// @brief it should decode a little-endian 64 bit value.
+TEST(Decoder, ByteAligned64Bit) {
+    uint8_t buffer[] = {0xEF, 0xCD, 0xAB, 0x90, 0x78, 0x56, 0x34, 0x12};
+    x::telem::Series series(x::telem::UINT64_T, 1);
+    decode(buffer, 0, 64, x::telem::UINT64_T, series);
+    EXPECT_EQ(series.at<uint64_t>(0), 0x1234567890ABCDEF);
+}
+
+/// @brief it should copy every byte of a whole entry wider than 64 bits.
+TEST(Decoder, CopiesAWholeEntryWiderThan64Bits) {
+    uint8_t buffer[16];
+    for (uint8_t i = 0; i < 16; i++)
+        buffer[i] = i + 1;
+    const Decoder decoder(0, 128, x::telem::UUID_T);
+    uint8_t out[16] = {};
+    decoder.decode(buffer, out);
+    EXPECT_EQ(std::memcmp(out, buffer, 16), 0);
+}
+
 /// @brief it should decode an unsigned 24 bit value without the byte after it.
 TEST(Decoder, Unsigned24BitAligned) {
     uint8_t buffer[] = {0x56, 0x34, 0x12, 0x00};
