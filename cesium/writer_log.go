@@ -118,6 +118,10 @@ type logWriter struct {
 	samples    uint32
 	// lastCommit is the end of the last commit, or the start of the writer.
 	lastCommit telem.TimeStamp
+	// landed is true when the running write put samples in a key of w. writeSkipped is
+	// true when a write skipped a key of w, landed in none, and no later write landed
+	// in w. The next Commit then commits nothing in w.
+	landed, writeSkipped bool
 	// start is the start of the writer, or its first stamp for a writer with no start.
 	// The commits of w lie from start to lastCommit.
 	start telem.TimeStamp
@@ -635,6 +639,18 @@ func (w *logWriter) claim(ctx context.Context) error {
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
 // that its predicate skips.
 func (w *logWriter) write(ctx context.Context, fr Frame) (Frame, bool, error) {
+	w.landed = false
+	fr, skipped, err := w.writeKeys(ctx, fr)
+	if err == nil && w.landed {
+		w.writeSkipped = false
+	} else if err == nil && skipped {
+		w.writeSkipped = true
+	}
+	return fr, skipped, err
+}
+
+// writeKeys writes as write does.
+func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error) {
 	skip, n, first, last := w.in.skip, w.in.n, w.in.first, w.in.last
 	if n == 0 {
 		return fr, false, nil
@@ -959,6 +975,7 @@ func (w *logWriter) track(
 	n uint32,
 	first, last, from telem.TimeStamp,
 ) {
+	w.landed = true
 	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
 		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
 		lk.ranges[i].samples += n
@@ -1453,6 +1470,7 @@ func (w *logWriter) endStretch(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
+	w.writeSkipped = false
 	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}

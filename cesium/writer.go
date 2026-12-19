@@ -387,7 +387,9 @@ func (w *Writer) prepareGroups(
 	return nil
 }
 
-// commitGroups commits each group, and returns the latest end of their commits.
+// commitGroups commits each group, and returns the latest end of their commits. A group
+// commits nothing after a write that skipped one of its keys and landed in none, unless
+// a later write landed in it.
 func (w *Writer) commitGroups(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -395,6 +397,11 @@ func (w *Writer) commitGroups(
 	var end telem.TimeStamp
 	var partial bool
 	err := w.eachGroup(func(g *logWriter) error {
+		if g.writeSkipped {
+			g.writeSkipped = false
+			end = max(end, g.lastCommit)
+			return nil
+		}
 		at, skipped, err := g.commit(ctx, skip)
 		end, partial = max(end, at), partial || skipped
 		return err
@@ -413,12 +420,12 @@ func (w *Writer) commitGroups(
 // that does not skip the channel stores them. On the old layout, after a write that
 // skips the channel and lands in another, that commit ends the channel at the stamp of
 // its own last sample. On the old layout, Commit also leaves a channel whose samples a
-// commit already stored, and does not call skip for it. A nil skip skips nothing. On
-// the old layout, after a write that skipped a channel and landed in no channel, the
-// next commit commits nothing, unless a later write landed in a channel. A Commit that
-// syncs ends as Sync does when ctx ends in the wait for stamps: its commit stays
-// visible, and the groups after it still commit. When the commit of a group fails, the
-// groups before it stay committed, and the groups after it do not commit.
+// commit already stored, and does not call skip for it. A nil skip skips nothing. After
+// a write that skipped a channel and landed in no channel of its index, the next commit
+// commits nothing of that index, unless a later write landed in one of its channels. A
+// Commit that syncs ends as Sync does when ctx ends in the wait for stamps: its commit
+// stays visible, and the groups after it still commit. When the commit of a group
+// fails, the groups before it stay committed, and the groups after it do not commit.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock stamps none of its samples yet. When the clock stamps only the first
