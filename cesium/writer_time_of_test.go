@@ -215,6 +215,12 @@ var _ = Describe("Writers timed by a source", func() {
 			switchTwice(now, bad)
 			Expect(bad.Exists(partFile)).To(BeTrue())
 			bad.fail(partFile)
+			// The state forgets the segments on a step after the head, so wait until a
+			// read needs the part. The failed read leaves nothing in the part cache.
+			Eventually(func() error {
+				_, err := db.Read(ctx, telem.TimeRangeMax, src)
+				return err
+			}).Should(MatchError(errPartRead))
 			Expect(db.OpenWriter(ctx, timeOf(11, a))).Error().To(SatisfyAll(
 				MatchError(cesium.ErrPartReadFailed),
 				Not(MatchError(validate.ErrValidation)),
