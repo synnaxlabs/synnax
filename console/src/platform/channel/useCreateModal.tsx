@@ -20,6 +20,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, Telem } from "@synnaxlabs/pluto";
 import { useState } from "react";
+import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { DescriptionField } from "@/platform/channel/DescriptionField";
@@ -32,6 +33,17 @@ const INDEX_QUERY: Channel.ListQuery = { where: { isIndex: { eq: true } } };
 
 type Kind = "data" | "index" | "virtual";
 
+type FormValues = z.infer<typeof Channel.formSchema>;
+
+/**
+ * @returns the values of the channel after the saved one: a data channel on the saved
+ * index, or a copy of the saved data or virtual channel without its name.
+ */
+const nextFormValues = (saved: FormValues): FormValues =>
+  saved.isIndex
+    ? { ...Channel.ZERO_FORM_VALUES, index: saved.key, group: saved.group }
+    : { ...saved, key: 0, name: "" };
+
 export interface CreateParams {
   /** The folder that the new channel sits in. Absent, it sits at the top. */
   group?: group.Key;
@@ -43,11 +55,9 @@ const Create = ({ close, group }: Modals.ContentProps<CreateParams, void>) => {
   const { form, variant, save } = Channel.useForm({
     query: null,
     initialValues: { ...Channel.ZERO_FORM_VALUES, group },
-    afterSave: ({ reset, get }) => {
+    afterSave: ({ reset, value }) => {
       capture("channel_created", { calculated: false });
-      // The next channel goes into the same folder.
-      if (createMore)
-        reset({ ...Channel.ZERO_FORM_VALUES, group: get(path.group).value });
+      if (createMore) reset(nextFormValues(value()));
       else close();
     },
   });

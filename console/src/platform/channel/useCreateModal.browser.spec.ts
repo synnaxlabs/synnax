@@ -212,23 +212,82 @@ describe("useCreateModal", () => {
       );
     });
 
-    it("should keep the modal open and reset the form when create more is enabled", async () => {
+    const emptyName = async (): Promise<void> =>
+      await waitFor(() =>
+        expect(
+          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
+        ).toBe(""),
+      );
+
+    it("should prefill a data channel on the saved index when create more is enabled", async () => {
       await openModal();
       const name = uniqueName("more");
       setName(name);
       selectKind("Index");
       fireEvent.click(getSwitch("Create more"));
       await clickCreate();
-      await waitFor(async () => {
+      const index = await waitFor(async () => {
         const created = await client.channels.retrieve(name);
         expect(created.isIndex).toBe(true);
+        return created;
       });
-      await waitFor(() => {
-        expect(
-          screen.getByPlaceholderText<HTMLInputElement>("Channel name").value,
-        ).toBe("");
-      });
+      await emptyName();
       expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      expect(await screen.findByText(index.name)).toBeTruthy();
+      const data = uniqueName("data");
+      setName(data);
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(data);
+        expect(created.index).toEqual(index.key);
+        expect(created.dataType.equals(DataType.FLOAT32)).toBe(true);
+      });
+    });
+
+    it("should copy each field but the name of a saved data channel when create more is enabled", async () => {
+      const index = await createTestIndexChannel(client);
+      await openModal();
+      fireEvent.click(getSwitch("Create more"));
+      const first = uniqueName("data");
+      setName(first);
+      fireEvent.click(screen.getByText("Select channel"));
+      await pickOption(index.name, "Search channels...");
+      fireEvent.click(screen.getByText("float32"));
+      fireEvent.click(await screen.findByRole("option", { name: "int64" }));
+      setDescription("Pressure at the inlet");
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(first);
+        expect(created.index).toEqual(index.key);
+        expect(created.dataType.equals(DataType.INT64)).toBe(true);
+      });
+      await emptyName();
+      expect(getKind("Data").getAttribute("aria-pressed")).toBe("true");
+      const second = uniqueName("data");
+      setName(second);
+      await clickCreate();
+      await waitFor(async () => {
+        const created = await client.channels.retrieve(second);
+        expect(created.index).toEqual(index.key);
+        expect(created.dataType.equals(DataType.INT64)).toBe(true);
+        expect(created.description).toBe("Pressure at the inlet");
+      });
+    });
+
+    it("should copy the kind of a saved virtual channel when create more is enabled", async () => {
+      await openModal();
+      fireEvent.click(getSwitch("Create more"));
+      setName(uniqueName("virt"));
+      selectKind("Virtual");
+      await clickCreate();
+      await emptyName();
+      expect(getKind("Virtual").getAttribute("aria-pressed")).toBe("true");
+      const second = uniqueName("virt");
+      setName(second);
+      await clickCreate();
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(second)).virtual).toBe(true),
+      );
     });
   });
 
