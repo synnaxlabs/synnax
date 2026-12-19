@@ -189,9 +189,10 @@ func syncMove(
 }
 
 // placeAfter makes the next sample of w, a writer of data against the stored stamps of
-// its clock, go on after the newest stored sample of moved, the keys that a handoff
-// gave it, when w would place that sample at or before it. The claims of moved start
-// after that sample, so a place at or before it overlaps it at the commit.
+// its clock, go on after the newest stored sample of moved, the keys that a handoff or
+// a claim of free keys gave it, when w would place that sample at or before it. The
+// claims of moved start after that sample, so a place at or before it overlaps it at
+// the commit.
 func (w *logWriter) placeAfter(moved []*logKey) {
 	p := w.stamps
 	if p == nil || p.stopped {

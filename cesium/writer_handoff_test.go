@@ -622,7 +622,7 @@ var _ = Describe("Handoff", func() {
 
 		DescribeTable("Should place the samples of the next writer after the last "+
 			"sample of the moved channel, or at its start when that is later",
-			func(ctx SpecContext, start, at telem.TimeStamp) {
+			func(ctx SpecContext, start, at telem.TimeStamp, closes bool) {
 				holder := MustSucceed(db.OpenWriter(ctx, config(clock)))
 				mustWrite(ctx, holder, telem.UnaryFrame(
 					clock,
@@ -636,7 +636,11 @@ var _ = Describe("Handoff", func() {
 					telem.NewSeriesV[int64](1, 2, 3),
 				))
 				w := openData(ctx, start, data)
-				Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+				if closes {
+					MustSucceed2(first.Commit(ctx, nil))
+				} else {
+					Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+				}
 				Expect(first.Close(ctx)).To(Succeed())
 				mustWrite(ctx, w, telem.UnaryFrame(data, telem.NewSeriesV[int64](7)))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -651,16 +655,41 @@ var _ = Describe("Handoff", func() {
 					To(HaveExactElements(MatchSeriesDataV[int64](7)))
 				Expect(stored(ctx, data)).To(Equal(int64(4)))
 			},
-			Entry("at the start of the first", 10*telem.SecondTS, 13*telem.SecondTS),
 			Entry(
-				"inside the samples of the first",
-				11*telem.SecondTS,
+				"at the start of the first, by a handoff",
+				10*telem.SecondTS,
 				13*telem.SecondTS,
+				false,
 			),
 			Entry(
-				"after the samples of the first",
+				"inside the samples of the first, by a handoff",
+				11*telem.SecondTS,
+				13*telem.SecondTS,
+				false,
+			),
+			Entry(
+				"after the samples of the first, by a handoff",
 				15*telem.SecondTS,
 				15*telem.SecondTS,
+				false,
+			),
+			Entry(
+				"at the start of the first, after it closes",
+				10*telem.SecondTS,
+				13*telem.SecondTS,
+				true,
+			),
+			Entry(
+				"inside the samples of the first, after it closes",
+				11*telem.SecondTS,
+				13*telem.SecondTS,
+				true,
+			),
+			Entry(
+				"after the samples of the first, after it closes",
+				15*telem.SecondTS,
+				15*telem.SecondTS,
+				true,
 			),
 		)
 
