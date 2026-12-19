@@ -28,15 +28,15 @@ It also looks at each entry that waits for checks and has no Review gate status.
 network fault can fail its Relay - Merge group run, or the Check - Review queue run
 that the relay started, and then no gate posts. It reruns the failed run, or the relay
 when no gate run started, up to attempt MAX_ATTEMPTS. A rerun is safe: a second gate
-run posts the same status. When the last attempt fails, it prints a line that a person
-must act on.
+run posts the same status. When the last attempt fails, the next sweep prints a line
+that a person must act on.
 
 It prints one line when it requeues a pull request, and the reruns to stderr. It
 retries a failed add; when the pull request may be out of the queue, it prints a line
 that names it and exits with status 1. Any other failed request also exits with status
 1. The token must be an App token: a queue add by GITHUB_TOKEN starts no workflow.
-Environment: GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), and
-GITHUB_REPOSITORY.
+Environment: GH_TOKEN, RERUN_TOKEN (a token that can rerun jobs), GITHUB_REPOSITORY,
+and GITHUB_RUN_ID.
 """
 
 import json
@@ -46,6 +46,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -56,11 +57,9 @@ ADD_ATTEMPTS = 3
 ADD_DELAY = 10
 MAX_ATTEMPTS = 3
 FAILED = ("failure", "timed_out")
-# Relay - Queue runs every 10 minutes, so a line posted only this soon after its run
-# ended posts on one sweep.
-ALERT = timedelta(minutes=10)
 # A dispatch starts its run within seconds.
 LINK_WAIT = timedelta(minutes=5)
+EARLIEST = datetime.min.replace(tzinfo=UTC)
 # 15368 is the id of the GitHub Actions app. The query reads no app of a check suite:
 # the app of an organization with an IP allow list fails the whole query.
 QUERY = """query($owner: String!, $name: String!) {
@@ -98,6 +97,8 @@ ENQUEUE = """mutation($id: ID!, $jump: Boolean!) {
 Api = Callable[..., str]
 Entry = dict[str, Any]
 Run = dict[str, Any]
+# The start of the previous sweep and of this one.
+Window = tuple[datetime, datetime]
 
 
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
@@ -182,13 +183,19 @@ def _target(read: Api, repo: str, sha: str, now: datetime) -> tuple[Run, str] | 
 
 
 def rerun_gates(
-    read: Api, rerun: Api, repo: str, entries: list[Entry], now: datetime
+    read: Api,
+    rerun: Api,
+    repo: str,
+    entries: list[Entry],
+    now: datetime,
+    window: Callable[[], Window],
 ) -> list[tuple[str, bool]]:
     """For each entry in ungated, reruns the failed relay or Check - Review queue run
     of its group, or the relay whose dispatch started no run, below attempt
     MAX_ATTEMPTS. Returns a line for each, and whether a person must act on it. A
-    run at MAX_ATTEMPTS gets a line only in the first ALERT after it ended, so one
-    sweep posts it."""
+    run at MAX_ATTEMPTS gets a line only when it ended inside window: the start of
+    the previous sweep, exclusive, to the start of this one. The windows of the
+    scheduled sweeps do not overlap and leave no gap, so one sweep posts it."""
     lines = []
     for entry in ungated(entries):
         found = _target(read, repo, entry["headCommit"]["oid"], now)
@@ -200,7 +207,7 @@ def rerun_gates(
             how = "rerun-failed-jobs" if run["conclusion"] in FAILED else "rerun"
             rerun(f"repos/{repo}/actions/runs/{run['id']}/{how}", "-X", "POST")
             lines.append((f"Reran the {what} of #{number}. {run['html_url']}", False))
-        elif _ago(run, now) < ALERT:
+        elif window()[0] < datetime.fromisoformat(run["updated_at"]) <= window()[1]:
             line = (
                 f"The {what} of #{number} ran {MAX_ATTEMPTS} times, and its Review "
                 f"gate never posted. Fix it or remove the pull request. "
@@ -303,11 +310,28 @@ def requeue(
     )
 
 
+def _window(read: Api, repo: str, run_id: str) -> Window:
+    """Returns the start of the newest completed scheduled Relay - Queue run before
+    run_id, and the start of run_id. The concurrency group of Relay - Queue runs one
+    sweep at a time, so that run ended before run_id started. With no earlier run,
+    the window starts at the earliest time."""
+    since = read(
+        f"repos/{repo}/actions/workflows/relay.queue.yaml/runs"
+        "?event=schedule&status=completed&per_page=10",
+        "--jq",
+        f"[.workflow_runs[] | select(.id != {run_id})][0].run_started_at",
+    ).strip()
+    until = read(f"repos/{repo}/actions/runs/{run_id}", "--jq", ".run_started_at")
+    start = datetime.fromisoformat(since) if since not in ("", "null") else EARLIEST
+    return start, datetime.fromisoformat(until.strip())
+
+
 def sweep(
     read: Api,
     write: Api,
     rerun: Api,
     repo: str,
+    run_id: str,
     now: datetime,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[tuple[str, bool]]:
@@ -320,7 +344,8 @@ def sweep(
     lines = []
     if entry is not None:
         lines.append((requeue(read, write, repo, entry, sleep), True))
-    return lines + rerun_gates(read, rerun, repo, entries, now)
+    window = cache(lambda: _window(read, repo, run_id))
+    return lines + rerun_gates(read, rerun, repo, entries, now, window)
 
 
 def _gh(*args: str, retry: bool, token: str | None = None) -> str:
@@ -345,7 +370,9 @@ def main() -> None:
         return _gh(*args, retry=False, token=rerun_token)
 
     try:
-        result = sweep(read, write, rerun, repo, datetime.now(UTC))
+        result = sweep(
+            read, write, rerun, repo, os.environ["GITHUB_RUN_ID"], datetime.now(UTC)
+        )
     except Lost as e:
         print(
             f"Could not requeue #{e.args[0]}: it may be out of the merge queue. "
