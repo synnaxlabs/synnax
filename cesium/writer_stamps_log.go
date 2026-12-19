@@ -740,16 +740,18 @@ func (w *logWriter) stampBatch() (final bool, err error) {
 		if ended, err = w.stamps.ended(); err != nil {
 			return false, err
 		}
+		// orphaned reads before anchored, so a source that stamps start and then closes
+		// between the two reads counts as anchored.
 		orphaned, err := w.stamps.orphaned()
 		if err != nil {
 			return false, err
 		}
-		ended = ended || orphaned
 		anchored, err := w.stamps.anchored()
 		if err != nil {
 			return false, err
 		}
 		hold = !anchored
+		ended = ended || (orphaned && hold)
 		if w.stamps.source != 0 {
 			elsewhere := false
 			if hold {

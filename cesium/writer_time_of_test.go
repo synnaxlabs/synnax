@@ -452,6 +452,33 @@ var _ = Describe("Writers timed by a source", func() {
 		),
 	)
 
+	It("Should keep the samples ahead of the source when its writer closes after the "+
+		"stamp at start and the next writer goes on with the stretch", func(
+		ctx SpecContext,
+	) {
+		s := openSource(ctx, 5)
+		stamp(ctx, s, idx, 5, 6, 7)
+		w := openTimeOf(ctx, 7, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3, 4), nil))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7) + 1))
+		Expect(s.Close(ctx)).To(Succeed())
+		s = openSource(ctx, 8)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7) + 1))
+		stamp(ctx, s, idx, 8, 9, 10)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(10) + 1))
+		Expect(s.Close(ctx)).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		source := read(ctx, src)
+		Expect(source).To(HaveLen(1))
+		stored := telem.NewMultiSeries(read(ctx, a))
+		Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
+		Expect(stored.TimeRange()).To(Equal(sec(7).Range(sec(10) + 1)))
+		Expect(
+			stored.AlignmentBounds().Lower,
+		).To(Equal(source[0].Alignment.AddSamples(2)))
+		Expect(reports).ToNot(Receive())
+	})
+
 	It("Should store the samples at start when the source closes, then opens again "+
 		"and writes the stamp before the first Sync", func(ctx SpecContext) {
 		s := openSource(ctx, 5)

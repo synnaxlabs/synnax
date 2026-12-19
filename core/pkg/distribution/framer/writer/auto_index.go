@@ -56,7 +56,8 @@ func withIndexes(cfg Config, indexes map[cesium.ChannelKey]cesium.ChannelKey) Co
 // last stamp of its group, so the stamps of a group rise across frames. A group of time
 // groups over several indexes takes one series, under each of its indexes. Time groups
 // with supplied time copy the series of the clock of each group under its other
-// indexes. It is not safe for concurrent use.
+// indexes. TimeOf takes the stamps of the source, so a frame holds no index. It is not
+// safe for concurrent use.
 type indexStamper struct {
 	groups []*stampGroup
 	// groupOf maps each key of a group, its indexes included, to the group, and to the
@@ -80,6 +81,8 @@ const (
 	// stampSupplied copies the time of each group of a frame under its other indexes,
 	// and fails a frame that holds a group without its time.
 	stampSupplied
+	// stampTimeOf fails a frame that holds time, and adds nothing.
+	stampTimeOf
 )
 
 type stampKey struct {
@@ -116,7 +119,7 @@ type stampGroup struct {
 }
 
 // newIndexStamper returns a stamper for the channels in cfg.Keys, or nil when cfg
-// neither stamps nor declares time groups. indexes maps each data channel to its index.
+// neither stamps nor declares time. indexes maps each data channel to its index.
 // The first stamp of each group is after cfg.Start.
 func newIndexStamper(
 	cfg Config,
@@ -128,6 +131,8 @@ func newIndexStamper(
 		st.kind = stampAuto
 	case cfg.arrivalTimed():
 		st.kind = stampArrival
+	case cfg.TimeOf != 0:
+		st.kind = stampTimeOf
 	case len(cfg.TimeGroups) > 0:
 		st.kind = stampSupplied
 	default:
@@ -163,6 +168,20 @@ func newIndexStamper(
 		return st
 	}
 	keys := cfg.Keys.Uint32()
+	if st.kind == stampTimeOf {
+		// The data channels take no part in the check, so only their indexes are
+		// mapped.
+		for _, k := range keys {
+			idx, ok := indexes[k]
+			if _, mapped := st.groupOf[idx]; !ok || mapped {
+				continue
+			}
+			g := &stampGroup{indexes: []cesium.ChannelKey{idx}}
+			st.groups = append(st.groups, g)
+			st.groupOf[idx] = stampKey{g: g, ordinal: -1}
+		}
+		return st
+	}
 	written := set.New(keys...)
 	for _, k := range keys {
 		idx, ok := indexes[k]
@@ -290,6 +309,14 @@ func (st *indexStamper) check(fr cesium.Frame, g *stampGroup) (int, error) {
 			)
 		}
 		return len(g.indexes) - 1, nil
+	case stampTimeOf:
+		if at := max(g.clockAt, g.otherAt); at >= 0 {
+			return 0, channelInvalid(
+				channel.Key(fr.RawKeys()[at]),
+				`is time, and the writer takes its time from its time_of channel, so `+
+					`a write cannot hold "time"`,
+			)
+		}
 	case stampAuto:
 		if g.clockAt < 0 && g.dataLen > 0 {
 			return 1, nil
@@ -322,6 +349,8 @@ func (st *indexStamper) add(
 			return fr
 		}
 		return fr.Append(g.indexes[0], g.next(now))
+	case stampTimeOf:
+		return fr
 	default:
 		panic(errors.Newf("writer: unknown stamp kind %d", st.kind))
 	}

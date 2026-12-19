@@ -702,16 +702,43 @@ var _ = Describe("Time groups", func() {
 			writeSource(ctx, 10, 11)
 			Expect(openTimeOf(ctx, 20)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(cesium.ErrNoSampleAtStart),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
 				WithTransform(func(err error) []string {
 					return MustBeOk(errors.AsType[validate.PathError](err)).Path
 				}, Equal([]string{"time_of"})),
 				MatchError(ContainSubstring(text(
-					"time_of: channel <%d>: start is not a sample of the source",
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
 					src,
 				))),
 			))
 		})
+
+		DescribeTable("Should fail a write that holds time with an error that names "+
+			"the index, and store nothing", func(ctx SpecContext, withData bool) {
+			writeSource(ctx, 10, 11)
+			w := MustSucceed(openTimeOf(ctx, 10))
+			fr := frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10))
+			if withData {
+				fr = fr.Append(a, values(1))
+			}
+			Expect(w.Write(fr)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(text(
+					`channel <%d>: is time, and the writer takes its time from its `+
+						`time_of channel, so a write cannot hold "time"`,
+					idx,
+				))),
+			))
+			Expect(w.Close()).To(MatchError(validate.ErrValidation))
+			Expect(read(ctx)).To(BeEmpty())
+			Expect(stamps(ctx, idx)).To(Equal([]telem.TimeStamp{sec(10), sec(11)}))
+		},
+			Entry("the index alone", false),
+			Entry("the index and data", true),
+		)
 
 		It("Should store samples written ahead of the source once the source "+
 			"commits their stamps", func(ctx SpecContext) {
@@ -736,6 +763,43 @@ var _ = Describe("Time groups", func() {
 			Expect(stored[0]).To(MatchSeriesDataV[int64](1, 2, 3))
 			Expect(stored[0].TimeRange).To(Equal(sec(7).Range(sec(9) + 1)))
 		})
+
+		DescribeTable("Should fail the wait for samples written ahead of the source "+
+			"once no writer of the source can write their start, with an error of "+
+			"time_of that names the source", func(ctx SpecContext, commits bool) {
+			s := MustSucceed(open(ctx, writer.Config{
+				Keys:  channel.Keys{idx, src},
+				Start: sec(5),
+			}))
+			stamp(s, 5, 6)
+			w := MustSucceed(openTimeOf(ctx, 7))
+			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[int64](1, 2)))).
+				To(BeTrue())
+			commit(w)
+			Expect(s.Close()).To(Succeed())
+			unsampled := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(func(err error) bool {
+					return errors.Is(err, cesium.ErrNoSampleAtStart)
+				}, "is cesium.ErrNoSampleAtStart"),
+				WithTransform(func(err error) []string {
+					return MustBeOk(errors.AsType[validate.PathError](err)).Path
+				}, Equal([]string{"time_of"})),
+				MatchError(ContainSubstring(text(
+					"time_of: channel <%d>: has no sample at the start. A writer "+
+						"with time_of starts at a sample of that channel",
+					src,
+				))),
+			)
+			if commits {
+				Expect(w.Commit()).Error().To(unsampled)
+			}
+			Expect(w.Close()).To(unsampled)
+			Expect(read(ctx)).To(BeEmpty())
+		},
+			Entry("at the next commit", true),
+			Entry("at the close", false),
+		)
 
 		It("Should fail the next commit after a delete of the source with a not "+
 			"found error that names the source", func(ctx SpecContext) {
