@@ -7,37 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { binary, id, TimeStamp } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { id } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
 
 import { NotFoundError } from "@/index";
 import type { rack } from "@/rack";
-import type { status } from "@/status";
-import { task } from "@/task";
-import { createTestClient } from "@/testutil";
+import {
+  createCANScanDriver,
+  createListInterfacesReply,
+  createTestClient,
+  type DriverReply,
+  type StandInDriver,
+} from "@/testutil";
 
 const client = createTestClient();
 
-interface Reply {
-  variant: status.Variant;
-  message: string;
-  description?: string;
-  data?: unknown;
-}
-
-interface Driver {
-  /** rack is the key of the rack of the Driver. */
+interface Driver extends StandInDriver {
+  /** The key of the rack of the Driver. */
   rack: rack.Key;
-  /** answered resolves once the Driver answers. */
-  answered: Promise<void>;
 }
 
-/**
- * Stands in for the Driver of a new rack: it answers the next list interfaces command
- * of the CAN scan task on the rack with reply. A command of another type gets no
- * answer.
- */
-const createDriver = async (reply: Reply): Promise<Driver> => {
+/** Stands in for the Driver of a new running rack that answers with the reply. */
+const createDriver = async (reply: DriverReply): Promise<Driver> => {
   const r = await client.racks.create({
     name: `can-scan-${id.create()}`,
     status: {
@@ -46,81 +37,30 @@ const createDriver = async (reply: Reply): Promise<Driver> => {
       details: { running: true },
     },
   });
-  const t = await r.createTask({
-    name: "CAN Scanner",
-    type: "can_scan",
-    config: {},
-    internal: true,
-  });
-  const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
-  onTestFinished(() => streamer.close());
-  const answer = async (): Promise<void> => {
-    while (true) {
-      const fr = await streamer.read();
-      const cmd = fr
-        .get(task.COMMAND_CHANNEL_NAME)
-        .toStrings()
-        .map((s) => binary.JSON_CODEC.decodeString(s, task.commandZ))
-        .find((c) => c.task === t.key && c.type === "list_interfaces");
-      if (cmd == null) continue;
-      await client.statuses.set({
-        owner: task.resourceID(t.key),
-        name: t.name,
-        variant: reply.variant,
-        message: reply.message,
-        description: reply.description ?? "",
-        time: TimeStamp.now(),
-        details: {
-          running: true,
-          cmd: cmd.key,
-          configHash: "",
-          rack: r.key,
-          data: reply.data,
-        },
-      });
-      return;
-    }
-  };
-  return { rack: r.key, answered: answer() };
+  return { rack: r.key, ...(await createCANScanDriver(client, r, reply)) };
 };
 
 describe("can.Client", () => {
   describe("listInterfaces", () => {
     it("should list the interfaces that the Driver finds", async () => {
-      const driver = await createDriver({
-        variant: "success",
-        message: "Listed CAN interfaces",
-        data: {
-          interfaces: [
-            {
-              adapter: { backend: "socketcan", interface: "can0" },
-              product: "PCAN-USB FD",
-              serial: "0042",
-            },
-            { adapter: { backend: "socketcan", interface: "vcan0" } },
-          ],
-        },
-      });
-      const [interfaces] = await Promise.all([
-        client.can.listInterfaces(driver.rack),
-        driver.answered,
-      ]);
-      expect(interfaces).toEqual([
+      const found = [
         {
           adapter: { backend: "socketcan", interface: "can0" },
           product: "PCAN-USB FD",
           serial: "0042",
         },
         { adapter: { backend: "socketcan", interface: "vcan0" } },
+      ] as const;
+      const driver = await createDriver(createListInterfacesReply([...found]));
+      const [interfaces] = await Promise.all([
+        client.can.listInterfaces(driver.rack),
+        driver.answered,
       ]);
+      expect(interfaces).toEqual(found);
     });
 
     it("should list no interfaces when the Driver finds none", async () => {
-      const driver = await createDriver({
-        variant: "success",
-        message: "Listed CAN interfaces",
-        data: { interfaces: [] },
-      });
+      const driver = await createDriver(createListInterfacesReply([]));
       const [interfaces] = await Promise.all([
         client.can.listInterfaces(driver.rack),
         driver.answered,

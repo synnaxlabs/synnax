@@ -46,21 +46,6 @@ export const INTERFACE_PATH = deep.variant(
 
 const MAX_SUGGESTIONS = 8;
 
-type Mode = "button" | "focus";
-
-// TODO(SY-8123): remove the switch once a picker is chosen.
-const pickerMode = (): Mode => {
-  try {
-    return localStorage.getItem("synnax-dev-can-picker") === "focus"
-      ? "focus"
-      : "button";
-  } catch {
-    return "button";
-  }
-};
-
-const MODE: Mode = import.meta.env.DEV ? pickerMode() : "button";
-
 type Result =
   | { variant: "loading" }
   | { variant: "success"; interfaces: can.Interface[] }
@@ -97,7 +82,7 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
     });
   return note({
     variant: "info",
-    message: "The Driver finds no CAN interfaces",
+    message: "The Driver found no CAN interfaces",
     description: `Plug the adapter in to ${name}.`,
   });
 };
@@ -168,11 +153,6 @@ const InterfaceInput = ({
     onChange(text);
     setActive(-1);
     if (open) setTyped(text);
-    else if (MODE === "focus" && blocked == null) {
-      setOpen(true);
-      setTyped(text);
-      if (current == null) void fetch();
-    }
   };
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -209,26 +189,23 @@ const InterfaceInput = ({
         placeholder="can0"
         spellCheck={false}
         grow
-        onFocus={MODE === "focus" ? show : undefined}
         onBlur={close}
         onKeyDown={handleKeyDown}
       >
-        {MODE === "button" && (
-          <Button.Button
-            variant="outlined"
-            tooltip={blocked?.message ?? "Find interfaces"}
-            aria-label="Find interfaces"
-            disabled={blocked != null}
-            status={loading ? "loading" : undefined}
-            onMouseDown={(e: MouseEvent) => e.preventDefault()}
-            onClick={() => {
-              ref.current?.focus();
-              show();
-            }}
-          >
-            <Icon.Search />
-          </Button.Button>
-        )}
+        <Button.Button
+          variant="outlined"
+          tooltip={blocked?.message ?? "Find interfaces"}
+          aria-label="Find interfaces"
+          disabled={blocked != null}
+          status={loading ? "loading" : undefined}
+          onMouseDown={(e: MouseEvent) => e.preventDefault()}
+          onClick={() => {
+            ref.current?.focus();
+            show();
+          }}
+        >
+          <Icon.Search />
+        </Button.Button>
       </Input.Text>
       {visible && (
         <Suggestions.List aria-label="CAN interfaces">
@@ -237,18 +214,23 @@ const InterfaceInput = ({
               <Status.Summary status={noteStatus} level="small" center={false} />
             </div>
           )}
-          {suggestions.map((i, index) => (
-            <Suggestions.Option
-              key={nameOf(i)}
-              active={index === active}
-              onChoose={() => choose(i)}
-            >
-              <Text.Text el="span">{nameOf(i)}</Text.Text>
-              <Text.Text el="span" level="small" color={9} overflow="fade">
-                {preview(i)}
-              </Text.Text>
-            </Suggestions.Option>
-          ))}
+          {suggestions.map((i, index) => {
+            const p = preview(i);
+            return (
+              <Suggestions.Option
+                key={nameOf(i)}
+                active={index === active}
+                onChoose={() => choose(i)}
+              >
+                <Text.Text el="span">{nameOf(i)}</Text.Text>
+                {p !== "" && (
+                  <Text.Text el="span" level="small" color={9} overflow="fade">
+                    {p}
+                  </Text.Text>
+                )}
+              </Suggestions.Option>
+            );
+          })}
         </Suggestions.List>
       )}
     </div>
