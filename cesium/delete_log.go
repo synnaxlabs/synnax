@@ -43,7 +43,13 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
-		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
+		retried := lo.Filter(asked, func(key ChannelKey, _ int) bool {
+			return db.mu.deleting.Contains(key)
+		})
+		for _, key := range retried {
+			delete(db.mu.removeFailed, key)
+		}
+		if len(retried) > 0 {
 			db.engine.askDelete()
 		}
 		return nil
@@ -63,6 +69,7 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.skippedDirs.Remove(key)
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
+		delete(db.mu.removeFailed, key)
 	}
 	db.deletes.Add(1)
 	db.engine.askDelete()
@@ -189,8 +196,9 @@ func (db *DB) signalRemoved() {
 // WaitRemoved returns nil once no key of keys has a delete whose files remain. It
 // returns at once for a key with no pending removal, and a key whose directory a
 // removal left after its Drop counts as done. It returns the failed removal of a key
-// of keys, marked with ErrRemoveFailed, until a later removal of the key succeeds. A
-// failed removal of another key does not end the wait. It returns an error when Run
+// of keys, marked with ErrRemoveFailed, until a later delete of the key asks for its
+// removal again. A failed removal of another key does not end the wait. It returns an
+// error when Run
 // returns before the removals end, and ctx.Err() when ctx ends. On the old layout it
 // returns nil.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {

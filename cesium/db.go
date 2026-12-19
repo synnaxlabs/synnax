@@ -182,7 +182,7 @@ type DB struct {
 		// finished.
 		deleting set.Set[ChannelKey]
 		// removeFailed holds the failed removal of each deleted key until a later
-		// removal of the key succeeds.
+		// delete of the key asks for its removal again.
 		removeFailed map[ChannelKey]error
 		// removed closes, and a new one replaces it, when a removal ends or fails and
 		// when Run returns, so that WaitRemoved looks again.

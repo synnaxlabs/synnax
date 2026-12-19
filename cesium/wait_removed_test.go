@@ -63,8 +63,8 @@ var _ = Describe("WaitRemoved", func() {
 		},
 	)
 
-	It("Should return a failed removal from before the call, until a later "+
-		"removal of the key succeeds", func(ctx SpecContext) {
+	It("Should return a failed removal from before the call, until a later delete "+
+		"of the key asks for its removal again", func(ctx SpecContext) {
 		dir := dirOf(data)
 		fs.prefix.Store(&dir)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
@@ -75,9 +75,7 @@ var _ = Describe("WaitRemoved", func() {
 		))
 		fs.prefix.Store(nil)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(func(ctx context.Context) error {
-			return db.WaitRemoved(ctx, []cesium.ChannelKey{data})
-		}).WithContext(ctx).Should(Succeed())
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{data})).To(Succeed())
 		Expect(fs.Exists(dir)).To(BeFalse())
 	})
 

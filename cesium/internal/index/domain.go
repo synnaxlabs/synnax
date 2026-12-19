@@ -329,9 +329,8 @@ func appendSegments(
 		}
 		prevEnd := iter.TimeRange().End
 		if !iter.Next() || iter.TimeRange().Start != prevEnd {
-			// The Close of iter reports a failed move.
-			if iter.Error() != nil {
-				return nil, nil
+			if err := iter.Error(); err != nil {
+				return nil, err
 			}
 			return nil, NewDiscontinuousOffsetError(end, base)
 		}
