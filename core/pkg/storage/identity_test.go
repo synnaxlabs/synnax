@@ -429,9 +429,10 @@ var _ = Describe("Cesium identity", func() {
 		createOld(ctx, dir, "0.62.0")
 		var h handled
 		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:      dir,
-			Version:      "0.63.0",
-			ErrorHandler: h.handle,
+			Dirname:           dir,
+			Version:           "0.63.0",
+			ErrorHandler:      h.handle,
+			PointerLogEnabled: new(false),
 		}))
 		Expect(l.Close(ctx)).To(Succeed())
 		Expect(newBackups(dir).NextUndo()).To(Equal(onlyBackup(dir)))
