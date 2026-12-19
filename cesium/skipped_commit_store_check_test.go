@@ -107,6 +107,9 @@ var _ = Describe("Check: a commit of a writer of the clock after a commit that "
 				w                *cesium.Writer
 				idx, held, other cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db, w = nil, nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS())
 				idx = GenerateChannelKey()
@@ -200,6 +203,9 @@ var _ = Describe("Check: a commit of a writer after another writer stored its "+
 				db         *cesium.DB
 				i, a, b, c cesium.ChannelKey
 			)
+			BeforeEach(func() {
+				DeferCleanup(func() { db = nil })
+			})
 			BeforeEach(func(ctx SpecContext) {
 				db = mustOpenDBOnFS(ctx, openFS())
 				i, a = GenerateChannelKey(), GenerateChannelKey()

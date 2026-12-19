@@ -56,6 +56,9 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 					mu      sync.Mutex
 					reports []error
 				)
+				BeforeEach(func() {
+					DeferCleanup(func() { db = nil })
+				})
 				BeforeEach(func(ctx SpecContext) {
 					reports = nil
 					db = openDBOnFS(ctx, openFS(), cesium.WithErrorHandler(
@@ -68,6 +71,7 @@ var _ = Describe("Check: Close of a writer of two data channels after a held com
 					DeferCleanup(
 						func(ctx SpecContext) { Expect(db.Close(ctx)).To(Succeed()) },
 					)
+					StartRun(db.Run)
 				})
 				DescribeTable(
 					"Should store at Close the samples that a held commit asked for and "+

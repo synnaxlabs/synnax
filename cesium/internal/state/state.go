@@ -50,6 +50,9 @@ type Segment struct {
 	Length, TailCRC uint32
 	// Pointers are the committed ranges, in stream order.
 	Pointers Pointers
+	// Part is the identity of a part that holds the record of the sealed segment as it
+	// is, or 0. A reader may read the pointers of the segment from that part.
+	Part uint64
 	// Kept is true for a clock segment whose stamps a try did not encode as
 	// progressions in half of its live bytes. It is then no candidate of encoding.
 	Kept bool

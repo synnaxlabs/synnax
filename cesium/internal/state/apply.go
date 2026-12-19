@@ -328,9 +328,15 @@ func (c *core) bury(s *segEntry) {
 // addDead gives d to OnDead with the publish count at the end of this request, in which
 // the caller takes the segment out of what readers see.
 func (c *core) addDead(d Dead) {
-	c.count.begin()
-	d.Count = c.count.n.Load() + 1
+	d.Count = c.endCount()
 	c.dead = append(c.dead, d)
+}
+
+// endCount opens the publish count of this request, and returns the count at its end,
+// from which no Load sees what the request takes out of the published state.
+func (c *core) endCount() uint64 {
+	c.count.begin()
+	return c.count.n.Load() + 1
 }
 
 func (c *core) drop(key uint32) error {
