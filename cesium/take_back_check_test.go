@@ -76,11 +76,8 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { failing, db, stop = nil, nil, nil })
-	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
-	BeforeEach(func() { DeferCleanup(func() { db, stop = nil, nil }) })
+	BeforeEach(func() { DeferCleanup(func() { db, stop, failing = nil, nil, nil }) })
 	// open opens db on fs with opts. stopped matches the errors of Run and Close, which
 	// succeed when it is empty.
 	open := func(

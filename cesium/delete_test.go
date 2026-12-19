@@ -69,7 +69,9 @@ var _ = Describe("Delete", func() {
 				closeDB func()
 			)
 			BeforeEach(func() {
-				DeferCleanup(func() { db, hold, closeDB = nil, nil, nil })
+				DeferCleanup(
+					func() { db, fs, hold, closeDB = nil, holdRootSyncFS{}, nil, nil },
+				)
 			})
 			BeforeEach(func(ctx SpecContext) {
 				hold = &syncHold{

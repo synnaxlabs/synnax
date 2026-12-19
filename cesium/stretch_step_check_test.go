@@ -24,9 +24,6 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 	const index, data cesium.ChannelKey = 1, 2
 	keys := []cesium.ChannelKey{index, data}
 	var db *cesium.DB
-	BeforeEach(func() {
-		DeferCleanup(func() { db = nil })
-	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	BeforeEach(func(ctx SpecContext) {

@@ -272,10 +272,7 @@ var _ = Describe("Block cache", func() {
 			stamps []telem.TimeStamp
 			it     *cesium.Iterator
 		)
-		BeforeEach(func() {
-			DeferCleanup(func() { db, reads, it = nil, nil, nil })
-		})
-		BeforeEach(func() { DeferCleanup(func() { db, it = nil, nil }) })
+		BeforeEach(func() { DeferCleanup(func() { db, it, reads = nil, nil, nil }) })
 		// open writes domains of per samples, and opens an iterator over them.
 		open := func(ctx SpecContext, domains, per int) {
 			GinkgoHelper()

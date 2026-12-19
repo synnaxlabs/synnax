@@ -32,9 +32,6 @@ var _ = Describe("Check: reads of keys after a read gives back its cursor", func
 		data  []cesium.Channel
 		empty cesium.ChannelKey
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { db = nil })
-	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 	// value is sample n of the key at position k of data, which holds no part of the

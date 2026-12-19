@@ -32,9 +32,6 @@ var _ = Describe("Pointer log delete check", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
-	})
 	// Ginkgo keeps these vars until the suite ends, with the files of the last DB.
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {

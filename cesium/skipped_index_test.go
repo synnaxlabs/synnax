@@ -40,9 +40,6 @@ var _ = Describe("Data channel whose index Open skipped on the pointer log", fun
 		db   *cesium.DB
 		stop func()
 	)
-	BeforeEach(func() {
-		DeferCleanup(func() { s, db, stop = nil, nil, nil })
-	})
 	BeforeEach(func() { DeferCleanup(func() { s, db, stop = nil, nil, nil }) })
 	shut := func(ctx context.Context) {
 		GinkgoHelper()
