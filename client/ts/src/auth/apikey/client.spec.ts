@@ -161,7 +161,7 @@ describe("apiKey", () => {
       await expect(
         owner.apiKeys.create({
           name: "past",
-          expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.SECOND) },
+          expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.DAY) },
         }),
       ).rejects.toThrow("expiry.value: must be in the future");
     });

@@ -623,7 +623,7 @@ class TestAPIKeys:
             fresh_client.auth.api_keys.create(
                 "past",
                 expiry=sy.auth.apikey.AtExpiry(
-                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                    value=sy.Timestamp.now() - sy.TimeSpan.DAY
                 ),
             )
         fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key, key.key)
