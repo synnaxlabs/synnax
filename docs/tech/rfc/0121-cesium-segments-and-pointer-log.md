@@ -1380,12 +1380,12 @@ since a lost record can be all that named it.
    then lack samples, with the time range of the part. A part that gives a read error on
    a second read, or whose file is missing, is settled the same way, and the list gives
    the read error, since a part that stays named raises a status at each open and blocks
-   each delete over its time range. Repair removes no file: the part becomes
-   `<p>.part.damaged` and its segment files `<S>.seg.unrecovered`, so their bytes stay
-   for a person to recover by hand once the disk is fixed. Repair does not take them
-   back: the orphan pass removes a `<S>.seg` that a person puts back after a repair
-   (step 5). The Core starts with a bad part (§6, row 5c), so a person runs this, unless
-   a Tombstone needs the part (§5.5 step 5) or the log is bad too.
+   each delete over its time range. Repair removes no file: the part, when its file
+   exists, becomes `<p>.part.damaged` and its segment files `<S>.seg.unrecovered`, so
+   their bytes stay for a person to recover by hand once the disk is fixed. Repair does
+   not take them back: the orphan pass removes a `<S>.seg` that a person puts back after
+   a repair (step 5). The Core starts with a bad part (§6, row 5c), so a person runs
+   this, unless a Tombstone needs the part (§5.5 step 5) or the log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
