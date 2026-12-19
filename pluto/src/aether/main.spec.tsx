@@ -1903,6 +1903,39 @@ describe("Aether Main", () => {
       );
       expect(root.children).toHaveLength(0);
     });
+    it("should send a child at once when another component took its parent's path", async () => {
+      // Siblings that share an aetherKey share one worker entry, so a child of the
+      // displaced one goes out under its successor.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const displaced = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...displaced.path, "child"],
+        parent: displaced.path,
+        initialState: { x: 0 },
+      });
+      const successor = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      child.attach();
+      displaced.attach();
+      successor.attach();
+      await scheduler.nextMicrotask();
+      expect(root.children).toHaveLength(1);
+      const composite = root.children[0] as ExampleComposite;
+      expect(composite.children).toHaveLength(1);
+    });
     it("should send a child at once when this store did not stage its parent", async () => {
       // Pluto's spec harness builds its providers straight on the worker, so their
       // paths never pass through the store.

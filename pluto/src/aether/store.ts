@@ -379,9 +379,9 @@ export class Store {
   }
 
   /** Validates and parses `params` into a handle owned by the caller. The store keeps
-   * no reference and the worker is not told anything until {@link Handle.attach} runs,
-   * so a component staged by a render React discards is reclaimed with the caller's
-   * own reference. */
+   * only a weak reference and the worker is not told anything until
+   * {@link Handle.attach} runs, so a component staged by a render React discards is
+   * reclaimed with the caller's own reference. */
   stage<
     StateSchema extends z.ZodType<record.Unknown, record.Unknown>,
     Methods extends aether.MethodsSchema,
