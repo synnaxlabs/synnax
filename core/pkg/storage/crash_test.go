@@ -80,12 +80,7 @@ func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
 	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
-	// A Core before 0.63 wrote the old layout.
-	ts := MustSucceed(disk.Sub(path.Join(diskDir, "cesium")))
-	for _, info := range MustSucceed(ts.List("")) {
-		Expect(ts.Remove(info.Name())).To(Succeed())
-	}
-	writeOldOn(ts, 1, indexCh.Key, dataCh.Key)
+	writeOldOnDisk(disk)
 	l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
 	if commit {
 		Expect(l.Update.Commit()).To(Succeed())
@@ -115,6 +110,17 @@ func expectData(
 	Expect(l.TS.RetrieveChannel(ctx, gone)).Error().
 		To(MatchError(cesium.ErrChannelNotFound))
 	Expect(l.Close(ctx)).To(Succeed())
+}
+
+// writeOldOnDisk replaces the time-series data on disk with three samples of indexCh
+// and dataCh on the old layout, as a Core before 0.63 wrote them.
+func writeOldOnDisk(disk xfs.FS) {
+	GinkgoHelper()
+	ts := MustSucceed(disk.Sub(path.Join(diskDir, "cesium")))
+	for _, info := range MustSucceed(ts.List("")) {
+		Expect(ts.Remove(info.Name())).To(Succeed())
+	}
+	writeOldOn(ts, 1, indexCh.Key, dataCh.Key)
 }
 
 // expectUndone checks that disk holds the data from before the update of updateOnDisk,
@@ -337,15 +343,11 @@ var _ = Describe("Power loss", func() {
 	It("Should leave no file of an uncommitted conversion once the undo that a power "+
 		"loss cut short runs again", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))
-		old := diskConfig(base, "0.62.0")
-		old.PointerLogEnabled = new(false)
-		l := MustSucceed(storage.OpenLayer(ctx, old))
-		stop := GoRun(ctx, l.Run)
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before := MustSucceed(samplesOf(ctx, l))
-		Expect(stop()).To(Succeed())
+		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.62.0")))
+		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
+		writeOldOnDisk(base)
+		before := oldSamples(1)
 		cfg := diskConfig(base, "0.63.0")
 		cfg.PointerLogEnabled = new(true)
 		l = MustSucceed(storage.OpenLayer(ctx, cfg))
@@ -371,9 +373,7 @@ var _ = Describe("Power loss", func() {
 						)),
 					)
 				}
-				old := diskConfig(disk, "0.62.0")
-				old.PointerLogEnabled = new(false)
-				l := MustSucceed(storage.OpenLayer(ctx, old))
+				l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.62.0")))
 				Expect(samplesOf(ctx, l)).To(Equal(before))
 				Expect(l.Close(ctx)).To(Succeed())
 			},

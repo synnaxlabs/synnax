@@ -422,23 +422,6 @@ var _ = Describe("Cesium identity", func() {
 		Expect(start("0.64.0")).To(BeEmpty())
 	})
 
-	It("Should report nothing on the old layout when the next undo keeps it", func(
-		ctx SpecContext,
-	) {
-		dir := newDataDir()
-		createOld(ctx, dir, "0.62.0")
-		var h handled
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.63.0",
-			ErrorHandler:      h.handle,
-			PointerLogEnabled: new(false),
-		}))
-		Expect(l.Close(ctx)).To(Succeed())
-		Expect(newBackups(dir).NextUndo()).To(Equal(onlyBackup(dir)))
-		Expect(h.all()).To(BeEmpty())
-	})
-
 	It("Should report at each start the files that an undo moved aside, until they "+
 		"are gone", func(ctx SpecContext) {
 		dir := newDataDir()

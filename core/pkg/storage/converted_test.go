@@ -267,14 +267,16 @@ var _ = Describe("Undo of an update that converted", func() {
 
 	It("Should move the files aside when the user restores the backup of an earlier "+
 		"update", func(ctx SpecContext) {
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:           dir,
-			Version:           "0.62.1",
-			PointerLogEnabled: new(false),
-		}))
-		Expect(l.Update.Commit()).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
+		// The update to 0.62.1 converts, so its backup holds the old layout, as the
+		// backup of a 0.62.1 Core does. The restore and the rewrite then give the
+		// next update an old layout to convert.
+		Expect(openLayer(ctx, dir, "0.62.1").Close(ctx)).To(Succeed())
 		earlier := onlyBackup(dir)
+		MustSucceed(newBackups(dir).Restore(earlier))
+		root := filepath.Join(dir, "cesium")
+		Expect(os.RemoveAll(root)).To(Succeed())
+		Expect(os.Mkdir(root, 0o700)).To(Succeed())
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		start(ctx)
 		made, _ := files()
 		MustSucceed(newBackups(dir).Restore(earlier))
