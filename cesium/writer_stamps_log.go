@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"encoding/binary"
 	"math"
 	"slices"
 	"sort"
@@ -610,6 +611,60 @@ func (e *engine) stampedPrefix(
 	n uint32,
 	from telem.TimeStamp,
 ) (k uint32, first, last telem.TimeStamp, err error) {
+	edge, err := e.stampEdge(clock, a, n, from)
+	if err != nil || edge.Pointer.Samples == 0 {
+		return 0, 0, 0, err
+	}
+	k = edge.Pointer.Samples
+	rd := e.segmentReader()
+	defer e.giveSegmentReader(rd)
+	sr := e.openStamps(rd, clock, edge)
+	first, err = sr.at(0)
+	if err == nil {
+		last, err = sr.at(int(k) - 1)
+	}
+	if err = errors.Join(err, sr.close()); err != nil {
+		return 0, 0, 0, err
+	}
+	return k, first, last, nil
+}
+
+// stampSeries returns the stamps of clock of the stamped prefix of the n samples from
+// alignment a, as stampedPrefix finds it, as a series at a. It reads them in one read
+// for each stored pointer. The series is empty when no sample has a stamp.
+func (e *engine) stampSeries(
+	clock ChannelKey,
+	a telem.Alignment,
+	n uint32,
+	from telem.TimeStamp,
+) (telem.Series, error) {
+	s := telem.Series{DataType: telem.TimestampT, Alignment: a, Clock: clock}
+	edge, err := e.stampEdge(clock, a, n, from)
+	if err != nil || edge.Pointer.Samples == 0 {
+		return s, err
+	}
+	s.Data = make([]byte, int(edge.Pointer.Samples)*stampSize)
+	rd := e.segmentReader()
+	defer e.giveSegmentReader(rd)
+	sr := e.openStamps(rd, clock, edge)
+	if err = errors.Join(sr.read(s.Data), sr.close()); err != nil {
+		return telem.Series{}, err
+	}
+	first := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data))
+	last := telem.TimeStamp(binary.LittleEndian.Uint64(s.Data[len(s.Data)-stampSize:]))
+	s.TimeRange = telem.TimeRange{Start: first, End: last + 1}
+	return s, nil
+}
+
+// stampEdge returns the edge of the stamped prefix of the n samples from alignment a:
+// its pointer holds the k samples whose stamps of clock the visible pointers hold, and
+// its stamps those pointers. Their stamps lie at or after from.
+func (e *engine) stampEdge(
+	clock ChannelKey,
+	a telem.Alignment,
+	n uint32,
+	from telem.TimeStamp,
+) (*state.Edge, error) {
 	edge := &state.Edge{
 		Pointer: state.Pointer{Alignment: a, Samples: n},
 	}
@@ -619,7 +674,7 @@ func (e *engine) stampedPrefix(
 	for need < end {
 		ref, ok, err := e.nextPointer(clock, from)
 		if err != nil {
-			return 0, 0, 0, err
+			return nil, err
 		}
 		if !ok {
 			break
@@ -636,29 +691,16 @@ func (e *engine) stampedPrefix(
 		edge.Stamps = append(edge.Stamps, ref)
 		need = p.Alignment.AddSamples(p.Samples)
 	}
-	k = min(need.SampleIndex(), end.SampleIndex()) - a.SampleIndex()
-	if k == 0 {
-		return 0, 0, 0, nil
-	}
-	edge.Pointer.Samples = k
-	rd := e.segmentReader()
-	defer e.giveSegmentReader(rd)
-	sr := e.openStamps(rd, clock, edge)
-	first, err = sr.at(0)
-	if err == nil {
-		last, err = sr.at(int(k) - 1)
-	}
-	if err = errors.Join(err, sr.close()); err != nil {
-		return 0, 0, 0, err
-	}
-	return k, first, last, nil
+	edge.Pointer.Samples = min(need.SampleIndex(), end.SampleIndex()) - a.SampleIndex()
+	return edge, nil
 }
 
 // writeData writes the n samples of each series of fr, from a writer that does not
 // write its clock, on the stored stamps of the clock, except the keys for which skip
 // returns true. Each piece of a series that lies on one run of stamps streams as its
-// own series with the alignment of its first stamp. The samples with no place stream
-// with one alignment number of data that is not stored, and are never stored.
+// own series with the alignment of its first stamp. A streamed writer follows the
+// series of each piece with the stamps of its stamped prefix. The samples with no place
+// stream with one alignment number of data that is not stored, and are never stored.
 func (w *logWriter) writeData(
 	ctx context.Context,
 	fr Frame,
@@ -674,7 +716,7 @@ func (w *logWriter) writeData(
 	split := func(j, i, to int, a telem.Alignment, clock ChannelKey) {
 		s := whole[i]
 		s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
-		if w.stamps.source != 0 {
+		if w.stamps.source != 0 || (w.streamed && clock != 0) {
 			s.Clock = clock
 		}
 		if j == 0 {
@@ -692,6 +734,7 @@ func (w *logWriter) writeData(
 			}
 		}
 		left -= p.samples
+		wrote := false
 		for i := range count {
 			if w.cuts[i] < 0 {
 				continue
@@ -706,8 +749,18 @@ func (w *logWriter) writeData(
 				}
 			}
 			split(j, i, to, p.alignment, p.clock)
+			wrote = true
 		}
 		w.samples += p.samples
+		if w.streamed && wrote {
+			stamps, err := w.e.stampSeries(p.clock, p.alignment, p.samples, p.from)
+			if err != nil {
+				return fr, false, err
+			}
+			if stamps.Len() > 0 {
+				fr = fr.Append(p.clock, stamps)
+			}
+		}
 	}
 	if left > 0 {
 		a, err := w.stamps.unstoredAt(left)

@@ -47,6 +47,9 @@ type logWriter struct {
 	byKey map[ChannelKey]*logKey
 	// unstored is true for a writer that stamps and commits no bytes.
 	unstored bool
+	// streamed is true when Write returns the stamps of the samples that the writer
+	// places on the stored stamps of its clock.
+	streamed bool
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
@@ -311,6 +314,7 @@ func (db *DB) newLogGroup(
 		history:    db.historyChanges.Notify,
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
+		streamed:   cfg.Streamed,
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
