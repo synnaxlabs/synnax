@@ -212,7 +212,7 @@ func (w *logWriter) placeAfter(moved []*logKey) {
 	}
 	// rejoin finds the pointer of the clock that holds the stamp of the last sample at
 	// the next place call, as for samples that went ahead of the visible stamps.
-	p.started, p.ahead, p.anchor, p.misplaced = true, true, 0, false
+	p.started, p.ahead = true, true
 	p.next, p.from = last.Alignment.AddSamples(last.Samples), last.First
 }
 

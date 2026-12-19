@@ -699,6 +699,64 @@ var _ = Describe("Handoff", func() {
 			Expect(stored(ctx, other)).To(Equal(int64(2)))
 		})
 
+		DescribeTable("Should place the samples of a writer that gets the channel "+
+			"back after the samples that the other writer stored",
+			func(ctx SpecContext, start, third, fourth telem.TimeStamp) {
+				for _, from := range []telem.TimeStamp{10, 20} {
+					cfg := config(clock)
+					cfg.Start = from * telem.SecondTS
+					holder := MustSucceed(db.OpenWriter(ctx, cfg))
+					mustWrite(ctx, holder, telem.UnaryFrame(
+						clock,
+						telem.NewSeriesSecondsTSV(from, from+1, from+2, from+3, from+4),
+					))
+					MustSucceed2(holder.Commit(ctx, nil))
+					Expect(holder.Close(ctx)).To(Succeed())
+				}
+				first := openData(ctx, 10*telem.SecondTS, data)
+				mustWrite(ctx, first, telem.UnaryFrame(
+					data,
+					telem.NewSeriesV[int64](1, 2),
+				))
+				second := openData(ctx, start, data)
+				Expect(db.Handoff(ctx, clock, first, second)).To(Succeed())
+				mustWrite(ctx, second, telem.UnaryFrame(
+					data,
+					telem.NewSeriesV[int64](3),
+				))
+				Expect(db.Handoff(ctx, clock, second, first)).To(Succeed())
+				Expect(second.Close(ctx)).To(Succeed())
+				mustWrite(ctx, first, telem.UnaryFrame(
+					data,
+					telem.NewSeriesV[int64](4),
+				))
+				MustSucceed2(first.Commit(ctx, nil))
+				Expect(first.Close(ctx)).To(Succeed())
+				read := func(tr telem.TimeRange) []telem.Series {
+					return MustSucceed(db.Read(ctx, tr, data)).Get(data).Series
+				}
+				Expect(read((10 * telem.SecondTS).Range(12 * telem.SecondTS))).
+					To(HaveExactElements(MatchSeriesDataV[int64](1, 2)))
+				Expect(read(third.SpanRange(1))).
+					To(HaveExactElements(MatchSeriesDataV[int64](3)))
+				Expect(read(fourth.SpanRange(1))).
+					To(HaveExactElements(MatchSeriesDataV[int64](4)))
+				Expect(stored(ctx, data)).To(Equal(int64(4)))
+			},
+			Entry(
+				"in the same stretch",
+				10*telem.SecondTS,
+				12*telem.SecondTS,
+				13*telem.SecondTS,
+			),
+			Entry(
+				"in a later stretch",
+				20*telem.SecondTS,
+				20*telem.SecondTS,
+				21*telem.SecondTS,
+			),
+		)
+
 		It("Should give the clock to a writer of data that asks for it, after the "+
 			"samples that it wrote against the stored stamps", func(ctx SpecContext) {
 			holder := committedFirst(ctx, clock)
