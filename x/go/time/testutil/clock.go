@@ -32,8 +32,9 @@ var _ xtime.Clock = (*Clock)(nil)
 func NewClock(start time.Time) *Clock { return &Clock{now: start} }
 
 type fakeTimer struct {
-	at time.Time
-	ch chan time.Time
+	at    time.Time
+	ch    chan time.Time
+	owner *fakeFuncTimer
 }
 
 // Now returns the current time.
@@ -47,7 +48,7 @@ func (f *Clock) Now() time.Time {
 // before the current time is delivered right away instead of joining the pending list,
 // where only a later Advance would reach it. The channel is buffered so that Advance's
 // send never blocks, even if the goroutine reading it has already exited via Stop.
-func (f *Clock) schedule(at time.Time) <-chan time.Time {
+func (f *Clock) schedule(at time.Time, owner *fakeFuncTimer) <-chan time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	ch := make(chan time.Time, 1)
@@ -56,7 +57,7 @@ func (f *Clock) schedule(at time.Time) <-chan time.Time {
 		close(ch)
 		return ch
 	}
-	f.timers = append(f.timers, &fakeTimer{at: at, ch: ch})
+	f.timers = append(f.timers, &fakeTimer{at: at, ch: ch, owner: owner})
 	return ch
 }
 
@@ -65,10 +66,27 @@ func (f *Clock) schedule(at time.Time) <-chan time.Time {
 // because Advance fires only the timers already on the list.
 func (f *Clock) Pending() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.timers) }
 
+// Deadlines returns the deadline of each timer that has neither fired nor been stopped,
+// in schedule order. Unlike Pending, it leaves out a stopped timer, which stays on the
+// list until an Advance crosses its deadline.
+func (f *Clock) Deadlines() []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []time.Time
+	for _, t := range f.timers {
+		if !t.owner.stopped() {
+			out = append(out, t.at)
+		}
+	}
+	return out
+}
+
 // RunAt schedules fn to run from a goroutine at the given deadline, calling it unless
 // the returned Timer's Stop method wins the race first.
-func (f *Clock) RunAt(t time.Time, fn func()) xtime.Timer {
-	return newFakeFuncTimer(f.schedule(t), fn)
+func (f *Clock) RunAt(at time.Time, fn func()) xtime.Timer {
+	t := &fakeFuncTimer{stop: make(chan struct{})}
+	t.start(f.schedule(at, t), fn)
+	return t
 }
 
 // fakeFuncTimer coordinates the race between Stop and the timer goroutine: whoever
@@ -80,11 +98,10 @@ type fakeFuncTimer struct {
 	stop    chan struct{}
 }
 
-// newFakeFuncTimer calls fn once ch receives. Stop releases the goroutine when the
-// timer is cancelled before Advance crosses its deadline; otherwise a never-fired timer
-// would leak its goroutine.
-func newFakeFuncTimer(ch <-chan time.Time, fn func()) xtime.Timer {
-	t := &fakeFuncTimer{stop: make(chan struct{})}
+// start calls fn once ch receives. Stop releases the goroutine when the timer is
+// cancelled before Advance crosses its deadline; otherwise a never-fired timer would
+// leak its goroutine.
+func (t *fakeFuncTimer) start(ch <-chan time.Time, fn func()) {
 	go func() {
 		select {
 		case <-ch:
@@ -94,7 +111,6 @@ func newFakeFuncTimer(ch <-chan time.Time, fn func()) xtime.Timer {
 		case <-t.stop:
 		}
 	}()
-	return t
 }
 
 func (t *fakeFuncTimer) claim() bool {
@@ -105,6 +121,14 @@ func (t *fakeFuncTimer) claim() bool {
 	}
 	t.claimed = true
 	return true
+}
+
+// stopped reports whether Stop won the claim. Advance takes a timer off the list before
+// it delivers, so the claim of a timer still on the list is always that of Stop.
+func (t *fakeFuncTimer) stopped() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.claimed
 }
 
 // Stop cancels the timer, returning true if it had not already fired or been stopped.

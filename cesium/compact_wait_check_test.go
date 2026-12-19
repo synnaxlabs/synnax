@@ -112,6 +112,7 @@ func (w *waitDB) open(ctx context.Context) {
 		}),
 	))
 	w.stop = StartRun(w.db.Run)
+	switchArmed(w.clock)
 }
 
 func (w *waitDB) close(ctx context.Context) {
@@ -186,7 +187,6 @@ func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
 	w.nudge(ctx)
 	before := waitNewest(w.disk)
-	Eventually(w.clock.Pending).Should(BeNumerically(">", 0))
 	w.clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 { return waitNewest(w.disk) }).
 		Should(BeNumerically(">", before))

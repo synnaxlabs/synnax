@@ -73,6 +73,16 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	return db
 }
 
+// switchArmed waits until a DB that clock times arms the timer of its log switch, a day
+// after now. Run arms it in a goroutine of its own, so a spec that counts the timers of
+// clock, or moves clock past a day, waits for it first. Nothing may move clock between
+// the start of Run and the call.
+func switchArmed(clock *timetestutil.Clock) {
+	GinkgoHelper()
+	Eventually(clock.Deadlines).
+		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
+}
+
 // switchTwice moves clock a day on before each of two switches of the pointer log on
 // root, and waits for the head of each. The first switch seals a segment that no writer
 // holds past its bound, and the second moves its record to a part when the sealed
