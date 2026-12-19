@@ -83,9 +83,11 @@ func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	if commit {
 		Expect(l.Update.Commit()).To(Succeed())
 	}
+	stop := GoRun(ctx, l.Run)
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 	Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
 	disk.Writeback()
 }

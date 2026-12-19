@@ -117,11 +117,9 @@ var _ = Describe("Undo of an update that converted", func() {
 			Version:           "0.63.0",
 			PointerLogEnabled: new(true),
 		}
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before = MustSucceed(samplesOf(ctx, l))
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		before = oldSamples(1)
 	})
 
 	DescribeTable(

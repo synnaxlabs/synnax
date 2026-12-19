@@ -11,10 +11,12 @@ package storage_test
 
 import (
 	"archive/tar"
+	"bytes"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
@@ -94,15 +96,18 @@ var _ = Describe("Restore", func() {
 		func(ctx SpecContext) {
 			l := openLayer(ctx, dir, "0.59.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-			write(ctx, l, 1, indexCh.Key, dataCh.Key)
 			Expect(l.Close(ctx)).To(Succeed())
+			createOld(ctx, dir, "0.59.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 
-			l = openLayer(ctx, dir, "0.60.0")
+			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+				Dirname: dir,
+				Version: "0.60.0",
+			}))
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 			write(ctx, l, 10, indexCh.Key, dataCh.Key, addedCh.Key)
-			Expect(l.Close(ctx)).To(Succeed())
+			Expect(closeLayer()).To(Succeed())
 
 			name := onlyBackup(dir)
 			res := MustSucceed(newBackups(dir).Restore(name))
@@ -112,17 +117,33 @@ var _ = Describe("Restore", func() {
 				To(HavePrefix(filepath.Join(dir, "cesium", "orphaned-")))
 			Expect(entries(res.OrphanedDir)).To(HaveLen(1))
 			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+			// The samples written after the backup stay only in the files of the
+			// pointer
+			// log, which the undo set aside.
+			undone := MustSucceed(filepath.Glob(
+				filepath.Join(dir, "cesium", "*.log.*.undone"),
+			))
+			Expect(undone).ToNot(BeEmpty())
+			Expect(lo.ContainsBy(undone, func(file string) bool {
+				return bytes.Contains(
+					MustSucceed(os.ReadFile(file)),
+					samples(10, indexCh.Key).Data,
+				)
+			})).To(BeTrue())
 
-			l = openLayer(ctx, dir, "0.59.0")
+			l, closeLayer = MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+				Dirname: dir,
+				Version: "0.59.0",
+			}))
 			value, closer := MustSucceed2(l.KV.Get([]byte("key")))
 			Expect(string(value)).To(Equal("before"))
 			Expect(closer.Close()).To(Succeed())
 			Expect(l.TS.RetrieveChannel(ctx, addedCh.Key)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
 			frame := MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, dataCh.Key))
-			Expect(frame.Len()).To(BeEquivalentTo(6))
+			Expect(frame.Len()).To(BeEquivalentTo(3))
 			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
-			Expect(l.Close(ctx)).To(Succeed())
+			Expect(closeLayer()).To(Succeed())
 			Expect(MustSucceed(newBackups(dir).List())).To(HaveLen(1))
 		},
 	)
@@ -132,8 +153,9 @@ var _ = Describe("Restore", func() {
 		func(ctx SpecContext, linked ...string) {
 			l := openLayer(ctx, dir, "0.59.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
+			createOld(ctx, dir, "0.59.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 			disk := linkToDisk(dir, linked...)
 			l = openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
@@ -163,9 +185,9 @@ var _ = Describe("Restore", func() {
 	) {
 		l := openLayer(ctx, dir, "0.59.0")
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
 		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.59.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		disk := linkToDisk(dir, "cesium")
 		kv := filepath.Join(dir, "kv")
 		Expect(os.CopyFS(disk, os.DirFS(kv))).To(Succeed())
@@ -214,7 +236,17 @@ var _ = Describe("Restore", func() {
 		Expect(len(before)).To(BeNumerically(">", 8))
 
 		MustSucceed(newBackups(dir).Restore(name))
-		Expect(others()).To(Equal(before))
+		// The undo renames each file of the pointer log, and clears the deletes of the
+		// old layout.
+		undone := regexp.MustCompile(`\.[0-9a-f]{16}\.undone$`)
+		restored := make(map[string]string)
+		for name, data := range others() {
+			restored[undone.ReplaceAllString(name, "")] = data
+		}
+		Expect(restored).To(Equal(lo.Assign(
+			before,
+			map[string]string{"cesium/delete-intents": ""},
+		)))
 		Expect(entries(disk)).ToNot(ContainElement(stagedDir))
 		l = openLayer(ctx, dir, "0.59.0")
 		Expect(readValue(l)).To(Equal("before"))
@@ -279,13 +311,16 @@ var _ = Describe("Restore", func() {
 	It("Should set the channels of each undo aside under a name of its own", func(
 		ctx SpecContext,
 	) {
-		openAt(ctx, dir, "0.59.0")
+		createOld(ctx, dir, "0.59.0")
 		moved := make([]string, 0, 2)
 		for range 2 {
-			l := openLayer(ctx, dir, "0.60.0")
+			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+				Dirname: dir,
+				Version: "0.60.0",
+			}))
 			Expect(l.TS.CreateChannel(ctx, indexCh, addedCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, addedCh.Key)
-			Expect(l.Close(ctx)).To(Succeed())
+			Expect(closeLayer()).To(Succeed())
 			moved = append(
 				moved,
 				MustSucceed(newBackups(dir).Restore(onlyBackup(dir))).OrphanedDir,
@@ -295,8 +330,8 @@ var _ = Describe("Restore", func() {
 		Expect(moved[0]).ToNot(Equal(moved[1]))
 		for _, orphaned := range moved {
 			Expect(entries(orphaned)).To(HaveLen(2))
-			segments := MustSucceed(filepath.Glob(filepath.Join(orphaned, "*", "*")))
-			Expect(len(segments)).To(BeNumerically(">", 2))
+			Expect(filepath.Glob(filepath.Join(orphaned, "*", "channel.*.undone"))).
+				To(HaveLen(2))
 		}
 	})
 
