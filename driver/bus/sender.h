@@ -71,6 +71,9 @@ class Sender {
     };
 
     std::vector<Delivery> deliveries;
+    /// @brief refused_channels holds the channel of each command that the last write
+    /// dropped.
+    std::vector<synnax::channel::Key> refused_channels;
     /// @brief framed is scratch space for the transport bytes of a message.
     std::vector<std::uint8_t> framed;
     transport::Clock now;
@@ -109,15 +112,25 @@ public:
     /// of a target with a period.
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
-    /// nothing, and each field still keeps its last good command in fr.
+    /// nothing, and a target with no period then keeps no command of fr.
+    /// @param taken when not null, gets each command from before fr that the write
+    /// dropped with a failed message: one that waited for the first command of another
+    /// field and went out in no message before.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error
     /// of an encode, of the transport bytes, or of a write that t refuses. The error of
     /// a closed t returns only when a target with no period has a message to send.
     std::pair<common::Warning, x::errors::Error> write(
         const std::pair<transport::Transport *, x::errors::Error> &t,
-        const x::telem::Frame &fr
+        const x::telem::Frame &fr,
+        x::telem::Frame *taken = nullptr
     );
+
+    /// @returns the channel of each command that a field refused in the last write,
+    /// once for each channel.
+    [[nodiscard]] const std::vector<synnax::channel::Key> &refused() const {
+        return this->refused_channels;
+    }
 
     /// @brief sends on t the message of each target with a period that is due. A target
     /// that fails waits for its next period, as one that sends does. After an error

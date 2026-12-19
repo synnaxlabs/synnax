@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -15,9 +16,11 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -107,6 +110,9 @@ WriteTaskConfig write_config(std::vector<WriteEndpoint> endpoints) {
 /// @brief retries that never come due within a test.
 const RetryConfig NO_RETRY{.initial_wait = 3600 * x::telem::SECOND};
 
+/// @brief the note that a dropped command was not sent again because of its method.
+const std::string NOT_RESENT = "the endpoint is not idempotent.";
+
 /// @brief builds a WriteTaskSink that sends the enabled endpoints of cfg, each made by
 /// endpoint with ic, to the server at base_url.
 std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
@@ -129,17 +135,16 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
-        const auto ch = std::get<synnax::icd::ChannelWriteBinding>(wm.bindings[0])
-                            .channel;
-        const synnax::channel::Channel command{
-            .key = ch,
-            .name = "setpoint_" + std::to_string(ch),
-            .data_type = x::telem::FLOAT64_T,
-        };
-        commands.push_back(command);
-        std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-            {ch, command},
-        };
+        std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+        for (const auto &b: wm.bindings) {
+            const auto ch = std::get<synnax::icd::ChannelWriteBinding>(b).channel;
+            channels[ch] = {
+                .key = ch,
+                .name = "setpoint_" + std::to_string(ch),
+                .data_type = x::telem::FLOAT64_T,
+            };
+            commands.push_back(channels[ch]);
+        }
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
         );
@@ -1035,6 +1040,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
         "Dropped a command for POST " + server.base_url() +
             "/api/control: message Command: field value: NaN is not a JSON number."
     );
+    EXPECT_EQ(sink->take_refused(), (std::set<synnax::channel::Key>{1}));
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].path, "/api/other");
@@ -1441,23 +1447,24 @@ TEST(HTTPWriteTask, StopDropsWaitingRetry) {
 }
 
 /// @brief a stop should wait for a retry that is on the wire, so the command never
-/// lands after the task stops.
+/// lands after the task stops, and the retry of another endpoint should not start.
 TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
     const auto delay = 400 * x::telem::MILLISECOND;
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 503,
-                .delay = delay,
-                .remaining_failures = 1,
-            }},
-        }
-    );
+    const testutil::Route route{
+        .method = Method::POST,
+        .path = "/api/a",
+        .status_code = 503,
+        .delay = delay,
+    };
+    auto other = route;
+    other.path = "/api/b";
+    testutil::Server server(testutil::ServerConfig{.routes = {route, other}});
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    auto cfg = single_endpoint_cfg();
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
     auto [sink, processor] = make_sink(
         cfg,
         server.base_url(),
@@ -1465,18 +1472,20 @@ TEST(HTTPWriteTask, StopWaitsForRetryOnTheWire) {
         RetryConfig{.initial_wait = x::telem::MILLISECOND}
     );
 
-    x::telem::Frame frame;
-    frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector{1.0}));
+    x::telem::Frame frame(2);
+    frame.emplace(synnax::channel::Key(1), x::telem::Series(1.0));
+    frame.emplace(synnax::channel::Key(2), x::telem::Series(1.0));
     ASSERT_NIL(sink->write(frame));
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
-        size_t(2),
+        size_t(3),
         std::chrono::seconds(5),
         std::chrono::milliseconds(1)
     );
     const auto start = x::telem::Timestamp::now();
     ASSERT_NIL(sink->stop());
     EXPECT_GE(x::telem::Timestamp::now() - start, delay / 2);
+    EXPECT_EQ(server.received_requests().size(), 3);
 }
 
 /// @brief a retry that gets a 4xx should show the error, and the next write should
@@ -1705,6 +1714,311 @@ TEST(HTTPWriteTask, AcceptedCommandClearsDroppedCommand) {
     EXPECT_TRUE(sink->held_warning().empty());
 }
 
+/// @brief the ICD of heater_pump. Its one message holds a heater and a pump, which send
+/// 0 before their first command.
+const synnax::icd::ICD &heater_pump_icd() {
+    static const synnax::icd::ICD ic = [] {
+        synnax::icd::JSONPayload payload;
+        for (const std::string name: {"heater", "pump"}) {
+            synnax::icd::FloatJSONField f;
+            f.key = x::uuid::create();
+            f.name = name;
+            f.pointer = "/" + name;
+            f.default_ = 0;
+            payload.fields.emplace_back(f);
+        }
+        return create_icd(payload);
+    }();
+    return ic;
+}
+
+/// @returns the config of an endpoint at /api/control whose message holds a heater on
+/// channel 1 and a pump on channel 2.
+WriteTaskConfig heater_pump() {
+    const auto &ic = heater_pump_icd();
+    auto ep = endpoint("POST", "/api/control", 1, ic);
+    synnax::icd::ChannelWriteBinding pump;
+    pump.field = synnax::icd::base(
+                     std::get<synnax::icd::JSONPayload>(ic.messages[0].payload)
+                         .fields[1]
+    )
+                     .key;
+    pump.channel = 2;
+    ep.message.value().bindings.emplace_back(pump);
+    return write_config({ep});
+}
+
+/// @brief sends v on channel ch.
+void send(WriteTaskSink &sink, const synnax::channel::Key ch, const double v) {
+    x::telem::Frame fr(ch, x::telem::Series(v));
+    ASSERT_NIL(sink.write(fr));
+}
+
+/// @brief a sink with the endpoint of heater_pump, on a device whose answer a test
+/// sets.
+struct HeaterPump {
+    std::shared_ptr<std::atomic<int>> answer = std::make_shared<std::atomic<int>>(200);
+    testutil::Server server;
+    std::unique_ptr<WriteTaskSink> sink;
+    std::shared_ptr<Processor> processor;
+
+    explicit HeaterPump(
+        const RetryConfig &retry,
+        const synnax::icd::ICD &ic = heater_pump_icd()
+    ):
+        server(
+            {.routes = {{
+                 .method = Method::POST,
+                 .path = "/api/control",
+                 .live_status_code = this->answer,
+             }}}
+        ) {
+        EXPECT_NIL(this->server.start());
+        auto cfg = heater_pump();
+        std::tie(
+            this->sink,
+            this->processor
+        ) = make_sink(cfg, this->server.base_url(), ic, retry);
+    }
+
+    void heater(const double v) const { send(*this->sink, 1, v); }
+    void pump(const double v) const { send(*this->sink, 2, v); }
+
+    /// @returns the body of each request that the device got.
+    [[nodiscard]] std::vector<std::string> bodies() const {
+        return bodies_for_path(this->server.received_requests(), "/api/control");
+    }
+
+    [[nodiscard]] std::string warning() const {
+        return this->sink->held_warning().message;
+    }
+
+    /// @brief waits until the sink holds a warning with message.
+    void await_warning(const std::string &message) const {
+        ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+            [&] { return this->warning(); },
+            message,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(1)
+        );
+    }
+};
+
+/// @brief a later message of an endpoint should not hold a command that the task
+/// dropped, and the drop should show until the endpoint accepts a new command of that
+/// channel. A command that its field refuses is not one.
+TEST(HTTPWriteTask, DroppedCommandStaysOutOfLaterMessages) {
+    const HeaterPump t(SHORT_WINDOW);
+    *t.answer = 503;
+    t.heater(1);
+    t.await_warning("Dropped command");
+    *t.answer = 200;
+    t.pump(5);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":5})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+    x::telem::Frame both(2);
+    both.emplace(1, x::telem::Series(std::numeric_limits<double>::quiet_NaN()));
+    both.emplace(2, x::telem::Series(6.0));
+    ASSERT_NIL(t.sink->write(both));
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief a retry should go on after an invalid command, take in a command of another
+/// field, and leave only accepted commands for later messages, whether it ends with an
+/// accepted message, a fatal error, or a stop.
+TEST(HTTPWriteTask, RetryThroughEachOrderOfCommands) {
+    const HeaterPump t({
+        .initial_wait = x::telem::MILLISECOND,
+        .max_wait = x::telem::MILLISECOND,
+        .window = 3600 * x::telem::SECOND,
+    });
+    *t.answer = 503;
+    t.heater(1);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":0})");
+    t.heater(std::numeric_limits<double>::quiet_NaN());
+    EXPECT_EQ(t.sink->take_warning().message, "Skipped invalid command");
+    EXPECT_EQ(t.warning(), "Retrying command");
+    const auto sent = t.bodies().size();
+    ASSERT_EVENTUALLY_GE(t.bodies().size(), sent + 2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":0})");
+    t.pump(5);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
+    EXPECT_EQ(t.warning(), "Retrying command");
+    *t.answer = 200;
+    t.await_warning("");
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
+
+    *t.answer = 503;
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":5})");
+    *t.answer = 404;
+    t.await_warning("Failed to write commands");
+    x::telem::Frame refused(2, x::telem::Series(6.0));
+    ASSERT_OCCURRED_AS(t.sink->write(refused), errors::CRITICAL_ERROR);
+    *t.answer = 200;
+    t.pump(7);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":7})");
+    EXPECT_EQ(t.warning(), "");
+
+    *t.answer = 503;
+    t.heater(3);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":3,"pump":7})");
+    t.heater(std::numeric_limits<double>::quiet_NaN());
+    ASSERT_NIL(t.sink->stop());
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(t.sink->start("", cancel));
+    *t.answer = 200;
+    t.pump(8);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":8})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief retries that never come due within a test, and a window that can end in one.
+const RetryConfig ONE_SECOND_WINDOW{
+    .initial_wait = 3600 * x::telem::SECOND,
+    .window = x::telem::SECOND,
+};
+
+/// @brief a message that fails for good should end the retry, so that the next failed
+/// command gets a whole window of its own.
+TEST(HTTPWriteTask, FatalFailureEndsWindow) {
+    const HeaterPump t(ONE_SECOND_WINDOW);
+    *t.answer = 503;
+    t.heater(1);
+    *t.answer = 404;
+    x::telem::Frame fatal(2, x::telem::Series(5.0));
+    ASSERT_OCCURRED_AS(t.sink->write(fatal), errors::CRITICAL_ERROR);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+    *t.answer = 503;
+    t.pump(6);
+    EXPECT_EQ(t.warning(), "Retrying command");
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
+}
+
+/// @returns the ICD of heater_pump with no defaults, so that its message waits for the
+/// first command of each field.
+synnax::icd::ICD heater_pump_without_defaults() {
+    auto ic = heater_pump_icd();
+    for (auto &f: std::get<synnax::icd::JSONPayload>(ic.messages[0].payload).fields)
+        std::get<synnax::icd::FloatJSONField>(f).default_ = std::nullopt;
+    return ic;
+}
+
+/// @brief a drop of the first message of an endpoint should drop each command in it, so
+/// that each of its fields waits for a new command again.
+TEST(HTTPWriteTask, DropsEachCommandOfFirstMessage) {
+    const HeaterPump t(SHORT_WINDOW, heater_pump_without_defaults());
+    *t.answer = 503;
+    t.heater(1);
+    EXPECT_TRUE(t.bodies().empty());
+    EXPECT_EQ(t.warning(), "");
+    t.pump(5);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
+    t.await_warning("Dropped commands");
+    EXPECT_TRUE(t.sink->held_warning().description.ends_with(
+        " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
+        "the device and whether it ran the commands, then send the commands again if "
+        "it did not."
+    ));
+    *t.answer = 200;
+    const auto sent = t.bodies().size();
+    t.pump(6);
+    EXPECT_EQ(t.bodies().size(), sent);
+    EXPECT_EQ(t.warning(), "Dropped commands");
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":6})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief a newer message should hold each command of a first message that waits for a
+/// retry, since the task has dropped none of them yet.
+TEST(HTTPWriteTask, RetryKeepsEachCommandOfFirstMessage) {
+    const HeaterPump t(NO_RETRY, heater_pump_without_defaults());
+    *t.answer = 503;
+    t.heater(1);
+    t.pump(5);
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
+    EXPECT_EQ(t.warning(), "Retrying command");
+    *t.answer = 200;
+    t.pump(7);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":7})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief a message that the device may have run should drop each of its commands,
+/// the commands that waited for a retry included, and send none of them again.
+TEST(HTTPWriteTask, DropsEachCommandThatDeviceMayHaveRun) {
+    const HeaterPump t(NO_RETRY, heater_pump_without_defaults());
+    *t.answer = 503;
+    t.heater(1);
+    t.pump(5);
+    EXPECT_EQ(t.warning(), "Retrying command");
+    *t.answer = 500;
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":6})");
+    const auto held = t.sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped commands");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+    EXPECT_TRUE(held.description.ends_with(
+        " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
+        "the device and whether it ran the commands, then send the commands again if "
+        "it did not."
+    )) << held.description;
+    *t.answer = 200;
+    const auto sent = t.bodies().size();
+    t.pump(7);
+    EXPECT_EQ(t.bodies().size(), sent);
+    t.heater(2);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":2,"pump":7})");
+    EXPECT_EQ(t.warning(), "");
+}
+
+/// @brief a message that the device may have run should also drop and name the later
+/// commands of its endpoint in the write.
+TEST(HTTPWriteTask, DropsLaterCommandsOfMessageThatDeviceMayHaveRun) {
+    const HeaterPump t(NO_RETRY);
+    *t.answer = 500;
+    x::telem::Frame fr(2);
+    fr.emplace(1, x::telem::Series(std::vector{1.0, 2.0}));
+    fr.emplace(
+        2,
+        x::telem::Series(std::vector{std::numeric_limits<double>::quiet_NaN(), 5.0})
+    );
+    ASSERT_NIL(t.sink->write(fr));
+    EXPECT_EQ(t.bodies(), (std::vector<std::string>{R"({"heater":1,"pump":0})"}));
+    EXPECT_TRUE(t.sink->held_warning().description.ends_with(
+        " The task stopped sending the last commands on setpoint_1, setpoint_2. Check "
+        "the device and whether it ran the commands, then send the commands again if "
+        "it did not."
+    )) << t.sink->held_warning().description;
+    *t.answer = 200;
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+}
+
+/// @brief newer commands of another channel should not keep a command that waits for a
+/// retry past its window.
+TEST(HTTPWriteTask, NewerMessageKeepsWindowOfWaitingCommand) {
+    const HeaterPump t(ONE_SECOND_WINDOW);
+    *t.answer = 503;
+    t.heater(1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    t.pump(5);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":1,"pump":5})");
+    EXPECT_EQ(t.warning(), "Retrying command");
+    std::this_thread::sleep_for(std::chrono::milliseconds(510));
+    t.pump(6);
+    EXPECT_EQ(t.bodies().back(), R"({"heater":0,"pump":6})");
+    EXPECT_EQ(t.warning(), "Dropped command");
+}
+
 /// @brief a start should clear the dropped command of the last run.
 TEST(HTTPWriteTask, StartClearsDroppedCommand) {
     testutil::Server server(
@@ -1898,6 +2212,64 @@ TEST(HTTPWriteTask, WriteWaitsOnlyForRetryOfSameEndpoint) {
     );
 }
 
+/// @brief a retry on the wire that fails should not go out again after a write has a
+/// newer command for its endpoint, even while the write still sends another endpoint.
+TEST(HTTPWriteTask, NewerCommandEndsRetryWhileOtherEndpointSends) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/a",
+                    .status_code = 503,
+                    .delay = 100 * x::telem::MILLISECOND,
+                    .remaining_failures = 1000,
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/b",
+                    .delay = 600 * x::telem::MILLISECOND,
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto cfg = write_config({
+        endpoint("POST", "/api/a", 1),
+        endpoint("POST", "/api/b", 2),
+    });
+    auto [sink, processor] = make_sink(
+        cfg,
+        server.base_url(),
+        command_icd(),
+        RetryConfig{
+            .initial_wait = x::telem::MILLISECOND,
+            .max_wait = x::telem::MILLISECOND,
+        }
+    );
+
+    send(*sink, 1, 1);
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] { return count_requests_for_path(server.received_requests(), "/api/a"); },
+        size_t(2),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    x::telem::Frame newer(2);
+    newer.emplace(synnax::channel::Key(1), x::telem::Series(2.0));
+    newer.emplace(synnax::channel::Key(2), x::telem::Series(3.0));
+    const auto before = count_requests_for_path(server.received_requests(), "/api/a");
+    ASSERT_NIL(sink->write(newer));
+    const auto bodies = bodies_for_path(server.received_requests(), "/api/a");
+    // One more retry can start before the write does.
+    EXPECT_LE(
+        static_cast<size_t>(std::ranges::count(bodies, R"({"value":1})")),
+        before + 1
+    );
+    EXPECT_EQ(bodies.back(), R"({"value":2})");
+}
+
 /// @brief a command that times out for the whole retry window should show a status
 /// that names the endpoint, and the task should keep running.
 TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
@@ -1957,14 +2329,11 @@ TEST(HTTPWriteTask, ReportsCommandDroppedAfterRetryWindow) {
     const auto prefix = "PUT " + server.base_url() + "/api/control: ";
     EXPECT_EQ(dropped.description.rfind(prefix, 0), 0) << dropped.description;
     EXPECT_TRUE(dropped.description.ends_with(
-        " The task stopped sending the command. Check the device and whether it ran "
-        "the command, then send the command again if it did not."
+        " The task stopped sending the last command on setpoint_1. Check the device "
+        "and whether it ran the command, then send the command again if it did not."
     )) << dropped.description;
     ASSERT_TRUE(write_task.stop("stop", true));
 }
-
-/// @brief the note that a dropped command was not sent again because of its method.
-const std::string NOT_RESENT = "the endpoint is not idempotent.";
 
 /// @brief it should drop a POST command that times out after it reached the device,
 /// not send it again, since the device may have run it.
@@ -2464,7 +2833,7 @@ synnax::channel::Channel create_command_channel(const synnax::Synnax &client) {
 /// @brief returns the payloads that w sends for fr.
 std::vector<std::string> sent(driver::icd::Writer &w, const x::telem::Frame &fr) {
     std::vector<std::string> out;
-    const auto [error, refused] = w.write(fr, [&](std::span<const std::uint8_t> p) {
+    const auto [error, refused, _] = w.write(fr, [&](std::span<const std::uint8_t> p) {
         out.emplace_back(p.begin(), p.end());
         return x::errors::NIL;
     });
@@ -2603,6 +2972,20 @@ TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {
         err.data(),
         "endpoint POST /a: message Setpoint: channel 1 does not exist"
     );
+}
+
+/// @brief it should give the name of each command channel, and nothing for another
+/// channel.
+TEST(HTTPWriteTask, NamesItsCommandChannels) {
+    const WriteTaskSink sink(
+        {{.key = 7, .name = "heater_cmd"}},
+        std::make_shared<Processor>(),
+        {},
+        {},
+        {}
+    );
+    EXPECT_EQ(sink.command_name(7), "heater_cmd");
+    EXPECT_EQ(sink.command_name(8), std::nullopt);
 }
 
 /// @brief it should configure a task that writes to a stored server, and refuse one

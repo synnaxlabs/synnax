@@ -32,11 +32,14 @@ Each field sends the commands of a channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **On command** -> with no period, the target sends one frame for each command.
-  Commands written together go out in one frame. Other fields send their last command.
+  Commands written together go out in one frame. Other fields send their last command,
+  but never one that the task dropped.
 - **On a period** -> the target sends the frame each period, with the last command of
   each field. After a stall, it sends one frame, not one for each missed period.
 - **First commands** -> the target sends nothing until each field has a command or a
-  default.
+  default. If a target with no period cannot send its first frame, the task drops each
+  command in it. Each of these fields then sends its default, or waits for a new
+  command.
 - **Bad commands** -> the task drops a command that its field cannot hold, such as a
   value outside the field's min and max, and shows the warning "Skipped invalid
   command". The field keeps its last good command.
