@@ -18,6 +18,7 @@
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -134,6 +135,15 @@ std::string check(const Header &header) {
         if (index != 0 && !channels.contains(index))
             return "header has index " + std::to_string(index) +
                    ", which is not one of its channels";
+    std::set<std::uint32_t> grouped;
+    for (std::size_t g = 0; g < header.time_groups.size(); g++) {
+        if (header.time_groups[g].empty())
+            return "header has time group " + std::to_string(g) + " with no channel";
+        for (const auto key: header.time_groups[g])
+            if (!grouped.insert(key).second)
+                return "header has channel " + std::to_string(key) +
+                       " in two time groups";
+    }
     return "";
 }
 
@@ -162,6 +172,8 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
     pb.set_rack(header.rack);
     pb.set_created(header.created.nanoseconds());
     pb.set_version(header.version);
+    for (const auto &group: header.time_groups)
+        pb.add_time_groups()->mutable_keys()->Add(group.begin(), group.end());
     return {pb.SerializeAsString(), x::errors::NIL};
 }
 
@@ -182,6 +194,8 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
     };
     for (const auto &dt: pb.data_types())
         header.data_types.emplace_back(dt);
+    for (const auto &group: pb.time_groups())
+        header.time_groups.emplace_back(group.keys().begin(), group.keys().end());
     auto [cluster, err] = parse_uuid(pb.cluster(), "cluster");
     if (err) return {{}, err};
     header.cluster = cluster;
@@ -232,15 +246,77 @@ std::size_t series_size(const x::telem::Series &series) {
     return size;
 }
 
+void put_series(
+    std::string &out,
+    const std::uint32_t field,
+    const x::telem::Series &series
+) {
+    put_tag(out, field, LEN);
+    put_varint(out, series_size(series));
+    if (const auto bytes = series.byte_size(); bytes > 0) {
+        put_tag(out, 1, LEN);
+        put_varint(out, bytes);
+        out.append(reinterpret_cast<const char *>(series.data()), bytes);
+    }
+    if (const auto a = series.alignment.uint64(); a != 0) {
+        put_tag(out, 2, VARINT);
+        put_varint(out, a);
+    }
+    std::uint32_t t_field = 3;
+    for (const auto t: {series.time_range.start, series.time_range.end}) {
+        if (t.nanoseconds() != 0) {
+            put_tag(out, t_field, VARINT);
+            put_varint(out, static_cast<std::uint64_t>(t.nanoseconds()));
+        }
+        t_field++;
+    }
+}
+
+/// @returns the byte size of the GroupTime message of t.
+std::size_t time_size(const x::telem::GroupTime &t) {
+    const auto s_size = series_size(t.series);
+    return (t.group == 0 ? 0 : 1 + varint_size(t.group)) + 1 + varint_size(s_size) +
+           s_size;
+}
+
+/// @returns why the times of frame do not fit a header with time_groups groups, or an
+/// empty string when they fit.
+std::string check_times(const x::telem::Frame &frame, const std::size_t time_groups) {
+    if (frame.times == nullptr) return "";
+    std::set<std::uint32_t> seen;
+    for (const auto &t: *frame.times) {
+        if (t.group == x::telem::NO_GROUP || t.group >= time_groups)
+            return "time of group " +
+                   (t.group == x::telem::NO_GROUP ? std::string("none")
+                                                  : std::to_string(t.group)) +
+                   " is not a time group of the header";
+        if (!seen.insert(t.group).second)
+            return "frame has two times of group " + std::to_string(t.group);
+        const auto dt = t.series.data_type();
+        if (dt != x::telem::TIMESTAMP_T && dt != x::telem::INT64_T)
+            return "time of group " + std::to_string(t.group) + " has data type " +
+                   dt.name() + ", not timestamp";
+    }
+    return "";
+}
+
 std::pair<std::string, x::errors::Error> encode_frame(
     const x::telem::Frame &frame,
     const std::vector<std::uint32_t> &dropped,
-    const Types &types
+    const Types &types,
+    const std::size_t time_groups
 ) {
     const auto n = frame.channels == nullptr ? 0 : frame.channels->size();
+    if (const auto msg = check_times(frame, time_groups); !msg.empty())
+        return {"", x::errors::Error(MISMATCH, msg)};
+    const auto times = frame.times == nullptr ? 0 : frame.times->size();
     std::size_t keys_size = 0;
     std::size_t dropped_size = 0;
     std::size_t size = 0;
+    for (std::size_t i = 0; i < times; i++) {
+        const auto t_size = time_size(frame.times->at(i));
+        size += 1 + varint_size(t_size) + t_size;
+    }
     for (const auto key: dropped) {
         if (!types.contains(key))
             return {
@@ -286,7 +362,7 @@ std::pair<std::string, x::errors::Error> encode_frame(
         size += 1 + varint_size(s_size) + s_size;
     }
     std::string out;
-    if (n == 0 && dropped.empty()) return {out, x::errors::NIL};
+    if (n == 0 && dropped.empty() && times == 0) return {out, x::errors::NIL};
     out.reserve(
         1 + varint_size(keys_size) + keys_size + size +
         (dropped.empty() ? 0 : 1 + varint_size(dropped_size) + dropped_size)
@@ -295,33 +371,23 @@ std::pair<std::string, x::errors::Error> encode_frame(
     put_varint(out, keys_size);
     for (std::size_t i = 0; i < n; i++)
         put_varint(out, frame.channels->at(i));
-    for (std::size_t i = 0; i < n; i++) {
-        const auto &series = frame.series->at(i);
-        put_tag(out, 2, LEN);
-        put_varint(out, series_size(series));
-        if (const auto bytes = series.byte_size(); bytes > 0) {
-            put_tag(out, 1, LEN);
-            put_varint(out, bytes);
-            out.append(reinterpret_cast<const char *>(series.data()), bytes);
-        }
-        if (const auto a = series.alignment.uint64(); a != 0) {
-            put_tag(out, 2, VARINT);
-            put_varint(out, a);
-        }
-        std::uint32_t field = 3;
-        for (const auto t: {series.time_range.start, series.time_range.end}) {
-            if (t.nanoseconds() != 0) {
-                put_tag(out, field, VARINT);
-                put_varint(out, static_cast<std::uint64_t>(t.nanoseconds()));
-            }
-            field++;
-        }
-    }
+    for (std::size_t i = 0; i < n; i++)
+        put_series(out, 2, frame.series->at(i));
     if (!dropped.empty()) {
         put_tag(out, 3, LEN);
         put_varint(out, dropped_size);
         for (const auto key: dropped)
             put_varint(out, key);
+    }
+    for (std::size_t i = 0; i < times; i++) {
+        const auto &t = frame.times->at(i);
+        put_tag(out, 4, LEN);
+        put_varint(out, time_size(t));
+        if (t.group != 0) {
+            put_tag(out, 1, VARINT);
+            put_varint(out, t.group);
+        }
+        put_series(out, 2, t.series);
     }
     return {std::move(out), x::errors::NIL};
 }
@@ -447,11 +513,49 @@ bool read_keys(
     return true;
 }
 
+struct WireTime {
+    std::uint64_t group = 0;
+    WireSeries series;
+};
+
+bool decode_time(const std::string_view payload, WireTime &t) {
+    WireReader r(payload);
+    while (!r.done()) {
+        std::uint64_t tag = 0;
+        if (!r.varint(tag)) return false;
+        const auto field = tag >> 3;
+        const auto type = static_cast<std::uint8_t>(tag & 7);
+        std::string_view bytes;
+        if (field == 1 && type == VARINT) {
+            if (!r.varint(t.group)) return false;
+        } else if (field == 2 && type == LEN) {
+            if (!r.bytes(bytes)) return false;
+            t.series = WireSeries{};
+            if (!decode_series(bytes, t.series)) return false;
+        } else if (!r.skip(type))
+            return false;
+    }
+    return true;
+}
+
+x::telem::Series fixed_series(const WireSeries &s, const x::telem::DataType &dt) {
+    const auto count = s.data.size() / dt.density();
+    x::telem::Series series(dt, count);
+    series.write(reinterpret_cast<const std::uint8_t *>(s.data.data()), count);
+    series.alignment = x::telem::Alignment(s.alignment);
+    series.time_range = {x::telem::Timestamp(s.start), x::telem::Timestamp(s.end)};
+    return series;
+}
+
 /// @brief decodes a frame, and sets dropped to the channels that the authority filter
 /// dropped from it.
+/// @param group_keys the time group of each channel in a time group of the header.
+/// @param time_groups the number of time groups of the header.
 std::pair<x::telem::Frame, x::errors::Error> decode_frame(
     const std::string &payload,
     const Types &types,
+    const std::unordered_map<std::uint32_t, std::uint32_t> &group_keys,
+    const std::size_t time_groups,
     std::vector<std::uint32_t> &dropped
 ) {
     dropped.clear();
@@ -463,6 +567,7 @@ std::pair<x::telem::Frame, x::errors::Error> decode_frame(
     };
     std::vector<std::uint32_t> keys;
     std::vector<WireSeries> wire;
+    std::vector<WireTime> wire_times;
     WireReader r(payload);
     while (!r.done()) {
         std::uint64_t tag = 0;
@@ -475,6 +580,9 @@ std::pair<x::telem::Frame, x::errors::Error> decode_frame(
         } else if (field == 2 && type == LEN) {
             if (!r.bytes(bytes)) return invalid();
             if (!decode_series(bytes, wire.emplace_back())) return invalid();
+        } else if (field == 4 && type == LEN) {
+            if (!r.bytes(bytes)) return invalid();
+            if (!decode_time(bytes, wire_times.emplace_back())) return invalid();
         } else if (!r.skip(type))
             return invalid();
     }
@@ -528,12 +636,50 @@ std::pair<x::telem::Frame, x::errors::Error> decode_frame(
             frame.emplace(key, std::move(series));
             continue;
         }
-        const auto count = s.data.size() / dt.density();
-        x::telem::Series series(dt, count);
-        series.write(reinterpret_cast<const std::uint8_t *>(s.data.data()), count);
-        series.alignment = x::telem::Alignment(s.alignment);
-        series.time_range = {x::telem::Timestamp(s.start), x::telem::Timestamp(s.end)};
-        frame.emplace(key, std::move(series));
+        frame.emplace(key, fixed_series(s, dt));
+    }
+    std::set<std::uint64_t> seen;
+    for (const auto &t: wire_times) {
+        if (t.group >= time_groups)
+            return {
+                x::telem::Frame(),
+                x::errors::Error(
+                    CORRUPT,
+                    "time of group " + std::to_string(t.group) +
+                        " is not a time group of the header"
+                )
+            };
+        if (!seen.insert(t.group).second)
+            return {
+                x::telem::Frame(),
+                x::errors::Error(
+                    CORRUPT,
+                    "frame has two times of group " + std::to_string(t.group)
+                )
+            };
+        if (!whole_samples(t.series.data, x::telem::TIMESTAMP_T))
+            return {
+                x::telem::Frame(),
+                x::errors::Error(
+                    CORRUPT,
+                    "time of group " + std::to_string(t.group) +
+                        " is not whole timestamps"
+                )
+            };
+        frame.emplace_time(
+            static_cast<std::uint32_t>(t.group),
+            fixed_series(t.series, x::telem::TIMESTAMP_T)
+        );
+    }
+    if (time_groups > 0) {
+        frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+        frame.groups->reserve(keys.size());
+        for (const auto key: keys) {
+            const auto it = group_keys.find(key);
+            frame.groups->push_back(
+                it == group_keys.end() ? x::telem::NO_GROUP : it->second
+            );
+        }
     }
     return {std::move(frame), x::errors::NIL};
 }
@@ -629,60 +775,179 @@ bool is_bad(const x::errors::Error &err) {
     );
 }
 
-std::optional<x::telem::Timestamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr) {
+namespace {
+std::set<std::uint32_t> index_channels(const Header &header) {
     std::set<std::uint32_t> indexes;
     for (std::size_t i = 0; i < header.channels.size(); i++)
         if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    return indexes;
+}
+
+/// @brief calls visit with each time series of fr: each time of a time group, and each
+/// series of an index channel.
+template<typename Visit>
+void each_time(const Header &header, const x::telem::Frame &fr, const Visit &visit) {
+    if (fr.times != nullptr)
+        for (const auto &t: *fr.times)
+            if (!t.series.empty()) visit(t.series);
+    const auto indexes = index_channels(header);
+    if (indexes.empty()) return;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (indexes.contains(fr.channels->at(i)) && !fr.series->at(i).empty())
+            visit(fr.series->at(i));
+}
+}
+
+std::optional<x::telem::Timestamp>
+first_timestamp(const Header &header, const x::telem::Frame &fr) {
     std::optional<x::telem::Timestamp> first;
+    each_time(header, fr, [&](const x::telem::Series &series) {
+        const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
+        if (!first || ts < *first) first = ts;
+    });
+    if (first) return first;
     std::optional<x::telem::Timestamp> range_start;
     for (std::size_t i = 0; i < fr.size(); i++) {
-        const auto &series = fr.series->at(i);
-        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
-            if (!first || ts < *first) first = ts;
-        }
-        const auto start = series.time_range.start;
+        const auto start = fr.series->at(i).time_range.start;
         if (start != x::telem::Timestamp(0) && (!range_start || start < *range_start))
             range_start = start;
     }
-    return first ? first : range_start;
+    return range_start;
 }
 
 std::optional<x::telem::Timestamp>
 end_timestamp(const Header &header, const x::telem::Frame &fr) {
-    std::set<std::uint32_t> indexes;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
     std::optional<x::telem::Timestamp> last;
+    each_time(header, fr, [&](const x::telem::Series &series) {
+        const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
+        if (!last || ts > *last) last = ts;
+    });
+    if (last) return last;
     std::optional<x::telem::Timestamp> range_end;
     for (std::size_t i = 0; i < fr.size(); i++) {
-        const auto &series = fr.series->at(i);
-        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
-            const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
-            if (!last || ts > *last) last = ts;
-        }
-        const auto end = series.time_range.end;
+        const auto end = fr.series->at(i).time_range.end;
         if (end != x::telem::Timestamp(0) && (!range_end || end > *range_end))
             range_end = end;
     }
-    return last ? last : range_end;
+    return range_end;
 }
 
-Header present(const Header &header, const std::vector<std::uint32_t> &dropped) {
-    if (dropped.empty()) return header;
+Header subset(const Header &header, const std::function<bool(std::uint32_t)> &gone) {
     Header out = header;
     out.channels.clear();
     out.indexes.clear();
     out.data_types.clear();
+    out.time_groups.clear();
+    std::set<std::uint32_t> kept;
     for (std::size_t i = 0; i < header.channels.size(); i++) {
-        if (std::ranges::binary_search(dropped, header.channels[i]) ||
-            std::ranges::binary_search(dropped, header.indexes[i]))
-            continue;
+        const auto index = header.indexes[i];
+        if (gone(header.channels[i]) || (index != 0 && gone(index))) continue;
         out.channels.push_back(header.channels[i]);
-        out.indexes.push_back(header.indexes[i]);
+        out.indexes.push_back(index);
         out.data_types.push_back(header.data_types[i]);
+        kept.insert(header.channels[i]);
     }
+    for (const auto &group: header.time_groups) {
+        std::vector<std::uint32_t> keys;
+        for (const auto key: group)
+            if (kept.contains(key)) keys.push_back(key);
+        if (!keys.empty()) out.time_groups.push_back(std::move(keys));
+    }
+    return out;
+}
+
+Header present(const Header &header, const std::vector<std::uint32_t> &dropped) {
+    if (dropped.empty()) return header;
+    return subset(header, [&](const std::uint32_t key) {
+        return std::ranges::binary_search(dropped, key);
+    });
+}
+
+std::vector<std::uint32_t> group_map(const Header &from, const Header &to) {
+    const auto to_keys = groups_by_key(to);
+    std::vector<std::uint32_t> map(from.time_groups.size(), x::telem::NO_GROUP);
+    for (std::size_t g = 0; g < from.time_groups.size(); g++)
+        for (const auto key: from.time_groups[g])
+            if (const auto it = to_keys.find(key); it != to_keys.end()) {
+                map[g] = it->second;
+                break;
+            }
+    return map;
+}
+
+x::telem::Frame
+remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map) {
+    auto out = fr.shallow_copy();
+    const auto move = [&](const std::uint32_t group) {
+        return group < map.size() ? map[group] : x::telem::NO_GROUP;
+    };
+    if (out.groups != nullptr)
+        for (auto &g: *out.groups)
+            g = move(g);
+    if (out.times != nullptr) {
+        std::erase_if(*out.times, [&](const x::telem::GroupTime &t) {
+            return move(t.group) == x::telem::NO_GROUP;
+        });
+        for (auto &t: *out.times)
+            t.group = move(t.group);
+    }
+    return out;
+}
+
+std::vector<std::vector<std::uint32_t>> group_indexes(
+    const std::vector<std::vector<std::uint32_t>> &time_groups,
+    const std::function<std::uint32_t(std::uint32_t)> &index_of
+) {
+    std::vector<std::vector<std::uint32_t>> indexes(time_groups.size());
+    for (std::size_t g = 0; g < time_groups.size(); g++)
+        for (const auto key: time_groups[g]) {
+            const auto index = index_of(key);
+            if (index != 0 && std::ranges::find(indexes[g], index) == indexes[g].end())
+                indexes[g].push_back(index);
+        }
+    return indexes;
+}
+
+std::vector<GroupIndex> missing_indexes(
+    const std::vector<std::uint32_t> &channels,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+) {
+    std::unordered_set<std::uint32_t> held(channels.begin(), channels.end());
+    std::vector<GroupIndex> missing;
+    for (std::size_t g = 0; g < indexes.size(); g++)
+        for (const auto index: indexes[g])
+            if (held.insert(index).second)
+                missing.push_back(
+                    {.group = static_cast<std::uint32_t>(g), .index = index}
+                );
+    return missing;
+}
+
+x::telem::Frame place_times(
+    const x::telem::Frame &fr,
+    const std::vector<std::vector<std::uint32_t>> &indexes
+) {
+    const auto times = fr.times == nullptr ? 0 : fr.times->size();
+    x::telem::Frame out(fr.size() + times);
+    for (std::size_t i = 0; i < fr.size(); i++)
+        out.emplace(fr.channels->at(i), fr.series->at(i).shallow_copy());
+    if (times == 0) return out;
+    for (const auto &time: *fr.times) {
+        if (time.group >= indexes.size() || indexes[time.group].empty()) {
+            out.emplace_time(time.group, time.series.shallow_copy());
+            continue;
+        }
+        for (const auto index: indexes[time.group])
+            if (!out.contains(index)) out.emplace(index, time.series.shallow_copy());
+    }
+    return out;
+}
+
+std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &header) {
+    std::unordered_map<std::uint32_t, std::uint32_t> out;
+    for (std::size_t g = 0; g < header.time_groups.size(); g++)
+        for (const auto key: header.time_groups[g])
+            out.emplace(key, static_cast<std::uint32_t>(g));
     return out;
 }
 
@@ -698,14 +963,15 @@ orphans(const Header &header, const std::vector<std::uint32_t> &dropped) {
 
 std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr) {
     if (orphaned.empty()) return 0;
-    x::telem::Frame out(fr.size());
     std::uint64_t removed = 0;
+    bool any = false;
     for (std::size_t i = 0; i < fr.size(); i++)
-        if (orphaned.contains(fr.channels->at(i)))
+        if (orphaned.contains(fr.channels->at(i))) {
             removed += fr.series->at(i).size();
-        else
-            out.emplace(fr.channels->at(i), std::move(fr.series->at(i)));
-    fr = std::move(out);
+            any = true;
+        }
+    if (!any) return 0;
+    fr = fr.keep([&](const std::uint32_t key) { return !orphaned.contains(key); });
     return removed;
 }
 
@@ -832,7 +1098,12 @@ Writer::put(const x::telem::Frame &frame, const std::vector<std::uint32_t> &drop
         ++this->spool.refused_count;
         return FULL;
     }
-    auto [payload, err] = encode_frame(frame, dropped, this->types);
+    auto [payload, err] = encode_frame(
+        frame,
+        dropped,
+        this->types,
+        this->header.time_groups.size()
+    );
     if (err) return err;
     std::uint64_t bytes = journal::RECORD_PREFIX_SIZE + payload.size();
     const bool rollover = this->size > 0 && this->size + bytes + CLOSE_RECORD_SIZE >
@@ -1018,6 +1289,8 @@ std::pair<std::optional<x::telem::Frame>, x::errors::Error> Reader::read() {
     auto [frame, d_err] = decode_frame(
         record->payload,
         this->types,
+        this->group_keys,
+        this->header.time_groups.size(),
         this->dropped_keys
     );
     if (d_err) {
@@ -1415,6 +1688,7 @@ Spool::open_reader(const std::uint64_t key, const bool shared, const bool counte
     auto reader = std::unique_ptr<Reader>(new Reader(*this, key));
     reader->counted = counted;
     reader->types = types_of(*header);
+    reader->group_keys = groups_by_key(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
     auto [offset_file, o_err] = this->offset_file(key);
