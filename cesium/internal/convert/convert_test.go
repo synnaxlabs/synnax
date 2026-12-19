@@ -586,6 +586,8 @@ var _ = Describe("Read", func() {
 				"start of the index or at or below a stamp before them"
 			moved = "moved a bound of a data pointer that an old delete stored one " +
 				"sample off"
+			onRepeats = "cut the samples of a data pointer on the last stamp of the " +
+				"data pointer before it, which holds that stamp"
 		)
 
 		It("Should cut a pointer that ends past its file to its whole stamps", func() {
@@ -1782,6 +1784,254 @@ var _ = Describe("Read", func() {
 			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(HaveField("Last",
 				telem.TimeStamp(50))))
 			Expect(warned(moved)).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should start a data file that a write goes on in inside a group "+
+				"of equal stamps right after the samples of the file before it",
+			func(dt telem.DataType, first, second []byte, cut uint32) {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+				root.pointers(1, old{10, 51, 1, 0, 56})
+				root.channel(data(dt))
+				// The samples of file 1 are at 10, 20, and the first 30. Those of file
+				// 2
+				// are at the other two 30s, 40, and 50, but its pointer starts at 31.
+				root.file(2, 1, first)
+				root.file(2, 2, second)
+				root.pointers(
+					2,
+					old{10, 31, 1, 0, uint32(len(first))},
+					old{31, 51, 2, 0, uint32(len(second))},
+				)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 0)).To(ConsistOf(SatisfyAll(
+					HaveField("First", telem.TimeStamp(10)),
+					HaveField("Last", telem.TimeStamp(30)),
+					HaveField("Samples", uint32(3)),
+				)))
+				Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+					HaveField("First", telem.TimeStamp(40)),
+					HaveField("Last", telem.TimeStamp(50)),
+					HaveField("Offset", cut),
+					HaveField("Length", uint32(len(second))-cut),
+					HaveField("Samples", uint32(2)),
+				)))
+				Expect(warned(onRepeats)).To(ConsistOf(SatisfyAll(
+					HaveKeyWithValue("channel", "data"),
+					HaveKeyWithValue("file", "2/2.domain"),
+					HaveKeyWithValue("samples", uint32(2)),
+					HaveKeyWithValue("bytes", cut),
+					HaveKeyWithValue("stamp", telem.TimeStamp(30).String()),
+				)))
+				Expect(warned(noStamps)).To(BeEmpty())
+			},
+			Entry(
+				"uint8",
+				telem.Uint8T,
+				[]byte{1, 2, 3},
+				[]byte{4, 5, 6, 7},
+				uint32(2),
+			),
+			Entry(
+				"int64",
+				telem.Int64T,
+				telem.NewSeriesV[int64](1, 2, 3).Data,
+				telem.NewSeriesV[int64](4, 5, 6, 7).Data,
+				uint32(16),
+			),
+			Entry(
+				"UUID",
+				telem.UUIDT,
+				make([]byte, 3*16),
+				make([]byte, 4*16),
+				uint32(32),
+			),
+		)
+
+		It("Should read a text file that a write goes on in inside a group of equal "+
+			"stamps as the old layout does", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.StringT))
+			// Text has no count without a walk of every sample, so the samples of file
+			// 2 take the stamps from its start on, as v0.62.1 reads them.
+			first, second := strs("a", "b", "c"), strs("d", "e", "f", "g")
+			root.file(2, 1, first)
+			root.file(2, 2, second)
+			root.pointers(
+				2,
+				old{10, 31, 1, 0, uint32(len(first))},
+				old{31, 51, 2, 0, uint32(len(second))},
+			)
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
+
+		It("Should start a data file inside a group of equal stamps right after the "+
+			"samples of the file before it when the write started before its first "+
+			"stamp", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			// A v0.62 writer opened at 5 stores 5 as the start of its first pointer.
+			root.pointers(1, old{5, 51, 1, 0, 56})
+			root.channel(data(telem.Uint8T))
+			root.file(2, 1, []byte{1, 2, 3})
+			root.file(2, 2, []byte{4, 5, 6, 7})
+			root.pointers(2, old{5, 31, 1, 0, 3}, old{31, 51, 2, 0, 4})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(2)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(ConsistOf(
+				HaveKeyWithValue("samples", uint32(2)),
+			))
+			Expect(warned(noStamps)).To(BeEmpty())
+		})
+
+		It("Should keep a data file at its start inside a group of equal stamps when "+
+			"its own count ends at the last stamp before its end", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.Uint8T))
+			// A writer of only the data channel opened at 31, so file 2 holds the
+			// samples of 40 and 50.
+			root.file(2, 1, []byte{1, 2, 3})
+			root.file(2, 2, []byte{4, 5})
+			root.pointers(2, old{10, 31, 1, 0, 3}, old{31, 51, 2, 0, 2})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
+
+		It("Should read a text file that a write goes on in inside a group of equal "+
+			"stamps as the old layout does when a walk counted the file before it",
+			func() {
+				root.channel(idx(1))
+				root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+				// The index has a hole from 21 to 30, so the conversion walks file 1.
+				root.pointers(1, old{10, 21, 1, 0, 16}, old{30, 51, 1, 16, 40})
+				root.channel(data(telem.StringT))
+				first, second := strs("a", "b", "c"), strs("d", "e", "f", "g")
+				root.file(2, 1, first)
+				root.file(2, 2, second)
+				root.pointers(
+					2,
+					old{10, 31, 1, 0, uint32(len(first))},
+					old{31, 51, 2, 0, uint32(len(second))},
+				)
+				s, _ := read()
+				Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+					HaveField("First", telem.TimeStamp(40)),
+					HaveField("Offset", uint32(0)),
+				)))
+				Expect(warned(onRepeats)).To(BeEmpty())
+			},
+		)
+
+		It("Should keep a data file at its start inside a group of equal stamps when "+
+			"the text file before it takes a sample for each stamp", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 56})
+			root.channel(data(telem.StringT))
+			// File 1 has room for a length prefix for each of its 5 stamps, so it takes
+			// 5 samples with no walk, while it holds 3.
+			first := strs("aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc")
+			second := strs("d", "e", "f", "g")
+			root.file(2, 1, first)
+			root.file(2, 2, second)
+			root.pointers(
+				2,
+				old{10, 31, 1, 0, uint32(len(first))},
+				old{31, 51, 2, 0, uint32(len(second))},
+			)
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Last", telem.TimeStamp(50)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+		})
+
+		It("Should start each data file of a group of equal stamps over both ends of "+
+			"the file right after the samples of the file before it", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 10, 10, 20, 20, 20, 30, 30, 30))
+			root.pointers(1, old{10, 31, 1, 0, 72})
+			root.channel(data(telem.Uint8T))
+			// Each file ends inside a group, and the next one goes on in it.
+			root.file(2, 1, []byte{1, 2})
+			root.file(2, 2, []byte{3, 4, 5})
+			root.file(2, 3, []byte{6, 7, 8, 9})
+			root.pointers(
+				2,
+				old{10, 11, 1, 0, 2},
+				old{11, 21, 2, 0, 3},
+				old{21, 31, 3, 0, 4},
+			)
+			s, _ := read()
+			Expect(segmentsOf(s.Channels[1])).To(HaveLen(3))
+			Expect(pointersOf(s.Channels[1], 0)).To(ConsistOf(SatisfyAll(
+				HaveField("Last", telem.TimeStamp(10)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(20)),
+				HaveField("Last", telem.TimeStamp(20)),
+				HaveField("Offset", uint32(1)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(pointersOf(s.Channels[1], 2)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(30)),
+				HaveField("Offset", uint32(1)),
+				HaveField("Samples", uint32(3)),
+			)))
+			Expect(warned(onRepeats)).To(HaveExactElements(
+				HaveKeyWithValue("file", "2/2.domain"),
+				HaveKeyWithValue("file", "2/3.domain"),
+			))
+		})
+
+		It("Should keep a data file at its start inside a group of equal stamps when "+
+			"nothing proves where the file before it starts", func() {
+			root.channel(idx(1))
+			root.file(1, 1, stamps(10, 20, 30, 30, 40, 50))
+			root.pointers(1, old{10, 51, 1, 0, 48})
+			root.channel(data(telem.Uint8T))
+			// File 1 starts between two stamps, so its count proves no place for file
+			// 2.
+			root.file(2, 1, []byte{2, 3})
+			root.file(2, 2, []byte{4, 5, 6})
+			root.pointers(2, old{15, 31, 1, 0, 2}, old{31, 51, 2, 0, 3})
+			s, _ := read()
+			Expect(pointersOf(s.Channels[1], 1)).To(ConsistOf(SatisfyAll(
+				HaveField("First", telem.TimeStamp(40)),
+				HaveField("Offset", uint32(0)),
+				HaveField("Samples", uint32(2)),
+			)))
+			Expect(warned(onRepeats)).To(BeEmpty())
+			Expect(
+				warned(noStamps),
+			).To(ConsistOf(HaveKeyWithValue("file", "2/2.domain")))
 		})
 
 		It("Should not read the samples of a healthy text record", func() {

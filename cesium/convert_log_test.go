@@ -678,4 +678,55 @@ var _ = Describe("Conversion on the pointer log", func() {
 				WithTimeout(10 * time.Second).
 				Should(BeFalse())
 		})
+
+	It("Should read each sample of a data file that a write goes on in inside a group "+
+		"of equal stamps at its own stamp", func(ctx SpecContext) {
+		disk := xfs.NewMem()
+		Expect(oldlayout.Write(disk, oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name:     "time",
+				Key:      1,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+				Version:  3,
+			},
+			Counter: 1,
+			Pointers: []oldlayout.Pointer{
+				{Start: 10, End: 51, File: 1, Size: 56},
+			},
+			Files: map[uint16][]byte{
+				1: telem.NewSeriesV[telem.TimeStamp](10, 20, 30, 30, 30, 40, 50).Data,
+			},
+		}, oldlayout.Key{
+			Channel: oldlayout.Channel{
+				Name:     "data",
+				Key:      2,
+				Index:    1,
+				DataType: telem.Uint8T,
+				Version:  3,
+			},
+			Counter: 2,
+			// File 2 goes on with the other two 30s, but its pointer starts at 31.
+			Pointers: []oldlayout.Pointer{
+				{Start: 10, End: 31, File: 1, Size: 3},
+				{Start: 31, End: 51, File: 2, Size: 4},
+			},
+			Files: map[uint16][]byte{1: {1, 2, 3}, 2: {4, 5, 6, 7}},
+		})).To(Succeed())
+		db, _ := openConverted(ctx, disk)
+		at := func(t telem.TimeStamp) []byte {
+			GinkgoHelper()
+			fr := MustSucceed(db.Read(ctx, telem.TimeRange{Start: t, End: t + 1}, 2))
+			b := []byte{}
+			for _, s := range fr.Get(2).Series {
+				b = append(b, s.Data...)
+			}
+			return b
+		}
+		Expect(at(10)).To(Equal([]byte{1}))
+		Expect(at(20)).To(Equal([]byte{2}))
+		Expect(at(30)).To(Equal([]byte{3}))
+		Expect(at(40)).To(Equal([]byte{6}))
+		Expect(at(50)).To(Equal([]byte{7}))
+	})
 })

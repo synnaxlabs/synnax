@@ -1782,9 +1782,16 @@ update backup of RFC 0102.
    stamp makes the pointer empty, by the third case. That is at most one commit for each
    full clock file, since `core/v0.62.0` refuses the next commit that ends on that
    stamp. A data file can end inside a group of equal stamps at another place than its
-   clock file. Its next data pointer then takes the position right after the last sample
-   of the pointer before it, not the first stamp of the group, so no data sample goes
-   and each keeps its stamp.
+   clock file. When a stamp at the start of the pointer before it, a start of that whole
+   pointer at the start of its index pointer, as one write that opened before its first
+   stamp leaves it, or a count from an earlier pointer so proven, places that pointer,
+   its next data pointer takes the position right after the last sample of the pointer
+   before it, not the first stamp of the group. The samples of the next file that lie on
+   that stamp go, with a warning, and the rest keep their own stamps. The next pointer
+   stays at its start when its count from that position ends before its last stamp, as a
+   writer opened at the end of the pointer before it leaves it. When nothing proves the
+   place, or for text, which has no count without a walk of every sample, the next file
+   takes the stamps from its start on, as `core/v0.62.1` reads it.
 
    The samples of lost stamps at the end of an index pointer go. When the old file gives
    the number of those stamps, the data after them goes on at its own place. A data

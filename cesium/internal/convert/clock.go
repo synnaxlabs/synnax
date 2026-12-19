@@ -621,6 +621,9 @@ type splitter struct {
 	// the one that split takes, or zero with none or a torn one.
 	prev placed
 	next telem.TimeStamp
+	// walked is the last count of the samples of a variable type, which a walk of their
+	// length prefixes made.
+	walked count
 	// whole holds the pointers whose records lie inside one sector, in rising order of
 	// time, and held their time ranges, which share no time. bytes holds those records
 	// before any cut, in the order of their bytes, as outerBytes returns them. torn
@@ -634,12 +637,22 @@ type splitter struct {
 
 // placed is data pointer d, whose first sample is at position pos of pointer k of its
 // index. ok is false when no stamp places it. joined is true when d starts at the end
-// of the pointer before it, which is not torn.
+// of the pointer before it, which is not torn. sure is true when a stamp at the start
+// of d, or the count from a sure pointer before it, proves pos. n is the number of
+// samples of d for a fixed density.
 type placed struct {
-	d          pointer
-	k          int
-	pos        uint32
-	ok, joined bool
+	d                pointer
+	k                int
+	pos, n           uint32
+	ok, joined, sure bool
+}
+
+// count is the number of whole samples in the size bytes at offset of old data file
+// file.
+type count struct {
+	file         uint16
+	offset, size uint32
+	n            uint32
 }
 
 // split adds the pieces of data pointer d, one for each index pointer whose stamps time
@@ -707,12 +720,21 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 	if err != nil {
 		return spot{}, 0, err
 	}
+	samples, _ := s.counted(d)
+	at := placed{k: from.k, pos: from.pos - n}
+	if ok && n == 0 {
+		if at, err = s.repeats(d, from); err != nil {
+			return spot{}, 0, err
+		}
+	}
 	s.prev = placed{
 		d:      d,
-		k:      from.k,
-		pos:    from.pos - n,
+		k:      at.k,
+		pos:    at.pos,
+		n:      samples,
 		ok:     ok && from.k < len(s.c.ptrs),
 		joined: s.prev.d.tear == 0 && s.prev.d.end == d.start && d.start != 0,
+		sure:   at.sure,
 	}
 	if !ok {
 		s.h.w.warn(
@@ -727,7 +749,81 @@ func (s *splitter) place(d pointer) (spot, uint32, error) {
 		return spot{}, d.offset + d.size, nil
 	}
 	off, err := s.cutLost(d, d.offset, n)
+	if err != nil || n > 0 || at.pos == from.pos {
+		return from, off, err
+	}
+	off, err = s.cutRepeats(d, off, from.pos-at.pos)
 	return from, off, err
+}
+
+// repeats returns where the first sample of d is, for d with no lost stamp before from,
+// and whether that place is sure. A write that goes on in a new file inside a group of
+// equal stamps t puts its first samples on t, 1 ns below the start of d and right after
+// the last sample of the pointer before d. So the count from a sure pointer before d
+// that ends where d starts proves the place of d, inside the group or at from, when the
+// count of d from there reaches its last stamp. Text has no such count. Else d starts
+// at from, and that is sure when a stamp is at its start, or when d is whole and starts
+// where index pointer from.k starts, as one write that opened before its first stamp
+// leaves them.
+func (s *splitter) repeats(d pointer, from spot) (placed, error) {
+	at := placed{k: from.k, pos: from.pos, sure: from.first == d.start}
+	if from.pos == 0 && from.k < len(s.c.ptrs) && d.tear == 0 &&
+		d.start == s.c.ptrs[from.k].start {
+		at.sure = true
+	}
+	prev := s.prev
+	if at.sure || s.density == 0 || from.k == len(s.c.ptrs) || d.start == 0 ||
+		!prev.sure || prev.d.cut || prev.d.tear > 0 || prev.d.end != d.start {
+		return at, nil
+	}
+	k, pos := prev.k, prev.pos+prev.n
+	for k < from.k && pos >= s.c.end(k) && s.c.joined(k+1) {
+		k, pos = k+1, pos-s.c.end(k)
+	}
+	switch {
+	case k != from.k || pos > from.pos:
+		return at, nil
+	case pos == from.pos:
+		at.sure = true
+		return at, nil
+	case pos == 0 || d.cut || d.tear > 0 || from.lost > 0 || from.last != d.start-1:
+		return at, nil
+	}
+	for _, p := range []uint32{pos - 1, pos} {
+		if t, err := s.stampAt(k, p); err != nil || t != d.start-1 {
+			return at, err
+		}
+	}
+	// A writer opened at the end of prev, after the group, leaves d too few samples to
+	// reach its last stamp from pos.
+	n, _ := s.counted(d)
+	if j, q, ok := s.c.at(k, pos, max(n, 1)-1); ok {
+		if t, err := s.stampAt(j, q); err != nil || t != 0 && t < d.end-1 {
+			return at, err
+		}
+	}
+	return placed{k: k, pos: pos, sure: true}, nil
+}
+
+// cutRepeats logs the cut of the first n samples of d from stream offset off, which lie
+// on the last stamp of the pointer before d, since two pointers of a key share no
+// stamp. It returns the offset after them.
+func (s *splitter) cutRepeats(d pointer, off, n uint32) (uint32, error) {
+	_, size, err := s.span(d.file, off, d.offset+d.size, n)
+	if err != nil {
+		return off, err
+	}
+	s.h.w.warn(
+		s.key,
+		"cut the samples of a data pointer on the last stamp of the data pointer "+
+			"before it, which holds that stamp",
+		zap.String("file", fileName(s.key, d.file)),
+		zap.Uint32("offset", off),
+		zap.Uint32("samples", n),
+		zap.Uint32("bytes", size),
+		zap.Stringer("stamp", d.start-1),
+	)
+	return off + size, nil
 }
 
 // cutLost cuts up to n samples of d from stream offset off, since the index lost their
@@ -814,8 +910,25 @@ func (s *splitter) beforeNext(d pointer, from spot) (pos uint32, ok bool, err er
 
 // samples returns how many samples the bytes of d hold whole.
 func (s *splitter) samples(d pointer) (uint32, error) {
+	if n, ok := s.counted(d); ok {
+		return n, nil
+	}
 	n, _, err := s.span(d.file, d.offset, d.offset+d.size, d.size)
+	if err == nil {
+		s.walked = count{file: d.file, offset: d.offset, size: d.size, n: n}
+	}
 	return n, err
+}
+
+// counted returns the number of samples of d when it takes no read: for a fixed
+// density, or when the last walk counted the bytes of d.
+func (s *splitter) counted(d pointer) (uint32, bool) {
+	if s.density != 0 {
+		return d.size / uint32(s.density), true
+	}
+	w := s.walked
+	return w.n, w.size > 0 && w.file == d.file && w.offset == d.offset &&
+		w.size == d.size
 }
 
 // piece is the piece of data pointer d that the stamps of index pointer k from position
