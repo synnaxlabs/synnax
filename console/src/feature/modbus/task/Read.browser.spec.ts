@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
+import { channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -535,6 +535,37 @@ describe("Read", () => {
     const { container } = await renderRead({ client, taskKey: draft.key });
     await clickFailedDeploy(container);
     expect(await client.channels.retrieve([`${dev.name}_time`])).toHaveLength(0);
+  });
+
+  it("should name the index and leave it alone when another channel holds its name", async () => {
+    const dev = await createModbusServer(client);
+    const name = `${channel.escapeInvalidName(dev.name)}_time`;
+    const taken = await client.channels.create({
+      name,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [
+        {
+          ...Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
+          key: id.create(),
+        },
+      ],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await clickFailedDeploy(container);
+    expect(
+      await screen.findByText(
+        new RegExp(`A channel named ${name} already exists. Rename or delete it`),
+      ),
+    ).toBeTruthy();
+    expect(await client.channels.retrieve({ name: [name] })).toEqual([
+      expect.objectContaining({ key: taken.key }),
+    ]);
+    expect((await client.modbus.servers.retrieve({ key: dev.key })).reads).toEqual([]);
   });
 
   it("should deploy a register bit to a uint8 channel named by its bit", async () => {

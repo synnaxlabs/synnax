@@ -9,7 +9,7 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, type modbus } from "@synnaxlabs/client";
+import { channel, type modbus, PathError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -248,6 +248,32 @@ const Form: FC = () => {
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
+// Creates the index of the reads of a task whose channels have none. A channel that
+// holds its name could be the index of another server, so the task does not take it.
+const createIndex = async (
+  client: Synnax,
+  server: modbus.server.Server,
+): Promise<channel.Key> => {
+  const name = `${channel.escapeInvalidName(server.name)}_time`;
+  try {
+    const created = await client.channels.create({
+      name,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    return created.key;
+  } catch (e) {
+    if (!PathError.matches(e)) throw errors.fromUnknown(e);
+    const taken = await client.channels.retrieve({ name: [name] });
+    if (taken.length === 0) throw errors.fromUnknown(e);
+    throw new Error(
+      `A channel named ${name} already exists. Rename or delete it, or give the ` +
+        "task a channel that it indexes, then deploy again.",
+      { cause: e },
+    );
+  }
+};
+
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.modbus.servers.retrieve({ key: config.device });
@@ -258,14 +284,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   );
   let { index } = plan;
   const createdIndex = index === 0;
-  if (createdIndex) {
-    const created = await client.channels.create({
-      name: `${channel.escapeInvalidName(server.name)}_time`,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    index = created.key;
-  }
+  if (createdIndex) index = await createIndex(client, server);
   const bound = new Map(plan.channels);
   const toCreate = enabled.filter((c) => plan.creates.has(c.key));
   if (toCreate.length > 0) {
