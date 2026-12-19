@@ -50,8 +50,8 @@ export interface HandleExpandProps<K extends record.Key = string> {
 
 /**
  * What folds and unfolds a node: a click with no modifier key anywhere on its row,
- * which also selects it, or a click on its caret alone, which leaves the selection as it
- * is.
+ * which also selects it, or a click on its caret alone, which leaves the selection as
+ * it is.
  */
 export type ToggleOn = "row" | "caret";
 
