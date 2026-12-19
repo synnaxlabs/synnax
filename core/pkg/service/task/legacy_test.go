@@ -125,6 +125,9 @@ var legacyDiscarded = map[string]set.Set[string]{
 	// The channels of a write move into the messages of a new ICD, and each channel
 	// gets a target that carries the topic and the record key.
 	"kafka_write": set.New("channels", "record", "record_key", "topic"),
+	// The first enabled index entry becomes the time node of the task, and the flag of
+	// each other entry goes.
+	"opc_read": set.New("use_as_index"),
 	// These write tasks write no state channels, so data saving never applied.
 	"modbus_write": set.New("data_saving"),
 	"opc_write":    set.New("data_saving"),
@@ -711,6 +714,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Status:      statusSvc,
 			Secret:      secretSvc,
 			Certificate: certSvc,
+			Channel:     channelSvc,
 		}))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := opcuaSvc.Servers.NewWriter(tx)

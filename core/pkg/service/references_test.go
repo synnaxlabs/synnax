@@ -289,7 +289,7 @@ var _ = Describe("References", Ordered, func() {
 
 		It("Should give an unresolved OPC UA read binding a write use and a write "+
 			"binding a read use", func(ctx SpecContext) {
-			idx, state, cmd := createBindingChannels(ctx)
+			_, state, cmd := createBindingChannels(ctx)
 			var conn server.Connection
 			conn.SetDefaults()
 			conn.Endpoint = "opc.tcp://boiler:4840"
@@ -301,7 +301,6 @@ var _ = Describe("References", Ordered, func() {
 					{Variant: server.ReadUnresolved{Read: server.Read{
 						Key:     state.Key().String(),
 						Node:    "ns=2;s=Temp",
-						Index:   idx.Key(),
 						Channel: state.Key(),
 					}}},
 					{Variant: server.WriteUnresolved{Write: server.Write{

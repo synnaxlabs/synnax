@@ -256,11 +256,11 @@ func camel(s string) string {
 
 func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
 
-// bind adds the bindings of the legacy device d to the server stored under key. A read
-// takes the index of its channel. A binding whose node ID names its namespace by index
-// waits in the unresolved list. It drops, with a warning, a binding to a missing
-// channel, a read of a channel with no index, a second binding to one channel, and a
-// binding that the server refuses.
+// bind adds the bindings of the legacy device d to the server stored under key. A
+// binding whose node ID names its namespace by index waits in the unresolved list. It
+// drops a read of an index channel, since the time node of a task needs no binding. It
+// drops, with a warning, a binding to a missing channel, a second binding to one
+// channel, and a binding that the server refuses.
 func (m move) bind(
 	ctx context.Context,
 	d device.Device,
@@ -268,7 +268,7 @@ func (m move) bind(
 	key server.Key,
 ) error {
 	bindings := legacyBindings(p, m.nodes[device.TypedKey(d.Key)])
-	indexes, err := m.indexes(ctx, bindings)
+	isIndex, err := m.channels(ctx, bindings)
 	if err != nil {
 		return err
 	}
@@ -276,7 +276,10 @@ func (m move) bind(
 		set.Set[channel.Key]{}
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
-		index, ok := indexes[b.channel]
+		index, ok := isIndex[b.channel]
+		if index && !b.write {
+			continue
+		}
 		// The unresolved list keys reads and writes alike, by channel.
 		bound := []set.Set[channel.Key]{reads}
 		if b.write {
@@ -289,15 +292,13 @@ func (m move) bind(
 		switch {
 		case !ok:
 			reason = "the channel does not exist"
-		case !b.write && index == 0:
-			reason = "the channel has no index"
 		case slices.ContainsFunc(bound, func(s set.Set[channel.Key]) bool {
 			return s.Contains(b.channel)
 		}):
 			reason = "another binding has the channel"
 		}
 		if reason == "" {
-			_, err = w.Apply(ctx, key, b.action(index))
+			_, err = w.Apply(ctx, key, b.action())
 			if err == nil {
 				for _, s := range bound {
 					s.Add(b.channel)
@@ -321,12 +322,12 @@ func (m move) bind(
 	return nil
 }
 
-// indexes returns the index of the channel of each binding, keyed by channel. A
-// missing channel has no entry.
-func (m move) indexes(
+// channels reports whether the channel of each binding is an index channel, keyed by
+// channel. A missing channel has no entry.
+func (m move) channels(
 	ctx context.Context,
 	bindings []binding,
-) (map[channel.Key]channel.Key, error) {
+) (map[channel.Key]bool, error) {
 	keys := make([]channel.Key, len(bindings))
 	for i, b := range bindings {
 		keys[i] = b.channel
@@ -339,16 +340,16 @@ func (m move) indexes(
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	indexes := make(map[channel.Key]channel.Key, len(chs))
+	isIndex := make(map[channel.Key]bool, len(chs))
 	for _, ch := range chs {
-		indexes[ch.Key()] = ch.Index()
+		isIndex[ch.Key()] = ch.IsIndex
 	}
-	return indexes, nil
+	return isIndex, nil
 }
 
 // action returns the insert of b into the reads, writes, or unresolved list of a
-// server, with index as the index of a read.
-func (b binding) action(index channel.Key) server.Action {
+// server.
+func (b binding) action() server.Action {
 	value := map[string]any{
 		"key":     b.channel.String(),
 		"node":    b.node,
@@ -356,7 +357,6 @@ func (b binding) action(index channel.Key) server.Action {
 	}
 	if !b.write {
 		value["field"] = b.field
-		value["index"] = index
 	}
 	list := b.list()
 	if list == "unresolved" {

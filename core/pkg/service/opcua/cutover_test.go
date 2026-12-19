@@ -11,6 +11,8 @@ package opcua_test
 
 import (
 	"context"
+	"maps"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
@@ -348,18 +351,6 @@ var _ = Describe("Cutover", func() {
 			HaveField("Message", "Private key file renamed"),
 		))
 	})
-	It("Should require a channel service when it moves legacy devices", func(
-		ctx SpecContext,
-	) {
-		Expect(opcua.OpenService(ctx, opcua.ServiceConfig{
-			DB:          e.db,
-			Status:      e.statuses,
-			Secret:      e.secrets,
-			Certificate: e.certs,
-			Legacy:      e.devices,
-		})).Error().To(MatchError(ContainSubstring("channel")))
-	})
-
 	Describe("Bindings", func() {
 		var index, temp, valve channel.Channel
 		BeforeEach(func(ctx SpecContext) {
@@ -458,7 +449,7 @@ var _ = Describe("Cutover", func() {
 			return s
 		}
 
-		It("Should bind reads with the index of their channel and writes", func(
+		It("Should bind reads and writes, but not the read of an index channel", func(
 			ctx SpecContext,
 		) {
 			s := bind(ctx, map[string]any{
@@ -471,21 +462,12 @@ var _ = Describe("Cutover", func() {
 			}, map[string]any{
 				"channels": map[string]any{"i=2258": valve.Key()},
 			})
-			Expect(s.Reads).To(ConsistOf(
-				server.Read{
-					Key:     temp.Key().String(),
-					Node:    "nsu=urn:plc;s=PumpTemp",
-					Index:   index.Key(),
-					Channel: temp.Key(),
-				},
-				server.Read{
-					Key:     index.Key().String(),
-					Node:    "nsu=urn:plc;s=Clock",
-					Field:   "Time",
-					Index:   index.Key(),
-					Channel: index.Key(),
-				},
-			))
+			Expect(s.Reads).To(ConsistOf(server.Read{
+				Key:     temp.Key().String(),
+				Node:    "nsu=urn:plc;s=PumpTemp",
+				Channel: temp.Key(),
+			}))
+			Expect(s.Unresolved).To(BeEmpty())
 			Expect(s.Writes).To(ConsistOf(server.Write{
 				Key:     valve.Key().String(),
 				Node:    "i=2258",
@@ -507,7 +489,6 @@ var _ = Describe("Cutover", func() {
 				server.Unresolved{Variant: server.ReadUnresolved{Read: server.Read{
 					Key:     temp.Key().String(),
 					Node:    "ns=2;s=Temp",
-					Index:   index.Key(),
 					Channel: temp.Key(),
 				}}},
 				server.Unresolved{Variant: server.WriteUnresolved{Write: server.Write{
@@ -518,7 +499,7 @@ var _ = Describe("Cutover", func() {
 			))
 		})
 
-		It("Should drop bindings to missing, unindexed, and bound channels", func(
+		It("Should drop bindings to missing and bound channels", func(
 			ctx SpecContext,
 		) {
 			s := bind(ctx, map[string]any{
@@ -529,12 +510,14 @@ var _ = Describe("Cutover", func() {
 					"i=4": temp.Key(),
 				},
 			}, nil)
-			Expect(s.Reads).To(ConsistOf(server.Read{
-				Key:     temp.Key().String(),
-				Node:    "i=3",
-				Index:   index.Key(),
-				Channel: temp.Key(),
-			}))
+			Expect(s.Reads).To(ConsistOf(
+				server.Read{
+					Key:     valve.Key().String(),
+					Node:    "i=2",
+					Channel: valve.Key(),
+				},
+				server.Read{Key: temp.Key().String(), Node: "i=3", Channel: temp.Key()},
+			))
 		})
 
 		It("Should let a channel that a refused binding named bind again", func(
@@ -802,4 +785,210 @@ var _ = Describe("Cutover", func() {
 		Entry("read", func(s *opcua.Service) config.Store { return s.Read }),
 		Entry("write", func(s *opcua.Service) config.Store { return s.Write }),
 	)
+
+	Describe("Time node", func() {
+		var keys map[string]channel.Key
+		BeforeEach(func(ctx SpecContext) {
+			keys = map[string]channel.Key{"draft": 0, "gone": 999999}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := e.channels.NewWriter(tx)
+				for _, name := range []string{"A", "B"} {
+					idx := channel.Channel{
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					if err := w.Create(ctx, &idx); err != nil {
+						return err
+					}
+					data := channel.Channel{
+						Name:       channeltestutil.UniqueChannelName(),
+						DataType:   telem.Float64T,
+						LocalIndex: idx.LocalKey,
+					}
+					if err := w.Create(ctx, &data); err != nil {
+						return err
+					}
+					keys[name] = idx.Key()
+					keys[strings.ToLower(name)] = data.Key()
+				}
+				virt := channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float64T,
+					Virtual:  true,
+				}
+				if err := w.Create(ctx, &virt); err != nil {
+					return err
+				}
+				keys["virt"] = virt.Key()
+				return nil
+			})).To(Succeed())
+		})
+
+		// An entry names its channel: "A" and "B" are index channels, "a" and "b"
+		// their data channels, "virt" a virtual channel, "draft" no channel, and
+		// "gone" a deleted one.
+		type entry struct {
+			name              string
+			isIndex, disabled bool
+		}
+		type kept struct {
+			Node     string
+			Channel  channel.Key
+			Disabled bool
+		}
+		node := func(name string) string { return "ns=2;s=" + name }
+
+		migrate := func(ctx SpecContext, entries []entry) opcua.ReadConfig {
+			GinkgoHelper()
+			var old v1.ReadConfig
+			old.Key = uuid.New()
+			old.SampleRate, old.StreamRate, old.ArraySize = 50, 25, 1
+			for _, en := range entries {
+				var c v1.ReadChannel
+				c.Key = en.name
+				c.NodeID = node(en.name)
+				c.Disabled = en.disabled
+				c.Channel = keys[en.name]
+				c.IsIndex = en.isIndex
+				old.Channels = append(old.Channels, c)
+			}
+			stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
+				uuid.UUID,
+				*v1.ReadConfig,
+			]{DB: e.db, Name: config.TableName("opc_read")}))
+			Expect(gorp.NewCreate[uuid.UUID, *v1.ReadConfig]().
+				Entry(&old).
+				Exec(ctx, e.db)).To(Succeed())
+			Expect(stored.Close()).To(Succeed())
+			open(ctx)
+			got := new(opcua.ReadConfig)
+			Expect(gorp.NewRetrieve[uuid.UUID, *opcua.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](old.Key)).
+				Entry(&got).
+				Exec(ctx, e.db)).To(Succeed())
+			return *got
+		}
+
+		DescribeTable("Should keep the time source of a v0.62 task",
+			func(ctx SpecContext, in []entry, time string, want []entry) {
+				cfg := migrate(ctx, in)
+				if time == "" {
+					Expect(cfg.Time).To(BeNil())
+				} else {
+					Expect(cfg.Time).To(HaveValue(HaveField("NodeID", node(time))))
+				}
+				got := make([]kept, len(cfg.Channels))
+				for i, c := range cfg.Channels {
+					got[i] = kept{
+						Node:     c.NodeID,
+						Channel:  c.Channel,
+						Disabled: c.Disabled,
+					}
+				}
+				expected := make([]kept, len(want))
+				for i, w := range want {
+					expected[i] = kept{Node: node(w.name), Disabled: w.disabled}
+					if !w.isIndex {
+						expected[i].Channel = keys[w.name]
+					}
+				}
+				Expect(got).To(Equal(expected))
+			},
+			Entry("one enabled index channel that times all the data",
+				[]entry{{name: "A", isIndex: true}, {name: "a"}},
+				"A", []entry{{name: "a"}},
+			),
+			Entry("an index channel with the flag off",
+				[]entry{{name: "a"}, {name: "A"}},
+				"A", []entry{{name: "a"}},
+			),
+			Entry("an index channel beside a virtual channel",
+				[]entry{{name: "A"}, {name: "a"}, {name: "virt"}},
+				"A", []entry{{name: "a"}, {name: "virt"}},
+			),
+			Entry("the flag on a data channel",
+				[]entry{{name: "a", isIndex: true}},
+				"", []entry{{name: "a"}},
+			),
+			Entry("a disabled index channel",
+				[]entry{{name: "A", isIndex: true, disabled: true}, {name: "a"}},
+				"", []entry{{name: "A", isIndex: true, disabled: true}, {name: "a"}},
+			),
+			Entry("only an index channel",
+				[]entry{{name: "A", isIndex: true}},
+				"", []entry{{name: "A"}},
+			),
+			Entry("two enabled index channels, each with data",
+				[]entry{
+					{name: "A", isIndex: true},
+					{name: "a"},
+					{name: "B", isIndex: true},
+					{name: "b"},
+				},
+				"", []entry{{name: "A"}, {name: "a"}, {name: "B"}, {name: "b"}},
+			),
+			Entry("an index channel with data on it and on another index",
+				[]entry{{name: "A", isIndex: true}, {name: "a"}, {name: "b"}},
+				"", []entry{{name: "A"}, {name: "a"}, {name: "b"}},
+			),
+			Entry("an index channel that no data channel of the task uses",
+				[]entry{{name: "A", isIndex: true}, {name: "b"}},
+				"", []entry{{name: "A"}, {name: "b"}},
+			),
+			Entry("data channels on two indexes",
+				[]entry{{name: "a"}, {name: "b"}},
+				"", []entry{{name: "a"}, {name: "b"}},
+			),
+			Entry("a flagged draft",
+				[]entry{{name: "draft", isIndex: true}, {name: "a"}},
+				"draft", []entry{{name: "a"}},
+			),
+			Entry("a flagged deleted channel",
+				[]entry{{name: "gone", isIndex: true}, {name: "a"}},
+				"gone", []entry{{name: "a"}},
+			),
+		)
+
+		DescribeTable("Should give a time node to a config that skips the stored steps",
+			func(ctx SpecContext, version imex.Version, in msgpack.EncodedJSON) {
+				chs := in["channels"].([]any)
+				withKeys := make([]any, len(chs))
+				for i, c := range chs {
+					ch := maps.Clone(c.(map[string]any))
+					ch["channel"] = keys[ch["channel"].(string)]
+					withKeys[i] = ch
+				}
+				in = maps.Clone(in)
+				in["channels"] = withKeys
+				svc := open(ctx)
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version, in)).
+					Normalize(ctx, e.db))
+				Expect(out["time"]).To(HaveKeyWithValue("node_id", node("A")))
+				Expect(out["channels"]).To(ConsistOf(
+					HaveKeyWithValue("node_id", node("a")),
+				))
+			},
+			Entry("an import from v0.62", v2.Version, msgpack.EncodedJSON{
+				"channels": []any{
+					map[string]any{"key": "A", "node_id": node("A"), "channel": "A"},
+					map[string]any{"key": "a", "node_id": node("a"), "channel": "a"},
+				},
+			}),
+			Entry("a config that a task held", imex.Version(0), msgpack.EncodedJSON{
+				"sampleRate": 10,
+				"streamRate": 5,
+				"channels": []any{
+					map[string]any{
+						"key": "A", "enabled": true, "nodeId": node("A"),
+						"channel": "A", "useAsIndex": false,
+					},
+					map[string]any{
+						"key": "a", "enabled": true, "nodeId": node("a"),
+						"channel": "a",
+					},
+				},
+			}),
+		)
+	})
 })
