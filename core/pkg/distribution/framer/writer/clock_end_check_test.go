@@ -175,7 +175,7 @@ var _ = Describe("Clock end check", func() {
 			Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 			hold.Free()
 			Eventually(ctx, done).Should(BeClosed())
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		})
 
 	It("Should keep the samples that the next holder of a clock writes while the end "+
@@ -307,6 +307,6 @@ var _ = Describe("Clock end check", func() {
 			Eventually(ctx, opened).Should(Receive(&d))
 		}
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
-		Expect(err).To(Succeed())
+		Expect(err).ToNot(HaveOccurred())
 	})
 })
