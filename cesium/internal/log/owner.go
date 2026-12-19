@@ -602,7 +602,7 @@ func (l *Log) write(queue []pending) {
 			// Each entry ahead of a refusal gets its answer first.
 			flush()
 			empty := int64(FrameHeaderSize + len(p.entry))
-			if failed == nil && !closing && !(p.fenced && l.fencedFull) &&
+			if failed == nil && !closing && (!p.fenced || !l.fencedFull) &&
 				l.inside(p, FramesStart, empty) {
 				l.mu.Lock()
 				held := l.mu.prepareErr == nil
