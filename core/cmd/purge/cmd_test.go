@@ -11,6 +11,7 @@ package purge_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -207,6 +208,48 @@ var _ = Describe("Purge", func() {
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 		Expect(MustSucceed(runPurge(dir))).
 			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
+	It("Should remove the files of the clock that a purge ends with its last key "+
+		"before it returns", func(ctx SpecContext) {
+		dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+		const clock cesium.ChannelKey = 50
+		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname: dir,
+			Version: "0.0.0",
+			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
+				return []cesium.ChannelKey{clock}, nil
+			},
+		}))
+		Expect(l.TS.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 12, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: 13, Index: 12, DataType: telem.Float64T},
+		)).To(Succeed())
+		stop := StartRun(l.Run)
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{13}}},
+			Start:  telem.SecondTS,
+		}))
+		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{clock}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{clock, 13},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				telem.NewSeriesV(1.0, 2.0, 3.0),
+			},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		stop()
+		Expect(l.Close(ctx)).To(Succeed())
+		clockDir := filepath.Join(dir, "cesium", "50")
+		Expect(clockDir).To(BeADirectory())
+		Expect(MustSucceed(runPurge(dir, "13"))).
+			To(Equal("Removed the data of channel 13.\n"))
+		Expect(filepath.Join(dir, "cesium", "13")).ToNot(BeAnExistingFile())
+		Expect(clockDir).ToNot(BeAnExistingFile())
 	})
 
 	It("Should leave a key with no data as it is, and name it", func() {
