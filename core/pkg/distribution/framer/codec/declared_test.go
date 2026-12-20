@@ -33,6 +33,11 @@ const workedExample = "BF 01000000 0B 0901 01000000 05000000 02000000 01000000" 
 	" 03 0A 05000000 FFFFFFFF 000000000000F03F 0000000000000040" +
 	" 0100"
 
+// onlyDeclared is the first frame of a state that requests key 6 (float32), with clock
+// 9 declared and one stamp of it.
+const onlyDeclared = "BE 01000000 09 09 01000000 09000000 01000000 09000000" +
+	" 0100000000000000"
+
 func workedExampleCodec() *codec.Codec {
 	return codec.NewStatic(
 		channel.Keys{6, 8},
@@ -189,6 +194,16 @@ var _ = Describe("Declared clocks", func() {
 			ctx,
 			multi(owed),
 		)))), owed)
+	})
+
+	It("Should encode a frame that holds only a declared clock as the clients decode "+
+		"it", func(ctx SpecContext) {
+		enc := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		owed := keyed{9, timestamps(9, 1)}
+		encoded := MustSucceed(enc.Encode(ctx, multi(owed)))
+		Expect(encoded).To(Equal(frameBytes(onlyDeclared)))
+		dec := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		expectSeries(MustSucceed(dec.Decode(encoded)), owed)
 	})
 
 	Describe("Many clocks", func() {
