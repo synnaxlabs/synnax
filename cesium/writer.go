@@ -323,7 +323,8 @@ func (w *Writer) writeGroups(
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
 	// A plan that waits releases the lock, and a handoff can then take a key of the
-	// frame, so the checks start again. The next plan does not wait again.
+	// frame, so the checks start again. The next plan waits again only for a sync that
+	// started meanwhile.
 	for waits := -1; waits != w.lock.waits; {
 		waits = w.lock.waits
 		if err := w.prepareGroups(ctx, fr, skip); err != nil {
