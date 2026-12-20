@@ -466,12 +466,10 @@ var _ = Describe("MigrateNode", func() {
 		},
 		Entry("its own", v13.BoxNodeConfig{LabeledConfig: label("Bay 1")}, "Bay 1"),
 		Entry("of a static symbol", v13.FilterNodeConfig{
-			StaticSymbolConfig: v13.StaticSymbolConfig{LabeledConfig: label("F-1")},
+			LabeledConfig: label("F-1"),
 		}, "F-1"),
 		Entry("of a toggle", v13.PumpNodeConfig{
-			ToggleSymbolConfig: v13.ToggleSymbolConfig{
-				ToggleConfig: v13.ToggleConfig{LabeledConfig: label("P-1")},
-			},
+			LabeledConfig: label("P-1"),
 		}, "P-1"),
 		Entry("with no text", v13.BoxNodeConfig{LabeledConfig: label("")}, ""),
 		Entry("a text box, which never drew its label", v13.TextBoxNodeConfig{
