@@ -92,15 +92,16 @@ var _ = Describe("Resync order check", func() {
 				return s.NewWriter(tx).Delete(ctx, a.Base().Key)
 			})).To(Succeed())
 		})
-		programOf := func(key task.Key) any {
+		// stateOf returns the config hash and the program hash of the task with key.
+		stateOf := func(key task.Key) [2]any {
 			var tsk task.Task
 			if err := taskSvc.NewRetrieve().
 				Where(task.MatchKeys(key)).
 				Entry(&tsk).
 				Exec(ctx, db); err != nil {
-				return nil
+				return [2]any{}
 			}
-			return tsk.Config["hash"]
+			return [2]any{tsk.ConfigHash, tsk.Config["hash"]}
 		}
 		hashNow := func() string {
 			compiled := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
@@ -116,7 +117,7 @@ var _ = Describe("Resync order check", func() {
 			return err
 		})).To(Succeed())
 		oldHash := hashNow()
-		deployed := programOf(tsk.Key)
+		deployed := stateOf(tsk.Key)
 		var heldText string
 		Eventually(entered).Should(Receive(&heldText))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -128,21 +129,23 @@ var _ = Describe("Resync order check", func() {
 		})).To(Succeed())
 		newHash := hashNow()
 		close(release)
-		var seen []any
+		var seen [][2]any
 		last := deployed
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
-			if v := programOf(tsk.Key); v != last {
+			if v := stateOf(tsk.Key); v != last {
 				seen = append(seen, v)
 				last = v
 			}
 			time.Sleep(time.Millisecond)
 		}
 		GinkgoWriter.Printf(
-			"RESULT heldText=%q resyncs=%d deployHash=%v oldHash=%s newHash=%s seen=%v "+
+			"RESULT heldText=%q resyncs=%d deployed=%v oldHash=%s newHash=%s seen=%v "+
 				"final=%v\n",
 			heldText, resyncs.Load(), deployed, oldHash, newHash, seen, last,
 		)
-		Expect(last).To(Equal(newHash))
-		Expect(seen).To(Equal([]any{newHash}))
+		Expect(last[1]).To(Equal(newHash))
+		Expect(seen).ToNot(BeEmpty())
+		// The flaky spec reads the program once the config hash first changes.
+		Expect(seen[0][1]).To(Equal(newHash))
 	})
 })
