@@ -237,10 +237,21 @@ func (r *routine) runPostlude(err error) error {
 	r.state.state = RoutineStateStopping
 	r.ctx.mu.Unlock()
 
+	var deferErr, deferCtxErr error
 	for i := range r.deferrals {
-		if dErr := r.deferrals[len(r.deferrals)-i-1].f(); dErr != nil {
-			err = errors.Combine(err, dErr)
+		dErr := r.deferrals[len(r.deferrals)-i-1].f()
+		if failure := withoutContextErrors(dErr); failure != nil {
+			deferErr = errors.Combine(deferErr, failure)
+		} else if dErr != nil {
+			deferCtxErr = errors.Combine(deferCtxErr, dErr)
 		}
+	}
+	// Is does not see a secondary error, so a deferral failure must lead a context
+	// error, else callers skip it as a cancellation.
+	if err == nil || isContextError(err) {
+		err = errors.Combine(deferErr, errors.Combine(err, deferCtxErr))
+	} else {
+		err = errors.Combine(err, errors.Combine(deferErr, deferCtxErr))
 	}
 
 	r.ctx.mu.Lock()
@@ -249,7 +260,7 @@ func (r *routine) runPostlude(err error) error {
 	if err != nil {
 		err = r.span.Error(err, context.Canceled)
 		// Only non-context errors are considered failures.
-		if errors.IsAny(err, context.Canceled, context.DeadlineExceeded) {
+		if isContextError(err) {
 			r.state.state = RoutineStateContextCanceled
 		} else {
 			r.state.state = RoutineStateFailed
@@ -281,6 +292,25 @@ func (r *routine) runPostlude(err error) error {
 	r.ctx.L.Debug("routine stopped", r.zapFields()...)
 
 	return err
+}
+
+func isContextError(err error) bool {
+	return errors.IsAny(err, context.Canceled, context.DeadlineExceeded)
+}
+
+// withoutContextErrors returns err without the members of a join that match a context
+// error, or nil when err holds only context errors. Is matches a join when any member
+// matches, so a failure joined with a context error would count as a cancellation.
+func withoutContextErrors(err error) error {
+	if !isContextError(err) {
+		return err
+	}
+	members := errors.UnwrapMulti(err)
+	kept := make([]error, len(members))
+	for i, m := range members {
+		kept[i] = withoutContextErrors(m)
+	}
+	return errors.Join(kept...)
 }
 
 func (r *routine) maybeRecover(panicReason any) error {
