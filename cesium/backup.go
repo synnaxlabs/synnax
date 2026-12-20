@@ -31,10 +31,10 @@ const undoneSuffix = ".undone"
 func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
 
 // layoutFile reports whether name has the form that the pointer log layout gives each
-// file but channelFile: 16 hex digits and one extension, which the suffix of a file
-// that a repair set aside can follow. Each kind of file that a later version adds must
-// keep this form, because the undo of an older version sets a file aside by its form
-// and not by its extension.
+// file but channelFile: 16 hex digits and one extension, which the suffix of a segment
+// file that a repair set aside can follow. Each kind of file that a later version adds
+// must keep this form, because the undo of an older version sets a file aside by its
+// form and not by its extension.
 func layoutFile(name string) bool {
 	name = asideStem(name)
 	ext := path.Ext(name)

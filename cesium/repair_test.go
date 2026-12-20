@@ -1367,26 +1367,18 @@ var _ = Describe("Repair", func() {
 		Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
 	})
 
-	It("Should leave each file that it set aside to an undo of the pointer log, so a "+
-		"later database never reads it", func(ctx SpecContext) {
+	It("Should leave each segment file that it set aside to an undo of the pointer "+
+		"log, so a later repair never reads it", func(ctx SpecContext) {
 		write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
 			[]telem.TimeStamp{14})
 		unrecovered := segmentPath(data, 0xff) + ".unrecovered"
 		Expect(xfs.WriteFile(fs, unrecovered, make([]byte, 70))).To(Succeed())
+		again := segmentPath(data, 0xfe) + ".unrecovered.1"
+		Expect(xfs.WriteFile(fs, again, make([]byte, 70))).To(Succeed())
 		breakCommits(1)
-		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
-		part := checkpoint.PartName(7) + ".damaged"
-		Expect(xfs.WriteFile(fs, part, []byte("part"))).To(Succeed())
-		again := rep.BadFrames[0].Name + ".1"
-		Expect(xfs.WriteFile(fs, again, []byte("again"))).To(Succeed())
+		MustSucceed(repair(ctx, yes))
 		suffix := MustSucceed(cesium.UndoPointerLog(fs))
-		for _, name := range []string{
-			unrecovered,
-			rep.BadFrames[0].Name,
-			part,
-			again,
-		} {
+		for _, name := range []string{unrecovered, again} {
 			Expect(MustSucceed(fs.Exists(name))).To(BeFalse(), name)
 			Expect(MustSucceed(fs.Exists(name+suffix))).To(BeTrue(), name)
 		}

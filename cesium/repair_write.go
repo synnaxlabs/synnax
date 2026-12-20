@@ -250,8 +250,9 @@ func (rp *repairer) setAsideParts() error {
 	return rp.fs.SyncDir("")
 }
 
-// asideStem returns name without the suffix that renameAside gave it, or name when it
-// has none.
+// asideStem returns the name of the segment file that a repair renamed to name, or name
+// when name is not such a file. Only a later repair reads a segment file that a repair
+// set aside, so only that file leaves its database at an undo.
 func asideStem(name string) string {
 	base := name
 	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
@@ -259,10 +260,9 @@ func asideStem(name string) string {
 			base = name[:dot]
 		}
 	}
-	for _, suffix := range []string{damagedSuffix, unrecoveredSuffix} {
-		if stem, ok := strings.CutSuffix(base, suffix); ok {
-			return stem
-		}
+	if stem, ok := strings.CutSuffix(base, unrecoveredSuffix); ok &&
+		strings.HasSuffix(stem, ".seg") {
+		return stem
 	}
 	return name
 }
