@@ -44,7 +44,14 @@ var _ = Describe("Session", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
-		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
+		db = MustOpenContext(
+			cesium.Open(
+				ctx,
+				"db",
+				cesium.WithFS(fs),
+				cesium.WithLogFileSize(logFileSize),
+			),
+		)
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -94,6 +101,7 @@ var _ = Describe("Session", func() {
 			"db",
 			cesium.WithFS(image),
 			cesium.WithIdentity(db.Identity().DB),
+			cesium.WithLogFileSize(logFileSize),
 		))
 		defer func() { Expect(probe.Close(ctx)).To(Succeed()) }()
 		stop := StartRun(probe.Run)
