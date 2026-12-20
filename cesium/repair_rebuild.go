@@ -602,9 +602,12 @@ func (rp *repairer) groupOf(c span, data []span) (group, error) {
 		g.samples = min(g.samples, d.samples)
 	}
 	first, last, rising, err := rp.clockStamps(c, g.samples)
-	if err != nil || !rising {
+	if err != nil {
+		return group{}, err
+	}
+	if !rising {
 		g.samples, g.reason = 0, riseReason
-		return g, err
+		return g, nil
 	}
 	g.timeRange = telem.TimeRange{Start: first, End: last + 1}
 	for _, s := range g.spans() {
@@ -836,8 +839,10 @@ func (s span) measure(
 	} else {
 		s.tail = length - checked
 	}
-	s.samples, s.end, err = r.count(s.start, min(end, checked))
-	return s, err
+	if s.samples, s.end, err = r.count(s.start, min(end, checked)); err != nil {
+		return span{}, err
+	}
+	return s, nil
 }
 
 // end returns the length and the tail checksum of segment at the first later Commit
@@ -1054,8 +1059,11 @@ func (r *streamReader) count(start, end int64) (int64, int64, error) {
 	var n int64
 	for at := start; at < end; n++ {
 		next, err := r.next(at)
-		if err != nil || next > end {
-			return n, at, err
+		if err != nil {
+			return 0, 0, err
+		}
+		if next > end {
+			return n, at, nil
 		}
 		at = next
 	}
