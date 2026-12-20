@@ -206,6 +206,26 @@
   running and stopped, or on and off. The stale and unknown badges show lost data. A
   part that never takes the user's color, such as a lamp, may rest in gray.
 
+## Readouts
+
+- A valve that reads a channel shows its state in a readout, such as Open or Closed. A
+  pump or compressor that reads a rate shows the rate. The readout is the box and the
+  text of a value symbol, never a look of its own.
+- The word is the name of the entry that fills the body, from the same reading and the
+  same match, so the two never disagree. With no data the box is blank, never Closed,
+  and the symbol's one badge shows that the data is lost. A reading that matches no
+  entry shows as its number.
+- A readout starts on the side of the body away from the actuator, and it turns with the
+  symbol. A person drags it to another side, as a label, and it then stays on that side.
+  A drop on the start side lets it turn with the symbol again.
+- It shows by default, and Show readout on the Telemetry tab hides it. A pump sets its
+  units, precision, and notation there too. A symbol with no channel, a local state, or
+  only a command has no reading, so it shows no readout. An on/off pump shows none: its
+  motion shows its state.
+- The box holds Open and Closed at one width, so it stays still when the valve moves.
+- Lines do not route around a readout, because its width can change with live data.
+- The rotate button of a selected symbol keeps clear of its label and its readout.
+
 ## Sensors
 
 - A transmitter is the flowmeters' round steel head, on what it really sits on: a tap, a

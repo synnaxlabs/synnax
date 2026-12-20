@@ -180,6 +180,20 @@ export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
  */
 export const controlStateConfigZ: ControlStateConfigZ = controlStateConfigZSchema;
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
+const readoutConfigZSchema = z.object({
+  /** hidden hides the readout. */
+  hidden: z.boolean().default(false),
+  /**
+   * orientation is the side of the symbol that the readout sits on. Absent puts it on
+   * the side away from the actuator.
+   */
+  orientation: zod.nullToUndefined(spatial.outerLocationZ),
+});
+type ReadoutConfigZSchema = typeof readoutConfigZSchema;
+export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
+/** ReadoutConfig is the configuration of the readout that shows a symbol's state. */
+export const readoutConfigZ: ReadoutConfigZ = readoutConfigZSchema;
+export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
 const pageZSchema = z.object({
   /** type is the kind of page referenced. */
   type: pageTypeZ,
@@ -237,7 +251,10 @@ export interface ScaledConfigZ extends ScaledConfigZSchema {}
 export const scaledConfigZ: ScaledConfigZ = scaledConfigZSchema;
 export interface ScaledConfig extends z.infer<typeof scaledConfigZ> {}
 const formatConfigZSchema = z.object({
-  /** units is the unit suffix shown after the value. Absent shows none. */
+  /**
+   * units is the unit suffix shown after the value. Absent shows none, or a percent
+   * sign in the readout of a rate from 0 to 100.
+   */
   units: zod.nullToUndefined(z.string()),
   /** precision is the number of decimal places shown, from 0 to 17. Absent shows 2. */
   precision: zod.nullToUndefined(zod.uint8.max(17)),
@@ -1057,6 +1074,8 @@ const symbolNodeConfigZSchema = labeledConfigZ
     commands: commandBindingZ.array().default(() => []),
     /** control is the control state display configuration. */
     control: zod.nullToUndefined(controlStateConfigZ),
+    /** readout is the configuration of the symbol's readout. */
+    readout: readoutConfigZ.prefault({}),
     /**
      * mirrored is true when the symbol draws flipped across its vertical axis, before its
      * orientation turns it.
