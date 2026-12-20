@@ -38,6 +38,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
 import { CSS } from "@/css";
+import { Flow } from "@/schematic/flow";
 import { Node } from "@/schematic/node";
 import { srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
@@ -502,12 +503,17 @@ describe("Vessel symbols", () => {
       },
     } satisfies Record<string, Omit<Node.Input<"tank">, "variant">>;
 
+    // A clear fill turns off the tint of a tank with no level, so the flow's background
+    // can stand in for the level that the canvas draws under a live tank.
+    const CLEAR = { type: "fixed", value: "#00000000" } as const;
+
     const tankOf =
       (input: Omit<Node.Input<"tank">, "variant">) =>
       ({ id, data }: { id: string; data: Shape }): ReactElement => {
         const Symbol = Node.REGISTRY.tank.Node;
         const config = Node.createConfig({
           variant: "tank",
+          fillColor: CLEAR,
           ...input,
           ...(data.dimensions == null ? {} : { dimensions: data.dimensions }),
           ...(data.radius == null
@@ -787,6 +793,23 @@ describe("Vessel symbols", () => {
       expect(fillets(container)).toBeNull();
     });
 
+    it("should tint the inside of a cylinder with no fill color in its wall color", async () => {
+      const container = await renderHeld("cylinder", null);
+      const cylinder = container.querySelector(`.${CSS.B("cylinder")}`);
+      if (cylinder == null) throw new Error("no cylinder");
+      const svg = cylinder.querySelector("svg");
+      if (svg == null) throw new Error("no drawing");
+      const probe = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      probe.style.color = `color-mix(in srgb, var(--pluto-symbol-display) ${
+        Flow.TINT.rest * 100
+      }%, var(--pluto-gray-l0))`;
+      svg.appendChild(probe);
+      const tint = srgb(getComputedStyle(probe).color).slice(0, 3);
+      probe.remove();
+      const { width, height } = cylinder.getBoundingClientRect();
+      expectNear(await pixel(cylinder, { x: width / 2, y: height * 0.7 }), tint);
+    });
+
     it("should open a cylinder wall where a pipe holds a handle", async () => {
       const container = await renderHeld("cylinder", "4", TUBE);
       expect(fillets(container)?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
@@ -794,7 +817,7 @@ describe("Vessel symbols", () => {
 
     const WALLS = {
       tank: `.${CSS.BE("tank", "ring")}`,
-      cylinder: `.${CSS.B("cylinder")} svg > g > path`,
+      cylinder: `.${CSS.BE("cylinder", "wall")}`,
     };
 
     /** onScreen returns the points of a path's data, in screen pixels. */

@@ -428,7 +428,7 @@ describe("Flowmeters", () => {
     it("should tint the bore of its measuring tube in the node color", () => {
       const { markup } = specOf("flowmeter_coriolis").drawing;
       expect(markup).toMatch(
-        /class="pluto-meter__wall" d="M-27 0[^"]*"[^>]*stroke-opacity="0.28"/,
+        /class="pluto-meter__wall" d="M-27 0[^"]*"[^>]*stroke-opacity="0.1"/,
       );
     });
 

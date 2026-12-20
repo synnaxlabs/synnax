@@ -148,13 +148,13 @@ exists. A valve's ports take the tube width of its pipe, through the handle cont
 someone scaled keeps its ratio.
 
 Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times brighter
-than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
-keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
-rotor is white while running. A pump needs a State reading (`active`) that matches
-Running to turn. State alone turns the rotor at nominal speed. An optional signed `rate`
-controls speed and direction while State is on. The nominal rate comes from
-`bounds.upper`, as for a line (§4.8). Until the decision in §9 is made, actuators draw
-from the state alone.
+than its pipe's tint, a shut valve keeps its color with a hollow body (decision 10), and
+a valve with no position sensor keeps a hollow body in its medium's color. Centrifugal
+pumps draw a volute, and every rotor is white while running. A pump needs a State
+reading (`active`) that matches Running to turn. State alone turns the rotor at nominal
+speed. An optional signed `rate` controls speed and direction while State is on. The
+nominal rate comes from `bounds.upper`, as for a line (§4.8). Until the decision in §9
+is made, actuators draw from the state alone.
 
 ### 4.4 Vessels
 
@@ -253,7 +253,6 @@ word. A controller's readout adds a setpoint cell and a mode cell behind 1 px di
 SegmentedEdgeConfig extends StalenessConfig {   staleness_timeout, 5 s by default
   ...today's fields
   states StateBinding[] = []
-  glow   off | flowing | changing = changing
 }
 EdgeConfig += vacuum, power
 ```
@@ -276,8 +275,8 @@ bounds reads the default {0, 100}, so 100 is nominal, and an upper of zero or le
 no motion. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease
 over 250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or
 deleted channel draws the line gray. One loop drives every band, and bands hold still
-under the system's Reduce motion setting, as symbol motion does (`MotionProvider`). Glow
-is a wide stroke in the medium's light tone, with no blur filter.
+under the system's Reduce motion setting, as symbol motion does (`MotionProvider`). A
+liquid tints the bore at 10% at rest and 40% while it moves (decision 9).
 
 ### 4.9 Operation
 
@@ -409,6 +408,17 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
    to the nodes through the handle context, as it passes occupancy today, because `edge`
    already imports `node`. A node that reads `Edge.Lines.useLine` is shorter, but it
    makes the two modules depend on each other.
+9. **Lines and vessels show the medium, with no glow** (locked 2026-12-17). A liquid
+   tints a line at rest and a vessel's empty part at 10% of the wall color, a moving
+   line at 40%, and a tank's level at 65%. The tint alone tells moving from still, so
+   the `glow` field and its three modes were removed from schematic v14 before any
+   release shipped them. A glow made a change easy to see, but it added a setting to
+   every line and a second meaning for the same light tone.
+10. **Driven equipment keeps its color at rest** (locked 2026-12-19). A shut valve and a
+    stopped pump keep the color their user picked, with an empty body or casing. So does
+    a valve or pump whose channel has no data: it draws at rest, and its stale or
+    unknown badge shows the lost data. Line gray replaced the user's color and gave gray
+    two meanings, at rest and lost.
 
 ## 9 Open questions
 

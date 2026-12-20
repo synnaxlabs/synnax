@@ -17,7 +17,6 @@ import { Custom } from "@/schematic/node/common/custom";
 import { bind } from "@/schematic/node/symbol/bind";
 import { SymbolNode } from "@/vis/symbolNode";
 
-const TINT = [0, 0.1, 0.3, 0.2];
 const WALL = "var(--pluto-gray-l7)";
 
 export interface LiveProps {
@@ -42,7 +41,7 @@ export const Live = ({
   offset,
   parts,
 }: LiveProps): ReactElement => {
-  const { states, stalenessTimeout, glow } = config;
+  const { states, stalenessTimeout } = config;
   const channels = bind.channels(states);
   const { readings } = SymbolNode.use({
     aetherKey: `line-${line.key}`,
@@ -62,7 +61,7 @@ export const Live = ({
     deleted ||
     (active != null && !Number.isFinite(active)) ||
     (rate != null && !Number.isFinite(rate)) ||
-    TINT[contents] == null;
+    Flow.lineTint(contents, false) == null;
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
   const empty = contents === 0;
@@ -70,13 +69,15 @@ export const Live = ({
   const fraction = hidden || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
   const muted =
     missing || (empty && line.variant === "capillary") || (!line.tubular && rate === 0);
+  const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
   const color = muted ? WALL : ink;
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
   const pattern =
     line.variant === "data" ? Flow.DATA : line.tubular ? Flow.BORE : Flow.WIRE;
   const marks = useRef<SVGGElement>(null);
-  const halo = useRef<SVGPathElement>(null);
+  const tints = useRef<SVGGElement>(null);
   const [motion] = useState(() => new Flow.Motion());
+  const [fade] = useState(() => new Flow.Fade());
   const ctx = Custom.useMotionContext();
   const points = vacuum ? (line.drawn ?? line.points) : undefined;
   const path = useRef<SVGPathElement>(null);
@@ -85,27 +86,36 @@ export const Live = ({
     if (pattern === Flow.DATA && path.current != null)
       length.current = path.current.getTotalLength();
   }, [d, pattern]);
-  useLayoutEffect(() => () => ctx?.loop.delete(motion), [ctx, motion]);
+  useLayoutEffect(
+    () => () => {
+      ctx?.loop.delete(motion);
+      ctx?.loop.delete(fade);
+    },
+    [ctx, motion, fade],
+  );
+  useLayoutEffect(() => {
+    if (tints.current == null) return;
+    if (fade.update(tints.current, tint, ctx?.reduced ?? true)) ctx?.loop.add(fade);
+    else ctx?.loop.delete(fade);
+  }, [ctx, fade, tint, parts]);
   useLayoutEffect(() => {
     if (ctx == null) return;
-    if (marks.current == null || halo.current == null || hidden) {
+    if (marks.current == null || hidden) {
       ctx.loop.delete(motion);
       motion.reset();
       return;
     }
     const track = {
       marks: marks.current,
-      glow: halo.current,
       width,
       pattern,
       vacuum: points,
       offset,
       total: length.current,
     };
-    if (motion.update(track, { fraction, stale, glow }, ctx.reduced))
-      ctx.loop.add(motion);
+    if (motion.update(track, { fraction, stale }, ctx.reduced)) ctx.loop.add(motion);
     else ctx.loop.delete(motion);
-  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, glow, hidden]);
+  }, [ctx, motion, width, pattern, points, offset, d, fraction, stale, hidden]);
   const count = pattern === Flow.BORE ? 6 : 8;
   const front = pattern.front * (contents === 1 ? 0.7 : 1);
   return (
@@ -116,23 +126,13 @@ export const Live = ({
           .map(([name, children]) => (
             <g
               key={name}
+              ref={name === "tints" ? tints : undefined}
               id={`${id}-${name}`}
               color={color}
-              opacity={name === "tints" ? (missing ? 0 : TINT[contents]) : undefined}
             >
               {children}
             </g>
           ))}
-        <path
-          id={`${id}-glow`}
-          ref={halo}
-          d={d}
-          stroke={light}
-          fill="none"
-          strokeWidth={line.width + 8}
-          opacity={0}
-          visibility={hidden ? "hidden" : undefined}
-        />
       </defs>
       <g
         id={`${id}-flow`}

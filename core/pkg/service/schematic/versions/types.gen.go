@@ -431,15 +431,3 @@ const (
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = v14.WallKindScope
 )
-
-// Glow sets when a line lights up.
-type Glow = v14.Glow
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = v14.GlowOff
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = v14.GlowFlowing
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = v14.GlowChanging
-)

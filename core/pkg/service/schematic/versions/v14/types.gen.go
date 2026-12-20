@@ -97,29 +97,6 @@ func (e Edge) Validate() error {
 // Segment is a single orthogonal run in an edge's connector path.
 type Segment = v13.Segment
 
-// Glow sets when a line lights up.
-type Glow string
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = "off"
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = "flowing"
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = "changing"
-)
-
-// IsValid reports whether g is one of the defined Glow
-// values.
-func (g Glow) IsValid() bool {
-	switch g {
-	case GlowOff, GlowFlowing, GlowChanging:
-		return true
-	default:
-		return false
-	}
-}
-
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
 	StalenessConfig
@@ -138,8 +115,6 @@ type SegmentedEdgeConfig struct {
 	Label EdgeLabel `json:"label" msgpack:"label"`
 	// States binds the states of the line to channels.
 	States []StateBinding `json:"states" msgpack:"states"`
-	// Glow sets when the line lights up.
-	Glow Glow `json:"glow" msgpack:"glow"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -147,14 +122,12 @@ func (s *SegmentedEdgeConfig) SetDefaults() {
 	s.StalenessConfig.SetDefaults()
 	s.Label.SetDefaults()
 	s.StrokeWidth = 2
-	s.Glow = GlowChanging
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("glow", !s.Glow.IsValid(), "invalid glow: %v", s.Glow)
 	v.GreaterThanEq("stroke_width", s.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", s.StrokeWidth, 20)
 	v.Exec(s.StalenessConfig.Validate)
