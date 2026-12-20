@@ -2077,6 +2077,18 @@ class Forwarder {
     /// keys each segment that unreadable() sets aside or gives to the drainer.
     /// @returns the first timestamp of the frame, or zero when it has none. Nullopt
     /// when keys hold no frame. SPILL_UNREAD when a segment cannot be read yet.
+    /// @returns the start of a writer that opens at fr. A writer with auto_index
+    /// takes it only from an index sample, and opens with no start when fr holds
+    /// none, so the Core stamps the groups fr leaves out from its own clock and never
+    /// inside stored data.
+    [[nodiscard]] x::telem::Timestamp
+    open_start(const spool::Header &header, const x::telem::Frame &fr) const {
+        const auto start = this->config.auto_index
+                             ? spool::first_index_timestamp(header, fr)
+                             : spool::first_timestamp(header, fr);
+        return start.value_or(x::telem::Timestamp(0));
+    }
+
     std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
     peek(std::deque<std::uint64_t> &keys) {
         for (auto it = keys.begin(); it != keys.end();) {
@@ -2114,11 +2126,7 @@ class Forwarder {
                 skip(before);
                 this->backlog_orphans = spool::orphans(reader->header, dropped);
                 this->backlog_dropped = std::move(dropped);
-                return {
-                    spool::first_timestamp(reader->header, *fr)
-                        .value_or(x::telem::Timestamp(0)),
-                    x::errors::NIL,
-                };
+                return {this->open_start(reader->header, *fr), x::errors::NIL};
             }
             if (!err) skip(reader->offset());
             reader.reset();
@@ -2682,8 +2690,7 @@ class Forwarder {
         }
         auto config = this->config;
         config.mode = synnax::framer::PersistOnly;
-        config.start = spool::first_timestamp(header, frames.front())
-                           .value_or(x::telem::Timestamp(0));
+        config.start = this->open_start(header, frames.front());
         config.enable_auto_commit = false;
         keep_present(config, dropped, orphaned);
         auto canceler = std::make_shared<freighter::Canceler>();

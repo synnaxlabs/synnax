@@ -143,6 +143,11 @@ struct Header {
 std::optional<x::telem::Timestamp>
 first_timestamp(const Header &header, const x::telem::Frame &fr);
 
+/// @returns the earliest sample of an index channel in fr, or std::nullopt when it
+/// holds none.
+std::optional<x::telem::Timestamp>
+first_index_timestamp(const Header &header, const x::telem::Frame &fr);
+
 /// @returns one past the latest sample of an index channel in fr, or the latest time
 /// range end of its series when it holds no index sample, or std::nullopt when it has
 /// neither.

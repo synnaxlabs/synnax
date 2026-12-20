@@ -650,6 +650,21 @@ first_timestamp(const Header &header, const x::telem::Frame &fr) {
 }
 
 std::optional<x::telem::Timestamp>
+first_index_timestamp(const Header &header, const x::telem::Frame &fr) {
+    std::set<std::uint32_t> indexes;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    std::optional<x::telem::Timestamp> first;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        const auto &series = fr.series->at(i);
+        if (!indexes.contains(fr.channels->at(i)) || series.empty()) continue;
+        const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
+        if (!first || ts < *first) first = ts;
+    }
+    return first;
+}
+
+std::optional<x::telem::Timestamp>
 end_timestamp(const Header &header, const x::telem::Frame &fr) {
     std::set<std::uint32_t> indexes;
     for (std::size_t i = 0; i < header.channels.size(); i++)
