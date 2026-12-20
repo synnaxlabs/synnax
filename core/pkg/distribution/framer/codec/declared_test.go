@@ -230,8 +230,9 @@ var _ = Describe("Declared clocks", func() {
 			}
 			return keys
 		}
-		clocksTo := func(n int) channel.Keys {
-			keys := make(channel.Keys, n)
+		// allClocks returns the clocks of keys 1 to 12.
+		allClocks := func() channel.Keys {
+			keys := make(channel.Keys, 12)
 			for i := range keys {
 				keys[i] = channel.Key(101 + i)
 			}
@@ -244,11 +245,11 @@ var _ = Describe("Declared clocks", func() {
 			dataTypes := slices.Repeat([]telem.DataType{telem.Float32T}, 12)
 			enc, dec := codec.NewStatic(keysTo(12), dataTypes),
 				codec.NewStatic(keysTo(12), dataTypes)
-			fr := onClocks(12, append(clocksTo(12), 999)...)
+			fr := onClocks(12, append(allClocks(), 999)...)
 			decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
 			Expect(
 				decoded.KeysSlice(),
-			).To(ConsistOf(append(append(keysTo(12), clocksTo(12)...), 999)))
+			).To(ConsistOf(append(append(keysTo(12), allClocks()...), 999)))
 		})
 
 		It("Should keep a time series that only an earlier frame named", func(
@@ -259,15 +260,15 @@ var _ = Describe("Declared clocks", func() {
 				codec.NewStatic(keysTo(12), dataTypes)
 			MustSucceed(dec.Decode(MustSucceed(enc.Encode(
 				ctx,
-				onClocks(12, clocksTo(12)...),
+				onClocks(12, allClocks()...),
 			))))
 			decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(
 				ctx,
-				onClocks(9, clocksTo(12)...),
+				onClocks(9, allClocks()...),
 			))))
 			Expect(
 				decoded.KeysSlice(),
-			).To(ConsistOf(append(keysTo(9), clocksTo(12)...)))
+			).To(ConsistOf(append(keysTo(9), allClocks()...)))
 		})
 	})
 

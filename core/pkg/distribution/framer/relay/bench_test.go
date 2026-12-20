@@ -31,6 +31,7 @@ const benchWindow = 32
 func openFreeStreamer(
 	b *testing.B,
 ) (confluence.Inlet[relay.Response], confluence.Outlet[relay.Response]) {
+	b.Helper()
 	return openStreamer(b, channel.NewKey(node.KeyFree, 1))
 }
 
