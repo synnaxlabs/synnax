@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -148,16 +149,15 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 			removes: removes,
 		}
 		db, stop := open(faulty)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
 		clean := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{other},
 			Clock:    other,
 			Start:    telem.SecondTS,
+			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
+				Key:      other,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}),
 		}))
 		write := func(s telem.TimeStamp) {
 			GinkgoHelper()
@@ -173,6 +173,14 @@ var _ = Describe("Check: a failed unlink of a dead segment across starts", func(
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		MustSucceed2(faulted.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1),
