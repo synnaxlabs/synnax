@@ -10,6 +10,7 @@
 package checkpoint_test
 
 import (
+	"context"
 	"io"
 	"os"
 	"slices"
@@ -510,6 +511,94 @@ var _ = Describe("Part cache", func() {
 			})
 	})
 
+	Context("With reads of the part file that fail", func() {
+		BeforeEach(func() { open(0, noFailure) })
+		// failFirst fails the first n reads at each offset of the part file with
+		// failure, and returns the number of reads at an offset.
+		failFirst := func(n int, failure error) func(off int64) int {
+			var readsMu sync.Mutex
+			reads := map[int64]int{}
+			fs.mu.Lock()
+			defer fs.mu.Unlock()
+			fs.onRead = func(name string, off int64, _ int, err error) error {
+				if name != partFile {
+					return err
+				}
+				readsMu.Lock()
+				defer readsMu.Unlock()
+				reads[off]++
+				if reads[off] <= n {
+					return failure
+				}
+				return err
+			}
+			return func(off int64) int {
+				readsMu.Lock()
+				defer readsMu.Unlock()
+				return reads[off]
+			}
+		}
+		reached := func(key uint32) ([]state.Segment, error) { return read(2, 1, key) }
+		// scanned returns the records of key that Scan yields for part 1 of head 2.
+		scanned := func(key uint32) ([]state.Segment, error) {
+			mu.Lock()
+			hp := heads[2][0]
+			mu.Unlock()
+			var out []state.Segment
+			if err := c.Cache().Scan(
+				hp,
+				func(k uint32) ([]state.Kill, bool) { return nil, k == key },
+				func(_ uint32, seg state.Segment) {
+					seg.Part = 0
+					out = append(out, seg)
+				},
+			); err != nil {
+				return nil, err
+			}
+			return out, nil
+		}
+
+		DescribeTable("Should read the records when the first read of each range fails",
+			func(s *state.Snapshot, get func(uint32) ([]state.Segment, error)) {
+				switchTo(2, s)
+				reads := failFirst(1, errRead)
+				Expect(get(2)).To(Equal(records(s.Channels[1])))
+				Expect(reads(0)).To(Equal(2))
+			},
+			Entry("a packed part", wide(2, 1), reached),
+			Entry("a part that spans chunks", wide(300, 10), reached),
+			Entry("a scan of the part", wide(300, 10), scanned),
+		)
+
+		DescribeTable("Should return the read error when both reads of a range fail",
+			func(
+				s *state.Snapshot,
+				get func(uint32) ([]state.Segment, error),
+				failure error,
+			) {
+				switchTo(2, s)
+				reads := failFirst(2, failure)
+				Expect(get(2)).Error().To(SatisfyAll(
+					MatchError(checkpoint.ErrPartReadFailed),
+					MatchError(failure),
+					Not(MatchError(place.ErrCorrupt)),
+				))
+				Expect(reads(0)).To(Equal(2))
+			},
+			Entry("a packed part", wide(2, 1), reached, errRead),
+			Entry("a part that spans chunks", wide(300, 10), reached, errRead),
+			Entry("a scan of the part", wide(300, 10), scanned, errRead),
+			Entry("a packed part gone after the open", wide(2, 1), reached,
+				os.ErrNotExist),
+			Entry("a chunked part gone after the open", wide(300, 10), reached,
+				os.ErrNotExist),
+			Entry("a scan of a part gone after the open", wide(300, 10), scanned,
+				os.ErrNotExist),
+			Entry("a packed part read canceled", wide(2, 1), reached,
+				context.Canceled),
+		)
+	})
+
 	// A budget under 512 KiB packs no part, so its records have a time index.
 	for _, budget := range []struct {
 		name string
@@ -939,7 +1028,10 @@ var _ = Describe("Part cache", func() {
 				Entry(
 					"the file is missing",
 					func() { Expect(fs.Remove(partFile)).To(Succeed()) },
-					MatchError(ContainSubstring("part 1 is missing")),
+					SatisfyAll(
+						MatchError(place.ErrCorrupt),
+						MatchError(ContainSubstring("part 1 is missing")),
+					),
 					MatchError(errRead),
 				),
 				Entry(
