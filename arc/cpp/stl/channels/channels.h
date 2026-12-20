@@ -99,10 +99,11 @@ class On : public runtime::node::Node {
     /// node took or dropped. Only a series at or after it can fire.
     std::uint64_t cursor = 0;
     /// @brief the highest end alignment that the node took or dropped in its current
-    /// stretch, the high 32 bits of mark, on mark_clock. A series in that stretch can
-    /// fire only from mark on.
+    /// stretch, the high 32 bits of mark, on mark_clock. A series of that clock in that
+    /// stretch can fire only from mark on.
     ::x::telem::Alignment mark{0};
-    /// @brief the clock of the series that set the mark.
+    /// @brief the clock of the series that set the mark. A series of another clock
+    /// starts the mark again.
     types::ChannelKey mark_clock = 0;
     /// @brief the cycle stamp of the last reset. Samples stamped earlier were taken
     /// before the stage was entered and are dropped.
@@ -118,6 +119,7 @@ class On : public runtime::node::Node {
     void rebind_to(const types::ChannelKey key) {
         this->curr_key = key;
         this->mark = ::x::telem::Alignment(0);
+        this->mark_clock = 0;
         this->skip_buffered();
     }
 
@@ -127,17 +129,15 @@ class On : public runtime::node::Node {
         const auto read = this->state.read_series(this->curr_key);
         this->cursor = read.first + read.data.series.size();
         if (read.data.series.empty()) return;
-        const auto &last = read.data.series.back();
-        this->enter(last.clock);
-        this->raise(end_of(last));
+        this->raise(read.data.series.back());
     }
 
-    /// @brief starts the mark again when clock is not the clock of the mark. Alignments
-    /// on two clocks do not compare.
-    void enter(const types::ChannelKey clock) {
-        if (clock == this->mark_clock) return;
-        this->mark = ::x::telem::Alignment(0);
-        this->mark_clock = clock;
+    /// @brief reports whether the mark holds the start of ser.
+    [[nodiscard]] bool marked(const ::x::telem::Series &ser) const {
+        const auto lower = ser.alignment;
+        return ser.clock == this->mark_clock &&
+               lower.domain_index() == this->mark.domain_index() &&
+               lower.uint64() < this->mark.uint64();
     }
 
     /// @brief returns the samples of the time series in time that has the clock of ser
@@ -162,18 +162,23 @@ class On : public runtime::node::Node {
         return std::nullopt;
     }
 
-    /// @brief moves the mark to end when end is in another stretch or after the mark.
-    void raise(const ::x::telem::Alignment end) {
-        if (end.domain_index() != this->mark.domain_index() ||
-            end.uint64() > this->mark.uint64())
+    /// @brief moves the mark to the end of ser when ser is on another clock, in another
+    /// stretch, or ends after the mark. Alignments on two clocks do not compare.
+    void raise(const ::x::telem::Series &ser) {
+        const auto end = end_of(ser);
+        if (ser.clock != this->mark_clock ||
+            end.domain_index() != this->mark.domain_index() ||
+            end.uint64() > this->mark.uint64()) {
             this->mark = end;
+            this->mark_clock = ser.clock;
+        }
     }
 
-    /// @brief moves the cursor past the series with the given ingest number and raises
-    /// the mark to end.
-    void take(const std::uint64_t number, const ::x::telem::Alignment end) {
+    /// @brief moves the cursor past ser, whose ingest number is number, and raises the
+    /// mark to its end.
+    void take(const std::uint64_t number, const ::x::telem::Series &ser) {
         this->cursor = number + 1;
-        this->raise(end);
+        this->raise(ser);
     }
 
 public:
@@ -203,11 +208,8 @@ public:
             const auto number = first_number + i;
             if (number < this->cursor) continue;
             const auto lower = ser.alignment;
-            const auto end = end_of(ser);
-            this->enter(ser.clock);
-            if (lower.domain_index() == this->mark.domain_index() &&
-                lower.uint64() < this->mark.uint64()) {
-                this->take(number, end);
+            if (this->marked(ser)) {
+                this->take(number, ser);
                 continue;
             }
 
@@ -243,7 +245,7 @@ public:
                                   ? 0
                                   : first_at_or_after(time_series, this->entry_stamp);
             if (from == time_series.size()) {
-                this->take(number, end);
+                this->take(number, ser);
                 continue;
             }
             auto [out_data, convert_err] = from == 0
@@ -256,7 +258,7 @@ public:
                 ctx.report_error(
                     convert_err.wrap(this->state.channel_text(this->curr_key))
                 );
-                this->take(number, end);
+                this->take(number, ser);
                 continue;
             }
             auto out_time = from == 0 ? std::move(time_series)
@@ -269,7 +271,7 @@ public:
             this->state.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
                 std::move(out_time)
             );
-            this->take(number, end);
+            this->take(number, ser);
             this->state.emit(ctx.mark_changed, 0);
             return x::errors::NIL;
         }

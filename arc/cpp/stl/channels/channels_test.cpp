@@ -3412,6 +3412,18 @@ TEST(OnClockTest, StartsTheMarkAgainOnEachClockChange) {
     t.expect_fire(3);
 }
 
+/// @brief it should keep the mark through a series of another clock that has no time,
+/// so that a series behind the mark does not fire again.
+TEST(OnClockTest, KeepsTheMarkThroughASeriesOfAnotherClockWithNoTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(0, 1));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write_data(10, 31, 2, ::x::telem::Alignment(0, 0));
+    t.write(10, 99, 3, 300, ::x::telem::Alignment(0, 0));
+    EXPECT_FALSE(t.fire().has_value()) << "the earlier series is behind the mark";
+}
+
 /// @brief it should keep the time of a series that a flush keeps, so that the series
 /// fires with its own time after the flush.
 TEST(OnClockTest, KeepsTheTimeOfAKeptSeriesThroughAFlush) {
