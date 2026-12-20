@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -68,11 +69,11 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 			switchTwice(clock, fs)
 			// The part holds every record. A delete of every second data channel then
 			// kills its record, with no switch after it.
-			deleted := make(map[cesium.ChannelKey]bool, channels/2)
+			deleted := make(set.Set[cesium.ChannelKey], channels/2)
 			gone := make([]cesium.ChannelKey, 0, channels/2)
 			for i, key := range keys {
 				if i%2 == 0 {
-					deleted[key] = true
+					deleted.Add(key)
 					gone = append(gone, key)
 				}
 			}
@@ -109,10 +110,10 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 			for j, key := range keys {
 				switch {
 				case reads(uint64(j + 1)):
-					if !deleted[key] {
+					if !deleted.Contains(key) {
 						kept = append(kept, key)
 					}
-				case deleted[key]:
+				case deleted.Contains(key):
 					lostDeleted++
 				default:
 					unreadKeys = append(unreadKeys, key)
@@ -127,7 +128,7 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 			))
 			Expect(rep.Repaired).To(BeTrue())
 			Expect(rep.BadParts).To(HaveLen(1))
-			var listed []cesium.ChannelKey
+			listed := make([]cesium.ChannelKey, 0, len(rep.Unread))
 			for _, u := range rep.Unread {
 				listed = append(listed, u.Key)
 			}
