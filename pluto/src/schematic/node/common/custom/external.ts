@@ -25,6 +25,7 @@ export {
   type StatelessParams,
   type StateValues,
   UNNAMED_VALUES,
+  useEntryName,
   usePaints,
   type UsePaintsParams,
   useUnmatched,

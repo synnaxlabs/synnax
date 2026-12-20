@@ -44,13 +44,16 @@ var _ = Describe("Writer on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -249,26 +252,26 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(iter.Close()).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 		})
-		It("Should read the ranges of a seek made before a commit to the same open "+
-			"segment", func(ctx SpecContext) {
-			w := openWriter(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{data},
-			}))
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			MustSucceed2(w.Write(ctx, frame(13, 14), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
-			Expect(iter.Value().Get(data).Series[0]).To(
-				MatchSeriesDataV[int64](10, 11, 12),
-			)
-			Expect(iter.Close()).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-		})
+		It("Should read a commit to the same open segment that comes after its seek",
+			func(ctx SpecContext) {
+				w := openWriter(ctx, 10*telem.SecondTS)
+				MustSucceed2(w.Write(ctx, frame(10, 11, 12), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   telem.TimeRangeMax,
+					Channels: []cesium.ChannelKey{data},
+				}))
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				MustSucceed2(w.Write(ctx, frame(13, 14), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+				Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+				Expect(iter.Value().Get(data).Series[0]).To(
+					MatchSeriesDataV[int64](10, 11, 12, 13, 14),
+				)
+				Expect(iter.Close()).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+			})
 		It("Should read an index with samples together with a data key that holds none",
 			func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -932,6 +935,9 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		stop      func()
 		idx, data cesium.ChannelKey
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	// open opens fs with files that are full at 24 bytes, so three stamps fill a file
 	// of the clock, and the few samples of a spec fill none of the data.
@@ -940,7 +946,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithFileSizeCap(24*telem.Byte),
 		))
@@ -1328,6 +1334,9 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		clock   cesium.ChannelKey
 		dir     string
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { gate, mem, db, stop, release = nil, nil, nil, nil, nil })
+	})
 	BeforeEach(func(ctx SpecContext) {
 		gate = &logGate{release: make(chan struct{})}
 		release = sync.OnceFunc(func() { close(gate.release) })
@@ -1335,7 +1344,7 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		))
@@ -1391,7 +1400,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 				cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(mem),
+					cesium.WithFS(mem), heldIdentity(mem),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 				),
@@ -1423,7 +1432,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate}), heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
@@ -1456,7 +1465,7 @@ var _ = Describe("Delete on the pointer log that the next Open finishes, with th
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1617,7 +1626,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			db     = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(hold),
+				cesium.WithFS(hold), heldIdentity(hold),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(func(err error) { failed <- err }),
@@ -1658,7 +1667,7 @@ var _ = Describe("Delete on the pointer log, with a removal that fails as Run "+
 			cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(mem),
+				cesium.WithFS(mem), heldIdentity(mem),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 			),
@@ -1743,7 +1752,10 @@ var _ = Describe("Delete on the pointer log, with a removal that fails after its
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}}),
+			cesium.WithFS(
+				syncRefuseFS{FS: mem, target: dir, removed: &atomic.Bool{}},
+			),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 			cesium.WithLogFileSize(minLogFileSize),
@@ -1896,6 +1908,9 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			idxKey cesium.ChannelKey
 			opened chan error
 		)
+		BeforeEach(func() {
+			DeferCleanup(func() { db, clock, opened = nil, nil, nil })
+		})
 		BeforeEach(func() { DeferCleanup(func() { db = nil }) })
 
 		BeforeEach(func(ctx SpecContext) {

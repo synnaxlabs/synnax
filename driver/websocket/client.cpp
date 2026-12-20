@@ -131,6 +131,17 @@ x::errors::Error Client::translate(const CURLcode code, const std::string &conte
         case CURLE_OUT_OF_MEMORY:
         case CURLE_FAILED_INIT:
             return x::errors::Error(transport::CRITICAL_ERROR, message);
+        case CURLE_HTTP_RETURNED_ERROR: {
+            long status = 0;
+            curl_easy_getinfo(this->handle, CURLINFO_RESPONSE_CODE, &status);
+            // Another try soon cannot fix a 4xx, such as for a wrong password. A server
+            // that starts up can answer with a 5xx.
+            const bool rejected = status >= 400 && status < 500;
+            return x::errors::Error(
+                rejected ? transport::REJECTED_ERROR : transport::UNREACHABLE_ERROR,
+                message
+            );
+        }
         default:
             // The rest are failures of the network, the server, or the TLS handshake,
             // which a reopen can get past.

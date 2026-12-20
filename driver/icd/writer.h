@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -36,14 +37,31 @@ namespace driver::icd {
 /// last good command of a channel with fewer. A field with no command yet sends its
 /// default, and the writer encodes nothing until each field that the multiplexors
 /// select has a command or a default. A command that its field refuses is dropped, and
-/// the field keeps its last good command. It is not safe for concurrent use.
+/// the field keeps its last good command. When send fails, each command that no earlier
+/// payload held is dropped too, so that it never goes out later in the payload of
+/// another command. It is not safe for concurrent use.
 class Writer {
+public:
+    /// @brief Fields holds the last good command of each binding in the data type of
+    /// its series, or no sample before its first.
+    using Fields = std::vector<x::telem::Series>;
+    /// @brief Send sends one payload.
+    using Send = std::function<x::errors::Error(std::span<const std::uint8_t>)>;
+
+private:
     std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
     /// @brief channels holds the command channel of each binding.
     std::vector<synnax::channel::Key> channels;
-    /// @brief last holds the last good command of each binding in the data type of its
-    /// series, or no sample before its first.
-    std::vector<x::telem::Series> last;
+    Fields last;
+    /// @brief previous holds what last held before the latest row, so that a failed
+    /// send goes back to it without a copy of each command.
+    Fields previous;
+    /// @brief updated holds whether last and previous can differ at each binding: the
+    /// latest row has a good command for it.
+    std::vector<bool> updated;
+    /// @brief waiting holds, for each binding whose command no payload has held yet,
+    /// the command before it, or no sample with none.
+    std::map<std::size_t, x::telem::Series> waiting;
     /// @brief commands is scratch space that holds the series of each binding in a
     /// frame, in frame order.
     std::vector<std::vector<const x::telem::Series *>> commands;
@@ -63,15 +81,24 @@ class Writer {
     /// @brief points commands at the series of each binding in fr.
     /// @returns the number of rows of commands in fr.
     std::size_t gather(const x::telem::Frame &fr);
-    /// @brief keeps the good commands of row, and sets refused to the error of the
-    /// first command that it drops when refused is nil.
-    /// @returns true when row holds a good command.
-    bool apply(std::size_t row, x::errors::Error &refused);
+    /// @returns whether each field that the multiplexors select has a command or a
+    /// default.
+    [[nodiscard]] bool ready();
+    /// @brief encodes one payload of the last good command of each field, once ready()
+    /// is true, and passes it to send.
+    /// @returns the error of the encode or of send.
+    x::errors::Error send_ready(const Send &send);
+    /// @brief drops the commands that only the latest payload of a write of fr held,
+    /// the ones that waited for it included, as drop_waiting does.
+    void take_back(const x::telem::Frame &fr, x::telem::Frame *taken);
+    /// @returns the error that the field of binding gives command i of s, or NIL when
+    /// the field can hold it.
+    x::errors::Error
+    check(std::size_t binding, const x::telem::Series &s, std::size_t i);
+    /// @returns whether fr holds a command of binding that its field can hold.
+    bool has_good_command(const x::telem::Frame &fr, std::size_t binding);
 
 public:
-    /// @brief Send sends one payload.
-    using Send = std::function<x::errors::Error(std::span<const std::uint8_t>)>;
-
     /// @brief Result is the outcome of a write.
     struct Result {
         /// @brief error is the error of send or of an encode, after which the write
@@ -80,8 +107,18 @@ public:
         /// @brief refused is the VALIDATION error of the first command that the write
         /// dropped.
         x::errors::Error refused;
+        /// @brief refused_channels holds the channel of each command that the write
+        /// dropped, once for each channel.
+        std::vector<synnax::channel::Key> refused_channels;
     };
 
+private:
+    /// @brief keeps the good commands of row, and adds each command that it drops to
+    /// the refusals of result.
+    /// @returns true when row holds a good command.
+    bool apply(std::size_t row, Result &result);
+
+public:
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
     /// @param channels the channels of the channel bindings of wm.
@@ -103,14 +140,47 @@ public:
     /// and row i holds command i of each bound channel that has one. Each field reads a
     /// command by the data type of its series. A command that its field cannot hold, or
     /// a command outside the min and max of its field, is dropped. A row with no good
-    /// command sends nothing. After an error, the write sends nothing more, but each
-    /// field still keeps its last good command in fr.
-    [[nodiscard]] Result write(const x::telem::Frame &fr, const Send &send);
+    /// command sends nothing. After an error, the write sends nothing more, and each
+    /// field goes back to the last command that went out, or to none.
+    /// @param taken when not null, gets each command that the write dropped with the
+    /// payload that failed, of a field with no good command in fr: one that waited for
+    /// the first command of another field and went out in no payload before. It keeps a
+    /// command that it holds for a channel.
+    [[nodiscard]] Result write(
+        const x::telem::Frame &fr,
+        const Send &send,
+        x::telem::Frame *taken = nullptr
+    );
 
-    /// @brief keeps the last good command of each field in fr, as write does, and sends
-    /// nothing.
-    /// @returns the VALIDATION error of the first command that it dropped.
-    [[nodiscard]] x::errors::Error keep(const x::telem::Frame &fr);
+    /// @brief drops each command that waits for the first command of another field, so
+    /// that its field goes back to the command before it, as a write whose payload
+    /// fails does. Call it when fr fails elsewhere, such as in the payload of another
+    /// writer, after a write of fr or in place of one.
+    /// @param taken when not null, gets each dropped command of a field with no good
+    /// command in fr, since a write of fr again holds only the good ones. It keeps a
+    /// command that it holds for a channel.
+    void drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken = nullptr);
+
+    /// @brief keeps the last good command of each field in fr and sends nothing.
+    /// @returns the commands that it dropped, with no error.
+    [[nodiscard]] Result keep(const x::telem::Frame &fr);
+
+    /// @brief returns a copy of the last good command of each field.
+    [[nodiscard]] Fields fields() const;
+
+    /// @brief sets the last good command of each field to fields, which an earlier
+    /// fields() of this writer returned.
+    void restore(Fields fields);
+
+    /// @brief returns fields() without the commands that no payload has held yet.
+    [[nodiscard]] Fields sent_fields() const;
+
+    /// @returns the channels whose commands the last payload of a write was the first
+    /// to hold. Its other fields repeat an earlier command or send a default.
+    [[nodiscard]] std::set<synnax::channel::Key> commanded() const;
+
+    /// @returns whether a field takes its commands from a channel in fr.
+    [[nodiscard]] bool binds(const x::telem::Frame &fr) const;
 
     /// @brief drops the last good command of each field, so that each field sends its
     /// default again.

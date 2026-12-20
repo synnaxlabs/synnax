@@ -491,8 +491,7 @@ export class Log
     this.anchors = { ...anchorsOf(entries, state), scroll };
   }
 
-  // Moves the paused view and the selection back onto their anchored entries. An
-  // evicted anchor maps to the oldest entry.
+  // Moves the paused view and the selection back onto their anchored entries.
   private reanchor(): void {
     const { scrolling } = this.state;
     const { scroll } = this.anchors;

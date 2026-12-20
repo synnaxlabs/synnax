@@ -17,10 +17,11 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// ErrStale is returned by Replace, Encode, and Keep when the segment changed after the
-// read of its samples, or when a delete or a Drop may change it before the entry
-// applies.
-var ErrStale = errors.New("segment changed during its rewrite")
+// ErrStale is returned by Replace, Encode, Keep, and Check when the segment changed
+// after the read of its samples, or when a delete or a Drop may change it before the
+// entry applies. A Check also returns it when the segment no longer reaches the last
+// stamp that the check read.
+var ErrStale = errors.New("segment changed during its read")
 
 // ErrNotLogged marks the error of a Replace, an Encode, or a Keep whose entry the log
 // refused and does not hold, so no open applies it.
