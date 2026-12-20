@@ -15,6 +15,7 @@ package v14
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"uuid"
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
@@ -29,7 +30,7 @@ import (
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
 // color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
-// A group box lock moves to its node; see MigrateNode.
+// A group box lock and the text of a label move to their node; see MigrateNode.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -105,7 +106,7 @@ func swapSwitchHandle(h *Handle, turned set.Set[string]) {
 }
 
 // MigrateNode lifts a v13 node to v14. The lock of a group box moves from its config
-// onto the node.
+// onto the node, and the text of a label becomes the name of its node.
 func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	n, err := autoMigrateNode(ctx, old)
 	if err != nil {
@@ -114,7 +115,39 @@ func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	if box, ok := old.Config.Variant.(v13.GroupBoxNodeConfig); ok {
 		n.Locked = box.Locked
 	}
+	n.Name = labelText(old.Config)
 	return n, nil
+}
+
+// labelText returns the text of the label of cfg, or "" when its variant has no label.
+func labelText(cfg v13.NodeConfig) string {
+	v := reflect.ValueOf(cfg.Variant)
+	if v.Kind() != reflect.Struct {
+		return ""
+	}
+	// A variant embeds LabeledConfig at a depth that depends on its kind.
+	f := v.FieldByName("LabeledConfig")
+	if !f.IsValid() {
+		return ""
+	}
+	return f.Interface().(v13.LabeledConfig).Label.Label
+}
+
+// MigrateLabelConfig lifts a v13 label config to v14. It drops the text, which
+// MigrateNode keeps as the name that the label draws.
+func MigrateLabelConfig(
+	ctx context.Context,
+	old v13.LabelConfig,
+) (LabelConfig, error) {
+	return autoMigrateLabelConfig(ctx, old)
+}
+
+// MigrateLabeledConfig lifts a v13 labeled config to v14.
+func MigrateLabeledConfig(
+	ctx context.Context,
+	old v13.LabeledConfig,
+) (LabeledConfig, error) {
+	return autoMigrateLabeledConfig(ctx, old)
 }
 
 // MigrateEdge lifts a v13 edge to v14.
@@ -184,7 +217,7 @@ func MigrateStalenessConfig(
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
 // node; see SymbolNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
-	n, ok, err := SymbolNode(old)
+	n, ok, err := SymbolNode(ctx, old)
 	if err != nil {
 		return NodeConfig{}, err
 	}

@@ -43,6 +43,12 @@ Node struct extends v13.Node {
             members in place.
         """
     }
+    name    string = "" {
+        @doc value """
+            is the name of the node. Its label draws the name unless the label has its
+            own text.
+        """
+    }
 }
 
 Handle = v7.Handle
@@ -59,6 +65,12 @@ Edge struct extends v13.Edge {
             is the stacking rank of the edge among the other edges. Where two edges
             cross, the edge of higher rank passes over. Between edges of equal rank, the
             wider edge passes over, then the flatter one.
+        """
+    }
+    name    string = "" {
+        @doc value """
+            is the name of the edge. Its label draws the name unless the label has its
+            own text.
         """
     }
 }
@@ -99,7 +111,13 @@ SegmentedEdgeConfig struct extends StalenessConfig {
 
 EdgeLabel struct {
     text      string = "" {
-        @doc value "is the text of the label. Empty shows no label."
+        @doc value """
+            is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        """
+    }
+    hidden    bool = false {
+        @doc value "hides the label."
     }
     level     text.Level = text.LevelSmall {
         @doc value "is the typography level, and so the size, of the label text."
@@ -168,9 +186,20 @@ ComponentSize = v9.ComponentSize
 
 ButtonMode = v9.ButtonMode
 
-LabelConfig = v13.LabelConfig
+LabelConfig struct extends v13.LabelConfig {
+    -label
+    text   string = "" {
+        @doc value """
+            is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        """
+    }
+    hidden bool = false {
+        @doc value "hides the label."
+    }
+}
 
-LabeledConfig = v13.LabeledConfig
+LabeledConfig struct extends v13.LabeledConfig {}
 
 ScaledConfig = v9.ScaledConfig
 
@@ -503,9 +532,6 @@ NodeConfig union on variant extends v13.NodeConfig {
         -locked
         assembly bool?  {
             @doc value "is true for a tank grouped with its accessories."
-        }
-        name     string = "" {
-            @doc value "is the name of the group. Empty shows the default name."
         }
         wall     Wall?  {
             @doc value """

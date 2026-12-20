@@ -450,6 +450,54 @@ var _ = Describe("MigrateNode", func() {
 		Entry("locked", true),
 		Entry("unlocked", false),
 	)
+
+	label := func(text string) v13.LabeledConfig {
+		l := defaults.Fill(v13.LabeledConfig{})
+		l.Label.Label = text
+		return l
+	}
+	DescribeTable("Should name a node after its label, at each depth of the label",
+		func(ctx SpecContext, cfg v13.NodeConfigVariant, name string) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "n",
+				Config: v13.NodeConfig{Variant: cfg},
+			}))
+			Expect(out.Name).To(Equal(name))
+		},
+		Entry("its own", v13.TextBoxNodeConfig{LabeledConfig: label("Note")}, "Note"),
+		Entry("of a static symbol", v13.FilterNodeConfig{
+			StaticSymbolConfig: v13.StaticSymbolConfig{LabeledConfig: label("F-1")},
+		}, "F-1"),
+		Entry("of a toggle", v13.PumpNodeConfig{
+			ToggleSymbolConfig: v13.ToggleSymbolConfig{
+				ToggleConfig: v13.ToggleConfig{LabeledConfig: label("P-1")},
+			},
+		}, "P-1"),
+		Entry("with no text", v13.BoxNodeConfig{LabeledConfig: label("")}, ""),
+		Entry("a group box, which has none", v13.GroupBoxNodeConfig{}, ""),
+		Entry("a line, which has none", v13.LineNodeConfig{}, ""),
+		Entry("no config", nil, ""),
+	)
+})
+
+var _ = Describe("MigrateLabelConfig", func() {
+	It("Should keep the look of the label and drop its text", func(ctx SpecContext) {
+		out := MustSucceed(v14.MigrateLabelConfig(ctx, v13.LabelConfig{
+			Label:         "Vent",
+			Level:         text.LevelH2,
+			Orientation:   spatial.LocationLeft,
+			Direction:     spatial.DirectionY,
+			MaxInlineSize: 90,
+			Align:         v13.FlexAlignmentStart,
+		}))
+		Expect(out).To(Equal(v14.LabelConfig{
+			Level:         text.LevelH2,
+			Orientation:   spatial.LocationLeft,
+			Direction:     spatial.DirectionY,
+			MaxInlineSize: 90,
+			Align:         v14.FlexAlignmentStart,
+		}))
+	})
 })
 
 var _ = Describe("MigrateEdge", func() {
