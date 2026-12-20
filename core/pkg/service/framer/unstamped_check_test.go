@@ -10,15 +10,23 @@
 package framer_test
 
 import (
+	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -27,6 +35,30 @@ var _ = Describe("Unstamped check", func() {
 	DescribeTable("Should store every value that writers with default settings "+
 		"write before the stamps of their index, or return an error",
 		func(ctx SpecContext, bulk, dataClosesFirst bool) {
+			var (
+				mu      sync.Mutex
+				reports []string
+			)
+			handle := func(err error) {
+				if errors.Is(err, cesium.ErrSamplesDropped) {
+					mu.Lock()
+					reports = append(reports, err.Error())
+					mu.Unlock()
+				}
+			}
+			layer := storagetestutil.OpenLayer(
+				ctx,
+				storage.LayerConfig{ErrorHandler: handle},
+			)
+			DeferCleanup(layer.Close)
+			node := testutil.OpenNode(
+				ctx,
+				distribution.LayerConfig{Storage: layer.Layer},
+			)
+			DeferCleanup(node.Close)
+			cfg := newFramerConfig(ctx, node)
+			channelSvc := cfg.Channel
+			framerSvc := MustOpen(framer.OpenService(ctx, cfg))
 			idx := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
@@ -113,10 +145,13 @@ var _ = Describe("Unstamped check", func() {
 				time.Now().Before(deadline); n = stored() {
 				time.Sleep(50 * time.Millisecond)
 			}
+			mu.Lock()
+			dropped := strings.Join(reports, " ; ")
+			mu.Unlock()
 			GinkgoWriter.Printf(
 				"RESULT bulk=%t dataClosesFirst=%t written=%d stored=%d "+
-					"refusedWrites=%d dataClose=%v indexClose=%v\n",
-				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr,
+					"refusedWrites=%d dataClose=%v indexClose=%v dropReports=[%s]\n",
+				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr, dropped,
 			)
 			if n < count {
 				Expect(dataErr).To(HaveOccurred(),
