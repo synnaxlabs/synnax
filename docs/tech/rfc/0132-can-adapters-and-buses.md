@@ -429,6 +429,8 @@ ReadEntry extends bus.BaseReadEntry {
 Request union on type {                             // each with a key and a rate
     frame  { id, extended, fd, bitrate_switched, data }     // one frame, Phase 15
     iso_tp { ... }                                          // ISO 15765-2, Phase 16
+    pgn    { ... }                                          // J1939 request, Phase 17
+    sdo    { ... }                                          // SDO upload, Phase 18
 }
 ```
 
@@ -462,17 +464,17 @@ A bus may join a J1939 network as a node: `can.Bus` gains an optional
 `j1939 { name uint64, address uint8 }`. At open, the session claims the address with the
 J1939-81 address claim, defends it, and reports a lost claim in the bus status. With an
 address, the session answers RTS with CTS for transfers sent to it, sends long messages
-by BAM or RTS/CTS, and a poll can send a request (PGN 59904) for a group that a device
-sends only on request. A claim on a live machine can push another ECU off its address,
-so the field is off by default (principle 8).
+by BAM or RTS/CTS, and a `pgn` request asks (PGN 59904) for a group that a device sends
+only on request. A claim on a live machine can push another ECU off its address, so the
+field is off by default (principle 8).
 
 ### 4.12 CANopen
 
 - **EDS import**: `ImportFormat` gains `eds`. An EDS or DCF file becomes one ICD for the
   device type: its PDO messages from the PDO mappings, its heartbeat and emergency
   messages, and an SDO message for each object a user picks.
-- **SDO**: `Transport` gains `sdo { index uint16, subindex uint8 }`. A read entry polls
-  the object by SDO upload, expedited or segmented. A write target sets it by SDO
+- **SDO**: `Transport` gains `sdo { index uint16, subindex uint8 }`. An `sdo` request
+  reads the object by SDO upload, expedited or segmented. A write target sets it by SDO
   download.
 - **Node start**: a read task names its CANopen nodes. A node that the task also marks
   to start is opt-in (principle 8), since another master may already run the network. At
@@ -578,7 +580,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 14    | Capture raw CAN frames and show them in a trace        | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `site/docs`                                                                                                                                  | 2          |
 | 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/bus.oracle`, `schemas/synnax/can.oracle`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions`, `core/pkg/service/bus`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/bus`, `driver/can`, `client/py`, `console/src/feature/can`, `console/src/platform`, `integration`, `site/docs`   | 9          |
 | 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                      | 15         |
-| 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                       | 9, 15      |
+| 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                           | 9, 15      |
 | 18    | Import CANopen EDS files and start CANopen nodes       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `driver/canopen`, `driver/ethercat`, `console/src/feature/icd`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs` | 9, 15      |
 | 19    | Import A2L files as ECU descriptions                   | `schemas/synnax/a2l.oracle`, `schemas/synnax/versions/a2l`, `core/pkg/service/a2l`, `client/ts/src/a2l`, `client/py/synnax/a2l`, `console/src/feature/a2l`, `site/docs`                                                                                                                                                | -          |
 | 20    | Read and write XCP values on CAN with DAQ lists        | `schemas/synnax/xcp.oracle`, `schemas/synnax/versions/xcp`, `core/pkg/service/xcp`, `driver/xcp`, `driver/rack`, `client/ts/src/xcp`, `client/py/synnax/xcp`, `console/src/feature/xcp`, `site/docs`                                                                                                                   | 3, 19      |
