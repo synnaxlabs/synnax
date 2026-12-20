@@ -32,8 +32,8 @@ class HTTPDeployOnStart(SimulatorCase):
            unchanged config never rebuilds the instance.
         2. Rename does not restart — a metadata-only save leaves the running
            instance streaming with its config hash untouched.
-        3. Start applies a server edit — an edit to the connection of the
-           server is used by the next start.
+        3. Start applies a server edit: the next start uses an edit to the
+           connection of the server.
         4. Rack move keeps instance running — moving the server and row to
            another rack leaves the live instance streaming, and stop still
            reaches it.
