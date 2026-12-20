@@ -572,6 +572,11 @@ var _ = Describe("Recovery", func() {
 					telem.NewSeriesSecondsTSV(next),
 				), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 			}
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(fs.Exists(checkpoint.Name(generation))).To(BeTrue())

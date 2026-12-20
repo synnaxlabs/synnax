@@ -459,20 +459,20 @@ describe("tee", () => {
       ]);
     });
 
-    const flowing = (e: schematic.Edge, key = 9, state = "rate"): schematic.Edge => ({
+    const flowing = (e: schematic.Edge, key = 9): schematic.Edge => ({
       ...e,
       config: {
         ...e.config,
         states: [
           schematic.stateBindingZ.parse({
-            key: state,
+            key: "flow",
             source: { type: "channel", key },
           }),
         ],
       },
     });
 
-    it("joins a continuous bound line without losing or reversing its rate", () => {
+    it("joins a continuous bound line without losing or reversing its flow", () => {
       const a = flowing(head);
       const pipes = [flowing(rest), a, branch];
       expect(tee.vanishes(pipes, "j", "r")).toBe(true);
@@ -679,22 +679,17 @@ describe("tee", () => {
         expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
       });
 
-      it.each(["rate", "active"])(
-        "should preserve the reading and direction of %s",
-        (state) => {
-          const a = flowing(into, 9, state);
-          const b = flowing(out, 9, state);
-          expect(tee.heal(doc([a, b]), [removeV])).toEqual([
-            removeV,
-            schematic.addEdge({ edge: { ...a, target: b.target } }),
-          ]);
-          const reversed = { ...b, source: b.target, target: b.source };
-          expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
-          expect(tee.heal(doc([a, flowing(out, 10, state)]), [removeV])).toEqual([
-            removeV,
-          ]);
-        },
-      );
+      it("should preserve the reading and direction of a flow", () => {
+        const a = flowing(into);
+        const b = flowing(out);
+        expect(tee.heal(doc([a, b]), [removeV])).toEqual([
+          removeV,
+          schematic.addEdge({ edge: { ...a, target: b.target } }),
+        ]);
+        const reversed = { ...b, source: b.target, target: b.source };
+        expect(tee.heal(doc([a, reversed]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([a, flowing(out, 10)]), [removeV])).toEqual([removeV]);
+      });
 
       it("should leave out of the join a pipe that the batch removes", () => {
         const actions = [removeV, schematic.removeEdge({ key: "q" })];
