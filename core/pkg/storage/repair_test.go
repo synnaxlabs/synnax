@@ -65,7 +65,9 @@ var _ = Describe("Repair", func() {
 		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3, 4},
 			[]telem.TimeStamp{5})
 		BreakCommit(dir, 3*telem.SecondTS)
-		Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
+		Expect(storage.OpenLayer(ctx, PointerLog(dir), storage.LayerConfig{
+			UpdateDisabled: new(true),
+		})).Error().
 			To(MatchError(ContainSubstring("corrupt")))
 		rep := MustSucceed(storage.Repair(ctx, yes, PointerLog(dir)))
 		Expect(rep.BadFrames).To(HaveLen(1))

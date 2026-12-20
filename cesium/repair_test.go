@@ -848,9 +848,12 @@ var _ = Describe("Repair", func() {
 				[]telem.TimeStamp{16, 17},
 			)
 			breakCommits(1)
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+			Expect(open(ctx)).Error().To(MatchError(cesium.ErrCorrupt))
+			Expect(fs.Exists(log.Name(3))).To(BeFalse())
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.Generation).To(Equal(uint64(3)))
+			Expect(fs.Exists(log.Name(3))).To(BeTrue())
 			Expect(rep.BadFrames).To(HaveLen(1))
 			Expect(rep.BadFrames[0].Name).To(Equal(log.Name(1) + ".damaged"))
 			Expect(rep.Lost).To(BeEmpty())
@@ -1259,7 +1262,10 @@ var _ = Describe("Repair", func() {
 				}
 			}
 			Expect(segs).ToNot(BeEmpty())
-			Expect(open(ctx)).Error().To(MatchError(place.ErrCorrupt))
+			Expect(open(ctx)).Error().To(And(
+				MatchError(cesium.ErrCorrupt),
+				MatchError(cesium.ErrHeadsLost),
+			))
 			var stored []uint64
 			capped = []cesium.Option{
 				// The random source of the first create draws the old identity again.
@@ -1284,6 +1290,7 @@ var _ = Describe("Repair", func() {
 			)))
 			rep = MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.Generation).To(Equal(uint64(1)))
 			Expect(stored).To(HaveLen(1))
 			Expect(stored[0]).ToNot(BeElementOf(uint64(0), old))
 			after := snapshotFS(fs)
@@ -5095,6 +5102,7 @@ var _ = Describe("Repair", func() {
 		rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return false }))
 		Expect(rep.BadFrames).To(HaveLen(1))
 		Expect(rep.Repaired).To(BeFalse())
+		Expect(rep.Generation).To(BeZero())
 		Expect(snapshotFS(fs)).To(Equal(before))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()

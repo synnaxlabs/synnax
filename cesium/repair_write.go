@@ -72,7 +72,7 @@ func (rp *repairer) write(ctx context.Context) error {
 	if err = rp.writeHead(g, snapshot); err != nil {
 		return err
 	}
-	rp.rep.Repaired = true
+	rp.rep.Repaired, rp.rep.Generation = true, g
 	return rp.setAsideDamaged()
 }
 
@@ -122,7 +122,7 @@ func (rp *repairer) writeLost(ctx context.Context) error {
 	if err := rp.r.commit(rp.o, &state.Snapshot{}); err != nil {
 		return err
 	}
-	rp.rep.Repaired = true
+	rp.rep.Repaired, rp.rep.Generation = true, 1
 	return nil
 }
 

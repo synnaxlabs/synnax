@@ -49,6 +49,8 @@ const (
 	convertedKey  = "storage_fault/converted"
 	unreadKey     = "storage_fault/unread"
 	movedAsideKey = "storage_fault/moved_aside"
+	// repairedKey starts the key of each repair of the storage log at a start.
+	repairedKey = "storage_fault/repaired"
 )
 
 // retryInterval is the wait before Run raises again the statuses of a pass whose write
@@ -63,10 +65,10 @@ type Config struct {
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
 // status for each kind of fault, for each channel of a metadata, torn, missing file,
-// place, or truncate fault, and for each part of a part fault. A repeat updates its
-// status in place. Clear deletes the status of a fault that cleared. A Reporter logs
-// each error and raises the statuses once Bind gives it the status service. It is safe
-// for concurrent use.
+// place, or truncate fault, for each part of a part fault, and for each repair. A
+// repeat updates its status in place. Clear deletes the status of a fault that cleared.
+// A Reporter logs each error and raises the statuses once Bind gives it the status
+// service. It is safe for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -148,9 +150,9 @@ func (r *Reporter) signal() {
 // telemetry, and files that an undo moved aside again at each open while they last, so
 // in its first pass after Bind, Run also deletes each status of those kinds that this
 // start did not report. A status of any other kind stays until Clear, as for a failed
-// checkpoint, or until a person deletes it, as for torn domains, a missing file, or old
-// files that a conversion left unread. A pass whose write fails keeps its work and runs
-// again after retryInterval. It returns nil when ctx ends.
+// checkpoint, or until a person deletes it, as for torn domains, a missing file, a
+// repair, or old files that a conversion left unread. A pass whose write fails keeps
+// its work and runs again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -259,6 +261,12 @@ func build(err error) status.Status[any] {
 		Message:     "Storage fault",
 		Description: err.Error(),
 		Time:        telem.Now(),
+	}
+	if repaired, ok := errors.AsType[storage.RepairedError](err); ok {
+		st.Key, st.Variant = repairedKeyOf(repaired.Report), status.VariantWarning
+		st.Message = "Repaired damaged telemetry files"
+		st.Description = repairedDescription(repaired.Report)
+		return st
 	}
 	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):

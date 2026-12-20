@@ -81,8 +81,10 @@ type Report struct {
 	// of a Commit that break a rule, unless the rule covers the whole Commit. Unplaced
 	// lists the samples that it skips.
 	Skipped []RepairRecord
-	// Repaired is true when the repair committed.
-	Repaired bool
+	// Repaired is true when the repair committed, and Generation is then the generation
+	// of the log that it wrote.
+	Repaired   bool
+	Generation uint64
 }
 
 // needed reports whether the root of r needs a repair to open.

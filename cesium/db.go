@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
@@ -114,6 +115,14 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
+	// ErrCorrupt marks the error of an Open on the pointer log, or of a read from it,
+	// that found bytes which fail their checks. Repair can repair the root after such
+	// an Open.
+	ErrCorrupt = place.ErrCorrupt
+	// ErrHeadsLost marks the ErrCorrupt of an Open on the pointer log of a root that
+	// holds a part or a segment file and no head or log of its database. Repair makes a
+	// new database in such a root and sets aside each segment file.
+	ErrHeadsLost = errHeadsLost
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that
