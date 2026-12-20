@@ -655,7 +655,8 @@ export const create = ({
     };
 
     const containerRef = useRef<HTMLDivElement>(null);
-    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef, setContainer);
     // The focus is on the diagram when it is in the container, outside a text field.
     const handleHasFocus = (): boolean => {
       const container = containerRef.current;
@@ -680,6 +681,7 @@ export const create = ({
     };
 
     const ctxValue = {
+      container,
       visible,
       editable,
       onEditableChange,

@@ -19,7 +19,7 @@ import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { render } from "@/testutil";
@@ -733,6 +733,57 @@ describe("Diagram", () => {
       fireEvent.cut(container);
       expect(onCopy).toHaveBeenCalledTimes(1);
       expect(onCut).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("Overlay", () => {
+    const PLACE: CSSProperties = { position: "absolute", top: 100, left: 100 };
+
+    // The canvas passes presses through, so this stand-in for it takes them, and the
+    // element at a point is then the one that paints on top.
+    const coverWithText = (): void => {
+      const text = document.createElement("div");
+      Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+      document.body.appendChild(text);
+      onTestFinished(() => text.remove());
+    };
+
+    const topAt = (el: HTMLElement): Element | null => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2);
+    };
+
+    it("should draw its children over the text of the canvas", async () => {
+      const style = { ...PLACE, zIndex: 20 };
+      await renderDiagram(
+        <>
+          <button style={style}>In the diagram</button>
+          <Diagram.Overlay>
+            <button style={{ ...style, left: 300 }}>In the overlay</button>
+          </Diagram.Overlay>
+        </>,
+      );
+      coverWithText();
+      const inDiagram = screen.getByText("In the diagram");
+      const inOverlay = screen.getByText("In the overlay");
+      expect(topAt(inDiagram)).not.toBe(inDiagram);
+      expect(topAt(inOverlay)).toBe(inOverlay);
+    });
+
+    it("should give its children the context of the diagram", async () => {
+      const { onViewportChange } = await renderDiagram(
+        <Diagram.Overlay>
+          <Pan />
+        </Diagram.Overlay>,
+      );
+      await waitForFit(onViewportChange);
+      onViewportChange.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() =>
+        expect(onViewportChange).toHaveBeenCalledWith(
+          expect.objectContaining({ zoom: ZOOMS.Pan }),
+        ),
+      );
     });
   });
 });
