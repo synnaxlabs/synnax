@@ -188,6 +188,9 @@ type Writer struct {
 	// last holds the last pointer of the segment of each key that w sealed last. A
 	// commit in the next segment of the key can go on with it.
 	last map[uint32]Pointer
+	// sealing holds each segment that w sealed in view and whose Seal may not be
+	// durable yet, in the order of the seals. A take back takes them back too.
+	sealing []*segEntry
 	// unclaimed holds the refusal of a write of each key of w that another writer
 	// claims. The caller reads it between the calls of w.
 	unclaimed map[uint32]error
@@ -332,6 +335,7 @@ func (s *State) openWriter(w *Writer, checkOnly bool) (<-chan struct{}, error) {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
+	s.reserveForOpen(len(w.types))
 	return nil, nil
 }
 
@@ -765,7 +769,40 @@ func (s *State) reserveAhead() {
 			leading,
 		)
 	}
-	if next == l {
+	s.appendReserve(next, before)
+}
+
+// reserveForOpen appends a Reserve at the open of a writer of keys when none is in
+// flight and the room below the durable limits is less than a segment of each key,
+// one more, and an alignment number. The Reserve gives out at most laterBlock values,
+// so the first write of a writer of more than 1,023 keys can still wait for a second
+// one. The open does not wait for the Reserve.
+func (s *State) reserveForOpen(keys int) {
+	l := s.core.limits
+	if s.core.reserved != l {
+		return
+	}
+	next, before := l, s.blocks
+	if room(s.nextID, l.Segments) < uint64(keys)+1 {
+		s.blocks.segments++
+		next.Segments = max(l.Segments, s.nextID) +
+			min(max(firstBlock, uint64(keys)+1), laterBlock)
+	}
+	leading := uint64(telem.LeadingDomain)
+	if l.Alignments < leading && room(s.nextAlign, l.Alignments) == 0 {
+		s.blocks.alignments++
+		next.Alignments = min(
+			max(l.Alignments, s.nextAlign)+block(s.blocks.alignments),
+			leading,
+		)
+	}
+	s.appendReserve(next, before)
+}
+
+// appendReserve appends a Reserve that raises the limits to next, unless next equals
+// the durable limits. A refusal of it restores the blocks to before.
+func (s *State) appendReserve(next Limits, before blocks) {
+	if next == s.core.limits {
 		return
 	}
 	s.core.reserved, s.refusedBlocks = next, before
@@ -1248,6 +1285,10 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	if p, ok := seg.vis.Pointers.Last(); ok {
 		w.last[seg.key] = p
 	}
+	w.sealing = slices.DeleteFunc(w.sealing, func(o *segEntry) bool {
+		return !s.sealPending(o)
+	})
+	w.sealing = append(w.sealing, seg)
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -1320,12 +1361,14 @@ func (r *takeBackRequest) run(s *State) {
 }
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
-// every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs, and the samples it took, in key order. It also takes
-// such samples out of each segment of a writer that pins the clock of w and needs the
-// stamps that w took back, and returns them with its own. A segment with no durable
-// Create leaves the state for OnDead instead. A writer calls it after a failed segment
-// sync or a refused entry, with no entry of its own in the log queue.
+// every segment that w holds, and of every segment that w sealed with a Seal that is
+// not durable yet, seals each at its durable length, and returns their Seals, which
+// the caller logs, and the samples it took, in key order. It returns no Seal that the
+// state holds after a refusal. It also takes such samples out of each segment of a
+// writer that pins the clock of w and needs the stamps that w took back, and returns
+// them with its own. A segment with no durable Create leaves the state for OnDead
+// instead. A writer calls it after a failed segment sync or a refused entry, with no
+// entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
@@ -1349,14 +1392,31 @@ func (w *Writer) TakeBackUnknown() ([]Taken, error) {
 
 func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 	var (
-		seals = make([]log.Seal, 0, len(w.held))
-		taken []Taken
+		seals   = make([]log.Seal, 0, len(w.held)+len(w.sealing))
+		taken   []Taken
+		sealing = w.sealing
 	)
+	// The sealed segments come first, in the order of their seals, so the last pointer
+	// of each key ends at its newest segment.
+	w.sealing = nil
+	for _, seg := range sealing {
+		if !s.sealPending(seg) {
+			continue
+		}
+		if tr, ok := undurable(seg); ok {
+			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
+		}
+		seals = s.takeBackSealed(w, seg, unknown, seals)
+	}
 	for _, seg := range w.held {
 		if tr, ok := undurable(seg); ok {
 			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
 		}
 		seals = s.takeBackSegment(w, seg, unknown, seals)
+	}
+	if unknown {
+		// No Seal goes to the log, so none is pending.
+		w.sealing = nil
 	}
 	taken = append(taken, s.pullBack(w, taken)...)
 	sortSeals(seals)
@@ -1414,6 +1474,58 @@ func (s *State) takeBackSegment(
 		ch.publish()
 	}
 	return seals
+}
+
+// sealPending reports whether seg, which a writer sealed in view, is still in the state
+// with no durable Seal.
+func (s *State) sealPending(seg *segEntry) bool {
+	return !seg.dur.sealed && s.core.segments[seg.vis.ID] == seg
+}
+
+// takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
+// back to its durable view, keeps it sealed there, and appends its Seal at the durable
+// length to seals. It appends none when unknown is true or the state holds a refused
+// Seal of seg, which the state then logs at the new length. A segment with no durable
+// Create leaves the state instead, unless unknown is true.
+func (s *State) takeBackSealed(
+	w *Writer,
+	seg *segEntry,
+	unknown bool,
+	seals []log.Seal,
+) []log.Seal {
+	ch := s.core.channels[seg.key]
+	gone := seg.vis.Length > seg.dur.length
+	if !seg.dur.created && !unknown {
+		s.discard(seg)
+	} else {
+		ch.toDurable(seg)
+		resealDurable(w, ch, seg)
+		if !unknown && !seg.sealDue {
+			seals = append(seals, log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
+			w.sealing = append(w.sealing, seg)
+		}
+	}
+	ch.checkViews()
+	if gone {
+		ch.publishCut()
+	} else {
+		ch.publish()
+	}
+	return seals
+}
+
+// resealDurable puts seg, a segment of ch that w sealed in view and that is back at its
+// durable view, back in the sealed views, and keeps its last pointer for the next
+// segment of w.
+func resealDurable(w *Writer, ch *keyEntry, seg *segEntry) {
+	ch.reseal(seg)
+	if p, ok := seg.vis.Pointers.Last(); ok {
+		w.last[seg.key] = p
+	}
 }
 
 func sortSeals(seals []log.Seal) {
@@ -1885,6 +1997,14 @@ func moveClaim(w, to *Writer, key uint32) {
 		to.held[key] = seg
 		delete(w.held, key)
 	}
+	// to logs the pending Seals of the key from now on.
+	w.sealing = slices.DeleteFunc(w.sealing, func(seg *segEntry) bool {
+		if seg.key != key {
+			return false
+		}
+		to.sealing = append(to.sealing, seg)
+		return true
+	})
 	// The next commit of the key can go on with the last pointer of w.
 	if p, ok := w.last[key]; ok {
 		to.last[key] = p

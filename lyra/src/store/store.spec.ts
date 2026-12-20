@@ -7,21 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { record } from "@synnaxlabs/x";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Store } from "@/store";
 
+/** Renders useKeyedListeners, and subscribes and notifies its listeners inside act. */
+const renderListeners = <K extends record.Key = string>() => {
+  const hook = renderHook(() => Store.useKeyedListeners<K>());
+  const subscribe = (listener: () => void, key?: K): (() => void) => {
+    let unsubscribe: () => void = () => {};
+    act(() => {
+      unsubscribe = hook.result.current.subscribe(listener, key);
+    });
+    return unsubscribe;
+  };
+  const notify = (keys: K | K[]): void =>
+    act(() => {
+      hook.result.current.notifyListeners(keys);
+    });
+  return { ...hook, subscribe, notify };
+};
+
 describe("useKeyedListeners", () => {
   describe("initialization", () => {
     it("should return notifyListeners and subscribe functions", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result } = renderListeners();
       expect(result.current.notifyListeners).toBeInstanceOf(Function);
       expect(result.current.subscribe).toBeInstanceOf(Function);
     });
 
     it("should maintain stable references across re-renders", () => {
-      const { result, rerender } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, rerender } = renderListeners();
       const initialNotifyListeners = result.current.notifyListeners;
       const initialSubscribe = result.current.subscribe;
 
@@ -34,7 +52,7 @@ describe("useKeyedListeners", () => {
 
   describe("subscribe", () => {
     it("should subscribe a listener without a key", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const listener = vi.fn();
 
       act(() => {
@@ -42,54 +60,41 @@ describe("useKeyedListeners", () => {
         expect(unsubscribe).toBeInstanceOf(Function);
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1", "key2"]);
-      });
+      notify(["key1", "key2"]);
 
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should subscribe a listener with a specific key", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(listener, "key1");
-      });
+      subscribe(listener, "key1");
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
 
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should return unsubscribe function that removes listener", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      let unsubscribe: () => void;
-      act(() => {
-        unsubscribe = result.current.subscribe(listener);
-      });
+      const unsubscribe = subscribe(listener);
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
       expect(listener).toHaveBeenCalledTimes(1);
 
       act(() => {
         unsubscribe();
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should handle multiple listeners", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const listener1 = vi.fn();
       const listener2 = vi.fn();
 
@@ -98,9 +103,7 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(listener2, "key1");
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
 
       expect(listener1).toHaveBeenCalledTimes(1);
       expect(listener2).toHaveBeenCalledTimes(1);
@@ -109,26 +112,20 @@ describe("useKeyedListeners", () => {
 
   describe("notifyListeners", () => {
     it("should notify listeners without keys for any notification", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const globalListener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(globalListener);
-      });
+      subscribe(globalListener);
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
       expect(globalListener).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        result.current.notifyListeners(["key2", "key3"]);
-      });
+      notify(["key2", "key3"]);
       expect(globalListener).toHaveBeenCalledTimes(2);
     });
 
     it("should accept a single key in place of an array", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const matching = vi.fn();
       const other = vi.fn();
 
@@ -137,15 +134,13 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(other, "key2");
       });
 
-      act(() => {
-        result.current.notifyListeners("key1");
-      });
+      notify("key1");
       expect(matching).toHaveBeenCalledTimes(1);
       expect(other).not.toHaveBeenCalled();
     });
 
     it("should only notify listeners with matching keys", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const listener1 = vi.fn();
       const listener2 = vi.fn();
       const listener3 = vi.fn();
@@ -156,9 +151,7 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(listener3, "key3");
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1", "key3"]);
-      });
+      notify(["key1", "key3"]);
 
       expect(listener1).toHaveBeenCalledTimes(1);
       expect(listener2).toHaveBeenCalledTimes(0);
@@ -166,37 +159,29 @@ describe("useKeyedListeners", () => {
     });
 
     it("should notify listeners when their key is included in the array", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(listener, "targetKey");
-      });
+      subscribe(listener, "targetKey");
 
-      act(() => {
-        result.current.notifyListeners(["otherKey", "targetKey", "anotherKey"]);
-      });
+      notify(["otherKey", "targetKey", "anotherKey"]);
 
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should not notify listeners when their key is not included", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(listener, "targetKey");
-      });
+      subscribe(listener, "targetKey");
 
-      act(() => {
-        result.current.notifyListeners(["otherKey", "anotherKey"]);
-      });
+      notify(["otherKey", "anotherKey"]);
 
       expect(listener).toHaveBeenCalledTimes(0);
     });
 
     it("should handle empty notification array", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const keyedListener = vi.fn();
       const globalListener = vi.fn();
 
@@ -205,9 +190,7 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(globalListener);
       });
 
-      act(() => {
-        result.current.notifyListeners([]);
-      });
+      notify([]);
 
       expect(keyedListener).toHaveBeenCalledTimes(0);
       expect(globalListener).toHaveBeenCalledTimes(1);
@@ -216,31 +199,23 @@ describe("useKeyedListeners", () => {
 
   describe("key types", () => {
     it("should work with string keys", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(listener, "stringKey");
-      });
+      subscribe(listener, "stringKey");
 
-      act(() => {
-        result.current.notifyListeners(["stringKey"]);
-      });
+      notify(["stringKey"]);
 
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should work with number keys", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<number>());
+      const { subscribe, notify } = renderListeners<number>();
       const listener = vi.fn();
 
-      act(() => {
-        result.current.subscribe(listener, 42);
-      });
+      subscribe(listener, 42);
 
-      act(() => {
-        result.current.notifyListeners([42, 100]);
-      });
+      notify([42, 100]);
 
       expect(listener).toHaveBeenCalledTimes(1);
     });
@@ -248,7 +223,7 @@ describe("useKeyedListeners", () => {
 
   describe("edge cases", () => {
     it("should keep a listener on every key it subscribes to", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const listener = vi.fn();
       let unsubscribeFirst: () => void;
 
@@ -257,14 +232,10 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(listener, "key2");
       });
 
-      act(() => {
-        result.current.notifyListeners("key1");
-      });
+      notify("key1");
       expect(listener).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        result.current.notifyListeners("key2");
-      });
+      notify("key2");
       expect(listener).toHaveBeenCalledTimes(2);
 
       act(() => {
@@ -276,7 +247,7 @@ describe("useKeyedListeners", () => {
     });
 
     it("should notify a listener once per call", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { result, notify } = renderListeners();
       const listener = vi.fn();
 
       act(() => {
@@ -285,29 +256,22 @@ describe("useKeyedListeners", () => {
         result.current.subscribe(listener);
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1", "key2"]);
-      });
+      notify(["key1", "key2"]);
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
     it("should handle unsubscribing a non-existent listener gracefully", () => {
-      const { result } = renderHook(() => Store.useKeyedListeners<string>());
+      const { subscribe, notify } = renderListeners();
       const listener = vi.fn();
 
-      let unsubscribe: () => void;
-      act(() => {
-        unsubscribe = result.current.subscribe(listener);
-      });
+      const unsubscribe = subscribe(listener);
 
       act(() => {
         unsubscribe();
         unsubscribe();
       });
 
-      act(() => {
-        result.current.notifyListeners(["key1"]);
-      });
+      notify(["key1"]);
 
       expect(listener).toHaveBeenCalledTimes(0);
     });
@@ -315,11 +279,9 @@ describe("useKeyedListeners", () => {
 
   describe("cleanup", () => {
     it("should clean up listeners when component unmounts", () => {
-      const { result, unmount } = renderHook(() => Store.useKeyedListeners<string>());
+      const { unmount, subscribe } = renderListeners();
       const listener = vi.fn();
-      act(() => {
-        result.current.subscribe(listener);
-      });
+      subscribe(listener);
       unmount();
       expect(listener).toHaveBeenCalledTimes(0);
     });

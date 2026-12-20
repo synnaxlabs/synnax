@@ -79,8 +79,10 @@ type clockMember struct {
 	// end is the start of the session, which a commit of an own writer that no longer
 	// exists returns.
 	end telem.TimeStamp
-	// dirty is true when the session wrote on the clock since its last sync.
-	dirty atomic.Bool
+	// writes counts the writes of the session on the clock, and covered counts those
+	// that a sync of its writer made durable. Both only rise, so a sync that read the
+	// count before a write never covers the write.
+	writes, covered atomic.Uint64
 	// mark is the count of moves of the entry at the handoff that took records of the
 	// session that no sync covered. Until a sync of the holder's writer covers it, the
 	// sync of the session syncs that writer too. The entry's mu guards it.
@@ -98,8 +100,25 @@ type clockMember struct {
 	relaying atomic.Pointer[chan struct{}]
 }
 
+// dirty reports whether m wrote on the clock since a sync covered its writes.
+func (m *clockMember) dirty() bool { return m.writes.Load() != m.covered.Load() }
+
+// coverWrites records that a sync made the first n writes of m durable.
+func (m *clockMember) coverWrites(n uint64) {
+	covered := m.covered.Load()
+	for covered < n && !m.covered.CompareAndSwap(covered, n) {
+		covered = m.covered.Load()
+	}
+}
+
+// errLost marks each loss that lose records.
+var errLost = errors.New("lost the samples of a writer")
+
 // lose records err as the loss of the samples that m wrote.
-func (m *clockMember) lose(err error) { m.lost.Store(&err) }
+func (m *clockMember) lose(err error) {
+	err = errors.Mark(err, errLost)
+	m.lost.Store(&err)
+}
 
 // takeLost returns the loss of m and clears it, or nil when m lost no samples.
 func (m *clockMember) takeLost() error {
@@ -277,7 +296,7 @@ func (e *clockEntry) handOff(
 			})
 			e.warn(err, "failed to commit the stamps of a clock before a handoff")
 		}
-		dirty := from.dirty.Load()
+		dirty := from.dirty()
 		err := ts.Handoff(ctx, e.clock, from.w, to.w, keys...)
 		if errors.Is(err, cesium.ErrHandoffRefused) {
 			e.ins.L.Warn(
@@ -299,7 +318,7 @@ func (e *clockEntry) handOff(
 		if dirty {
 			from.mark = e.moves.Add(1)
 		}
-		from.dirty.Store(false)
+		from.coverWrites(from.writes.Load())
 		if e.holder.CompareAndSwap(from, nil) {
 			e.stamped(to)
 		}

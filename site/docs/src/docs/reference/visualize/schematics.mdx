@@ -68,13 +68,15 @@ toolbar and click **Release control and enable editing**.
 
 1. Turn on editing.
 2. Press **V** to open the component toolbar, then select the **Symbols** tab.
-3. Search for a symbol, or select a group: **General**, **Vessels**, **Valves**,
-   **Pumps**, **Flowmeters**, **Sensors**, **Control**, **Test stands**, **Vacuum and
-   cryogenics**, **Power**, **Heat exchangers**, **Agitators**, **Process**, **Safety**,
-   or **Fittings**. To use ISO symbols, click **ISO**. The toolbar then shows
-   **General** and the ISO groups: **Vessels**, **Valves**, **Pumps**, **Process**,
-   **Flowmeters**, **Fittings**, and **Safety**. Click **Full** to show all the groups
-   again.
+3. Search for a symbol in the toolbar header, or select a group in the list on the left:
+   **General**, **Vessels**, **Valves**, **Pumps and compressors**, **Fittings**,
+   **Flowmeters**, **Sensors**, **Safety**, **Heat exchangers**, **Mixers and
+   agitators**, **Control hardware**, **Power**, **Propulsion**, **Test equipment**, or
+   **Cryogenics**. **Recent** shows the symbols that you placed last. To use ISO
+   symbols, click **ISO** in the header. The list then shows **General** and the ISO
+   groups: **Vessels**, **Valves**, **Pumps and compressors**, **Fittings**,
+   **Flowmeters**, **Safety**, **Heat exchangers**, and **Mixers and agitators**. Click
+   **Full** to show all the groups again.
 4. Click a symbol to add it at the center of the view, or drag it to a position.
 
 A symbol that you click is selected, and the **Symbols** tab stays open. The next click
@@ -198,6 +200,11 @@ schematic. Click it again to show them.
 4. Open the **Control** tab. Under **Command**, select the **Channel** that the Console
    writes to when an operator clicks the valve.
 
+A valve with a state channel shows its state, such as **Open** or **Closed**, in a box
+beside it. A pump or a compressor with a **Rate** channel shows the rate. To move the
+box to another side, turn on editing, select the symbol, and drag the box. To hide it,
+turn off **Show readout** on the **Telemetry** tab.
+
 To command the valve, turn off editing and click the valve. To take and release control,
 and to see what each symbol writes, see [manual control](/reference/control/manual).
 
@@ -237,7 +244,7 @@ setting that a selected item has:
   swatches list each color in use. Change a swatch to recolor every item that uses it.
   **Symbol size** and **Line style** are also on this tab.
 - **Label** -> the labels of the symbols and the lines.
-- **Telemetry** -> **Staleness** and **Number format**.
+- **Telemetry** -> **Readout**, **Staleness**, and **Number format**.
 - **Control** -> the control chip.
 
 A change applies only to the items that have the setting. A section that applies to some
@@ -483,6 +490,11 @@ state the values of its symbol. The channels that commands write are on the
 [Control tab](#control-tab). See the
 [node properties](/reference/visualize/custom-symbols#node-properties) of a custom
 symbol.
+
+Valves, and pumps and compressors with a **Rate**, also have a **Readout** section.
+**Show readout** shows the box with the state or the rate. For a rate, **Units**,
+**Precision**, and **Notation** set how the number shows. With no units, a rate with a
+range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol

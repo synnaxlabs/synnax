@@ -27,6 +27,7 @@ import {
   getLayerCaret,
   getLayers,
   getLayersBody,
+  mountCanvasText,
   preloadTab,
   queryLayer,
   readMenuLabels,
@@ -442,6 +443,18 @@ describe("Layers.Panel", () => {
       fireEvent.pointerUp(window, { pointerId: 1, clientX: left + 60, clientY: top });
       await waitFor(() => expect(documentOf(store, key)?.layers.width).toBe(300));
     });
+  });
+
+  it("should cover the text that the canvas draws under it", async () => {
+    await renderLayers();
+    const text = mountCanvasText();
+    getLayers().scrollIntoView();
+    const { left, top, right } = getLayers().getBoundingClientRect();
+    const y = top + 20;
+    const covered = document.elementFromPoint((left + right) / 2, y);
+    expect(covered).not.toBeNull();
+    expect(getLayers().contains(covered)).toBe(true);
+    expect(document.elementFromPoint(right + 5, y)).toBe(text);
   });
 
   // A panel that re-renders on each drag frame redraws every thumbnail on each frame.

@@ -67,10 +67,9 @@ func (c *deleteCases) observe(ctx context.Context, image *fault.FS) {
 		&pending,
 	).Exec(ctx, e.db)).To(Succeed())
 	// The recovery under test reports an image that Cesium cannot open.
-	ts, err := cesium.Open(
+	ts, err := openCrashCesium(
 		ctx,
-		"",
-		cesium.WithFS(MustSucceed(cp.Sub("cesium"))),
+		MustSucceed(cp.Sub("cesium")),
 		cesium.WithIdentity(MustSucceed(e.identity())),
 	)
 	if err != nil {

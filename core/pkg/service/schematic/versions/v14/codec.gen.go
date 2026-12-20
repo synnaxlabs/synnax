@@ -1140,6 +1140,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if err := v.Readout.EncodeOrc(w); err != nil {
+			return err
+		}
 		w.Bool(v.Mirrored)
 	default:
 		return errors.Newf("NodeConfig: nil or unknown variant %T", nc.Variant)
@@ -2549,6 +2552,9 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.Control = &hv
 			}
 		}
+		if err = v.Readout.DecodeOrc(r); err != nil {
+			return err
+		}
 		if v.Mirrored, err = r.Bool(); err != nil {
 			return err
 		}
@@ -2604,6 +2610,44 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 				hv = Ends(rawV)
 			}
 			nv.Ends = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
+	w.Bool(rc.Hidden)
+	if rc.Orientation != nil {
+		w.Bool(true)
+		w.String(string(*rc.Orientation))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if rc.Hidden, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv spatial.OuterLocation
+			{
+				rawV, err := r.String()
+				if err != nil {
+					return err
+				}
+				hv = spatial.OuterLocation(rawV)
+			}
+			rc.Orientation = &hv
 		}
 	}
 	return nil
@@ -2952,7 +2996,6 @@ func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.String(string(sec.Glow))
 	return nil
 }
 
@@ -3038,13 +3081,6 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		sec.Glow = Glow(rawV)
 	}
 	return nil
 }

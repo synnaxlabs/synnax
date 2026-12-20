@@ -28,9 +28,9 @@ import (
 )
 
 // clockEndHold holds the first Sync of a file in the directory dir once armed, until
-// release closes.
+// release closes. dir is atomic, since the DB syncs files in the background.
 type clockEndHold struct {
-	dir     string
+	dir     atomic.Pointer[string]
 	armed   atomic.Bool
 	held    chan struct{}
 	release chan struct{}
@@ -38,6 +38,12 @@ type clockEndHold struct {
 }
 
 func (h *clockEndHold) Free() { h.free.Do(func() { close(h.release) }) }
+
+// catch makes the hold catch a Sync of a file of the channel key.
+func (h *clockEndHold) catch(key cesium.ChannelKey) {
+	dir := strconv.FormatUint(uint64(key), 10)
+	h.dir.Store(&dir)
+}
 
 // clockEndFS calls its hold on each Sync of a file. Sub wraps the sub FS, since Cesium
 // reaches every file through one.
@@ -75,7 +81,8 @@ type clockEndFile struct {
 
 func (f clockEndFile) Sync() error {
 	h := f.hold
-	if slices.Contains(strings.Split(f.dir, "/"), h.dir) &&
+	if dir := h.dir.Load(); dir != nil &&
+		slices.Contains(strings.Split(f.dir, "/"), *dir) &&
 		h.armed.CompareAndSwap(true, false) {
 		close(h.held)
 		<-h.release
@@ -96,7 +103,7 @@ var _ = Describe("Clock end check", func() {
 		DeferCleanup(hold.Free)
 		iY, dY = GenerateChannelKey(), GenerateChannelKey()
 		iX, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		hold.dir = strconv.FormatUint(uint64(dY), 10)
+		hold.catch(dY)
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: iY, IsIndex: true, DataType: telem.TimestampT},
@@ -196,7 +203,7 @@ var _ = Describe("Clock end check", func() {
 		// The end of domain commits the write first, and the hold catches the sync of
 		// that commit.
 		MustSucceed(last.Write(ctx, frameAt(10)))
-		hold.dir = strconv.FormatUint(uint64(d1), 10)
+		hold.catch(d1)
 		hold.armed.Store(true)
 		ended := make(chan struct{})
 		go func() {
@@ -272,7 +279,7 @@ var _ = Describe("Clock end check", func() {
 		})))
 		// The end of domain commits the write first, and the hold catches the sync of
 		// that commit.
-		hold.dir = strconv.FormatUint(uint64(d1), 10)
+		hold.catch(d1)
 		hold.armed.Store(true)
 		var (
 			err  error

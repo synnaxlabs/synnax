@@ -28,7 +28,7 @@ import (
 
 // BenchmarkCommitPointerLog writes one frame of float32 samples and commits it per
 // iteration, on the pointer log layout and an in-memory file system, so the state of
-// each commit is what it measures.
+// each commit is what it measures. A goroutine syncs the writer when its SyncDue fires.
 func BenchmarkCommitPointerLog(b *testing.B) {
 	for _, c := range []struct{ indexes, channels, samples int }{
 		{indexes: 1, channels: 32, samples: 125},
@@ -67,8 +67,9 @@ func BenchmarkCommitGroupsPointerLog(b *testing.B) {
 // does not write its clock, on stamps that a writer of the clock stores in the same
 // iteration, and commits it, on the pointer log on an in-memory file system. The clock
 // first holds sealed segments of earlier stamps. The write and commit of the clock are
-// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
-// which syncs the clock inside the timer.
+// outside the timer. A goroutine for each writer syncs it inside the timer when its
+// SyncDue fires, and a sync of data calls the SyncClock of its writer, which syncs the
+// clock.
 func BenchmarkCommitDataPointerLog(b *testing.B) {
 	const samples = 125
 	for _, c := range []struct{ channels, sealed int }{
@@ -115,6 +116,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	if err != nil {
 		b.Fatal(err)
 	}
+	stop := serveSyncDue(b, clock, data)
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	stamp := func() {
@@ -151,6 +153,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 			b.Error(err)
 		}
 	}
+	stop()
 	// The close of the clock syncs the stamps that the last commits of data need.
 	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(b.Context()); err != nil {
@@ -196,6 +199,7 @@ func openBenchClock(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	return w
 }
 
@@ -327,6 +331,7 @@ func openClockWriters(
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		writers[i] = w
 	}
 	return writers
@@ -346,6 +351,7 @@ func benchmarkCommit(
 	data := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	start := telem.SecondTS
+	stop := serveSyncDue(b, writers...)
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {
@@ -376,14 +382,10 @@ func benchmarkCommit(
 				b.Fatal(err)
 			}
 		}
-		for _, w := range writers {
-			if err := w.Sync(b.Context()); err != nil {
-				b.Fatal(err)
-			}
-		}
 		start += telem.TimeStamp(samples)
 	}
 	b.StopTimer()
+	stop()
 	for _, w := range writers {
 		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
@@ -510,6 +512,7 @@ func commitInLoop(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	done, written := make(chan struct{}), make(chan error, 1)
 	go func() {
 		for stamp := from; ; stamp++ {
@@ -558,6 +561,7 @@ func BenchmarkCutPointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	values := make([]float32, chunk)
 	for c := range n / chunk {
@@ -616,6 +620,7 @@ func BenchmarkCutVariablePointerLog(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, chunk)
 	strs := make([]string, chunk)
 	for c := range n / chunk {

@@ -38,23 +38,7 @@ var _ = Describe("Unary racing", func() {
 				indexKey = GenerateChannelKey()
 				dataKey = GenerateChannelKey()
 				fs = openFS()
-				indexFS, dataFS := MustSucceed(
-					fs.Sub("index"),
-				), MustSucceed(
-					fs.Sub("data"),
-				)
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: indexFS,
-					Channel: channel.Channel{
-						Key:      indexKey,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					FileSize:        1 * telem.Byte,
-					Instrumentation: PanicLogger(),
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: dataFS,
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      dataKey,
 						DataType: telem.Int64T,
@@ -62,9 +46,7 @@ var _ = Describe("Unary racing", func() {
 					},
 					FileSize:        1 * telem.Byte,
 					Instrumentation: PanicLogger(),
-				},
-				))
-				dataDB.SetIndex(indexDB.Index())
+				})
 			})
 
 			Describe("Multiple deletes", func() {

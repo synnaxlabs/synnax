@@ -250,7 +250,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 		}
 		if *s.cfg.PointerLogEnabled {
 			group := cesium.Group{Index: c.clock, Keys: c.member.keys}
-			if c.deferred != nil && c.entry != nil {
+			if c.deferred != nil {
 				group.SyncClock = c.entry.syncClock
 			}
 			wCfg.Groups = []cesium.Group{group}

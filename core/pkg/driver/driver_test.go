@@ -847,7 +847,7 @@ var _ = Describe("Open", func() {
 					ctx,
 					rackKey.ResourceID(),
 					"Embedded Driver",
-					telem.TimeStampMax,
+					apikey.Expiry{},
 				)
 				return err
 			})).To(Succeed())

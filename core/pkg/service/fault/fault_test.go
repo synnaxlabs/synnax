@@ -183,6 +183,75 @@ var _ = Describe("Reporter", func() {
 			Should(MatchError(query.ErrNotFound))
 	})
 
+	It("Should raise one status for each channel of a drop that takes samples from "+
+		"several channels", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(samplesDropped(7, 3), samplesDropped(9, 5)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("count 3"),
+				Not(ContainSubstring("count 5")),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 9"),
+				ContainSubstring("count 5"),
+				Not(ContainSubstring("count 3")),
+			)))
+	})
+
+	It("Should raise one status for each channel whose samples a failed sync took "+
+		"back, also when the log sync failed", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(
+			samplesTakenBack(7, errors.New("disk failed")),
+			samplesTakenBack(9, cesium.ErrLogSyncFailed),
+		))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("disk failed"),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 9"),
+				Not(ContainSubstring("disk failed")),
+			)))
+	})
+
+	It("Should name every segment that one failed sync took back from a channel in "+
+		"its status", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(
+			samplesTakenBack(7, errors.New("first segment")),
+			samplesTakenBack(7, errors.New("second segment")),
+			samplesTakenBack(9, errors.New("third segment")),
+		))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("first segment"),
+				ContainSubstring("second segment"),
+				Not(ContainSubstring("third segment")),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("third segment"),
+				Not(ContainSubstring("first segment")),
+			)))
+	})
+
+	It("Should raise one status for a join with a member that is not a channel error",
+		func(ctx SpecContext) {
+			reporter.Bind(store.db, store.statuses)
+			reporter.Handle(
+				errors.Join(samplesDropped(7, 3), errors.New("disk failed")),
+			)
+			Eventually(raised).WithArguments(ctx, "storage_fault/samples_dropped/7").
+				Should(HaveField("Description", ContainSubstring("disk failed")))
+		})
+
 	It("Should delete the status of a fault that cleared, and raise it again at a "+
 		"later fault", func(ctx SpecContext) {
 		reporter.Bind(store.db, store.statuses)
@@ -329,6 +398,16 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"samples that the index has no stamps for",
+			samplesDropped(7, 3),
+			"storage_fault/samples_dropped/7",
+			"Dropped samples that have no timestamps",
+			SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("count 3"),
+			),
+		),
+		Entry(
 			"a data file that does not exist",
 			cesium.ChannelError{
 				Key: 7,
@@ -408,7 +487,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("stay on disk"),
 				ContainSubstring("Each log switch tries the part again"),
 				ContainSubstring("Check the disk"),
-				Not(ContainSubstring("repair")),
+				ContainSubstring("stop the Core and run `synnax repair`"),
 				ContainSubstring("chunk at 4096 fails its check"),
 			),
 		),
@@ -553,4 +632,22 @@ func (t failingTx) Commit(ctx context.Context, opts ...any) error {
 		return errors.New("commit failed")
 	}
 	return t.Tx.Commit(ctx, opts...)
+}
+
+// samplesTakenBack returns the error of a take back of samples of the channel with key
+// after a sync that failed with cause.
+func samplesTakenBack(key cesium.ChannelKey, cause error) error {
+	return cesium.ChannelError{
+		Key: key,
+		Err: errors.Mark(errors.Wrap(cause, "took back the samples"),
+			cesium.ErrSamplesTakenBack),
+	}
+}
+
+// samplesDropped returns the error of a drop of count samples of the channel with key.
+func samplesDropped(key cesium.ChannelKey, count int) error {
+	return cesium.ChannelError{
+		Key: key,
+		Err: errors.Wrapf(cesium.ErrSamplesDropped, "count %d", count),
+	}
 }

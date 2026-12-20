@@ -59,7 +59,7 @@ type ServiceConfig struct {
 	// layout. A writer there takes a series of the index of a channel it writes when
 	// the Clocks of its config hold the index.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//

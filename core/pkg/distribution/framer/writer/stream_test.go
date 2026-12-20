@@ -320,6 +320,39 @@ var _ = Describe("Streamed series", func() {
 			Expect(w.Close()).To(Succeed())
 		},
 	)
+	It(
+		"Should deliver the writes of two writers of a virtual channel at the same "+
+			"authority",
+		func(ctx SpecContext) {
+			virtual := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+				{Name: "pauli", DataType: telem.Int64T, Virtual: true},
+			}))[0]
+			keys := channel.Keys{virtual.Key()}
+			out := stream(ctx, keys)
+			open := func(key string) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: control.Subject{Key: key, Name: key},
+					Authorities:    []control.Authority{5},
+				}))
+			}
+			a, b := open("a"), open("b")
+			for i, w := range []*writer.Writer{a, b} {
+				Expect(w.Write(frame.NewUnary(
+					virtual.Key(),
+					telem.NewSeriesV(int64(i+1)),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+				Expect(SeriesAt(res.Frame, 0)).To(MatchSeriesDataV(int64(i + 1)))
+			}
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+		},
+	)
 	DescribeTable(
 		"Should stream each sample of a clock at its own alignment across control "+
 			"handoffs between a stream-only writer and a writer that stores",

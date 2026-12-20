@@ -58,13 +58,12 @@ type Group struct {
 	TimeOf channel.Key
 	// SyncClock makes the stamps of Index durable, for a group whose Keys leave Index
 	// out. The writer calls it once when the stamps of its commits against the stored
-	// stamps of Index are not durable, with no lock of the database held: in Sync and
-	// in a Commit that syncs before it waits for them, and in Close on a background
-	// context. Close does not wait: when the stamps are still not durable, it takes
-	// back the commits that no sync made durable, and its error keeps the error of
-	// SyncClock. The writer does not call SyncClock for stamps that the clock took
-	// back, so a caller that synced every writer of the clock may hold the lock that
-	// SyncClock takes.
+	// stamps of Index are not durable, with no lock of the database held: in Sync, and
+	// in Close on a background context. Close does not wait: when the stamps are still
+	// not durable, it takes back the commits that no sync made durable, and its error
+	// keeps the error of SyncClock. The writer does not call SyncClock for stamps that
+	// the clock took back, so a caller that synced every writer of the clock may hold
+	// the lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error
@@ -274,6 +273,7 @@ func (db *DB) OpenWriter(
 		}
 		w := assembleWriter(cfg, nil, &db.guard)
 		w.groups, w.lock, w.order = groups, groups[0].lock, db.writers.Add(1)
+		w.due = groups[0].due
 		return w, nil
 	}
 	if len(cfg.Groups) > 0 {

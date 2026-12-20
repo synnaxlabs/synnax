@@ -282,7 +282,6 @@ func (x *Index) refs() []part {
 	return refs
 }
 
-// ids returns the identities of the parts of x.
 func (x *Index) ids() set.Set[uint64] {
 	ids := set.New[uint64]()
 	for _, p := range x.parts {
@@ -291,7 +290,6 @@ func (x *Index) ids() set.Set[uint64] {
 	return ids
 }
 
-// dead reports whether the record at index i of p is dead.
 func (p *part) dead(i int) bool { return marked(p.Dead, i) }
 
 func (p *indexed) kill(i int) {
@@ -311,7 +309,6 @@ func (p *indexed) anyLive(lo, hi int) bool {
 	return false
 }
 
-// deadCount returns the number of dead segment records of p.
 func (p *indexed) deadCount() int {
 	n := 0
 	for i := range p.count {

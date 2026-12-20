@@ -126,6 +126,7 @@ func writeBenchGroup(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	stamps := make([]telem.TimeStamp, count)
 	for i := range stamps {
 		stamps[i] = start + telem.TimeStamp(i)*telem.MillisecondTS
