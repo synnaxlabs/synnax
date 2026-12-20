@@ -319,7 +319,12 @@ var _ = Describe("Writers timed by a source", func() {
 		release()
 		Eventually(synced).Should(Receive(Succeed()))
 		Eventually(written).Should(Receive(Succeed()))
-		Eventually(handed).Should(Receive(MatchError(cesium.ErrTimeOfHandoff)))
+		Eventually(handed).Should(Receive(SatisfyAll(
+			MatchError(errors.ErrUnsupported),
+			MatchError(ContainSubstring(
+				"a handoff moves no key into or out of a group with a source",
+			)),
+		)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sources[1].TimeRange.End))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(next.Close(ctx)).To(Succeed())
