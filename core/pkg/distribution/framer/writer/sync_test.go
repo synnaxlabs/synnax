@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,12 +20,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var _ = Describe("SyncDue", func() {
+var _ = Describe("Background sync", func() {
 	It("Should make a segment that an auto commit seals durable before the persist "+
 		"interval passes", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
@@ -58,5 +61,45 @@ var _ = Describe("SyncDue", func() {
 				Get(data).Len()
 		}
 		Eventually(stored).WithContext(ctx).Should(BeEquivalentTo(10))
+	})
+
+	It("Should write and relay frames while the sync of an auto commit holds, "+
+		"once the persist interval passes", func(ctx SpecContext) {
+		fs, hold := xfs.NewMem(), newSyncHold()
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, syncHoldFS{FS: fs, hold: hold}, now)
+		idx, data := db.createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		w := MustSucceed(db.svc.Open(ctx, writer.Config{
+			ControlSubject:           control.Subject{Key: "relay", Name: "relay"},
+			Keys:                     keys,
+			Start:                    10 * telem.SecondTS,
+			Mode:                     writer.ModePersistStream,
+			Authorities:              []control.Authority{1},
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Second,
+			Sync:                     new(true),
+		}))
+		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+		DeferCleanup(hold.free)
+		write := func(first int) {
+			GinkgoHelper()
+			stamps, values := endGateSeconds(first, 3)
+			Expect(endGateWithin("the write", func() error {
+				authorized, err := w.Write(frame.NewMulti(
+					keys,
+					[]telem.Series{stamps, values},
+				))
+				return endGateCall("the write", authorized, err)
+			})).To(Succeed())
+			Eventually(ctx, db.writes.Outlet()).Should(Receive())
+		}
+		write(10)
+		hold.armed.Store(true)
+		now.Advance(2 * time.Second)
+		write(13)
+		Eventually(ctx, hold.held).Should(BeClosed())
+		write(16)
+		hold.free()
 	})
 })

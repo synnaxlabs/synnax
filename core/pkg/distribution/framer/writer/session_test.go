@@ -150,7 +150,8 @@ var _ = Describe("Session", func() {
 				Expect(durable(ctx, dataA)).To(BeZero())
 				clock.Advance(time.Millisecond)
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				write(w, 13)
 				Expect(visible(ctx, dataA)).To(Equal(int64(4)))
 				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
@@ -186,7 +187,8 @@ var _ = Describe("Session", func() {
 				Expect(durable(ctx, dataA)).To(BeZero())
 				clock.Advance(time.Millisecond)
 				write(w, 12)
-				Expect(durable(ctx, dataA)).To(Equal(int64(3)))
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(3)))
 				Expect(w.Close()).To(Succeed())
 			},
 		)
@@ -312,7 +314,8 @@ var _ = Describe("Session", func() {
 				Expect(stored(ctx)).To(BeZero())
 				clock.Advance(200 * time.Millisecond)
 				Expect(write(holder, 14)).To(BeFalse())
-				Expect(stored(ctx)).To(Equal(int64(4)))
+				Eventually(ctx, func() int64 { return stored(ctx) }).
+					Should(Equal(int64(4)))
 				Expect(taker.Close()).To(Succeed())
 				Expect(holder.Close()).To(Succeed())
 			},
