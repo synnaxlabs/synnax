@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/place"
@@ -105,10 +106,14 @@ var (
 	// those files fail, and the error names both. It comes once for each Open, and
 	// again when the files change. Open sends it when it writes the whole index.
 	ErrFileMissing = domain.ErrFileMissing
-	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
-	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
-	// write is durable until the next Open.
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync or
+	// Close of a writer: a sync of the pointer log failed, and no write is durable
+	// until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
+	// ErrSamplesTakenBack marks each error of the error handler for committed samples
+	// that a failed Sync took out of view, which readers may have seen. The error names
+	// the channel and the time range, and wraps the error of the Sync.
+	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
 	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
 	// head names a database other than the one that WithIdentity states, or names one
 	// when WithIdentity states none. The Open changed no file. A lost or restored
@@ -123,6 +128,16 @@ var (
 	// holds a part or a segment file and no head or log of its database. Repair makes a
 	// new database in such a root and sets aside each segment file.
 	ErrHeadsLost = errHeadsLost
+	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
+	// dropped samples that a commit asked to store, because the index of the channel
+	// has no stamps for them: at a close of the writer, at a handoff of the channel, or
+	// when the writer takes the index. Each drop reports once, with one error for each
+	// channel that names the channel and the count of samples. The calls of the writer
+	// do not fail.
+	ErrSamplesDropped = errors.Wrap(
+		index.ErrDiscontinuous,
+		"dropped samples that the index has no stamps for",
+	)
 )
 
 // HeldError is the refusal of a writer open, a write, a commit, or a delete that

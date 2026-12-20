@@ -10,13 +10,16 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -26,6 +29,7 @@
 
 #include "driver/can/frame.h"
 #include "driver/can/port.h"
+#include "driver/can/status.h"
 
 namespace driver::can::testutil {
 /// @returns the bytes of a data frame with id and data, in the layout of frame.h.
@@ -58,16 +62,105 @@ inline Frame data_frame(
     return f;
 }
 
+/// @returns n bytes that differ from their neighbors.
+inline std::vector<std::uint8_t> bytes(const std::size_t n) {
+    std::vector<std::uint8_t> out(n);
+    for (std::size_t i = 0; i < n; i++)
+        out[i] = static_cast<std::uint8_t>(i * 7 + 1);
+    return out;
+}
+
+/// @brief ALL is the J1939 address of every node.
+constexpr std::uint8_t ALL = 0xFF;
+
+/// @returns the J1939 connection management frame from source to destination that holds
+/// head and the group pgn.
+inline Frame control(
+    const std::uint8_t source,
+    const std::uint8_t destination,
+    const std::array<std::uint8_t, 5> &head,
+    const std::uint32_t pgn
+) {
+    std::vector<std::uint8_t> data(head.begin(), head.end());
+    for (const auto shift: {0U, 8U, 16U})
+        data.push_back(static_cast<std::uint8_t>(pgn >> shift));
+    const std::uint32_t id = 0x1CEC0000U | std::uint32_t{destination} << 8 | source;
+    return data_frame(id, data, x::telem::Timestamp(0), true);
+}
+
+/// @returns the frames that start a J1939 transfer of data in the group pgn and carry
+/// it, from source to destination: a broadcast when destination is ALL, and else the
+/// sender's half of a connection.
+inline std::vector<Frame> transfer(
+    const std::uint8_t source,
+    const std::uint8_t destination,
+    const std::uint32_t pgn,
+    const std::vector<std::uint8_t> &data
+) {
+    const auto packets = static_cast<std::uint8_t>((data.size() + 6) / 7);
+    const std::uint8_t action = destination == ALL ? 32 : 16;
+    std::vector frames{control(
+        source,
+        destination,
+        {action,
+         static_cast<std::uint8_t>(data.size()),
+         static_cast<std::uint8_t>(data.size() >> 8),
+         packets,
+         0xFF},
+        pgn
+    )};
+    const std::uint32_t id = 0x1CEB0000U | std::uint32_t{destination} << 8 | source;
+    for (std::size_t i = 0; i < packets; i++) {
+        std::vector<std::uint8_t> part(8, 0xFF);
+        part[0] = static_cast<std::uint8_t>(i + 1);
+        const auto n = std::min<std::size_t>(7, data.size() - i * 7);
+        std::copy_n(
+            data.begin() + static_cast<std::ptrdiff_t>(i * 7),
+            n,
+            part.begin() + 1
+        );
+        frames.push_back(data_frame(id, part, x::telem::Timestamp(0), true));
+    }
+    return frames;
+}
+
+/// @returns the frames of the NMEA 2000 fast packet of data with the identifier id and
+/// the sequence number sequence.
+inline std::vector<Frame> fast_packet(
+    const std::uint32_t id,
+    const std::uint8_t sequence,
+    const std::vector<std::uint8_t> &data
+) {
+    std::vector<Frame> frames;
+    std::size_t at = 0;
+    for (std::uint8_t number = 0; number == 0 || at < data.size(); number++) {
+        std::vector part{static_cast<std::uint8_t>(sequence << 5 | number)};
+        if (number == 0) part.push_back(static_cast<std::uint8_t>(data.size()));
+        while (part.size() < 8)
+            part.push_back(at < data.size() ? data[at++] : 0xFF);
+        frames.push_back(data_frame(id, part, x::telem::Timestamp(0), true));
+    }
+    return frames;
+}
+
+/// @brief NO_REPORT drops the statuses of a session.
+inline const Report NO_REPORT = [](const synnax::can::bus::Status &) {};
+
 /// @brief Backend is a CAN backend that a spec drives. Each open gives a port onto one
 /// shared bus: a read gives the next arrival that the spec pushed, whatever the filters
-/// of the port, and a write keeps its frame and queues it for a read. It is safe for
-/// concurrent use.
+/// of the port, and a write keeps its frame and queues it for a read. A restart puts a
+/// controller that is bus-off back on the bus. It is safe for concurrent use.
 class Backend final : public can::Backend {
 public:
     /// @brief Arrival is what one read of a port gives.
     struct Arrival {
         std::vector<Frame> frames;
         std::size_t dropped = 0;
+        std::size_t overruns = 0;
+        std::size_t error_frames = 0;
+        /// @brief health is the health of the port from this read on, or nothing to
+        /// keep its health.
+        std::optional<Health> health;
         /// @brief err is the error of the read, after its frames.
         x::errors::Error err;
     };
@@ -82,8 +175,13 @@ private:
         std::vector<synnax::can::bus::Bus> buses;
         std::size_t opens = 0;
         std::size_t closes = 0;
+        std::size_t restarts = 0;
+        Health health;
+        std::function<void()> on_close;
         /// @brief err fails each open while it is set.
         x::errors::Error err;
+        /// @brief restart_err fails each restart while it is set.
+        x::errors::Error restart_err;
     };
 
     class FakePort final : public Port {
@@ -93,18 +191,30 @@ private:
         explicit FakePort(std::shared_ptr<State> state): state(std::move(state)) {}
 
         x::errors::Error read(Batch &batch, const x::telem::TimeSpan timeout) override {
-            batch.frames.clear();
-            batch.dropped = 0;
             std::unique_lock lock(this->state->mu);
-            if (!this->state->cv.wait_for(lock, timeout.chrono(), [this] {
+            Arrival a;
+            if (this->state->cv.wait_for(lock, timeout.chrono(), [this] {
                     return !this->state->pending.empty();
-                }))
-                return x::errors::NIL;
-            auto a = std::move(this->state->pending.front());
-            this->state->pending.pop_front();
-            batch.frames = std::move(a.frames);
-            batch.dropped = a.dropped;
+                })) {
+                a = std::move(this->state->pending.front());
+                this->state->pending.pop_front();
+            }
+            if (a.health.has_value()) this->state->health = *a.health;
+            batch = {
+                .frames = std::move(a.frames),
+                .dropped = a.dropped,
+                .overruns = a.overruns,
+                .error_frames = a.error_frames,
+                .health = this->state->health,
+            };
             return a.err;
+        }
+
+        x::errors::Error restart() override {
+            const std::lock_guard lock(this->state->mu);
+            this->state->restarts++;
+            if (!this->state->restart_err) this->state->health = {};
+            return this->state->restart_err;
         }
 
         x::errors::Error write(const Frame &frame, x::telem::TimeSpan) override {
@@ -124,8 +234,13 @@ private:
         }
 
         void close() override {
-            const std::lock_guard lock(this->state->mu);
-            this->state->closes++;
+            std::function<void()> on_close;
+            {
+                const std::lock_guard lock(this->state->mu);
+                this->state->closes++;
+                on_close = this->state->on_close;
+            }
+            if (on_close) on_close();
         }
     };
 
@@ -150,6 +265,25 @@ public:
     void fail(const x::errors::Error &err) const {
         const std::lock_guard lock(this->state->mu);
         this->state->err = err;
+    }
+
+    /// @brief makes each later restart fail with err, or put the controller back on
+    /// the bus when err is NIL, as at first.
+    void fail_restarts(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->restart_err = err;
+    }
+
+    /// @brief calls fn at each later close of a port, before the close returns.
+    void on_close(std::function<void()> fn) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->on_close = std::move(fn);
+    }
+
+    /// @returns the number of restarts, failed ones included.
+    [[nodiscard]] std::size_t restarts() const {
+        const std::lock_guard lock(this->state->mu);
+        return this->state->restarts;
     }
 
     /// @returns the frames of each write, in order.

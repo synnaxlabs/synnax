@@ -37,15 +37,6 @@ from x import (
 )
 from x.filter import shorthand
 
-GLOW_OFF: Literal["off"] = "off"
-
-GLOW_FLOWING: Literal["flowing"] = "flowing"
-
-GLOW_CHANGING: Literal["changing"] = "changing"
-
-
-Glow = Literal["off", "flowing", "changing"]
-
 FLEX_ALIGNMENT_START: Literal["start"] = "start"
 
 FLEX_ALIGNMENT_CENTER: Literal["center"] = "center"
@@ -558,7 +549,6 @@ class SegmentedEdgeConfig(StalenessConfig):
             empty too.
         label: Is the text written along the edge.
         states: Binds the states of the line to channels.
-        glow: Sets when the line lights up.
     """
 
     stroke_color: color_.Ref | None = None
@@ -567,7 +557,6 @@ class SegmentedEdgeConfig(StalenessConfig):
     bends: list[spatial.XY] = Field(default_factory=list)
     label: EdgeLabel = Field(default_factory=lambda: EdgeLabel())
     states: list[StateBinding] = Field(default_factory=list)
-    glow: Glow = "changing"
 
 
 class BoxNodeConfig(LabeledConfig):

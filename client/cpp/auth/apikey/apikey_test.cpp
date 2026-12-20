@@ -63,14 +63,16 @@ TEST(TestAPIKeys, Expiry) {
     auto client = new_test_client();
     const auto never = ASSERT_NIL_P(client.api_keys.create("never"));
     ASSERT_EQ(never.key.expires, x::telem::TIMESTAMP_MAX);
-    const auto expires = x::telem::Timestamp::now() + x::telem::SECOND;
-    const auto created = ASSERT_NIL_P(client.api_keys.create("short", {}, expires));
-    ASSERT_EQ(created.key.expires, expires);
-    const auto before = x::telem::Timestamp::now();
+    const auto at = x::telem::Timestamp::now() + x::telem::DAY;
+    const auto fixed = ASSERT_NIL_P(client.api_keys.create("at", {}, at));
+    ASSERT_EQ(fixed.key.expires, at);
     const auto day = ASSERT_NIL_P(client.api_keys.create("day", {}, x::telem::DAY));
-    ASSERT_GE(day.key.expires, before + x::telem::DAY);
-    ASSERT_LE(day.key.expires, x::telem::Timestamp::now() + x::telem::DAY);
-    ASSERT_NIL(client.api_keys.del({day.key.key}));
+    ASSERT_EQ(day.key.expires, day.key.created + x::telem::DAY);
+    ASSERT_NIL(client.api_keys.del({fixed.key.key, day.key.key}));
+    const auto created = ASSERT_NIL_P(
+        client.api_keys.create("short", {}, x::telem::SECOND)
+    );
+    ASSERT_EQ(created.key.expires, created.key.created + x::telem::SECOND);
     const auto keyed = keyed_client(created.token);
     ASSERT_NIL(keyed.auth->authenticate());
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));

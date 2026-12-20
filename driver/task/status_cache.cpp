@@ -18,6 +18,8 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/serial/port/port.h"
 #include "client/cpp/serial/port/types.gen.h"
@@ -149,73 +151,27 @@ void StatusCache::claim(const synnax::task::Key &key) {
 }
 
 namespace {
-/// @returns the lookup of the name and rack of the serial ports that ports reads. A key
-/// that is not a UUID names no port.
+/// @returns the lookup of the name and rack of the devices of one type, which a Where
+/// selects. A key that is not a UUID names no device.
+/// @param client holds devices, the client of the type.
+template<typename Where, typename Client>
 StatusOwnerLookup
-serial_ports(std::shared_ptr<const synnax::serial::port::Client> ports) {
-    return [ports = std::move(ports)](const std::vector<std::string> &keys) {
+lookup(const std::shared_ptr<synnax::Synnax> &client, const Client &devices) {
+    return [devices = std::shared_ptr<const Client>(client, &devices)](
+               const std::vector<std::string> &keys
+           ) {
         std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::serial::port::Key> port_keys;
+        std::vector<x::uuid::UUID> parsed;
         for (const auto &key: keys)
-            if (auto [port_key, err] = x::uuid::UUID::parse(key); !err)
-                port_keys.push_back(port_key);
-        if (port_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_ports, err] = ports->retrieve(
-            synnax::serial::port::Where{.key = port_keys}
-        );
+            if (auto [uuid, err] = x::uuid::UUID::parse(key); !err)
+                parsed.push_back(uuid);
+        if (parsed.empty()) return std::pair{found, x::errors::NIL};
+        const auto [matches, err] = devices->retrieve(Where{.key = parsed});
         if (err) return std::pair{found, err};
-        for (const auto &port: found_ports)
-            found[port.key.to_string()] = StatusOwner{
-                .name = port.name,
-                .rack = port.rack,
-            };
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
-/// @returns the lookup of the name and rack of the TCP servers that servers reads. A
-/// key that is not a UUID names no server.
-StatusOwnerLookup
-tcp_servers(std::shared_ptr<const synnax::tcp::server::Client> servers) {
-    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::tcp::server::Key> server_keys;
-        for (const auto &key: keys)
-            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
-                server_keys.push_back(server_key);
-        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_servers, err] = servers->retrieve(
-            synnax::tcp::server::Where{.key = server_keys}
-        );
-        if (err) return std::pair{found, err};
-        for (const auto &server: found_servers)
-            found[server.key.to_string()] = StatusOwner{
-                .name = server.name,
-                .rack = server.rack,
-            };
-        return std::pair{found, x::errors::NIL};
-    };
-}
-
-/// @returns the lookup of the name and rack of the WebSocket servers that servers
-/// reads. A key that is not a UUID names no server.
-StatusOwnerLookup
-websocket_servers(std::shared_ptr<const synnax::websocket::server::Client> servers) {
-    return [servers = std::move(servers)](const std::vector<std::string> &keys) {
-        std::unordered_map<std::string, StatusOwner> found;
-        std::vector<synnax::websocket::server::Key> server_keys;
-        for (const auto &key: keys)
-            if (auto [server_key, err] = x::uuid::UUID::parse(key); !err)
-                server_keys.push_back(server_key);
-        if (server_keys.empty()) return std::pair{found, x::errors::NIL};
-        auto [found_servers, err] = servers->retrieve(
-            synnax::websocket::server::Where{.key = server_keys}
-        );
-        if (err) return std::pair{found, err};
-        for (const auto &server: found_servers)
-            found[server.key.to_string()] = StatusOwner{
-                .name = server.name,
-                .rack = server.rack,
+        for (const auto &dev: matches)
+            found[dev.key.to_string()] = StatusOwner{
+                .name = dev.name,
+                .rack = dev.rack,
             };
         return std::pair{found, x::errors::NIL};
     };
@@ -236,26 +192,16 @@ DeviceStatusCache::DeviceStatusCache(
     DeviceStatusCache(
         client->statuses,
         {
+            {synnax::can::bus::TYPE_RESOURCE_ID.type,
+             lookup<synnax::can::bus::Where>(client, client->can.buses)},
             {synnax::serial::port::TYPE_RESOURCE_ID.type,
-             serial_ports(
-                 std::shared_ptr<const synnax::serial::port::Client>(
-                     client,
-                     &client->serial.ports
-                 )
-             )},
+             lookup<synnax::serial::port::Where>(client, client->serial.ports)},
             {synnax::tcp::server::TYPE_RESOURCE_ID.type,
-             tcp_servers(
-                 std::shared_ptr<const synnax::tcp::server::Client>(
-                     client,
-                     &client->tcp.servers
-                 )
-             )},
+             lookup<synnax::tcp::server::Where>(client, client->tcp.servers)},
             {synnax::websocket::server::TYPE_RESOURCE_ID.type,
-             websocket_servers(
-                 std::shared_ptr<const synnax::websocket::server::Client>(
-                     client,
-                     &client->websocket.servers
-                 )
+             lookup<synnax::websocket::server::Where>(
+                 client,
+                 client->websocket.servers
              )},
         },
         rack

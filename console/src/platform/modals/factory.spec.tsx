@@ -88,7 +88,9 @@ describe("createPrompt", () => {
     act(() => {
       promise = result.current.hook();
     });
-    act(() => result.current.store.getState()[0].dismiss());
+    await act(async () => {
+      await result.current.store.getState()[0].dismiss();
+    });
     await expect(promise).resolves.toBeNull();
   });
 

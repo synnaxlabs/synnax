@@ -413,6 +413,9 @@ public:
     ///
     /// Does not start to connect once deadline passes, and keeps a connection that
     /// opens after it. A deadline does not count as a failure.
+    /// @param command_waits true when a command waits for the connection. A cooldown
+    /// then refuses no attempt while the last failure is errors::NOT_OPENED, since
+    /// such an attempt holds no Session on the server.
     /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt, or
     /// errors::SERVER_CERTIFICATE_UNPINNED, without an attempt, when the secured
     /// configuration validates the server certificate and pins none.
@@ -420,7 +423,8 @@ public:
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline =
-            std::chrono::steady_clock::time_point::max()
+            std::chrono::steady_clock::time_point::max(),
+        bool command_waits = false
     );
 
     /// @brief returns a connection as acquire does, except that a configuration with no
@@ -511,7 +515,8 @@ private:
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline,
-        bool first_certificate_trusted
+        bool first_certificate_trusted,
+        bool command_waits
     );
 
     /// @brief records a reply from the server of key. Requires mu not held.

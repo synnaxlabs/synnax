@@ -77,8 +77,13 @@ describe("Vacuum and cryogenics", () => {
     });
   });
 
-  it("should draw the walls that hold a medium in the node color", async () => {
-    const wall = await find(await draw("dewar", new Map()), ".pluto-cryogenic__wall");
+  it.each([
+    ["dewar", new Map()],
+    ["heat_switch", active(0)],
+    ["heat_switch", active(1)],
+  ])("should draw the walls of %s in the node color at %o", async (name, value) => {
+    const wall = await find(await draw(name, value), ".pluto-cryogenic__wall");
+    expect(shown(wall)).toBe(true);
     await vi.waitFor(() =>
       expect(computed(wall, "stroke")).toBe(resolve(color.hex(MEDIUM), "stroke")),
     );

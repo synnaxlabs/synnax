@@ -82,7 +82,12 @@ var _ = Describe("Create rollback", func() {
 			)
 			StartRun(ts.Run)
 			node = testutil.NewNode(ctx, distribution.LayerConfig{
-				Storage: &storage.Layer{KV: base.KV, TS: ts, Gorp: base.Gorp},
+				Storage: &storage.Layer{
+					KV:                base.KV,
+					TS:                ts,
+					Gorp:              base.Gorp,
+					PointerLogEnabled: true,
+				},
 			})
 			svc = openService(ctx, node, channel.ServiceConfig{Instrumentation: ins})
 			ch := newIndex()

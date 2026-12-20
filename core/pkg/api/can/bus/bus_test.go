@@ -23,9 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -326,6 +328,32 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Buses).To(HaveLen(1))
 			Expect(res.Buses[0].Status.Message).To(Equal("Waiting for the Driver"))
+		})
+
+		It("Should attach a closed status when a client set one with no details", func(
+			ctx SpecContext,
+		) {
+			p := createBus(ctx)
+			grantRetrieve(ctx)
+			owner := p.ResourceID()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+					Owner:   &owner,
+					Variant: status.VariantWarning,
+					Message: "Wiring under repair",
+					Time:    telem.Now(),
+				})
+			})).To(Succeed())
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apibus.RetrieveRequest{
+					Where:         &bus.Where{Key: &filter.Set[bus.Key]{Eq: &p.Key}},
+					IncludeStatus: true,
+				},
+			))
+			Expect(res.Buses).To(HaveLen(1))
+			Expect(res.Buses[0].Status.Message).To(Equal("Wiring under repair"))
+			Expect(res.Buses[0].Status.Details.State).To(Equal(bus.StateClosed))
 		})
 
 		It("Should leave out the buses the subject cannot retrieve", func(

@@ -116,6 +116,19 @@ var _ = Describe("FaultyFS", func() {
 		Expect(fs.OpenFiles()).To(BeZero())
 	})
 
+	It("Should fail an operation on the paths that its test matches", func() {
+		fs, f := openWrapped()
+		DeferClose(f)
+		g := MustSucceed(fs.Open("b.bin", os.O_CREATE|os.O_RDWR))
+		DeferClose(g)
+		fs.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+			return name == "a.bin"
+		}))
+		Expect(f.Sync()).To(MatchError(ErrFault))
+		Expect(g.Sync()).To(Succeed())
+		Expect(f.WriteAt([]byte("more"), 0)).To(Equal(4))
+	})
+
 	It("Should fail Remove on the paths it names, or on every path", func() {
 		fs, f := openWrapped()
 		Expect(f.Close()).To(Succeed())

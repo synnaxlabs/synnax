@@ -70,22 +70,26 @@ func names(fs xfs.FS, dir string) []string {
 	)
 }
 
-// updateOnDisk puts data at Core 0.59.0 on disk, then starts an update to Core 0.60.0
+// updateOnDisk puts data of the old layout at Core 0.59.0 on disk, then starts an
+// update to Core 0.60.0
 // that changes the value of the key, adds a channel, and deletes one. It commits the
 // update when commit is true. Each change on disk is durable when it returns.
 func updateOnDisk(ctx context.Context, disk *fault.FS, commit bool) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.59.0")))
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-	Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
+	Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
+	writeOldOnDisk(disk)
 	l = MustSucceed(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0")))
 	if commit {
 		Expect(l.Update.Commit()).To(Succeed())
 	}
+	stop := GoRun(ctx, l.Run)
 	Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 	Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 	Expect(l.TS.Delete([]cesium.ChannelKey{dataCh.Key})).To(Succeed())
+	Expect(stop()).To(Succeed())
 	Expect(l.Close(ctx)).To(Succeed())
 	disk.Writeback()
 }
@@ -106,6 +110,17 @@ func expectData(
 	Expect(l.TS.RetrieveChannel(ctx, gone)).Error().
 		To(MatchError(cesium.ErrChannelNotFound))
 	Expect(l.Close(ctx)).To(Succeed())
+}
+
+// writeOldOnDisk replaces the time-series data on disk with three samples of indexCh
+// and dataCh on the old layout, as a Core before 0.63 wrote them.
+func writeOldOnDisk(disk xfs.FS) {
+	GinkgoHelper()
+	ts := MustSucceed(disk.Sub(path.Join(diskDir, "cesium")))
+	for _, info := range MustSucceed(ts.List("")) {
+		Expect(ts.Remove(info.Name())).To(Succeed())
+	}
+	writeOldOn(ts, 1, indexCh.Key, dataCh.Key)
 }
 
 // expectUndone checks that disk holds the data from before the update of updateOnDisk,
@@ -329,12 +344,10 @@ var _ = Describe("Power loss", func() {
 		"loss cut short runs again", func(ctx SpecContext) {
 		base := MustSucceed(fault.New(fault.Config{}))
 		l := MustSucceed(storage.OpenLayer(ctx, diskConfig(base, "0.62.0")))
-		stop := GoRun(ctx, l.Run)
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before := MustSucceed(samplesOf(ctx, l))
-		Expect(stop()).To(Succeed())
+		Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 		Expect(l.Close(ctx)).To(Succeed())
+		writeOldOnDisk(base)
+		before := oldSamples(1)
 		cfg := diskConfig(base, "0.63.0")
 		cfg.PointerLogEnabled = new(true)
 		l = MustSucceed(storage.OpenLayer(ctx, cfg))

@@ -7,27 +7,43 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <future>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include <linux/can/raw.h>
+#include <linux/errqueue.h>
+#include <net/if.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/link.h"
 #include "driver/can/port.h"
+#include "driver/can/session.h"
 #include "driver/can/socketcan.h"
 #include "driver/can/testutil.h"
 #include "driver/transport/errors.h"
@@ -113,11 +129,15 @@ TEST(SocketCAN, LinkOfMissingInterfaceIsEmpty) {
 }
 
 /// @brief it should name the interface when no interface has its name.
-TEST(SocketCAN, OpenRefusesMissingInterfaceAsUnreachable) {
-    ASSERT_OCCURRED_AS_P(
-        Backend().open(props("nocan99")),
-        transport::UNREACHABLE_ERROR
-    );
+TEST(SocketCAN, OpenRefusesMissingInterface) {
+    ASSERT_OCCURRED_AS_P(Backend().open(props("nocan99")), MISSING_ERROR);
+}
+
+/// @brief it should return the error of the kernel when it restarts an interface that
+/// the host does not have.
+TEST(SocketCAN, RestartOfMissingInterfaceFails) {
+    const int code = restart(std::numeric_limits<int>::max());
+    EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
 }
 
 /// @brief it should refuse an interface that the kernel does not report as CAN.
@@ -137,7 +157,8 @@ TEST_F(VCANTest, LinkReadsVirtualInterface) {
     EXPECT_GT(this->vcan.index, 0);
     EXPECT_FALSE(this->vcan.bitrate.has_value());
     EXPECT_FALSE(this->vcan.listen_only);
-    EXPECT_FALSE(this->vcan.bus_off);
+    EXPECT_EQ(this->vcan.state, ErrorState::ACTIVE);
+    EXPECT_FALSE(this->vcan.errors.has_value());
     EXPECT_TRUE(this->vcan.mtu == CLASSIC_SIZE || this->vcan.mtu == FD_SIZE);
 }
 
@@ -257,6 +278,47 @@ TEST_F(VCANTest, ReadsExtendedFrame) {
     EXPECT_TRUE(f.extended);
 }
 
+/// @brief it should join a J1939 broadcast and an NMEA 2000 fast packet that another
+/// port sends, through the filters of the session.
+TEST_F(VCANTest, SessionJoinsMessagesOfSeveralFrames) {
+    Sessions sessions(Session::Config{.backend = std::make_shared<Backend>()});
+    const auto session = ASSERT_NIL_P(sessions.acquire(props(), testutil::NO_REPORT));
+    const auto writer = this->open_on(props(), {});
+    synnax::icd::CANIdentifier faults{
+        .id = 0x18FECA21,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    synnax::icd::CANIdentifier position{
+        .id = 0x0DF80521,
+        .extended = true,
+        .transport = synnax::icd::FastPacketTransport{},
+    };
+    // The receive buffer of a socket holds about 222 frames, so a burst of the 256
+    // frames of the largest J1939 message can overflow it.
+    const auto data = testutil::bytes(MAX_FAST_PACKET_LENGTH);
+    for (const auto &[can, frames]: {
+             std::pair{faults, testutil::transfer(0x21, testutil::ALL, 0xFECA, data)},
+             std::pair{position, testutil::fast_packet(0x0DF80521, 4, data)},
+         }) {
+        const auto sub = session->subscribe({selector(can)});
+        const auto before = x::telem::Timestamp::now();
+        for (const auto &f: frames)
+            ASSERT_NIL(writer->write(f, TIMEOUT));
+        const auto after = x::telem::Timestamp::now();
+        std::vector<Message> got;
+        const auto drops = ASSERT_NIL_P(sub->read(got, TIMEOUT, 1));
+        EXPECT_EQ(drops.host, 0U);
+        EXPECT_EQ(drops.transfers, 0U);
+        ASSERT_EQ(got.size(), 1U);
+        const auto &m = std::get<Joined>(got[0]);
+        EXPECT_EQ(m.id & ~PRIORITY_MASK, can.id & ~PRIORITY_MASK);
+        EXPECT_EQ(*m.data, data);
+        EXPECT_GE(m.time, before);
+        EXPECT_LE(m.time, after);
+    }
+}
+
 /// @brief it should send and read a CAN FD frame on an interface with the CAN FD MTU.
 TEST_F(VCANTest, ReadsFDFrame) {
     if (this->vcan.mtu != FD_SIZE)
@@ -353,6 +415,467 @@ TEST_F(VCANTest, ReportsInterfaceThatGoesDownOnWrite) {
     const auto port = ASSERT_NIL_P(Backend(calls).open(props()));
     const auto err = port->write(testutil::data_frame(0x123, {1}), TIMEOUT);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_EQ(err.data(), VCAN + " went down");
+    EXPECT_EQ(err.data(), VCAN + " went down.");
+}
+
+namespace {
+/// @brief KernelTest opens the port of can0 on a fake kernel. The spec sets the state
+/// of the interface, and writes messages to the other end of a local socket in place of
+/// the bus.
+class KernelTest : public ::testing::Test {
+protected:
+    /// @brief Control is what the kernel says about one message.
+    struct Control {
+        /// @brief times are the host time, an unused time, and the adapter time.
+        std::array<timespec, 3> times{};
+        std::uint32_t drops = 0;
+    };
+
+    std::mutex mu;
+    Link link{
+        .index = 3,
+        .can = true,
+        .kind = "can",
+        .up = true,
+        .mtu = CLASSIC_SIZE,
+        .bitrate = 500000,
+    };
+    /// @brief links counts the reads of the interface.
+    std::size_t links = 0;
+    /// @brief on_link runs at the start of each read of the interface.
+    std::function<void()> on_link = [] {};
+    std::vector<int> restarts;
+    int restart_code = 0;
+    /// @brief pending is the error that the next read of the socket gives, as after the
+    /// interface went down, or 0.
+    int pending = 0;
+    /// @brief write_code is the error of each write.
+    int write_code = 0;
+    std::chrono::steady_clock::time_point time;
+    /// @brief controls holds the control of each next message. Empty gives none.
+    std::deque<Control> controls;
+    int bus = -1;
+
+    void TearDown() override {
+        if (this->bus >= 0) ::close(this->bus);
+    }
+
+    /// @returns the port of can0.
+    std::unique_ptr<Port> open() {
+        Calls calls;
+        calls.link = [this](const std::string &) {
+            std::function<void()> hook;
+            {
+                const std::lock_guard lock(this->mu);
+                this->links++;
+                hook = this->on_link;
+            }
+            hook();
+            const std::lock_guard lock(this->mu);
+            return std::pair{std::optional(this->link), x::errors::NIL};
+        };
+        calls.restart = [this](const int index) {
+            this->restarts.push_back(index);
+            if (this->restart_code != EPERM) this->pending = ENETDOWN;
+            return this->restart_code;
+        };
+        calls.now = [this] { return this->time; };
+        calls.socket = [this](int, int, int) {
+            std::array<int, 2> ends{};
+            if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, ends.data()) != 0) return -1;
+            this->bus = ends[1];
+            return ends[0];
+        };
+        calls.setsockopt = [](int, int, int, const void *, socklen_t) { return 0; };
+        calls.getsockopt = [this](int, int, const int name, void *value, socklen_t *) {
+            EXPECT_EQ(name, SO_ERROR);
+            const int code = std::exchange(this->pending, 0);
+            std::memcpy(value, &code, sizeof(code));
+            return 0;
+        };
+        calls.bind = [](int, const sockaddr *, socklen_t) { return 0; };
+        calls.write = [this](int, const void *, size_t) -> ssize_t {
+            errno = this->write_code;
+            return -1;
+        };
+        calls.recvmsg = [this](const int fd, msghdr *msg, const int flags) {
+            if (this->pending != 0) {
+                errno = std::exchange(this->pending, 0);
+                return static_cast<ssize_t>(-1);
+            }
+            auto *const control = static_cast<char *>(msg->msg_control);
+            const auto size = msg->msg_controllen;
+            const auto n = ::recvmsg(fd, msg, flags);
+            if (n < 0 || this->controls.empty()) return n;
+            const auto &c = this->controls.front();
+            msg->msg_control = control;
+            msg->msg_controllen = size;
+            auto *h = CMSG_FIRSTHDR(msg);
+            h->cmsg_level = SOL_SOCKET;
+            h->cmsg_type = SCM_TIMESTAMPING;
+            h->cmsg_len = CMSG_LEN(sizeof(scm_timestamping));
+            std::memcpy(CMSG_DATA(h), c.times.data(), sizeof(scm_timestamping));
+            h = CMSG_NXTHDR(msg, h);
+            h->cmsg_level = SOL_SOCKET;
+            h->cmsg_type = SO_RXQ_OVFL;
+            h->cmsg_len = CMSG_LEN(sizeof(c.drops));
+            std::memcpy(CMSG_DATA(h), &c.drops, sizeof(c.drops));
+            this->controls.pop_front();
+            return n;
+        };
+        return ASSERT_NIL_P(Backend(calls).open(props("can0")));
+    }
+
+    /// @brief puts a frame with id and data on the bus.
+    void send(const std::uint32_t id, const std::vector<std::uint8_t> &data) const {
+        const auto bytes = testutil::frame(id, data);
+        ASSERT_EQ(
+            ::send(this->bus, bytes.data(), bytes.size(), 0),
+            static_cast<ssize_t>(bytes.size())
+        );
+    }
+
+    /// @brief puts an error frame on the bus with the bits of classes, the controller
+    /// event, and the error counters tx and rx.
+    void send_error(
+        const std::uint32_t classes,
+        const std::uint8_t event = 0,
+        const std::uint8_t tx = 0,
+        const std::uint8_t rx = 0
+    ) const {
+        this->send(ERROR_FLAG | classes, {0, event, 0, 0, 0, 0, tx, rx});
+    }
+
+    /// @returns one read of port that waits for no message.
+    static Batch read(Port &port) {
+        Batch batch;
+        EXPECT_NIL(port.read(batch, x::telem::TimeSpan(0)));
+        return batch;
+    }
+
+    /// @returns the state that port gives after it polled the interface with frames and
+    /// bus_errors more.
+    ErrorState state_after(
+        Port &port,
+        const std::uint64_t frames,
+        const std::uint32_t bus_errors
+    ) {
+        {
+            const std::lock_guard lock(this->mu);
+            this->link.frames += frames;
+            this->link.bus_errors += bus_errors;
+        }
+        // The port starts a second poll only after it took the first.
+        for (int i = 0; i < 2; i++) {
+            const auto reads = this->link_reads();
+            this->time += std::chrono::seconds(1);
+            EXPECT_EVENTUALLY_TRUE((this->read(port), this->link_reads() > reads));
+        }
+        return this->read(port).health.state;
+    }
+
+    /// @returns the count of the reads of the interface.
+    std::size_t link_reads() {
+        const std::lock_guard lock(this->mu);
+        return this->links;
+    }
+};
+}
+
+/// @brief it should open an interface that is bus-off, and report the state and the
+/// error counters that the kernel gives for it.
+TEST_F(KernelTest, OpensBusOffInterface) {
+    this->link.state = ErrorState::BUS_OFF;
+    this->link.errors = ErrorCounters{.tx = 256, .rx = 4};
+    const auto port = this->open();
+    const auto batch = this->read(*port);
+    EXPECT_EQ(
+        batch.health,
+        (Health{
+            .state = ErrorState::BUS_OFF,
+            .errors = ErrorCounters{.tx = 256, .rx = 4},
+        })
+    );
+    EXPECT_EQ(batch.error_frames, 0U);
+}
+
+/// @brief it should report the state, the counters, the bus errors, and the overruns of
+/// error frames, and give none of them as a frame of the bus.
+TEST_F(KernelTest, ReportsErrorFrames) {
+    this->link.errors = ErrorCounters{};
+    const auto port = this->open();
+    this->send_error(CONTROLLER_CLASS | COUNTERS_CLASS, 0x20, 136, 2);
+    this->send_error(PROTOCOL_CLASS | BUS_ERROR_CLASS);
+    this->send_error(ACK_CLASS);
+    this->send_error(CONTROLLER_CLASS, 0x01);
+    this->send(0x123, {7});
+    auto batch = this->read(*port);
+    ASSERT_EQ(batch.frames.size(), 1U);
+    EXPECT_EQ(batch.frames[0].id, 0x123U);
+    EXPECT_EQ(
+        batch.health,
+        (Health{
+            .state = ErrorState::PASSIVE,
+            .errors = ErrorCounters{.tx = 136, .rx = 2},
+        })
+    );
+    EXPECT_EQ(batch.error_frames, 2U);
+    EXPECT_EQ(batch.overruns, 1U);
+    this->send_error(BUS_OFF_CLASS);
+    batch = this->read(*port);
+    EXPECT_EQ(batch.health.state, ErrorState::BUS_OFF);
+    EXPECT_EQ(batch.error_frames, 0U);
+    EXPECT_EQ(batch.overruns, 0U);
+    this->send_error(RESTARTED_CLASS);
+    EXPECT_EQ(this->read(*port).health.state, ErrorState::ACTIVE);
+}
+
+/// @brief it should give no counters for an adapter that reports none, also when the
+/// kernel driver puts zeros in its error frames.
+TEST_F(KernelTest, GivesNoCountersWhenAdapterReportsNone) {
+    const auto port = this->open();
+    this->send_error(CONTROLLER_CLASS | COUNTERS_CLASS, 0x30, 0, 0);
+    EXPECT_EQ(this->read(*port).health, (Health{.state = ErrorState::PASSIVE}));
+}
+
+/// @brief it should give a frame the time of the kernel and the time of the adapter,
+/// and no adapter time when the kernel gives none.
+TEST_F(KernelTest, GivesHostAndAdapterTimes) {
+    const auto port = this->open();
+    this->controls = {
+        {.times =
+             {timespec{.tv_sec = 100, .tv_nsec = 5}, {}, {.tv_sec = 2, .tv_nsec = 7}}},
+        {.times = {timespec{.tv_sec = 101, .tv_nsec = 0}}},
+    };
+    this->send(0x123, {1});
+    this->send(0x123, {2});
+    const auto frames = this->read(*port).frames;
+    ASSERT_EQ(frames.size(), 2U);
+    EXPECT_EQ(frames[0].time, x::telem::Timestamp(100 * x::telem::SECOND + 5));
+    EXPECT_EQ(frames[0].adapter_time, x::telem::Timestamp(2 * x::telem::SECOND + 7));
+    EXPECT_EQ(frames[1].time, x::telem::Timestamp(101 * x::telem::SECOND));
+    EXPECT_FALSE(frames[1].adapter_time.has_value());
+}
+
+/// @brief it should count the messages that the kernel dropped once, also when an error
+/// frame brings the count, and apart from overruns.
+TEST_F(KernelTest, CountsDropsOnce) {
+    const auto port = this->open();
+    this->controls = {{.drops = 3}, {.drops = 8}, {.drops = 8}};
+    this->send(0x123, {1});
+    EXPECT_EQ(this->read(*port).dropped, 3U);
+    this->send_error(CONTROLLER_CLASS, 0x01);
+    const auto batch = this->read(*port);
+    EXPECT_EQ(batch.dropped, 5U);
+    EXPECT_EQ(batch.overruns, 1U);
+    this->send(0x123, {2});
+    EXPECT_EQ(this->read(*port).dropped, 0U);
+}
+
+/// @brief it should take the state, the counters, and the bus errors that the kernel
+/// gives for the interface, once a second.
+TEST_F(KernelTest, PollsInterfaceOncePerSecond) {
+    this->link.bus_errors = 40;
+    const auto port = this->open();
+    {
+        const std::lock_guard lock(this->mu);
+        this->link.state = ErrorState::WARNING;
+        this->link.errors = ErrorCounters{.tx = 100, .rx = 0};
+        this->link.bus_errors = 52;
+    }
+    this->time += std::chrono::milliseconds(999);
+    EXPECT_EQ(this->read(*port).health, Health{});
+    EXPECT_EQ(this->link_reads(), 1U);
+    this->time += std::chrono::milliseconds(1);
+    std::size_t errors = 0;
+    const auto next = [&] {
+        const auto batch = this->read(*port);
+        errors += batch.error_frames;
+        return batch.health;
+    };
+    ASSERT_EVENTUALLY_TRUE(next().state == ErrorState::WARNING);
+    EXPECT_EQ(next().errors, (ErrorCounters{.tx = 100, .rx = 0}));
+    EXPECT_EQ(errors, 12U);
+    this->read(*port);
+    EXPECT_EQ(this->link_reads(), 2U);
+}
+
+/// @brief it should take a controller as error active after 256 frames with no new bus
+/// error, also when the kernel still gives the state of the last error.
+TEST_F(KernelTest, RecoversWhenKernelKeepsState) {
+    this->link.state = ErrorState::PASSIVE;
+    this->link.bus_errors = 16;
+    this->link.frames = 1000;
+    const auto port = this->open();
+    EXPECT_EQ(this->state_after(*port, 255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(this->state_after(*port, 255, 1), ErrorState::PASSIVE);
+    EXPECT_EQ(this->state_after(*port, 255, 0), ErrorState::PASSIVE);
+    EXPECT_EQ(this->state_after(*port, 1, 0), ErrorState::ACTIVE);
+    EXPECT_EQ(this->state_after(*port, 1, 1), ErrorState::PASSIVE);
+}
+
+/// @brief it should keep the state that the kernel gives when the controller is
+/// bus-off, and when the kernel driver counts no bus errors or gives the error
+/// counters, because it then keeps the state itself.
+TEST_F(KernelTest, KeepsStateWithNoSignOfRecovery) {
+    struct Case {
+        ErrorState state = ErrorState::ACTIVE;
+        std::uint32_t bus_errors = 0;
+        std::optional<ErrorCounters> errors;
+    };
+    for (const auto &c: {
+             Case{ErrorState::BUS_OFF, 16, std::nullopt},
+             Case{ErrorState::PASSIVE, 0, std::nullopt},
+             Case{ErrorState::PASSIVE, 16, ErrorCounters{.tx = 140, .rx = 0}},
+         }) {
+        this->link.state = c.state;
+        this->link.bus_errors = c.bus_errors;
+        this->link.errors = c.errors;
+        const auto port = this->open();
+        EXPECT_EQ(this->state_after(*port, 5000, 0), c.state);
+        ::close(std::exchange(this->bus, -1));
+    }
+}
+
+/// @brief it should count an error once when an error frame and the kernel both give
+/// it.
+TEST_F(KernelTest, CountsErrorOnce) {
+    const auto port = this->open();
+    this->send_error(BUS_ERROR_CLASS);
+    this->send_error(BUS_ERROR_CLASS);
+    EXPECT_EQ(this->read(*port).error_frames, 2U);
+    {
+        const std::lock_guard lock(this->mu);
+        this->link.bus_errors = 3;
+        this->link.errors = ErrorCounters{.tx = 24, .rx = 0};
+    }
+    this->time += std::chrono::seconds(1);
+    std::size_t errors = 0;
+    const auto next = [&] {
+        const auto batch = this->read(*port);
+        errors += batch.error_frames;
+        return batch.health;
+    };
+    ASSERT_EVENTUALLY_TRUE(next().errors == (ErrorCounters{.tx = 24, .rx = 0}));
+    EXPECT_EQ(errors, 1U);
+}
+
+/// @brief it should not wait for a read of the interface that hangs, and drop the state
+/// that it gives when an error frame changed the state since.
+TEST_F(KernelTest, DropsStateOlderThanErrorFrame) {
+    const auto port = this->open();
+    std::promise<void> release;
+    {
+        const std::lock_guard lock(this->mu);
+        this->on_link = [held = release.get_future().share()] { held.wait(); };
+    }
+    this->time += std::chrono::seconds(1);
+    this->read(*port);
+    ASSERT_EVENTUALLY_EQ(this->link_reads(), 2U);
+    this->send_error(BUS_OFF_CLASS);
+    EXPECT_EQ(this->read(*port).health.state, ErrorState::BUS_OFF);
+    {
+        const std::lock_guard lock(this->mu);
+        this->on_link = [] {};
+        this->link.errors = ErrorCounters{.tx = 9, .rx = 0};
+    }
+    release.set_value();
+    ASSERT_EVENTUALLY_TRUE(
+        this->read(*port).health.errors == (ErrorCounters{.tx = 9, .rx = 0})
+    );
+    EXPECT_EQ(this->read(*port).health.state, ErrorState::BUS_OFF);
+}
+
+/// @brief it should restart the interface and keep reading its frames, and report no
+/// errors until the kernel does, because some kernel drivers do not say that a
+/// controller restarted.
+TEST_F(KernelTest, RestartsInterface) {
+    this->link.state = ErrorState::BUS_OFF;
+    this->link.errors = ErrorCounters{.tx = 248, .rx = 0};
+    const auto port = this->open();
+    ASSERT_NIL(port->restart());
+    EXPECT_EQ(this->restarts, std::vector{3});
+    this->send(0x123, {1});
+    const auto batch = this->read(*port);
+    EXPECT_EQ(batch.frames.size(), 1U);
+    EXPECT_EQ(batch.health, Health{});
+    this->time += std::chrono::seconds(1);
+    ASSERT_EVENTUALLY_TRUE(this->read(*port).health.state == ErrorState::BUS_OFF);
+}
+
+/// @brief it should give the command that restarts the interface when the Driver has no
+/// privilege.
+TEST_F(KernelTest, GivesCommandWithNoPrivilege) {
+    this->link.state = ErrorState::BUS_OFF;
+    const auto port = this->open();
+    this->restart_code = EPERM;
+    const auto err = port->restart();
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), restart_refused(props("can0")).data());
+}
+
+/// @brief it should stay bus-off with the error of the kernel when a restart leaves the
+/// interface down, and bring it up at the next restart.
+TEST_F(KernelTest, BringsInterfaceUpAfterFailedRestart) {
+    this->link.state = ErrorState::BUS_OFF;
+    const auto port = this->open();
+    this->restart_code = ETIMEDOUT;
+    const auto err = port->restart();
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_TRUE(err.data().starts_with("can0: failed to restart: ")) << err;
+    this->link.up = false;
+    this->link.state = ErrorState::ACTIVE;
+    EXPECT_EQ(this->state_after(*port, 0, 0), ErrorState::BUS_OFF);
+    this->restart_code = 0;
+    ASSERT_NIL(port->restart());
+    EXPECT_EQ(this->restarts.size(), 2U);
+    EXPECT_EQ(this->read(*port).health, Health{});
+}
+
+/// @brief it should not restart an interface that is not bus-off now, because another
+/// program restarted it, or took it down.
+TEST_F(KernelTest, RestartsOnlyBusOffInterface) {
+    this->link.state = ErrorState::BUS_OFF;
+    const auto port = this->open();
+    this->link.up = false;
+    ASSERT_NIL(port->restart());
+    this->link.up = true;
+    this->link.state = ErrorState::ACTIVE;
+    ASSERT_NIL(port->restart());
+    EXPECT_TRUE(this->restarts.empty());
+    EXPECT_EQ(this->read(*port).health.state, ErrorState::ACTIVE);
+}
+
+/// @brief it should give MISSING_ERROR when the adapter is removed before a restart.
+TEST_F(KernelTest, GivesMissingAdapterOnRestart) {
+    this->link.state = ErrorState::BUS_OFF;
+    const auto port = this->open();
+    this->restart_code = ENODEV;
+    ASSERT_OCCURRED_AS(port->restart(), MISSING_ERROR);
+}
+
+/// @brief it should fail the next read once after a write took the error of an
+/// interface that is down or missing, because the kernel gives it once.
+TEST_F(KernelTest, FailsReadAfterWriteTookError) {
+    const auto port = this->open();
+    for (const auto &[code, type]: {
+             std::pair{ENETDOWN, transport::UNREACHABLE_ERROR},
+             std::pair{ENODEV, MISSING_ERROR},
+         }) {
+        this->write_code = code;
+        const auto frame = testutil::data_frame(0x123, {1});
+        ASSERT_OCCURRED_AS(port->write(frame, TIMEOUT), type);
+        Batch batch;
+        ASSERT_OCCURRED_AS(port->read(batch, x::telem::TimeSpan(0)), type);
+        ASSERT_NIL(port->read(batch, x::telem::TimeSpan(0)));
+    }
+}
+
+/// @brief it should leave the restart to the kernel when the interface restarts itself.
+TEST_F(KernelTest, LeavesRestartToKernel) {
+    this->link.restarts = true;
+    const auto port = this->open();
+    ASSERT_NIL(port->restart());
+    EXPECT_TRUE(this->restarts.empty());
 }
 }

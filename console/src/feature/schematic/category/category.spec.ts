@@ -74,7 +74,6 @@ describe("Category", () => {
       });
       const source = schematic.edgeConfigZ.parse({
         variant: "power",
-        glow: "off",
         states: [
           {
             key: "rate",
@@ -85,12 +84,10 @@ describe("Category", () => {
       });
       expect(Category.paste(source, target, ["style"])).toMatchObject({
         variant: "power",
-        glow: "off",
         states: [rate],
       });
       expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
         variant: "power",
-        glow: "off",
         states: [{ ...rate, bounds: { lower: 0, upper: 8 } }],
       });
     });

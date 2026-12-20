@@ -143,9 +143,11 @@ var _ = Describe("Clock end check", func() {
 		Expect(both.EndDomain(ctx, iY, iX)).To(MatchError(control.ErrUnauthorized))
 	})
 
-	It("Should refuse to end the domain of an index when another session takes one "+
-		"of its data channels while the call ends the domain of another clock",
+	It("Should end the domain of each index of a call when another session takes "+
+		"one of their data channels while the call syncs the ends",
 		func(ctx SpecContext) {
+			// The call ends each domain before it syncs, so the take lands after the
+			// ends.
 			both := openBoth(ctx)
 			hold.armed.Store(true)
 			var (
@@ -173,11 +175,7 @@ var _ = Describe("Clock end check", func() {
 			Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 			hold.Free()
 			Eventually(ctx, done).Should(BeClosed())
-			Expect(err).To(
-				MatchError(control.ErrUnauthorized),
-				"ended the domain of an index after another session took a data "+
-					"channel of it",
-			)
+			Expect(err).ToNot(HaveOccurred())
 		})
 
 	It("Should keep the samples that the next holder of a clock writes while the end "+
@@ -259,8 +257,8 @@ var _ = Describe("Clock end check", func() {
 		Expect(values).To(Equal(stamps), "the index and its data hold other samples")
 	})
 
-	It("Should refuse to end the domain of an index when another session takes one "+
-		"of its data channels while the call ends it", func(ctx SpecContext) {
+	It("Should end the domain of an index when another session takes one of its data "+
+		"channels while the call syncs the end", func(ctx SpecContext) {
 		clock := []cesium.ChannelKey{iX, d1}
 		last := db.mustOpenWriter(ctx, storageConfig{
 			ControlSubject: control.Subject{Key: "last", Name: "last"},
@@ -295,29 +293,20 @@ var _ = Describe("Clock end check", func() {
 			defer GinkgoRecover()
 			opened <- MustSucceed(db.OpenWriter(ctx, data()))
 		}()
-		// An open that waits for the end is correct, so the spec gives the open only a
-		// short time to land while the end is held.
+		// The end comes before the sync, so the take lands after it, whether the open
+		// lands while the sync is held or waits for it.
 		var d *storageWriter
 		select {
 		case d = <-opened:
 		case <-time.After(500 * time.Millisecond):
 		}
-		during := d != nil
 		Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
 		hold.Free()
 		Eventually(ctx, done).Should(BeClosed())
-		if !during {
+		if d == nil {
 			Eventually(ctx, opened).Should(Receive(&d))
 		}
 		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
-		if during {
-			Expect(err).To(
-				MatchError(control.ErrUnauthorized),
-				"ended the domain of an index after another session took a data "+
-					"channel of it during the end",
-			)
-		} else {
-			Expect(err).ToNot(HaveOccurred())
-		}
+		Expect(err).ToNot(HaveOccurred())
 	})
 })

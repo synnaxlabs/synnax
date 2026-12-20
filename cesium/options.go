@@ -61,6 +61,9 @@ type options struct {
 	clock    xtime.Clock
 	random   rand.Source
 	executor func(f func())
+	// steps runs each step of the owners of the DB. It is nil without WithExecutor, so
+	// that each owner runs its steps on its own goroutine.
+	steps func(f func())
 	// clockKeys returns new clock keys. It is nil without WithClockKeys.
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
@@ -116,6 +119,7 @@ func mergeAndValidateOptions(o *options) error {
 			binary.LittleEndian.Uint64(entropy[8:]),
 		)
 	}
+	o.steps = o.executor
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
 	}
@@ -204,13 +208,13 @@ func WithRandom(src rand.Source) Option { return func(o *options) { o.random = s
 
 // WithExecutor sets the executor that runs each step of the owners of the DB and each
 // sync of its segment files. It must run every function it gets, and no function may
-// wait for another that it runs. This defaults to one goroutine per function.
+// wait for another that it runs. Without it, each owner runs its steps on its own
+// goroutine, and each other function runs on a new goroutine.
 func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
 
-// WithPointerLog opens the DB on the pointer log layout, which commits writes through
-// one log and syncs them, in place of the old layout.
+// WithPointerLog does nothing. The DB always opens on the pointer log layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithIdentity sets the database identity that the caller holds, which
@@ -243,8 +247,7 @@ func WithClockKeys(
 // reads against the checksum that the write stored, and refuse a block that fails two
 // reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
 // point read in a cached block reads and checks nothing again. Without it, a data read
-// reads only the bytes it needs, checks nothing, and uses no cache. Open refuses it
-// without WithPointerLog.
+// reads only the bytes it needs, checks nothing, and uses no cache.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig
@@ -292,10 +295,11 @@ func WithLogFileSize(size telem.Size) Option {
 
 // WithLogDeleteReserve sets the space at the end of each log file of the pointer log
 // layout that only deletes, Restarts, and take-back Seals may use, a whole number of 4
-// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and a writer
-// syncs once its records pass 4 times it, up to 4 MiB. A live log smaller than 8 times
-// the reserve does not open. Reserves under 1 MiB are for tests: the take-back of a
-// writer of about 2,000 or more channels may not fit in 64 KiB. Defaults to 1 MiB.
+// KiB blocks from 64 KiB to 1 GiB. The smallest log file is 8 times it, and the SyncDue
+// channel of a writer fires once its records pass 4 times it, up to 4 MiB. A live log
+// smaller than 8 times the reserve does not open. Reserves under 1 MiB are for tests:
+// the take-back of a writer of about 2,000 or more channels may not fit in 64 KiB.
+// Defaults to 1 MiB.
 func WithLogDeleteReserve(size telem.Size) Option {
 	return func(o *options) { o.logDeleteReserve = int64(size) }
 }
