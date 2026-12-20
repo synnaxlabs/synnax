@@ -63,9 +63,9 @@ var _ = Describe("Repair", func() {
 		capped []cesium.Option
 		// logGen is the generation of the log whose frames a spec reads and damages.
 		logGen uint64
-		// held is the identity that a head of the root named at the last open or repair
-		// of a spec. The caller still holds it once those heads are lost, as the
-		// metadata store of a Core does.
+		// held is the identity of the database at the last open of a spec. The caller
+		// still holds it once the heads that name it are lost, as the metadata store of
+		// a Core does.
 		held uint64
 	)
 	opts := func() []cesium.Option {
@@ -84,7 +84,11 @@ var _ = Describe("Repair", func() {
 		}, capped...)
 	}
 	open := func(ctx context.Context) (*cesium.DB, error) {
-		return cesium.Open(ctx, "", opts()...)
+		db, err := cesium.Open(ctx, "", opts()...)
+		if err == nil && db.Identity().DB != 0 {
+			held = db.Identity().DB
+		}
+		return db, err
 	}
 	repair := func(
 		ctx context.Context,
@@ -5650,7 +5654,7 @@ var _ = Describe("Repair", func() {
 			},
 		)
 
-		It("Should write its part when a crash in an earlier repair left a part", func(
+		It("Should keep a part that a crash in an earlier repair left", func(
 			ctx SpecContext,
 		) {
 			h, s := writeSealed(ctx)
@@ -5674,7 +5678,7 @@ var _ = Describe("Repair", func() {
 			left := []byte("left by a crash")
 			Expect(xfs.WriteFile(fs, "0000000000000002.part", left)).To(Succeed())
 			Expect(MustSucceed(repair(ctx, yes)).Repaired).To(BeTrue())
-			Expect(fs.Exists("0000000000000003.part")).To(BeTrue())
+			Expect(xfs.ReadFile(fs, "0000000000000002.part")).To(Equal(left))
 			_, values := read(ctx)
 			Expect(values).To(Equal([]int64{11, 12, 13, 14}))
 		})
@@ -5793,18 +5797,16 @@ var _ = Describe("Repair", func() {
 			Expect(values).To(Equal([]int64{11, 12, 13}))
 		})
 
-		It("Should return the error of recovery when a head passes and a part that it "+
-			"names is missing", func(ctx SpecContext) {
+		It("Should list a missing part of a head that passes as a bad part, not "+
+			"rebuild from the logs", func(ctx SpecContext) {
 			h, s := writeSealed(ctx)
 			s.Limits.Parts = 7
 			writeHead(fs, h.DB, 3, s)
 			Expect(fs.Remove(fmt.Sprintf("%016x.part", 7))).To(Succeed())
-			before := snapshotFS(fs)
-			Expect(repair(ctx, yes)).Error().To(And(
-				MatchError(place.ErrCorrupt),
-				MatchError(ContainSubstring("part 7 that head 3 names is missing")),
-			))
-			Expect(snapshotFS(fs)).To(Equal(before))
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.BadParts).To(ConsistOf(HaveField("ID", uint64(7))))
+			Expect(rep.BadFiles).To(BeEmpty())
+			Expect(rep.Repaired).To(BeTrue())
 		})
 
 		It("Should return the error of recovery when no head and no log header passes",
