@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 
@@ -50,13 +51,22 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 					reports = append(reports, err)
 				}),
 			)
-			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
-			// Each sample holds its own stamp, so a read shows where it landed.
+			// Two or three data keys, each with its own write order: a writer of one
+			// key can hide a fault in how the writer places the keys after the first.
+			idx := GenerateChannelKey()
+			keys := make([]cesium.ChannelKey, 2+rng.IntN(2))
+			channels := []cesium.Channel{
+				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			}
+			for k := range keys {
+				keys[k] = GenerateChannelKey()
+				channels = append(
+					channels,
+					cesium.Channel{Key: keys[k], Index: idx, DataType: telem.Int64T},
+				)
+			}
+			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			// Sample i of key k holds stamp i plus k, so a read shows where it landed.
 			n := 10 + rng.IntN(50)
 			stamps := make([]telem.TimeStamp, n)
 			at := 10 * telem.SecondTS
@@ -68,7 +78,7 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{
 					Index: idx,
-					Keys:  []cesium.ChannelKey{data},
+					Keys:  keys,
 					SyncClock: func(ctx context.Context) error {
 						if iw == nil {
 							return nil
@@ -78,31 +88,50 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 				}},
 				Start: stamps[0],
 			}))
-			dropped := 0
+			dropped := map[cesium.ChannelKey]int{}
 			count := func(what string, err error) {
 				GinkgoHelper()
 				if err == nil {
 					return
 				}
 				Expect(err).To(MatchError(cesium.ErrSamplesDropped), what)
-				dropped += droppedCounts(err)[data]
+				for key, c := range droppedCounts(err) {
+					dropped[key] += c
+				}
 			}
 			batch := func(from int) int { return min(from+1+rng.IntN(6), n) }
-			dataNext, stampNext := 0, 0
-			for dataNext < n || stampNext < n {
+			dataNext, stampNext := make([]int, len(keys)), 0
+			dataLeft := func() bool {
+				return slices.ContainsFunc(dataNext, func(d int) bool { return d < n })
+			}
+			for dataLeft() || stampNext < n {
 				switch r := rng.IntN(10); {
-				case r < 4 && dataNext < n:
-					to := batch(dataNext)
-					values := make([]int64, 0, to-dataNext)
-					for _, s := range stamps[dataNext:to] {
-						values = append(values, int64(s))
-					}
-					steps = append(steps, fmt.Sprintf("data %d-%d", dataNext, to))
-					_, _, err := dw.Write(
-						ctx, telem.UnaryFrame(data, telem.NewSeriesV(values...)), nil,
+				case r < 4 && dataLeft():
+					var (
+						frKeys []cesium.ChannelKey
+						series []telem.Series
+						names  []string
 					)
+					for k, key := range keys {
+						if dataNext[k] == n || rng.IntN(3) == 0 {
+							continue
+						}
+						to := batch(dataNext[k])
+						values := make([]int64, 0, to-dataNext[k])
+						for _, s := range stamps[dataNext[k]:to] {
+							values = append(values, int64(s)+int64(k))
+						}
+						frKeys = append(frKeys, key)
+						series = append(series, telem.NewSeriesV(values...))
+						names = append(names, fmt.Sprintf("%d:%d-%d", k, dataNext[k], to))
+						dataNext[k] = to
+					}
+					if len(frKeys) == 0 {
+						continue
+					}
+					steps = append(steps, "data "+strings.Join(names, " "))
+					_, _, err := dw.Write(ctx, telem.MultiFrame(frKeys, series), nil)
 					count("data write", err)
-					dataNext = to
 				case r < 8 && stampNext < n:
 					if iw == nil {
 						steps = append(steps, "open clock")
@@ -141,38 +170,49 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 				Expect(iw.Close(ctx)).To(Succeed())
 				count("data close", dw.Close(ctx))
 			}
-			stored := 0
+			stored := make([]int, len(keys))
+			all := make([]int, len(keys))
 			var wrong []string
-			for i, s := range stamps {
-				fr := MustSucceed(db.Read(ctx, s.SpanRange(telem.Second), data))
-				var got []int64
-				for _, sr := range fr.Get(data).Series {
-					got = append(got, sr.Unmarshal[int64]()...)
+			for k, key := range keys {
+				for i, s := range stamps {
+					fr := MustSucceed(db.Read(ctx, s.SpanRange(telem.Second), key))
+					var got []int64
+					for _, sr := range fr.Get(key).Series {
+						got = append(got, sr.Unmarshal[int64]()...)
+					}
+					stored[k] += len(got)
+					want := int64(s) + int64(k)
+					if len(got) > 1 || (len(got) == 1 && got[0] != want) {
+						wrong = append(wrong, fmt.Sprintf(
+							"key %d stamp %d holds %v, not %d", k, i, got, want,
+						))
+					}
 				}
-				stored += len(got)
-				if len(got) > 1 || (len(got) == 1 && got[0] != int64(s)) {
-					wrong = append(wrong, fmt.Sprintf(
-						"stamp %d (%v) holds %v", i, s, got,
-					))
+				for _, sr := range MustSucceed(
+					db.Read(ctx, telem.TimeRangeMax, key),
+				).Get(key).Series {
+					all[k] += int(sr.Len())
 				}
-			}
-			var all int
-			for _, sr := range MustSucceed(
-				db.Read(ctx, telem.TimeRangeMax, data),
-			).Get(data).Series {
-				all += int(sr.Len())
 			}
 			mu.Lock()
 			defer mu.Unlock()
 			GinkgoWriter.Printf(
-				"RESULT sequence=%d samples=%d stored=%d dropped=%d reports=%d wrong=%d "+
-					"steps=[%s]\n",
-				sequence, n, stored, dropped, len(reports), len(wrong),
+				"RESULT sequence=%d keys=%d samples=%d stored=%v dropped=%v reports=%d "+
+					"wrong=%v steps=[%s]\n",
+				sequence,
+				len(keys),
+				n,
+				stored,
+				dropped,
+				len(reports),
+				wrong,
 				strings.Join(steps, ", "),
 			)
 			Expect(wrong).To(BeEmpty())
 			Expect(all).To(Equal(stored))
-			Expect(stored + dropped).To(Equal(n))
+			for k, key := range keys {
+				Expect(stored[k]+dropped[key]).To(Equal(n), "key %d", k)
+			}
 			Expect(reports).To(BeEmpty())
 		},
 		entries,
