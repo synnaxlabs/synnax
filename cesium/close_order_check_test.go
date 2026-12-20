@@ -44,9 +44,10 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 				runErr  error
 				mu      sync.Mutex
 				handled []error
+				types   map[cesium.ChannelKey]telem.DataType
 			)
 			BeforeEach(func() {
-				DeferCleanup(func() { base, db, ran = nil, nil, nil })
+				DeferCleanup(func() { base, db, ran, types = nil, nil, nil, nil })
 			})
 			open := func(ctx context.Context) {
 				GinkgoHelper()
@@ -96,6 +97,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 			BeforeEach(func(ctx SpecContext) {
 				faults = syncFaults{}
 				handled = nil
+				types = map[cesium.ChannelKey]telem.DataType{}
 				base = makeFS()
 				open(ctx)
 				DeferCleanup(func() {
@@ -114,7 +116,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 			create := func(ctx context.Context) (idx, data cesium.ChannelKey) {
 				GinkgoHelper()
 				idx, data = GenerateChannelKey(), GenerateChannelKey()
-				createWithIndex(ctx, db, idx, data, telem.Int64T)
+				types[idx], types[data] = telem.TimestampT, telem.Int64T
 				return idx, data
 			}
 			openWriter := func(
@@ -128,7 +130,33 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					Channels: keys,
 					Clock:    clock,
 					Start:    telem.TimeStamp(start) * telem.SecondTS,
+					Types:    types,
 				}))
+			}
+			// kept reports whether db holds key as a channel that no delete removes.
+			kept := func(key cesium.ChannelKey) bool {
+				GinkgoHelper()
+				return slices.ContainsFunc(
+					MustSucceed(db.Keys()),
+					func(k cesium.StoredKey) bool { return k.Key == key && !k.Deleted },
+				)
+			}
+			// reopened requires that a writer of idx and data opens once the delete of
+			// data finishes.
+			reopened := func(ctx context.Context, idx, data cesium.ChannelKey) {
+				GinkgoHelper()
+				Eventually(func() error {
+					w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+						Channels: []cesium.ChannelKey{idx, data},
+						Clock:    idx,
+						Start:    30 * telem.SecondTS,
+						Types:    types,
+					})
+					if err != nil {
+						return err
+					}
+					return w.Close(ctx)
+				}).Should(Succeed())
 			}
 			// stampsAt returns the stamps of seconds and the values that equal them.
 			stampsAt := func(seconds ...int) ([]telem.TimeStamp, []int64) {
@@ -470,22 +498,21 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					Expect(delErr).To(MatchError(cesium.ErrDBClosed))
 				}
 				open(ctx)
-				_, findErr := db.RetrieveChannel(ctx, data)
+				found := kept(data)
 				GinkgoWriter.Printf(
-					"probe delete: delete %v; channel %v; reports %v\n",
+					"probe delete: delete %v; channel kept %v; reports %v\n",
 					delErr,
-					findErr,
+					found,
 					reports(),
 				)
 				if delErr == nil {
-					Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+					Expect(found).To(BeFalse())
 				}
-				if findErr == nil {
+				if found {
 					Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 					expectNext(ctx, idx, data, []int64{10, 11, 12})
 					return
 				}
-				Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
 				dir := strconv.Itoa(int(data))
 				Eventually(func() []string {
 					infos, err := base.List(dir)
@@ -500,13 +527,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					}
 					return segs
 				}).Should(BeEmpty())
-				Eventually(func() error {
-					return db.CreateChannel(ctx, cesium.Channel{
-						Key:      data,
-						Index:    idx,
-						DataType: telem.Int64T,
-					})
-				}).Should(Succeed())
+				reopened(ctx, idx, data)
 				Expect(values(ctx, data)).To(BeEmpty())
 				expectNext(ctx, idx, data, nil)
 			})
@@ -537,15 +558,15 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 					Eventually(deleted).Should(Receive(&delErr))
 					faults.logFull.Store(false)
 					open(ctx)
-					_, findErr := db.RetrieveChannel(ctx, data)
+					found := kept(data)
 					GinkgoWriter.Printf(
 						"probe refused seal: writer close %v; delete %v; run %v; "+
-							"close %v; channel %v; reports %v\n",
+							"close %v; channel kept %v; reports %v\n",
 						wCloseErr,
 						delErr,
 						runErr,
 						closeErr,
-						findErr,
+						found,
 						reports(),
 					)
 					for _, err := range []error{wCloseErr, runErr, closeErr} {
@@ -554,15 +575,14 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						}
 					}
 					if delErr == nil {
-						Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
+						Expect(found).To(BeFalse())
 					}
-					if findErr == nil {
+					if found {
 						Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 						Expect(count(ctx, idx)).To(BeEquivalentTo(3))
 						expectNext(ctx, idx, data, []int64{10, 11, 12})
 						return
 					}
-					Expect(findErr).To(MatchError(cesium.ErrChannelNotFound))
 					Eventually(func() []string {
 						infos, err := base.List(strconv.Itoa(int(data)))
 						if err != nil {
@@ -576,13 +596,7 @@ var _ = Describe("Check: the close of the pointer log beside syncs, closes, and 
 						}
 						return segs
 					}).Should(BeEmpty())
-					Eventually(func() error {
-						return db.CreateChannel(ctx, cesium.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.Int64T,
-						})
-					}).Should(Succeed())
+					reopened(ctx, idx, data)
 					Expect(values(ctx, data)).To(BeEmpty())
 					expectNext(ctx, idx, data, nil)
 				},
