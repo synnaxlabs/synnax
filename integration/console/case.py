@@ -43,8 +43,8 @@ class ConsoleCase(TestCase):
     headed: bool
     console: Console
     proxied: bool = False
-    """Connect each Console to the Core through a proxy of its own, in ``proxies``. The
-    ``round_trip_ms`` parameter sets it too, and delays each proxy by that much."""
+    """Connect each Console to the Core through a proxy of its own, in ``proxies``. A
+    ``round_trip_ms`` parameter adds the proxies too, and delays each by that much."""
 
     @classmethod
     def resources(cls) -> frozenset[str]:
@@ -211,6 +211,9 @@ class ConsoleCase(TestCase):
         return console
 
     def teardown(self) -> None:
+        # The cleanup below drives the browser, which hangs on a stalled link.
+        for proxy in self.proxies:
+            proxy.resume()
         if self._cleanup_pages:
             try:
                 self.console.pages.delete_many(self._cleanup_pages)

@@ -63,19 +63,21 @@ class SharedSchematicCase(ConsoleCase):
     def wait_for_same(self) -> Positions:
         """Wait until every Console draws the schematic as the Core stores it.
 
-        :returns: The position of each node, by node key.
+        :returns: The position that the Consoles draw each node at, by node key.
         """
 
         def stored() -> Positions:
             nodes = self.schematics[0].stored().nodes
             return {n.key: (n.position.x, n.position.y) for n in nodes}
 
+        drawn: Positions = {}
         for i, schematic in enumerate(self.schematics, start=1):
-            schematic.wait_for_drawn(
-                lambda drawn: _same(drawn, stored()),
+            drawn = schematic.wait_for_drawn(
+                lambda d: _same(d, stored()),
                 what=f"Console {i} to draw the stored schematic",
             )
-        return stored()
+        # The browser rounds what it draws, so only drawn positions compare exactly.
+        return drawn
 
     def wait_for_move(
         self, schematic: Schematic, key: str, *, start: tuple[float, float]

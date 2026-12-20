@@ -33,9 +33,8 @@ class ArcText(ConsoleCase):
         )
 
     def teardown(self) -> None:
-        for proxy in self.proxies:
-            proxy.resume()
-        self.client.arcs.delete(self.arc.key)
+        with self._try_to("delete the Arc program"):
+            self.client.arcs.delete(self.arc.key)
         super().teardown()
 
     def run(self) -> None:

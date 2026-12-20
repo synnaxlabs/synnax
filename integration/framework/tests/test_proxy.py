@@ -165,11 +165,20 @@ class TestSeverableProxy:
             assert _round_trip(conn, b"fast") == b"fast"
             assert time.monotonic() - start < 0.3
 
+    def test_should_add_the_delay_to_a_connect(self, proxy: SeverableProxy) -> None:
+        proxy.delay(0.3)
+        start = time.monotonic()
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            # One round trip for the connect, and one for the bytes.
+            assert time.monotonic() - start >= 0.6
+
     def test_should_keep_the_bandwidth_when_delayed(
         self, proxy: SeverableProxy
     ) -> None:
         """Should hold each chunk for its own delay, not one chunk after another."""
         with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
             proxy.delay(0.4)
             start = time.monotonic()
             for i in range(10):

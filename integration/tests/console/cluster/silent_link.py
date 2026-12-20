@@ -23,7 +23,6 @@ class SilentLink(ConsoleCase):
     states: enumeration.Enumeration | None = None
 
     def teardown(self) -> None:
-        self.proxies[0].resume()
         # The Core refuses to delete an enumeration that a schematic uses, so the
         # schematic goes first.
         super().teardown()

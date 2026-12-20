@@ -61,6 +61,7 @@ class TestConsoleCaseTeardown:
         )
         monkeypatch.setattr(case, "log", lambda _: None)
         monkeypatch.setattr(case, "_cleanup_pages", ["page"], raising=False)
+        monkeypatch.setattr(case, "proxies", [], raising=False)
         monkeypatch.setattr(
             case, "_project", SimpleNamespace(key=7, name="project"), raising=False
         )

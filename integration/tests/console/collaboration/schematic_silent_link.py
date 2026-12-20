@@ -17,11 +17,6 @@ class SchematicSilentLink(SharedSchematicCase):
 
     proxied = True
 
-    def teardown(self) -> None:
-        for proxy in self.proxies:
-            proxy.resume()
-        super().teardown()
-
     def run(self) -> None:
         first, second = self.schematics
         start = self.wait_for_same()
