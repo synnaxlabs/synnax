@@ -592,6 +592,8 @@ var _ = Describe("Part cache", func() {
 				os.ErrNotExist),
 			Entry("a chunked part gone after the open", wide(300, 10), reached,
 				os.ErrNotExist),
+			Entry("a scan of a part gone after the open", wide(300, 10), scanned,
+				os.ErrNotExist),
 			Entry("a packed part read canceled", wide(2, 1), reached,
 				context.Canceled),
 		)
@@ -1026,7 +1028,10 @@ var _ = Describe("Part cache", func() {
 				Entry(
 					"the file is missing",
 					func() { Expect(fs.Remove(partFile)).To(Succeed()) },
-					MatchError(ContainSubstring("part 1 is missing")),
+					SatisfyAll(
+						MatchError(place.ErrCorrupt),
+						MatchError(ContainSubstring("part 1 is missing")),
+					),
 					MatchError(errRead),
 				),
 				Entry(
