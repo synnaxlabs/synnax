@@ -114,25 +114,49 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	}, nil
 }
 
-// readPart reads and checks the part p that a head names in the root fs of database db,
-// as Read does a head. It returns the channels of the part, and an error that wraps
-// place.ErrCorrupt when the part is missing or not the one that the head names.
-func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
-	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, missingPart(p.ID)
-	}
+// Part is a part file that ReadPart reads.
+type Part struct {
+	// DB is the identity of the database that wrote the part, and Switch the generation
+	// of the switch that wrote it.
+	DB, Switch uint64
+	header     Header
+	channels   []channel
+}
+
+// Channels returns the segments of p by key, in rising order of key.
+func (p Part) Channels() []*state.Channel { return stateChannels(p.channels) }
+
+// ReadPart reads and checks the part id in the root fs, as Read does a head, with no
+// head to name it. The caller checks DB. It returns an error that wraps
+// place.ErrCorrupt for a check that fails, a zero header sector included, and one that
+// wraps os.ErrNotExist when the root lacks the part.
+func ReadPart(fs xfs.FS, id uint64) (Part, error) {
+	h, b, err := partFormat.load(fs, PartName(id), id)
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
 	}
 	if err != nil {
+		return Part{}, err
+	}
+	return Part{DB: h.DB, Switch: h.sequence, header: h, channels: bd.channels}, nil
+}
+
+// readPart reads and checks the part p that a head names in the root fs of database db,
+// as ReadPart does. It returns the channels of the part, and an error that wraps
+// place.ErrCorrupt when the part is missing or not the one that the head names.
+func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
+	pt, err := ReadPart(fs, p.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, missingPart(p.ID)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if err = p.check(h, db); err != nil {
+	if err = p.check(pt.header, db); err != nil {
 		return nil, err
 	}
-	return bd.channels, nil
+	return pt.channels, nil
 }
 
 // check returns a corrupt error when h is not the header of p in database db.

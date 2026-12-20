@@ -44,6 +44,13 @@ type recovery struct {
 	readOnly bool
 	// parts are the parts that head names. Only a replay of a Tombstone reads one.
 	parts *checkpoint.Index
+	// headless is set for a repair of a root where no head passes.
+	headless *headless
+	// covered is the sequence of the last entry that the head of a repair covers. gaps
+	// and lost hold the gaps and the lost logs of its last walk, in log order.
+	covered uint64
+	gaps    []gap
+	lost    []lostLog
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
 	gen       uint64
@@ -108,6 +115,14 @@ func numberOf(name, suffix string) (uint64, bool) {
 	}
 	g, err := strconv.ParseUint(hex, 16, 64)
 	return g, err == nil
+}
+
+// newest returns the last of the sorted generations gs, or 0 when there is none.
+func newest(gs []uint64) uint64 {
+	if len(gs) == 0 {
+		return 0
+	}
+	return gs[len(gs)-1]
 }
 
 // pickHead takes the newest head that passes without reading its parts, and removes
@@ -635,9 +650,10 @@ func (r *recovery) replay(
 
 // fresh1 reports whether the log in b is the log 1 of a new database whose headers a
 // crash tore: it holds only zeros after them, since the headers are durable before the
-// first frame. Recovery then makes r start the log.
+// first frame, and no later head or log is there. Recovery then makes r start the log.
 func (r *recovery) fresh1(b []byte) (bool, error) {
-	if r.gen != 1 || len(b) < log.FramesStart {
+	if r.gen != 1 || max(newest(r.heads), newest(r.logs)) > 1 ||
+		len(b) < log.FramesStart {
 		return false, nil
 	}
 	if ok, err := r.zeros(b, 1, log.FramesStart); err != nil || !ok {

@@ -160,6 +160,10 @@ type Config struct {
 		carried []state.Kill,
 		dropped []uint64,
 	)
+	// CleanDisabled keeps the heads, logs, and parts that a new head no longer needs.
+	//
+	// [OPTIONAL]
+	CleanDisabled bool
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -451,7 +455,13 @@ func (o *Owner) write(h head) error {
 		}
 		return writeError(err, h.generation)
 	}
-	parts, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
+	var (
+		parts, kept set.Set[uint64]
+		cleanErr    error
+	)
+	if !o.cfg.CleanDisabled {
+		parts, kept, cleanErr = cleanHeads(o.cfg.FS, h.generation)
+	}
 	if kept == nil {
 		kept = o.older
 	} else if len(o.orphans) > 0 {

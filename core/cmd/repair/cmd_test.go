@@ -393,6 +393,37 @@ var _ = Describe("Repair", func() {
 			expectCorrupt(ctx)
 		})
 
+		It("Should list each head that does not load, and repair from the logs", func(
+			ctx SpecContext,
+		) {
+			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
+			root := filepath.Join(dir, "cesium")
+			infos := MustSucceed(os.ReadDir(root))
+			var heads int
+			for _, info := range infos {
+				if filepath.Ext(info.Name()) != ".head" {
+					continue
+				}
+				f := MustSucceed(os.OpenFile(
+					filepath.Clean(filepath.Join(root, info.Name())),
+					os.O_RDWR,
+					0,
+				))
+				b := make([]byte, 1)
+				MustSucceed(f.ReadAt(b, 40))
+				MustSucceed(f.WriteAt([]byte{b[0] ^ 0xFF}, 40))
+				Expect(f.Close()).To(Succeed())
+				heads++
+			}
+			Expect(heads).To(BeNumerically(">", 0))
+			expectCorrupt(ctx)
+			Expect(MustSucceed(runRepair(dir, "--yes"))).To(And(
+				ContainSubstring("Heads, logs, and parts that do not load"),
+				ContainSubstring("Repaired. The Core can start."),
+			))
+			Expect(Stamps(ctx, dir)).To(HaveLen(3))
+		})
+
 		It("Should list old files that stay in place before and after confirmation",
 			func(ctx SpecContext) {
 				damage(ctx)

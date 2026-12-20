@@ -238,8 +238,8 @@ func listSpans(
 // span then holds every sample of its channel from the last one before the gap, or from
 // the start of its stretch when that lies in the gap, up to the Commit. A copied span
 // keeps the alignments of its copy. A span of data proves nothing when its clock has,
-// or had, another stamp for it. segs holds the segments before the gap, and placed
-// those that the gap made.
+// or had, another stamp for it. segs holds the segments before the gap, with those of
+// later parts, and placed those that the gap made.
 func (rp *repairer) prove(
 	spans []span,
 	segs map[uint64]held,

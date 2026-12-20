@@ -295,18 +295,24 @@ func (rp *repairer) dropMissing(segs map[uint64]held) (bool, error) {
 			return false, err
 		}
 		delete(segs, id)
-		for _, p := range h.seg.Pointers.All() {
-			rp.lose(h.key, p.Last)
-		}
-		rp.rep.Removed = append(rp.rep.Removed, RepairSegment{
-			Key:       h.key,
-			Segment:   id,
-			file:      h.seg.File,
-			TimeRange: timeRangeOf(h.seg.Pointers),
-		})
+		rp.listGone(h)
 		dropped = true
 	}
 	return dropped, nil
+}
+
+// listGone lists h, a segment whose file is gone, as removed, and records that the
+// stamps of its pointers are lost.
+func (rp *repairer) listGone(h held) {
+	for _, p := range h.seg.Pointers.All() {
+		rp.lose(h.key, p.Last)
+	}
+	rp.rep.Removed = append(rp.rep.Removed, RepairSegment{
+		Key:       h.key,
+		Segment:   h.seg.ID,
+		file:      h.seg.File,
+		TimeRange: timeRangeOf(h.seg.Pointers),
+	})
 }
 
 // timeRangeOf returns the time range of the samples of ptrs, or the zero range when
