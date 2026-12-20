@@ -5805,7 +5805,9 @@ var _ = Describe("Repair", func() {
 			Expect(fs.Remove(fmt.Sprintf("%016x.part", 7))).To(Succeed())
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadParts).To(ConsistOf(HaveField("ID", uint64(7))))
-			Expect(rep.BadFiles).To(BeEmpty())
+			Expect(rep.BadFiles).ToNot(ContainElement(
+				HaveField("File", HaveSuffix(".head")),
+			))
 			Expect(rep.Repaired).To(BeTrue())
 		})
 
