@@ -40,11 +40,12 @@ type Report struct {
 	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
 	// order. A root with none, no bad part, no bad file, and no buried segment opens.
 	BadFrames []BadFrame
-	// BadParts holds each part of the head that does not read, in order of identity.
-	// The repair writes the records of the other parts to its head, or to new parts,
-	// so its head names no part of the head before it. It renames the file of each bad
-	// part <P>.part.damaged, and Unrecovered lists the file of each segment that only a
-	// bad part names.
+	// BadParts holds each part of the head that does not read, or each part file of a
+	// root whose heads and logs are lost, in order of identity. The repair writes the
+	// records of the other parts to its head, or to new parts, so its head names no
+	// part of the head before it. It renames the file of each bad part
+	// <P>.part.damaged, and Unrecovered lists the file of each segment that only a bad
+	// part names.
 	BadParts []BadPart
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the
@@ -228,7 +229,9 @@ const lostReason = "from a bad frame, so it may be wrong"
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
-// not repair, such as a root with logs where no head and no log header passes.
+// not repair, such as a root with logs where no head and no log header passes. It
+// returns a zero Report with each error. An error after the commit point says that the
+// repair committed, and names each damaged file that it did not set aside.
 func Repair(
 	ctx context.Context,
 	dirname string,
@@ -250,7 +253,10 @@ func Repair(
 		if !confirm(rp.rep) {
 			return rp.rep, nil
 		}
-		return rp.rep, rp.writeLost(ctx)
+		if err = rp.writeLost(ctx); err != nil {
+			return Report{}, err
+		}
+		return rp.rep, nil
 	}
 	if err = rp.find(ctx); err != nil {
 		return Report{}, err
@@ -265,8 +271,10 @@ func Repair(
 	if !confirm(rp.rep) {
 		return rp.rep, nil
 	}
-	err = rp.write(ctx)
-	return rp.rep, err
+	if err = rp.write(ctx); err != nil {
+		return Report{}, err
+	}
+	return rp.rep, nil
 }
 
 // repairer holds the state of one repair: the recovery of the root, the state that it
@@ -338,8 +346,7 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	snapshot, err := r.pickHead()
 	if errors.Is(err, errHeadsLost) {
-		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
-		return rp, rp.listLost()
+		return openLost(o, r)
 	}
 	var bad []BadFile
 	if errors.Is(err, place.ErrCorrupt) {
@@ -395,6 +402,16 @@ func (rp *repairer) open(snapshot *state.Snapshot) (err error) {
 	}
 	rp.state, err = state.Open(cfg, snapshot)
 	return err
+}
+
+// openLost returns the repairer of a root that holds segment or part files and no head
+// or log of its database.
+func openLost(o *options, r *recovery) (*repairer, error) {
+	rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+	if err := rp.listLost(); err != nil {
+		return nil, err
+	}
+	return rp, nil
 }
 
 // unindex gives the repair an owner with no part when a part of snapshot does not

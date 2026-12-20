@@ -37,6 +37,9 @@ func (s *session) serveSyncs(ctx context.Context) (stop func()) {
 		}
 	}
 	return func() {
+		if s.syncTimer != nil {
+			s.syncTimer.Stop()
+		}
 		cancel()
 		wg.Wait()
 	}

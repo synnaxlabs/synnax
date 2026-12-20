@@ -150,8 +150,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							Error().To(And(
 							MatchError(xcontrol.ErrUnauthorized),
 							MatchError(ContainSubstring(
-								"[Backfill]<backfill> has no control authority - "+
-									"it is currently held by [Live]<live>",
+								"because writer [Live]<live> holds it",
 							)),
 						))
 						MustSucceed(live.Write(ctx, frame(10)))

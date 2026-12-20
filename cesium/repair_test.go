@@ -1256,6 +1256,8 @@ var _ = Describe("Repair", func() {
 					Expect(fs.Remove(info.Name())).To(Succeed())
 				}
 			}
+			part := checkpoint.PartName(3)
+			Expect(xfs.WriteFile(fs, part, []byte("records"))).To(Succeed())
 			before := snapshotFS(fs)
 			var segs []string
 			for name := range before {
@@ -1287,6 +1289,10 @@ var _ = Describe("Repair", func() {
 				"Reason",
 				"the heads and logs of its database are lost",
 			)))
+			Expect(listed.BadParts).To(Equal([]cesium.BadPart{{
+				ID:     3,
+				Reason: "the heads and logs of its database are lost",
+			}}))
 			rep = MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
 			Expect(stored).To(HaveLen(1))
@@ -1297,8 +1303,11 @@ var _ = Describe("Repair", func() {
 				Expect(after).To(HaveKeyWithValue(name+".unrecovered", before[name]))
 			}
 			Expect(cesium.RootIdentity(fs)).To(Equal(stored[0]))
+			Expect(after).ToNot(HaveKey(part))
+			Expect(after).To(HaveKeyWithValue(part+".damaged", "records"))
 			within(ctx, func(*cesium.DB) {})
 			Expect(snapshotFS(fs)).To(HaveKey(segs[0] + ".unrecovered"))
+			Expect(snapshotFS(fs)).To(HaveKey(part + ".damaged"))
 			Expect(repair(ctx, func(cesium.Report) bool {
 				Fail("a repair of a root that opens asks")
 				return false
@@ -1498,6 +1507,41 @@ var _ = Describe("Repair", func() {
 		Expect(xfs.ReadFile(fs, undone)).To(Equal([]byte("undone")))
 		_, values := read(ctx)
 		Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
+	})
+
+	It("Should return no report, and say that it committed, when it cannot set a "+
+		"damaged log aside after its commit point", func(ctx SpecContext) {
+		write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
+			[]telem.TimeStamp{14})
+		breakCommits(1)
+		disk := fs
+		fs = logAsideFS{FS: disk}
+		Expect(repair(ctx, yes)).Error().To(And(
+			MatchError(errLogAside),
+			MatchError(ContainSubstring("the repair committed")),
+			MatchError(ContainSubstring("copy "+log.Name(1))),
+		))
+		fs = disk
+		Expect(MustSucceed(fs.Exists(log.Name(1)))).To(BeTrue())
+		_, values := read(ctx)
+		Expect(values).To(Equal([]int64{10, 11, 12, 13, 14}))
+	})
+
+	It("Should leave each segment file that it set aside to an undo of the pointer "+
+		"log, so a later repair never reads it", func(ctx SpecContext) {
+		write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12, 13},
+			[]telem.TimeStamp{14})
+		unrecovered := segmentPath(data, 0xff) + ".unrecovered"
+		Expect(xfs.WriteFile(fs, unrecovered, make([]byte, 70))).To(Succeed())
+		again := segmentPath(data, 0xfe) + ".unrecovered.1"
+		Expect(xfs.WriteFile(fs, again, make([]byte, 70))).To(Succeed())
+		breakCommits(1)
+		MustSucceed(repair(ctx, yes))
+		suffix := MustSucceed(cesium.UndoPointerLog(fs))
+		for _, name := range []string{unrecovered, again} {
+			Expect(MustSucceed(fs.Exists(name))).To(BeFalse(), name)
+			Expect(MustSucceed(fs.Exists(name+suffix))).To(BeTrue(), name)
+		}
 	})
 
 	It("Should keep a damaged log of the same name from an earlier repair, and rename "+
@@ -7680,4 +7724,29 @@ func readBytes(
 		}
 	}
 	return data
+}
+
+// errLogAside is the error of logAsideFS.
+var errLogAside = errors.New("failed to rename a log aside")
+
+// logAsideFS fails each rename of a log to a name that ends with .damaged, as a disk
+// that fails after the commit point of a repair.
+type logAsideFS struct{ xfs.FS }
+
+func (f logAsideFS) Sub(name string) (xfs.FS, error) {
+	if name == "" {
+		return f, nil
+	}
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return logAsideFS{FS: sub}, nil
+}
+
+func (f logAsideFS) Rename(from, to string) error {
+	if strings.HasSuffix(from, ".log") && strings.HasSuffix(to, ".damaged") {
+		return errLogAside
+	}
+	return f.FS.Rename(from, to)
 }

@@ -111,6 +111,36 @@ var _ = Describe("WaitRemoved", func() {
 		Expect(fs.Exists(dirOf(other))).To(BeFalse())
 	})
 
+	It("Should return the failed removal of a data channel while the index waits for "+
+		"it, until a later delete asks for the removal again", func(ctx SpecContext) {
+		keys := []cesium.ChannelKey{idx, data}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2),
+			telem.NewSeriesV[int64](1, 2),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		dir := dirOf(data)
+		fs.prefix.Store(&dir)
+		Expect(db.Delete(keys)).To(Succeed())
+		Eventually(errs).Should(Receive(MatchError(errRemoveRefused)))
+		Expect(db.WaitRemoved(ctx, []cesium.ChannelKey{idx})).To(SatisfyAll(
+			MatchError(errRemoveRefused),
+			beMarked(cesium.ErrRemoveFailed),
+		))
+		Expect(fs.Exists(dirOf(idx))).To(BeTrue())
+		fs.prefix.Store(nil)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
+		Eventually(func() (bool, error) { return fs.Exists(dirOf(idx)) }).
+			Should(BeFalse())
+	})
+
 	Context("While a channel names a deleted index", func() {
 		BeforeEach(func() {
 			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
