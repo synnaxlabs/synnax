@@ -213,10 +213,13 @@ today (`sibling.go:87-117`), and it must take it in.
 directory today. The name check, the reserved names, and the module paths all start
 there (`core/pkg/service/arc/placement.go:154-196`,
 `core/pkg/service/arc/modules.go:54-78`), so two projects could not each hold a
-`pressure_interlock`. Phase 10 gives each project a root directory of its own, which is
-made and deleted with the project. The name check then compares entries below one root,
-the reserved names apply to every root, and a module path starts at the project's root
-or at the Core-wide root.
+`pressure_interlock`. Phase 2 gives each project a root directory of its own, in the
+same PR as the `project` field, so no release stores a project's program below the
+Core-wide root. The Core makes the root with the project's first Arc record and deletes
+it with the project. A move between tiers puts the record below the other root. The name
+check then compares entries below one root, and the top level of a project's root with
+the top level of the Core-wide root. The reserved names apply to every root, and a
+module path starts at the project's root or at the Core-wide root.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
@@ -259,8 +262,9 @@ Arc programs have one (`schemas/synnax/channel.oracle:120-126`,
 enumerations, named colors, custom symbols, and ICDs become unique in their folder, or
 in their unit when the type has no folder. Labels, roles, policies, secrets,
 certificates, and projects become unique by name in the Core. A migration at Core start
-renames each duplicate, devices included, with a numbered suffix and reports the renames
-in one status.
+renames each name that breaks one of these rules, devices and view folders included,
+with a numbered suffix, and reports the renames in one status. This covers a project
+view and a Core-wide view that share a top-level name today.
 
 **Links go one way**: A project record points at its own project's records or at
 Core-wide records. A Core-wide record points only at Core-wide records. Nothing points
@@ -272,7 +276,11 @@ that names a missing record and lists it, and the next Core-wide apply creates i
 checks this rule in the write, beside the unique and acyclic checks
 (`gorp/reference.go:116-129`). The schema marks each record's owner field and each link
 that the rule covers, so Gorp knows owners, not projects. A move between tiers that
-would break the rule is refused, and the plan lists the links in the way.
+would break the rule is refused, and the plan lists the links in the way. The check
+covers only the links that a write adds, so a link that an older release stored keeps
+working, such as a panel's link to a view of another project. No path can name its
+target, so an export leaves the link out and lists it, and an apply keeps the record's
+link, as for a marked field (§4.0).
 
 ### 4.3 Devices and wiring
 
@@ -362,12 +370,14 @@ part.
 
 - **Finding the project**: The Core finds the project by the folder that its stored
   commit names (§6.15), then by the `name` in `project.json`. So a project that was
-  renamed in the Console, or in its file, still finds its files. When neither matches,
-  or the two name different projects, the plan asks: create a project, or pick the one
-  that the files belong to. Two folders whose `project.json` holds one name are an
-  error, as when a person copies `stand_3` and forgets to change the name. A path with
-  no `project.json` is an error too, so no apply deletes a project. `project.json` also
-  holds the Console folder of the project.
+  renamed in the Console still finds its files, and so does one whose name changed in a
+  file that stayed in its folder. When a person changes both the folder and the name,
+  neither matches. The plan then asks: create a project, or pick the one that the files
+  belong to. It offers first a project whose stored folder is no longer in the tree. It
+  also asks when the folder and the name point at different projects. Two folders whose
+  `project.json` holds one name are an error, as when a person copies `stand_3` and
+  forgets to change the name. A path with no `project.json` is an error too, so no apply
+  deletes a project. `project.json` also holds the Console folder of the project.
 - **Three trees**: An apply reads three trees. The base is the unit's files at the
   commit last applied, read from the folder that held the unit then. The target is the
   unit's files now. The third is the Core's records. A record changed only in the files
@@ -523,7 +533,7 @@ records and rules, and each is useful alone. Phases 11 to 21 build the tree. Pha
 6, and 7 go in that order for a reason: paths gain an owner, then clients can name a
 project, then a channel can sit in one. So no release between them holds a path that a
 client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark of
-§4.0 and the fold in `Claims`. Phase 10 also gives each project its Arc root. Phase 12
+§4.0 and the fold in `Claims`. Phase 2 also gives each project its Arc root. Phase 12
 also writes calculations and `folder.json`, and Phase 15 writes `project.json` and
 `synnax.json`.
 
@@ -532,10 +542,11 @@ root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Pha
 passes the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
-Core-wide records. Phases 8 and 10 migrate duplicate names at Core start. Bundles from
-v0.62 hold keys, and they still import as copies through the legacy path. The path
-format of SY-6540 (#10874) shipped in no stable release, so Phase 12 may change it.
-Phase 20 adds specs that apply a tree from the last stable release.
+Core-wide records. Phases 8 and 10 migrate the names that break the rules of §4.2 at
+Core start, and Phase 9 keeps stored links as they are. Bundles from v0.62 hold keys,
+and they still import as copies through the legacy path. The path format of SY-6540
+(#10874) shipped in no stable release, so Phase 12 may change it. Phase 20 adds specs
+that apply a tree from the last stable release.
 
 | Phase | Scope                                                     | Touches                                                                                                                                                                      | Depends on                   |
 | ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
