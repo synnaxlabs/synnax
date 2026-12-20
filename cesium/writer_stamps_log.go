@@ -80,8 +80,9 @@ type placer struct {
 	unstored, unstamped uint32
 	pieces              []piece
 	// unsent is the samples of a streamed writer that went ahead and streamed with no
-	// stamps. A later write streams their stamps once the clock stores them.
-	unsent piece
+	// stamps, at most one piece per clock and domain. A later write streams their
+	// stamps once the clock stores them.
+	unsent []piece
 }
 
 // piece is the samples of a write whose stamps touch, and from is the first stamp of
@@ -266,7 +267,8 @@ func (p *placer) following() (state.Ref, bool, error) {
 }
 
 // owe adds to unsent the samples of pc past the first k, whose stamps did not stream
-// with pc. They replace unsent when they do not follow it.
+// with pc. A piece of unsent on the same clock and domain grows to hold them, so no
+// sample loses its stamps. That can stream again the stamps of the samples between.
 func (p *placer) owe(pc piece, k uint32) {
 	if k >= pc.samples {
 		return
@@ -277,13 +279,19 @@ func (p *placer) owe(pc piece, k uint32) {
 		from:      pc.from,
 		clock:     pc.clock,
 	}
-	u := &p.unsent
-	if u.samples > 0 && u.clock == tail.clock &&
-		u.alignment.AddSamples(u.samples) == tail.alignment {
-		u.samples += tail.samples
+	for i := range p.unsent {
+		u := &p.unsent[i]
+		if u.clock != tail.clock ||
+			u.alignment.DomainIndex() != tail.alignment.DomainIndex() {
+			continue
+		}
+		end := tail.alignment.AddSamples(tail.samples)
+		if end > u.alignment.AddSamples(u.samples) {
+			u.samples = end.SampleIndex() - u.alignment.SampleIndex()
+		}
 		return
 	}
-	*u = tail
+	p.unsent = append(p.unsent, tail)
 }
 
 // stop places no later sample on a stamp. It records err for a stored writer, whose
@@ -787,6 +795,11 @@ func (w *logWriter) writeData(
 				return fr, false, err
 			}
 			if stamps.Len() > 0 {
+				// The clock stores the stamps of the samples before p too, and can
+				// have stored them after sendUnsent read them.
+				if fr, err = w.sendUnsent(fr); err != nil {
+					return fr, false, err
+				}
 				fr = fr.Append(p.clock, stamps)
 			}
 			w.stamps.owe(p, uint32(stamps.Len()))
@@ -807,31 +820,36 @@ func (w *logWriter) writeData(
 }
 
 // sendUnsent appends to fr the stored stamps of the unsent samples of a streamed
-// writer, as one series at their alignment, and keeps in unsent the samples whose
-// stamps the clock does not store yet. The writer of the clock can stream those stamps
-// before the samples go ahead of them, and a reader of the data alone drops that frame.
+// writer, as one series per piece at its alignment, and keeps in unsent the samples
+// whose stamps the clock does not store yet. The writer of the clock can stream those
+// stamps before the samples go ahead of them, and a reader of the data alone drops that
+// frame.
 func (w *logWriter) sendUnsent(fr Frame) (Frame, error) {
-	u := &w.stamps.unsent
-	if !w.streamed || u.samples == 0 {
+	if !w.streamed || len(w.stamps.unsent) == 0 {
 		return fr, nil
 	}
 	if w.stamps.misplaced {
-		*u = piece{}
+		w.stamps.unsent = w.stamps.unsent[:0]
 		return fr, nil
 	}
-	stamps, err := w.e.stampSeries(u.clock, u.alignment, u.samples, u.from)
-	if err != nil {
-		return fr, err
+	kept := w.stamps.unsent[:0]
+	for _, u := range w.stamps.unsent {
+		stamps, err := w.e.stampSeries(u.clock, u.alignment, u.samples, u.from)
+		if err != nil {
+			return fr, err
+		}
+		k := uint32(stamps.Len())
+		if k > 0 {
+			fr = fr.Append(u.clock, stamps)
+		}
+		u.alignment, u.samples = u.alignment.AddSamples(k), u.samples-k
+		// A sample that is not ahead has a visible stamp, and so do the samples
+		// before it on its clock.
+		if u.samples > 0 && (w.stamps.ahead || u.clock != w.clock) {
+			kept = append(kept, u)
+		}
 	}
-	k := uint32(stamps.Len())
-	if k > 0 {
-		fr = fr.Append(u.clock, stamps)
-	}
-	u.alignment, u.samples = u.alignment.AddSamples(k), u.samples-k
-	// A sample that is not ahead has a visible stamp, and so do the samples before it.
-	if !w.stamps.ahead {
-		*u = piece{}
-	}
+	w.stamps.unsent = kept
 	return fr, nil
 }
 
