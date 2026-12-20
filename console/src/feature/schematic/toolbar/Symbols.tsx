@@ -426,9 +426,9 @@ const RemoteListItem = (props: RemoteListItemProps): ReactElement | null => {
 const remoteListItem = Component.renderProp(RemoteListItem);
 
 const RemoteSymbolListContextMenu = ({
-  ...rest
+  keys,
 }: Menu.ContextMenuMenuProps): ReactElement => {
-  const firstKey = rest.keys[0];
+  const firstKey = keys[0];
   const item = List.useItem<schematic.symbol.Key, schematic.symbol.Symbol>(firstKey);
   const canRename = Access.useUpdateGranted(schematic.symbol.resourceID(firstKey));
   const canDelete = Access.useDeleteGranted(schematic.symbol.resourceID(firstKey));
@@ -469,14 +469,6 @@ const RemoteSymbolListContextMenu = ({
   );
 };
 
-const useCreateSymbol = (selectedGroup: string) => {
-  const openEdit = Symbol.Edit.useModal();
-  const handleCreateSymbol = () => {
-    openEdit({ group: selectedGroup });
-  };
-  return handleCreateSymbol;
-};
-
 // The key of the cell that ends a custom group's grid and creates a symbol in it.
 const NEW_SYMBOL_KEY = "new-symbol";
 
@@ -485,7 +477,7 @@ interface NewSymbolCellProps {
 }
 
 const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
-  const createSymbol = useCreateSymbol(groupKey);
+  const openEdit = Symbol.Edit.useModal();
   return (
     <Button.Button
       variant="text"
@@ -497,7 +489,7 @@ const NewSymbolCell = ({ groupKey }: NewSymbolCellProps): ReactElement => {
         CSS.BE("schematic-symbols", "button"),
         CSS.BE("schematic-symbols", "new"),
       )}
-      onClick={createSymbol}
+      onClick={() => openEdit({ group: groupKey })}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();

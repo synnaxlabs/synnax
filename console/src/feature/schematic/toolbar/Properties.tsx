@@ -92,6 +92,13 @@ const SchematicConfig = (): ReactElement => {
 const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   const { add, hasJacket, hasCoil, coilHint, hasAgitator, canMount, locked } =
     Schematic.useAccessories(nodeKey);
+  const reasonOf = (kind: string, attached: boolean): string | undefined => {
+    if (attached) return "Already attached";
+    if (locked) return "Tank locked";
+    if (kind === "coil") return coilHint;
+    if (kind === "agitator" && !canMount) return "No free mount on top";
+    return undefined;
+  };
   return (
     <Form.Section title="Accessories">
       {(
@@ -101,15 +108,7 @@ const Accessories = ({ nodeKey }: { nodeKey: string }): ReactElement => {
           ["agitator", "Agitator", hasAgitator],
         ] as const
       ).map(([kind, label, attached]) => {
-        const reason = attached
-          ? "Already attached"
-          : locked
-            ? "Tank locked"
-            : kind === "coil"
-              ? coilHint
-              : kind === "agitator" && !canMount
-                ? "No free mount on top"
-                : undefined;
+        const reason = reasonOf(kind, attached);
         return (
           <Button.Button
             key={kind}
