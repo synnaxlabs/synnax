@@ -260,6 +260,7 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 			),
 		)
 		Eventually(disk.waiting).Should(Receive())
+		awaitSwitchArmed(fake)
 		base := fake.Pending()
 		Expect(db.CreateChannel(
 			ctx,

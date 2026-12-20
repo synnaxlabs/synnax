@@ -118,6 +118,7 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				cesium.WithGCConfig(cesium.GCConfig{Rate: telem.Size(total / 2)}),
 			)
 			Eventually(gate.waiting).Should(Receive())
+			awaitSwitchArmed(fake)
 			// The other timers of the clock start with the DB, before the pass.
 			base = fake.Pending()
 		})
