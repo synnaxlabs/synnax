@@ -26,10 +26,6 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Value(&d.Connection, c.Next())
 	case "identifier":
 		return patch.Value(&d.Identifier, c.Next())
-	case "read_index":
-		return patch.OptionalValue(&d.ReadIndex, c.Next())
-	case "write_state_index":
-		return patch.OptionalValue(&d.WriteStateIndex, c.Next())
 	case "model":
 		return patch.Value(&d.Model, c.Next())
 	case "ports":

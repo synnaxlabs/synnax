@@ -49,8 +49,31 @@ const renderRead = async (taskKey: string) => {
   return rendered;
 };
 
+const deploy = async (device: string, channels: LabJack.Task.ReadChannel[]) => {
+  const draft = await createDraft(device, channels);
+  const { container, unmount } = await renderRead(draft.key);
+  const task = await deployAndAwaitTask(
+    client,
+    container,
+    draft.key,
+    LabJack.Task.READ_SCHEMAS,
+  );
+  unmount();
+  return task;
+};
+
+const failDeploy = async (device: string, channels: LabJack.Task.ReadChannel[]) => {
+  const draft = await createDraft(device, channels);
+  const { container, unmount } = await renderRead(draft.key);
+  await clickFailedDeploy(container);
+  return unmount;
+};
+
+const takenIndexMessage = (name: string): RegExp =>
+  new RegExp(`A channel named ${name} already exists. Rename or delete it`);
+
 describe("Read with typed devices", () => {
-  it("should keep a new index when a later step of configure fails", async () => {
+  it("should delete the new index when a channel name is taken", async () => {
     const key = await createTypedLabJackDevice(client);
     const { identifier } = await client.labjack.devices.retrieve({ key });
     await client.channels.create({
@@ -62,20 +85,67 @@ describe("Read with typed devices", () => {
     const first = await renderRead(refused.key);
     await clickFailedDeploy(first.container);
     first.unmount();
-    const { readIndex } = await client.labjack.devices.retrieve({ key });
-    expect(readIndex).toBeDefined();
+    expect(await client.channels.retrieve({ name: [`${identifier}_time`] })).toEqual(
+      [],
+    );
 
     const allowed = await createDraft(key, [createAnalogReadChannel("AIN0")]);
     const second = await renderRead(allowed.key);
-    await deployAndAwaitTask(
+    const task = await deployAndAwaitTask(
       client,
       second.container,
       allowed.key,
       LabJack.Task.READ_SCHEMAS,
     );
     second.unmount();
-    const after = await client.labjack.devices.retrieve({ key });
-    expect(after.readIndex).toBe(readIndex);
+    const ain0 = await client.channels.retrieve(task.config.channels[0].channel);
+    const index = await client.channels.retrieve(ain0.index);
+    expect(index.name).toBe(`${identifier}_time`);
+  });
+
+  it("should give a new port the index after the index is renamed", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    const first = await deploy(key, [createAnalogReadChannel("AIN0")]);
+    const ain0 = await client.channels.retrieve(first.config.channels[0].channel);
+    await client.channels.rename(ain0.index, `${identifier}_clock`);
+    const second = await deploy(key, [
+      createAnalogReadChannel("AIN0"),
+      createAnalogReadChannel("AIN1"),
+    ]);
+    const ain1 = await client.channels.retrieve(second.config.channels[1].channel);
+    expect(ain1.index).toBe(ain0.index);
+    expect(await client.channels.retrieve({ name: [`${identifier}_time`] })).toEqual(
+      [],
+    );
+  });
+
+  it("should name the index when every channel on it is deleted", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    const first = await deploy(key, [createAnalogReadChannel("AIN0")]);
+    const ain0 = await client.channels.retrieve(first.config.channels[0].channel);
+    await client.channels.delete(ain0.key);
+    const unmount = await failDeploy(key, [createAnalogReadChannel("AIN0")]);
+    await screen.findByText(takenIndexMessage(`${identifier}_time`));
+    unmount();
+    const index = await client.channels.retrieve(ain0.index);
+    expect(index.name).toBe(`${identifier}_time`);
+  });
+
+  it("should refuse a second device with the same identifier", async () => {
+    const first = await createTypedLabJackDevice(client);
+    const { identifier } = await client.labjack.devices.retrieve({ key: first });
+    const second = await createTypedLabJackDevice(client, { identifier });
+    const owned = await deploy(first, [createAnalogReadChannel("AIN0")]);
+    const ain0 = await client.channels.retrieve(owned.config.channels[0].channel);
+    const unmount = await failDeploy(second, [createAnalogReadChannel("AIN0")]);
+    await screen.findByText(takenIndexMessage(`${identifier}_time`));
+    unmount();
+    const index = await client.channels.retrieve(ain0.index);
+    expect(index.name).toBe(`${identifier}_time`);
+    const dev = await client.labjack.devices.retrieve({ key: second });
+    expect(dev.ports.analogInput).toEqual({});
   });
 
   it("should keep the Mux80 when a task that reads it adds an address line", async () => {
