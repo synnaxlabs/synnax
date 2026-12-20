@@ -11,6 +11,7 @@ package can_test
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -169,6 +170,25 @@ var _ = Describe("Service", func() {
 		}
 	}
 
+	// polled returns an entry of Speed that sends a request of each of frames, which
+	// hold the fields of a frame request that are not their defaults.
+	polled := func(frames ...map[string]any) map[string]any {
+		e := entry(engine, speed)
+		e["key"] = "polled"
+		e["requests"] = lo.Map(frames, func(f map[string]any, i int) any {
+			return lo.Assign(
+				map[string]any{
+					"key":  strconv.Itoa(i),
+					"type": "frame",
+					"id":   0x7DF,
+					"data": []byte{2, 1, 12},
+				},
+				f,
+			)
+		})
+		return e
+	}
+
 	// readConfig returns a read config of dev with entries.
 	readConfig := func(dev canbus.Key, entries ...any) msgpack.EncodedJSON {
 		return msgpack.EncodedJSON{"device": dev, "entries": entries}
@@ -219,6 +239,16 @@ var _ = Describe("Service", func() {
 		return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
 			Path: []string{"config", path}, Value: value,
 		})).Next()}
+	}
+
+	// setBus edits the bus of key so that the value at path is value.
+	setBus := func(ctx context.Context, key canbus.Key, value any, path ...string) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Buses.NewWriter(tx).Apply(ctx, key, canbus.NewSetAction(
+				canbus.SetPayload{Path: path, Value: value},
+			))
+		})).To(Succeed())
 	}
 
 	// makeSpeedFD edits the ICD Engine so that Speed is a CAN FD frame.
@@ -306,7 +336,118 @@ var _ = Describe("Service", func() {
 				}, "entries.1.messages.0.message: message Door of ICD Body matches "+
 					"the same CAN ID 0x100 as message Speed of ICD Engine, so the task "+
 					"cannot tell their frames apart"),
+			Entry("that sends a request on a listen-only bus",
+				func() msgpack.EncodedJSON {
+					return readConfig(listener, polled(nil))
+				}, "device: CAN bus Listener is listen-only, so a read task cannot "+
+					"send requests on it"),
+			Entry("with a request whose ID is past 11 bits",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, polled(map[string]any{"id": 0x800}))
+				}, "entries.0.requests.0.id: CAN ID 0x800 exceeds 0x7FF, the maximum "+
+					"standard ID"),
+			Entry("with a request whose ID is past 29 bits",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, polled(nil, map[string]any{
+						"id": 0x20000000, "extended": true,
+					}))
+				}, "entries.0.requests.1.id: CAN ID 0x20000000 exceeds 0x1FFFFFFF, "+
+					"the maximum extended ID"),
+			Entry("with a request that switches bitrates without CAN FD",
+				func() msgpack.EncodedJSON {
+					return readConfig(fd, polled(map[string]any{
+						"bitrate_switched": true,
+					}))
+				}, "entries.0.requests.0.bitrate_switched: only a CAN FD frame can "+
+					"switch bitrates"),
+			Entry("with a CAN FD request on a bus with no CAN FD",
+				func() msgpack.EncodedJSON {
+					return readConfig(classic, polled(map[string]any{"fd": true}))
+				}, "entries.0.requests.0.fd: the request is a CAN FD frame, but CAN "+
+					"bus Bus has no CAN FD"),
+			Entry("with a request of more bytes than a classic frame holds",
+				func() msgpack.EncodedJSON {
+					return readConfig(fd, polled(map[string]any{
+						"data": make([]byte, 9),
+					}))
+				}, "entries.0.requests.0.data: a classic CAN frame holds at most 8 "+
+					"bytes, not 9"),
+			Entry("with a CAN FD request of a length between two of CAN FD",
+				func() msgpack.EncodedJSON {
+					return readConfig(fd, polled(map[string]any{
+						"fd": true, "data": make([]byte, 33),
+					}))
+				}, "entries.0.requests.0.data: no CAN FD frame holds exactly 33 bytes, "+
+					"so send 48"),
+			Entry("with a CAN FD request of more bytes than a CAN FD frame holds",
+				func() msgpack.EncodedJSON {
+					return readConfig(fd, polled(map[string]any{
+						"fd": true, "data": make([]byte, 65),
+					}))
+				}, "entries.0.requests.0.data: a CAN FD frame holds at most 64 bytes, "+
+					"not 65"),
 		)
+
+		It("Should save requests with the largest ID and data of each kind of frame",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(fd, polled(
+					map[string]any{"id": 0x7FF, "data": make([]byte, 8)},
+					map[string]any{"id": 0x1FFFFFFF, "extended": true},
+					map[string]any{
+						"fd": true, "bitrate_switched": true, "data": make([]byte, 64),
+					},
+				))))
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
+					To(HaveExactElements(HaveKeyWithValue("requests", HaveLen(3))))
+			})
+
+		It("Should skip the requests of a disabled entry", func(ctx SpecContext) {
+			disabled := polled(map[string]any{"id": 0x800})
+			disabled["disabled"] = true
+			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(listener, disabled)))
+		})
+
+		Describe("After an edit keeps the bus from sending a request", func() {
+			It("Should report the problem on the task status, and accept a save that "+
+				"keeps it", func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(
+					ctx, svc.Read, readConfig(classic, polled(nil)),
+				))
+				setBus(ctx, classic, true, "listen_only")
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(
+					"CAN bus Bus is listen-only, so a read task cannot send requests " +
+						"on it",
+				))
+				MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
+					"entries", polled(nil), entry(body, window),
+				)))
+			})
+
+			It("Should refuse a save that adds another CAN FD request to a bus that "+
+				"lost CAN FD", func(ctx SpecContext) {
+				request := map[string]any{"fd": true}
+				key := MustSucceed(tasks.Create(
+					ctx, svc.Read, readConfig(fd, polled(request)),
+				))
+				setBus(ctx, fd, nil, "fd")
+				Expect(taskStatus(ctx, key).Description).To(ContainSubstring(
+					"The request is a CAN FD frame, but CAN bus FD bus has no CAN FD",
+				))
+				MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
+					"entries", polled(request, nil),
+				)))
+				Expect(svc.Read.Edit(ctx, db, key, "", setList(
+					"entries", polled(request, nil, request),
+				))).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"entries.0.requests.2.fd: the request is a CAN FD frame",
+					)),
+				))
+			})
+		})
 
 		It("Should save a message with no CAN identifier and report on the task "+
 			"status that the task cannot start", func(ctx SpecContext) {
@@ -517,24 +658,12 @@ var _ = Describe("Service", func() {
 			key := MustSucceed(tasks.Create(
 				ctx, svc.Write, writeConfig(classic, engine, speed),
 			))
-			setListenOnly := func(on bool) {
-				GinkgoHelper()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Buses.NewWriter(tx).Apply(
-						ctx,
-						classic,
-						canbus.NewSetAction(canbus.SetPayload{
-							Path: []string{"listen_only"}, Value: on,
-						}),
-					)
-				})).To(Succeed())
-			}
-			setListenOnly(true)
+			setBus(ctx, classic, true, "listen_only")
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring("CAN bus Bus is listen-only"))
-			setListenOnly(false)
+			setBus(ctx, classic, false, "listen_only")
 			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
 		},
 	)

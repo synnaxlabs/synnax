@@ -11,6 +11,7 @@ package can
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/samber/lo"
@@ -43,9 +44,10 @@ type bound struct {
 	icd     icd.ICD
 }
 
-// read checks cfg. A CAN FD message needs a bus with CAN FD, and no two messages can
-// match the same frame. A message with no CAN identifier passes, and readStart refuses
-// it. read goes on past each error that keep, when not nil, keeps.
+// read checks cfg. A CAN FD message needs a bus with CAN FD, no two messages can match
+// the same frame, and the bus must be able to send each request. A message with no CAN
+// identifier passes, and readStart refuses it. read goes on past each error that keep,
+// when not nil, keeps.
 func (c checker) read(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -54,6 +56,9 @@ func (c checker) read(
 ) error {
 	b, err := c.bus(ctx, snap, cfg.Device)
 	if err != nil {
+		return err
+	}
+	if err = checkRequests(cfg, b, keep); err != nil {
 		return err
 	}
 	msgs, err := c.messages(ctx, snap, readRefs(cfg))
@@ -274,6 +279,90 @@ func pass(keep config.Keep, err error) error {
 		return nil
 	}
 	return err
+}
+
+// checkRequests returns a validation error when a listen-only b must send the requests
+// of cfg, or when a request is not a frame that b can send. It skips the disabled
+// entries, and the checks against b when b is nil. It goes on past each error that
+// keep, when not nil, keeps.
+func checkRequests(cfg *ReadConfig, b *canbus.Bus, keep config.Keep) error {
+	sends := lo.SomeBy(cfg.Entries, func(e ReadEntry) bool {
+		return !e.Disabled && len(e.Requests) > 0
+	})
+	if sends && b != nil && b.ListenOnly {
+		if err := pass(keep, validate.PathedError(validate.Errorf(
+			"CAN bus %s is listen-only, so a read task cannot send requests on it",
+			b.Name,
+		), "device")); err != nil {
+			return err
+		}
+	}
+	for i, e := range cfg.Entries {
+		if e.Disabled {
+			continue
+		}
+		for j, r := range e.Requests {
+			f, ok := r.Variant.(FrameRequest)
+			if !ok {
+				continue
+			}
+			for _, problem := range frameProblems(f, b) {
+				if err := pass(keep, validate.PathedError(
+					problem, "entries", strconv.Itoa(i), "requests", strconv.Itoa(j),
+				)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// fdLengths are the lengths of a CAN FD frame with more data than a classic one.
+var fdLengths = [...]int{12, 16, 20, 24, 32, 48, 64}
+
+// frameProblems returns a validation error at the path of each value of f that keeps a
+// bus from sending it. It skips the check against b when b is nil.
+func frameProblems(f FrameRequest, b *canbus.Bus) []error {
+	var problems []error
+	addf := func(field, format string, args ...any) {
+		problems = append(
+			problems,
+			validate.PathedError(validate.Errorf(format, args...), field),
+		)
+	}
+	limit, kind := uint32(icd.MaxStandardCANID), "standard"
+	if f.Extended {
+		limit, kind = icd.MaxExtendedCANID, "extended"
+	}
+	if f.ID > limit {
+		addf("id", "CAN ID 0x%X exceeds 0x%X, the maximum %s ID", f.ID, limit, kind)
+	}
+	if f.BitrateSwitched && !f.Fd {
+		addf("bitrate_switched", "only a CAN FD frame can switch bitrates")
+	}
+	if f.Fd && b != nil && b.Fd == nil {
+		addf(
+			"fd",
+			"the request is a CAN FD frame, but CAN bus %s has no CAN FD",
+			b.Name,
+		)
+	}
+	if n := len(f.Data); n > icd.MaxCANLength {
+		i, ok := slices.BinarySearch(fdLengths[:], n)
+		switch {
+		case !f.Fd:
+			addf("data", "a classic CAN frame holds at most %d bytes, not %d",
+				icd.MaxCANLength, n)
+		case i == len(fdLengths):
+			addf("data", "a CAN FD frame holds at most %d bytes, not %d",
+				fdLengths[i-1], n)
+		case !ok:
+			addf("data", "no CAN FD frame holds exactly %d bytes, so send %d",
+				n, fdLengths[i])
+		}
+	}
+	return problems
 }
 
 // checkSingleFrame returns a validation error when a message with id can cross the bus

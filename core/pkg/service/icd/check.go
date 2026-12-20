@@ -27,10 +27,13 @@ import (
 )
 
 const (
-	maxStandardCANID = 0x7FF
-	maxExtendedCANID = 0x1FFFFFFF
-	maxCANLength     = 8
-	maxCANFDLength   = 64
+	// MaxStandardCANID is the largest 11-bit CAN identifier.
+	MaxStandardCANID = 0x7FF
+	// MaxExtendedCANID is the largest 29-bit CAN identifier.
+	MaxExtendedCANID = 0x1FFFFFFF
+	// MaxCANLength is the most bytes that a classic CAN frame holds.
+	MaxCANLength   = 8
+	maxCANFDLength = 64
 	// maxJ1939Length is the most bytes the J1939-21 transport protocol joins: 255
 	// frames of 7 bytes.
 	maxJ1939Length = 1785
@@ -820,9 +823,9 @@ func (c *checker) checkIdentifier(
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		limit := uint32(maxStandardCANID)
+		limit := uint32(MaxStandardCANID)
 		if id.Extended {
-			limit = maxExtendedCANID
+			limit = MaxExtendedCANID
 		}
 		if id.ID > limit {
 			c.addf(
@@ -1066,7 +1069,7 @@ func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
 	if id.Fd {
 		return maxCANFDLength, "a CAN frame"
 	}
-	return maxCANLength, "a CAN frame"
+	return MaxCANLength, "a CAN frame"
 }
 
 // multiFrame reports whether a message with the given identifier can cross the bus in
