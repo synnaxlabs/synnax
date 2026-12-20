@@ -522,9 +522,16 @@ names no clock key.
   (§4.8). A `time_of` writer's relay frame holds the stored stamps that the writer waits
   for (RFC 0121 §5.8). The storage iterator adds, per chunk and clock, the stamps of the
   alignment ranges of its data series, within the chunk size. A reduced read reduces
-  them as it does the data. The sources, the filters, and the encoder use one test: a
-  time series is in a frame only beside a data series of the same frame that names its
-  clock.
+  them as it does the data. The sources and the filters use one test: a time series is
+  in a frame only beside a data series of the same frame that names its clock, or while
+  the reader is owed the clock. An earlier frame owes a reader a clock when a data
+  series that the reader keeps goes past the stamps of the clock in that frame: a writer
+  on stored stamps streams its samples ahead of the stamps that are visible to it, and
+  the writer of the clock streams the rest later in a frame of its own. The write tap
+  and each streamer keep the time series of an owed clock until they reach the end of
+  that data series. A reader stops being owed the clock at that end, when the time
+  series of the clock start a later domain, or when the reader changes its keys. The
+  encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
