@@ -387,8 +387,11 @@ type start struct {
 // when that log is lost. It returns false when no log holds an entry after the head.
 func (r *recovery) firstLog() (start, bool, error) {
 	b, _, prev, ok, err := r.headLog()
+	if err == nil {
+		return start{b, log.FramesStart, r.first, prev}, ok, nil
+	}
 	if !errors.Is(err, place.ErrCorrupt) {
-		return start{b, log.FramesStart, r.first, prev}, ok, err
+		return start{}, false, err
 	}
 	r.gen, r.pos = r.head.Generation-1, log.Position{Sequence: r.covered + 1}
 	return r.passLost(r.pos.Sequence, err)

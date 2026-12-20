@@ -37,8 +37,9 @@ type Report struct {
 	// than its oldest log. Only a lost head held a delete between the two, so samples
 	// that it deleted can be back.
 	Revived []Revived
-	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
-	// order. A root with none, no bad part, no bad file, and no buried segment opens.
+	// BadFrames holds each bad frame of the logs that a valid frame or a later log
+	// follows, in log order. A root with none, no bad part, no bad file, and no buried
+	// segment opens.
 	BadFrames []BadFrame
 	// BadParts holds each part of the head that does not read, or each part file of a
 	// root whose heads and logs are lost, in order of identity. The repair writes the
@@ -92,7 +93,7 @@ func (r *Report) needed() bool {
 		len(r.Buried) > 0
 }
 
-// BadFrame is a bad frame of a log, which a valid frame follows.
+// BadFrame is a bad frame of a log, which a valid frame or a later log follows.
 type BadFrame struct {
 	// Generation is the generation of the log, and Offset the end of the valid frame
 	// before the bad frame, where the bad bytes can start.
@@ -379,8 +380,11 @@ func openRepair(o *options) (*repairer, error) {
 		aside:    set.New[uint64](),
 	}
 	rp.rep.BadFiles = bad
-	if err = rp.open(snapshot); err != nil || r.headless != nil {
-		return rp, err
+	if err = rp.open(snapshot); err != nil {
+		return nil, err
+	}
+	if r.headless != nil {
+		return rp, nil
 	}
 	if err = rp.own(r.parts); err != nil {
 		return nil, err
