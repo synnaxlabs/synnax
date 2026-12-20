@@ -959,12 +959,15 @@ describe("Schematic tab content", () => {
           fireEvent.keyDown(getCanvas(), held);
           fireEvent.keyUp(getCanvas(), held);
         });
-        await waitFor(async () =>
-          expect(await retrieveConfigs(key)).toMatchObject({
-            rate: { states: [{ ...rate, bounds: { lower: 0, upper: 20 } }] },
-            state: { states: [state] },
-          }),
-        );
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.rate, configs.state]).toEqual([
+            expect.objectContaining({
+              states: [{ ...rate, bounds: { lower: 0, upper: 20 } }],
+            }),
+            expect.objectContaining({ states: [state] }),
+          ]);
+        });
       });
 
       it("should leave Mod+Alt+C to the browser outside the canvas", async () => {
