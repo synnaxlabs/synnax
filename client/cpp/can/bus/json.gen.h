@@ -234,10 +234,29 @@ inline x::json::json KvaserAdapter::to_json() const {
     return j;
 }
 
+inline GsUSBAdapter GsUSBAdapter::parse(x::json::Parser parser) {
+    GsUSBAdapter result;
+    result.serial = parser.field<std::string>("serial");
+    result.interface = parser.field<std::uint8_t>("interface");
+    result.backend = parser.field<std::string>("backend");
+    if (!parser.field_has_err("serial") && result.serial.empty())
+        parser.field_err("serial", "This field is required");
+    return result;
+}
+
+inline x::json::json GsUSBAdapter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["serial"] = this->serial;
+    j["interface"] = this->interface;
+    j["backend"] = this->backend;
+    return j;
+}
+
 inline Adapter parse_adapter(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("backend");
     if (discriminator == "socketcan") return SocketcanAdapter::parse(parser);
     if (discriminator == "kvaser") return KvaserAdapter::parse(parser);
+    if (discriminator == "gs_usb") return GsUSBAdapter::parse(parser);
     parser.field_err("backend", "unknown Adapter backend: " + discriminator);
     return {};
 }

@@ -101,6 +101,19 @@ func (a *Adapter) Patch(c patch.Cursor) error {
 		}
 		a.Variant = v
 		return nil
+	case GsUSBAdapter:
+		c, ok := c.Guard("backend", "gs_usb")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "backend" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
 	default:
 		return patch.Absent(a, c, "backend")
 	}
@@ -125,6 +138,18 @@ func (ka *KvaserAdapter) Patch(c patch.Cursor) error {
 		return patch.Value(&ka.Serial, c.Next())
 	case "interface":
 		return patch.Value(&ka.Interface, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (gusba *GsUSBAdapter) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "serial":
+		return patch.Value(&gusba.Serial, c.Next())
+	case "interface":
+		return patch.Value(&gusba.Interface, c.Next())
 	default:
 		return c.UnknownField()
 	}

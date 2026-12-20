@@ -28,6 +28,9 @@ const (
 	BackendSocketcan Backend = versions.BackendSocketcan
 	// BackendKvaser reaches the bus through Kvaser's CANlib library on Windows.
 	BackendKvaser Backend = versions.BackendKvaser
+	// BackendGsUSB reaches the bus through a USB adapter with candleLight firmware,
+	// such as the CANable 2, on Windows.
+	BackendGsUSB Backend = versions.BackendGsUSB
 )
 
 // FD configures the CAN FD data phase of a bus.
@@ -60,6 +63,10 @@ type SocketcanAdapter = versions.SocketcanAdapter
 
 // KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows.
 type KvaserAdapter = versions.KvaserAdapter
+
+// GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware, such as
+// the CANable 2, on Windows.
+type GsUSBAdapter = versions.GsUSBAdapter
 
 // State is the state of a bus, as the Driver that opens it sees it.
 type State = versions.State

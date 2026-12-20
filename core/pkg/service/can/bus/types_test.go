@@ -42,6 +42,7 @@ var _ = Describe("Bus", func() {
 	}
 
 	kvaser := bus.KvaserAdapter{Ean: "73-30130-01424-4", Serial: 21728, Interface: 1}
+	gsUSB := bus.GsUSBAdapter{Serial: "0042002F3033510D35323839", Interface: 1}
 
 	DescribeTable(
 		"Should keep the bus through JSON",
@@ -53,6 +54,9 @@ var _ = Describe("Bus", func() {
 		Entry("with a SocketCAN adapter", valid),
 		Entry("with a Kvaser adapter", with(func(b *bus.Bus) {
 			b.Adapter = bus.Adapter{Variant: kvaser}
+		})),
+		Entry("with a gs_usb adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: gsUSB}
 		})),
 	)
 
@@ -93,6 +97,9 @@ var _ = Describe("Bus", func() {
 				Variant: bus.KvaserAdapter{Ean: "00-00000-00000-0"},
 			}
 		})),
+		Entry("with a gs_usb adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: gsUSB}
+		})),
 	)
 
 	DescribeTable(
@@ -123,6 +130,11 @@ var _ = Describe("Bus", func() {
 				Serial: 1 << 53,
 			}}
 		}), "adapter.serial"),
+		Entry("with a gs_usb adapter that has no serial number", with(
+			func(b *bus.Bus) {
+				b.Adapter = bus.Adapter{Variant: bus.GsUSBAdapter{}}
+			},
+		), "adapter.serial"),
 		Entry("with a bitrate of zero", with(func(b *bus.Bus) {
 			b.Bitrate = 0
 		}), "bitrate"),

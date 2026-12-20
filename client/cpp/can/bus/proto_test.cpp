@@ -50,6 +50,13 @@ TEST(Bus, RoundTripsKvaserProto) {
     x::testutil::expect_proto_round_trip(b);
 }
 
+/// @brief it should round trip a bus on a gs_usb adapter through protobuf.
+TEST(Bus, RoundTripsGsUSBProto) {
+    auto b = new_bus();
+    b.adapter = GsUSBAdapter{.serial = "0042002F3033510D35323839", .interface = 1};
+    x::testutil::expect_proto_round_trip(b);
+}
+
 /// @brief it should reject a protobuf bus whose adapter has no variant.
 TEST(Bus, RejectsAdapterWithNoVariantProto) {
     auto pb = ASSERT_NIL_P(new_bus().to_proto());

@@ -104,6 +104,7 @@ backend_to_pb(const std::string &cpp) {
         {
             {BACKEND_SOCKETCAN, ::service::can_bus::pb::BACKEND_SOCKETCAN},
             {BACKEND_KVASER, ::service::can_bus::pb::BACKEND_KVASER},
+            {BACKEND_GS_USB, ::service::can_bus::pb::BACKEND_GS_USB},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -118,6 +119,8 @@ backend_from_pb(::service::can_bus::pb::Backend pb) {
             return {BACKEND_SOCKETCAN, x::errors::NIL};
         case ::service::can_bus::pb::BACKEND_KVASER:
             return {BACKEND_KVASER, x::errors::NIL};
+        case ::service::can_bus::pb::BACKEND_GS_USB:
+            return {BACKEND_GS_USB, x::errors::NIL};
         default:
             return {
                 {},
@@ -530,6 +533,22 @@ KvaserAdapter::from_proto(const ::service::can_bus::pb::AdapterKvaserPayload &pb
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::can_bus::pb::AdapterGsUsbPayload, x::errors::Error>
+GsUSBAdapter::to_proto() const {
+    ::service::can_bus::pb::AdapterGsUsbPayload pb;
+    pb.set_serial(this->serial);
+    pb.set_interface(this->interface);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<GsUSBAdapter, x::errors::Error>
+GsUSBAdapter::from_proto(const ::service::can_bus::pb::AdapterGsUsbPayload &pb) {
+    GsUSBAdapter cpp;
+    cpp.serial = pb.serial();
+    cpp.interface = pb.interface();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::can_bus::pb::Adapter, x::errors::Error>
 to_proto(const Adapter &value) {
     ::service::can_bus::pb::Adapter pb;
@@ -542,6 +561,8 @@ to_proto(const Adapter &value) {
                 *pb.mutable_socketcan() = inner;
             else if constexpr (std::is_same_v<V, KvaserAdapter>)
                 *pb.mutable_kvaser() = inner;
+            else if constexpr (std::is_same_v<V, GsUSBAdapter>)
+                *pb.mutable_gs_usb() = inner;
             return x::errors::NIL;
         },
         value
@@ -559,6 +580,11 @@ adapter_from_proto(const ::service::can_bus::pb::Adapter &pb) {
         }
         case ::service::can_bus::pb::Adapter::kKvaser: {
             auto [v, err] = KvaserAdapter::from_proto(pb.kvaser());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::can_bus::pb::Adapter::kGsUsb: {
+            auto [v, err] = GsUSBAdapter::from_proto(pb.gs_usb());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }

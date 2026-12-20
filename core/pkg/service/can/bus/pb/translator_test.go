@@ -75,6 +75,15 @@ var _ = Describe("Translator", func() {
 		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
 	})
 
+	It("Should round trip a bus on a gs_usb adapter", func() {
+		b := newBus()
+		b.Adapter = bus.Adapter{Variant: bus.GsUSBAdapter{
+			Serial:    "0042002F3033510D35323839",
+			Interface: 1,
+		}}
+		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))
+	})
+
 	It("Should reject a protobuf adapter with no variant", func() {
 		encoded := MustSucceed(pb.BusToPB(newBus()))
 		encoded.Adapter = &pb.Adapter{}

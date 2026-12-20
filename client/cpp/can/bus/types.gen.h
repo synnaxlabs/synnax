@@ -37,6 +37,7 @@ class RetrieveResponse;
 
 namespace service::can_bus::pb {
 class Adapter;
+class AdapterGsUsbPayload;
 class AdapterKvaserPayload;
 class AdapterSocketcanPayload;
 class Bus;
@@ -67,6 +68,7 @@ constexpr const char *ORDER_FIELD_NAME = "name";
 
 constexpr const char *BACKEND_SOCKETCAN = "socketcan";
 constexpr const char *BACKEND_KVASER = "kvaser";
+constexpr const char *BACKEND_GS_USB = "gs_usb";
 
 using Key = x::uuid::UUID;
 
@@ -196,8 +198,29 @@ struct KvaserAdapter {
     from_proto(const ::service::can_bus::pb::AdapterKvaserPayload &pb);
 };
 
+/// @brief GsUSBAdapter reaches the bus through a USB adapter with candleLight firmware,
+/// such as the CANable 2, on Windows.
+struct GsUSBAdapter {
+    std::string backend = BACKEND_GS_USB;
+    /// @brief serial is the serial number that the adapter reports over USB.
+    std::string serial;
+    /// @brief interface is the number of the CAN interface on the adapter. The first
+    /// interface is 0.
+    std::uint8_t interface = 0;
+
+    static GsUSBAdapter parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::can_bus::pb::AdapterGsUsbPayload;
+    [[nodiscard]] std::
+        pair<::service::can_bus::pb::AdapterGsUsbPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<GsUSBAdapter, x::errors::Error>
+    from_proto(const ::service::can_bus::pb::AdapterGsUsbPayload &pb);
+};
+
 /// @brief Adapter is the CAN adapter that the Driver opens to reach a bus.
-using Adapter = std::variant<SocketcanAdapter, KvaserAdapter>;
+using Adapter = std::variant<SocketcanAdapter, KvaserAdapter, GsUSBAdapter>;
 
 Adapter parse_adapter(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Adapter &value);

@@ -34,6 +34,7 @@ enum Backend {
   BACKEND_UNSPECIFIED = 0;
   BACKEND_SOCKETCAN = 1;
   BACKEND_KVASER = 2;
+  BACKEND_GS_USB = 3;
 }
 
 // FD configures the CAN FD data phase of a bus.
@@ -156,11 +157,19 @@ message AdapterKvaserPayload {
   // 0.
   uint32 interface = 3;
 }
+message AdapterGsUsbPayload {
+  // serial is the serial number that the adapter reports over USB.
+  string serial = 1;
+  // interface is the number of the CAN interface on the adapter. The first interface is
+  // 0.
+  uint32 interface = 2;
+}
 
 // Adapter is the CAN adapter that the Driver opens to reach a bus.
 message Adapter {
   oneof variant {
     AdapterSocketcanPayload socketcan = 1;
     AdapterKvaserPayload kvaser = 2;
+    AdapterGsUsbPayload gs_usb = 3;
   }
 }
