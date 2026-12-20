@@ -1739,6 +1739,105 @@ var _ = Describe("Engine", func() {
 				Expect(sent).To(Equal(stored))
 			})
 
+			It("Should send the values that a writer commits after the stream falls "+
+				"behind", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				tick := func(i int) {
+					GinkgoHelper()
+					write(ctx, idx, []telem.TimeStamp{at(i)},
+						map[channel.Key]telem.Series{
+							other.Key(): telem.NewSeriesV(float64(i)),
+						})
+				}
+				tick(1)
+				tick(2)
+				Eventually(func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}).Should(HaveLen(2))
+				server.Pause()
+				// More frames than the live buffer holds, so the stream falls behind.
+				for i := 3; i <= 3000; i++ {
+					tick(i)
+				}
+				values := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					Start:            at(1),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(false),
+				}))
+				Expect(MustSucceed(values.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(1.0, 2.0),
+				)))).To(BeTrue())
+				_, authorized := MustSucceed2(values.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(MustSucceed(values.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(3.0, 4.0),
+				)))).To(BeTrue())
+				server.Resume()
+				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
+				Eventually(chPoints).WithTimeout(5 * time.Second).Should(HaveLen(2))
+				behind := func() ingest.ChannelPositions { return rec.last().Behind }
+				Consistently(behind, 100*time.Millisecond, 10*time.Millisecond).
+					Should(HaveKey(ch.Key()))
+				_, authorized = MustSucceed2(values.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(values.Close()).To(Succeed())
+				Eventually(chPoints).WithTimeout(5 * time.Second).Should(Equal(
+					[]fake.Point{
+						point(at(1), 1.0),
+						point(at(2), 2.0),
+						point(at(3), 3.0),
+						point(at(4), 4.0),
+					},
+				))
+				Eventually(behind).ShouldNot(HaveKey(ch.Key()))
+				Expect(stop()).To(Succeed())
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should retry when it cannot read whether storage holds the values of "+
+				"a held channel", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				// Storage holds no stamp of these values, so no commit stores them.
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(1),
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(w.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(1.0, 2.0),
+				)))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				behind := func() ingest.ChannelPositions { return rec.last().Behind }
+				Eventually(behind).Should(HaveKey(ch.Key()))
+				Expect(rec.retryErrors()).To(BeEmpty())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				Eventually(rec.retryErrors).Should(ContainElement(
+					MatchError(query.ErrNotFound),
+				))
+				Expect(behind()).To(HaveKey(ch.Key()))
+				Expect(stop()).To(Succeed())
+			})
+
 			It("Should resend the values of a channel written without its index",
 				func(ctx SpecContext) {
 					idx := createIndex(ctx)

@@ -72,7 +72,7 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		ends:     make(map[channel.Key]telem.Alignment),
 		marks:    make(marks),
 		fresh:    make(marks),
-		holds:    make(map[channel.Key]telem.Alignment),
+		holds:    maps.Clone(p.holds),
 		last:     time.Now(),
 	}
 	for index, keys := range p.unindexed {
