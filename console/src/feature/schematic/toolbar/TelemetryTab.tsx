@@ -31,25 +31,17 @@ export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boo
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
   const change = useChange();
-  const rated = Array.from(configs).flatMap(([key, base]) => {
-    const rate = Category.rateOf(base);
-    return rate == null ? [] : [{ key, base, rate }];
-  });
   const channels = unique.unique(
-    rated.map(({ rate }) => rate.channel).filter((key) => key != null),
+    [...configs.values()].map(Category.flowChannelOf).filter((key) => key != null),
   );
-  const { data = [] } = Channel.useResultMultiple(
+  const { data } = Channel.useResultMultiple(
     channels.length === 0 ? null : query.keysRequest(channels),
   );
-  const onOff = new Set(
-    data
-      .filter(({ dataType }) => Schematic.Edge.Segmented.showsState(dataType))
-      .map(({ key }) => key),
-  );
-  // A line that shows its channel as on or off has no nominal rate to edit.
-  const rates = rated.filter(
-    ({ rate: { channel } }) => channel == null || !onOff.has(channel),
-  );
+  const dataTypes = new Map(data?.map(({ key, dataType }) => [key, dataType]));
+  const rates = Array.from(configs).flatMap(([key, base]) => {
+    const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
+    return rate == null ? [] : [{ key, base, rate }];
+  });
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);

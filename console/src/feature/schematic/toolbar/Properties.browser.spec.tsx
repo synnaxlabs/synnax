@@ -1825,6 +1825,31 @@ describe("Schematic toolbar Properties", () => {
       },
     );
 
+    it("leaves a line whose channel type is not known out of a nominal rate edit", async () => {
+      const channel = await client.channels.create({
+        name: uniqueName("flow"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      await client.channels.delete(channel.key);
+      const flow = schematic.stateBindingZ.parse({
+        key: "flow",
+        source: { type: "channel", key: channel.key },
+      });
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { states: [flow] },
+      });
+      await openTab("Telemetry");
+      await screen.findByText("1 of 2");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
+    });
+
     it("keeps the nominal rates of a pump and a pipe apart", async () => {
       const { key } = await renderLines({
         selected: ["n1", "e1"],

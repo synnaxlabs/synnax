@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, schematic } from "@synnaxlabs/client";
+import { type color, DataType, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
 import { border } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -86,9 +86,59 @@ describe("Category", () => {
         variant: "power",
         states: [flow],
       });
-      expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
+      expect(
+        Category.paste(
+          source,
+          target,
+          ["telemetry", "style"],
+          false,
+          () => DataType.FLOAT32,
+        ),
+      ).toMatchObject({
         variant: "power",
         states: [{ ...flow, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    describe("nominal rate of a line", () => {
+      const RATE = 1;
+      const TYPES = new Map([
+        [RATE, DataType.FLOAT32],
+        [2, DataType.BOOLEAN],
+        [3, DataType.UINT8],
+      ]);
+      const dataTypeOf: Category.DataTypeOf = (key) => TYPES.get(key);
+      const lineOn = (key: number, upper: number) =>
+        schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [
+            {
+              key: "flow",
+              source: { type: "channel", key },
+              bounds: { lower: 0, upper },
+            },
+          ],
+        });
+
+      it.each([
+        ["onto", "a boolean line", lineOn(RATE, 20), lineOn(2, 100)],
+        ["onto", "a uint8 line", lineOn(RATE, 20), lineOn(3, 100)],
+        ["onto", "a line of an unknown type", lineOn(RATE, 20), lineOn(4, 100)],
+        ["from", "a boolean line", lineOn(2, 100), lineOn(RATE, 20)],
+        ["from", "a uint8 line", lineOn(3, 100), lineOn(RATE, 20)],
+        ["from", "a line of an unknown type", lineOn(4, 100), lineOn(RATE, 20)],
+      ])("does not paste %s %s", (_, __, source, target) => {
+        expect(
+          Category.paste(source, target, ["telemetry"], false, dataTypeOf),
+        ).toEqual(target);
+      });
+
+      it("pastes between two lines that show a rate", () => {
+        const source = lineOn(RATE, 20);
+        const target = lineOn(RATE, 100);
+        expect(
+          Category.paste(source, target, ["telemetry"], false, dataTypeOf),
+        ).toEqual(source);
       });
     });
 

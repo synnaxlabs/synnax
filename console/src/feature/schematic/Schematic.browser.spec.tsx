@@ -914,6 +914,59 @@ describe("Schematic tab content", () => {
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
 
+      it("should paste a nominal rate only onto the lines that show a rate", async () => {
+        const createFlow = async (dataType: DataType) => {
+          const { key } = await client.channels.create({
+            name: uniqueName("flow"),
+            dataType,
+            virtual: true,
+          });
+          return schematic.stateBindingZ.parse({
+            key: "flow",
+            source: { type: "channel", key },
+          });
+        };
+        const [copied, rate, state] = await Promise.all([
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.FLOAT32),
+          createFlow(DataType.BOOLEAN),
+        ]);
+        const line = (
+          key: string,
+          [source, target]: [string, string],
+          flow: schematic.StateBinding,
+        ) =>
+          schematic.edgeZ.parse({
+            key,
+            source: { node: source, param: "8" },
+            target: { node: target, param: "7" },
+            config: { variant: "pipe", states: [flow] },
+          });
+        const { key, store } = await renderMenu(["rate", "state"], {
+          nodes: NODES_WITH_RED,
+          edges: [line("rate", ["a", "b"], rate), line("state", ["b", "c"], state)],
+        });
+        const config = schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [{ ...copied, bounds: { lower: 0, upper: 20 } }],
+        });
+        act(() => {
+          store.dispatch(Session.Schematic.copyProperties({ config }));
+        });
+        getCanvas().focus();
+        await act(async () => {
+          const held = { code: "KeyV", ctrlKey: true, altKey: true };
+          fireEvent.keyDown(getCanvas(), held);
+          fireEvent.keyUp(getCanvas(), held);
+        });
+        await waitFor(async () =>
+          expect(await retrieveConfigs(key)).toMatchObject({
+            rate: { states: [{ ...rate, bounds: { lower: 0, upper: 20 } }] },
+            state: { states: [state] },
+          }),
+        );
+      });
+
       it("should leave Mod+Alt+C to the browser outside the canvas", async () => {
         await renderMenu(["a"], { nodes: NODES_WITH_RED, edges: [] });
         act(() => (document.activeElement as HTMLElement | null)?.blur());

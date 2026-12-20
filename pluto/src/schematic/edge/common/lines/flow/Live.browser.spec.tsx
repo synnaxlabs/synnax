@@ -210,7 +210,7 @@ describe("Live lines", () => {
     it("should keep the color of an empty capillary, with no badge", async () => {
       const capillary = picked("capillary");
       capillary.config.states = [bound("contents", keys.contents)];
-      const { container, marks, set } = await draw([capillary]);
+      const { container, marks, set } = await draw([capillary], undefined, null);
       set("contents", 0);
       await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
       keepsColor(container);
@@ -469,7 +469,7 @@ describe("Live lines", () => {
     e.config.states = [
       schematic.stateBindingZ.parse({ key: "flow", bounds: { lower: 0, upper: 12 } }),
     ];
-    const { marks } = await draw([e]);
+    const { marks } = await draw([e], undefined, null);
     expect(marks).toBeNull();
   });
   it.each([
