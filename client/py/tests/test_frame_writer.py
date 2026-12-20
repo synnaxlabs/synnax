@@ -741,14 +741,22 @@ class TestWriter:
         client: sy.Synnax,
         indexed_pair: tuple[sy.Channel, sy.Channel],
     ) -> None:
-        """Should store each sample that a writer sends before another writer sends
-        its stamp at that stamp."""
+        """Should store each sample of each channel that a writer sends before another
+        writer sends its stamp at that stamp."""
         idx_ch, data_ch = indexed_pair
+        text_ch = client.channels.create(
+            name=f"{data_ch.name}_text", index=idx_ch.key, data_type=sy.DataType.STRING
+        )
         values = list(range(10))
         with client.open_writer(
-            start=sy.TimeSpan.SECOND, channels=[data_ch.key]
+            start=sy.TimeSpan.SECOND, channels=[data_ch.key, text_ch.key]
         ) as data_w:
-            data_w.write(data_ch.key, np.array(values, dtype=np.float64))
+            data_w.write(
+                {
+                    data_ch.key: np.array(values, dtype=np.float64),
+                    text_ch.key: [f"s{v}" for v in values],
+                }
+            )
             with client.open_writer(
                 start=sy.TimeSpan.SECOND, channels=[idx_ch.key]
             ) as idx_w:
@@ -763,10 +771,12 @@ class TestWriter:
             data_w.commit()
         for v in values:
             start = sy.TimeStamp((1 + v) * sy.TimeSpan.SECOND)
-            got = client.read(
-                sy.TimeRange(start, start + sy.TimeSpan.SECOND), data_ch.key
+            fr = client.read(
+                sy.TimeRange(start, start + sy.TimeSpan.SECOND),
+                [data_ch.key, text_ch.key],
             )
-            assert list(got) == [v]
+            assert list(fr[data_ch.key]) == [v]
+            assert list(fr[text_ch.key]) == [f"s{v}"]
 
     def test_set_authority_on_all_channels(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]

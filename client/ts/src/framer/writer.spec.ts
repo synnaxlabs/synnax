@@ -70,17 +70,23 @@ describe("Writer", () => {
       expect(fr.length).toEqual(0);
     });
 
-    test("should store each sample written before its stamp at its own time", async () => {
+    test("should store each sample of each key written before its stamp at its own time", async () => {
       const [index, data] = await newIndexedPair(client);
+      const text = await client.channels.create({
+        name: `${data.name}_text`,
+        dataType: DataType.STRING,
+        index: index.key,
+      });
       const values = Array.from({ length: 10 }, (_, i) => i);
+      const texts = values.map((v) => `s${v}`);
       const dataWriter = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels: [data.key],
+        channels: [data.key, text.key],
       });
-      await dataWriter.write(
-        data.key,
-        new Series({ data: values, dataType: data.dataType }),
-      );
+      await dataWriter.write({
+        [data.key]: new Series({ data: values, dataType: data.dataType }),
+        [text.key]: new Series({ data: texts, dataType: DataType.STRING }),
+      });
       {
         await using indexWriter = await client.openWriter({
           start: TimeStamp.seconds(1),
@@ -93,11 +99,14 @@ describe("Writer", () => {
       await dataWriter.close();
       for (const v of values) {
         const start = TimeStamp.seconds(1 + v);
-        const fr = await client.read(
-          new TimeRange(start, start.add(TimeSpan.SECOND)),
+        const fr = await client.read(new TimeRange(start, start.add(TimeSpan.SECOND)), [
           data.key,
-        );
-        expect(fr.series.flatMap((s) => Array.from(s))).toEqual([v]);
+          text.key,
+        ]);
+        expect(fr.get(data.key).series.flatMap((s) => Array.from(s))).toEqual([v]);
+        expect(fr.get(text.key).series.flatMap((s) => Array.from(s))).toEqual([
+          `s${v}`,
+        ]);
       }
     });
   });
