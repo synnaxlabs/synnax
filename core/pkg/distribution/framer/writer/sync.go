@@ -20,8 +20,8 @@ import (
 // serveSyncs starts one background sync for each Cesium writer of the session. It syncs
 // the writer each time its SyncDue channel fires, so the work that only a Sync releases
 // does not wait for the next sync of the session, and each time wakeSyncs wakes it. The
-// session returns the error of a failed background sync at its next call. The returned
-// stop ends every background sync and waits for them.
+// session returns the error of a failed background sync at its next call, or at its
+// close. The returned stop ends every background sync and waits for them.
 func (s *session) serveSyncs(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
