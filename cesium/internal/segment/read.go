@@ -219,6 +219,10 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 // between blocks. The bytes must lie in s. Its errors are those of Reader.Read for a
 // file that does not fit s.
 func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
+	if len(p) > 0 && off/BlockSize != (off+int64(len(p))-1)/BlockSize &&
+		s.readVectored(r, p, off) {
+		return nil
+	}
 	for len(p) > 0 {
 		n := min(int(BlockSize-off%BlockSize), len(p))
 		if _, err := r.ReadAt(p[:n], s.FileOffset(off)); err != nil {
