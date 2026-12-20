@@ -745,7 +745,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		if err == nil {
 			Expect(db.Close(ctx)).To(Succeed())
 		}
-		out.next(ctx, c, disk, im)
+		out.finish(ctx, c, disk, im, true, nil)
 		return out
 	}
 	Expect(err).ToNot(HaveOccurred())
@@ -773,33 +773,34 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		wait()
 	})
 	out.full = h.hasFailed()
-	// A dead process, or a log whose directory sync failed, closes with its error. The
-	// images are checked first.
-	closed := errors.Join(err, stop(), db.Close(ctx))
-	if out.full {
-		out.next(ctx, c, disk, im)
+	out.finish(ctx, c, disk, im, out.full, errors.Join(err, stop(), db.Close(ctx)))
+	return out
+}
+
+// finish runs the next process of c on disk when next is true. It checks the images of
+// both processes first, then the writes of the next process, then closed, the error of
+// the first process.
+func (r *headerResult) finish(
+	ctx context.Context,
+	c headerCase,
+	disk *fault.FS,
+	im *headerImages,
+	next bool,
+	closed error,
+) {
+	GinkgoHelper()
+	if next {
+		list, refusals := c.reopen(ctx, disk, im)
+		r.images, r.failures = len(list), c.failures(ctx, list)
+		Expect(r.failures).To(BeEmpty(), "%d images", r.images)
+		Expect(refusals).ToNot(HaveOccurred(), "the writes of the next process")
 	}
+	// A dead process, or a log whose directory sync failed, closes with its error.
 	Expect(closed).To(Or(
 		Succeed(),
 		MatchError(errKilled),
 		MatchError(log.ErrSyncFailed),
 	))
-	return out
-}
-
-// next runs the next process of c on disk, and checks the images of both processes
-// before it checks the writes of the next one.
-func (r *headerResult) next(
-	ctx context.Context,
-	c headerCase,
-	disk *fault.FS,
-	im *headerImages,
-) {
-	GinkgoHelper()
-	list, refusals := c.reopen(ctx, disk, im)
-	r.images, r.failures = len(list), c.failures(ctx, list)
-	Expect(r.failures).To(BeEmpty(), "%d images", r.images)
-	Expect(refusals).To(Succeed(), "the writes of the next process")
 }
 
 // failures returns why the DB on each image of list is wrong.
@@ -1125,7 +1126,7 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			)
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
-			var stored []int64
+			stored := make([]int64, 0, 2)
 			for _, d := range []xfs.FS{image, disk} {
 				db = MustSucceed(openHeaderDB(ctx, d))
 				n := MustSucceed(storedSeconds(ctx, db))
