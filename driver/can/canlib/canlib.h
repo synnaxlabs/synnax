@@ -32,7 +32,7 @@ const x::telem::TimeSpan STATE_PERIOD = 100 * x::telem::MILLISECOND;
 /// Kvaser adapters measure it about once a second.
 const x::telem::TimeSpan STATISTICS_PERIOD = x::telem::SECOND;
 /// @brief QUEUE_SIZE is the number of messages that CANlib holds between two reads of a
-/// port: at least 0.2 s of the shortest frames at 1 Mbit/s.
+/// port: about 0.2 s of the shortest classic frames at 1 Mbit/s.
 constexpr std::uint32_t QUEUE_SIZE = 4096;
 
 class Host;
