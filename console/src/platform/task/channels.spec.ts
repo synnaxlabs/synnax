@@ -120,17 +120,21 @@ describe("channels", () => {
 
     it("should give a field the channel it creates before a later create fails", async () => {
       const prefix = uniqueName("src");
-      // A stored index that is no index makes the create of an indexed field fail.
-      const notIndex = await client.channels.create({
-        name: `${prefix}_not_index`,
-        dataType: "float64",
-        virtual: true,
-      });
-      const read = { src: { index: notIndex.key, channels: {} } };
+      const read: Record<string, Task.ReadChannelProps> = { src: { channels: {} } };
       const fields = [
         createField("f1", "/label", "string"),
         createField("f2", "/temperature"),
       ];
+      const original = client.channels.create.bind(client.channels);
+      const create = vi
+        .spyOn(client.channels, "create")
+        .mockImplementation(async (channels, options) => {
+          if (
+            array.toArray(channels).some(({ name }) => name === `${prefix}_temperature`)
+          )
+            throw new Error("connection lost");
+          return await original(channels, options);
+        });
       await expect(
         configure({
           stored: { read, key: "src" },
@@ -138,7 +142,8 @@ describe("channels", () => {
           namePrefix: prefix,
           indexKey: "",
         }),
-      ).rejects.toThrow(`index: channel "${prefix}_not_index"`);
+      ).rejects.toThrow("connection lost");
+      create.mockRestore();
       expect((await client.channels.retrieve(fields[0].channel)).name).toBe(
         `${prefix}_label`,
       );
@@ -254,7 +259,7 @@ describe("channels", () => {
         index: index.key,
       });
       const read: Record<string, Task.ReadChannelProps> = {
-        src: { index: index.key, channels: { "/stored": stored.key } },
+        src: { channels: { "/stored": stored.key } },
       };
       const fields = [
         { ...createField("f1", "/own"), channel: own.key },
@@ -266,14 +271,12 @@ describe("channels", () => {
         namePrefix: uniqueName("src"),
         indexKey: "",
       });
-      expect(read).toEqual({
-        src: { index: index.key, channels: { "/stored": stored.key } },
-      });
+      expect(read).toEqual({ src: { channels: { "/stored": stored.key } } });
       expect(fields[0].channel).toBe(own.key);
       expect(fields[1].channel).toBe(stored.key);
     });
 
-    it("should recover the index from a stored channel when the index is gone", async () => {
+    it("should take the index of a stored channel", async () => {
       const index = await createIndex(uniqueName("idx"));
       const stored = await client.channels.create({
         name: uniqueName("stored"),
@@ -281,7 +284,7 @@ describe("channels", () => {
         index: index.key,
       });
       const read: Record<string, Task.ReadChannelProps> = {
-        src: { index: MISSING_KEY, channels: { "/stored": stored.key } },
+        src: { channels: { "/stored": stored.key } },
       };
       const fields = [createField("f1", "/new")];
       await configure({
@@ -290,11 +293,10 @@ describe("channels", () => {
         namePrefix: uniqueName("src"),
         indexKey: "",
       });
-      expect(read.src.index).toBe(index.key);
       expect((await client.channels.retrieve(fields[0].channel)).index).toBe(index.key);
     });
 
-    it("should take the index of a live field channel when the index is gone", async () => {
+    it("should take the index of a live field channel", async () => {
       const index = await createIndex(uniqueName("idx"));
       const own = await client.channels.create({
         name: uniqueName("own"),
@@ -302,7 +304,7 @@ describe("channels", () => {
         index: index.key,
       });
       const read: Record<string, Task.ReadChannelProps> = {
-        src: { index: MISSING_KEY, channels: {} },
+        src: { channels: {} },
       };
       const fields = [
         { ...createField("f1", "/own"), channel: own.key },
@@ -314,9 +316,7 @@ describe("channels", () => {
         namePrefix: uniqueName("src"),
         indexKey: "",
       });
-      expect(read).toEqual({
-        src: { index: index.key, channels: { "/new": fields[1].channel } },
-      });
+      expect(read).toEqual({ src: { channels: { "/new": fields[1].channel } } });
       expect((await client.channels.retrieve(fields[1].channel)).index).toBe(index.key);
     });
 
@@ -384,10 +384,9 @@ describe("channels", () => {
         namePrefix: prefix,
         indexKey: "ts",
       });
-      const { index: _, ...stored } = read.src;
       const second = [createField("ts", "/ts", "timestamp")];
       await configure({
-        stored: { read: { src: stored }, key: "src" },
+        stored: { read, key: "src" },
         fields: second,
         namePrefix: prefix,
         indexKey: "ts",
@@ -518,7 +517,7 @@ describe("channels", () => {
     it("should plan the channels of a source without writing to the Core", async () => {
       const prefix = uniqueName("src");
       await createIndex(`${prefix}_temperature`);
-      const props: Task.ReadChannelProps = { index: 0, channels: {} };
+      const props: Task.ReadChannelProps = { channels: {} };
       const fields = [
         createField("f1", "/temperature"),
         createField("ts", "/ts", "timestamp"),
@@ -533,7 +532,7 @@ describe("channels", () => {
         }),
       );
       expect(plan).toEqual({
-        props: { index: 0, channels: {} },
+        props: { channels: {} },
         index: 0,
         newIndex: `${prefix}_ts`,
         indexField: "ts",
@@ -542,7 +541,7 @@ describe("channels", () => {
         renames: [],
       });
       expect(fields.map(({ channel }) => channel)).toEqual([0, 0]);
-      expect(props).toEqual({ index: 0, channels: {} });
+      expect(props).toEqual({ channels: {} });
       expect(
         await client.channels.retrieve([`${prefix}_temperature_2`, `${prefix}_ts`]),
       ).toEqual([]);
@@ -615,7 +614,6 @@ describe("channels", () => {
   describe("planChannels", () => {
     it("should retrieve channels at most 3 times for a task with many sources", async () => {
       const prefix = uniqueName("src");
-      const index = await createIndex(`${prefix}_index`);
       const takenIndex = await createIndex(`${prefix}_taken_index`);
       const taken = await client.channels.create({
         name: `${prefix}_s0_v`,
@@ -623,7 +621,7 @@ describe("channels", () => {
         index: takenIndex.key,
       });
       const sources = Array.from({ length: 20 }, (_, i) => ({
-        props: { index: index.key, channels: { "/v": i === 1 ? taken.key : 0 } },
+        props: { channels: { "/v": i === 1 ? taken.key : 0 } },
         fields: [createField("v", "/v")],
         namePrefix: `${prefix}_s${i}`,
       }));
@@ -638,10 +636,8 @@ describe("channels", () => {
         expect(plans[0].creates).toEqual([
           { key: "v", name: `${prefix}_s0_v_2`, indexed: true },
         ]);
-        // The stored channel of source 1 is on another index, so it gets a new one.
-        expect(plans[1].creates).toEqual([
-          { key: "v", name: `${prefix}_s1_v`, indexed: true },
-        ]);
+        expect(plans[1].creates).toEqual([]);
+        expect(plans[1].channels).toEqual({ v: taken.key });
         expect(plans[19].creates).toEqual([
           { key: "v", name: `${prefix}_s19_v`, indexed: true },
         ]);

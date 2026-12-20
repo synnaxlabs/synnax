@@ -594,7 +594,6 @@ class TestMQTTBrokerResource:
                         "type": "plain",
                         "topic": "plant/temp",
                         "message": message,
-                        "index": 1,
                         "channel": 2,
                     },
                     {
@@ -602,7 +601,6 @@ class TestMQTTBrokerResource:
                         "group": "Plant",
                         "edge_node": "Line1",
                         "tag": "Pressure",
-                        "index": 1,
                         "channel": 3,
                     },
                 ],
