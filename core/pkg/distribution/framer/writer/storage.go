@@ -77,10 +77,7 @@ func (s *Service) newStorage(
 		err = s.openOwn(ctx, cfg, ws)
 	}
 	if err != nil {
-		err = errors.Combine(
-			s.controls.nameOpenHolder(err, cfg.ControlSubject),
-			closeOwn(ctx, ws, nil),
-		)
+		err = errors.Combine(s.controls.nameHolder(err), closeOwn(ctx, ws, nil))
 		s.controls.releaseClocks(ws)
 		releaseStored()
 		return nil, err
