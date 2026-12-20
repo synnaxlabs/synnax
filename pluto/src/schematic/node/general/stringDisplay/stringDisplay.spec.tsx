@@ -138,6 +138,8 @@ describe("StringDisplay.Symbol deleted channel", () => {
           <Display
             nodeKey="s1"
             selected={false}
+            name=""
+            onNameChange={() => {}}
             onConfigChange={() => {}}
             config={Node.createConfig({ variant: "string_display", channel: ch.key })}
           />

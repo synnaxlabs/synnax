@@ -82,7 +82,7 @@ const edge = (variant: string, key = "line") =>
     },
   });
 
-const line = (e: schematic.Edge, x = 0): Edge.Lines.Line => {
+const line = (e: schematic.Edge, x = 0, length = 180): Edge.Lines.Line => {
   const { draw, renderedWidth } = Edge.resolveSpec(e.config.variant);
   return {
     key: e.key,
@@ -93,7 +93,7 @@ const line = (e: schematic.Edge, x = 0): Edge.Lines.Line => {
     strokeWidth: 2,
     points: [
       { x, y: 10 },
-      { x: x + 180, y: 10 },
+      { x: x + length, y: 10 },
     ],
     bridges: [],
     gaps: [],
@@ -336,7 +336,9 @@ describe("Live lines", () => {
     it("should show a state channel on the messages of a data line", async () => {
       const data = edge("data");
       data.config.states = [bound("messages", keys.uint8)];
-      const { marks, set } = await draw([data]);
+      // The marks hide once the last message is across, 1.4 s here. On a line that a
+      // message crosses in under 1.2 s, they also hide between messages.
+      const { marks, set } = await draw([data], [line(data, 0, 80)]);
       await moves(marks);
       set("uint8", 0);
       await stops(marks);

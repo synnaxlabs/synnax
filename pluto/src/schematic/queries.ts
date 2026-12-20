@@ -157,6 +157,13 @@ export const useElementConfig = Scope.bindHook(
   ),
 );
 
+/** useElementName returns the name of a node or a line, empty when it has none. */
+export const useElementName = Scope.bindHook(
+  createSelector<string, ConfigParams>(
+    (s, { elKey }, client) => client.schematics.namesOf(s).get(elKey) ?? "",
+  ),
+);
+
 const useField = Scope.bindHook(
   createSelector<schematic.ElementField, ConfigParams>((s, { elKey }, client) => {
     const config = client.schematics.configsOf(s)[elKey];

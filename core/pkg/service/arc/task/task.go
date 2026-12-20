@@ -316,7 +316,7 @@ func (t *impl) newDataRuntime(
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
 		return dataRuntime{}, runtime.Dependencies{}, err
 	}
-	drt.state.channel = channels.NewProgramState(deps.ChannelDigests)
+	drt.state.channel = channels.NewProgramState(deps.ChannelDigests, deps.Groups)
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}

@@ -9143,7 +9143,8 @@ TEST_F(ForwarderSpoolTest, SplitsARefusedFrameByTimeGroupsThatShareAnIndex) {
     for (const auto &config: core->configs()) {
         if (config.mode != synnax::framer::PersistOnly) continue;
         replays++;
-        EXPECT_TRUE(std::ranges::contains(config.channels, 11)) << config.subject.key;
+        EXPECT_TRUE(std::ranges::contains(config.channels, synnax::channel::Key{11}))
+            << config.subject.key;
         EXPECT_EQ(
             config.time_groups,
             (std::vector<std::vector<synnax::channel::Key>>{{1, 2}, {3}})

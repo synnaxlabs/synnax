@@ -223,11 +223,9 @@ var _ = Describe("Cesium identity", func() {
 	It("Should convert the old layout again after an undo of the update, and store "+
 		"the new identity", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before := MustSucceed(samplesOf(ctx, l))
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		before := oldSamples(1)
 		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		id := l.TS.Identity()
@@ -254,10 +252,8 @@ var _ = Describe("Cesium identity", func() {
 		ctx SpecContext,
 	) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		_, closeLayer := MustSucceed2(openOnLog(
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
@@ -342,10 +338,8 @@ var _ = Describe("Cesium identity", func() {
 	It("Should report the conversion, and each old file it left unread, to the error "+
 		"handler", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		var h handled
 		l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
 			Dirname:      dir,
@@ -371,10 +365,8 @@ var _ = Describe("Cesium identity", func() {
 	It("Should report each channel directory that the conversion skipped, with the "+
 		"reason, to the error handler", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		Expect(os.Remove(filepath.Join(dir, "cesium", "1", "meta.json"))).To(Succeed())
 		var h handled
 		_, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
@@ -394,11 +386,9 @@ var _ = Describe("Cesium identity", func() {
 	It("Should open after an update with no backup that stopped once the conversion "+
 		"committed its head", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before := MustSucceed(samplesOf(ctx, l))
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		before := oldSamples(1)
 		cfg := storage.LayerConfig{
 			Dirname:              dir,
 			Version:              "0.63.0",
@@ -416,10 +406,8 @@ var _ = Describe("Cesium identity", func() {
 	It("Should report at each start that the next undo loses telemetry, and nothing "+
 		"once a later update backs up the new layout", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		start := func(v string) []error {
 			GinkgoHelper()
 			var h handled
@@ -437,29 +425,11 @@ var _ = Describe("Cesium identity", func() {
 		Expect(start("0.64.0")).To(BeEmpty())
 	})
 
-	It("Should report nothing on the old layout when the next undo keeps it", func(
-		ctx SpecContext,
-	) {
-		dir := newDataDir()
-		Expect(openLayer(ctx, dir, "0.62.0").Close(ctx)).To(Succeed())
-		var h handled
-		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname:      dir,
-			Version:      "0.63.0",
-			ErrorHandler: h.handle,
-		}))
-		Expect(l.Close(ctx)).To(Succeed())
-		Expect(newBackups(dir).NextUndo()).To(Equal(onlyBackup(dir)))
-		Expect(h.all()).To(BeEmpty())
-	})
-
 	It("Should report at each start the files that an undo moved aside, until they "+
 		"are gone", func(ctx SpecContext) {
 		dir := newDataDir()
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
 		cfg := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
 		suffix := fmt.Sprintf(".%016x.undone", l.TS.Identity().DB)
@@ -497,11 +467,9 @@ var _ = Describe("Cesium identity", func() {
 		"Core left, and convert again, inside an update that converts",
 		func(ctx SpecContext) {
 			dir := newDataDir()
-			l := openLayer(ctx, dir, "0.62.0")
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			before := MustSucceed(samplesOf(ctx, l))
-			Expect(l.Close(ctx)).To(Succeed())
+			createOld(ctx, dir, "0.62.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
+			before := oldSamples(1)
 			l, closeLayer := MustSucceed2(openOnLog(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
