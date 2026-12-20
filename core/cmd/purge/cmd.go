@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -106,7 +107,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		return purge(ctx, w, layer, &faults, keys)
+		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer, &faults, keys))
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -116,6 +117,68 @@ func run(
 		return err
 	}
 	return report(w, faults.all())
+}
+
+// runLayer runs layer, as a delete waits for the run and the run removes the deleted
+// files. The returned stop waits until the files of keys are gone or a removal of one
+// of keys fails, then stops the run and waits for it. A failed removal of another key
+// ends the wait only while an index of keys is still deleting, as an index goes only
+// after its deleted data channels, and storage tries a key again only at the next
+// delete or open.
+func runLayer(
+	ctx context.Context,
+	layer *storage.Layer,
+	faults *faultLog,
+	keys []channel.Key,
+) (stop func() error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- layer.Run(runCtx) }()
+	purged := set.New(keys...)
+	// A key that storage holds no channel for, such as a torn directory, counts as an
+	// index, since only an index waits for other keys.
+	indexes := set.New(lo.Filter(keys, func(k channel.Key, _ int) bool {
+		ch, err := layer.TS.RetrieveChannel(ctx, cesium.ChannelKey(k))
+		return err != nil || ch.IsIndex
+	})...)
+	return func() error {
+		defer cancel()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			stored, err := layer.TS.Keys()
+			if err != nil {
+				cancel()
+				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
+			}
+			var deleting []channel.Key
+			for _, k := range stored {
+				if key := channel.Key(k.Key); k.Deleted && purged.Contains(key) {
+					deleting = append(deleting, key)
+				}
+			}
+			waits := slices.ContainsFunc(deleting, indexes.Contains)
+			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
+				if !errors.Is(err, cesium.ErrRemoveFailed) {
+					return false
+				}
+				chErr, ok := errors.AsType[cesium.ChannelError](err)
+				return waits || !ok || purged.Contains(channel.Key(chErr.Key))
+			})
+			if len(deleting) == 0 || failed {
+				cancel()
+				return errors.Skip(<-ran, context.Canceled)
+			}
+			select {
+			case err = <-ran:
+				return err
+			case <-ctx.Done():
+				cancel()
+				return errors.Join(ctx.Err(), errors.Skip(<-ran, context.Canceled))
+			case <-ticker.C:
+			}
+		}
+	}
 }
 
 // report writes each fault that storage survived, such as a channel directory that the
@@ -182,32 +245,72 @@ func purge(
 	layer *storage.Layer,
 	faults *faultLog,
 	keys []channel.Key,
+	stop func() error,
 ) error {
 	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
-	// Close waits for the removals, so a removal that fails reaches faults first.
+	// stop waits for the removals, so a removal that fails reaches faults first.
+	var stored []cesium.StoredKey
+	if err = errors.Join(err, stop()); err == nil {
+		stored, err = layer.TS.Keys()
+	}
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
-	purged := set.New(keys...)
-	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
-		chErr, ok := errors.AsType[cesium.ChannelError](err)
-		return ok && purged.Contains(channel.Key(chErr.Key)) &&
-			errors.Is(err, cesium.ErrRemoveFailed)
+	removals, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+		return errors.Is(err, cesium.ErrRemoveFailed)
 	})
-	if err = errors.Join(failed...); err != nil {
-		return errors.Join(report(w, other), err)
+	purged := set.New(keys...)
+	kept := set.New(
+		lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (channel.Key, bool) {
+			return channel.Key(k.Key), purged.Contains(channel.Key(k.Key))
+		})...,
+	)
+	// A purged key whose removal failed after its files went, such as at the sync of
+	// the root, also fails the purge, so that a rerun makes the removal durable.
+	failed := set.New(kept.Slice()...)
+	for _, err := range removals {
+		if chErr, ok := errors.AsType[cesium.ChannelError](err); ok &&
+			purged.Contains(channel.Key(chErr.Key)) {
+			failed.Add(channel.Key(chErr.Key))
+		}
 	}
+	gone := lo.Reject(
+		keys,
+		func(k channel.Key, _ int) bool { return failed.Contains(k) },
+	)
 	var result strings.Builder
-	if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+	if removed, _ := lo.Difference(gone, empty); len(removed) > 0 {
 		result.WriteString("Removed the data of " + channels(removed) + ".\n")
 	}
-	if len(empty) > 0 {
-		result.WriteString(noData(empty))
+	if emptyGone := lo.Intersect(gone, empty); len(emptyGone) > 0 {
+		result.WriteString(noData(emptyGone))
 	}
 	if _, err = io.WriteString(w, result.String()); err != nil {
 		return err
 	}
-	return report(w, other)
+	if len(failed) == 0 {
+		return report(w, faults.all())
+	}
+	if err = report(w, other); err != nil {
+		return err
+	}
+	if len(kept) > 0 {
+		removals = append([]error{stillOnDisk(kept)}, removals...)
+	}
+	return errors.Join(removals...)
+}
+
+// stillOnDisk returns the refusal of the purge of keys, whose files storage still
+// holds. It matches cesium.ErrRemoveFailed. A removal failure of another key, such as
+// a deleted data channel of an index, can keep the files.
+func stillOnDisk(keys set.Set[channel.Key]) error {
+	sorted := keys.Slice()
+	slices.Sort(sorted)
+	return errors.Mark(errors.Newf(
+		"the data of %s is still on disk. Fix the cause of each failed removal, "+
+			"then run this command again",
+		channels(sorted),
+	), cesium.ErrRemoveFailed)
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,

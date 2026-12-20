@@ -12,6 +12,7 @@ package writer
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/cesium"
@@ -39,8 +40,9 @@ type session struct {
 	// nil when each handle holds an own writer.
 	w *cesium.Writer
 	// kept is true when the last commit of w refused channels that the session lacks,
-	// so w still holds their samples and a sync does not make them durable.
-	kept bool
+	// so w still holds their samples and a sync does not make them durable. A
+	// background sync reads it.
+	kept atomic.Bool
 	// route maps each key of a handle, and the clock of each handle, to the handle.
 	route map[cesium.ChannelKey]*clockWriter
 	// skipLacked reports from lackedAtRead, bound once so a write does not allocate it.
@@ -73,7 +75,18 @@ type session struct {
 	// persistInterval is not positive.
 	persistInterval telem.TimeSpan
 	clock           xtime.Clock
-	lastSync        time.Time
+	// lastSync is the time of the last wake of the background syncs, or of the start.
+	lastSync time.Time
+	// syncTimer wakes the background syncs once persistInterval passes after lastSync,
+	// so an auto commit that no later call follows still syncs. It is nil when no wake
+	// is due.
+	syncTimer xtime.Timer
+	// wakes holds one channel for each background sync of a session that syncs its
+	// auto commits once each persistInterval.
+	wakes []chan struct{}
+	// syncErr holds the first error of a background sync that the session did not
+	// return yet.
+	syncErr atomic.Pointer[error]
 	// writes is where the session sends each written frame when mode streams.
 	writes confluence.Inlet[relay.Response]
 	// relayStopped closes when the relay stops. Writes then skip the relay.
@@ -134,8 +147,15 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
+		stop := s.serveSyncs(ctx)
 		// A panic in run that the caller recovers still closes the writer.
-		defer func() { err = s.close(context.WithoutCancel(ctx), err) }()
+		defer func() {
+			stop()
+			err = s.close(
+				context.WithoutCancel(ctx),
+				errors.Combine(err, s.takeSyncErr()),
+			)
+		}()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
 }
@@ -447,22 +467,45 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 	return authorized, nil
 }
 
+// scheduleSync wakes the background syncs now when persistInterval has passed since
+// lastSync, or else sets syncTimer to wake them when it passes.
+func (s *session) scheduleSync() {
+	now, interval := s.clock.Now(), s.persistInterval.Duration()
+	next := s.lastSync.Add(interval)
+	if s.syncTimer != nil {
+		if now.Before(next) {
+			return
+		}
+		// The timer woke the syncs at next, or is about to.
+		s.syncTimer = nil
+		s.lastSync, next = next, next.Add(interval)
+	}
+	if now.Before(next) {
+		s.syncTimer = s.clock.RunAt(next, s.wakeSyncs)
+		return
+	}
+	s.lastSync = now
+	s.wakeSyncs()
+}
+
 // fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
 	return s.controls.nameHolder(err)
 }
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
-// commit, and otherwise once persistInterval has passed since the last sync. A sync of
-// a writer of data against stored stamps ends with the error of ctx when ctx ends
-// first.
+// commit or persistInterval is not positive. Otherwise it wakes the background syncs
+// at most once each persistInterval, and does not wait for them: at once when
+// persistInterval has passed since the last wake, else when it passes. It first
+// returns the error of a failed background sync. A sync of a writer of data against
+// stored stamps ends with the error of ctx when ctx ends first.
 func (s *session) maybeSync(ctx context.Context) error {
+	if err := s.takeSyncErr(); err != nil {
+		return err
+	}
 	if s.autoCommit && s.persistInterval > 0 {
-		now := s.clock.Now()
-		if now.Sub(s.lastSync) < s.persistInterval.Duration() {
-			return nil
-		}
-		s.lastSync = now
+		s.scheduleSync()
+		return nil
 	}
 	if s.w != nil {
 		return s.syncShared(ctx)
