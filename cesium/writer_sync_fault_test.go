@@ -504,6 +504,77 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(BeEmpty())
 	})
 
+	It("Should fail a Sync that waits for stamps when a Handoff beside it takes back "+
+		"the commits that the Sync was to make durable", func(ctx SpecContext) {
+		other := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups:  []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
+			Start:   10 * telem.SecondTS,
+			Bounded: true,
+		}))
+		entered, resume := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups: []cesium.Group{{
+				Index: idx,
+				Keys:  []cesium.ChannelKey{data, other},
+				// The first call holds the Sync with the writer free, until the stamps
+				// are durable and the Handoff has failed.
+				SyncClock: func(ctx context.Context) error {
+					if calls.Add(1) == 1 {
+						close(entered)
+						select {
+						case <-resume:
+						case <-ctx.Done():
+						}
+					}
+					return nil
+				},
+			}},
+			Start:   10 * telem.SecondTS,
+			Bounded: true,
+		}))
+		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Groups:     []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{data}}},
+			Start:      12 * telem.SecondTS,
+			Inheriting: true,
+		}))
+		MustSucceed2(clock.Write(
+			ctx,
+			telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11)),
+			nil,
+		))
+		MustSucceed2(clock.Commit(ctx, nil))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{data, other},
+			[]telem.Series{
+				telem.NewSeriesV[int64](10, 11),
+				telem.NewSeriesV[int64](10, 11),
+			},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		synced := make(chan error, 1)
+		go func() { synced <- w.Sync(ctx) }()
+		Eventually(entered).Should(BeClosed())
+		Expect(clock.Sync(ctx)).To(Succeed())
+		faults.segmentSyncs.Store(true)
+		Expect(db.Handoff(ctx, idx, w, next, data)).To(SatisfyAll(
+			MatchError(cesium.ErrHandoffRefused),
+			MatchError(errSyncFault),
+		))
+		faults.segmentSyncs.Store(false)
+		close(resume)
+		Eventually(synced).Should(Receive(MatchError(errSyncFault)))
+		Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+		Expect(next.Close(ctx)).To(Succeed())
+		Expect(clock.Close(ctx)).To(Succeed())
+		Expect(stored(ctx)).To(BeEmpty())
+	})
+
 	DescribeTable("Should wait for a Sync whose file syncs run with the writer free, "+
 		"then go on",
 		func(
