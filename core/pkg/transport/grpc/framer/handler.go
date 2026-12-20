@@ -105,6 +105,14 @@ func (t frameWriterRequestTranslator) Backward(
 			ControlSubject:    subj,
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
 			AutoIndex:         msg.Config.AutoIndex,
+			ArrivalTimed:      msg.Config.ArrivalTimed,
+			TimeOf:            channel.Key(msg.Config.TimeOf),
+		}
+		if len(msg.Config.TimeGroups) > 0 {
+			r.Config.TimeGroups = make([]channel.Keys, len(msg.Config.TimeGroups))
+			for i, g := range msg.Config.TimeGroups {
+				r.Config.TimeGroups[i] = channel.KeysFromUint32(g.GetKeys())
+			}
 		}
 		// The keys of a set authority command name a subset of the writer's channels,
 		// and clients keep the codec state of the open command.
