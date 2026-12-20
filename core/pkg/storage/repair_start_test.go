@@ -439,9 +439,11 @@ var _ = Describe("A start on damaged time-series files", func() {
 			"move them aside with no repair", func(ctx SpecContext) {
 			dir = newDataDir()
 			l := openLayer(ctx, dir, "0.62.0")
+			stop := GoRun(ctx, l.Run)
 			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
 			before := MustSucceed(samplesOf(ctx, l))
+			Expect(stop()).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 			// The undo of an older Core restores a metadata store with no identity and
 			// leaves the files of the pointer log.
