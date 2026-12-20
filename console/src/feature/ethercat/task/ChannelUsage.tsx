@@ -9,14 +9,14 @@
 
 import "@/feature/ethercat/task/ChannelUsage.css";
 
-import { channel, type ethercat, query } from "@synnaxlabs/client";
+import { type ethercat, query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, License } from "@synnaxlabs/pluto";
 import { type deep, math, primitive, strings, unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { IndexOptions } from "@/feature/ethercat/task/configure";
+import { hasIndex, indexName } from "@/feature/ethercat/task/configure";
 import {
   type Channel as TaskChannel,
   type DataTypes,
@@ -33,13 +33,9 @@ import {
 } from "@/feature/ethercat/task/types";
 import { CSS } from "@/platform/css";
 
-/** @returns the keys of the channels that the slaves map, indexes among them. */
+/** @returns the keys of the channels that the slaves map. */
 const mappedKeys = (slaves: ethercat.slave.Slave[]): number[] =>
-  unique.unique(
-    slaves
-      .flatMap((s) => [s.readIndex ?? 0, s.writeStateIndex ?? 0, ...mappedChannels(s)])
-      .filter(primitive.isNonZero),
-  );
+  unique.unique(slaves.flatMap(mappedChannels));
 
 /** A channel that a Start creates when no channel holds its name. */
 interface Creation {
@@ -52,51 +48,49 @@ interface Creation {
 
 /**
  * @param existing - The data types of the mapped channels that exist.
- * @returns the channels a Start creates before it reuses names: the index of each slave
- * whose index is gone, and each channel an enabled channel needs that the slave does
- * not map.
+ * @param indexed - The keys of the mapped channels that exist and have an index.
+ * @returns the channels a Start creates before it reuses names: each channel an enabled
+ * channel needs that the slave does not map, and the index of a slave whose new read or
+ * state channels have no index to join.
  */
 const creationsOf = (
-  { indexProperty, nameSuffix }: IndexOptions,
   pdoType: PDOType,
   slaves: ethercat.slave.Slave[],
   channels: TaskChannel[],
   existing: DataTypes,
+  indexed: ReadonlySet<number>,
   takeBack: TakeBack,
 ): Creation[] =>
   slaves.flatMap((slave) => {
-    const { identifier, pdos } = slave;
-    const indexGone = !existing.has(slave[indexProperty] ?? 0);
     const gone = (key: number) => !existing.has(key);
-    // A new index clears the channels that use it. A command channel has an index of
-    // its own, so it stays bound.
-    const cleared = (key: number) => indexGone || gone(key);
     const creations: Creation[] = [];
-    if (indexGone)
-      creations.push({
-        name: `${channel.escapeInvalidName(identifier)}${nameSuffix}`,
-        data: 0,
-        indexes: 1,
-      });
+    // The read or state channels that the Start creates on the index of the slave.
+    let onIndex = 0;
     for (const ch of channels) {
       if (ch.device !== slave.key || ch.disabled || !hasEntry(ch)) continue;
-      if (entryAt(pdos[pdoType], ch) == null) continue;
+      if (entryAt(slave.pdos[pdoType], ch) == null) continue;
       if ("calibrated" in ch) {
-        if (cleared(readChannelOf(slave, ch, existing)))
+        if (gone(readChannelOf(slave, ch, existing))) {
           creations.push({
             name: deployedReadChannelName(slave, ch, existing, takeBack),
             data: 1,
             indexes: 0,
           });
+          onIndex++;
+        }
         continue;
       }
       const { cmd, state } = writeChannelNames(slave, ch);
       // A new command channel gets an index of its own.
       if (gone(writeChannelOf(slave, ch, "command")))
         creations.push({ name: cmd, data: 1, indexes: 1 });
-      if (cleared(writeChannelOf(slave, ch, "state")))
+      if (gone(writeChannelOf(slave, ch, "state"))) {
         creations.push({ name: state, data: 1, indexes: 0 });
+        onIndex++;
+      }
     }
+    if (onIndex > 0 && !hasIndex(slave, pdoType, indexed))
+      creations.unshift({ name: indexName(slave, pdoType), data: 0, indexes: 1 });
     return creations;
   });
 
@@ -108,7 +102,6 @@ const createsText = (data: number, indexes: number): string => {
 };
 
 export interface ChannelUsageProps {
-  indexOptions: IndexOptions;
   pdoType: PDOType;
   /** The path of the channels of the task in the form. */
   path: deep.Target<TaskChannel[]>;
@@ -130,7 +123,6 @@ export interface ChannelUsageProps {
  * slave, or when a query fails.
  */
 export const ChannelUsage = ({
-  indexOptions,
   pdoType,
   path,
   slaves,
@@ -146,10 +138,13 @@ export const ChannelUsage = ({
     keys.length > 0 && mapped == null
       ? undefined
       : new Map((mapped ?? []).map((c) => [c.key, c.dataType.toString()]));
+  const indexed = new Set(
+    (mapped ?? []).filter((c) => primitive.isNonZero(c.index)).map(({ key }) => key),
+  );
   const creations =
     slaves == null || existing == null || takeBack == null
       ? undefined
-      : creationsOf(indexOptions, pdoType, slaves, channels, existing, takeBack);
+      : creationsOf(pdoType, slaves, channels, existing, indexed, takeBack);
   const names = unique.unique((creations ?? []).map(({ name }) => name));
   const { data: named, variant: namedVariant } = Channel.useResultMultiple(
     names.length === 0 ? null : { where: { name: { in: names } } },

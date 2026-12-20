@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Channel } from "@synnaxlabs/pluto";
-import { deep, unique } from "@synnaxlabs/x";
+import { deep, errors, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -32,9 +32,11 @@ import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
 import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
-  checkOrCreateIndex,
   fillStartupParameters,
+  indexName,
   retrieveByName,
+  retrieveIndex,
+  retrieveOrphanIndex,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
@@ -214,7 +216,6 @@ const Form: FC = () => {
         tareable
       />
       <ChannelUsage
-        indexOptions={READ_INDEX_OPTIONS}
         pdoType="inputs"
         path={path.config.channels}
         slaves={slaves}
@@ -223,11 +224,6 @@ const Form: FC = () => {
       />
     </Flex.Box>
   );
-};
-
-const READ_INDEX_OPTIONS = {
-  indexProperty: "readIndex" as const,
-  nameSuffix: "_time" as const,
 };
 
 /** @throws when two new channels of the task share a name. */
@@ -281,46 +277,59 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     plans.flatMap(({ slave, missing }) => missing.map((ch) => nameOf(slave, ch))),
   );
 
-  for (const plan of plans) {
-    const { slave, channels } = plan;
+  // Binds a channel to each missing channel of the slave, creating those that no
+  // orphaned channel holds.
+  const bindMissing = async (
+    slave: ethercat.slave.Slave,
+    missing: EntryReadChannel[],
+  ): Promise<void> => {
     const before = deep.copy(slave);
-    const { index, changed } = await checkOrCreateIndex(
-      client,
-      slave,
-      READ_INDEX_OPTIONS,
-    );
-    let modified = changed;
-    // A new index clears the read channels of the slave, so every channel is missing.
-    const missing = modified ? channels : plan.missing;
-    if (missing.length > 0) modified = true;
+    const names = missing.map((ch) => nameOf(slave, ch));
+    let index = await retrieveIndex(client, slave, "inputs");
+    if (index === 0) index = await retrieveOrphanIndex(client, slave, names);
     const toCreate = await bindOrphanedChannels({
       client,
       channels: missing,
-      names: missing.map((ch) => nameOf(slave, ch)),
+      names,
       index: () => index,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
       getDataType: readDataType,
     });
-
     if (toCreate.length > 0) {
-      const created = await client.channels.create(
-        toCreate.map((ch) => ({
-          name: nameOf(slave, ch),
-          dataType: readDataType(ch),
-          index,
-        })),
-      );
-
+      const createdIndex = index === 0;
+      if (createdIndex) {
+        const name = indexName(slave, "inputs");
+        if (toCreate.some((ch) => nameOf(slave, ch) === name))
+          throw new Error(
+            `The task creates the time channel ${name}. Give the channel another name.`,
+          );
+        index = await Task.createSharedIndex(client, name);
+      }
+      let created: channel.Channel[];
+      try {
+        created = await client.channels.create(
+          toCreate.map((ch) => ({
+            name: nameOf(slave, ch),
+            dataType: readDataType(ch),
+            index,
+          })),
+        );
+      } catch (e) {
+        // Left in place, the new index would block each later deploy by its name.
+        if (createdIndex) await client.channels.delete(index);
+        throw errors.fromUnknown(e);
+      }
       created.forEach((c, i) => bindReadChannel(slave, toCreate[i], c.key, dataTypes));
     }
+    await client.ethercat.slaves.dispatch(
+      slave.key,
+      diff(before, slave, ["readBindings"]),
+    );
+  };
 
-    if (modified)
-      await client.ethercat.slaves.dispatch(
-        slave.key,
-        diff(before, slave, ["readIndex", "readBindings"]),
-      );
-
+  for (const { slave, channels, missing } of plans) {
+    if (missing.length > 0) await bindMissing(slave, missing);
     channels.forEach((ch) => {
       ch.channel = readChannelOf(slave, ch, dataTypes);
     });
