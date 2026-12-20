@@ -419,8 +419,9 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     stopped pump, a power device that is off, and a line with no flow keep the color
     their user picked. Filled and empty show the state. Lost data draws at rest, and a
     stale, unknown, or deleted badge shows it, at the middle of a line. Line gray
-    replaced the user's color and gave gray two meanings, at rest and lost. A badge on
-    each line of a lost channel adds marks to a busy schematic, and that trade is real.
+    replaced the user's color and gave gray two meanings, at rest and lost. The ISO set
+    keeps its own rule, a gray fill while on. A badge on each line of a lost channel
+    adds marks to a busy schematic, and that trade is real.
 
 ## 9 Open questions
 
