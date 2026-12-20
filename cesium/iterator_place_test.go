@@ -65,9 +65,8 @@ var _ = Describe(
 			other, oIdx cesium.ChannelKey
 			iter        *cesium.Iterator
 			memFS       xfs.FS
-			// fake is the clock of the DB, which only the spec moves, or nil for the
-			// real
-			// one.
+			// fake is the clock of the DB, which only the spec moves, or nil for
+			// the real one.
 			fake *timetestutil.Clock
 			// extra are the options of the DB past those of every spec.
 			extra []cesium.Option
@@ -212,9 +211,8 @@ var _ = Describe(
 					),
 				}
 			})
-			// switchHead moves the clock past the switch interval and waits for the
-			// next
-			// head.
+			// switchHead moves the clock past the switch interval and waits for
+			// the next head.
 			switchHead := func() {
 				GinkgoHelper()
 				before := waitNewest(memFS)
@@ -222,9 +220,8 @@ var _ = Describe(
 				Eventually(func() uint64 { return waitNewest(memFS) }).
 					Should(BeNumerically(">", before))
 			}
-			// seal writes a sample far past the bounds of the read, which starts a
-			// segment
-			// and seals the one that holds the samples of the read.
+			// seal writes a sample far past the bounds of the read, which starts
+			// a segment and seals the one that holds the samples of the read.
 			seal := func(ctx context.Context) {
 				GinkgoHelper()
 				start := 1 << 22 * telem.SecondTS
@@ -250,9 +247,8 @@ var _ = Describe(
 
 			It("Should seek a read again at the call after a compaction of its channel",
 				func(ctx SpecContext) {
-					// A rewrite frees whole blocks, so the segment holds three blocks
-					// of
-					// samples and the delete frees more than one.
+					// A rewrite frees whole blocks, so the segment holds three
+					// blocks of samples and the delete frees more than one.
 					const n = 3 << 13
 					bigIdx, big := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(

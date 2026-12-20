@@ -151,23 +151,18 @@ type logClock struct {
 	view  logView
 	src   logSource
 	first logSource
-	// spare holds the data sources that the read of c has yet to take, in a chunk that
-	// never moves, so a read of n keys makes about log n chunks.
+	// spare holds the data sources after first that the read of c has yet to take. The
+	// open sizes it once, and it never moves, since the cursors keep their sources.
 	spare []logSource
 	idx   index.Domain
 }
 
 // source returns the data source of key nth of the view of c.
 func (c *logClock) source(nth int) *logSource {
-	if nth == 1 {
-		c.first = logSource{view: &c.view, nth: nth}
-		return &c.first
+	s := &c.first
+	if nth > 1 {
+		s, c.spare = &c.spare[0], c.spare[1:]
 	}
-	if len(c.spare) == 0 {
-		c.spare = make([]logSource, len(c.view.keys))
-	}
-	s := &c.spare[0]
-	c.spare = c.spare[1:]
 	*s = logSource{view: &c.view, nth: nth}
 	return s
 }
@@ -259,9 +254,8 @@ func (c *logClock) release() {
 // segment names. The home clock of a key is that of its newest segment, or of its
 // channel when the key has none. The keys of one home clock share its view and its
 // indexes in the clocks of iter, so they read one state in each step and share the
-// lookups of cfg.Cache. logClocks sizes each view for its keys, and appends the clocks
-// to
-// clocks. The caller holds db.mu.
+// lookups of cfg.Cache. logClocks sizes each view and its sources for its keys, and
+// appends the clocks to clocks. The caller holds db.mu.
 func (db *DB) logClocks(
 	clocks []*logClock,
 	keys []ChannelKey,
@@ -297,6 +291,9 @@ func (db *DB) logClocks(
 		clocks = append(clocks, c)
 	}
 	for _, c := range iter.clocks {
+		if n := c.view.want - 1; n > 0 {
+			c.spare = make([]logSource, n)
+		}
 		c.view.grow()
 	}
 	return clocks, nil

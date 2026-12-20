@@ -544,6 +544,9 @@ func (v *logView) reset() { v.fresh = false }
 // close drops c, a data cursor of v. The close of the last parks v.
 func (v *logView) close(c *logCursor) {
 	i, last := c.slot, len(v.cursors)-1
+	if invariants.Enabled && v.cursors[i] != c {
+		panic("cesium: the close of a pointer log cursor found another in its slot")
+	}
 	v.cursors[i] = v.cursors[last]
 	v.cursors[i].slot = i
 	v.cursors[last] = nil
@@ -680,10 +683,7 @@ func (c *logCursor) resume() {
 		v.ins.L.Debug("a read keeps the place of a key from its last call")
 		return
 	}
-	v.ins.L.Debug(
-		"a read seeks a key again, as the key changed since its last call",
-		zap.Uint32("key", v.keys[c.src.nth]),
-	)
+	v.ins.L.Debug("a read seeks a key again, as the key changed since its last call")
 }
 
 // load loads the visible Channel of the key from the view. A data cursor moves its use
