@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,8 +30,11 @@ import (
 )
 
 var _ = Describe("Resync order check", func() {
-	It("Should end with the program of the last edit when the resync that a create "+
-		"queued compiles the text from before the edit", func(ctx SpecContext) {
+	DescribeTable("Should end with the program of the last edit when the resync that "+
+		"a create queued compiles the text from before the edit", func(
+		ctx SpecContext,
+		releaseEarly bool,
+	) {
 		var (
 			hold     atomic.Bool
 			resyncs  atomic.Int32
@@ -128,7 +132,12 @@ var _ = Describe("Resync order check", func() {
 			)
 		})).To(Succeed())
 		newHash := hashNow()
-		close(release)
+		// Without an early release, the fire of the edit's resync cancels the held one.
+		unblock := sync.OnceFunc(func() { close(release) })
+		DeferCleanup(unblock)
+		if releaseEarly {
+			unblock()
+		}
 		var seen [][2]any
 		last := deployed
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
@@ -139,13 +148,16 @@ var _ = Describe("Resync order check", func() {
 			time.Sleep(time.Millisecond)
 		}
 		GinkgoWriter.Printf(
-			"RESULT heldText=%q resyncs=%d deployed=%v oldHash=%s newHash=%s seen=%v "+
+			"RESULT releaseEarly=%t heldText=%q resyncs=%d deployed=%v oldHash=%s newHash=%s seen=%v "+
 				"final=%v\n",
-			heldText, resyncs.Load(), deployed, oldHash, newHash, seen, last,
+			releaseEarly, heldText, resyncs.Load(), deployed, oldHash, newHash, seen, last,
 		)
 		Expect(last[1]).To(Equal(newHash))
 		Expect(seen).ToNot(BeEmpty())
 		// The flaky spec reads the program once the config hash first changes.
 		Expect(seen[0][1]).To(Equal(newHash))
-	})
+	},
+		Entry("when the held resync goes on before the edit's resync fires", true),
+		Entry("when the fire of the edit's resync cancels the held resync", false),
+	)
 })
