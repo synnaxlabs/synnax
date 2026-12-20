@@ -296,11 +296,13 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     auto first = mock_writer_factory->writes
                      ->at(mock_writer_factory->writes->size() - 1)
                      .deep_copy();
-    ASSERT_EQ(first.size(), 3);
+    ASSERT_EQ(first.size(), 2);
     ASSERT_EQ(first.length(), 1);
     ASSERT_TRUE(first.contains(state_ch_1.key));
     ASSERT_TRUE(first.contains(state_ch_2.key));
-    ASSERT_TRUE(first.contains(state_idx_ch.key));
+    ASSERT_FALSE(first.contains(state_idx_ch.key));
+    ASSERT_NE(first.times, nullptr);
+    ASSERT_EQ(first.times->size(), 1);
     ASSERT_EQ(first.at<double>(state_ch_1.key, 0), 0);
     ASSERT_EQ(first.at<double>(state_ch_2.key, 0), 1);
 
