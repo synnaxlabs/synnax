@@ -272,7 +272,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			// A crash lost the last byte of each data segment.
 			for _, key := range keys[1:] {
-				names := filesEnding(image, key, ".seg")
+				names := segFiles(image, key)
 				Expect(names).To(HaveLen(1))
 				f := MustSucceed(image.Open(
 					channelKeyToPath(key)+"/"+names[0],

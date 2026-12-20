@@ -153,7 +153,7 @@ var _ = Describe("Writer", func() {
 		func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), head(5, 3)))
-			a.s, a.seq = s, 3
+			a.s = s
 			ctx, cancel := context.WithTimeout(
 				context.Background(),
 				50*time.Millisecond,
@@ -167,8 +167,8 @@ var _ = Describe("Writer", func() {
 			Expect(w.Close()).To(Succeed())
 		})
 
-	It("Should give out segment identities from the durable limit, after a Reserve of "+
-		"16 and then of 1,024", func() {
+	It("Should give out segment identities from the durable limit, after a Reserve at "+
+		"the open of one more than its keys, and then of 1,024", func() {
 		start(head(5, 3))
 		keys := make([]uint32, 0, 20)
 		for k := range uint32(20) {
@@ -179,9 +179,38 @@ var _ = Describe("Writer", func() {
 			Expect(w.NewSegment(k)).To(Equal(uint64(5 + i)))
 		}
 		Expect(a.reserves()).To(Equal([]log.Reserve{
-			{Segments: 21, Alignments: 19},
-			{Segments: 1045, Alignments: 19},
+			{Segments: 26, Alignments: 19},
+			{Segments: 1050, Alignments: 19},
 		}))
+	})
+
+	It("Should return from an open whose keys pass the room before its Reserve is "+
+		"durable", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), head(5, 3)))
+		stop = run(s)
+		w := open(clockWriter(0, false, 1, 2, 3))
+		Expect(a.reserves()).To(Equal([]log.Reserve{{Segments: 21, Alignments: 19}}))
+		Expect(w.Close()).To(Succeed())
+	})
+
+	It("Should run each step of the owner on the goroutine of Run without an executor",
+		func() {
+			start(head(5, 3), func(c *state.Config) { c.Executor = nil })
+			w := open(clockWriter(0, false, 1))
+			Expect(w.NewSegment(1)).To(Equal(uint64(5)))
+			Expect(w.NewAlignment()).To(Equal(uint32(3)))
+			Expect(w.Close()).To(Succeed())
+		})
+
+	It("Should append no Reserve at an open with room for its keys", func() {
+		start(head(5, 3))
+		open(clockWriter(0, false, 1))
+		Expect(a.reserves()).To(HaveLen(1))
+		w := open(clockWriter(0, false, 2, 3, 4))
+		Expect(w.NewSegment(2)).To(Equal(uint64(5)))
+		Expect(w.NewAlignment()).To(Equal(uint32(3)))
+		Expect(a.reserves()).To(Equal([]log.Reserve{{Segments: 21, Alignments: 19}}))
 	})
 
 	It("Should refuse a new segment of a key that the writer does not write", func() {
@@ -523,7 +552,8 @@ var _ = Describe("Writer", func() {
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
-		), "two refused, then one durable")
+			log.Reserve{Segments: 21, Alignments: 19},
+		), "the open's, the alignment's and the segment's refused, then one durable")
 		Expect(s.Err()).To(Succeed())
 	})
 
@@ -1230,6 +1260,85 @@ var _ = Describe("Writer", func() {
 			Expect(s.OpenWriter(ctx, clockWriter(200, true, 5))).Error().To(held(
 				5, from(150), telem.TimeRange{Start: 200, End: 201}, false, BeNil(),
 			))
+		})
+	})
+
+	Describe("ClaimFrom of a started writer", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+
+		from := func(start telem.TimeStamp) telem.TimeRange {
+			return telem.TimeRange{Start: start, End: telem.TimeStampMax}
+		}
+
+		It("Should move the claim back to first", func(ctx SpecContext) {
+			w := open(clockWriter(100, false, 5))
+			Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
+				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
+			))
+		})
+
+		It("Should wait for a delete that the move reaches, then move", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			claimed := make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(ctx, 60) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(claimed).Should(Receive(BeNil()))
+			Expect(s.BeginDelete([]uint32{5}, s.Drops(), 60, 61)).Error().To(held(
+				5, from(60), telem.TimeRange{Start: 60, End: 61}, false, BeNil(),
+			))
+		})
+
+		It("Should keep the claim when ctx ends during the wait for a delete", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 50, 80))
+			waitCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			claimed := make(chan error, 1)
+			go func() { claimed <- w.ClaimFrom(waitCtx, 60) }()
+			Consistently(claimed, 50*time.Millisecond).ShouldNot(Receive())
+			cancel()
+			Eventually(claimed).Should(Receive(MatchError(context.Canceled)))
+			Expect(d.Release()).To(Succeed())
+			Expect(MustSucceed(
+				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+			).Release()).To(Succeed())
+		})
+
+		It("Should refuse a move that reaches another live claim of the key, and "+
+			"keep the claim", func(ctx SpecContext) {
+			live := open(clockWriter(30, false, 5))
+			cfg := clockWriter(100, true, 5)
+			cfg.Idle = true
+			b := open(cfg)
+			Expect(b.ClaimFrom(ctx, 100)).To(Succeed())
+			Expect(b.ClaimFrom(ctx, 60)).To(held(
+				5, from(30), telem.TimeRange{Start: 60, End: 100}, false, BeNil(),
+			))
+			Expect(live.Close()).To(Succeed())
+			Expect(MustSucceed(
+				s.BeginDelete([]uint32{5}, s.Drops(), 60, 61),
+			).Release()).To(Succeed())
+		})
+
+		It("Should move over a bounded claim, whose commit then fails", func(
+			ctx SpecContext,
+		) {
+			w := open(clockWriter(100, false, 5))
+			b := open(clockWriter(70, true, 5))
+			id := MustSucceed(b.NewSegment(5))
+			n := MustSucceed(b.NewAlignment())
+			Expect(w.ClaimFrom(ctx, 60)).To(Succeed())
+			Expect(b.Commit(nil, commit(2, n, 0, 70, 80, slot(id, 16)))).Error().
+				To(held(
+					5, from(60), telem.TimeRange{Start: 70, End: 81}, true, BeNil(),
+				))
 		})
 	})
 

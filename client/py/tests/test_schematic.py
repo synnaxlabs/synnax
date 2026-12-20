@@ -166,11 +166,12 @@ class TestNodeConfig:
         assert config.fill_color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
-    def test_group_box(self) -> None:
-        """Should default a group box to no name."""
-        config = NODE.validate_python({"variant": "group_box"})
-        assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.name == ""
+    def test_label(self) -> None:
+        """Should default a label to shown, with no text of its own."""
+        config = NODE.validate_python({"variant": "tank"})
+        assert isinstance(config, schematic.TankNodeConfig)
+        assert config.label.text == ""
+        assert config.label.hidden is False
 
 
 class TestEdgeConfig:

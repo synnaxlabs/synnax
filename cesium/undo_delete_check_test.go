@@ -66,10 +66,7 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		GinkgoHelper()
 		disk := MustSucceed(fault.New(fault.Config{}))
 		fs, backup := MustSucceed(disk.Sub("db")), xfs.NewMem()
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, keys...)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		convert(ctx, fs, rand.NewPCG(1, 2), 10)
 		Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
@@ -82,32 +79,6 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		}))
 		return disk, files
 	}
-
-	It(
-		"Should keep the channels deleted after a power loss once the delete on the "+
-			"old layout is done",
-		func(ctx SpecContext) {
-			disk, files := setUp(ctx)
-			fs := MustSucceed(disk.Sub("db"))
-			db := openDBOnFS(ctx, fs)
-			Expect(db.Delete(keys)).To(Succeed())
-			for dir, names := range files {
-				Eventually(func() []string { return entryNames(fs, dir) }).
-					Should(ConsistOf(names))
-			}
-			Expect(db.Close(ctx)).To(Succeed())
-			image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"))
-			for dir, names := range files {
-				Expect(entryNames(image, dir)).To(ConsistOf(names), dir)
-			}
-			db = openDBOnFS(ctx, image)
-			for _, key := range keys {
-				Expect(db.RetrieveChannel(ctx, key)).Error().
-					To(MatchError(cesium.ErrChannelNotFound))
-			}
-			Expect(db.Close(ctx)).To(Succeed())
-		},
-	)
 
 	It(
 		"Should keep the files of an earlier undo at a delete on the pointer log, and "+

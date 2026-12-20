@@ -18,6 +18,7 @@
 #include <variant>
 
 #include "client/cpp/http/json.gen.h"
+#include "client/cpp/synnax.h"
 #include "x/cpp/strings/strings.h"
 
 #include "driver/errors/errors.h"
@@ -136,13 +137,13 @@ std::pair<Readers, x::errors::Error> build_readers(
 ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
-    std::vector<Request> requests,
+    device::RequestBuilder builder,
     Readers readers,
     const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
-    requests(std::move(requests)),
+    builder(std::move(builder)),
     readers(std::move(readers)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
@@ -163,6 +164,12 @@ std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
     for (const auto &[_, ch]: this->readers.channels)
         chs.push_back(ch);
     return chs;
+}
+
+x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
+    auto [built, err] = this->builder();
+    if (!err) this->requests = std::move(built);
+    return err;
 }
 
 common::ReadResult
@@ -322,23 +329,26 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     auto [cfg, parse_err] = ReadTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
-    auto [conn, conn_err] = device::retrieve_connection(
-        *ctx->client,
-        reader,
-        cfg.device.value()
-    );
-    if (conn_err) return {common::ConfigureResult{}, conn_err};
+    auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
+    if (server_err) return {common::ConfigureResult{}, server_err};
+    device::RequestBuilder builder = [server, reader, endpoints = cfg.endpoints]()
+        -> std::pair<std::vector<Request>, x::errors::Error> {
+        const auto [conn, err] = device::read_connection(server, reader);
+        if (err) return {std::vector<Request>{}, err};
+        return {build_requests(conn, endpoints), x::errors::NIL};
+    };
+    // A deploy with credentials that the Driver cannot read fails here, before it
+    // replaces a running task.
+    if (const auto err = builder().second) return {common::ConfigureResult{}, err};
 
     auto [readers, readers_err] = build_readers(*ctx->client, cfg.endpoints);
     if (readers_err) return {common::ConfigureResult{}, readers_err};
-
-    auto requests = build_requests(conn, cfg.endpoints);
 
     const bool auto_start = cfg.auto_start;
     auto source = std::make_unique<ReadTaskSource>(
         std::move(cfg),
         processor,
-        std::move(requests),
+        std::move(builder),
         std::move(readers)
     );
 
