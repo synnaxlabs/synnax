@@ -645,24 +645,24 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
     }
     readout extends LabeledConfig, NumericTelemConfig, StalenessConfig {
-        enumeration  enumeration.Key?   {
+        enumeration  enumeration.Key? {
             @doc value """
                 is the enumeration whose entries name the values of the channel. Absent
                 shows the number.
             """
         }
-        stroke_color color.Ref?         {
+        stroke_color color.Ref?       {
             @doc value """
                 is the color of the readout's border and units divider, a named color or
                 a fixed color.
             """
         }
-        text_color   color.Ref?         {
+        text_color   color.Ref?       {
             @doc value """
                 is the color of the displayed content, a named color or a fixed color.
             """
         }
-        fill_color   color.Ref?         {
+        fill_color   color.Ref?       {
             @doc value """
                 is the fill behind the content where no redline band paints, a named
                 color or a fixed color. Absent paints no fill.
@@ -675,7 +675,9 @@ NodeConfig union on variant extends v13.NodeConfig {
             @doc value "is the unit suffix displayed after a number."
         }
         inline_size  uint16 = 70 {
-            @doc value    "is the width of the content in pixels, not counting the border."
+            @doc value    """
+                is the width of the content in pixels, not counting the border.
+            """
             @validate min 1
         }
         level        text.Level = text.LevelH4 {
