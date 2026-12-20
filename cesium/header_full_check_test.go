@@ -783,6 +783,19 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		wait()
 	})
 	out.full = h.hasFailed()
+	fmt.Fprintf(
+		os.Stderr,
+		"TRACE run before=%d kill=%d dir=%v noSync=%v full=%v acked=%d commits=%d after=%d err=%q\n",
+		c.before,
+		c.kill,
+		c.dir,
+		c.noSync,
+		out.full,
+		out.acked,
+		commits,
+		after,
+		fmt.Sprint(err),
+	)
 	out.finish(ctx, c, disk, im, out.full, errors.Join(err, stop(), db.Close(ctx)))
 	return out
 }
@@ -938,6 +951,7 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			full := headerCase{
 				at: log.HeaderCopy, kill: 1, steady: true,
 			}.run(ctx).acked
+			fmt.Fprintf(os.Stderr, "TRACE calibration full=%d\n", full)
 			var (
 				failures []string
 				first    int
