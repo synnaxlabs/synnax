@@ -171,6 +171,15 @@ writer mode sets which of the two the Core does:
   ]}
 />
 
+### The time of a write
+
+In a write, `time` holds the time of the samples, whatever the index channels are named.
+The client sends it to the index channel of each channel in the write. A write that also
+names an index channel keeps the samples given for that index channel.
+
+To write to a channel named `time`, use its key, or name it in the channels that the
+writer opens. A write fails when its `time` is the time of no channel.
+
 ### Write formats
 
 `write` takes the samples in several shapes. When a write holds samples for one channel
