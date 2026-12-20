@@ -408,11 +408,10 @@ func (db *DB) deleteTimeRange(
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	targets, end, err := db.startTimeRangeDelete(chs)
+	targets, err := db.startTimeRangeDelete(chs)
 	if err != nil {
 		return nil, err
 	}
-	defer end()
 	dels, releases, err := openTimeRangeDeletes(ctx, targets, tr)
 	if err != nil {
 		return nil, err
@@ -501,19 +500,11 @@ type deleteTarget struct {
 	dependent bool
 }
 
-// indexDelete records the index channels that a DeleteTimeRange deletes from. done
-// closes when the delete returns.
-type indexDelete struct {
-	indexes set.Set[ChannelKey]
-	done    chan struct{}
-}
-
 // startTimeRangeDelete returns the unary channels in chs and the dependents of the
-// index channels in chs, sorted by key. It records the index channels until end runs,
-// so that CreateChannel waits to add a dependent of one of them.
+// index channels in chs, sorted by key.
 func (db *DB) startTimeRangeDelete(
 	chs []ChannelKey,
-) (targets []deleteTarget, end func(), err error) {
+) (targets []deleteTarget, err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	var (
@@ -523,7 +514,7 @@ func (db *DB) startTimeRangeDelete(
 	for _, ch := range lo.Uniq(chs) {
 		uDB, ok := db.mu.dbs.unary[ch]
 		if !ok {
-			return nil, nil, db.noChannelError(ch)
+			return nil, db.noChannelError(ch)
 		}
 		deleted.Add(ch)
 		targets = append(targets, deleteTarget{db: uDB})
@@ -546,26 +537,7 @@ func (db *DB) startTimeRangeDelete(
 	slices.SortFunc(targets, func(a, b deleteTarget) int {
 		return cmp.Compare(a.db.Channel().Key, b.db.Channel().Key)
 	})
-	return targets, db.recordIndexDelete(indexes), nil
-}
-
-// recordIndexDelete records a DeleteTimeRange on indexes until end runs, so that
-// CreateChannel waits to add a channel on one of them. The caller holds db.mu.
-func (db *DB) recordIndexDelete(indexes set.Set[ChannelKey]) (end func()) {
-	if len(indexes) == 0 {
-		return func() {}
-	}
-	del := &indexDelete{indexes: indexes, done: make(chan struct{})}
-	db.mu.indexDeletes = append(db.mu.indexDeletes, del)
-	return func() {
-		db.mu.Lock()
-		defer db.mu.Unlock()
-		db.mu.indexDeletes = slices.DeleteFunc(
-			db.mu.indexDeletes,
-			func(d *indexDelete) bool { return d == del },
-		)
-		close(del.done)
-	}
+	return targets, nil
 }
 
 // indexInUse returns the refusal of a delete of tr from index while dependent, a
@@ -589,19 +561,6 @@ func uncheckedFall(key ChannelKey, tr telem.TimeRange) error {
 			"those samples",
 		tr,
 	))
-}
-
-// indexDeleteDone returns a channel that closes when a running DeleteTimeRange on the
-// index of a channel in chs returns, or nil if none runs. The caller must hold db.mu.
-func (db *DB) indexDeleteDone(chs []Channel) <-chan struct{} {
-	for _, del := range db.mu.indexDeletes {
-		for _, ch := range chs {
-			if !ch.IsIndex && del.indexes.Contains(ch.Index) {
-				return del.done
-			}
-		}
-	}
-	return nil
 }
 
 func (db *DB) garbageCollect(ctx context.Context, maxGoRoutine uint) error {
