@@ -237,6 +237,38 @@ var _ = Describe("Repair of a bad part", func() {
 		},
 	)
 
+	It("Should list a lost record that a later delete covers only in part",
+		func(ctx SpecContext) {
+			_, lost := expected(2)
+			Expect(lost).ToNot(BeEmpty())
+			db := MustSucceed(cesium.Open(ctx, "", opts()...))
+			stop := StartRun(db.Run)
+			Expect(db.DeleteTimeRange(
+				ctx,
+				lost,
+				nil,
+				(10 * telem.SecondTS).Range(11*telem.SecondTS),
+			)).To(Succeed())
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
+			rep := repair(ctx)
+			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
+		})
+
+	It("Should read the part that an earlier repair set aside before its commit",
+		func(ctx SpecContext) {
+			damage(func(b []byte) { b[bodyStart+2*chunkSize+100] ^= 0xFF })
+			aside := partFile + ".damaged"
+			Expect(fs.Rename(partFile, aside)).To(Succeed())
+			rep := repair(ctx)
+			Expect(rep.BadParts[0].Name).To(Equal(aside))
+			kept, lost := expected(2)
+			Expect(stored(ctx)).To(Equal(kept))
+			Expect(fileKeys(rep.Unrecovered)).To(ConsistOf(lost))
+			Expect(rep.Unread).To(Equal(unread(rep, 1, lost...)))
+		})
+
 	It("Should read no record when both copies of the tables are lost",
 		func(ctx SpecContext) {
 			damage(func(b []byte) {

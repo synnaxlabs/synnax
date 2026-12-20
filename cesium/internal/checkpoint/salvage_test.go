@@ -12,6 +12,7 @@ package checkpoint_test
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"slices"
 	"sync"
 
@@ -403,4 +404,68 @@ var _ = Describe("Salvage", func() {
 			))
 			Expect(lost).To(Equal(checkpoint.Lost{Keys: map[uint32]int{}}))
 		})
+
+	DescribeTable("Should not count a lost record that a delete or a drop covers",
+		func(chunk uint64, cut func(l fileLayout, all []record) map[uint32]int) {
+			s := wide(300, 10)
+			hp, name := parted(s)
+			l := layoutOf(fileBytes(fs, name), 4)
+			flip(fs, name, int64(bodyStart+chunk*chunkSize+100))
+			var all []record
+			for _, ch := range s.Channels {
+				for seg := range ch.All() {
+					all = append(all, record{ch.Key, seg.ID})
+				}
+			}
+			// kill returns kills of every segment of each key, or a drop of each key,
+			// at a generation after the part.
+			kill := func(drop bool) func(uint32) ([]state.Kill, bool) {
+				return func(key uint32) ([]state.Kill, bool) {
+					if drop {
+						return []state.Kill{
+							{Key: key, All: true, Generation: math.MaxUint64},
+						}, true
+					}
+					var ks []state.Kill
+					for _, r := range all {
+						if r.key == key {
+							ks = append(ks, state.Kill{
+								Key: key, Segment: r.id, Generation: math.MaxUint64,
+							})
+						}
+					}
+					return ks, true
+				}
+			}
+			for _, drop := range []bool{false, true} {
+				lost := MustSucceed(c.Cache().Salvage(
+					hp,
+					name,
+					kill(drop),
+					func(uint64) (uint32, bool) { return 0, false },
+					func(uint32, state.Segment) {},
+				))
+				want := map[uint32]int{}
+				if !drop {
+					want = cut(l, all)
+				}
+				Expect(lost).To(Equal(checkpoint.Lost{Keys: want}))
+			}
+		},
+		Entry("a flip in a chunk of pointer records only", uint64(2),
+			func(fileLayout, []record) map[uint32]int { return map[uint32]int{} }),
+		Entry("a flip in a chunk of segment records", uint64(1),
+			// A record whose segment record is in chunk 1 has no identity, so only a
+			// drop covers it.
+			func(l fileLayout, all []record) map[uint32]int {
+				out := map[uint32]int{}
+				for j, r := range all {
+					at := l.offs[1] + 32*uint64(j)
+					if chunkOf(at+31) == 1 || chunkOf(at) == 1 {
+						out[r.key]++
+					}
+				}
+				return out
+			}),
+	)
 })

@@ -48,9 +48,10 @@ type Report struct {
 	// <P>.part.damaged. It keeps each live record of a bad part that reads, and
 	// Unrecovered lists the file of each segment whose record in a bad part does not.
 	BadParts []BadPart
-	// Unread holds each channel of a bad part with records that do not read and that
-	// no dead mark or delete is known to cover, by part, then key. The channel can lack
-	// samples in the time range of the part.
+	// Unread holds each channel of a bad part with records that do not read, by part,
+	// then key, unless a dead mark, a kill, a Drop of its key, or a delete of the whole
+	// time range of the part after the head covers them. The channel can lack samples
+	// in the time range of the part.
 	Unread []Unread
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the
@@ -321,6 +322,8 @@ type repairer struct {
 	// after what every entry after the bad frame under repair names, and all what every
 	// entry after the first bad frame names.
 	gap, after, all *later
+	// since holds what every entry after the head names, when the head has a bad part.
+	since *later
 	// next is the generation that the repair writes: one above every head, every log
 	// that the walk read, and every lost log. It can name a log that a switch prepared
 	// and never used: a higher one would make that log look lost after a crash. That
@@ -591,12 +594,15 @@ func bury(s *state.Snapshot) []RepairSegment {
 // records of that part, which an entry can name, so find applies each record alone,
 // as after a bad frame, once it knows every later entry.
 func (rp *repairer) find(ctx context.Context) error {
-	rp.gap, rp.all = newLater(), newLater()
+	rp.gap, rp.all, rp.since = newLater(), newLater(), newLater()
 	strict := len(rp.rep.BadParts) == 0
 	var err error
 	rp.rep.BadFrames, rp.rep.Lost, err = rp.r.walk(
 		ctx,
 		func(gap int, sequence uint64, records []log.Record) error {
+			if !strict {
+				rp.since.add(records)
+			}
 			if gap == 0 {
 				if !strict {
 					return nil
@@ -627,6 +633,9 @@ func (rp *repairer) find(ctx context.Context) error {
 			return err
 		}
 	}
+	rp.rep.Unread = slices.DeleteFunc(rp.rep.Unread, func(u Unread) bool {
+		return rp.since.kills(u.Key, u.TimeRange)
+	})
 	rp.next = max(rp.r.gen, newest(rp.r.heads)) + 1
 	for _, l := range rp.r.lost {
 		rp.next = max(rp.next, l.last+1)
