@@ -127,9 +127,8 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	}
 	// commitUntil commits one stamp of idx at a time, and syncs on SyncDue, until got
 	// holds an error that matches want. A log switches only at a frame that passes
-	// three quarters of its
-	// file once the next file is ready, so a fixed count of commits cannot be sure to
-	// switch it.
+	// three quarters of its file once the next file is ready, so a fixed count of
+	// commits cannot be sure to switch it.
 	commitUntil := func(
 		ctx context.Context,
 		got func() []error,
