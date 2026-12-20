@@ -169,14 +169,18 @@ var _ = Describe("Unstamped check", func() {
 				time.Now().Before(deadline); n = stored() {
 				time.Sleep(50 * time.Millisecond)
 			}
-			// Value i belongs at stamp i, so each stamp must hold its own value or none.
+			// Value i belongs at stamp i, so each stamp holds its own value or none.
 			var wrong []string
 			for k, key := range dataKeys {
 				for i := range count {
 					got := read(key, at(i).SpanRange(telem.Nanosecond))
 					if len(got) > 1 || (len(got) == 1 && got[0] != value(k, i)) {
 						wrong = append(wrong, fmt.Sprintf(
-							"channel %d stamp %d holds %v, not %v", k, i, got, value(k, i),
+							"channel %d stamp %d holds %v, not %v",
+							k,
+							i,
+							got,
+							value(k, i),
 						))
 					}
 				}
@@ -201,10 +205,11 @@ var _ = Describe("Unstamped check", func() {
 			Expect(wrong).To(BeEmpty())
 			for k := range data {
 				if n[k] < count {
+					lost := fmt.Sprintf("count %d", count-n[k])
 					Expect(dataErr).To(SatisfyAll(
 						MatchError(cesium.ErrSamplesDropped),
-						MatchError(ContainSubstring(fmt.Sprintf("count %d", count-n[k]))),
-					), "the writers stored %d of %d values of channel %d", n[k], count, k)
+						MatchError(ContainSubstring(lost)),
+					), "channel %d stored %d of %d values", k, n[k], count)
 				}
 			}
 			Expect(n).To(HaveEach(count))

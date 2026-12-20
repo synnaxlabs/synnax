@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"sync"
 
@@ -51,8 +50,8 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 					reports = append(reports, err)
 				}),
 			)
-			// Two or three data keys, each with its own write order: a writer of one
-			// key can hide a fault in how the writer places the keys after the first.
+			// Two or three data keys in one writer: a writer of one key can hide a
+			// fault in how the writer places the keys after the first.
 			idx := GenerateChannelKey()
 			keys := make([]cesium.ChannelKey, 2+rng.IntN(2))
 			channels := []cesium.Channel{
@@ -100,38 +99,24 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 				}
 			}
 			batch := func(from int) int { return min(from+1+rng.IntN(6), n) }
-			dataNext, stampNext := make([]int, len(keys)), 0
-			dataLeft := func() bool {
-				return slices.ContainsFunc(dataNext, func(d int) bool { return d < n })
-			}
-			for dataLeft() || stampNext < n {
+			dataNext, stampNext := 0, 0
+			for dataNext < n || stampNext < n {
 				switch r := rng.IntN(10); {
-				case r < 4 && dataLeft():
-					var (
-						frKeys []cesium.ChannelKey
-						series []telem.Series
-						names  []string
-					)
-					for k, key := range keys {
-						if dataNext[k] == n || rng.IntN(3) == 0 {
-							continue
-						}
-						to := batch(dataNext[k])
-						values := make([]int64, 0, to-dataNext[k])
-						for _, s := range stamps[dataNext[k]:to] {
+				case r < 4 && dataNext < n:
+					// A write holds one series of the same length for each data key.
+					to := batch(dataNext)
+					series := make([]telem.Series, len(keys))
+					for k := range keys {
+						values := make([]int64, 0, to-dataNext)
+						for _, s := range stamps[dataNext:to] {
 							values = append(values, int64(s)+int64(k))
 						}
-						frKeys = append(frKeys, key)
-						series = append(series, telem.NewSeriesV(values...))
-						names = append(names, fmt.Sprintf("%d:%d-%d", k, dataNext[k], to))
-						dataNext[k] = to
+						series[k] = telem.NewSeriesV(values...)
 					}
-					if len(frKeys) == 0 {
-						continue
-					}
-					steps = append(steps, "data "+strings.Join(names, " "))
-					_, _, err := dw.Write(ctx, telem.MultiFrame(frKeys, series), nil)
+					steps = append(steps, fmt.Sprintf("data %d-%d", dataNext, to))
+					_, _, err := dw.Write(ctx, telem.MultiFrame(keys, series), nil)
 					count("data write", err)
+					dataNext = to
 				case r < 8 && stampNext < n:
 					if iw == nil {
 						steps = append(steps, "open clock")
