@@ -70,7 +70,7 @@ interface Group {
 export interface Props {
   /** Reads data from the Core. */
   readRemote: Remote;
-  /** Looks up the index of each channel a fetch reads. */
+  /** Retrieves each channel a fetch reads, which the store records. */
   retrieveChannels: ChannelRetriever;
   /** Caches fetched blocks, and holds the blocks the stream writes into. */
   store: cacheStore.Store;
@@ -96,9 +96,10 @@ export interface Props {
 
 /**
  * Reads raw telemetry through raw blocks of the store. A read fetches the blocks it
- * needs from the end of their coverage, with the channel's index, in one Core read for
- * each run of adjacent blocks. Fetched series split at block edges and get block
- * alignment. A fetch failure rejects only the reads that wait on it.
+ * needs from the end of their coverage, with the time of each clock its series name,
+ * in one Core read for each run of adjacent blocks. Fetched series split at block
+ * edges and keep the Core's alignment. A fetch failure rejects only the reads that
+ * wait on it.
  */
 export class Reader {
   private readonly props: Required<Omit<Props, "batchDebounce">>;

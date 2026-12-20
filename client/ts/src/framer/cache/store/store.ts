@@ -43,9 +43,9 @@ export interface Props extends Partial<
    */
   staleThreshold?: TimeSpan;
   /**
-   * About the most raw samples the store keeps of each streamed channel with a known
-   * index. A channel keeps more while its samples since the commit point outnumber a
-   * quarter of the limit.
+   * About the most raw samples the store keeps of each streamed channel on a clock. A
+   * channel keeps more while its samples since the commit point outnumber a quarter of
+   * the limit.
    * @default 2 ** 17
    */
   liveSamples?: number;
@@ -84,7 +84,7 @@ interface Live {
   block: cacheBlock.Raw | null;
 }
 
-// A sample of an index channel.
+// A sample of a clock: its stamp and its Core alignment.
 interface Mark {
   time: TimeStamp;
   alignment: bigint;
