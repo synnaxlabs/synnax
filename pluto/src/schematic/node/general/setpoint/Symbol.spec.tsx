@@ -12,17 +12,13 @@ import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, within } from "@testing-library/react";
+import { act, render, type RenderResult, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { CSS } from "@/css";
 import { Setpoint } from "@/schematic/node/general/setpoint";
-import {
-  createFieldWrapper,
-  readoutTag,
-  renderField,
-} from "@/schematic/node/general/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
@@ -30,28 +26,79 @@ import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { value } from "@/vis/value/aether";
 
-const Wrapper = createFieldWrapper({ ...value.REGISTRY, ...setpoint.REGISTRY });
+const NODE_KEY = "s1";
 
-const configOf = (size?: Component.Size): schematic.SetpointNodeConfig =>
-  schematic.setpointNodeConfigZ.parse({ variant: "setpoint", stateChannel: 7, size });
+const Wrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+  telemFactories: [new telemTest.TestFactory()],
+  renderContext: canvasTest.record(),
+});
+
+const readoutTag = async (size: Component.Size): Promise<string | undefined> => {
+  let result: RenderResult | undefined;
+  await act(async () => {
+    result = render(
+      <Wrapper>
+        <ReactFlowProvider>
+          <Haul.Provider>
+            <Setpoint.spec.Node
+              nodeKey={NODE_KEY}
+              selected={false}
+              onConfigChange={vi.fn()}
+              config={schematic.setpointNodeConfigZ.parse({
+                variant: "setpoint",
+                stateChannel: 7,
+                size,
+              })}
+            />
+          </Haul.Provider>
+        </ReactFlowProvider>
+      </Wrapper>,
+    );
+  });
+  return result?.container.querySelector(`.${CSS.BE("symbol-field", "readout-value")}`)
+    ?.tagName;
+};
 
 describe("Setpoint.Symbol", () => {
   it("should size the readout from the field's size", async () => {
-    expect(await readoutTag(Wrapper, Setpoint.spec.Node, configOf("medium"))).toBe("P");
-    expect(await readoutTag(Wrapper, Setpoint.spec.Node, configOf("large"))).toBe("H4");
+    expect(await readoutTag("medium")).toBe("P");
+    expect(await readoutTag("large")).toBe("H4");
   });
 });
 
-const StaleWrapper = createFieldWrapper({
-  ...setpoint.REGISTRY,
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+const StaleWrapper = createSynnaxWrapper({
+  client: null,
+  additionalRegistry: {
+    ...setpoint.REGISTRY,
+    ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  },
+  telemFactories: [new telemTest.TestFactory()],
+  renderContext: canvasTest.record(),
 });
 
 describe("Setpoint.Symbol staleness", () => {
   afterEach(() => vi.useRealTimers());
 
   it("should show the stale indicator on the control chip", async () => {
-    const { findByRole } = renderField(StaleWrapper, Setpoint.spec.Node, configOf());
+    const { findByRole } = render(
+      <StaleWrapper>
+        <ReactFlowProvider>
+          <Haul.Provider>
+            <Setpoint.spec.Node
+              nodeKey={NODE_KEY}
+              selected={false}
+              onConfigChange={vi.fn()}
+              config={schematic.setpointNodeConfigZ.parse({
+                variant: "setpoint",
+                stateChannel: 7,
+              })}
+            />
+          </Haul.Provider>
+        </ReactFlowProvider>
+      </StaleWrapper>,
+    );
     const indicator = await findByRole("img", { name: "Stale" });
     expect(indicator.closest(".pluto-control-state")).not.toBeNull();
   });
