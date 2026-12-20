@@ -1100,6 +1100,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					telem.NewRangeSeconds(32, 60),
 				)).To(Succeed())
 			},
@@ -1113,6 +1114,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					telem.NewRangeSeconds(80, 82),
 				)).To(Succeed())
 			},
@@ -1146,6 +1148,7 @@ var _ = Describe("A stretch over two files of its clock on the pointer log", fun
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{idx, data},
+			nil,
 			(33 * telem.SecondTS).SpanRange(telem.Nanosecond),
 		)).To(Succeed())
 		other := MustSucceed(openWriter(ctx, true, 33, idx, data))
@@ -1521,6 +1524,7 @@ var _ = Describe("Close on the pointer log", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{data},
+			nil,
 			telem.TimeStamp(0).Range(15*telem.SecondTS),
 		)).To(Succeed())
 		Eventually(fs.c.entered).Should(BeClosed())

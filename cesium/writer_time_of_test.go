@@ -1030,10 +1030,10 @@ var _ = Describe("Writers timed by a source", func() {
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		tr := sec(10).Range(sec(12))
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr)).
 			To(matchHeld(idx, tr))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, src, a}, tr)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx, src, a}, nil, tr)).
 			To(Succeed())
 	})
 

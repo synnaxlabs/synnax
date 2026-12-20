@@ -259,7 +259,7 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		w := writer(ctx, 11)
 		MustSucceed2(w.Write(ctx, frame(1), nil))
 		MustSucceed2(w.Commit(ctx, nil))
-		Expect(db.DeleteTimeRange(ctx, clockKeys, span(12, 14))).To(SatisfyAll(
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(SatisfyAll(
 			MatchError(claim.ErrHeld),
 			MatchError(ContainSubstring(fmt.Sprintf(
 				"delete of key %d from %d to %d reaches the claim of",
@@ -271,8 +271,8 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		MustSucceed2(w.Write(ctx, frame(2, 3), nil))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, onData, span(12, 14))).To(Succeed())
-		Expect(db.DeleteTimeRange(ctx, clockKeys, span(12, 14))).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, onData, nil, span(12, 14))).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, clockKeys, nil, span(12, 14))).To(Succeed())
 		series := read(ctx, data, telem.TimeRangeMax).Series
 		Expect(series).To(HaveLen(1))
 		Expect(series[0].Unmarshal[int64]()).To(Equal([]int64{1}))

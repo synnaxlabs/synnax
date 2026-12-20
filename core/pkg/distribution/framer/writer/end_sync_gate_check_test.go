@@ -428,6 +428,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 				if err := db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					start.SpanRange(telem.Second),
 				); err != nil {
 					return err
@@ -1011,6 +1012,7 @@ var _ = Describe("Check: a session of data that ends the domain of its clock", f
 						cesium.ChannelKey(g.idx),
 						cesium.ChannelKey(g.key),
 					},
+					nil,
 					telem.TimeRange{
 						Start: endGateOld * telem.SecondTS,
 						End:   (endGateOld + endGateBatch) * telem.SecondTS,

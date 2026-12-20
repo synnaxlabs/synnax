@@ -1596,6 +1596,7 @@ var _ = Describe("Control order", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{c1},
+					nil,
 					telem.TimeRangeMax,
 				)).To(Succeed())
 				Expect(c.Close()).To(Succeed())

@@ -175,6 +175,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						context.WithValue(ctx, historyTag{}, "delete"),
 						[]cesium.ChannelKey{key},
+						nil,
 						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
 					)).To(Succeed())
 					Expect(tags).To(Receive(Equal("delete")))
@@ -246,7 +247,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{idxKey, dataKey},
-						tr,
+						nil, tr,
 					)).To(Succeed())
 					var first, second cesium.HistoryChange
 					Expect(changes).To(Receive(&first))
@@ -272,7 +273,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{key},
-						(20 * telem.SecondTS).Range(30*telem.SecondTS),
+						nil, (20 * telem.SecondTS).Range(30*telem.SecondTS),
 					)).To(Succeed())
 					Expect(changes).ToNot(Receive())
 				},

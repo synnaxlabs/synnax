@@ -351,7 +351,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		Eventually(counted(logs, roundDone)).Should(Equal(1))
 		Expect(counted(logs, riseCut)()).To(BeZero())
 		tr.Start, tr.End = tr.Start*telem.SecondTS, tr.End*telem.SecondTS
-		Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 		Expect(dataOf(ctx, db, keys)).To(Equal(want))
 		closeDB()
 		db, _ = startPass(
@@ -399,7 +399,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			Eventually(gate.waiting).Should(Receive())
 			// The search of the left cut ends after the stamp 3.
 			tr := telem.TimeRange{Start: 6 * telem.SecondTS, End: 9 * telem.SecondTS}
-			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
+			Expect(db.DeleteTimeRange(ctx, keys, nil, tr)).To(Succeed())
 			close(gate.release)
 			Eventually(counted(logs, roundDone)).Should(Equal(1))
 			closeDB()
@@ -912,7 +912,9 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			)
 			Eventually(gate.waiting).Should(Receive())
 			tr := (15 * telem.SecondTS).Range(22 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).To(SatisfyAll(
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr),
+			).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel <2>")),
 				MatchError(
@@ -922,7 +924,9 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			Expect(valuesAt(ctx, db, 20)).To(Equal([]int32{2}))
 			close(gate.release)
 			Eventually(counted(logs, roundDone)).Should(Equal(1))
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, tr)).To(Succeed())
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr),
+			).To(Succeed())
 			Expect(valuesAt(ctx, db, 10)).To(Equal([]int32{1}))
 			Expect(valuesAt(ctx, db, 20)).To(BeEmpty())
 			Expect(valuesAt(ctx, db, 30)).To(Equal([]int32{3}))

@@ -41,7 +41,8 @@ func KeptData(
 // has no files, or whose delete is in progress, and leaves it as it is. It refuses a
 // key with a channel record, a key whose data a pending drop holds, a clock that holds
 // the stamps of other channels, and a key that another channel of ts names as its
-// index, and then removes nothing. No Core may run on db or ts.
+// index, and then removes nothing. It also removes each clock with no channel record
+// that the keys it removes leave with no user. No Core may run on db or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,
@@ -59,7 +60,7 @@ func Purge(
 	if err = checkIndexes(ctx, ts, stored, removed); err != nil {
 		return nil, err
 	}
-	if err = ts.Delete(removed.Uint32()); err != nil {
+	if err = deleteKeys(ctx, db, ts, removed); err != nil {
 		return nil, err
 	}
 	return empty, nil

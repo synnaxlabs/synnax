@@ -494,6 +494,7 @@ var _ = Describe("Reads over parts that keep their last load", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{clock, data1},
+			nil,
 			slot(i).Range(slot(i+1)),
 		)).To(Succeed())
 	}
@@ -917,6 +918,7 @@ var _ = Describe("Reads of two keys over parts on an old clock", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{clock2, data1, data2},
+				nil,
 				slot(cut).Range(slot(cut+1)),
 			)).To(Succeed())
 			if rewritten {
@@ -1030,6 +1032,7 @@ var _ = Describe("A frozen key over parts", func() {
 		Expect(db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{clock1, data1},
+			nil,
 			slot(1).Range(slot(2)),
 		)).To(Succeed())
 		var before, after runtime.MemStats

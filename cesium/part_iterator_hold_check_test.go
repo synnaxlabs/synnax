@@ -218,7 +218,7 @@ func partIterRun(
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(readNext()).To(BeTrue())
 	}
-	Expect(wl.db.DeleteTimeRange(ctx, keys, cut)).To(Succeed())
+	Expect(wl.db.DeleteTimeRange(ctx, keys, nil, cut)).To(Succeed())
 	for range partIterSwitches {
 		wl.switchHead(ctx)
 	}
