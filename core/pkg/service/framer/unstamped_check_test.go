@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"fmt"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,26 +37,35 @@ var _ = Describe("Unstamped check", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
-			data := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
+			// Two data channels in one writer: a writer of one channel can hide a
+			// fault in how the writer places the channels after the first.
+			data := make([]channel.Channel, 2)
+			dataKeys := make(channel.Keys, len(data))
+			for k := range data {
+				data[k] = channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					LocalIndex: idx.LocalKey,
+				}
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &data[k])
+				})).To(Succeed())
+				dataKeys[k] = data[k].Key()
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &data)
-			})).To(Succeed())
+			// Value i of channel k is 1000k plus i.
+			value := func(k, i int) float64 { return float64(1000*k + i) }
 			at := func(i int) telem.TimeStamp {
 				return telem.TimeStamp(i+1) * telem.SecondTS
 			}
 			// Both writers use the default settings, as every client does.
-			open := func(key channel.Key) *framer.Writer {
+			open := func(keys channel.Keys) *framer.Writer {
 				GinkgoHelper()
 				return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{key},
+					Keys:  keys,
 					Start: at(0),
 				}))
 			}
-			dw, iw := open(data.Key()), open(idx.Key())
+			dw, iw := open(dataKeys), open(channel.Keys{idx.Key()})
 			const count = 40
 			refused := 0
 			writeTo := func(w *framer.Writer, fr frame.Frame) {
@@ -65,7 +76,11 @@ var _ = Describe("Unstamped check", func() {
 				}
 			}
 			writeData := func(i int) {
-				writeTo(dw, frame.NewUnary(data.Key(), telem.NewSeriesV(float64(i))))
+				series := make([]telem.Series, len(data))
+				for k := range data {
+					series[k] = telem.NewSeriesV(value(k, i))
+				}
+				writeTo(dw, frame.NewMulti(dataKeys, series))
 			}
 			writeStamp := func(i int) {
 				writeTo(iw, frame.NewUnary(idx.Key(), telem.NewSeriesV(at(i))))
@@ -91,37 +106,67 @@ var _ = Describe("Unstamped check", func() {
 				indexErr = iw.Close()
 				dataErr = dw.Close()
 			}
-			stored := func() int {
+			read := func(key channel.Key, bounds telem.TimeRange) []float64 {
+				GinkgoHelper()
 				it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-					Keys:   channel.Keys{data.Key()},
-					Bounds: telem.TimeRangeMax,
+					Keys:   channel.Keys{key},
+					Bounds: bounds,
 				}))
-				n := 0
+				var got []float64
 				for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; ok = it.Next(
 					framer.IteratorAutoSpan,
 				) {
-					for _, s := range it.Value().Get(data.Key()).Series {
-						n += int(s.Len())
+					for _, s := range it.Value().Get(key).Series {
+						got = append(got, s.Unmarshal[float64]()...)
 					}
 				}
 				Expect(it.Close()).To(Succeed())
-				return n
+				return got
 			}
+			stored := func() []int {
+				out := make([]int, len(data))
+				for k, key := range dataKeys {
+					out[k] = len(read(key, telem.TimeRangeMax))
+				}
+				return out
+			}
+			full := func(n []int) bool { return slices.Min(n) == count }
 			n := stored()
-			for deadline := time.Now().Add(2 * time.Second); n < count &&
+			for deadline := time.Now().Add(2 * time.Second); !full(n) &&
 				time.Now().Before(deadline); n = stored() {
 				time.Sleep(50 * time.Millisecond)
 			}
+			// Value i belongs at stamp i, so each stamp holds its own value or none.
+			var wrong []string
+			for k, key := range dataKeys {
+				for i := range count {
+					got := read(key, at(i).SpanRange(telem.Nanosecond))
+					if len(got) > 1 || (len(got) == 1 && got[0] != value(k, i)) {
+						wrong = append(wrong, fmt.Sprintf(
+							"channel %d stamp %d holds %v, not %v",
+							k,
+							i,
+							got,
+							value(k, i),
+						))
+					}
+				}
+			}
 			GinkgoWriter.Printf(
 				"RESULT bulk=%t dataClosesFirst=%t written=%d stored=%d "+
-					"refusedWrites=%d dataClose=%v indexClose=%v\n",
-				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr,
+					"refusedWrites=%d dataClose=%v indexClose=%v "+
+					"wrongPlaces=%v\n",
+				bulk,
+				dataClosesFirst,
+				count,
+				n,
+				refused,
+				dataErr,
+				indexErr,
+				wrong,
 			)
-			if n < count {
-				Expect(dataErr).To(HaveOccurred(),
-					"the writers stored %d of %d values and returned no error", n, count)
-			}
-			Expect(n).To(Equal(count))
+			Expect(wrong).To(BeEmpty())
+			Expect(n).To(HaveEach(count))
 		},
 		Entry("interleaved, the data writer closes first", false, true),
 		Entry("interleaved, the index writer closes first", false, false),
