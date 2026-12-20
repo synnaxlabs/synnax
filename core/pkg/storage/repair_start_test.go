@@ -12,9 +12,11 @@ package storage_test
 import (
 	"context"
 	"encoding/binary"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -36,13 +38,13 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// The first head and log of a database, and those that its first repair writes: log 2
-// is ready for the next switch.
+// The first head and log of a database, and those that its first repair writes over
+// log 2, which a switch prepared and never used.
 const (
 	firstHead    = "0000000000000001.head"
 	firstLog     = "0000000000000001.log"
-	repairedHead = "0000000000000003.head"
-	repairedLog  = "0000000000000003.log"
+	repairedHead = "0000000000000002.head"
+	repairedLog  = "0000000000000002.log"
 )
 
 // flipFS flips a byte near the start of the file called name in each read of it, while
@@ -233,10 +235,10 @@ var _ = Describe("A start on damaged time-series files", func() {
 		BreakCommit(dir, 3*telem.SecondTS)
 		Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
 		Expect(h.all()).To(ConsistOf(And(
-			MatchError("repaired damaged time-series files, and wrote storage log 3"),
+			MatchError("repaired damaged time-series files, and wrote storage log 2"),
 			repaired(And(
 				HaveField("Repaired", BeTrue()),
-				HaveField("Generation", Equal(uint64(3))),
+				HaveField("Generation", Equal(uint64(2))),
 				HaveField("BadFrames", HaveLen(1)),
 				HaveField("Rebuilt", ConsistOf(HaveField("Samples", Equal(int64(2))))),
 			)),
@@ -270,7 +272,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 		before := files()
 		cfg.TSFS = fstestutil.WrapFaultyFS(
 			xfs.Default,
-			fstestutil.WithFailOpen(repairedLog),
+			fstestutil.WithFailOpen(repairedHead),
 		)
 		Expect(start(ctx, false)).Error().To(And(
 			markedBy(cesium.ErrCorrupt),
@@ -278,7 +280,13 @@ var _ = Describe("A start on damaged time-series files", func() {
 			MatchError(ContainSubstring("after a bad frame")),
 			MatchError(ContainSubstring("failed to repair the time-series files")),
 		))
-		Expect(files()).To(Equal(before))
+		// The repair writes over log 2, which no head names, before it fails.
+		after := files()
+		Expect(slices.Sorted(maps.Keys(after))).
+			To(Equal(slices.Sorted(maps.Keys(before))))
+		delete(after, repairedLog)
+		delete(before, repairedLog)
+		Expect(after).To(Equal(before))
 		Expect(h.all()).To(BeEmpty())
 		Expect(listed()).To(ConsistOf(HaveField("ContextMap()", HaveKeyWithValue(
 			"report",
