@@ -58,6 +58,9 @@ const x::telem::TimeSpan DRAIN_TIMEOUT = 5 * x::telem::MILLISECOND;
 constexpr std::size_t DRAIN_LIMIT = 1024;
 /// @brief STATE_PERIOD is the time between two polls of the state of a controller.
 const x::telem::TimeSpan STATE_PERIOD = x::telem::SECOND;
+/// @brief STATE_RETRY is the time from a failed poll to the next one. It is long,
+/// because a poll that times out holds up the reads of its port.
+const x::telem::TimeSpan STATE_RETRY = 10 * x::telem::SECOND;
 
 /// @brief Channel is one CAN controller of an adapter, as its reader sees it.
 struct Channel {
@@ -296,7 +299,7 @@ class ChannelPort final : public can::Port {
     /// @brief timings is the control requests that set the bit timings of the bus.
     std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> timings;
     std::uint32_t flags = 0;
-    /// @brief polls is true while the adapter answers REQUEST_STATE.
+    /// @brief polls is true when the adapter has REQUEST_STATE.
     bool polls = false;
     std::chrono::steady_clock::time_point next_poll;
 
@@ -378,7 +381,7 @@ class ChannelPort final : public can::Port {
         std::lock_guard lock(this->adapter->mu);
         if (err) {
             // Only the state is lost. The reader of the adapter finds one that failed.
-            this->polls = false;
+            this->next_poll = this->now() + STATE_RETRY.chrono();
             this->channel.health.errors.reset();
             return x::errors::NIL;
         }

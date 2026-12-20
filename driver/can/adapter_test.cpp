@@ -47,7 +47,8 @@ TEST(DescribeTest, LeavesOutMissingSerialNumber) {
     );
 }
 
-/// @brief it should name what the Driver opens and the adapter of the bus.
+/// @brief it should name a gs_usb adapter by its serial number and the number of its
+/// interface from 1.
 TEST(DescribeTest, NamesGsUSBAdapterByItsSerialNumber) {
     EXPECT_EQ(
         describe(
@@ -67,6 +68,7 @@ TEST(BackendOfTest, GivesKeyOfEachBackend) {
     EXPECT_EQ(backend_of(synnax::can::bus::GsUSBAdapter{}), "gs_usb");
 }
 
+/// @brief it should name what the Driver opens and the adapter of the bus.
 TEST(WrongBackendTest, NamesBothAdapters) {
     synnax::can::bus::Bus bus;
     bus.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};

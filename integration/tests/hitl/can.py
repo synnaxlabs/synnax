@@ -32,7 +32,7 @@ TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 _LIST_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _READ_TIMEOUT = 30 * sy.TimeSpan.SECOND
 _BITRATE = 500_000
-_WRONG_BITRATE = 250_000
+_SLOW_BITRATE = 250_000
 _STATUSES = "sy_status_set"
 
 
@@ -235,23 +235,24 @@ class StationCase(HardwareCase):
 
 
 class CANBothWays(StationCase):
-    """Sends a counter from each adapter at the same time, and checks that the other one
-    reads every frame once, in order."""
+    """Sends a counter from each adapter at the same time, at two bitrates, and checks
+    that the other one reads every frame once, in order."""
 
     def run(self) -> None:
-        values = np.arange(1_000, dtype=np.uint32)
-        kvaser, gs_usb = (self.create_bus(b, _BITRATE) for b in BACKENDS)
         out, back = self.create_counter(0x210), self.create_counter(0x211)
-        since = sy.Timestamp.now()
-        with (
-            self.create_read(out, gs_usb).run(timeout=TASK_TIMEOUT),
-            self.create_read(back, kvaser).run(timeout=TASK_TIMEOUT),
-            self.create_write(out, kvaser).run(timeout=TASK_TIMEOUT),
-            self.create_write(back, gs_usb).run(timeout=TASK_TIMEOUT),
-        ):
-            self.send([out, back], values, 500 * sy.Rate.HZ, chunk=10)
-            self.expect(out, values, since)
-            self.expect(back, values, since)
+        for i, bitrate in enumerate((_BITRATE, _SLOW_BITRATE)):
+            values = np.arange(i * 1_000, (i + 1) * 1_000, dtype=np.uint32)
+            kvaser, gs_usb = (self.create_bus(b, bitrate) for b in BACKENDS)
+            since = sy.Timestamp.now()
+            with (
+                self.create_read(out, gs_usb).run(timeout=TASK_TIMEOUT),
+                self.create_read(back, kvaser).run(timeout=TASK_TIMEOUT),
+                self.create_write(out, kvaser).run(timeout=TASK_TIMEOUT),
+                self.create_write(back, gs_usb).run(timeout=TASK_TIMEOUT),
+            ):
+                self.send([out, back], values, 500 * sy.Rate.HZ, chunk=10)
+                self.expect(out, values, since)
+                self.expect(back, values, since)
 
 
 class _BusOff(StationCase):
@@ -268,7 +269,7 @@ class _BusOff(StationCase):
 
     def run(self) -> None:
         bus = self.create_bus(self.UNDER_TEST, _BITRATE)
-        wrong = self.create_bus(self.OTHER, _WRONG_BITRATE)
+        wrong = self.create_bus(self.OTHER, _SLOW_BITRATE)
         right = self.create_bus(self.OTHER, _BITRATE)
         out, back = self.create_counter(0x212), self.create_counter(0x213)
         rate = 100 * sy.Rate.HZ

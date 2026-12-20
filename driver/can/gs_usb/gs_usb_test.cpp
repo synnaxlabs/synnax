@@ -570,6 +570,30 @@ TEST_F(GsUSBTest, HandlesAnswerToPoll) {
     EXPECT_EQ(after.health, Health{});
 }
 
+/// @brief it should ask for the state again some time after the adapter failed to give
+/// it.
+TEST_F(GsUSBTest, PollsAgainAfterFailedPoll) {
+    this->give_fd();
+    const auto port = this->open();
+    this->edit([](Adapter &a) {
+        a.channels[0].state = {2, 9, 128};
+        a.refused[14] = x::errors::Error(transport::UNREACHABLE_ERROR, "It timed out.");
+    });
+    this->now = std::chrono::seconds(1);
+    EXPECT_EQ(this->drained(*port).health, Health{});
+    this->edit([](Adapter &a) { a.refused.clear(); });
+    this->now = std::chrono::seconds(10);
+    EXPECT_EQ(this->drained(*port).health, Health{});
+    this->now = std::chrono::seconds(11);
+    EXPECT_EQ(
+        this->drained(*port).health,
+        (Health{
+            .state = ErrorState::PASSIVE,
+            .errors = ErrorCounters{.tx = 128, .rx = 9},
+        })
+    );
+}
+
 /// @brief it should count the frames that the adapter lost, and the frames that the
 /// port did not read in time.
 TEST_F(GsUSBTest, CountsLostFrames) {
