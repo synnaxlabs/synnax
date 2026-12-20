@@ -28,6 +28,9 @@ using Status = int;
 
 /// @brief STATUS_NO_MESSAGE is a read that finds no message (canERR_NOMSG).
 constexpr Status STATUS_NO_MESSAGE = -2;
+/// @brief STATUS_NO_CHANNELS is an open of a channel that another program keeps for
+/// itself (canERR_NOCHANNELS).
+constexpr Status STATUS_NO_CHANNELS = -5;
 /// @brief STATUS_QUEUE_FULL is a send to a full queue (canERR_TXBUFOFL).
 constexpr Status STATUS_QUEUE_FULL = -13;
 /// @brief STATUS_NOT_SUPPORTED is a call that the adapter does not support
@@ -82,6 +85,9 @@ constexpr std::uint32_t CAP_SILENT = 0x200000;
 /// @brief FLAG_ON_BUS is a channel that some handle of some program has on the bus
 /// (canCHANNEL_IS_OPEN).
 constexpr std::uint32_t FLAG_ON_BUS = 0x2;
+/// @brief FLAG_CAN_FD is a channel that some program opened for CAN FD. A channel
+/// without it takes CAN FD frames and loses them (canCHANNEL_IS_CANFD).
+constexpr std::uint32_t FLAG_CAN_FD = 0x4;
 
 /// @brief CONTROL_TIMER_SCALE sets the unit of the times of a handle, in microseconds
 /// as 4 bytes (canIOCTL_SET_TIMER_SCALE).
@@ -112,8 +118,8 @@ constexpr std::uint32_t MESSAGE_EXTENDED = 0x4;
 /// @brief MESSAGE_ERROR_FRAME is an error frame, whose identifier, length, and data are
 /// undefined (canMSG_ERROR_FRAME).
 constexpr std::uint32_t MESSAGE_ERROR_FRAME = 0x20;
-/// @brief MESSAGE_HARDWARE_OVERRUN is a message after the adapter lost one or more
-/// (canMSGERR_HW_OVERRUN).
+/// @brief MESSAGE_HARDWARE_OVERRUN is a message after the adapter lost one or more, or
+/// after the receive queue of the handle did (canMSGERR_HW_OVERRUN).
 constexpr std::uint32_t MESSAGE_HARDWARE_OVERRUN = 0x200;
 /// @brief MESSAGE_SOFTWARE_OVERRUN is a message after the receive queue of the handle
 /// lost one or more (canMSGERR_SW_OVERRUN).

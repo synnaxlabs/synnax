@@ -122,9 +122,17 @@ protected:
 class OtherProgramTest : public CanlibTest {
 protected:
     std::shared_ptr<API> api = this->fake.api();
-    Handle other = this->api->open(0, OPEN_ACCEPT_VIRTUAL);
+    Handle other = -1;
 
-    void SetUp() override { ASSERT_EQ(this->api->bus_on(this->other), 0); }
+    void SetUp() override { this->run(0); }
+
+    /// @brief opens the channel again in the other program, with the OPEN_ flags mode
+    /// and no other handle open.
+    void run(const int mode) {
+        this->api->close(this->other);
+        this->other = this->api->open(0, OPEN_ACCEPT_VIRTUAL | mode);
+        ASSERT_EQ(this->api->bus_on(this->other), 0);
+    }
 
     /// @brief expects that the open of bus fails with text.
     void expect_conflict(const synnax::can::bus::Bus &bus, const std::string &text) {
@@ -227,14 +235,14 @@ TEST_F(CanlibTest, RefusesTwoAdaptersWithOneIdentity) {
     );
 }
 
-/// @brief it should give the text of CANlib when another program keeps the channel, and
-/// open it once that program lets go.
+/// @brief it should say that another program keeps the channel for itself, and open it
+/// once that program lets go.
 TEST_F(CanlibTest, RetriesChannelThatAnotherProgramKeeps) {
     this->fake.edit(this->leaf, [](auto &c) { c.exclusive = true; });
     this->expect_refused(
         props(),
         transport::UNREACHABLE_ERROR,
-        NAME + ": failed to open: CANlib text -31"
+        "Another program keeps " + NAME + " for itself. Close the other program."
     );
     this->fake.edit(this->leaf, [](auto &c) { c.exclusive = false; });
     this->open();
@@ -380,6 +388,7 @@ TEST_F(OtherProgramTest, SharesChannelWithSameSettings) {
 /// bitrate, data bitrate, or mode, because it cannot change them.
 TEST_F(OtherProgramTest, RefusesOtherSettings) {
     auto bus = fd_props();
+    this->run(OPEN_CAN_FD);
     this->fake.edit(this->leaf, [](auto &c) { c.bitrate = 250'000; });
     this->expect_conflict(
         bus,
@@ -398,6 +407,7 @@ TEST_F(OtherProgramTest, RefusesOtherSettings) {
             "bitrate of the bus, or close the other program."
     );
     bus.fd.reset();
+    this->run(0);
     this->fake.edit(this->leaf, [](auto &c) { c.mode = MODE_SILENT; });
     this->expect_conflict(
         bus,
@@ -417,7 +427,8 @@ TEST_F(OtherProgramTest, RefusesOtherSettings) {
 }
 
 /// @brief it should count error frames and the frames that the adapter and the host
-/// lost, each loss that CANlib flags as 1, and give no frame for an error frame.
+/// lost, each loss that CANlib flags as 1, and give no frame for an error frame. CANlib
+/// flags a loss of the host as one of the adapter too.
 TEST_F(CanlibTest, CountsErrorFramesAndLosses) {
     const auto port = this->open();
     for (const std::uint32_t flags: {
@@ -425,13 +436,14 @@ TEST_F(CanlibTest, CountsErrorFramesAndLosses) {
              MESSAGE_ERROR_FRAME | MESSAGE_HARDWARE_OVERRUN,
              MESSAGE_STANDARD | MESSAGE_HARDWARE_OVERRUN,
              MESSAGE_STANDARD | MESSAGE_SOFTWARE_OVERRUN,
+             MESSAGE_STANDARD | MESSAGE_SOFTWARE_OVERRUN | MESSAGE_HARDWARE_OVERRUN,
          })
         this->fake.receive(this->leaf, {.id = 0x123, .data = {1}, .flags = flags});
     const auto batch = read(*port);
-    EXPECT_EQ(batch.frames.size(), 2U);
+    EXPECT_EQ(batch.frames.size(), 3U);
     EXPECT_EQ(batch.error_frames, 2U);
     EXPECT_EQ(batch.overruns, 2U);
-    EXPECT_EQ(batch.dropped, 1U);
+    EXPECT_EQ(batch.dropped, 2U);
     const auto next = read(*port);
     EXPECT_EQ(next.error_frames, 0U);
     EXPECT_EQ(next.overruns, 0U);
@@ -453,7 +465,9 @@ TEST_F(CanlibTest, HoldsQueueOfFrames) {
     }
     EXPECT_EQ(frames, QUEUE_SIZE);
     this->fake.receive(this->leaf, {.id = 0x123});
-    EXPECT_EQ(read(*port).dropped, 1U);
+    const auto batch = read(*port);
+    EXPECT_EQ(batch.dropped, 1U);
+    EXPECT_EQ(batch.overruns, 0U);
 }
 
 /// @brief it should cut a payload to the longest one that its frame can hold, because a
@@ -769,6 +783,45 @@ public:
     static synnax::can::bus::Bus foreign() { return FakeRig::foreign(); }
     static bool fd() { return true; }
 };
+}
+}
+
+namespace canlib {
+template<typename Rig>
+using ModeTest = contract::Contract<Rig>;
+using Rigs = ::testing::Types<FakeRig, VirtualRig>;
+TYPED_TEST_SUITE(ModeTest, Rigs);
+
+/// @brief it should carry classic frames on a channel that another handle has open with
+/// CAN FD.
+TYPED_TEST(ModeTest, SharesChannelWithCANFD) {
+    auto bus = this->rig.bus();
+    const auto classic = bus;
+    bus.fd = synnax::can::bus::FD{.data_bitrate = 2'000'000};
+    const std::vector filters{contract::filter_of(0x123)};
+    const auto held = this->open(bus, filters);
+    const auto port = this->open(classic, filters);
+    ASSERT_NIL(held->write(can::testutil::data_frame(0x123, {1}), contract::TIMEOUT));
+    EXPECT_EQ(contract::read(*port).size(), 1U);
+    ASSERT_NIL(port->write(can::testutil::data_frame(0x123, {2}), contract::TIMEOUT));
+    EXPECT_EQ(contract::read(*held, 2).size(), 2U);
+}
+
+/// @brief it should refuse a CAN FD bus on a channel that another handle has open
+/// without CAN FD, where CANlib takes CAN FD frames and loses them.
+TYPED_TEST(ModeTest, RefusesCANFDOnChannelWithoutIt) {
+    auto bus = this->rig.bus();
+    const auto held = ASSERT_NIL_P(this->rig.backend().open(bus));
+    bus.fd = synnax::can::bus::FD{.data_bitrate = 2'000'000};
+    const auto [port, err] = this->rig.backend().open(bus);
+    EXPECT_EQ(port, nullptr);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "Another program has " + describe(bus.adapter) +
+            " open without CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
+            "bus, or close the other program."
+    );
 }
 }
 

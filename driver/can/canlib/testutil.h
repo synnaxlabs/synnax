@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,6 +79,8 @@ struct Channel {
     bool full = false;
     /// @brief exclusive is true when another program keeps every handle out.
     bool exclusive = false;
+    /// @brief fd is true when the first handle that has the channel open uses CAN FD.
+    bool fd = false;
 
     /// @brief sent holds the messages that handles sent.
     std::vector<Message> sent;
@@ -145,7 +148,8 @@ class Fake {
                     continue;
                 }
                 auto &got = h.queue.emplace_back(m);
-                if (std::exchange(h.lost, false)) got.flags |= MESSAGE_SOFTWARE_OVERRUN;
+                if (std::exchange(h.lost, false))
+                    got.flags |= MESSAGE_SOFTWARE_OVERRUN | MESSAGE_HARDWARE_OVERRUN;
             }
             this->cv.notify_all();
         }
@@ -180,7 +184,9 @@ class Fake {
             case ITEM_CAPABILITIES:
                 return put(c->capabilities);
             case ITEM_FLAGS:
-                return put(state.on_bus(c) ? FLAG_ON_BUS : 0U);
+                return put(
+                    (state.on_bus(c) ? FLAG_ON_BUS : 0U) | (c->fd ? FLAG_CAN_FD : 0U)
+                );
             case ITEM_NUMBER:
                 return put(c->number);
             case ITEM_SERIAL:
@@ -241,15 +247,22 @@ class Fake {
             if (std::cmp_greater_equal(number, state->channels.size()))
                 return STATUS_NO_CARD;
             const auto &c = state->channels.at(number);
-            const bool held = std::ranges::any_of(state->handles, [&c](const auto &h) {
-                return h.second.channel == c && h.second.owner;
-            });
-            if (c->exclusive || (held && (flags & OPEN_REQUIRE_INIT_ACCESS) != 0))
+            const bool fd = (flags & OPEN_CAN_FD) != 0;
+            bool open = false;
+            bool held = false;
+            for (const auto &h: std::views::values(state->handles)) {
+                if (h.channel != c) continue;
+                open = true;
+                held = held || h.owner;
+            }
+            if (c->exclusive) return STATUS_NO_CHANNELS;
+            if (held && (flags & OPEN_REQUIRE_INIT_ACCESS) != 0)
                 return STATUS_NO_ACCESS;
+            if (!open) c->fd = fd;
             state->handles[state->next] = {
                 .channel = c,
                 .owner = (flags & OPEN_NO_INIT_ACCESS) == 0,
-                .fd = (flags & OPEN_CAN_FD) != 0,
+                .fd = fd,
             };
             return state->next++;
         };
@@ -404,9 +417,12 @@ class Fake {
             const std::lock_guard lock(state->mu);
             const auto it = state->handles.find(handle);
             if (it == state->handles.end() || !it->second.on_bus) return STATUS_PARAM;
+            const bool fd = (flags & MESSAGE_FD) != 0;
+            if (fd && !it->second.fd) return STATUS_PARAM;
             const auto &c = it->second.channel;
             if (!state->present(c)) return STATUS_NO_CARD;
             if (c->full) return STATUS_QUEUE_FULL;
+            if (fd && !c->fd) return 0;
             const auto *bytes = static_cast<const std::uint8_t *>(data);
             const Message m{
                 .id = static_cast<U>(id),

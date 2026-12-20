@@ -383,6 +383,17 @@ class ChannelPort final : public can::Port {
         if (!reaches(bitrate, bus.bitrate))
             return this->mismatch("bitrate", bus.bitrate, bitrate);
         if (bus.fd.has_value()) {
+            std::uint32_t flags = 0;
+            status = this->api.handle_data(this->rx, ITEM_FLAGS, &flags, sizeof(flags));
+            if (status < 0) return this->failed("read its flags", status);
+            // CANlib still gives a data bitrate, and takes the frames that it loses.
+            if ((flags & FLAG_CAN_FD) == 0)
+                return x::errors::Error(
+                    transport::CONFIG_ERROR,
+                    "Another program has " + this->name +
+                        " open without CAN FD, but the bus uses CAN FD. Turn off CAN "
+                        "FD on the bus, or close the other program."
+                );
             status = this->api
                          .get_bus_params_fd(this->rx, &bitrate, &before, &after, &jump);
             if (status < 0) return this->failed("read its data bitrate", status);
@@ -416,8 +427,11 @@ class ChannelPort final : public can::Port {
         const std::uint32_t at,
         Batch &batch
     ) {
-        if ((flags & MESSAGE_HARDWARE_OVERRUN) != 0) batch.overruns++;
-        if ((flags & MESSAGE_SOFTWARE_OVERRUN) != 0) batch.dropped++;
+        // A full queue of the handle sets both flags.
+        if ((flags & MESSAGE_SOFTWARE_OVERRUN) != 0)
+            batch.dropped++;
+        else if ((flags & MESSAGE_HARDWARE_OVERRUN) != 0)
+            batch.overruns++;
         if ((flags & MESSAGE_ERROR_FRAME) != 0) {
             batch.error_frames++;
             return;
@@ -763,7 +777,16 @@ Backend::open(const synnax::can::bus::Bus &bus) {
         port = std::make_unique<ChannelPort>(host, channel, this->now);
         status = port->open(channel.number, bus.fd.has_value());
     }
-    if (status < 0) return {nullptr, port->failed("open", status)};
+    if (status < 0) {
+        auto open_err = port->failed("open", status);
+        if (status == STATUS_NO_CHANNELS && !open_err.matches(MISSING_ERROR))
+            open_err = x::errors::Error(
+                transport::UNREACHABLE_ERROR,
+                "Another program keeps " + describe(*adapter) +
+                    " for itself. Close the other program."
+            );
+        return {nullptr, open_err};
+    }
     if (const auto start_err = port->start(bus)) return {nullptr, start_err};
     return {std::move(port), x::errors::NIL};
 }
