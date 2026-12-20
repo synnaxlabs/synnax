@@ -96,7 +96,9 @@ var _ = Describe("Check: a commit of data past the stamps while the clock ends i
 				Clock:    idx,
 				Channels: []cesium.ChannelKey{idx},
 				Start:    20 * telem.SecondTS,
-				Types:    types,
+				Types: testutil.Types(testutil.Channel{
+					Key: idx, IsIndex: true, DataType: telem.TimestampT,
+				}),
 			}))
 			writeStamps(ctx, next, idx, 20)
 			Expect(next.Close(ctx)).To(Succeed())

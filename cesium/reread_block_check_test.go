@@ -42,7 +42,11 @@ var _ = Describe("Check: second read of a log in blocks", func() {
 			),
 		}))
 		MustSucceed2(
-			w.Write(ctx, telem.UnaryFrame(1, telem.NewSeriesSecondsTSV(1)), nil),
+			w.Write(
+				ctx,
+				telem.UnaryFrame[cesium.ChannelKey](1, telem.NewSeriesSecondsTSV(1)),
+				nil,
+			),
 		)
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
