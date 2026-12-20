@@ -56,18 +56,10 @@ type (
 )
 
 var (
-	_ grpc.Translator[ranger.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = (*dispatchRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[ranger.CreateRequest, *CreateRequest]     = createRequestTranslator{}
+	_ grpc.Translator[ranger.CreateResponse, *CreateResponse]   = createResponseTranslator{}
+	_ grpc.Translator[ranger.RetrieveRequest, *RetrieveRequest] = retrieveRequestTranslator{}
+	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = dispatchRequestTranslator{}
 )
 
 func (createRequestTranslator) Forward(
