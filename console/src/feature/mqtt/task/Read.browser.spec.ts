@@ -5993,9 +5993,10 @@ describe("MQTT read form", () => {
       const mode = createField("mode", "string");
       const { container, dev, draft } = await renderRead({ fields: [mode] });
       await deploy(container, draft.key);
-      // A broker stores no read for a message with no index.
-      expect(await retrieveStored(dev.key, firstMessage(draft))).toBeUndefined();
       const [{ channel }] = await retrieveBindings(draft.key);
+      expect(await retrieveStored(dev.key, firstMessage(draft))).toEqual({
+        channels: { "/mode": channel },
+      });
       const ch = await client.channels.retrieve(channel);
       expect(ch.virtual).toBe(true);
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
@@ -6283,9 +6284,11 @@ describe("MQTT read form", () => {
       );
       const created = await deploy(container, draft.key);
       const [, deployed] = plainOf(created.config.entries[0]).messages;
-      expect(await retrieveStored(dev.key, status.key)).toBeUndefined();
       expect(deployed.time).toBeUndefined();
       const ch = await client.channels.retrieve(deployed.bindings[0].channel);
+      expect(await retrieveStored(dev.key, status.key)).toEqual({
+        channels: { "/mode": ch.key },
+      });
       expect(ch.virtual).toBe(true);
       expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
     });
