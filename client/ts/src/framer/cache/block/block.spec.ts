@@ -586,11 +586,21 @@ describe("block", () => {
       it("should return the samples of a piece after the ones the block holds", () => {
         const block = new cacheBlock.Raw(1, 0);
         block.fill([createOn(0, 3)], seconds(4));
-        expect(block.unheld(createOn(1, 4)).alignment).toBe(blockAlignment(0, 3));
-        expect(block.unheld(createOn(1, 4)).length).toBe(2);
-        expect(block.unheld(createOn(1, 2)).length).toBe(0);
+        const stamps = createStamps(1, 2, 3, 4, 5);
+        expect(block.unheld(createOn(1, 4), stamps).alignment).toBe(
+          blockAlignment(0, 3),
+        );
+        expect(block.unheld(createOn(1, 4), stamps).length).toBe(2);
+        expect(block.unheld(createOn(1, 2), stamps.sub(0, 2)).length).toBe(0);
         const later = createOn(3, 2);
-        expect(block.unheld(later)).toBe(later);
+        expect(block.unheld(later, createStamps(3, 4, 5))).toBe(later);
+      });
+
+      it("should give the samples it returns the span of their own stamps", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        block.fill([createOn(0, 3)], seconds(4));
+        const p = block.unheld(createOn(1, 4), createStamps(1, 2, 3, 4, 5));
+        expect(p.timeRange).toEqual(seconds(4).range(seconds(5).add(1n)));
       });
     });
 

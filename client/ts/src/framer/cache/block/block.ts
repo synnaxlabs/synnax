@@ -474,9 +474,12 @@ export class Raw implements Block {
 
   /**
    * @returns the samples of the piece that the block does not hold yet: those after
-   * the newest sample of the piece's space that the block holds before it.
+   * the newest sample of the piece's space that the block holds before it. Their time
+   * range spans their own stamps.
+   * @param p - The piece.
+   * @param stamps - The stamps of the piece, at its alignment and with its length.
    */
-  unheld(p: Series): Series {
+  unheld(p: Series, stamps: Series): Series {
     const spans = this.fetchedOf(p.clock).map((s) => ({ s, span: s.timeRange }));
     const live = this.buffer?.leadingBuffer;
     const range = this.buffer?.dataTimeRange;
@@ -495,7 +498,12 @@ export class Raw implements Block {
     const held = Number(upper - p.alignment);
     if (held <= 0) return p;
     if (held >= p.length) return p.sub(0, 0);
-    return p.sub(held);
+    return derive(p.sub(held), {
+      timeRange: new TimeRange(
+        BigInt(stamps.data[held]),
+        BigInt(stamps.data[stamps.length - 1]) + 1n,
+      ),
+    });
   }
 
   /**

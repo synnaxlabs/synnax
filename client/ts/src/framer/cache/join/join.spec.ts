@@ -161,6 +161,14 @@ describe("Joins", () => {
       expect(joins.bounced(DATA)).toBe(false);
     });
 
+    it("should start the span of placed samples at the first one the read lacks", () => {
+      const { store, joins } = createJoins();
+      fillRead(store, [0, 1, 2, 3]);
+      write(joins, dataAt([2, 3, 4, 5], 2));
+      joins.landed(INDEX, joins.waiting(INDEX));
+      expect(leadingOf(store, DATA)?.timeRange.start).toEqual(at(4));
+    });
+
     it("should place streamed samples that a read's coverage claimed", () => {
       const { store, joins } = createJoins();
       // A read claims coverage past its newest sample when a writer lags.

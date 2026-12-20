@@ -340,10 +340,11 @@ export class Joins {
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
-      const p = block.unheld(withStamps(part.series[0], part.timestamps[0]));
+      const stamps = part.timestamps[0];
+      const p = block.unheld(withStamps(part.series[0], stamps), stamps);
       if (p.length === 0) return;
       const skipped = part.series[0].length - p.length;
-      const t = part.timestamps[0].sub(skipped);
+      const t = stamps.sub(skipped);
       this.store.append(block, p, i === 0 && skipped === 0 && startsRun(s));
       if (s.clock !== m.key && stamped.add(s.clock, t))
         this.store.addStamps(s.clock, t);
