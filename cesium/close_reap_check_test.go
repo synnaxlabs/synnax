@@ -167,8 +167,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			Expect(e.clean.Sync(ctx)).To(Succeed())
 		}
 		// split sends the report of the samples that the failed sync takes back to
-		// taken,
-		// and each other report to handled.
+		// taken, and each other report to handled.
 		split := func(handled, taken chan error) func(error) {
 			return func(err error) {
 				if xerrors.Is(err, cesium.ErrSamplesTakenBack) {
@@ -187,9 +186,8 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			Expect(got).To(MatchError(errSyncFault))
 			Expect(got).To(MatchError(ContainSubstring("took back the samples from")))
 			for _, key := range []cesium.ChannelKey{e.idx, e.data} {
-				Expect(
-					got,
-				).To(MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))))
+				name := fmt.Sprintf("channel <%d>", key)
+				Expect(got).To(MatchError(ContainSubstring(name)))
 			}
 			Expect(taken).ToNot(Receive())
 		}

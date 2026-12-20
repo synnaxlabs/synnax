@@ -27,11 +27,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var errNoNextLog = errors.Wrap(syscall.ENOSPC, "no room for log 2")
+
 // nextLogFS fails each open of the file of log 2, in any directory, as a full disk
 // does, until next closes, and keeps in end the furthest end of a synced write to the
 // file of log 1.
-var errNoNextLog = errors.Wrap(syscall.ENOSPC, "no room for log 2")
-
 type nextLogFS struct {
 	xfs.FS
 	next <-chan struct{}
@@ -214,8 +214,7 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
 			// The disk has no room for log 2, so the log takes commits past three
 			// quarters, up to the delete reserve, then deletes into the reserve, where
-			// a
-			// Commit does not fit.
+			// a Commit does not fit.
 			const fence = minLogFileSize - log.DeleteReserve
 			Expect(
 				fillLog(ctx, db, filler, endsPast(end, fence-4*log.BlockSize)),
