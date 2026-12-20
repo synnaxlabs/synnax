@@ -1722,6 +1722,37 @@ describe("Read", () => {
     expect(updated.readBindings).toHaveLength(0);
   });
 
+  it("should reject a custom name that a virtual channel holds", async () => {
+    const virtual = await client.channels.create({
+      name: uniqueName("calc"),
+      dataType: "uint16",
+      virtual: true,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+    });
+    const { container, statuses } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
+          name: virtual.name,
+        },
+      ],
+    });
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `A channel named ${virtual.name} already exists\\. Give the channel ` +
+          "another name\\.",
+      ),
+    );
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.readBindings).toHaveLength(0);
+  });
+
   it("should reject the channels of a deleted slave on an index another slave uses", async () => {
     const identifier = createIdentifier();
     const index = await client.channels.create({

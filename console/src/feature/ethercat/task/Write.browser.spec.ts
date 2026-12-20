@@ -599,6 +599,41 @@ describe("Write", () => {
     );
   });
 
+  it("should write no command channel when a channel holds the state index name", async () => {
+    const identifier = createIdentifier();
+    const indexName = `${identifier}_state_time`;
+    await client.channels.create({
+      name: indexName,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier,
+      pdos: createPDOs(),
+    });
+    const cmdChannelName = uniqueName("ecat_cmd");
+    const { container, statuses } = await renderWrite(
+      writeConfig([
+        {
+          ...EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY),
+          cmdChannelName,
+        },
+      ]),
+    );
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(`A channel named ${indexName} already exists\\. Rename or delete it`),
+    );
+    expect(
+      await client.channels.retrieve({
+        name: [cmdChannelName, `${cmdChannelName}_cmd_time`],
+      }),
+    ).toEqual([]);
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeBindings).toHaveLength(0);
+  });
+
   it("should delete the new state index when the state channels fail", async () => {
     const identifier = createIdentifier();
     const second = { ...CONTROL_ENTRY, name: "Setpoint", subIndex: 2 };
