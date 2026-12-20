@@ -8591,7 +8591,7 @@ private:
             for (const auto &t: times) {
                 if (t.group >= this->groups.size())
                     return x::errors::Error(x::errors::VALIDATION, "no time group");
-                if (std::ranges::find(this->groups[t.group], 1) !=
+                if (std::ranges::find(this->groups[t.group], synnax::channel::Key{1}) !=
                         this->groups[t.group].end() &&
                     t.series.at<std::int64_t>(0) < this->core.held.load())
                     return x::errors::Error(x::errors::VALIDATION, "held");
