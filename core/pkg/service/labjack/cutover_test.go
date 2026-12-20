@@ -443,6 +443,161 @@ var _ = Describe("Cutover", func() {
 			Expect(dropped("AIN0")).To(Equal(1))
 		})
 
+		createTask := func(ctx context.Context, task taskv2.Task) {
+			GinkgoHelper()
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[taskv2.Key, *taskv2.Task]().Entry(&task).
+					Exec(ctx, tx)
+			})
+		}
+
+		readOn := func(port string, ch channel.Key) map[string]any {
+			return map[string]any{
+				"key":     "a",
+				"type":    "AI",
+				"port":    port,
+				"channel": ch,
+				"enabled": true,
+				"range":   10,
+			}
+		}
+
+		It(
+			"Should keep the output whose state a write task pairs with the channel",
+			func(
+				ctx SpecContext,
+			) {
+				keys := createChannels(ctx, 3)
+				createLegacy(ctx, legacy.Device{
+					Key: "470010001",
+					Properties: msgpack.EncodedJSON{"DO": map[string]any{
+						"channels": map[string]any{
+							"DIO0": map[string]any{
+								"command": keys[1],
+								"state":   keys[0],
+							},
+							"DIO1": map[string]any{
+								"command": keys[2],
+								"state":   keys[0],
+							},
+						},
+					}},
+				})
+				createTask(ctx, taskv2.Task{
+					Key:  uuid.New(),
+					Name: "Write",
+					Type: "labjack_write",
+					Config: msgpack.EncodedJSON{
+						"device":     "470010001",
+						"state_rate": 10,
+						"channels": []any{map[string]any{
+							"key":       "a",
+							"type":      "DO",
+							"port":      "DIO1",
+							"cmd_key":   keys[2],
+							"state_key": keys[0],
+							"enabled":   true,
+						}},
+					},
+				})
+				ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+					Ports.Variant.(device.T7Ports)
+				Expect(ok).To(BeTrue())
+				Expect(ports.DigitalOutput).To(Equal(
+					map[device.T7DigitalPort]channel.CommandStatePair{
+						"DIO0": {Command: keys[1]},
+						"DIO1": {Command: keys[2], State: keys[0]},
+					},
+				))
+				Expect(dropped("DIO0")).To(Equal(1))
+			},
+		)
+
+		It("Should keep the port of a read config that is already in its table", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}},
+			})
+			dev := legacy.TypedKey("470010001")
+			cfg := labjack.ReadConfig{
+				Device: &dev,
+				Channels: []labjack.ReadChannel{{Variant: labjack.AnalogReadChannel{
+					BaseReadChannel: labjack.BaseReadChannel{
+						Key:     "a",
+						Channel: keys[0],
+						Port:    "AIN1",
+					},
+					Range: 10,
+				}}},
+			}
+			cfg.Key = uuid.New()
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjack.ReadConfig]().Entry(&cfg).
+					Exec(ctx, tx)
+			})
+			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
+			))
+			Expect(dropped("AIN0")).To(Equal(1))
+		})
+
+		It("Should not keep the port that only a snapshot reads", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}},
+			})
+			snapshot := uuid.New()
+			createTask(ctx, taskv2.Task{
+				Key:      snapshot,
+				Name:     "Read snapshot",
+				Type:     "labjack_read",
+				Snapshot: true,
+				Config: msgpack.EncodedJSON{
+					"device":      "470010001",
+					"sample_rate": 10,
+					"stream_rate": 5,
+					"channels":    []any{readOn("AIN1", keys[0])},
+				},
+			})
+			dev := legacy.TypedKey("470010001")
+			cfg := labjack.ReadConfig{
+				Device: &dev,
+				Channels: []labjack.ReadChannel{{Variant: labjack.AnalogReadChannel{
+					BaseReadChannel: labjack.BaseReadChannel{
+						Key:     "a",
+						Channel: keys[0],
+						Port:    "AIN1",
+					},
+					Range: 10,
+				}}},
+			}
+			cfg.Key = snapshot
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjack.ReadConfig]().Entry(&cfg).
+					Exec(ctx, tx)
+			})
+			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
+			))
+			Expect(dropped("AIN1")).To(Equal(1))
+		})
+
 		It("Should keep the command of an output whose state repeats a read", func(
 			ctx SpecContext,
 		) {

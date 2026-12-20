@@ -100,9 +100,17 @@ describe("Write with typed devices", () => {
       dataType: "timestamp",
       isIndex: true,
     });
-    const refused = await createWriteDraft(key, [createDigitalWriteChannel("DIO1")]);
+    // The state of DIO0 is created on the new index before the taken name of DIO1
+    // fails the deploy.
+    const refused = await createWriteDraft(key, [
+      createDigitalWriteChannel("DIO0"),
+      createDigitalWriteChannel("DIO1"),
+    ]);
     await failDeploy(LabJack.Task.WRITE_TYPE, refused.key);
     expect(await client.channels.retrieve({ name: [indexName] })).toEqual([]);
+    expect(
+      await client.channels.retrieve({ name: [`${identifier}_DIO0_state`] }),
+    ).toEqual([]);
 
     const allowed = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
     await deploy(LabJack.Task.WRITE_TYPE, allowed.key);

@@ -564,14 +564,7 @@ export const retrieveSharedIndex = (
   return (indexes.find((ch) => ch.name === name) ?? indexes.at(0))?.key ?? 0;
 };
 
-/**
- * Creates the index named name for the new channels of a form, when
- * retrieveSharedIndex finds none.
- *
- * @throws an error that names the index when a channel holds its name. The form does
- * not take that channel, since it could be the index of another device.
- */
-export const createSharedIndex = async (
+const createSharedIndex = async (
   client: Client,
   name: string,
 ): Promise<channel.Key> => {
@@ -591,6 +584,65 @@ export const createSharedIndex = async (
         "task a channel that it indexes, then deploy again.",
       { cause: e },
     );
+  }
+};
+
+/**
+ * Deletes the new index with each channel of names on it, in one delete: the Core
+ * refuses to delete an index that a channel it keeps still uses.
+ */
+const deleteSharedIndex = async (
+  client: Client,
+  index: channel.Key,
+  names: string[],
+): Promise<void> => {
+  const named =
+    names.length === 0 ? [] : await client.channels.retrieve({ name: names });
+  const on = named
+    .filter((ch) => !ch.isIndex && ch.index === index)
+    .map((ch) => ch.key);
+  await client.channels.delete([...on, index]);
+};
+
+/** Where the new channels of a form find their index. */
+export interface SharedIndexSpec {
+  /** The index that retrieveSharedIndex found, or 0. */
+  found: channel.Key;
+  /** The name of the index to create when found is 0. */
+  name: string;
+  /** The names of the channels that the deploy can create on the index. */
+  names: string[];
+}
+
+/**
+ * Runs deploy, which creates the new channels of a form and binds them to the device.
+ * deploy calls index for the key of the shared index. When found is 0, the first call
+ * creates the index named name. If deploy then fails, the new index is deleted with each
+ * channel of names that sits on it, so that a retry can take the name again.
+ *
+ * @throws an error that names the index when a channel holds its name. The form does
+ * not take that channel, since it could be the index of another device.
+ * @throws the error of deploy.
+ */
+export const withSharedIndex = async <T>(
+  client: Client,
+  { found, name, names }: SharedIndexSpec,
+  deploy: (index: () => Promise<channel.Key>) => Promise<T>,
+): Promise<T> => {
+  let created: channel.Key = 0;
+  const index = async (): Promise<channel.Key> => {
+    if (primitive.isNonZero(found)) return found;
+    if (primitive.isZero(created)) created = await createSharedIndex(client, name);
+    return created;
+  };
+  try {
+    return await deploy(index);
+  } catch (e) {
+    if (primitive.isNonZero(created))
+      await deleteSharedIndex(client, created, names).catch((cleanup: unknown) =>
+        console.error("failed to delete the new index", cleanup),
+      );
+    throw errors.fromUnknown(e);
   }
 };
 
