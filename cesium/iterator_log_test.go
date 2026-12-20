@@ -953,7 +953,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		}
 	})
 
-	It("Should read a key after an open of a read on its clock fails", func(
+	It("Should read nothing of a key that holds no segment, and the other keys", func(
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
@@ -975,14 +975,50 @@ var _ = Describe("Reads on the pointer log", func() {
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(db.OpenIterator(cesium.IteratorConfig{
-			Channels: []cesium.ChannelKey{data, GenerateChannelKey()},
-			Bounds:   telem.TimeRangeMax,
-		})).Error().To(MatchError(cesium.ErrChannelNotFound))
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+		empty := GenerateChannelKey()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data, empty))
+		Expect(fr.Get(empty).Series).To(BeEmpty())
 		Expect(fr.Get(data).Series).To(HaveLen(1))
 		Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
 	})
+
+	It(
+		"Should read a key that a write gave its first segment after the open only from "+
+			"the next seek",
+		func(ctx SpecContext) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst(ctx)).To(BeFalse())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+			Expect(iter.Value().Get(data).Series).To(BeEmpty())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+			Expect(iter.Value().Get(data).Series).To(HaveLen(1))
+			Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+			Expect(iter.Close()).To(Succeed())
+		},
+	)
 
 	It("Should allocate no range reader at a seek and a step of an open read", func(
 		ctx SpecContext,

@@ -121,6 +121,7 @@ func (db *DB) logDelete(asked, keys, clocks []ChannelKey, d *state.Delete) error
 	}
 	for _, key := range keys {
 		delete(db.mu.channels, key)
+		db.engine.dropReads(key)
 		db.mu.skippedDirs.Remove(key)
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
