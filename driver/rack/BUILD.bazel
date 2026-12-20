@@ -113,8 +113,13 @@ cc_library(
             "//driver/can:tasks",
         ],
         "@platforms//os:windows": [
+            "//client/cpp/can/bus",
+            "//driver/can:backends",
+            "//driver/can:port",
             "//driver/can:tasks",
             "//driver/can/canlib",
+            "//driver/can/gs_usb",
+            "//driver/can/gs_usb:host",
         ],
         "//conditions:default": [],
     }),
