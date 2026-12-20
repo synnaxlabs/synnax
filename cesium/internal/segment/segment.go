@@ -115,7 +115,7 @@ func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize)
 
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
-// inlines, so that read skips the call and the block loop of Committed.ReadStored.
+// inlines, so that read skips the call and the block loop of Reader.ReadStored.
 func (c Config) BlockOffset(off int64, n int) (int64, bool) {
 	if off%BlockSize+int64(n) > BlockSize {
 		return 0, false
@@ -551,7 +551,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 
 // Uncommitted returns the written bytes past the last commit, read back from the file
 // into buf, which it grows when it is too short. Its errors are those of
-// Committed.ReadStored.
+// Reader.ReadStored.
 func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 	from := w.committed.length
 	if n := int(w.at.length - from); cap(buf) < n {
