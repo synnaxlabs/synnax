@@ -199,11 +199,11 @@ Each task reads from a bounded queue of its own, so the receive loop never waits
 task. A slow task loses only its own frames, and its task status warns of the loss.
 Sends go through one queue in order. A port also reads the frames that it sends, so a
 read task records the frames of a write task on its bus. A backend turns this on in its
-adapter, or adds the frame itself when the adapter cannot. Most adapters return a frame
-after another node acknowledges it. candleLight firmware returns it when the controller
-takes it, so on a gs_usb adapter a returned frame does not prove that it was sent. The
-session owns the bus state, the counters, recovery, and the clock alignment, so it is
-the one writer of the bus status.
+adapter, or adds the frame itself when the adapter cannot. candleLight firmware returns
+a frame when the controller takes it, before another node acknowledges it. So on a
+gs_usb adapter, a returned frame does not prove that it was sent. The session owns the
+bus state, the counters, recovery, and the clock alignment, so it is the one writer of
+the bus status.
 
 Each session claims its adapter interface while it is open, as `serial::Ports` claims a
 port for one device (`driver/serial/ports.h:28-39`). A task on a second bus that names
