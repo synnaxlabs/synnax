@@ -44,7 +44,8 @@ class ConsoleCase(TestCase):
     console: Console
     proxied: bool = False
     """Connect each Console to the Core through a proxy of its own, in ``proxies``. A
-    ``round_trip_ms`` parameter adds the proxies too, and delays each by that much."""
+    ``round_trip_ms`` parameter adds the proxies too, and delays each by that much once
+    its Console is ready."""
 
     @classmethod
     def resources(cls) -> frozenset[str]:
@@ -75,6 +76,7 @@ class ConsoleCase(TestCase):
         self._goto_console()
         self._log_in()
         self._bootstrap_project()
+        self._delay_newest_link()
 
     def _launch_browser(self) -> None:
         headed = param(self.params, "headed", self.options.headed)
@@ -132,13 +134,11 @@ class ConsoleCase(TestCase):
     ) -> Console:
         host = host or self.synnax_connection.server_address
         port = port or self.synnax_connection.port
-        round_trip_ms = param(self.params, "round_trip_ms", 0)
-        if self.proxied or round_trip_ms > 0:
+        if self.proxied or self._round_trip_ms > 0:
             # A browser Console talks only to the address that served it, so the page
             # loads through the proxy too.
             proxy = SeverableProxy(target_host=host, target_port=port)
             self.proxies.append(proxy)
-            proxy.delay(round_trip_ms * sy.TimeSpan.MILLISECOND)
             host, port = proxy.listen_host, proxy.port
 
         # A plain request finds the Console's port without a page load in the browser.
@@ -153,6 +153,16 @@ class ConsoleCase(TestCase):
 
         self.log(f"Console found on port {port}")
         return Console(page=page, client=self.client, results_dir=self.results_dir)
+
+    @property
+    def _round_trip_ms(self) -> int:
+        return param(self.params, "round_trip_ms", 0)
+
+    def _delay_newest_link(self) -> None:
+        """Delay the link of the Console that opened last. A page load at 300 ms takes
+        over 8 s, so each Console loads and logs in before its delay starts."""
+        if self._round_trip_ms > 0:
+            self.proxies[-1].delay(self._round_trip_ms * sy.TimeSpan.MILLISECOND)
 
     def _log_in(self, page: Page | None = None) -> None:
         page = page or self.page
@@ -208,12 +218,14 @@ class ConsoleCase(TestCase):
         console.access.bootstrap_project = self._project.name
         console.project.select_bootstrap(self._project.name)
         console.notifications.close_connection()
+        self._delay_newest_link()
         return console
 
     def teardown(self) -> None:
         # The cleanup below drives the browser, which hangs on a stalled link.
         for proxy in self.proxies:
             proxy.resume()
+            proxy.delay(0)
         if self._cleanup_pages:
             try:
                 self.console.pages.delete_many(self._cleanup_pages)

@@ -124,8 +124,8 @@ keyboard), `context_menu.py`, `range/` / `tasks.py` / `statuses.py` (resource he
 - Several Consoles: `ConsoleCase.open_console()` opens one more Console, with its own
   login, on the project of the test. `tests/console/collaboration/` holds the cases.
 - A slow link: the `round_trip_ms` parameter of any Console case adds latency between
-  each Console and the Core. `proxied = True` puts a proxy on each link, in
-  `self.proxies`, so a case can `delay`, `stall`, or `sever` one.
+  each Console and the Core, from when that Console is ready. `proxied = True` puts a
+  proxy on each link, in `self.proxies`, so a case can `delay`, `stall`, or `sever` one.
 
 ### Environment dependencies
 
