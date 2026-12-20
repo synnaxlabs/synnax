@@ -20,25 +20,30 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
-// Lost counts the records of a salvaged part that are not dead marked and do not read.
+// Lost counts the live records of a salvaged part that do not read. A record whose
+// segment record reads is live when neither a dead mark nor a kill marks it. A record
+// whose segment record does not read has no identity, so only a dead mark or a drop of
+// its key marks it.
 type Lost struct {
 	// Keys holds the count of such records of each key that kills accepts, for the
-	// records whose key a channel record of the part names.
+	// records whose key Salvage knows.
 	Keys map[uint32]int
 	// Unnamed reports whether such a record has no key that Salvage knows.
 	Unnamed bool
 }
 
 // Salvage calls yield with the key and each live record of the part hp that reads, in
-// the order of Scan, for a part that fails its checks, and returns the records that do
-// not read. A record reads when its bytes, the bytes of the record after it, and the
-// bytes of its pointers lie in chunks that match the chunk table or its copy. keyOf
-// returns the key of a segment whose channel record does not read, and false when it
-// knows none. kills is as in Scan. A missing or damaged part only yields fewer records,
-// so Salvage returns an error only when the cache does not name hp, or when it cannot
-// close the file of the part.
+// the order of Scan, for a part that fails its checks, and returns the live records
+// that do not read. It reads the file name, which is PartName of the part unless a
+// repair renamed it. A record reads when its bytes, the bytes of the record after it,
+// and the bytes of its pointers lie in chunks that match the chunk table or its copy.
+// keyOf returns the key of a segment whose channel record does not read, and false
+// when it knows none. kills is as in Scan. A missing or damaged part only yields fewer
+// records, so Salvage returns an error only when the cache does not name hp, or when
+// it cannot close the file of the part.
 func (c *Cache) Salvage(
 	hp state.Part,
+	name string,
 	kills func(key uint32) ([]state.Kill, bool),
 	keyOf func(segment uint64) (uint32, bool),
 	yield func(key uint32, record state.Segment),
@@ -50,14 +55,18 @@ func (c *Cache) Salvage(
 	lost.Keys = make(map[uint32]int)
 	var f xfs.File
 	open := func() (err error) {
-		f, err = c.fs.Open(PartName(p.ID), os.O_RDONLY)
+		f, err = c.fs.Open(name, os.O_RDONLY)
 		return err
 	}
 	if again(open(), open) != nil {
 		lost.Unnamed = true
 		return lost, nil
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
+	defer func() {
+		if err = errors.Join(err, f.Close()); err != nil {
+			lost = Lost{}
+		}
+	}()
 	info, err := f.Stat()
 	if err != nil {
 		lost.Unnamed = true
@@ -72,27 +81,42 @@ func (c *Cache) Salvage(
 	}
 	records, missed, ok := s.records(keyOf)
 	lost.Unnamed = !ok
-	lost.count(missed, hp.Dead, kills)
+	lost.count(missed, hp.Dead, p.Generation, kills)
 	yieldLive(records, hp.Dead, p.Generation, kills, yield)
 	return lost, nil
 }
 
-// count adds to l each record of missed that hp.Dead does not mark: to Keys when kills
-// accepts its key, and to Unnamed when it has no key.
+// count adds to l each live record of missed, a part that the switch of generation
+// wrote: to Keys when kills accepts its key, and to Unnamed when it has no key.
 func (l *Lost) count(
 	missed []missed,
 	dead []byte,
+	generation uint64,
 	kills func(key uint32) ([]state.Kill, bool),
 ) {
+	marks := make(map[uint32]map[killTarget]state.Kill)
 	for _, m := range missed {
 		if marked(dead, m.index) {
 			continue
 		}
 		if !m.named {
 			l.Unnamed = true
-		} else if _, ok := kills(m.key); ok {
-			l.Keys[m.key]++
+			continue
 		}
+		km, ok := marks[m.key]
+		if !ok {
+			ks, accepted := kills(m.key)
+			if !accepted {
+				continue
+			}
+			km = latestKills(ks)
+			marks[m.key] = km
+		}
+		if dropped(km, generation, m.key) ||
+			(m.decoded && killed(km, generation, m.key, m.id)) {
+			continue
+		}
+		l.Keys[m.key]++
 	}
 }
 
@@ -146,11 +170,13 @@ type salvaged struct {
 }
 
 // missed is a record of a part that does not read, with its index in the segment
-// records, and its key when named.
+// records, its key when named, and its segment when its segment record decoded.
 type missed struct {
-	key   uint32
-	index int
-	named bool
+	key     uint32
+	index   int
+	named   bool
+	id      uint64
+	decoded bool
 }
 
 // load reads the bytes lo to hi of the file into b, and reads them a second time when
@@ -196,12 +222,18 @@ func (s *salvage) records(
 	)
 	for j := range secs[sectionSegs].count {
 		key, named := keyIn(spans, j)
-		seg, ok := s.segment(secs, j)
-		if ok && !named && seg.Version != 0 {
+		seg, decoded, ok := s.segment(secs, j)
+		if decoded && !named && seg.Version != 0 {
 			key, named = keyOf(seg.ID)
 		}
 		if !ok || !named {
-			miss = append(miss, missed{key: key, index: int(j), named: named})
+			miss = append(miss, missed{
+				key:     key,
+				index:   int(j),
+				named:   named,
+				id:      seg.ID,
+				decoded: decoded,
+			})
 			continue
 		}
 		out = append(out, salvaged{key: key, index: int(j), seg: seg})
@@ -209,33 +241,35 @@ func (s *salvage) records(
 	return out, miss, true
 }
 
-// segment returns segment record j with its pointers, and false when the bytes of the
-// record, of the record after it, or of its pointers do not read.
+// segment returns segment record j with its pointers. decoded reports whether the
+// record itself decoded, and read whether the bytes of the record, of the record after
+// it, and of its pointers read. A record that decoded but does not read has no
+// pointers.
 func (s *salvage) segment(
 	secs [sectionCount + 1]section,
 	j uint64,
-) (state.Segment, bool) {
+) (seg state.Segment, decoded, read bool) {
 	ss, ps := secs[sectionSegs], secs[sectionPtrs]
 	sSize := uint64(partFormat.sizes[sectionSegs])
 	pSize := uint64(partFormat.sizes[sectionPtrs])
 	at := ss.off + j*sSize
 	if !s.readable(at, at+sSize) {
-		return state.Segment{}, false
+		return state.Segment{}, false, false
 	}
 	seg, first, err := partFormat.decodeSegment(s.b[at:])
 	if err != nil {
-		return state.Segment{}, false
+		return state.Segment{}, false, false
 	}
 	end := ps.count
 	if j+1 < ss.count {
 		if !s.readable(at+sSize, at+2*sSize) {
-			return state.Segment{}, false
+			return seg, true, false
 		}
 		end = uint64(binary.LittleEndian.Uint32(s.b[at+sSize+20:]))
 	}
 	if first > end || end > ps.count ||
 		(end > first && !s.readable(ps.off+first*pSize, ps.off+end*pSize)) {
-		return state.Segment{}, false
+		return seg, true, false
 	}
 	if end > first {
 		ptrs := make([]state.Pointer, end-first)
@@ -244,7 +278,7 @@ func (s *salvage) segment(
 		}
 		seg.Pointers = state.NewPointers(ptrs...)
 	}
-	return seg, true
+	return seg, true, true
 }
 
 // table reads the header and the chunks of the part, and returns its section table:

@@ -48,8 +48,9 @@ type Report struct {
 	// <P>.part.damaged. It keeps each live record of a bad part that reads, and
 	// Unrecovered lists the file of each segment whose record in a bad part does not.
 	BadParts []BadPart
-	// Unread holds each channel of a bad part with live records that do not read, by
-	// part, then key. The channel can lack samples in the time range of the part.
+	// Unread holds each channel of a bad part with records that do not read and that
+	// no dead mark or delete is known to cover, by part, then key. The channel can lack
+	// samples in the time range of the part.
 	Unread []Unread
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the
@@ -115,7 +116,7 @@ type BadPart struct {
 	TimeRange telem.TimeRange
 	// Reason says why the part does not read.
 	Reason string
-	// Name is the name that a committed repair gave the file of the part, or empty.
+	// Name is the name that a repair gave the file of the part, or empty.
 	Name string
 }
 
@@ -492,14 +493,19 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 		}
 		err := scanPart(rp.ckpt.Cache(), p, keys, chs, add)
 		if bad, ok := errors.AsType[checkpoint.PartError](err); ok {
+			name, aside, nameErr := rp.partFile(p.ID)
+			if nameErr != nil {
+				return nameErr
+			}
 			rp.rep.BadParts = append(rp.rep.BadParts, BadPart{
 				ID:        bad.ID,
 				TimeRange: bad.TimeRange,
 				Reason:    bad.Err.Error(),
+				Name:      aside,
 			})
 			var lost checkpoint.Lost
 			lost, err = rp.ckpt.Cache().
-				Salvage(p, killsIn(p, keys, chs), files.keyOf, add)
+				Salvage(p, name, killsIn(p, keys, chs), files.keyOf, add)
 			rp.listUnread(p, bad.TimeRange, lost, chs)
 			err = errors.Join(err, files.err)
 		}
@@ -510,9 +516,25 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 	return rp.state.PutBack(records)
 }
 
+// partFile returns the file of the part id to read: its own file, or, when an earlier
+// repair renamed it aside and stopped before its commit, that name, which it also
+// returns as aside.
+func (rp *repairer) partFile(id uint64) (name, aside string, err error) {
+	name = checkpoint.PartName(id)
+	exists, err := rp.fs.Exists(name)
+	if err != nil || exists {
+		return name, "", err
+	}
+	renamed := name + damagedSuffix
+	if exists, err = rp.fs.Exists(renamed); err != nil || !exists {
+		return name, "", err
+	}
+	return renamed, renamed, nil
+}
+
 // listUnread lists in rp each channel of chs with live records of the bad part p that
 // lost counts. When a record with no known key is lost, each channel whose part range
-// spans p is listed, with no count when lost has none for it.
+// spans p is listed with no count, since some of those records can be its own.
 func (rp *repairer) listUnread(
 	p state.Part,
 	tr telem.TimeRange,
@@ -521,7 +543,11 @@ func (rp *repairer) listUnread(
 ) {
 	for _, ch := range chs {
 		n, counted := lost.Keys[ch.Key]
-		if counted || (lost.Unnamed && mayHold(p, ch)) {
+		unknown := lost.Unnamed && mayHold(p, ch)
+		if unknown {
+			n = 0
+		}
+		if counted || unknown {
 			rp.rep.Unread = append(rp.rep.Unread, Unread{
 				Key: ch.Key, Part: p.ID, Segments: n, TimeRange: tr,
 			})

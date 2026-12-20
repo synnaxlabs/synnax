@@ -133,6 +133,7 @@ var _ = Describe("Salvage", func() {
 		var out []record
 		lost := MustSucceed(c.Cache().Salvage(
 			hp,
+			checkpoint.PartName(hp.ID),
 			func(uint32) ([]state.Kill, bool) { return nil, true },
 			func(id uint64) (uint32, bool) {
 				k, ok := keys[id]
@@ -354,6 +355,7 @@ var _ = Describe("Salvage", func() {
 			var odd []record
 			MustSucceed(c.Cache().Salvage(
 				hp,
+				checkpoint.PartName(hp.ID),
 				func(key uint32) ([]state.Kill, bool) { return nil, key%2 == 1 },
 				func(id uint64) (uint32, bool) { return keys[id], true },
 				func(key uint32, seg state.Segment) { odd = append(odd, record{key, seg.ID}) },
@@ -394,6 +396,7 @@ var _ = Describe("Salvage", func() {
 			hp.Dead = nil
 			lost = MustSucceed(c.Cache().Salvage(
 				hp,
+				checkpoint.PartName(hp.ID),
 				func(uint32) ([]state.Kill, bool) { return nil, false },
 				func(uint64) (uint32, bool) { return 0, false },
 				func(uint32, state.Segment) {},
