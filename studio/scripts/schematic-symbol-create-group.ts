@@ -21,10 +21,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());
   await capture.selectToolbarTab(session, "Symbols");
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1800);
+  await capture.startShot(session, 1800);
 
   await session.click(
     page.getByRole("button", { name: "New group", exact: true }).first(),
