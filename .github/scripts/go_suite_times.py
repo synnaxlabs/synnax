@@ -12,13 +12,15 @@ a module in `.github/go-suite-times` from the times that CI recorded.
 
 `record` reads the Ginkgo JSON reports of one shard and prints one line per suite that
 passed, `<suite>\\t<seconds>`, with the suite path relative to the module directory. A
-suite cut into parts adds up the run seconds of its parts.
+suite cut into parts adds up the run seconds of its parts. With `--split`, the files
+file of the module, it also writes `<suite>\\t<file>\\t<seconds>` lines for the suites
+that file names to `--files-out`.
 
 `files` reads Ginkgo JSON reports of whole runs and writes the run seconds of each test
 file of the named suites into the files file of a module, for go_shard_suites.py. A
 spec counts under the file of its leaf node, or under `*` when that file is in another
-folder. A person runs it now and then, from the module directory, after a run of the
-suites with `--json-report`, and opens a pull request with the new file:
+folder. It makes the first files file of a module, from the module directory, after
+a run of the suites with `--json-report`:
 
     python3 ../.github/scripts/go_suite_times.py files --module cesium --suite . \\
         ginkgo.json
@@ -27,16 +29,17 @@ suites with `--json-report`, and opens a pull request with the new file:
 merge group runs of CI that hold them, 30 by default. Most merge groups skip the Go
 tests and hold none, so it reads older runs until it has enough. Each artifact holds
 the `build-<shard>.tsv` file of go_build_suites.py and the `run-<shard>.tsv` file of
-`record`. The new file holds the median build and run seconds of each suite that a run
-recorded. A suite with no record of one of the two keeps its time from the old file. A
-suite that no run recorded drops out. Nothing runs `rebuild` on a schedule: a person
-runs it now and then, from the repository root, and opens a pull request with the new
-file:
+`record`, and a split suite adds the `files-<shard>.tsv` file. The new file holds the
+median build and run seconds of each suite that a run recorded, and the files file
+beside it the median run seconds of each file of each split suite. A suite with no
+record of one of the two keeps its time from the old file. A suite that no run
+recorded drops out. Nothing runs `rebuild` on a schedule: a person runs it now and
+then, from the repository root, and opens a pull request with the new files:
 
     python3 .github/scripts/go_suite_times.py rebuild
 
 Usage:
-    go_suite_times.py record <report>... [--root DIR]
+    go_suite_times.py record <report>... [--root DIR] [--split FILE --files-out FILE]
     go_suite_times.py files <report>... --module NAME --suite PATH... [--root DIR]
         [--out FILE]
     go_suite_times.py rebuild [--module NAME] [--runs N] [--out FILE]
@@ -94,14 +97,14 @@ def file_runs(
 ) -> dict[str, dict[str, float]]:
     """Returns the run seconds of the specs of each test file of the named suites in
     Ginkgo JSON reports, by file name. A spec whose leaf node is in another folder
-    counts under `*`."""
+    counts under `*`. Only specs that passed in suites that passed count."""
     files: dict[str, dict[str, float]] = {s: {} for s in suites}
     for suite in report:
         name = suite_name(suite["SuitePath"], root)
-        if name not in files:
+        if name not in files or not suite.get("SuiteSucceeded"):
             continue
         for spec in suite.get("SpecReports") or []:
-            if spec.get("LeafNodeType") != "It":
+            if spec.get("LeafNodeType") != "It" or spec.get("State") != "passed":
                 continue
             path = spec["LeafNodeLocation"]["FileName"]
             key = (
@@ -154,6 +157,40 @@ def read_run(folder: Path) -> tuple[dict[str, float], dict[str, float]]:
             for suite, seconds in parse_tsv(path.read_text()).items():
                 runs[suite] = runs.get(suite, 0.0) + seconds
     return builds, runs
+
+
+def file_tsv(files: Mapping[str, Mapping[str, float]]) -> str:
+    return "".join(
+        f"{s}\t{f}\t{t:.1f}\n"
+        for s, fs in sorted(files.items())
+        for f, t in sorted(fs.items())
+    )
+
+
+def read_files(folder: Path) -> dict[str, dict[str, float]]:
+    """Returns the run seconds of each file of each split suite that the artifacts of
+    one CI run in folder hold, added up over the shards that ran its parts."""
+    files: dict[str, dict[str, float]] = {}
+    for path in sorted(folder.rglob("files-*.tsv")):
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            suite, name, seconds = line.split("\t")
+            per = files.setdefault(suite, {})
+            per[name] = per.get(name, 0.0) + float(seconds)
+    return files
+
+
+def file_medians(
+    records: Sequence[Mapping[str, Mapping[str, float]]],
+) -> dict[str, dict[str, float]]:
+    """Returns the median run seconds of each file of each suite over the runs that
+    recorded the suite."""
+    by_suite: dict[str, list[Mapping[str, float]]] = {}
+    for record in records:
+        for suite, files in record.items():
+            by_suite.setdefault(suite, []).append(files)
+    return {s: medians(runs) for s, runs in by_suite.items()}
 
 
 def medians(records: Sequence[Mapping[str, float]]) -> dict[str, float]:
@@ -238,11 +275,14 @@ def download(run: int, pattern: str, folder: Path) -> bool:
 
 def fetch(
     module: str, limit: int, lister: Lister, downloader: Downloader
-) -> tuple[list[dict[str, float]], list[dict[str, float]]]:
-    """Returns the build and run times of the newest `limit` runs that recorded the
-    times of module."""
+) -> tuple[
+    list[dict[str, float]], list[dict[str, float]], list[dict[str, dict[str, float]]]
+]:
+    """Returns the build, run, and file times of the newest `limit` runs that recorded
+    the times of module."""
     builds: list[dict[str, float]] = []
     runs: list[dict[str, float]] = []
+    files: list[dict[str, dict[str, float]]] = []
     found = 0
     with tempfile.TemporaryDirectory() as tmp:
         for run in lister(limit * SEARCH):
@@ -257,7 +297,10 @@ def fetch(
                 builds.append(b)
             if r:
                 runs.append(r)
-    return builds, runs
+            f = read_files(folder)
+            if f:
+                files.append(f)
+    return builds, runs, files
 
 
 def main(
@@ -270,6 +313,8 @@ def main(
     record = commands.add_parser("record")
     record.add_argument("report", type=Path, nargs="+")
     record.add_argument("--root", default=os.getcwd())
+    record.add_argument("--split", type=Path)
+    record.add_argument("--files-out", type=Path)
     files = commands.add_parser("files")
     files.add_argument("report", type=Path, nargs="+")
     files.add_argument("--module", required=True)
@@ -285,6 +330,9 @@ def main(
         report = [s for path in args.report for s in json.loads(path.read_text())]
         if args.command == "record":
             sys.stdout.write(tsv(suite_runs(report, args.root)))
+            if args.split and args.files_out and args.split.exists():
+                split = list(json.loads(args.split.read_text()))
+                args.files_out.write_text(file_tsv(file_runs(report, args.root, split)))
             return 0
         out = args.out or TIMES / f"{args.module}.files.json"
         out.write_text(dump_files(file_runs(report, args.root, args.suite)))
@@ -296,12 +344,19 @@ def main(
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     out = args.out or TIMES / f"{args.module}.json"
-    builds, runs = fetch(args.module, args.runs, lister, downloader)
+    builds, runs, file_times = fetch(args.module, args.runs, lister, downloader)
     if not builds or not runs:
         print(f"No run holds the suite times of {args.module}.", file=sys.stderr)
         return 1
     times = rebuild(builds, runs, load(out))
     out.write_text(dump(times))
+    if file_times:
+        files_out = out.with_name(f"{out.stem}.files.json")
+        files_out.write_text(dump_files(file_medians(file_times)))
+        print(
+            f"Wrote the file times of {len(file_times)} runs to {files_out}.",
+            file=sys.stderr,
+        )
     print(
         f"Wrote {len(times)} suites to {out} from {len(builds)} runs of build times "
         f"and {len(runs)} runs of run times.",
