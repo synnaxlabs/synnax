@@ -85,14 +85,14 @@ var _ = Describe("Clock", func() {
 			clock.Advance(10 * time.Second)
 			Expect(clock.Deadlines()).To(Equal([]time.Time{time.Unix(30, 0)}))
 		})
-		It("Should leave out a stopped timer, which Pending still counts", func() {
+		It("Should leave out a stopped timer, as Pending does", func() {
 			clock := timetestutil.NewClock(time.Unix(0, 0))
 			stopped := clock.RunAt(time.Unix(10, 0), func() {})
 			t := clock.RunAt(time.Unix(30, 0), func() {})
 			DeferCleanup(func() { t.Stop() })
 			Expect(stopped.Stop()).To(BeTrue())
 			Expect(clock.Deadlines()).To(Equal([]time.Time{time.Unix(30, 0)}))
-			Expect(clock.Pending()).To(Equal(2))
+			Expect(clock.Pending()).To(Equal(1))
 		})
 		It(
 			"Should return no deadline for a past deadline, which fires at once",
