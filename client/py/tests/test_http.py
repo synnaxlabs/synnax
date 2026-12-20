@@ -357,7 +357,10 @@ class TestHTTPReadTask:
         )
         client.tasks.configure(task)
         server = client.http.servers.retrieve(key=http_server)
-        assert [r.channel for r in server.reads] == [temp.key, label.key]
+        assert {r.pointer: r.channel for r in server.reads} == {
+            "/temp": temp.key,
+            "/label": label.key,
+        }
 
     def test_configure_skips_an_unbound_field_and_keeps_a_stored_read(
         self, client: sy.Synnax, http_server: sy.http.server.Key
