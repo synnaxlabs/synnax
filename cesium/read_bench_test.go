@@ -125,6 +125,7 @@ func benchmarkReadAcrossDelete(b *testing.B, count int, mid bool) {
 		if err := db.DeleteTimeRange(
 			ctx,
 			keys,
+			nil,
 			start.SpanRange(telem.Second),
 		); err != nil {
 			b.Fatal(err)

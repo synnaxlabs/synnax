@@ -153,6 +153,7 @@ var _ = Describe("Check: a write against stored stamps in a part and in the live
 					Expect(r.db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{partDelIndex, partDelData},
+						nil,
 						partLoadSpan(100, deleted),
 					)).To(Succeed())
 					stored = stored[deleted:]

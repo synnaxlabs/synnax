@@ -88,7 +88,9 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 	// deleteRange deletes tr from idx and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
-		return db.svc.NameHolder(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, tr))
+		return db.svc.NameHolder(
+			db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, tr),
+		)
 	}
 
 	Describe("Open", func() {

@@ -218,6 +218,7 @@ var _ = Describe("Check: a crash at each disk call of a rewrite", func() {
 		Expect(w.db.DeleteTimeRange(
 			ctx,
 			[]cesium.ChannelKey{waitData},
+			nil,
 			waitCut1,
 		)).To(Succeed())
 		im.expect(cut)

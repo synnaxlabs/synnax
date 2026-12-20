@@ -114,7 +114,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, span(0, 15))).
 			To(Succeed())
 		// The unlink also waits for the log to cover the Tombstone.
 		Eventually(func() []string { return segments(data) }).Should(HaveLen(1))
@@ -151,17 +151,19 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 				Start: 12 * telem.SecondTS,
 				End:   11 * telem.SecondTS,
 			}
-			Expect(old.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, inverted)).
+			Expect(old.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, inverted)).
 				To(MatchError(ContainSubstring("cannot be after delete end")))
 			write(ctx, 10, 11, 12)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, inverted)).
+			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, inverted)).
 				To(MatchError(ContainSubstring("cannot be after delete end")))
 		})
 
 	It("Should unlink a segment that a delete left empty once a later writer seals it",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
+			Expect(
+				db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, span(0, 15)),
+			).
 				To(Succeed())
 			write(ctx, 20, 21)
 			Expect(values(ctx, data)).To(Equal([]int64{20, 21}))

@@ -181,7 +181,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 	deleteRange := func(ctx context.Context, key cesium.ChannelKey, start, end int) {
 		GinkgoHelper()
 		tr := stamp(start).Range(stamp(end))
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, tr)).To(Succeed())
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{key}, nil, tr)).To(Succeed())
 	}
 	samples := func(ctx context.Context, key cesium.ChannelKey) [][]byte {
 		GinkgoHelper()
@@ -675,6 +675,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{idx, data},
+				nil,
 				stamp(2).Range(stamp(2+1<<13)),
 			)).To(Succeed())
 			closeDB(ctx)
@@ -727,6 +728,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{idx, data},
+					nil,
 					stamp(next).Range(stamp(next+1)),
 				)).To(Succeed())
 				next++

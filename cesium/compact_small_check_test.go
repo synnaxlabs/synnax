@@ -65,7 +65,7 @@ var _ = Describe("Check: a delete inside a segment of less than one block", func
 	}
 	remove := func(ctx context.Context, w *waitDB, tr telem.TimeRange) {
 		GinkgoHelper()
-		Expect(w.db.DeleteTimeRange(ctx, []cesium.ChannelKey{waitData}, tr)).
+		Expect(w.db.DeleteTimeRange(ctx, []cesium.ChannelKey{waitData}, nil, tr)).
 			To(Succeed())
 	}
 

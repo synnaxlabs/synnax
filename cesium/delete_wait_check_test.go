@@ -144,7 +144,7 @@ func waitCheckDelete(
 ) <-chan error {
 	done := make(chan error, 1)
 	tr := telem.TimeRange{Start: start * telem.SecondTS, End: end * telem.SecondTS}
-	go func() { done <- db.DeleteTimeRange(ctx, keys, tr) }()
+	go func() { done <- db.DeleteTimeRange(ctx, keys, nil, tr) }()
 	return done
 }
 

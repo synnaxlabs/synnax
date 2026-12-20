@@ -110,7 +110,9 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 				if emptied {
 					// The next switch drops the part, so the first part of the clock
 					// is the only part of the head.
-					Expect(r.db.DeleteTimeRange(ctx, first, partLoadSpan(0, 1000))).
+					Expect(
+						r.db.DeleteTimeRange(ctx, first, nil, partLoadSpan(0, 1000)),
+					).
 						To(Succeed())
 				}
 				for range switches {
@@ -121,6 +123,7 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 			Expect(r.db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{partDelIndex, partDelData, partSwitchClock},
+				nil,
 				partLoadSpan(105, 10),
 			)).To(Succeed())
 			r.hook.set(0, nil, nil)

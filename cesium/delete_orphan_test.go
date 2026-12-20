@@ -85,6 +85,7 @@ var _ = Describe("Orphan pass before a delete", func() {
 			deleted <- db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{2},
+				nil,
 				telem.TimeRange{Start: telem.SecondTS, End: 6 * telem.SecondTS},
 			)
 		}()

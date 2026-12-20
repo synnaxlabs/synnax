@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -38,7 +39,7 @@ const dropStatusPrefix = "channel_drop_failed/"
 // so it never runs in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	statusKey := dropStatusPrefix + d.Key.String()
-	if err := s.cfg.TS.Delete(Keys(d.Keys).Uint32()); err != nil {
+	if err := deleteKeys(ctx, s.db, s.cfg.TS, d.Keys); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
 			zap.Error(err),
@@ -70,6 +71,43 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	}); err != nil {
 		s.cfg.L.Error("failed to clear a pending drop", zap.Error(err))
 	}
+}
+
+// deleteKeys deletes keys from ts in one call, with each clock that they leave with no
+// user and that has no channel record. A clock with a record stays, also when ts holds
+// no channel for it. It deletes nothing when the lookup of the clocks or of their
+// records fails.
+func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) error {
+	clocks, err := ts.Clocks(ctx, keys.Uint32(), telem.TimeRange{})
+	if err != nil {
+		return err
+	}
+	if clocks, err = unrecorded(ctx, db, clocks); err != nil {
+		return err
+	}
+	return ts.Delete(slices.Concat(keys.Uint32(), clocks))
+}
+
+// unrecorded returns the keys of keys that have no channel record in db.
+func unrecorded(
+	ctx context.Context,
+	db *gorp.DB,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var records []Channel
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
+		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(keys)...)).
+		SkipMissingKeys(), &records).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	recorded := set.New(KeysFromChannels(records)...)
+	return lo.Reject(keys, func(k cesium.ChannelKey, _ int) bool {
+		return recorded.Contains(Key(k))
+	}), nil
 }
 
 // dropRolledBack deletes the storage channels of a create whose commit failed. Their

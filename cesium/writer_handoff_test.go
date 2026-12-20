@@ -513,7 +513,7 @@ var _ = Describe("Handoff", func() {
 		Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
 		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)))
 		tr := (14 * telem.SecondTS).Range(20 * telem.SecondTS)
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).
+		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr)).
 			To(matchHeld(data, tr))
 		Expect(db.Handoff(ctx, clock, w, first)).To(Succeed())
 		mustWrite(ctx, first, telem.MultiFrame(
