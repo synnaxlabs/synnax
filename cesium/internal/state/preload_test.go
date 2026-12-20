@@ -555,7 +555,11 @@ var _ = Describe("Preloads", func() {
 				kept := to.Unclaimed(key)
 				Expect(from.MoveTo(ctx, to, []uint32{key})).To(BeFalse())
 				Expect(from.Unclaimed(key)).To(Succeed())
-				Expect(to.Unclaimed(key)).To(Equal(kept))
+				if kept == nil {
+					Expect(to.Unclaimed(key)).To(Succeed())
+				} else {
+					Expect(to.Unclaimed(key)).To(MatchError(kept))
+				}
 			},
 			Entry("from a bounded writer",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
@@ -566,7 +570,7 @@ var _ = Describe("Preloads", func() {
 			),
 			Entry("to a bounded writer",
 				func(ctx context.Context) (*state.Writer, *state.Writer) {
-					return moving(ctx), target(ctx, 31, bounded, 6)
+					return moving(ctx), target(ctx, 31, bounded, 7)
 				},
 				uint32(6),
 			),
