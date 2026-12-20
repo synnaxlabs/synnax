@@ -48,6 +48,7 @@ var _ = Describe("Progressions on the pointer log", func() {
 		opts := []cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithPointerLog(),
+			heldIdentity(fs),
 			cesium.WithGCConfig(cesium.GCConfig{Rate: rate}),
 			cesium.WithErrorHandler(func(err error) {
 				errsMu.Lock()

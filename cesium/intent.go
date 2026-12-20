@@ -76,28 +76,14 @@ func openIntents(fs xfs.FS) (_ *intents, corrupt int, err error) {
 	if err = fs.SyncDir(""); err != nil {
 		return nil, 0, err
 	}
-	data, err := readAll(file)
+	r, n, err := readIntents(file)
 	if err != nil {
 		return nil, 0, err
-	}
-	r := replayIntents(data)
-	if r.size < int64(len(data)) || r.corrupt > 0 {
-		// One bad read must not cost an intent, so a second read comes before the
-		// verdict. A failed checksum never passes by chance, so the read that keeps
-		// more is the right one.
-		var again []byte
-		if again, err = readAll(file); err != nil {
-			return nil, 0, err
-		}
-		if r2 := replayIntents(again); r2.size > r.size ||
-			(r2.size == r.size && r2.corrupt < r.corrupt) {
-			r, data = r2, again
-		}
 	}
 	if len(r.keys) == 0 {
 		r.size = 0
 	}
-	if r.size < int64(len(data)) {
+	if r.size < n {
 		if err = file.Truncate(r.size); err == nil {
 			err = file.Sync()
 		}
@@ -106,6 +92,41 @@ func openIntents(fs xfs.FS) (_ *intents, corrupt int, err error) {
 		}
 	}
 	return &intents{file: file, keys: r.keys, size: r.size}, r.corrupt, nil
+}
+
+// damagedIntentsError returns the error of corrupt damaged batches of the intents file
+// before an intact one.
+func damagedIntentsError(corrupt int) error {
+	return errors.Wrapf(
+		ErrDeletesDamaged,
+		"%d damaged batches of the delete intents come before an intact one, so the "+
+			"channels that they deleted keep their data",
+		corrupt,
+	)
+}
+
+// readIntents replays the batches of the intents file f, and returns the length of the
+// read that it replayed.
+func readIntents(f xfs.File) (replay, int64, error) {
+	data, err := readAll(f)
+	if err != nil {
+		return replay{}, 0, err
+	}
+	r := replayIntents(data)
+	if r.size < int64(len(data)) || r.corrupt > 0 {
+		// One bad read must not cost an intent, so a second read comes before the
+		// verdict. A failed checksum never passes by chance, so the read that keeps
+		// more is the right one.
+		again, err := readAll(f)
+		if err != nil {
+			return replay{}, 0, err
+		}
+		if r2 := replayIntents(again); r2.size > r.size ||
+			(r2.size == r.size && r2.corrupt < r.corrupt) {
+			r, data = r2, again
+		}
+	}
+	return r, int64(len(data)), nil
 }
 
 func readAll(f xfs.File) ([]byte, error) {

@@ -27,10 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // Samples start with the fixture, so the 30-second window fills on wall time.
     await session.settleWall(20000);
     // Off the plot, so no hover tooltip covers it.
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     await capture.showVisualizationToolbar(session);
     await session.hold(400);

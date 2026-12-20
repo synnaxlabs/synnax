@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, uuid } from "@synnaxlabs/x";
+import { border, id, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
@@ -718,6 +718,44 @@ describe("Schematic", () => {
       );
       const res = await client.schematics.retrieve({ key: schem.key });
       expect(res.nodes[0].config).toEqual(tank());
+    });
+
+    test("setChanged moves the bounds of a state", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const pump = (lower: number, upper: number) =>
+        nodeCfg({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+          states: [{ key: "rate", bounds: { lower, upper } }],
+        });
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", pump(-1, 0)) }),
+      ]);
+      const move = async (base: schematic.NodeConfig, next: schematic.NodeConfig) => {
+        await client.schematics.dispatch(
+          schem.key,
+          schematic.setChanged({ key: "n1", base, next }),
+        );
+        const res = await createTestClient().schematics.retrieve(schem.key);
+        expect(res.nodes[0].config).toEqual(next);
+      };
+      await move(pump(-1, 0), pump(-1, 20));
+      await move(pump(-1, 20), pump(30, 40));
+    });
+
+    test("setChanged changes a stored border radius", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const base = tank({ borderRadius: border.constructRadius(5) });
+      const next = tank({ borderRadius: border.constructRadius({ x: 50, y: 10 }) });
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", base) }),
+      ]);
+      await client.schematics.dispatch(
+        schem.key,
+        schematic.setChanged({ key: "n1", base, next }),
+      );
+      const res = await createTestClient().schematics.retrieve(schem.key);
+      expect(res.nodes[0].config).toEqual(next);
     });
 
     test("applies a multi-action sequence atomically", async () => {

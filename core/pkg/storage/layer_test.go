@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -143,6 +144,44 @@ var _ = Describe("storage", func() {
 			)),
 		)))
 		tsFS.SetOptions()
+	})
+
+	It("Should give the clear handler the marker of a failed checkpoint at the first "+
+		"checkpoint", func(ctx SpecContext) {
+		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		cleared := make(chan error, 10)
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              xfs.NewMem(),
+			Clock:             clock,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			LogFileSize:       8 << 20,
+			ClearHandler:      func(marker error) { cleared <- marker },
+		}))
+		StartRun(l.Run)
+		Expect(cleared).ToNot(Receive())
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key: 1, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		// A log switches only when it holds an entry.
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{1},
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			cesium.ChannelKey(1),
+			telem.NewSeriesSecondsTSV(10),
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		Eventually(func() chan error {
+			clock.Advance(25 * time.Hour)
+			return cleared
+		}).Should(Receive(MatchError(cesium.ErrCheckpointFailed)))
 	})
 
 	It("Should open and log a warning when a sync of the storage directory fails", func(

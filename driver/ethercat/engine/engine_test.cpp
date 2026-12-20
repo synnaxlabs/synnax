@@ -64,6 +64,10 @@ const slave::Refusal DC_SYNC_REFUSAL{
     .advice = slave::DC_SYNC_ADVICE,
     .code = 0x0030,
 };
+/// @brief the startup parameters that the specs save for a slave.
+const std::vector<slave::StartupParameter> STARTUP_PARAMS{
+    {.index = 0x8000, .sub_index = 0x15, .data_type = x::telem::UINT16_T, .value = 3}
+};
 /// @brief a refusal of a slave that kept the layout of its earlier mode.
 const slave::Refusal STALE_LAYOUT_REFUSAL{
     .reason = "refused SAFE-OP: Invalid input configuration",
@@ -230,6 +234,21 @@ protected:
             this->engine->begin_start(this->cancel)
         );
     }
+
+    /// @brief opens a reader of slave 1, which refused its DC sync configuration, and
+    /// expects the refusal error to end with advice.
+    void expect_dc_sync_refusal(const std::string &advice) {
+        this->master->refuse(1, DC_SYNC_REFUSAL);
+        auto res = this->open_i16_reader(1);
+        EXPECT_EQ(
+            res.second.data(),
+            "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid "
+            "DC SYNC configuration. Fix the device, then stop every task on the "
+            "network to try it again. " +
+                advice
+        );
+        ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
+    }
 };
 
 /// @brief runs the engine on a simulated clock, so the bus cycles as fast as the host
@@ -267,6 +286,20 @@ protected:
             if ((phase - this->period / 2).abs() < this->period / 4) ++in_phase;
         }
         return static_cast<double>(in_phase) / static_cast<double>(frames.size());
+    }
+
+    /// @brief opens a reader of entries at 100 Hz on the stalled bus, then runs the
+    /// stalled cycle, which took its schedule before the reader joined.
+    std::pair<std::unique_ptr<Engine::Reader>, x::errors::Error>
+    open_stalled_reader(const std::vector<pdo::Entry> &entries, const size_t samples) {
+        auto res = this->engine->open_reader(
+            entries,
+            x::telem::Rate(100),
+            samples,
+            this->engine->begin_start(this->cancel)
+        );
+        if (!res.second) this->master->step();
+        return res;
     }
 };
 
@@ -851,14 +884,7 @@ TEST_F(EngineLockTest, ShortCyclesKeepSampleTimesInOrder) {
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
     );
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        SAMPLES,
-        this->engine->begin_start(this->cancel)
-    ));
-    // The stalled cycle took its schedule before the reader joined.
-    this->master->step();
+    const auto reader = ASSERT_NIL_P(this->open_stalled_reader({IN_I16}, SAMPLES));
     for (size_t s = 0; s < SAMPLES; ++s) {
         this->master->wait_until_stalled();
         this->master->set_shortfall(
@@ -887,14 +913,7 @@ TEST_F(EngineLockTest, ReaderTakesALateFrameAsTheSampleOfItsOwnCycle) {
     // Destroyed before the writer, which cannot stop a stalled bus.
     x::defer::defer resume([this] { this->master->resume(); });
     this->master->wait_until_stalled();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        SAMPLES,
-        this->engine->begin_start(this->cancel)
-    ));
-    // The stalled cycle took its schedule before the reader joined.
-    this->master->step();
+    const auto reader = ASSERT_NIL_P(this->open_stalled_reader({IN_I16}, SAMPLES));
     // One receive more than the samples, for the receive that finds the frame in
     // flight.
     for (size_t r = 0; r <= SAMPLES; ++r) {
@@ -926,14 +945,7 @@ TEST_F(EngineLockTest, CycleThatRunsPastItsDeadlineKeepsTheSampleRate) {
     // Destroyed before the writer, which cannot stop a stalled bus.
     x::defer::defer resume([this] { this->master->resume(); });
     this->master->wait_until_stalled();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        SAMPLES,
-        this->engine->begin_start(this->cancel)
-    ));
-    // The stalled cycle took its schedule before the reader joined.
-    this->master->step();
+    const auto reader = ASSERT_NIL_P(this->open_stalled_reader({IN_I16}, SAMPLES));
     for (size_t r = 0; r < SAMPLES; ++r) {
         this->master->wait_until_stalled();
         // The host stalls the cycle past the deadline of the next one.
@@ -968,14 +980,7 @@ TEST_F(EngineLockTest, FullCyclesAfterALostReferenceClockKeepTimesInOrder) {
     ASSERT_EVENTUALLY_TRUE(
         this->engine->health().size() == 2 && this->engine->health()[1].lost
     );
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16},
-        x::telem::Rate(100),
-        SAMPLES,
-        this->engine->begin_start(this->cancel)
-    ));
-    // The stalled cycle took its schedule before the reader joined.
-    this->master->step();
+    const auto reader = ASSERT_NIL_P(this->open_stalled_reader({IN_I16}, SAMPLES));
     for (size_t s = 0; s < SAMPLES; ++s) {
         this->master->wait_until_stalled();
         const bool lost = s >= 3 && s < 6;
@@ -1008,14 +1013,9 @@ TEST_F(EngineLockTest, ReaderDecodesEachSampleAcrossTheBufferEnd) {
     // Destroyed before the writer, which cannot stop a stalled bus.
     x::defer::defer resume([this] { this->master->resume(); });
     this->master->wait_until_stalled();
-    const auto reader = ASSERT_NIL_P(this->engine->open_reader(
-        {IN_I16, IN_I24, IN_U4},
-        x::telem::Rate(100),
-        SAMPLES,
-        this->engine->begin_start(this->cancel)
-    ));
-    // The stalled cycle took its schedule before the reader joined.
-    this->master->step();
+    const auto reader = ASSERT_NIL_P(
+        this->open_stalled_reader({IN_I16, IN_I24, IN_U4}, SAMPLES)
+    );
     for (size_t r = 0; r < READS; ++r) {
         for (size_t s = 0; s < SAMPLES; ++s) {
             const auto k = static_cast<int32_t>(r * SAMPLES + s);
@@ -1390,16 +1390,12 @@ TEST_F(EngineTest, SlaveSettingsErrorLetsAWriterOpenOnARunningBus) {
 /// when the bus starts.
 TEST_F(EngineTest, StartupParametersReachTheMaster) {
     this->master->add_slave(io_slave(1));
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
-    const auto cfg = saving({saved(io_slave(1), {.startup_parameters = params})});
+    const auto cfg = saving(
+        {saved(io_slave(1), {.startup_parameters = STARTUP_PARAMS})}
+    );
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
-    EXPECT_EQ(this->master->config(1).startup_parameters, params);
+    EXPECT_EQ(this->master->config(1).startup_parameters, STARTUP_PARAMS);
 }
 
 /// @brief it should give a moved slave the settings saved for it, not the settings of
@@ -1411,18 +1407,14 @@ TEST_F(EngineTest, MovedSlaveTakesItsSavedSettings) {
     moved.serial = 7;
     this->master->add_slave(other);
     this->master->add_slave(moved);
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
     auto saved_at_1 = moved;
     saved_at_1.position = 1;
-    const auto cfg = saving({saved(saved_at_1, {.startup_parameters = params})});
+    const auto cfg = saving(
+        {saved(saved_at_1, {.startup_parameters = STARTUP_PARAMS})}
+    );
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(2));
-    EXPECT_EQ(this->master->config(2).startup_parameters, params);
+    EXPECT_EQ(this->master->config(2).startup_parameters, STARTUP_PARAMS);
     EXPECT_TRUE(this->master->config(1).startup_parameters.empty());
 }
 
@@ -1433,16 +1425,10 @@ TEST_F(EngineTest, SlaveWithAnUnreadSerialTakesTheSettingsAtItsPosition) {
     this->master->fail_serial_read(1, "no answer");
     auto unit = io_slave(1);
     unit.serial = 7;
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
-    const auto cfg = saving({saved(unit, {.startup_parameters = params})});
+    const auto cfg = saving({saved(unit, {.startup_parameters = STARTUP_PARAMS})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
-    EXPECT_EQ(this->master->config(1).startup_parameters, params);
+    EXPECT_EQ(this->master->config(1).startup_parameters, STARTUP_PARAMS);
 }
 
 /// @brief it should give a slave with SII serial number 0 that was below PRE-OP at the
@@ -1452,16 +1438,10 @@ TEST_F(EngineTest, StartingSlaveTakesTheSettingsAtItsPosition) {
     this->master->set_starting(1, true);
     auto unit = io_slave(1);
     unit.serial = 7;
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
-    const auto cfg = saving({saved(unit, {.startup_parameters = params})});
+    const auto cfg = saving({saved(unit, {.startup_parameters = STARTUP_PARAMS})});
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
-    EXPECT_EQ(this->master->config(1).startup_parameters, params);
+    EXPECT_EQ(this->master->config(1).startup_parameters, STARTUP_PARAMS);
 }
 
 namespace {
@@ -1494,20 +1474,14 @@ TEST_F(EngineTest, StartScansAgainWhenAConflictHasAnUnreadSerial) {
     unit.serial = 7;
     this->master->add_slave(unit);
     this->master->fail_next_serial_read(1, "no answer");
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
     this->engine = std::make_shared<Engine>(
         "eth0",
         this->master,
-        replaced_unit_config(params)
+        replaced_unit_config(STARTUP_PARAMS)
     );
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
     EXPECT_TRUE(this->master->config(1).enabled);
-    EXPECT_EQ(this->master->config(1).startup_parameters, params);
+    EXPECT_EQ(this->master->config(1).startup_parameters, STARTUP_PARAMS);
 }
 
 /// @brief it should fail the start with the reason when the serial number of a slave
@@ -1562,19 +1536,13 @@ TEST_F(EngineTest, StartingSlaveTakesTheSettingsOfItsSIISerial) {
     unit.serial = 7;
     this->master->add_slave(unit);
     this->master->set_starting(1, true);
-    const std::vector<slave::StartupParameter> params{
-        {.index = 0x8000,
-         .sub_index = 0x15,
-         .data_type = x::telem::UINT16_T,
-         .value = 3}
-    };
     this->engine = std::make_shared<Engine>(
         "eth0",
         this->master,
-        replaced_unit_config(params)
+        replaced_unit_config(STARTUP_PARAMS)
     );
     const auto reader = ASSERT_NIL_P(this->open_i16_reader(1));
-    EXPECT_EQ(this->master->config(1).startup_parameters, params);
+    EXPECT_EQ(this->master->config(1).startup_parameters, STARTUP_PARAMS);
     EXPECT_EQ(this->master->call_count("scan"), 1);
 }
 
@@ -2025,16 +1993,10 @@ TEST_F(EngineTest, StartFailsWhenOnlyASlaveWithoutProcessDataIsLeft) {
 /// refused its DC sync configuration.
 TEST_F(EngineTest, ReaderOnASlaveThatRefusedDCSyncGetsAdvice) {
     this->master->add_slave(io_slave(1));
-    this->master->refuse(1, DC_SYNC_REFUSAL);
-    auto res = this->open_i16_reader(1);
-    EXPECT_EQ(
-        res.second.data(),
-        "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid DC "
-        "SYNC configuration. Fix the device, then stop every task on the network to "
-        "try it again. To fix \"Invalid DC SYNC configuration\", right-click the "
+    this->expect_dc_sync_refusal(
+        "To fix \"Invalid DC SYNC configuration\", right-click the "
         "device, select Configure, and pick another sync mode."
     );
-    ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
 }
 
 /// @brief it should tell the user to switch a slave to Synnax when it refused its DC
@@ -2045,16 +2007,10 @@ TEST_F(EngineTest, ReaderOnASlaveSetUpForAnotherProgramGetsSwitchAdvice) {
         {"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}
     };
     this->master->add_slave(shared);
-    this->master->refuse(1, DC_SYNC_REFUSAL);
-    auto res = this->open_i16_reader(1);
-    EXPECT_EQ(
-        res.second.data(),
-        "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid DC "
-        "SYNC configuration. Fix the device, then stop every task on the network to "
-        "try it again. The device is set up for DewesoftX. In Configure, switch the "
+    this->expect_dc_sync_refusal(
+        "The device is set up for DewesoftX. In Configure, switch the "
         "device to Synnax."
     );
-    ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
 }
 
 /// @brief it should tell the user to switch a slave to Synnax when it refuses its sync
@@ -2065,16 +2021,10 @@ TEST_F(EngineTest, ReaderOnASlaveOnlyReadByAnotherProgramGetsSwitchAdvice) {
         {"mode", {{"shared", true}, {"only_read_by", "DewesoftX"}}}
     };
     this->master->add_slave(shared);
-    this->master->refuse(1, DC_SYNC_REFUSAL);
-    auto res = this->open_i16_reader(1);
-    EXPECT_EQ(
-        res.second.data(),
-        "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid DC "
-        "SYNC configuration. Fix the device, then stop every task on the network to "
-        "try it again. The device is set up for DewesoftX. In Configure, switch the "
+    this->expect_dc_sync_refusal(
+        "The device is set up for DewesoftX. In Configure, switch the "
         "device to Synnax."
     );
-    ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
 }
 
 /// @brief it should give the sync mode advice before the switch advice when the user
@@ -2089,18 +2039,11 @@ TEST_F(EngineTest, ReaderOnASharedSlaveWithAPickedSyncModeGetsBothAdvices) {
     );
     this->engine = std::make_shared<Engine>("eth0", this->master, cfg);
     this->master->add_slave(shared);
-    this->master->refuse(1, DC_SYNC_REFUSAL);
-    auto res = this->open_i16_reader(1);
-    EXPECT_EQ(
-        res.second.data(),
-        "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid DC "
-        "SYNC configuration. Fix the device, then stop every task on the network to "
-        "try it again. " +
-            slave::DC_SYNC_ADVICE +
-            " The device is set up for DewesoftX. In Configure, switch the device to "
-            "Synnax."
+    this->expect_dc_sync_refusal(
+        slave::DC_SYNC_ADVICE +
+        " The device is set up for DewesoftX. In Configure, switch the device to "
+        "Synnax."
     );
-    ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
 }
 
 /// @brief it should tell the user to restart the power of a slave that was switched to
@@ -2114,15 +2057,7 @@ TEST_F(EngineTest, ReaderOnASwitchedSlaveGetsPowerRestartAdvice) {
             {{{"index", 0x6000}, {"sub_index", 1}, {"only_read_by", "DewesoftX"}}}}}}},
     };
     this->master->add_slave(switched);
-    this->master->refuse(1, DC_SYNC_REFUSAL);
-    auto res = this->open_i16_reader(1);
-    EXPECT_EQ(
-        res.second.data(),
-        "Module 1 (Slave1) is left out of the network: it refused SAFE-OP: Invalid DC "
-        "SYNC configuration. Fix the device, then stop every task on the network to "
-        "try it again. Restart the power of the device."
-    );
-    ASSERT_OCCURRED_AS_P(std::move(res), errors::STATE_CHANGE_REFUSED);
+    this->expect_dc_sync_refusal("Restart the power of the device.");
 }
 
 /// @brief it should fail a reader on a slave that the bus started without, and stop the

@@ -97,14 +97,7 @@ var _ = Describe("Writes across a handoff", func() {
 		auth control.Authority,
 		keys channel.Keys,
 	) (*writer.Writer, error) {
-		return db.svc.Open(ctx, writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		})
+		return db.svc.Open(ctx, controlConfig(name, auth, keys...))
 	}
 	// frameOf returns a frame of keys that writes value to each data channel at second
 	// s of its index. keys holds one virtual channel, or pairs of an index and its data

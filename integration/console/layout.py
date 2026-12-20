@@ -404,12 +404,12 @@ class LayoutClient:
             anchored_drawer = self.page.locator(
                 ".console-nav__drawer.lyra--visible:not(.lyra--expanded):not(.lyra--location-bottom)"
             )
-            if anchored_drawer.count() > 0 and anchored_drawer.first.is_visible():
-                selected_btn = self.page.locator(
-                    f"{self._RESOURCE_NAV_ITEMS}.lyra--selected"
-                ).first
-                if selected_btn.count() > 0:
-                    selected_btn.click()
+            if (
+                anchored_drawer.count() > 0
+                and anchored_drawer.first.is_visible()
+                and active_nav_btn.count() > 0
+            ):
+                active_nav_btn.click()
         else:
             active_nav_btn.click()
 

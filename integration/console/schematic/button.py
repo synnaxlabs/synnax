@@ -92,8 +92,7 @@ class Button(Symbol):
                 if current_state != show_control_chip:
                     chip_toggle.click()
 
-        if mode is not None:
-            self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
+        self.page.get_by_role("button", name=_MODE_LABELS[mode], exact=True).click()
 
     def get_properties(self, *, tab: str = "Control") -> Properties:
         """Get the current properties of the symbol"""

@@ -50,15 +50,14 @@ var _ = Describe("Check: a delete that keeps the files of an undo", func() {
 		start telem.TimeStamp,
 	) {
 		GinkgoHelper()
-		for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-			Expect(fs.Remove(file)).To(Succeed())
-		}
+		putBack := takeOldMeta(fs)
 		db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
 		stop := StartRun(db.Run)
 		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 		writeSamples(ctx, db, start, keys...)
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
+		putBack()
 	}
 	// setUp writes the channels on the old layout, converts them to the pointer log,
 	// and undoes the conversion. It returns the disk, after a crash that keeps every

@@ -44,14 +44,9 @@ var _ = Describe("One Cesium claim per key", func() {
 				keys channel.Keys,
 			) *writer.Writer {
 				GinkgoHelper()
-				return DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: name, Name: name},
-					Keys:             keys,
-					Start:            10 * telem.SecondTS,
-					Authorities:      []control.Authority{auth},
-					EnableAutoCommit: new(false),
-					Sync:             new(true),
-				})))
+				return DeferClose(
+					MustSucceed(db.svc.Open(ctx, controlConfig(name, auth, keys...))),
+				)
 			}
 			dataKeys := channel.Keys{channel.Key(data)}
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
