@@ -5148,7 +5148,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
          .spool = this->spool,
          .segment_header = made_header(),
          .core_stamped = {MADE_INDEX},
-         .skew = [](bool) { return std::optional(skew); }}
+         .skew = [skew](bool) { return std::optional(skew); }}
     );
     server->allow(1);
     ASSERT_NIL(forwarder.write(made(0, 1'000'000'000)));
@@ -5167,6 +5167,34 @@ TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
     ASSERT_EQ(server->stamp_of(1), 2'000'000'000 - skew.nanoseconds());
 }
 
+/// @brief it should keep the index of a frame whose time the task supplied, such as
+/// the time of an input that it passes on, and leave out only the index of a frame
+/// whose time it made.
+TEST_F(ForwarderSpoolTest, KeepsAnIndexWhoseTimeTheTaskSupplied) {
+    const auto server = std::make_shared<GatedFactory>();
+    const auto made_now = std::make_shared<std::vector<std::uint32_t>>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, MADE_INDEX}, .auto_index = true},
+        {.commit_frames = 1,
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = made_header(),
+         .core_stamped = {MADE_INDEX},
+         .made = made_now,
+         .skew = [](bool) { return std::optional(x::telem::SECOND); }}
+    );
+    server->allow(1000);
+    *made_now = {};
+    ASSERT_NIL(forwarder.write(made(0, 1'000'000'000)));
+    *made_now = {MADE_INDEX};
+    ASSERT_NIL(forwarder.write(made(1, 2'000'000'000)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->stamp_of(0), 1'000'000'000);
+    ASSERT_EQ(server->stamp_of(1), std::nullopt);
+}
+
 /// @brief it should move the make time of a frame that it queued while the Core was
 /// unreachable to the Core clock, never leave it out.
 TEST_F(ForwarderSpoolTest, MovesAFrameQueuedWhileTheCoreIsUnreachableToTheCoreClock) {
@@ -5180,7 +5208,7 @@ TEST_F(ForwarderSpoolTest, MovesAFrameQueuedWhileTheCoreIsUnreachableToTheCoreCl
          .spool = this->spool,
          .segment_header = made_header(),
          .core_stamped = {MADE_INDEX},
-         .skew = [](bool) { return std::optional(skew); }}
+         .skew = [skew](bool) { return std::optional(skew); }}
     );
     ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
     ASSERT_NIL(forwarder.write(made(0, 5'000'000'000)));

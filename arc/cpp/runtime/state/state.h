@@ -424,6 +424,12 @@ public:
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
+    /// @returns the clocks in the frame of the last flush_into whose every timestamp
+    /// the runtime made.
+    [[nodiscard]] const std::vector<types::ChannelKey> &made_clocks() const {
+        return this->channel->made_clocks();
+    }
+
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.
     void set_authority(std::optional<types::ChannelKey> channel_key, uint8_t authority);

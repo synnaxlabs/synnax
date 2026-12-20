@@ -79,7 +79,8 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Key &task,
     Warn warn,
-    std::vector<std::uint32_t> core_stamped
+    std::vector<std::uint32_t> core_stamped,
+    std::shared_ptr<std::vector<std::uint32_t>> made
 ) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxWriterFactory>(
         ctx->client
@@ -116,6 +117,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
             .spill_size = outage.spill_size,
             .read_stored = read_stored(ctx->client),
             .core_stamped = std::move(core_stamped),
+            .made = std::move(made),
             .skew = clock_skew(ctx->client),
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}

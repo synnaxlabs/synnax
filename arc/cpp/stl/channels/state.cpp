@@ -584,6 +584,7 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
     this->clear_reads();
     this->stamp_named();
     const auto highest = this->stamp_indexes(now);
+    this->made.clear();
     for (const auto key: this->active_write_keys)
         if (const auto it = this->writes.find(key); it != this->writes.end())
             emit(out, key, it->second);
@@ -592,6 +593,7 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
         const auto origin = std::exchange(this->origins[g], Origin::NONE);
         if (time == nullptr || time->empty()) continue;
         const auto clock = this->groups[g].clock;
+        if (clock != 0 && origin == Origin::MADE) this->made.push_back(clock);
         if (clock != 0 && !(this->core_stamps_made && origin == Origin::MADE)) {
             emit(out, clock, time);
             continue;

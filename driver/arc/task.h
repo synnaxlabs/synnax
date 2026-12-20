@@ -272,6 +272,11 @@ class Task final : public task::Task {
     /// @brief true once the source reads every output of a closed runtime. Requires
     /// state_mu.
     bool drained = false;
+    /// @brief the clocks of the frame that the source read last whose every timestamp
+    /// the runtime made. The acquisition thread sets it in each read, and the
+    /// forwarder of the writer reads it in the write of that frame.
+    std::shared_ptr<std::vector<std::uint32_t>>
+        made = std::make_shared<std::vector<std::uint32_t>>();
     /// @brief wakes exit_thread when exiting or drained changes.
     std::condition_variable exit_cv;
     /// @brief stops the task for an exit call, since the runtime thread cannot stop
@@ -411,6 +416,7 @@ class Task final : public task::Task {
                 return errors::NOMINAL_SHUTDOWN_ERROR;
             }
             fr = std::move(out.frame);
+            *this->task.made = std::move(out.made);
             // A cycle can mix changes with and without a channel, so a change without
             // one sets each write channel, and every authority has a key.
             for (const auto &c: out.authority_changes) {
@@ -1073,7 +1079,8 @@ public:
                         {message, description}
                     );
                 },
-                task->runtime->made_clocks
+                task->runtime->made_clocks,
+                task->made
             );
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(

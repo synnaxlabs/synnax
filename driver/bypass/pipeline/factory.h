@@ -31,7 +31,8 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Key &task,
     Warn warn = nullptr,
-    std::vector<std::uint32_t> core_stamped = {}
+    std::vector<std::uint32_t> core_stamped = {},
+    std::shared_ptr<std::vector<std::uint32_t>> made = nullptr
 );
 
 std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(

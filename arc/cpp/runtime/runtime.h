@@ -52,6 +52,8 @@ constexpr x::control::Authority DEFAULT_AUTHORITY = x::control::AUTHORITY_ABSOLU
 struct Output {
     x::telem::Frame frame;
     std::vector<state::AuthorityChange> authority_changes;
+    /// @brief the clocks in frame whose every timestamp the runtime made.
+    std::vector<types::ChannelKey> made;
 };
 
 struct Config {
@@ -214,6 +216,7 @@ public:
                 Output out;
                 out.authority_changes = this->state->flush_authority_changes();
                 this->clock.advance(this->state->flush_into(out.frame, cycle.now));
+                out.made = this->state->made_clocks();
                 if ((!out.frame.empty() || !out.authority_changes.empty()) &&
                     (!this->outputs.push(std::move(out)))) {
                     if (this->outputs.closed()) break;

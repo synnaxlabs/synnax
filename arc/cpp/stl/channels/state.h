@@ -132,6 +132,8 @@ class State {
     std::vector<Origin> origins;
     /// @brief when true, flush_into leaves out the time of each MADE group.
     bool core_stamps_made = false;
+    /// @brief the clocks of the MADE groups of the last flush_into.
+    std::vector<types::ChannelKey> made;
     void mark(size_t group, Origin origin);
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
@@ -331,6 +333,12 @@ public:
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+
+    /// @returns the clocks of the groups whose every timestamp the last flush_into
+    /// made, not the program.
+    [[nodiscard]] const std::vector<types::ChannelKey> &made_clocks() const {
+        return this->made;
+    }
 
     void reset();
 };
