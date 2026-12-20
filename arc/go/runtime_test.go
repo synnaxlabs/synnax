@@ -275,8 +275,8 @@ func (h *runtimeHarness) IngestIndexed(
 	dataKey uint32,
 	data telem.Series,
 ) {
-	timestamps.Alignment = h.alignment
-	data.Alignment = h.alignment
+	timestamps.Alignment, timestamps.Clock = h.alignment, indexKey
+	data.Alignment, data.Clock = h.alignment, indexKey
 	h.alignment += telem.Alignment(data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(indexKey, timestamps)

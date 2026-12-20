@@ -131,8 +131,8 @@ type ProgramState struct {
 	activeGroups []int
 	// written holds the numbers of the groups that an output wrote to this cycle.
 	written []int
-	// holds holds, for each clock, the first series that ClearReads keeps.
-	holds map[uint32]int
+	// keepFrom holds, for each clock, the first series that ClearReads keeps.
+	keepFrom map[uint32]int
 	// names holds the name of each channel that a digest names.
 	names map[uint32]string
 	// dataTypes holds the data type of each channel that a digest names.
@@ -155,7 +155,7 @@ func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 		groups:    make([]group, len(groups)),
 		groupOf:   make(map[uint32]int),
 		byClock:   make(map[uint32]int, len(groups)),
-		holds:     make(map[uint32]int),
+		keepFrom:  make(map[uint32]int),
 		names:     make(map[uint32]string),
 		dataTypes: make(map[uint32]telem.DataType),
 	}
@@ -553,13 +553,13 @@ func (ps *ProgramState) ClearReads() {
 		i := slices.IndexFunc(ps.reads[last.Clock].Series, func(t telem.Series) bool {
 			return holds(t, bounds)
 		})
-		if j, ok := ps.holds[last.Clock]; i >= 0 && (!ok || i < j) {
-			ps.holds[last.Clock] = i
+		if j, ok := ps.keepFrom[last.Clock]; i >= 0 && (!ok || i < j) {
+			ps.keepFrom[last.Clock] = i
 		}
 	}
 	for key, b := range ps.reads {
 		from := len(b.Series) - 1
-		if j, ok := ps.holds[key]; ok {
+		if j, ok := ps.keepFrom[key]; ok {
 			from = min(from, j)
 		}
 		if from <= 0 {
@@ -572,7 +572,7 @@ func (ps *ProgramState) ClearReads() {
 		}
 		ps.reads[key] = b
 	}
-	clear(ps.holds)
+	clear(ps.keepFrom)
 }
 
 // holds reports whether the alignment bounds of time hold bounds.
