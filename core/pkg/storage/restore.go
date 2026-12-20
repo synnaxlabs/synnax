@@ -280,7 +280,7 @@ func (b *Backups) LosesTelemetry(name string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if held, err := cesium.HoldsHead(ts); err != nil || !held {
+	if held, err := cesium.OnPointerLog(ts); err != nil || !held {
 		return false, err
 	}
 	updating, _, pending, err := b.pendingUpdate()

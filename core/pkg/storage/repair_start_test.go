@@ -406,6 +406,40 @@ var _ = Describe("A start on damaged time-series files", func() {
 			Expect(h.all()).ToNot(ContainElement(repaired(Not(BeZero()))))
 		})
 
+		It("Should refuse files whose heads and logs are lost, and leave each file in "+
+			"place after the undo, so a repair then lets the update run", func(
+			ctx SpecContext,
+		) {
+			cfg.Version = "0.63.0"
+			MustSucceed(start(ctx, true))
+			for name := range files() {
+				if ext := path.Ext(name); ext == ".head" || ext == ".log" {
+					Expect(os.Remove(filepath.Join(dir, "cesium", name))).To(Succeed())
+				}
+			}
+			before := files()
+			cfg.Version = "0.64.0"
+			Expect(start(ctx, false)).Error().To(And(
+				MatchError(HavePrefix("Update to Core 0.64.0 failed")),
+				MatchError(ContainSubstring("run `synnax repair`")),
+			))
+			Expect(files()).To(Equal(before))
+			rep := MustSucceed(storage.Repair(
+				ctx,
+				func(cesium.Report) bool { return true },
+				cfg,
+			))
+			Expect(rep.Unrecovered).ToNot(BeEmpty())
+			cfg.Version = "0.63.0"
+			l := MustSucceed(storage.OpenLayer(ctx, cfg))
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(newBackups(dir).Retry()).To(Equal("0.64.0"))
+			cfg.Version = "0.64.0"
+			l = MustSucceed(storage.OpenLayer(ctx, cfg))
+			Expect(l.Update.Commit()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+
 		It("Should repair files whose database the metadata store records, and move "+
 			"nothing aside, when the directory records no version", func(
 			ctx SpecContext,

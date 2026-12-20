@@ -130,6 +130,19 @@ type BadFile struct {
 	Name string
 }
 
+// CommittedError is the error of a repair that failed after its commit point. The
+// database opens, and Report is what the repair wrote.
+type CommittedError struct {
+	// Report is the report of the committed repair.
+	Report Report
+	// Err names each damaged file that the repair did not set aside.
+	Err error
+}
+
+func (e *CommittedError) Error() string { return e.Err.Error() }
+
+func (e *CommittedError) Unwrap() error { return e.Err }
+
 // Revived is what a repair loads of a key from the parts older than its oldest log.
 type Revived struct {
 	Key ChannelKey
@@ -242,8 +255,8 @@ const lostReason = "from a bad frame, so it may be wrong"
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
 // not repair, such as a root with logs where no head and no log header passes. It
-// returns a zero Report with each error. An error after the commit point says that the
-// repair committed, and names each damaged file that it did not set aside.
+// returns a zero Report with each error. An error after the commit point is a
+// *CommittedError, which holds the report of the committed repair.
 func Repair(
 	ctx context.Context,
 	dirname string,

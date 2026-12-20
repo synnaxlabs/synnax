@@ -120,6 +120,10 @@ func repairAndOpen(
 		},
 		opts...,
 	)
+	var committed *cesium.CommittedError
+	if errors.As(err, &committed) {
+		rep = committed.Report
+	}
 	if err != nil && !rep.Repaired {
 		return nil, errors.Join(
 			damage,
@@ -147,12 +151,13 @@ const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 // writes nothing when confirm returns false. It holds the lock of the directory. It
 // refuses data that a Restore did not finish or that LayerConfig.Version did not
 // commit, as an open with updates disabled does, but it accepts data on the pointer log
-// layout whose update to that version failed, since a damaged log fails an update. It
-// returns a zero Report with each error: one that wraps ErrRefused while an update of
-// the data has not committed, one that wraps ErrLocked while another process holds the
-// directory, one that wraps cesium.ErrIdentity when the telemetry files belong to a
-// database other than the one that the metadata store records, and one that wraps
-// errors.ErrUnsupported when the Core or the directory uses the old storage layout.
+// layout whose update to that version failed, so that it repairs the data that the undo
+// put back. It returns a zero Report with each error: one that wraps ErrRefused while
+// an update of the data has not committed, one that wraps ErrLocked while another
+// process holds the directory, one that wraps cesium.ErrIdentity when the telemetry
+// files belong to a database other than the one that the metadata store records, and
+// one that wraps errors.ErrUnsupported when the Core or the directory uses the old
+// storage layout.
 func Repair(
 	ctx context.Context,
 	confirm func(cesium.Report) bool,

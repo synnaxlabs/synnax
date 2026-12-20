@@ -117,7 +117,7 @@ func writeOldChannels(fs xfs.FS, chs ...cesium.Channel) {
 // backUpMeta copies the metadata files of the database in fs to backup.
 func backUpMeta(fs, backup xfs.FS) {
 	GinkgoHelper()
-	Expect(cesium.HoldsHead(fs)).To(BeFalse())
+	Expect(cesium.OnPointerLog(fs)).To(BeFalse())
 	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
 		MustSucceed(backup.Sub(path.Dir(file)))
 		Expect(xfs.CopyFile(fs, backup, file)).To(Succeed())
@@ -187,14 +187,14 @@ var _ = Describe("Meta backup", func() {
 		)
 	})
 
-	Describe("HoldsHead", func() {
+	Describe("OnPointerLog", func() {
 		It("Should report no head for an empty root", func() {
-			Expect(cesium.HoldsHead(fs)).To(BeFalse())
+			Expect(cesium.OnPointerLog(fs)).To(BeFalse())
 		})
 
 		It("Should report no head for the old layout", func() {
 			writeOldChannels(fs, metaIndexCh)
-			Expect(cesium.HoldsHead(fs)).To(BeFalse())
+			Expect(cesium.OnPointerLog(fs)).To(BeFalse())
 		})
 
 		It(
@@ -204,9 +204,9 @@ var _ = Describe("Meta backup", func() {
 				writeOldChannels(fs, metaIndexCh, metaDataCh)
 				db := openDBOnFS(ctx, fs)
 				Expect(db.Close(ctx)).To(Succeed())
-				Expect(cesium.HoldsHead(fs)).To(BeTrue())
+				Expect(cesium.OnPointerLog(fs)).To(BeTrue())
 				MustSucceed(cesium.UndoPointerLog(fs))
-				Expect(cesium.HoldsHead(fs)).To(BeFalse())
+				Expect(cesium.OnPointerLog(fs)).To(BeFalse())
 			},
 		)
 
@@ -214,7 +214,29 @@ var _ = Describe("Meta backup", func() {
 			Expect(
 				MustSucceed(fs.Open("0000000000000001.head", os.O_CREATE)).Close(),
 			).To(Succeed())
-			Expect(cesium.HoldsHead(fs)).To(BeTrue())
+			Expect(cesium.OnPointerLog(fs)).To(BeTrue())
+		})
+
+		It("Should report the segment files of a root whose heads and logs are lost, "+
+			"so a restore leaves them in place", func(ctx SpecContext) {
+			db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+			stop := StartRun(db.Run)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			Expect(writeSeries(
+				ctx,
+				db,
+				metaIndexCh.Key,
+				1*telem.SecondTS,
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+			)).To(Succeed())
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			for _, info := range MustSucceed(fs.List("")) {
+				if ext := path.Ext(info.Name()); ext == ".head" || ext == ".log" {
+					Expect(fs.Remove(info.Name())).To(Succeed())
+				}
+			}
+			Expect(cesium.OnPointerLog(fs)).To(BeTrue())
 		})
 	})
 

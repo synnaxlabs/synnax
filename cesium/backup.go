@@ -64,15 +64,20 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// HoldsHead reports whether fs holds a head of the pointer log, also an incomplete one.
-// A root with no head is on the old layout: a backup of a root with a head holds no
-// file of fs, and its restore leaves fs as it is. No DB may be open on fs.
-func HoldsHead(fs xfs.FS) (bool, error) {
+// OnPointerLog reports whether fs holds a database of the pointer log: a head, also an
+// incomplete one, or a part or a segment file whose heads and logs are lost. Any other
+// root is on the old layout: a backup of a root on the pointer log holds no file of fs,
+// and its restore leaves fs as it is. No DB may be open on fs.
+func OnPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return false, err
 	}
-	return len(r.heads) > 0, nil
+	if len(r.heads) > 0 {
+		return true, nil
+	}
+	name, err := r.dataFile()
+	return name != "", err
 }
 
 // OrphansDir is the name of a directory in the root that holds channels which a caller
