@@ -973,9 +973,15 @@ export class Points {
     // point passes it. Its samples stay drawn until the read lands.
     for (const b of blocks)
       if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
-    // A channel with no known clock has not joined yet, so the stream has placed none
-    // of its samples, and its edge blocks wait for nothing.
-    const waiting = this.live?.leave != null && !this.props.joins.joined(this.key);
+    // A channel with no known clock waits for the read of its newest stored sample,
+    // which names the clock to join. Once that read finds none, its edge blocks wait
+    // for nothing until the stream brings a series.
+    const { live } = this;
+    const waiting =
+      live != null &&
+      (live.leave != null
+        ? !this.props.joins.joined(this.key)
+        : this.stored === undefined);
     const filling = new Set(
       blocks
         .filter((b) => (b.tile < joinFrom ? !b.covers(stored) : waiting))
