@@ -11,6 +11,7 @@ package bus
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -85,10 +86,36 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	Targets func(cfg PW) []WriteTarget
+	// HashReadDevice writes to h how the Driver connects to the device of cfg, read
+	// through snap, so an edit to the connection changes the config hash of the task.
+	// The Driver reads the device only when it configures the task.
+	//
+	// [REQUIRED]
+	HashReadDevice func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		cfg PR,
+		h *content.Hash,
+	) error
+	// HashWriteDevice is HashReadDevice for write task configs.
+	//
+	// [REQUIRED]
+	HashWriteDevice func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		cfg PW,
+		h *content.Hash,
+	) error
+	// DeviceTables are the tables of the records that HashReadDevice and
+	// HashWriteDevice read. A write to one of them updates the hash of each task that
+	// it reaches.
+	//
+	// [REQUIRED]
+	DeviceTables []string
 	// CheckRead checks a read task config, read through snap, against the rules of the
-	// make, after the ICD check passes. It runs on each save and on each ICD edit that
-	// reaches the config, and returns a validation error at the path of the problem. It
-	// goes on past each error that keep, when not nil, keeps.
+	// make, after the ICD check passes. It runs on each save and on each edit to an ICD
+	// or a device that reaches the config, and returns a validation error at the path
+	// of the problem. It goes on past each error that keep, when not nil, keeps.
 	//
 	// [OPTIONAL]
 	CheckRead func(
@@ -147,6 +174,9 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 	c.WriteReferences = override.Slice(c.WriteReferences, other.WriteReferences)
 	c.Entries = override.Nil(c.Entries, other.Entries)
 	c.Targets = override.Nil(c.Targets, other.Targets)
+	c.HashReadDevice = override.Nil(c.HashReadDevice, other.HashReadDevice)
+	c.HashWriteDevice = override.Nil(c.HashWriteDevice, other.HashWriteDevice)
+	c.DeviceTables = override.Slice(c.DeviceTables, other.DeviceTables)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
 	c.CheckWrite = override.Nil(c.CheckWrite, other.CheckWrite)
 	c.CheckReadStart = override.Nil(c.CheckReadStart, other.CheckReadStart)
@@ -169,6 +199,9 @@ func (c ServiceConfig[R, W, PR, PW]) Validate() error {
 	v.NotEmptySlice("write_references", c.WriteReferences)
 	v.NotNil("entries", c.Entries)
 	v.NotNil("targets", c.Targets)
+	v.NotNil("hash_read_device", c.HashReadDevice)
+	v.NotNil("hash_write_device", c.HashWriteDevice)
+	v.NotEmptySlice("device_tables", c.DeviceTables)
 	return v.Error()
 }
 
@@ -183,6 +216,8 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	writes     write.Resolver
 	entries    func(cfg PR) []ReadEntry
 	targets    func(cfg PW) []WriteTarget
+	readHash   func(context.Context, gorp.Snapshot, PR, *content.Hash) error
+	writeHash  func(context.Context, gorp.Snapshot, PW, *content.Hash) error
 	readCheck  func(context.Context, gorp.Snapshot, PR, config.Keep) error
 	writeCheck func(context.Context, gorp.Snapshot, PW, config.Keep) error
 	readStart  func(context.Context, gorp.Snapshot, PR) error
@@ -211,12 +246,15 @@ func OpenService[
 		writes:     write.NewResolver(cfg.ICD, cfg.Channels),
 		entries:    cfg.Entries,
 		targets:    cfg.Targets,
+		readHash:   cfg.HashReadDevice,
+		writeHash:  cfg.HashWriteDevice,
 		readCheck:  cfg.CheckRead,
 		writeCheck: cfg.CheckWrite,
 		readStart:  cfg.CheckReadStart,
 		writeStart: cfg.CheckWriteStart,
 		framed:     !cfg.Unframed,
 	}
+	hashedTables := slices.Concat(icd.HashedTables(), cfg.DeviceTables)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.Read, err = config.OpenService(ctx, config.ServiceConfig[R, PR]{
@@ -231,7 +269,7 @@ func OpenService[
 		HashReferences:   s.hashRead,
 		CheckReferences:  s.checkReadStart,
 		DetachReferences: s.detachRead,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables,
 		ResolveEntry:     s.resolveRead,
 		ValidateEntry:    func(c PR) error { return c.Validate() },
 	}); !ok(err, s.Read) {
@@ -249,7 +287,7 @@ func OpenService[
 		HashReferences:   s.hashWrite,
 		CheckReferences:  s.checkWriteStart,
 		DetachReferences: s.detachWrite,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables,
 		ResolveEntry:     s.resolveWrite,
 		ValidateEntry:    func(c PW) error { return c.Validate() },
 	}); !ok(err, s.Write) {
@@ -316,15 +354,18 @@ func (s *Service[R, W, PR, PW]) checkReadStart(
 	return s.readStart(ctx, snap, cfg)
 }
 
-// hashRead writes to h the payload of each ICD message that an entry of cfg reads, and
-// the framing of its ICD unless the make is unframed, so an edit to either changes the
-// config hash of the task.
+// hashRead writes to h the connection of the device of cfg, the payload of each ICD
+// message that an entry of cfg reads, and the framing of its ICD unless the make is
+// unframed, so an edit to any of them changes the config hash of the task.
 func (s *Service[R, W, PR, PW]) hashRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg PR,
 	h *content.Hash,
 ) error {
+	if err := s.readHash(ctx, snap, cfg, h); err != nil {
+		return err
+	}
 	return s.reads.Hash(ctx, snap, h, s.readsOf(cfg))
 }
 
@@ -393,6 +434,9 @@ func (s *Service[R, W, PR, PW]) hashWrite(
 	cfg PW,
 	h *content.Hash,
 ) error {
+	if err := s.writeHash(ctx, snap, cfg, h); err != nil {
+		return err
+	}
 	return s.writes.Hash(ctx, snap, h, s.writesOf(cfg))
 }
 

@@ -30,6 +30,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	tcpversions "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
@@ -134,6 +135,23 @@ func newTestConfig(chs channels) testConfig {
 		)},
 		Entries: func(c *tcp.ReadConfig) []bus.ReadEntry { return c.Entries },
 		Targets: func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
+		HashReadDevice: func(
+			context.Context,
+			gorp.Snapshot,
+			*tcp.ReadConfig,
+			*content.Hash,
+		) error {
+			return nil
+		},
+		HashWriteDevice: func(
+			context.Context,
+			gorp.Snapshot,
+			*tcp.WriteConfig,
+			*content.Hash,
+		) error {
+			return nil
+		},
+		DeviceTables: []string{"tcp_server"},
 	}
 }
 
@@ -181,6 +199,15 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("targets", func(c *testConfig) {
 			c.Targets = nil
 		}, "targets: must be non-nil"),
+		Entry("hash read device", func(c *testConfig) {
+			c.HashReadDevice = nil
+		}, "hash_read_device: must be non-nil"),
+		Entry("hash write device", func(c *testConfig) {
+			c.HashWriteDevice = nil
+		}, "hash_write_device: must be non-nil"),
+		Entry("device tables", func(c *testConfig) {
+			c.DeviceTables = nil
+		}, "device_tables: must be non-empty"),
 	)
 })
 
@@ -1194,6 +1221,48 @@ var _ = Describe("Hooks", func() {
 		Expect(st.Description).To(ContainSubstring(
 			"The make refuses it. Change the config, then deploy the task.",
 		))
+	})
+
+	Describe("Device hash", func() {
+		It("Should put what HashReadDevice writes in the hash of a read task",
+			func(ctx SpecContext) {
+				var port uint64
+				svc, tasks := open(ctx, func(c *testConfig) {
+					c.HashReadDevice = func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ *tcp.ReadConfig,
+						h *content.Hash,
+					) error {
+						h.Uint(port)
+						return nil
+					}
+				})
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(nil)))
+				before := MustSucceed(svc.Read.Hash(ctx, db, key))
+				port = 503
+				Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+			})
+
+		It("Should put what HashWriteDevice writes in the hash of a write task",
+			func(ctx SpecContext) {
+				var port uint64
+				svc, tasks := open(ctx, func(c *testConfig) {
+					c.HashWriteDevice = func(
+						_ context.Context,
+						_ gorp.Snapshot,
+						_ *tcp.WriteConfig,
+						h *content.Hash,
+					) error {
+						h.Uint(port)
+						return nil
+					}
+				})
+				key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfig()))
+				before := MustSucceed(svc.Write.Hash(ctx, db, key))
+				port = 503
+				Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
+			})
 	})
 
 	Describe("Unframed", func() {
