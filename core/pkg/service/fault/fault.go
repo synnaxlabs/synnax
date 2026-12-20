@@ -65,10 +65,10 @@ type Config struct {
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
 // status for each kind of fault, for each channel of a metadata, torn, dropped samples,
-// missing file, place, or truncate fault, and for each part of a part fault. A repeat
-// updates its status in place. Clear deletes the status of a fault that cleared. A
-// Reporter logs each error and raises the statuses once Bind gives it the status
-// service. It is safe for concurrent use.
+// taken back samples, missing file, place, or truncate fault, and for each part of a
+// part fault. A repeat updates its status in place. Clear deletes the status of a fault
+// that cleared. A Reporter logs each error and raises the statuses once Bind gives it
+// the status service. It is safe for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -309,15 +309,16 @@ func build(err error) status.Status[any] {
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrSamplesTakenBack):
-		// A lost log sync also comes here, so the status names each channel.
+		// A take back after a failed log sync also matches ErrLogSyncFailed, so this
+		// case comes first and the status names each channel.
 		key := channelKey(err)
 		st.Key = takenBackKey + "/" + key
-		st.Message = "Lost samples that a failed sync took back"
+		st.Message = "Lost committed samples after a failed sync"
 		st.Description = fmt.Sprintf(
-			"A sync of the storage failed, so storage took back samples of channel "+
-				"%s that a writer committed and that reads may have returned. They "+
-				"are not stored. Check the free space and the health of the disk "+
-				"that holds the storage directory, then delete this status. %s",
+			"A sync of the storage failed, so storage removed samples of channel %s "+
+				"that a writer committed. Reads before the failure may have returned "+
+				"them. Check the free space and the health of the disk that holds the "+
+				"storage directory, then delete this status. %s",
 			key,
 			err.Error(),
 		)

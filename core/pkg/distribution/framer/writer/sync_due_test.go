@@ -51,6 +51,7 @@ var _ = Describe("SyncDue", func() {
 		// The session syncs at most once an hour, so only the wake of SyncDue makes
 		// the sealed segment durable.
 		stored := func(ctx context.Context) int64 {
+			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
 			reopened := mustOpenLogDBOnFS(ctx, image)
 			return MustSucceed(reopened.Read(ctx, telem.TimeRangeMax, data)).

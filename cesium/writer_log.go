@@ -129,7 +129,7 @@ type logWriter struct {
 	frames   int
 	entry    log.Entry
 	excluded []ChannelKey
-	sealed   []sealedHandle
+	sealed   []keyedHandle
 	// batch holds the keys of the commit in progress, withheld the keys with samples
 	// that skip keeps out of it, records its records, and commits the copies of the
 	// records that the state commits and the entry logs.
@@ -1454,14 +1454,14 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
-	w.sealed = append(w.sealed, sealedHandle{key: lk.ch.Key, h: lk.h})
+	w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 	lk.h, lk.w = nil, nil
 	return nil
 }
 
-// sealedHandle is the sealed segment file of the channel key that a sync must still
-// make durable.
-type sealedHandle struct {
+// keyedHandle is a segment file of the channel key, sealed or open, that a sync must
+// still make durable. A failed sync names the key.
+type keyedHandle struct {
 	key ChannelKey
 	h   *segment.Handle
 }
@@ -1960,7 +1960,7 @@ type flight struct {
 	logged  []*log.Commit
 	// handles holds the files to sync, and sealed the files of the sealed segments,
 	// which the land closes.
-	handles, sealed []sealedHandle
+	handles, sealed []keyedHandle
 	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
@@ -1983,7 +1983,7 @@ func (w *logWriter) begin() *flight {
 	f.handles = slices.Clone(f.sealed)
 	for lk := range w.claimed() {
 		if lk.dirty && lk.h != nil {
-			f.handles = append(f.handles, sealedHandle{key: lk.ch.Key, h: lk.h})
+			f.handles = append(f.handles, keyedHandle{key: lk.ch.Key, h: lk.h})
 			lk.dirty = false
 		}
 	}
@@ -2025,7 +2025,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 	switch {
 	case f.syncErr != nil:
 		for lk := range w.claimed() {
-			if lk.h != nil && slices.ContainsFunc(f.handles, func(s sealedHandle) bool {
+			if lk.h != nil && slices.ContainsFunc(f.handles, func(s keyedHandle) bool {
 				return s.h == lk.h
 			}) {
 				lk.dirty = true
@@ -2051,7 +2051,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 }
 
 // syncHandles syncs the segment files of hs and names the channel of each that fails.
-func syncHandles(e *engine, hs []sealedHandle) error {
+func syncHandles(e *engine, hs []keyedHandle) error {
 	files := make([]*segment.Handle, len(hs))
 	for i, s := range hs {
 		files[i] = s.h
@@ -2253,7 +2253,7 @@ func (w *logWriter) sealEmpty() error {
 		w.entry.Add(&seals[i])
 		for lk := range w.claimed() {
 			if lk.h != nil && lk.id == seals[i].Segment {
-				w.sealed = append(w.sealed, sealedHandle{key: lk.ch.Key, h: lk.h})
+				w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 				lk.h, lk.w = nil, nil
 			}
 		}
