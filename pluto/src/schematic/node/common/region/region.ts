@@ -411,12 +411,68 @@ const computedColorResolver: ColorResolver = (el) => {
   };
 };
 
+// The presentation attributes other than fill and stroke that a <style> rule can set.
+const STYLED_PROPERTIES = [
+  "clip-path",
+  "clip-rule",
+  "display",
+  "dominant-baseline",
+  "fill-opacity",
+  "fill-rule",
+  "filter",
+  "font-family",
+  "font-size",
+  "font-style",
+  "font-weight",
+  "letter-spacing",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "mask",
+  "opacity",
+  "paint-order",
+  "stop-color",
+  "stop-opacity",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-opacity",
+  "stroke-width",
+  "text-anchor",
+  "visibility",
+];
+
+type Styled = Map<Element, string[]>;
+
+const styledOf = (svg: SVGSVGElement): Styled =>
+  new Map(
+    [svg, ...svg.querySelectorAll("*")].map((el) => {
+      const computed = getComputedStyle(el);
+      return [el, STYLED_PROPERTIES.map((p) => computed.getPropertyValue(p))];
+    }),
+  );
+
+// keepStyled writes each property that an element lost since before as an attribute.
+// Elements go in document order, so a child inherits what its parent gets back.
+const keepStyled = (before: Styled): void =>
+  before.forEach((values, el) => {
+    if (!el.isConnected) return;
+    const computed = getComputedStyle(el);
+    STYLED_PROPERTIES.forEach((p, i) => {
+      if (computed.getPropertyValue(p) !== values[i]) el.setAttribute(p, values[i]);
+    });
+  });
+
 /// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
-/// normalizeElement), and serializes it back. Colors are resolved with the browser's
-/// cascade engine, so it must run in a DOM environment; the SVG is briefly attached
-/// off-screen so getComputedStyle can resolve <style> rules and inherited paint. Throws
-/// a ValidationError if the input is empty or does not parse as an SVG, so callers can
-/// surface the failure to the user rather than storing an unusable symbol.
+/// normalizeElement), and serializes it back. It also keeps, as attributes, the other
+/// presentation properties that <style> rules set, such as stroke-width. Colors are
+/// resolved with the browser's cascade engine, so it must run in a DOM environment; the
+/// SVG is briefly attached off-screen so getComputedStyle can resolve <style> rules and
+/// inherited paint. Throws a ValidationError if the input is empty or does not parse as
+/// an SVG, so callers can surface the failure to the user rather than storing an
+/// unusable symbol.
 export const normalizeSVG = (svgString: string): string => {
   if (svgString.trim().length === 0) throw new ValidationError("The file is empty.");
   const svg = parseSVG(svgString);
@@ -429,7 +485,9 @@ export const normalizeSVG = (svgString: string): string => {
   host.appendChild(svg);
   document.body.appendChild(host);
   try {
+    const styled = styledOf(svg);
     normalizeElement(svg, computedColorResolver);
+    keepStyled(styled);
   } finally {
     host.remove();
   }

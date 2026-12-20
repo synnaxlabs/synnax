@@ -47,3 +47,47 @@ describe("Region.measure", () => {
     },
   );
 });
+
+describe("Region.normalizeSVG", () => {
+  const normalize = (style: string, body: string): Element => {
+    const out = Region.normalizeSVG(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">` +
+        `<style>${style}</style>${body}</svg>`,
+    );
+    const doc = new DOMParser().parseFromString(out, "image/svg+xml");
+    return doc.querySelector("#s") as Element;
+  };
+
+  it("should keep a stroke width that a style block sets", () => {
+    const shape = normalize(
+      ".a{fill:none;stroke:#000;stroke-width:4px}",
+      '<path id="s" class="a" d="M0 0L10 10"/>',
+    );
+    expect(shape.getAttribute("stroke-width")).toBe("4px");
+  });
+
+  it("should keep a shape hidden that a style block hides", () => {
+    const shape = normalize(
+      ".h{display:none}",
+      '<rect id="s" class="h" width="5" height="5"/>',
+    );
+    expect(shape.getAttribute("display")).toBe("none");
+  });
+
+  it("should keep the stroke width of a group, which its shapes inherit", () => {
+    const shape = normalize(
+      ".g{stroke-width:3}",
+      '<g id="s" class="g"><path stroke="#000" d="M0 0L10 10"/></g>',
+    );
+    expect(shape.getAttribute("stroke-width")).toBe("3px");
+  });
+
+  it("should write no property that no style block sets", () => {
+    const shape = normalize(
+      ".a{fill:red}",
+      '<rect id="s" class="a" width="5" height="5"/>',
+    );
+    expect(shape.getAttribute("stroke-width")).toBeNull();
+    expect(shape.getAttribute("display")).toBeNull();
+  });
+});
