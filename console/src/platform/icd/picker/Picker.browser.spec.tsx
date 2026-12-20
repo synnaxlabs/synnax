@@ -112,7 +112,7 @@ describe("ICD.Picker.Values", () => {
     const values = [
       { key: "t", name: "temperature", sample: "21.5", dataType: "float64" },
     ];
-    const pane = (group: Partial<ICD.Picker.ValueGroup>) => (
+    const createPane = (group: Pick<ICD.Picker.ValueGroup, "title" | "note">) => (
       <ICD.Picker.Values
         noun="Field"
         groups={[{ key: "oven", ...group, values }]}
@@ -121,10 +121,10 @@ describe("ICD.Picker.Values", () => {
       />
     );
     const { rerender } = await renderWithConsole(
-      pane({ title: "plant/oven", note: "Finding messages" }),
+      createPane({ title: "plant/oven", note: "Finding messages" }),
     );
     const checkbox = screen.getByRole("checkbox", { name: "Record temperature" });
-    rerender(pane({}));
+    rerender(createPane({}));
     expect(screen.queryByText("Finding messages")).toBeNull();
     fireEvent.click(checkbox);
     expect(onChange).toHaveBeenCalledWith(["t"], expect.anything());
