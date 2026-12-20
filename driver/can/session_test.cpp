@@ -17,6 +17,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -29,6 +30,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/status.h"
@@ -68,20 +70,73 @@ props(const std::string &name = "engine", const std::string &interface = "can0")
     return p;
 }
 
-/// @returns the filter of the standard data frames with id.
-Filter standard(const std::uint32_t id) {
-    return filter(synnax::icd::CANIdentifier{.id = id});
+/// @returns the selector of the standard data frames with id.
+Selector standard(const std::uint32_t id) {
+    return selector(synnax::icd::CANIdentifier{.id = id});
 }
 
-/// @returns the first read of sub that gives frames or an error, within WAIT.
+/// @brief FAULTS is the identifier of a J1939 group from source 0x21, with the priority
+/// 0 that a joined message has.
+constexpr std::uint32_t FAULTS = 0x00FECA21;
+/// @brief POSITION is the identifier of an NMEA 2000 fast packet group.
+constexpr std::uint32_t POSITION = 0x0DF80521;
+
+/// @returns the selector of the J1939 messages of id.
+Selector j1939(const std::uint32_t id) {
+    return selector(
+        synnax::icd::CANIdentifier{
+            .id = id,
+            .extended = true,
+            .transport = synnax::icd::J1939Transport{},
+        }
+    );
+}
+
+/// @returns the selector of the fast packets of id.
+Selector fast_packet(const std::uint32_t id) {
+    return selector(
+        synnax::icd::CANIdentifier{
+            .id = id,
+            .extended = true,
+            .transport = synnax::icd::FastPacketTransport{},
+        }
+    );
+}
+
+/// @returns the first read of sub that gives messages or an error, within WAIT.
 std::pair<Drops, x::errors::Error>
-read(Subscription &sub, std::vector<Frame> &out, const std::size_t max = 1024) {
+read(Subscription &sub, std::vector<Message> &out, const std::size_t max = 1024) {
     const auto deadline = std::chrono::steady_clock::now() + WAIT.chrono();
     while (true) {
         auto res = sub.read(out, 10 * x::telem::MILLISECOND, max);
         if (res.second || !out.empty() || std::chrono::steady_clock::now() > deadline)
             return res;
     }
+}
+
+/// @brief replaces the contents of out with messages, which must all be frames.
+void unwrap(const std::vector<Message> &messages, std::vector<Frame> &out) {
+    out.clear();
+    for (const auto &m: messages)
+        out.push_back(std::get<Frame>(m));
+}
+
+/// @returns the first read of sub that gives frames or an error, within WAIT.
+std::pair<Drops, x::errors::Error>
+read(Subscription &sub, std::vector<Frame> &out, const std::size_t max = 1024) {
+    std::vector<Message> messages;
+    auto res = read(sub, messages, max);
+    unwrap(messages, out);
+    return res;
+}
+
+/// @brief reads up to max frames of sub once, within 10 ms.
+std::pair<Drops, x::errors::Error>
+read_once(Subscription &sub, std::vector<Frame> &out, const std::size_t max) {
+    std::vector<Message> messages;
+    auto res = sub.read(messages, 10 * x::telem::MILLISECOND, max);
+    unwrap(messages, out);
+    return res;
 }
 
 /// @brief Statuses keeps the statuses that sessions report. It is safe for concurrent
@@ -150,9 +205,7 @@ protected:
         std::vector<Frame> got;
         for (int i = 0; i < 2; i++) {
             this->backend->push({testutil::data_frame(0x7FF, {})});
-            ASSERT_EVENTUALLY_TRUE(
-                (sub->read(got, 10 * x::telem::MILLISECOND, 1), !got.empty())
-            );
+            ASSERT_EVENTUALLY_TRUE((read_once(*sub, got, 1), !got.empty()));
         }
     }
 };
@@ -264,11 +317,11 @@ TEST_F(SessionsTest, SetsUnionOfFiltersOnPort) {
     auto b = session->subscribe({standard(0x200), standard(0x100)});
     ASSERT_EQ(
         this->backend->current_filters(),
-        (std::vector{standard(0x100), standard(0x200)})
+        (std::vector{standard(0x100).filter, standard(0x200).filter})
     );
     b.reset();
     ASSERT_EVENTUALLY_TRUE(
-        this->backend->current_filters() == std::vector{standard(0x100)}
+        this->backend->current_filters() == std::vector{standard(0x100).filter}
     );
 }
 
@@ -379,11 +432,9 @@ TEST_F(SessionsTest, ReopensFailedPortAfterBackoff) {
     this->clock.advance(250 * x::telem::MILLISECOND);
     ASSERT_EVENTUALLY_EQ(this->backend->filters().size(), 3U);
     ASSERT_EQ(this->backend->opens(), 2U);
-    ASSERT_EQ(this->backend->current_filters(), std::vector{standard(0x100)});
+    ASSERT_EQ(this->backend->current_filters(), std::vector{standard(0x100).filter});
     this->backend->push({testutil::data_frame(0x100, {3})});
-    ASSERT_EVENTUALLY_TRUE(
-        sub->read(got, 10 * x::telem::MILLISECOND, 1024).second.ok() && !got.empty()
-    );
+    ASSERT_EVENTUALLY_TRUE(read_once(*sub, got, 1024).second.ok() && !got.empty());
     ASSERT_EQ(got, std::vector{testutil::data_frame(0x100, {3})});
     ASSERT_NIL(session->send(testutil::data_frame(0x100, {4}), WAIT));
 }
@@ -527,15 +578,24 @@ TEST_F(SessionsTest, DropsReportOfReleasedSessionAfterNextOpens) {
 /// connected once the adapter is back.
 TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     this->backend->fail(x::errors::Error(MISSING_ERROR, "There is no can0."));
+    this->backend->set_interfaces({{
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "vcan0"},
+    }});
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
-    ASSERT_EQ(this->statuses.last().description, "There is no can0.");
+    ASSERT_EQ(
+        this->statuses.last().description,
+        "There is no can0. The Driver found these CAN interfaces: vcan0."
+    );
     this->backend->fail(x::errors::NIL);
     this->clock.advance(250 * x::telem::MILLISECOND);
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
     this->backend->push({.err = x::errors::Error(MISSING_ERROR, "can0 is gone.")});
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
-    ASSERT_EQ(this->statuses.last().description, "can0 is gone.");
+    ASSERT_EQ(
+        this->statuses.last().description,
+        "can0 is gone. The Driver found these CAN interfaces: vcan0."
+    );
 }
 
 /// @brief it should return an error from each read and send while the controller is
@@ -689,9 +749,7 @@ TEST_F(SessionsTest, AlignsClockAgainAfterReopen) {
     this->clock.advance(250 * x::telem::MILLISECOND);
     ASSERT_EVENTUALLY_EQ(this->backend->opens(), 2U);
     push(5000, 20);
-    ASSERT_EVENTUALLY_TRUE(
-        (sub->read(got, 10 * x::telem::MILLISECOND, 1), !got.empty())
-    );
+    ASSERT_EVENTUALLY_TRUE((read_once(*sub, got, 1), !got.empty()));
     ASSERT_EQ(got[0].time, x::telem::Timestamp(5000));
 }
 
@@ -726,5 +784,170 @@ TEST_F(SessionsTest, TakesTimeOfHost) {
     ASSERT_TRUE(this->statuses.last().description.ends_with(
         "Frame times come from the clock of the host."
     ));
+}
+
+/// @brief it should give a joined message to each subscription that selects it, with
+/// the time of its last frame on the clock of the adapter, in host time.
+TEST_F(SessionsTest, GivesJoinedMessageWithAlignedTimeOfLastFrame) {
+    const auto session = this->acquire();
+    const auto a = session->subscribe({j1939(FAULTS)});
+    const auto b = session->subscribe({standard(0x100), j1939(FAULTS)});
+    const auto other = session->subscribe({standard(0x100), fast_packet(POSITION)});
+    const auto data = testutil::bytes(20);
+    auto frames = testutil::transfer(0x21, testutil::ALL, 0xFECA, data);
+    const auto start = x::telem::Timestamp(1000 * x::telem::SECOND);
+    for (std::size_t i = 0; i < frames.size(); i++) {
+        const auto at = static_cast<std::int64_t>(i) * 50 * x::telem::MILLISECOND;
+        frames[i].adapter_time = x::telem::Timestamp(x::telem::SECOND) + at;
+        // The host receives each frame after the first one late.
+        frames[i].time = start + at +
+                         static_cast<std::int64_t>(i) * x::telem::MILLISECOND;
+    }
+    this->backend->push(frames);
+    for (auto *sub: {a.get(), b.get()}) {
+        std::vector<Message> got;
+        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).transfers, 0U);
+        ASSERT_EQ(got.size(), 1U);
+        const auto &m = std::get<Joined>(got[0]);
+        ASSERT_EQ(m.id, FAULTS);
+        ASSERT_EQ(*m.data, data);
+        ASSERT_EQ(m.time, start + 150 * x::telem::MILLISECOND);
+    }
+    this->backend->push({testutil::data_frame(0x100, {1})});
+    std::vector<Message> got;
+    ASSERT_NIL_P(read(*other, got));
+    ASSERT_EQ(got, std::vector<Message>{testutil::data_frame(0x100, {1})});
+}
+
+/// @brief it should give a J1939 message of one frame and a joined message of the same
+/// group in the order of their last frames, between the other frames of the task.
+TEST_F(SessionsTest, GivesDirectFrameAndJoinedMessageInOrder) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({j1939(FAULTS), standard(0x100)});
+    const auto
+        sent = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(14));
+    const auto
+        direct = testutil::data_frame(0x18FECA21, {1, 2, 3, 4, 5, 6, 7, 8}, {}, true);
+    const auto frame = testutil::data_frame(0x100, {1});
+    this->backend->push({sent[0], direct, sent[1], frame, sent[2], frame});
+    std::vector<Message> got;
+    ASSERT_NIL_P(read(*sub, got));
+    ASSERT_EQ(got.size(), 4U);
+    ASSERT_EQ(got[0], Message(direct));
+    ASSERT_EQ(got[1], Message(frame));
+    ASSERT_EQ(*std::get<Joined>(got[2]).data, testutil::bytes(14));
+    ASSERT_EQ(got[3], Message(frame));
+}
+
+/// @brief it should join the frames that the session sends, as any other frame.
+TEST_F(SessionsTest, JoinsFramesThatItSends) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({fast_packet(POSITION)});
+    for (const auto &f: testutil::fast_packet(POSITION, 1, testutil::bytes(43)))
+        ASSERT_NIL(session->send(f, WAIT));
+    std::vector<Message> got;
+    ASSERT_NIL_P(read(*sub, got));
+    ASSERT_EQ(got.size(), 1U);
+    ASSERT_EQ(*std::get<Joined>(got[0]).data, testutil::bytes(43));
+}
+
+/// @brief it should count a lost message once, and only for the subscriptions that
+/// select it.
+TEST_F(SessionsTest, CountsLostMessageOfSelectingSubscriptions) {
+    const auto session = this->acquire();
+    const auto a = session->subscribe({j1939(FAULTS), standard(0x100)});
+    const auto b = session->subscribe({j1939(FAULTS + 1), standard(0x100)});
+    const auto c = session->subscribe({fast_packet(POSITION), standard(0x100)});
+    auto frames = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(30));
+    frames.erase(frames.begin() + 2);
+    frames.push_back(testutil::data_frame(0x100, {1}));
+    this->backend->push(frames);
+    std::vector<Message> got;
+    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).transfers, 1U);
+    ASSERT_EQ(got.size(), 1U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*b, got)).transfers, 0U);
+    ASSERT_EQ(ASSERT_NIL_P(read(*c, got)).transfers, 0U);
+    this->backend->push({testutil::data_frame(0x100, {2})});
+    ASSERT_EQ(ASSERT_NIL_P(read(*a, got)).transfers, 0U);
+}
+
+/// @brief it should lose a transfer whose next frame does not come for 750 ms on the
+/// clock of the session.
+TEST_F(SessionsTest, LosesTransferThatStops) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({j1939(FAULTS)});
+    const auto
+        sent = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(20));
+    this->backend->push({sent[0], sent[1]});
+    this->settle(session);
+    std::vector<Message> got;
+    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).transfers, 0U);
+    this->clock.advance(750 * x::telem::MILLISECOND);
+    ASSERT_EVENTUALLY_EQ(
+        sub->read(got, 10 * x::telem::MILLISECOND, 1).first.transfers,
+        1U
+    );
+    this->backend->push({sent[2], sent[3]});
+    this->settle(session);
+    ASSERT_EQ(ASSERT_NIL_P(sub->read(got, x::telem::TimeSpan(0), 1)).transfers, 0U);
+    ASSERT_TRUE(got.empty());
+}
+
+/// @brief it should drop the open transfers when the port fails and when the controller
+/// goes bus-off, and count no loss after it, since the read gives the error.
+TEST_F(SessionsTest, DropsOpenTransfersWhenBusStops) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({j1939(FAULTS)});
+    const auto
+        sent = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(20));
+    const std::vector<std::uint8_t> next(20, 0xB0);
+    const x::errors::Error off(transport::UNREACHABLE_ERROR, "can0 went down");
+    const std::vector<testutil::Backend::Arrival> stops{
+        {.frames = {sent[0], sent[1]}, .err = off},
+        {.frames = {sent[0], sent[1]}, .health = in(ErrorState::BUS_OFF)},
+    };
+    for (const auto &stop: stops) {
+        this->backend->push(stop);
+        std::vector<Message> got;
+        ASSERT_OCCURRED_AS_P(read(*sub, got), transport::UNREACHABLE_ERROR);
+        this->clock.advance(250 * x::telem::MILLISECOND);
+        ASSERT_EVENTUALLY_TRUE(
+            sub->read(got, 10 * x::telem::MILLISECOND, 1).second.ok()
+        );
+        this->backend->push({sent[2], sent[3]});
+        this->backend->push(testutil::transfer(0x21, testutil::ALL, 0xFECA, next));
+        ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).transfers, 0U);
+        ASSERT_EQ(got.size(), 1U);
+        ASSERT_EQ(*std::get<Joined>(got[0]).data, next);
+    }
+}
+
+/// @brief it should read the frames of the J1939 transport protocol from the port only
+/// while a task selects a J1939 message.
+TEST_F(SessionsTest, WidensFiltersWhileTaskSelectsJ1939) {
+    const auto session = this->acquire();
+    const auto frames = session->subscribe({standard(0x100)});
+    auto faults = session->subscribe({j1939(FAULTS)});
+    ASSERT_EQ(
+        this->backend->current_filters(),
+        port_filters({standard(0x100), j1939(FAULTS)})
+    );
+    faults.reset();
+    ASSERT_EVENTUALLY_TRUE(
+        this->backend->current_filters() == std::vector{standard(0x100).filter}
+    );
+}
+
+/// @brief it should count a joined message that a full queue drops.
+TEST_F(SessionsTest, DropsJoinedMessageOfFullQueue) {
+    const auto session = this->acquire();
+    const auto sub = session->subscribe({fast_packet(POSITION)}, 1);
+    auto frames = testutil::fast_packet(POSITION, 0, testutil::bytes(10));
+    const auto next = testutil::fast_packet(POSITION, 1, testutil::bytes(11));
+    frames.insert(frames.end(), next.begin(), next.end());
+    this->backend->push(frames);
+    std::vector<Message> got;
+    ASSERT_EQ(ASSERT_NIL_P(read(*sub, got)).queue, 1U);
+    ASSERT_EQ(*std::get<Joined>(got[0]).data, testutil::bytes(10));
 }
 }

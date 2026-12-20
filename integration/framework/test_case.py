@@ -195,7 +195,6 @@ class TestCase(ABC):
         tlm[self._ch_state] = self._status.value
 
         if self._status.value >= STATUS.FAILED.value:
-            tlm[self._ch_state] = self._status.value
             self._should_stop = True
 
     def _handle_writer_error(self, e: Exception) -> None:
@@ -330,8 +329,8 @@ class TestCase(ABC):
         try:
             yield
         except Exception as e:
-            self.log(f"Failed to {action}: {e}")
             failure = f"Failed to {action}: {e}"
+            self.log(failure)
             if self._error_message is None:
                 self._error_message = failure
                 self._error_traceback = traceback.format_exc()

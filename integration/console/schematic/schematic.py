@@ -161,9 +161,7 @@ class Schematic(ConsolePage):
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        layers = self.pane_locator.locator(
-            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
-        ).locator(".console-schematic-layers")
+        layers = self._container.locator(".console-schematic-layers")
         pane = self.pane_locator.bounding_box()
         box = layers.bounding_box() if layers.count() > 0 else None
         if pane is None or box is None:
@@ -207,6 +205,40 @@ class Schematic(ConsolePage):
     def node(self, key: str) -> Locator:
         """The node with the key, such as a copy that has no Symbol."""
         return self._container.locator(f'.react-flow__node[data-id="{key}"]')
+
+    def drawn(self) -> dict[str, tuple[float, float]]:
+        """The position on the canvas that this Console draws each node at, by node
+        key. Pan and zoom do not change it."""
+        nodes: list[tuple[str, float, float]] = self._container.locator(
+            ".react-flow__node"
+        ).evaluate_all(
+            """(els) => els.map((el) => {
+                const { e, f } = new DOMMatrix(el.style.transform);
+                return [el.dataset.id, e, f];
+            })"""
+        )
+        return {key: (x, y) for key, x, y in nodes}
+
+    def wait_for_drawn(
+        self, check: Callable[[dict[str, tuple[float, float]]], bool], *, what: str
+    ) -> dict[str, tuple[float, float]]:
+        """Poll this Console until the nodes it draws pass ``check``, such as after an
+        edit in another Console.
+
+        :param check: Returns true when ``drawn`` is as expected.
+        :param what: What ``check`` expects, for the failure message.
+        :returns: The positions that passed.
+        :raises AssertionError: If the check still fails after 5 seconds.
+        """
+
+        def passed() -> dict[str, tuple[float, float]] | None:
+            drawn = self.drawn()
+            return drawn if check(drawn) else None
+
+        result = sy.poll(passed, timeout=5, interval=0.05)
+        if result is None:
+            raise AssertionError(f"Expected {what}, but drew {self.drawn()}")
+        return result
 
     @staticmethod
     def node_key(symbol: Symbol) -> str:

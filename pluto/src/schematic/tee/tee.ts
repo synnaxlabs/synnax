@@ -387,10 +387,9 @@ const halve = (
     }),
     schematic.addEdge({
       edge: {
+        ...pipe,
         key: keys.tail,
         source: tail,
-        target: pipe.target,
-        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
@@ -440,11 +439,11 @@ export const tee = (
       schematic.setNode({
         node: {
           key: node,
+          name: Node.builtinLabel(JUNCTION),
           position: xy.translate(at, { x: -HALF, y: -HALF }),
           config: Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: JUNCTION },
-            label: { label: Node.builtinLabel(JUNCTION) },
           }),
           ...(parent == null ? {} : { parent }),
         },
@@ -481,10 +480,13 @@ const legOf = (pipe: schematic.Edge, node: string): Leg =>
     ? { end: pipe.source, bends: pipe.config.bends }
     : { end: pipe.target, bends: pipe.config.bends.toReversed() };
 
+const drawnText = ({ name, config }: schematic.Edge): string =>
+  Node.Label.drawnText(config.label, name);
+
 // Joins two pipes through a symbol. A drawn join turns at through when it is not null,
 // and runs straight from the last corner of one pipe to the first of the other when it
-// is. The join keeps the label of the first pipe, with the copies of both pipes when
-// their labels match. lengthOf estimates how long each pipe draws.
+// is. The join keeps the name and label of the first pipe, and the label positions of
+// both pipes when they draw the same text. lengthOf estimates how long each pipe draws.
 const join = (
   node: string,
   [a, b]: [schematic.Edge, schematic.Edge],
@@ -512,7 +514,7 @@ const join = (
   const { label } = first.config;
   const positions = [
     ...along(first, first.target.node !== node, 0, la),
-    ...(second.config.label.text === label.text
+    ...(drawnText(second) === drawnText(first)
       ? along(second, second.source.node !== node, la, lb)
       : []),
   ];
@@ -546,16 +548,12 @@ const joinable = (node: string, pipes: schematic.Edge[]): boolean => {
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-// Joining can reverse one pipe. State alone moves bands from source to target, so
-// reversing a pipe changes its flow direction even without a Rate binding.
+// Joining can reverse one pipe. A line moves its bands from source to target, so a
+// reversed pipe shows its flow the wrong way round.
 const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const x = a.config;
   const y = b.config;
-  if (
-    x.glow !== y.glow ||
-    x.stalenessTimeout !== y.stalenessTimeout ||
-    x.states.length !== y.states.length
-  )
+  if (x.stalenessTimeout !== y.stalenessTimeout || x.states.length !== y.states.length)
     return false;
   const reversed = (a.source.node === node) === (b.source.node === node);
   return x.states.every((state) => {

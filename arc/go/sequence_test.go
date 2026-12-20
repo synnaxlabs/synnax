@@ -7173,7 +7173,7 @@ var _ = Describe("Sequence", func() {
 			})
 			digests := []channels.Digest{
 				{Key: 100, DataType: telem.Int64T},
-				{Key: 102, DataType: telem.Int64T},
+				{Key: 102, DataType: telem.Int64T, Virtual: true},
 			}
 			const record = `
 				func record(v i64) {

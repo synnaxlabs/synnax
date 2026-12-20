@@ -31,13 +31,14 @@
 #include "driver/bus/holders.h"
 #include "driver/can/clock.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/port.h"
 #include "driver/can/status.h"
 #include "driver/transport/connection.h"
 
 namespace driver::can {
-/// @brief QUEUE_SIZE is the most frames that a subscription holds. The session drops
-/// the frames that come after.
+/// @brief QUEUE_SIZE is the most messages that a subscription holds. The session drops
+/// the messages that come after.
 constexpr std::size_t QUEUE_SIZE = 8192;
 
 /// @brief RECEIVE_TIMEOUT is the longest that the receive loop of a session waits on
@@ -46,67 +47,79 @@ const x::telem::TimeSpan RECEIVE_TIMEOUT = 20 * x::telem::MILLISECOND;
 
 class Session;
 
-/// @brief Drops counts the frames that a subscription lost since its last read.
+/// @brief Drops counts what a subscription lost since its last read.
 struct Drops {
-    /// @brief queue is the number of frames that matched the filters of the
-    /// subscription, and that the session dropped because its queue was full.
+    /// @brief queue is the number of messages that the subscription selects, and that
+    /// the session dropped because its queue was full.
     std::size_t queue = 0;
     /// @brief host is the number of frames that the host dropped on the port of the
-    /// session. They may or may not have matched the filters of the subscription.
+    /// session. The subscription may or may not select them.
     std::size_t host = 0;
+    /// @brief transfers is the number of messages of several frames that the
+    /// subscription selects, and that did not arrive whole.
+    std::size_t transfers = 0;
 };
 
-/// @brief Subscription gets the frames of a session that match its filters, through a
-/// queue of its own that holds at most its capacity. It holds the session open until
-/// it is destroyed. It is not safe for concurrent use.
+/// @brief Subscription gets the messages of a session that it selects, through a queue
+/// of its own that holds at most its capacity. It holds the session open until it is
+/// destroyed. It is not safe for concurrent use.
 class Subscription {
     friend class Session;
     std::shared_ptr<Session> session;
+    std::vector<Selector> selectors;
+    /// @brief filters selects the frames that are a whole message.
     std::vector<Filter> filters;
+    /// @brief joins selects the messages that a Joiner joins.
+    std::vector<Selector> joins;
     std::size_t capacity;
-    /// @brief queue holds the frames that the subscription did not read yet. It
-    /// requires the mu of the session, as do dropped, lost, and cv.
-    std::deque<Frame> queue;
-    /// @brief dropped counts the frames that a full queue dropped since the last read.
+    /// @brief queue holds the messages that the subscription did not read yet. It
+    /// requires the mu of the session, as do dropped, broken, lost, and cv.
+    std::deque<Message> queue;
+    /// @brief dropped counts the messages that a full queue dropped since the last
+    /// read.
     std::size_t dropped = 0;
+    /// @brief broken counts the messages that did not arrive whole since the last read.
+    std::size_t broken = 0;
     /// @brief lost is the count of frames that the host dropped on the session, at the
     /// last read.
     std::uint64_t lost = 0;
-    /// @brief cv wakes a read when frames arrive or the port fails.
+    /// @brief cv wakes a read when messages arrive or the port fails.
     std::condition_variable cv;
 
     Subscription(
         std::shared_ptr<Session> session,
-        std::vector<Filter> filters,
+        std::vector<Selector> selectors,
         std::size_t capacity
     );
 
 public:
-    /// @brief removes the filters of the subscription from the port of its session,
-    /// and closes the session when no other task holds it.
+    /// @brief removes the selectors of the subscription from its session, and closes
+    /// the session when no other task holds it.
     ~Subscription();
     Subscription(const Subscription &) = delete;
     Subscription &operator=(const Subscription &) = delete;
 
-    /// @brief replaces the contents of out with up to max frames of the queue, in the
-    /// order they arrived. When the queue is empty, it waits up to timeout for frames.
-    /// @returns the frames that the subscription lost since the last read. The error of
-    /// the session while the queue is empty and the bus cannot carry frames: the error
-    /// of the read that failed or of the last open while the port is closed, or the
-    /// error of bus_off while the controller is bus-off.
+    /// @brief replaces the contents of out with up to max messages of the queue, in the
+    /// order they arrived. A message of several frames arrives with its last one. When
+    /// the queue is empty, it waits up to timeout for messages.
+    /// @returns what the subscription lost since the last read. The error of the
+    /// session while the queue is empty and the bus cannot carry frames: the error of
+    /// the read that failed or of the last open while the port is closed, or the error
+    /// of bus_off while the controller is bus-off.
     std::pair<Drops, x::errors::Error>
-    read(std::vector<Frame> &out, x::telem::TimeSpan timeout, std::size_t max);
+    read(std::vector<Message> &out, x::telem::TimeSpan timeout, std::size_t max);
 };
 
 /// @brief Session is the one open port of a CAN bus, which every task on the bus
-/// shares. A receive loop on a thread of its own reads the port and gives each frame to
-/// every subscription whose filters match it, and never waits on a subscription. The
-/// filters of the port are the union of the filters of the subscriptions. Sends run
-/// one at a time, beside the receive loop. When the port fails, the session closes it
-/// and opens it again after a backoff. When the controller goes bus-off, the session
-/// restarts it after a wait. The session gives each frame its time on the clock of the
-/// adapter, in host time, when the adapter has one. It is the one writer of the status
-/// of its bus. Sessions creates each session. It is safe for concurrent use.
+/// shares. A receive loop on a thread of its own reads the port, joins the messages of
+/// several frames, and gives each message to every subscription that selects it. It
+/// never waits on a subscription. The port reads only the frames that a subscription
+/// needs. Sends run one at a time, beside the receive loop. When the port fails, the
+/// session closes it and opens it again after a backoff. When the controller goes
+/// bus-off, the session restarts it after a wait. The session gives each frame its time
+/// on the clock of the adapter, in host time, when the adapter has one. It is the one
+/// writer of the status of its bus. Sessions creates each session. It is safe for
+/// concurrent use.
 class Session : public std::enable_shared_from_this<Session> {
 public:
     /// @brief Config sets how a session opens and reopens its port.
@@ -144,11 +157,11 @@ public:
     Session(const Session &) = delete;
     Session &operator=(const Session &) = delete;
 
-    /// @brief subscribes to the frames that match one of filters. When the port is
-    /// open, it returns after the port takes the filters.
-    /// @param capacity the most frames that the queue of the subscription holds.
+    /// @brief subscribes to the messages that one of selectors selects. When the port
+    /// is open, it returns after the port takes their filters.
+    /// @param capacity the most messages that the queue of the subscription holds.
     [[nodiscard]] std::unique_ptr<Subscription>
-    subscribe(std::vector<Filter> filters, std::size_t capacity = QUEUE_SIZE);
+    subscribe(std::vector<Selector> selectors, std::size_t capacity = QUEUE_SIZE);
 
     /// @brief sends frame on the port, after the sends that the same thread called
     /// before. A send that fails leaves the port open.
@@ -203,6 +216,8 @@ private:
     /// because some kernel drivers give none to the frames that the port sent.
     std::optional<TimeSource> source;
     AdapterClock clock;
+    /// @brief joiner joins the messages that the subscriptions select.
+    Joiner joiner;
     /// @brief next_restart is when a bus-off controller restarts next.
     std::chrono::steady_clock::time_point next_restart;
     /// @brief last_restart is when the controller restarted last, or nothing before its
@@ -225,14 +240,16 @@ private:
     void run();
     /// @brief opens the port and sets its filters once the backoff passes.
     void reopen();
-    /// @brief sets the filters of the port when the subscriptions changed.
+    /// @brief sets the filters of the port and the selectors of the joiner when the
+    /// subscriptions changed.
     x::errors::Error apply();
     /// @brief restarts a controller that is bus-off once its wait passes.
     /// @returns MISSING_ERROR when the adapter is removed.
     x::errors::Error restart();
     /// @brief gives each frame of batch that has an adapter time its host time.
     void align(Batch &batch);
-    /// @brief gives each frame of batch to each subscription whose filters match it.
+    /// @brief gives each frame of batch, and each message that its frames completed, to
+    /// each subscription that selects it.
     void dispatch(const Batch &batch);
     /// @brief records the health and the counts of batch, and reports them.
     void observe(const Batch &batch);
@@ -245,9 +262,9 @@ private:
     /// @brief records err as the error of the closed port, and schedules the next
     /// open.
     void failed(const x::errors::Error &err);
-    /// @returns the union of the filters of the subscriptions, and the value of
+    /// @returns the union of the selectors of the subscriptions, and the value of
     /// changes that it holds. Requires mu.
-    [[nodiscard]] std::pair<std::vector<Filter>, std::uint64_t> filters() const;
+    [[nodiscard]] std::pair<std::vector<Selector>, std::uint64_t> selectors() const;
     /// @brief waits until the first open of the port succeeds or fails.
     /// @returns the error of the port while it is closed.
     x::errors::Error wait_ready();

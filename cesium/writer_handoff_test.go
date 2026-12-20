@@ -612,7 +612,8 @@ var _ = Describe("Handoff", func() {
 				w := openData(ctx, 13*telem.SecondTS, data)
 				Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
 				Expect(reports).To(ConsistOf(SatisfyAll(
-					MatchError(ContainSubstring("dropped 3 of the samples")),
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("channel <%d>: count 3:", data)),
 				)))
 				Expect(stored(ctx, data)).To(Equal(int64(2)))
 				for _, open := range []*cesium.Writer{first, w, holder} {
@@ -914,22 +915,5 @@ var _ = Describe("Handoff", func() {
 			},
 			MatchError(ContainSubstring("is bounded")),
 		),
-	)
-
-	It(
-		"Should fail on the old layout, and close neither writer",
-		func(ctx SpecContext) {
-			db = mustOpenDBOnFS(ctx, fs.NewMem())
-			create(ctx)
-			first := openFirst(ctx)
-			w := MustSucceed(db.OpenWriter(ctx, next(clock, data)))
-			Expect(db.Handoff(ctx, clock, first, w)).Error().To(SatisfyAll(
-				MatchError(errors.ErrUnsupported),
-				MatchError(ContainSubstring("the old layout hands off no writer")),
-				beMarked(cesium.ErrHandoffRefused),
-			))
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-		},
 	)
 })

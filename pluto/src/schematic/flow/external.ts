@@ -9,3 +9,4 @@
 
 export * from "@/schematic/flow/motion";
 export * from "@/schematic/flow/states";
+export * from "@/schematic/flow/tint";

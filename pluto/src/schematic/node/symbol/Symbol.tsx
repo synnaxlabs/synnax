@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
@@ -30,6 +30,8 @@ import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
+import { Readout } from "@/schematic/node/symbol/Readout";
+import { readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
   type Resolved,
@@ -77,6 +79,13 @@ const placeAt = (
     ),
     inset: { left: 0, top: 0, right: 0, bottom: 0 },
   };
+};
+
+// layoutOf names what places the items beside a drawing while its node keeps its size.
+const layoutOf = (placement: Custom.Placement | null): string => {
+  if (placement == null) return "";
+  const { top, right, bottom, left } = placement.inset;
+  return `${top} ${right} ${bottom} ${left}`;
 };
 
 interface DrawnProps
@@ -164,6 +173,38 @@ const Drawn = ({
   );
 };
 
+interface ReadoutOf extends schematic.FormatConfig {
+  channel: channel.Key;
+  /** state is the state that the readout shows, with the node's bindings. */
+  state: schematic.symbol.State;
+}
+
+// readoutOf returns what the readout of a symbol shows. It is undefined when the
+// readout hides, and for a state that reads no channel, which has no feedback to show.
+// It binds the states itself, because the node's bound symbol is a new object for each
+// reading, and the readout must not render for one.
+const readoutOf = (
+  resolved: Resolved,
+  { readout, states }: Pick<Config, "readout" | "states">,
+): ReadoutOf | undefined => {
+  if (readout.hidden) return undefined;
+  const key = readoutState(resolved.spec, resolved.builtin)?.key;
+  const state = bindStates(resolved, states).spec?.states.find((s) => s.key === key);
+  const binding = states.find((b) => b.key === key);
+  if (state == null || binding?.source?.type !== "channel") return undefined;
+  const { source, units, precision, notation } = binding;
+  if (source.key == null) return undefined;
+  const percent =
+    state.type === "number" && state.bounds.lower === 0 && state.bounds.upper === 100;
+  return {
+    state,
+    channel: source.key,
+    units: units ?? (percent ? "%" : undefined),
+    precision,
+    notation,
+  };
+};
+
 interface Reads {
   /** value holds the value of each state that has one, by its key. */
   value: ReadonlyMap<string, number>;
@@ -228,6 +269,8 @@ const resolveClick = (
 
 export const Node = ({
   nodeKey,
+  name,
+  onNameChange,
   config,
   selected,
   onConfigChange,
@@ -247,6 +290,7 @@ export const Node = ({
   const resolved = useResolved(config.spec, tubes, scale, config);
   const size = Primitive.resolveScale(scale);
   const placed = placeAt(resolved, size, config);
+  const layout = layoutOf(placed);
   const place = (ratio: number): Custom.Placement | null => {
     if (ratio === 1) return placed;
     const next = size * ratio;
@@ -257,6 +301,7 @@ export const Node = ({
     return placeAt(drawing, next, config);
   };
   const bound = bindStates(resolved, states);
+  const readout = readoutOf(resolved, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
   const { readings, set } = SymbolNode.use({
@@ -300,6 +345,7 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
+  const entryName = Custom.useEntryName(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = NodeForm.minimumScale(config);
@@ -319,7 +365,26 @@ export const Node = ({
       allowCenter={inside}
       {...(scalable(config, fitted) ? scaleResize : {})}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
+      {readout != null && (
+        <Readout
+          nodeKey={nodeKey}
+          config={config.readout}
+          orientation={orientation}
+          channel={readout.channel}
+          name={readout.state.type === "enumeration" ? entryName : null}
+          units={readout.units}
+          precision={readout.precision}
+          notation={readout.notation}
+          layout={layout}
+          onChange={onConfigChange}
+        />
+      )}
       <Control.State
         config={config.control ?? DEFAULT_CONTROL}
         channels={commandChannels}

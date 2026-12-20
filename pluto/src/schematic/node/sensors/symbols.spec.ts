@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import { expectHandlesInBox, lookOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
@@ -131,12 +131,6 @@ const DISPLAYS = [
   "gas_analyzer",
   "gas_detector",
 ];
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
 
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
@@ -272,13 +266,18 @@ describe("Sensors", () => {
   });
 
   describe("position_switch", () => {
-    it("should light its light in the color of its state while made", () => {
-      expect(lookOf(specOf("position_switch"), "light")).toEqual({
-        key: "light",
-        part: "light",
-        when: { type: "equals", state: "active", values: [1] },
-        fill: { type: "entry", state: "active" },
-      });
+    it("should outline its light in the color of its state, and fill it while made", () => {
+      const entry = { type: "entry", state: "active" };
+      const { looks } = specOf("position_switch");
+      expect(looks.filter((l) => l.part === "light")).toEqual([
+        { key: "light-edge", part: "light", stroke: entry },
+        {
+          key: "light",
+          part: "light",
+          when: { type: "equals", state: "active", values: [1] },
+          fill: entry,
+        },
+      ]);
     });
   });
 

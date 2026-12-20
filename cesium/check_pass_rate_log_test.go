@@ -101,7 +101,7 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 		// bytes a second, one read of each block takes two seconds of the clock.
 		BeforeEach(func(ctx SpecContext) {
 			disk = MustSucceed(fault.New(fault.Config{}))
-			writePassRoot(ctx, disk)
+			writePassRoot(disk)
 			disk.Writeback()
 			total = oldDataBytes(disk, keys...)
 			var ins alamos.Instrumentation
@@ -118,6 +118,7 @@ var _ = Describe("Check pass reads on the pointer log", func() {
 				cesium.WithGCConfig(cesium.GCConfig{Rate: telem.Size(total / 2)}),
 			)
 			Eventually(gate.waiting).Should(Receive())
+			awaitSwitchArmed(fake)
 			// The other timers of the clock start with the DB, before the pass.
 			base = fake.Pending()
 		})

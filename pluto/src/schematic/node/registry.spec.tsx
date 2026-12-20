@@ -90,6 +90,70 @@ describe("Schematic.Node.teeLookOf", () => {
   });
 });
 
+describe("Schematic.Node.takesReadout", () => {
+  const VALVE = uuid.create();
+  const PUMP = uuid.create();
+  const SPECS = new Map([
+    [VALVE, Node.BUILTINS.get("valve")],
+    [PUMP, Node.BUILTINS.get("pump")],
+  ]);
+  const specOf: Node.SpecOf = (key) => SPECS.get(key);
+  const createCustom = (key: string) =>
+    schematic.nodeConfigZ.parse({ variant: "symbol", spec: { type: "custom", key } });
+
+  it.each([
+    "valve",
+    "solenoid_valve",
+    "normally_open_solenoid_valve",
+    "four_way_valve",
+    "relief_valve",
+    "breather_valve",
+    "iso_gate_valve",
+    "pump",
+    "compressor",
+  ])("should take a readout on %s", (name) => {
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(true);
+  });
+
+  it.each([
+    "check_valve",
+    "regulator",
+    "iso_pump",
+    "mass_flow_controller",
+    "flange",
+    "agitator",
+    "instrument_bubble",
+  ])("should take no readout on %s, which has no state to name", (name) => {
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(false);
+  });
+
+  it("should take a readout on a custom symbol with the state of a valve", () => {
+    expect(Node.takesReadout(createCustom(VALVE), specOf)).toBe(true);
+  });
+
+  it("should take no readout on a custom symbol with the states of a pump", () => {
+    expect(Node.takesReadout(createCustom(PUMP), specOf)).toBe(false);
+  });
+
+  it("should take no readout on a custom symbol that is not loaded", () => {
+    expect(Node.takesReadout(createCustom(uuid.create()), specOf)).toBe(false);
+  });
+
+  it("should take no readout on a symbol that was deleted", () => {
+    const config = schematic.nodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "missing", key: uuid.create() },
+    });
+    expect(Node.takesReadout(config, specOf)).toBe(false);
+  });
+
+  it("should take no readout on another variant", () => {
+    expect(Node.takesReadout(Node.createConfig({ variant: "tank" }), specOf)).toBe(
+      false,
+    );
+  });
+});
+
 describe("Schematic.Node.takesEnds", () => {
   it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);
@@ -141,16 +205,8 @@ describe("Schematic.Node.createConfig", () => {
     expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
 
-  it("should name the label after the spec when the input sets none", () => {
-    const spec = Node.resolveSpec("tank");
-    expect(Node.createConfig({ variant: "tank" }).label.label).toBe(
-      spec.label ?? spec.name,
-    );
-  });
-
-  it("should keep a label the input sets", () => {
-    const config = Node.createConfig({ variant: "tank", label: { label: "T-100" } });
-    expect(config.label.label).toBe("T-100");
+  it("should give a label no text of its own, so that it draws the name", () => {
+    expect(Node.createConfig({ variant: "tank" }).label.text).toBe("");
   });
 
   it("should keep the input's fields over the defaults", () => {
@@ -235,6 +291,47 @@ describe("Schematic.Node.channelsOf", () => {
   });
 });
 
+describe("Schematic.Node.defaultName", () => {
+  const ofSymbol = (spec: schematic.SymbolNodeConfig["spec"]): Node.Config =>
+    Node.createConfig({ variant: "symbol", spec });
+
+  it("should return the name of the spec", () => {
+    expect(Node.defaultName(Node.createConfig({ variant: "tank" }))).toBe("Tank");
+  });
+
+  it("should return the label of a built-in symbol", () => {
+    const config = ofSymbol({ type: "builtin", name: "normally_open_solenoid_valve" });
+    expect(Node.defaultName(config)).toBe("Normally open solenoid");
+  });
+
+  it.each(["text_box", "line", "group_box"] as const)(
+    "should leave a %s without a name, as it draws no label",
+    (variant) => expect(Node.defaultName(Node.createConfig({ variant }))).toBe(""),
+  );
+
+  it("should return the name of a custom symbol when the caller knows it", () => {
+    const config = ofSymbol({ type: "custom", key: uuid.create() });
+    expect(Node.defaultName(config, "Injector")).toBe("Injector");
+    expect(Node.defaultName(config)).toBeUndefined();
+  });
+});
+
+describe("Schematic.Node.followName", () => {
+  it("should take the default of the new symbol over the default of the old", () => {
+    expect(Node.followName("Gate valve", "Gate valve", "Ball valve")).toBe(
+      "Ball valve",
+    );
+  });
+
+  it("should keep a name that a person wrote", () => {
+    expect(Node.followName("OX-1", "Gate valve", "Ball valve")).toBe("OX-1");
+  });
+
+  it("should keep the name when the new symbol has no known default", () => {
+    expect(Node.followName("Gate valve", "Gate valve", undefined)).toBe("Gate valve");
+  });
+});
+
 describe("Schematic.Node.builtinLabel", () => {
   it("should return the label of the variant that draws the built-in", () => {
     expect(Node.builtinLabel("valve")).toBe("Valve");
@@ -293,7 +390,7 @@ describe("Schematic.Node.changeConfig", () => {
 
   it("should keep each field the new variant accepts", () => {
     const setpoint = createSetpoint({
-      label: { label: "OX-1" },
+      label: { text: "OX-1" },
       orientation: "top",
       stateChannel: 12,
     });
@@ -304,7 +401,7 @@ describe("Schematic.Node.changeConfig", () => {
     expect(changed).toMatchObject({
       variant: "symbol",
       spec: { type: "builtin", name: "solenoid_valve" },
-      label: { label: "OX-1" },
+      label: { text: "OX-1" },
       orientation: "top",
     });
   });

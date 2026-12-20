@@ -336,11 +336,24 @@ has a backend, the Console says that CAN needs a Linux Driver.
 
 ### 4.7 Linux interface setup
 
-When the Driver has `CAP_NET_ADMIN` and the interface is down, it sets the bitrate, CAN
-FD, listen-only mode, and restart through rtnetlink, then brings the interface up. It
-never changes an interface that is up with other settings: `check` reports the mismatch
-as it does now (`driver/can/link.cpp:95-105` at `11c7a1ef638`). Without the capability,
-the current check and its `ip link` text stay.
+When the Driver has `CAP_NET_ADMIN`, the SocketCAN backend sets up the interface of a
+bus at the open: the bitrate, CAN FD, and listen-only mode through rtnetlink. Without
+the capability, `check` reports the mismatch with its `ip link` text, as before.
+
+The Driver changes an interface only when nobody set it up since it appeared (it is down
+and has no bitrate), or when it still is as this Driver left it. An interface that
+anyone else set up, changed, or took down keeps the text of `check` until it appears
+again, also when its settings come back. So the Driver leaves the interface of an
+administrator alone, and a user can still correct a wrong bitrate in the Console without
+root. The backend keeps how it left each interface in memory, so after a Driver restart,
+an interface that is up counts as set up by someone else until it appears again.
+systemd-networkd follows the same idea: it brings a link up when it configures it, and
+leaves it down when an administrator takes it down later (`ActivationPolicy=up`).
+
+The interface comes up only after the kernel gives back each setting. One message with
+the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the
+adapter does not support, so a listen-only bus would acknowledge frames. The Driver does
+not set `restart-ms`, because the session restarts the controller (§4.4).
 
 ### 4.8 Multi-frame messages
 
@@ -373,10 +386,39 @@ not part of, and it runs only on Linux. AgIsoStack++ (MIT) is the reference. Not
 the wire marks an NMEA 2000 group as fast packet, so the ICD must say it. Two thirds of
 the 654 groups in the canboat database use it.
 
-DBC import sets `j1939` for a long group in a J1939 file, which it detects today
-(`core/pkg/service/icd/dbc.go:274`), instead of marking it CAN FD. The joined payload
-goes to the ICD reader as one message, so field decoding does not change. The CAN
-identifier shipped in v0.62.0, so a migration sets `frame` on each stored identifier.
+DBC import sets `j1939` for a long group in a J1939 file
+(`core/pkg/service/icd/dbc.go:281`), where it used to mark the group as CAN FD. It sets
+`fast_packet` for a message whose `TransportProtocolType` attribute is `NMEATP`, the one
+marker of a fast packet in a DBC file that we found, which CSS Electronics defines. A
+long group in an NMEA 2000 file with no marker gets `j1939`, and a user changes it in
+the ICD editor. The joined payload goes to the ICD reader as one message, so field
+decoding does not change. A group can be shorter than its ICD length: active faults
+(DM1) has 8 bytes with one fault and 10 with two. A field past the end takes its
+default. With no default, the task skips the channels on its index, and the warning says
+to set one.
+
+The CAN identifier shipped in v0.62.0, so a migration sets `frame` on each stored
+identifier. A long J1939 group that v0.62.0 imported is stored as CAN FD, and stays so:
+the import stored a group on a real CAN FD bus in the same way, and a wrong guess would
+break a write task. A user imports the DBC file again, or changes the transport in the
+ICD editor. A J1939 transfer does not carry the priority of its message, so a `j1939`
+message matches at any priority.
+
+The receive loop joins frames after it aligns their times and before it fills the queues
+of the tasks, so a full queue never breaks a transfer. The joiner treats the frames that
+the Driver sends as any other frame. A joined message takes the time of its last frame,
+after the clock alignment, because the samples of a task must stay in time order. It
+does not take the time of its first frame: at 50 ms between frames, a broadcast of 1,785
+bytes takes 13 s, and other messages arrive in that time.
+
+A lost frame, an abort, a new start, and a wait of 750 ms for a broadcast or a fast
+packet, or of 1,250 ms for a connection, each lose the open message. The receiver of a
+connection can ask for a lost frame again, so the joiner places the frames of a
+connection by their numbers. Only the tasks that read the lost message warn. The port
+reads the J1939 transport groups (`0xEC00` and `0xEB00`) only while a task reads a
+`j1939` message. A session holds at most 1,024 open transfers, about 2 MB, and opens one
+only for a message that a task reads. At the limit it loses the transfer that waited
+longest for a frame.
 
 ### 4.9 Raw frames and the trace
 
@@ -521,7 +563,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
-| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `driver/icd`, `console/src/feature/icd`, `site/docs`                                                                                                                                                                 | 2          |
+| 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |
 | 10    | Set up Linux CAN interfaces and test SocketCAN nightly | `driver/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                                    | 3, 6       |
 | 11    | Add the Vector XL backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |

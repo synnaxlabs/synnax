@@ -442,10 +442,10 @@ func (c *Cache) Clocks(ch *state.Channel) ([]uint32, error) {
 // identity. A record is live when its dead mark is clear and no kill of ch marks it.
 // Only a search for Neighbors reads records outside the range. With cachedOnly, it
 // reads no part, and returns false when the cache lacks a part or records that it
-// needs. It reads only the chunks that hold the records, and reads a chunk that fails
-// its check a second time. It returns a PartError for a part that it cannot read. The
-// error wraps place.ErrCorrupt when a chunk fails twice, and when a file is missing or
-// not the part that the head names.
+// needs. It reads only the chunks that hold the records, and reads a range of the part
+// a second time when its read or its check fails. It returns a PartError for a part
+// that it cannot read. The error wraps place.ErrCorrupt when a chunk fails twice, and
+// when a file is missing or not the part that the head names.
 func (c *Cache) Reaching(
 	p *state.Preload,
 	ch *state.Channel,
@@ -795,7 +795,6 @@ func rangeOf(
 	return lo, hi + 1, nil
 }
 
-// byID orders p against the part id.
 func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
 
 // batch is the records of one key in one part. first is the position of segs[0] in the
@@ -1105,12 +1104,19 @@ func (c *Cache) loadPacked(p *namedPart) (channels []channel, err error) {
 	if cap(buf.data) < size {
 		buf.data = make([]byte, size)
 	}
-	got, err := f.ReadAt(buf.data[:size], 0)
-	if err != nil && !bareEOF(err) {
-		return nil, err
+	var got int
+	read := func() (err error) {
+		got, err = f.ReadAt(buf.data[:size], 0)
+		if err == nil {
+			return p.mismatch()
+		}
+		if bareEOF(err) {
+			return nil
+		}
+		return err
 	}
-	if err == nil {
-		return nil, p.mismatch()
+	if err = again(read(), read); err != nil {
+		return nil, err
 	}
 	b := buf.data[:got]
 	h, err := partFormat.checkFile(f, b, p.ID)
@@ -1206,7 +1212,6 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 	return nil
 }
 
-// loadChannels reads the channel records of l.
 func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
 	cs, ss := l.secs[sectionChans], l.secs[sectionSegs]
 	size := uint64(partFormat.sizes[sectionChans])
@@ -1324,7 +1329,8 @@ func decodeRecords(
 }
 
 // read returns bytes lo to hi of the body of the part of l. It reads the whole chunks
-// that hold them and checks each, and reads a chunk that fails its check a second time.
+// that hold them and checks each, and reads a chunk a second time when its read or its
+// check fails.
 func (c *Cache) read(f xfs.File, l *partLayout, lo, hi uint64) ([]byte, error) {
 	if lo >= hi {
 		return nil, nil
@@ -1362,7 +1368,7 @@ func (c *Cache) read(f xfs.File, l *partLayout, lo, hi uint64) ([]byte, error) {
 }
 
 // twice reads b at off of f and checks it, and reads and checks it a second time when
-// the check fails. Only the second failure decides.
+// the read or the check fails. Only the second failure decides.
 func twice(f xfs.File, b []byte, off uint64, check func() error) error {
 	return again(readAt(f, b, off, check), func() error {
 		return readAt(f, b, off, check)

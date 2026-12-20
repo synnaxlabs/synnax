@@ -26,6 +26,8 @@ import { StateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
@@ -71,7 +73,12 @@ export const Symbol = ({
         {stale ? <Staleness.Badge /> : null}
       </Control.State>
       {deleted && <Deleted.Item />}
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Primitive.Select
         value={target}
         onSend={set}

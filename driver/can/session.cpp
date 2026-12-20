@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,6 +25,8 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/link.h"
 #include "driver/can/port.h"
 #include "driver/can/session.h"
@@ -45,10 +48,15 @@ x::json::json settings(const synnax::can::bus::Bus &bus) {
 
 Subscription::Subscription(
     std::shared_ptr<Session> session,
-    std::vector<Filter> filters,
+    std::vector<Selector> selectors,
     const std::size_t capacity
 ):
-    session(std::move(session)), filters(std::move(filters)), capacity(capacity) {}
+    session(std::move(session)), selectors(std::move(selectors)), capacity(capacity) {
+    for (const auto &s: this->selectors) {
+        if (s.transport != Transport::FAST_PACKET) this->filters.push_back(s.filter);
+        if (s.transport != Transport::FRAME) this->joins.push_back(s);
+    }
+}
 
 Subscription::~Subscription() {
     std::lock_guard lock(this->session->mu);
@@ -57,7 +65,7 @@ Subscription::~Subscription() {
 }
 
 std::pair<Drops, x::errors::Error> Subscription::read(
-    std::vector<Frame> &out,
+    std::vector<Message> &out,
     const x::telem::TimeSpan timeout,
     const std::size_t max
 ) {
@@ -70,12 +78,16 @@ std::pair<Drops, x::errors::Error> Subscription::read(
     const Drops drops{
         .queue = std::exchange(this->dropped, 0),
         .host = static_cast<std::size_t>(s.lost - this->lost),
+        .transfers = std::exchange(this->broken, 0),
     };
     this->lost = s.lost;
     if (this->queue.empty()) return {drops, s.err};
     const auto end = this->queue.begin() +
                      static_cast<std::ptrdiff_t>(std::min(max, this->queue.size()));
-    out.assign(this->queue.begin(), end);
+    out.assign(
+        std::make_move_iterator(this->queue.begin()),
+        std::make_move_iterator(end)
+    );
     this->queue.erase(this->queue.begin(), end);
     return {drops, x::errors::NIL};
 }
@@ -107,9 +119,9 @@ Session::~Session() {
 }
 
 std::unique_ptr<Subscription>
-Session::subscribe(std::vector<Filter> filters, const std::size_t capacity) {
+Session::subscribe(std::vector<Selector> selectors, const std::size_t capacity) {
     std::unique_ptr<Subscription> sub(
-        new Subscription(this->shared_from_this(), std::move(filters), capacity)
+        new Subscription(this->shared_from_this(), std::move(selectors), capacity)
     );
     std::unique_lock lock(this->mu);
     sub->lost = this->lost;
@@ -176,13 +188,13 @@ void Session::reopen() {
         this->failed(err);
         return;
     }
-    std::vector<Filter> filters;
+    std::vector<Selector> selectors;
     std::uint64_t change = 0;
     {
         std::lock_guard lock(this->mu);
-        std::tie(filters, change) = this->filters();
+        std::tie(selectors, change) = this->selectors();
     }
-    if (const auto set_err = p->set_filters(filters)) {
+    if (const auto set_err = p->set_filters(port_filters(selectors))) {
         p->close();
         this->failed(set_err);
         return;
@@ -190,6 +202,8 @@ void Session::reopen() {
     this->state.reset();
     this->source.reset();
     this->clock.reset();
+    this->joiner.clear();
+    this->joiner.select(selectors);
     {
         std::lock_guard lock(this->send_mu);
         this->port = std::move(p);
@@ -205,14 +219,15 @@ void Session::reopen() {
 }
 
 x::errors::Error Session::apply() {
-    std::vector<Filter> filters;
+    std::vector<Selector> selectors;
     std::uint64_t change = 0;
     {
         std::lock_guard lock(this->mu);
         if (this->applied == this->changes) return x::errors::NIL;
-        std::tie(filters, change) = this->filters();
+        std::tie(selectors, change) = this->selectors();
     }
-    if (auto err = this->port->set_filters(filters)) return err;
+    if (auto err = this->port->set_filters(port_filters(selectors))) return err;
+    this->joiner.select(selectors);
     {
         std::lock_guard lock(this->mu);
         this->applied = change;
@@ -245,23 +260,47 @@ void Session::align(Batch &batch) {
 }
 
 void Session::dispatch(const Batch &batch) {
-    if (batch.frames.empty() && batch.dropped == 0) return;
+    static const std::vector<Ended> NONE;
+    const auto &ended = this->joiner.idle()
+                          ? NONE
+                          : this->joiner.join(batch.frames, this->cfg.now());
+    if (batch.frames.empty() && batch.dropped == 0 && ended.empty()) return;
     std::lock_guard lock(this->mu);
     this->lost += batch.dropped;
     for (auto *sub: this->subs) {
         bool got = false;
-        for (const auto &f: batch.frames) {
-            if (std::ranges::none_of(sub->filters, [&f](const Filter &flt) {
-                    return flt.matches(f);
-                }))
-                continue;
+        const auto push = [sub, &got](const auto &message) {
             if (sub->queue.size() >= sub->capacity) {
                 sub->dropped++;
-                continue;
+                return;
             }
-            sub->queue.push_back(f);
+            sub->queue.emplace_back(message);
             got = true;
+        };
+        auto end = sub->joins.empty() ? ended.end() : ended.begin();
+        // Gives the transfers that ended at the frame with index at.
+        const auto finish = [sub, &ended, &end, &push](const std::size_t at) {
+            for (; end != ended.end() && end->at == at; ++end) {
+                if (std::ranges::none_of(sub->joins, [&end](const Selector &s) {
+                        return s.transport == end->transport &&
+                               s.filter.matches(end->message.id);
+                    }))
+                    continue;
+                if (end->lost())
+                    sub->broken++;
+                else
+                    push(end->message);
+            }
+        };
+        for (std::size_t at = 0; at < batch.frames.size(); at++) {
+            const auto &f = batch.frames[at];
+            if (std::ranges::any_of(sub->filters, [&f](const Filter &flt) {
+                    return flt.matches(f);
+                }))
+                push(f);
+            if (end != ended.end()) finish(at);
         }
+        finish(batch.frames.size());
         if (got) sub->cv.notify_one();
     }
 }
@@ -288,6 +327,7 @@ void Session::observe(const Batch &batch) {
                 this->restart_wait = this->cfg.min_restart;
             this->next_restart = now + this->restart_wait.chrono();
             this->restart_err = x::errors::NIL;
+            this->joiner.clear();
         }
         this->refresh(health.state);
     }
@@ -341,15 +381,17 @@ void Session::failed(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
-    this->describe(failed_status(this->bus, err));
+    std::pair<std::vector<Interface>, x::errors::Error> found;
+    if (err.matches(MISSING_ERROR)) found = this->cfg.backend->list();
+    this->describe(failed_status(this->bus, err, found));
     this->reporter.update(this->status);
 }
 
-std::pair<std::vector<Filter>, std::uint64_t> Session::filters() const {
-    std::vector<Filter> all;
+std::pair<std::vector<Selector>, std::uint64_t> Session::selectors() const {
+    std::vector<Selector> all;
     for (const auto *sub: this->subs)
-        for (const auto &f: sub->filters)
-            if (std::ranges::find(all, f) == all.end()) all.push_back(f);
+        for (const auto &s: sub->selectors)
+            if (std::ranges::find(all, s) == all.end()) all.push_back(s);
     return {all, this->changes};
 }
 

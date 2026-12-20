@@ -87,6 +87,7 @@ func (d *partedDB) open(ctx context.Context) {
 		cesium.WithPartSize(size),
 	))
 	d.stop = StartRun(d.Run)
+	awaitSwitchArmed(d.clock)
 }
 
 func (d *partedDB) close(ctx context.Context) {
@@ -805,6 +806,7 @@ var _ = Describe("The parts that a read takes", func() {
 			fr := frame(100*i, 100).KeepKeys(set.New(clock1))
 			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
 			db.switchHead()
 		}
 		Expect(w.Close(ctx)).To(Succeed())
@@ -978,6 +980,9 @@ func expectSameFrame(got, want cesium.Frame, trace func() string) {
 
 var _ = Describe("A frozen key over parts", func() {
 	It("Should hold only the windows that it reads", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
 		// One sample fills a file, so each sample of the history is a segment.
 		const history = 5000
 		db := openSizedPartedDB(ctx, true, 8*telem.Byte)
@@ -999,6 +1004,11 @@ var _ = Describe("A frozen key over parts", func() {
 			fr = fr.Append(data1, telem.NewSeriesV(old[j]))
 			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
+			}
 		}
 		Expect(w.Close(ctx)).To(Succeed())
 		db.catchUp()

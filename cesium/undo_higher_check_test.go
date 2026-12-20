@@ -80,10 +80,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		GinkgoHelper()
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()
@@ -117,6 +114,12 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				// A Commit does not log, so the loop syncs each time the writer asks.
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 				if switchedTo(fs, nextLog) {
 					nextLog = awaitNextLog(fs, nextLog)
 				}

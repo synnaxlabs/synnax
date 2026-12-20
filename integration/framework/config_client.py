@@ -193,16 +193,14 @@ class ConfigClient:
 
         for seq_idx, seq_dict in enumerate(sequences_array):
             seq_name = seq_dict.name or f"Sequence_{seq_idx + 1}"
+            if not target_filter.matches_sequence(seq_name):
+                continue
             seq_order = seq_dict.order.lower()
             raw_tests = seq_dict.tests
-
-            seq_name_matches = target_filter.matches_sequence(seq_name)
 
             expanded_tests: list[TestDefinition] = []
             for test in raw_tests:
                 case_path = test.case
-                if not seq_name_matches:
-                    continue
 
                 class_defs = self._expand_test_classes(test)
                 for class_def in class_defs:
@@ -299,7 +297,7 @@ class ConfigClient:
             merged_params = {**single_params, **combo_params}
 
             matrix_suffix = "_".join(str(v) for v in combo)
-            base_name = test_def.name or test_def.case.split("/")[-1]
+            base_name = test_def.display_name
             generated_name = f"{base_name}_{matrix_suffix}"
 
             expanded.append(

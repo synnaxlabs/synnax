@@ -11,21 +11,28 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <future>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "absl/log/log.h"
 #include <linux/can.h>
 #include <linux/can/error.h>
 #include <linux/can/netlink.h>
@@ -40,6 +47,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "client/cpp/can/bus/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/can/error_frame.h"
@@ -278,6 +287,7 @@ class Socket final : public Port {
     Fd fd;
     synnax::can::bus::Bus props;
     Calls calls;
+    std::shared_ptr<Setups> setups;
     /// @brief opened is the interface as it was at the open.
     Link opened;
     /// @brief failing is the interface at the last poll that gave another state or more
@@ -418,10 +428,17 @@ class Socket final : public Port {
     }
 
 public:
-    Socket(Fd fd, synnax::can::bus::Bus props, Calls calls, Link opened):
+    Socket(
+        Fd fd,
+        synnax::can::bus::Bus props,
+        Calls calls,
+        Link opened,
+        std::shared_ptr<Setups> setups
+    ):
         fd(std::move(fd)),
         props(std::move(props)),
         calls(std::move(calls)),
+        setups(std::move(setups)),
         opened(std::move(opened)),
         failing(this->opened),
         health{
@@ -447,6 +464,7 @@ public:
     x::errors::Error restart() override {
         if (this->opened.restarts) return x::errors::NIL;
         const auto &port = interface_name(this->props);
+        const auto lock = this->setups->lock();
         // Another program can restart the controller first, or take the interface down
         // to keep it down. Only a bus-off interface has no traffic to lose.
         const auto [l, link_err] = this->calls.link(port);
@@ -456,8 +474,15 @@ public:
             this->changed = true;
             return x::errors::NIL;
         }
+        const bool allowed = l.has_value() && this->setups->allows(*l);
         const int code = this->calls.restart(this->opened.index);
         if (code == EPERM) return restart_refused(this->props);
+        // The Driver took the interface down, so the next open may bring it up.
+        if (allowed) {
+            auto left = *l;
+            left.up = code == 0;
+            this->setups->leave(left, this->props);
+        }
         // Takes the ENETDOWN of the restart, so that the next read does not fail.
         int down = 0;
         socklen_t size = sizeof(down);
@@ -539,6 +564,35 @@ x::errors::Error set_option(
     return os(transport::CONFIG_ERROR, context);
 }
 
+/// @returns a socket for changes to network interfaces.
+Fd open_netlink() {
+    return Fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+}
+
+/// @brief sends the size bytes of req, a message that asks for an acknowledgment,
+/// through the netlink socket fd.
+/// @returns 0, or the errno of the kernel.
+int request(const Fd &fd, const void *req, const std::size_t size) {
+    if (::send(fd.get(), req, size, 0) < 0) return errno;
+    alignas(nlmsghdr) std::array<char, 1024> reply{};
+    const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
+    if (n < 0) return errno;
+    const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
+    if (NLMSG_OK(h, static_cast<int>(n)) && h->nlmsg_type == NLMSG_ERROR)
+        return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
+    return EBADMSG;
+}
+
+/// @returns the header of a message of size bytes that changes a network interface.
+nlmsghdr change_header(const std::size_t size) {
+    return {
+        .nlmsg_len = static_cast<std::uint32_t>(size),
+        .nlmsg_type = RTM_NEWLINK,
+        .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
+        .nlmsg_seq = 1,
+    };
+}
+
 /// @brief brings the network interface with index up, or takes it down, through the
 /// netlink socket fd.
 /// @returns 0, or the errno of the kernel.
@@ -547,13 +601,7 @@ int set_up(const Fd &fd, const int index, const bool up) {
         nlmsghdr header;
         ifinfomsg link;
     } req{
-        .header =
-            {
-                .nlmsg_len = sizeof(req),
-                .nlmsg_type = RTM_NEWLINK,
-                .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK,
-                .nlmsg_seq = 1,
-            },
+        .header = change_header(sizeof(req)),
         .link = {
             .ifi_family = AF_UNSPEC,
             .ifi_index = index,
@@ -561,14 +609,76 @@ int set_up(const Fd &fd, const int index, const bool up) {
             .ifi_change = IFF_UP,
         },
     };
-    if (::send(fd.get(), &req, sizeof(req), 0) < 0) return errno;
-    alignas(nlmsghdr) std::array<char, 1024> reply{};
-    const auto n = ::recv(fd.get(), reply.data(), reply.size(), 0);
-    if (n < 0) return errno;
-    const auto *h = reinterpret_cast<const nlmsghdr *>(reply.data());
-    if (NLMSG_OK(h, static_cast<int>(n)) && h->nlmsg_type == NLMSG_ERROR)
-        return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
-    return EBADMSG;
+    return request(fd, &req, sizeof(req));
+}
+
+/// @brief Settings is the message that gives a CAN interface its settings. The kernel
+/// wants each attribute on a multiple of 4 bytes, with the length of what it holds.
+struct Settings {
+    nlmsghdr header;
+    ifinfomsg link;
+    rtattr info;
+    rtattr kind;
+    std::array<char, 4> kind_value;
+    rtattr data;
+    rtattr bittiming;
+    can_bittiming bittiming_value;
+    rtattr modes;
+    can_ctrlmode modes_value;
+    /// @brief data_bittiming and the rest are only in the message of a bus with CAN FD,
+    /// because the kernel refuses them with no CAN FD.
+    rtattr data_bittiming;
+    can_bittiming data_bittiming_value;
+};
+static_assert(RTA_LENGTH(0) == sizeof(rtattr));
+static_assert(offsetof(Settings, info) == NLMSG_LENGTH(sizeof(ifinfomsg)));
+static_assert(
+    sizeof(Settings) ==
+    offsetof(Settings, data_bittiming) + sizeof(rtattr) + sizeof(can_bittiming)
+);
+
+/// @returns the header of an attribute of type that holds size bytes.
+rtattr attribute(const int type, const std::size_t size) {
+    return {
+        .rta_len = static_cast<std::uint16_t>(RTA_LENGTH(size)),
+        .rta_type = static_cast<std::uint16_t>(type),
+    };
+}
+
+/// @returns the first line of the file at path, or nothing when it is missing or empty.
+std::optional<std::string> first_line(const std::filesystem::path &path) {
+    std::ifstream in(path);
+    std::string line;
+    if (!std::getline(in, line) || line.empty()) return std::nullopt;
+    return line;
+}
+
+/// @returns the number that the file at path holds, or nothing when it holds none.
+std::optional<int> number(const std::filesystem::path &path) {
+    const auto line = first_line(path);
+    if (!line.has_value()) return std::nullopt;
+    int value = 0;
+    const auto *end = line->data() + line->size();
+    const auto [ptr, ec] = std::from_chars(line->data(), end, value);
+    if (ec != std::errc{} || ptr != end) return std::nullopt;
+    return value;
+}
+
+/// @brief sets the product name and the serial number of iface from the USB device
+/// under root that holds device. It leaves them absent when no USB device holds it.
+void describe(
+    const std::filesystem::path &root,
+    std::filesystem::path device,
+    Interface &iface
+) {
+    std::error_code ec;
+    for (; device != root && device.has_relative_path();
+         device = device.parent_path()) {
+        if (!std::filesystem::exists(device / "idVendor", ec)) continue;
+        iface.product = first_line(device / "product");
+        iface.serial = first_line(device / "serial");
+        return;
+    }
 }
 }
 
@@ -578,7 +688,7 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
         if (errno == ENODEV || errno == ENXIO) return {std::nullopt, x::errors::NIL};
         return {std::nullopt, os(transport::CRITICAL_ERROR, "failed to find " + name)};
     }
-    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+    const auto fd = open_netlink();
     if (fd.get() < 0)
         return {
             std::nullopt,
@@ -649,21 +759,155 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
 
 int restart(const int index) {
     // One socket for both, so that a process with no free file leaves the interface up.
-    const Fd fd(::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE));
+    const auto fd = open_netlink();
     if (fd.get() < 0) return errno;
     if (const int code = set_up(fd, index, false); code != 0) return code;
     return set_up(fd, index, true);
 }
 
+int configure(const int index, const bool up, const synnax::can::bus::Bus &bus) {
+    const bool fd_mode = bus.fd.has_value();
+    const std::size_t size = fd_mode ? sizeof(Settings)
+                                     : offsetof(Settings, data_bittiming);
+    Settings req{
+        .header = change_header(size),
+        .link = {.ifi_family = AF_UNSPEC, .ifi_index = index},
+        .info = attribute(IFLA_LINKINFO, size - offsetof(Settings, kind)),
+        .kind = attribute(IFLA_INFO_KIND, sizeof(Settings::kind_value)),
+        .kind_value = {'c', 'a', 'n', '\0'},
+        .data = attribute(IFLA_INFO_DATA, size - offsetof(Settings, bittiming)),
+        .bittiming = attribute(IFLA_CAN_BITTIMING, sizeof(can_bittiming)),
+        .bittiming_value = {.bitrate = bus.bitrate},
+        .modes = attribute(IFLA_CAN_CTRLMODE, sizeof(can_ctrlmode)),
+        // The mask holds both modes, so that a mode of an earlier set-up goes off.
+        .modes_value =
+            {
+                .mask = CAN_CTRLMODE_FD | CAN_CTRLMODE_LISTENONLY,
+                .flags = (fd_mode ? CAN_CTRLMODE_FD : 0U) |
+                         (bus.listen_only ? CAN_CTRLMODE_LISTENONLY : 0U),
+            },
+        .data_bittiming = attribute(IFLA_CAN_DATA_BITTIMING, sizeof(can_bittiming)),
+        .data_bittiming_value = {
+            .bitrate = bus.fd.has_value() ? bus.fd->data_bitrate : 0
+        },
+    };
+    const auto fd = open_netlink();
+    if (fd.get() < 0) return errno;
+    if (up)
+        if (const int code = set_up(fd, index, false); code != 0) return code;
+    return request(fd, &req, size);
+}
+
+int start(const int index) {
+    const auto fd = open_netlink();
+    if (fd.get() < 0) return errno;
+    return set_up(fd, index, true);
+}
+
+std::pair<std::vector<Interface>, x::errors::Error>
+list(const std::filesystem::path &sys) {
+    namespace fs = std::filesystem;
+    const auto failed = [](const std::error_code &ec) {
+        return transport::error(
+            transport::CRITICAL_ERROR,
+            "failed to read `/sys/class/net`",
+            ec
+        );
+    };
+    std::error_code ec;
+    const auto root = fs::canonical(sys, ec);
+    if (ec) return {{}, failed(ec)};
+    std::vector<std::pair<int, Interface>> found;
+    fs::directory_iterator it(root / "class" / "net", ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto &dir = it->path();
+        if (number(dir / "type") != ARPHRD_CAN) continue;
+        Interface iface{
+            .adapter = synnax::can::bus::SocketcanAdapter{
+                .interface = dir.filename().string(),
+            },
+        };
+        std::error_code device_ec;
+        if (const auto device = fs::canonical(dir / "device", device_ec); !device_ec)
+            describe(root, device, iface);
+        const auto index = number(dir / "ifindex");
+        found.emplace_back(
+            index.value_or(std::numeric_limits<int>::max()),
+            std::move(iface)
+        );
+    }
+    if (ec) return {{}, failed(ec)};
+    std::ranges::stable_sort(found, {}, &std::pair<int, Interface>::first);
+    std::vector<Interface> interfaces;
+    interfaces.reserve(found.size());
+    for (auto &[_, iface]: found)
+        interfaces.push_back(std::move(iface));
+    return {std::move(interfaces), x::errors::NIL};
+}
+
 Backend::Backend(Calls calls): calls(std::move(calls)) {}
+
+std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
+    return socketcan::list("/sys");
+}
+
+std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &props) {
+    const auto &port = interface_name(props);
+    const auto lock = this->setups->lock();
+    const auto [found, link_err] = this->calls.link(port);
+    if (link_err) return {{}, link_err};
+    const auto err = check(found, props);
+    if (!found.has_value()) return {{}, err};
+    const bool allowed = this->setups->allows(*found);
+    if (!allowed || (!err && this->setups->gave(*found, props))) return {*found, err};
+    auto l = found;
+    const int index = found->index;
+    // Reads the interface again. One with another index is a new one, which appeared
+    // after the first was unplugged.
+    const auto reread = [&]() -> x::errors::Error {
+        x::errors::Error read_err;
+        std::tie(l, read_err) = this->calls.link(port);
+        if (read_err) return read_err;
+        if (l.has_value() && l->index != index) l.reset();
+        return l.has_value() ? x::errors::NIL : check(l, props);
+    };
+    const int code = this->calls.configure(index, found->up, props);
+    if (code == EPERM) return {*found, err};
+    if (const auto read_err = reread()) return {{}, read_err};
+    // An interface that is up now is one that another program brought up first.
+    if (!l->up) {
+        this->setups->leave(*l, props);
+        if (const auto refusal = refused(*l, props, code == EOPNOTSUPP))
+            return {*l, refusal};
+        if (code != 0)
+            return {
+                *l,
+                os(transport::UNREACHABLE_ERROR, port + ": failed to set up", code)
+            };
+        // The interface comes up only here, after the kernel gave back each setting, so
+        // that a listen-only bus never acknowledges a frame.
+        const int start_code = this->calls.start(index);
+        if (start_code == ENODEV) return {{}, check(std::nullopt, props)};
+        if (start_code != 0)
+            return {
+                *l,
+                os(transport::UNREACHABLE_ERROR, port + " did not start", start_code),
+            };
+        l->up = true;
+        this->setups->leave(*l, props);
+        LOG(INFO) << "[can] set up " << port << " at " << props.bitrate << " bit/s"
+                  << (props.fd.has_value() ? ", CAN FD" : "")
+                  << (props.listen_only ? ", listen-only" : "");
+        if (const auto read_err = reread()) return {{}, read_err};
+    }
+    return {*l, check(l, props)};
+}
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
-    const auto [l, link_err] = this->calls.link(port);
+    const auto [l, link_err] = this->prepare(props);
     if (link_err) return {nullptr, link_err};
-    if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
-    if (const auto err = check(l, props)) return {nullptr, err};
     Fd fd(this->calls.socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
     if (fd.get() < 0) {
         if (errno == EAFNOSUPPORT || errno == EPROTONOSUPPORT)
@@ -728,7 +972,7 @@ Backend::open(const synnax::can::bus::Bus &props) {
         return {nullptr, err};
     sockaddr_can addr{};
     addr.can_family = AF_CAN;
-    addr.can_ifindex = l->index;
+    addr.can_ifindex = l.index;
     if (this->calls
             .bind(fd.get(), reinterpret_cast<const sockaddr *>(&addr), sizeof(addr)) <
         0) {
@@ -736,7 +980,7 @@ Backend::open(const synnax::can::bus::Bus &props) {
         return {nullptr, os(transport::CRITICAL_ERROR, port + ": failed to bind")};
     }
     return {
-        std::make_unique<Socket>(std::move(fd), props, this->calls, *l),
+        std::make_unique<Socket>(std::move(fd), props, this->calls, l, this->setups),
         x::errors::NIL,
     };
 }

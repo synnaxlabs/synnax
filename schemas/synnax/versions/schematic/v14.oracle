@@ -43,6 +43,12 @@ Node struct extends v13.Node {
             members in place.
         """
     }
+    name    string = "" {
+        @doc value """
+            is the name of the node. Its label draws the name unless the label has its
+            own text.
+        """
+    }
 }
 
 Handle = v7.Handle
@@ -61,23 +67,15 @@ Edge struct extends v13.Edge {
             wider edge passes over, then the flatter one.
         """
     }
+    name    string = "" {
+        @doc value """
+            is the name of the edge. Its label draws the name unless the label has its
+            own text.
+        """
+    }
 }
 
 Segment = v9.Segment
-
-Glow enum {
-    off      = "off" {
-        @doc value "keeps the line unlit."
-    }
-    flowing  = "flowing" {
-        @doc value "lights the line while the medium flows."
-    }
-    changing = "changing" {
-        @doc value "lights the line when its state changes."
-    }
-
-    @doc value "sets when a line lights up."
-}
 
 SegmentedEdgeConfig struct extends StalenessConfig {
     stroke_color color.Ref?     {
@@ -106,9 +104,6 @@ SegmentedEdgeConfig struct extends StalenessConfig {
     states       StateBinding[] = [] {
         @doc value "binds the states of the line to channels."
     }
-    glow         Glow = GlowChanging {
-        @doc value "sets when the line lights up."
-    }
 
     @doc value  "is the configuration shared by every segmented edge variant."
     @go marshal
@@ -116,7 +111,13 @@ SegmentedEdgeConfig struct extends StalenessConfig {
 
 EdgeLabel struct {
     text      string = "" {
-        @doc value "is the text of the label. Empty shows no label."
+        @doc value """
+            is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        """
+    }
+    hidden    bool = false {
+        @doc value "hides the label."
     }
     level     text.Level = text.LevelSmall {
         @doc value "is the typography level, and so the size, of the label text."
@@ -185,9 +186,20 @@ ComponentSize = v9.ComponentSize
 
 ButtonMode = v9.ButtonMode
 
-LabelConfig = v13.LabelConfig
+LabelConfig struct extends v13.LabelConfig {
+    -label
+    text   string = "" {
+        @doc value """
+            is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        """
+    }
+    hidden bool = false {
+        @doc value "hides the label."
+    }
+}
 
-LabeledConfig = v13.LabeledConfig
+LabeledConfig struct extends v13.LabeledConfig {}
 
 ScaledConfig = v9.ScaledConfig
 
@@ -198,6 +210,21 @@ StalenessConfig struct extends v13.StalenessConfig {
 NumericTelemConfig = v13.NumericTelemConfig
 
 ControlStateConfig = v9.ControlStateConfig
+
+ReadoutConfig struct {
+    hidden      bool = false {
+        @doc value "hides the readout."
+    }
+    orientation spatial.OuterLocation? {
+        @doc value """
+            is the side of the symbol that the readout sits on. Absent puts it on the
+            side away from the actuator.
+        """
+    }
+
+    @doc value  "is the configuration of the readout that shows a symbol's state."
+    @go marshal
+}
 
 ScaleIndicatorConfig struct extends v13.ScaleIndicatorConfig {
     bounds      spatial.Endpoints = { lower = 0, upper = 100 } {
@@ -225,7 +252,10 @@ Page = v9.Page
 
 FormatConfig struct {
     units     string?            {
-        @doc value "is the unit suffix shown after the value. Absent shows none."
+        @doc value """
+            is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
+        """
     }
     precision uint8?             {
         @doc value    """
@@ -486,6 +516,9 @@ NodeConfig union on variant extends v13.NodeConfig {
         control           ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
+        readout           ReadoutConfig = {} {
+            @doc value "is the configuration of the symbol's readout."
+        }
         mirrored          bool = false {
             @doc value """
                 is true when the symbol draws flipped across its vertical axis, before
@@ -497,13 +530,10 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
     group_box {
         -locked
-        assembly bool?  {
+        assembly bool? {
             @doc value "is true for a tank grouped with its accessories."
         }
-        name     string = "" {
-            @doc value "is the name of the group. Empty shows the default name."
-        }
-        wall     Wall?  {
+        wall     Wall? {
             @doc value """
                 is the wall that makes the group a container of a fixed size. Absent,
                 the box fits its members.

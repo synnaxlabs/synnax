@@ -35,6 +35,8 @@
 
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
+#include "driver/can/scan_task.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 
@@ -294,6 +296,27 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
     );
 }
 
+/// @brief it should open the socket of a read task of a J1939 message with the filters
+/// of the message and of the J1939 transport protocol.
+TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {
+    const synnax::icd::CANIdentifier can{
+        .id = 0x18FECA00,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    const auto ic = this->create_icd({can});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto filters = this->backend->filters();
+    ASSERT_NE(std::ranges::find(filters, port_filters({selector(can)})), filters.end());
+}
+
 /// @brief it should send the frame of a target with a period, with the identifier of
 /// its message and the default of its field.
 TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
@@ -388,5 +411,26 @@ TEST_F(CANConfigure, RefusesReadOfFDMessageOnBusWithNoFD) {
         "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
             this->dev.name + " has no CAN FD"
     );
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(CANConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }

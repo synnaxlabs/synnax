@@ -112,7 +112,7 @@ type ServiceConfig struct {
 	// PointerLogEnabled is true when the time-series engine is on its pointer log
 	// layout.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//

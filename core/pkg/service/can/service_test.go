@@ -17,13 +17,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
@@ -56,7 +59,21 @@ func canMessage(name string, id *icd.Identifier) icd.Message {
 // canID returns a CAN identifier of a standard frame with id, a CAN FD frame when fd
 // is true.
 func canID(id uint32, fd bool) *icd.Identifier {
-	return &icd.Identifier{Variant: icd.CANIdentifier{ID: id, Fd: fd}}
+	return &icd.Identifier{Variant: icd.CANIdentifier{
+		ID:        id,
+		Fd:        fd,
+		Transport: icd.Transport{Variant: icd.FrameTransport{}},
+	}}
+}
+
+// multiFrameID returns a CAN identifier of an extended frame with id, whose message
+// crosses the bus by transport.
+func multiFrameID(id uint32, transport icd.TransportVariant) *icd.Identifier {
+	return &icd.Identifier{Variant: icd.CANIdentifier{
+		ID:        id,
+		Extended:  true,
+		Transport: icd.Transport{Variant: transport},
+	}}
 }
 
 var _ = Describe("Service", func() {
@@ -64,10 +81,12 @@ var _ = Describe("Service", func() {
 		svc   *can.Service
 		tasks *tasktestutil.Tasks
 		// engine holds Speed (0x100), Torque (a CAN FD frame, 0x101), and Plain (no
-		// CAN identifier). body holds Door (0x100) and Window (0x200).
-		engine, body          icd.ICD
+		// CAN identifier). body holds Door (0x100) and Window (0x200). vessel holds
+		// Faults (a J1939 message) and Position (an NMEA 2000 fast packet).
+		engine, body, vessel  icd.ICD
 		speed, torque, plain  icd.Message
 		door, window          icd.Message
+		faults, position      icd.Message
 		classic, fd, listener canbus.Key
 		// commands are the command channels that the targets of a write config bind,
 		// in order.
@@ -79,7 +98,7 @@ var _ = Describe("Service", func() {
 	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
 		b.Name = name
-		b.Rack = rackSvc.EmbeddedKey
+		b.Rack = services.Rack.EmbeddedKey
 		b.Adapter = canbus.Adapter{Variant: canbus.SocketcanAdapter{Interface: "can0"}}
 		b.Bitrate = 500000
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -108,8 +127,7 @@ var _ = Describe("Service", func() {
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   rackSvc,
-			Device: deviceSvc,
+			Rack:   services.Rack,
 			Stores: svc.Stores(),
 		}))
 		speed = canMessage("Speed", canID(0x100, false))
@@ -117,8 +135,14 @@ var _ = Describe("Service", func() {
 		plain = canMessage("Plain", nil)
 		door = canMessage("Door", canID(0x100, false))
 		window = canMessage("Window", canID(0x200, false))
+		faults = canMessage("Faults", multiFrameID(0x18FECA00, icd.J1939Transport{}))
+		position = canMessage(
+			"Position",
+			multiFrameID(0x0DF80500, icd.FastPacketTransport{}),
+		)
 		engine = createICD(ctx, "Engine", speed, torque, plain)
 		body = createICD(ctx, "Body", door, window)
+		vessel = createICD(ctx, "Vessel", faults, position)
 		classic = createBus(ctx, "Bus", canbus.Bus{})
 		fd = createBus(ctx, "FD bus", canbus.Bus{Fd: &canbus.FD{DataBitrate: 2000000}})
 		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
@@ -212,10 +236,11 @@ var _ = Describe("Service", func() {
 		})).To(Succeed())
 	}
 
-	It("Should store the configs of CAN read and write tasks", func() {
+	It("Should store the configs of CAN read, write, and scan tasks", func() {
 		Expect(svc.Read.Type()).To(Equal("can_read"))
 		Expect(svc.Write.Type()).To(Equal("can_write"))
-		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
+		Expect(svc.Scan.Type()).To(Equal("can_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
 	})
 
 	It("Should reference the bus and the ICDs of each config", func() {
@@ -243,6 +268,12 @@ var _ = Describe("Service", func() {
 				fd, entry(engine, speed, torque), entry(body, window),
 			)))
 			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(HaveLen(2))
+		})
+
+		It("Should save J1939 messages and fast packets", func(ctx SpecContext) {
+			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+				classic, entry(vessel, faults, position),
+			)))
 		})
 
 		It("Should skip a disabled entry", func(ctx SpecContext) {
@@ -448,6 +479,57 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It(
+		"Should hash the config of a task whose bus does not exist",
+		func(ctx SpecContext) {
+			cfg := can.ReadConfig{Device: new(uuid.New())}
+			cfg.SetKey(uuid.New())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[uuid.UUID, *can.ReadConfig](tx).Set(ctx, &cfg)
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Read.Hash(ctx, db, cfg.GorpKey()))).ToNot(BeEmpty())
+		},
+	)
+
+	It(
+		"Should report a task that no longer fits its bus after an edit to the bus",
+		func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(
+				ctx, svc.Write, writeConfig(classic, engine, speed),
+			))
+			setListenOnly := func(on bool) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Buses.NewWriter(tx).Apply(
+						ctx,
+						classic,
+						canbus.NewSetAction(canbus.SetPayload{
+							Path: []string{"listen_only"}, Value: on,
+						}),
+					)
+				})).To(Succeed())
+			}
+			setListenOnly(true)
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring("CAN bus Bus is listen-only"))
+			setListenOnly(false)
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		},
+	)
+
+	It("Should refuse to delete a bus that a task uses", func(ctx SpecContext) {
+		MustSucceed(
+			tasks.Create(ctx, svc.Read, readConfig(classic, entry(engine, speed))),
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Buses.NewWriter(tx).Delete(ctx, classic)
+		})).To(MatchError(ContainSubstring("references it through device")))
+	})
+
 	Describe("Write", func() {
 		It("Should save classic and CAN FD messages on a CAN FD device", func(
 			ctx SpecContext,
@@ -539,6 +621,57 @@ var _ = Describe("Service", func() {
 					return writeConfig(classic, engine, torque)
 				}, "targets.0.message.message: message Torque of ICD Engine is a "+
 					"CAN FD frame, but CAN bus Bus has no CAN FD"),
+			Entry("that sends a J1939 message", func() msgpack.EncodedJSON {
+				return writeConfig(classic, vessel, faults)
+			}, "targets.0.message.message: message Faults of ICD Vessel is a J1939 "+
+				"message, but a CAN write task sends only messages of one frame"),
+			Entry("that sends a fast packet", func() msgpack.EncodedJSON {
+				return writeConfig(classic, vessel, position)
+			}, "targets.0.message.message: message Position of ICD Vessel is an NMEA "+
+				"2000 fast packet, but a CAN write task sends only messages of one "+
+				"frame"),
 		)
 	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		return bustestutil.Devices{
+			Services: services,
+			Stores:   []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				d := canbus.Bus{
+					Key:  key,
+					Rack: rack,
+					Name: "Bus",
+					Adapter: canbus.Adapter{
+						Variant: canbus.SocketcanAdapter{Interface: "can0"},
+					},
+					Bitrate: 500000,
+				}
+				return svc.Buses.NewWriter(tx).Create(ctx, &d)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := canbus.NewSetAction(canbus.SetPayload(set))
+				return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"bitrate"}, Value: 1000000},
+)
