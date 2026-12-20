@@ -938,7 +938,7 @@ func (s span) checkStamps(
 			return 0, 0, false, errors.Wrapf(io.ErrUnexpectedEOF,
 				"read of %d bytes at %d, past %d", len(b), off, com.Length)
 		default:
-			err = com.ReadStored(f, b, off)
+			err = rd.ReadStored(f, com, b, off)
 		}
 		if err != nil {
 			return 0, 0, false, err
@@ -988,6 +988,7 @@ func density(cfg segment.Config) int64 {
 type streamReader struct {
 	c   segment.Committed
 	f   io.ReaderAt
+	rd  *segment.Reader
 	buf []byte
 	// off is the stream offset of buf.
 	off int64
@@ -1000,8 +1001,9 @@ func newStreamReader(
 	length int64,
 ) *streamReader {
 	return &streamReader{
-		c: segment.Committed{Config: cfg, Key: key, Length: length},
-		f: f,
+		c:  segment.Committed{Config: cfg, Key: key, Length: length},
+		f:  f,
+		rd: segment.NewReader(nil),
 	}
 }
 
@@ -1020,7 +1022,7 @@ func (r *streamReader) at(off int64, n int) ([]byte, error) {
 	if off < r.off || off+int64(n) > r.off+int64(len(r.buf)) {
 		size := max(int64(n), min(segment.BlockSize, r.c.Length-off))
 		r.buf = slices.Grow(r.buf[:0], int(size))[:size]
-		if err := r.c.ReadStored(r.f, r.buf, off); err != nil {
+		if err := r.rd.ReadStored(r.f, r.c, r.buf, off); err != nil {
 			r.buf = r.buf[:0]
 			return nil, err
 		}

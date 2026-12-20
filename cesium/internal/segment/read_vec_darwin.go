@@ -11,12 +11,10 @@ package segment
 
 import "golang.org/x/sys/unix"
 
-// sysIovecs holds nothing: unix.Preadv builds the iovec list of each preadv.
-type sysIovecs struct{}
+// sysPreadv holds nothing: unix.Preadv builds the iovec list of each preadv.
+type sysPreadv struct{}
 
-// preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
-// waits for the poller, which a regular file does not use.
-func (v *vecRead) preadv(fd uintptr) bool {
-	v.n, v.err = unix.Preadv(int(fd), v.iovs, v.at)
-	return true
+// preadv reads into iovs at file offset at in one preadv.
+func (sysPreadv) preadv(fd uintptr, iovs [][]byte, at int64) (int, error) {
+	return unix.Preadv(int(fd), iovs, at)
 }
