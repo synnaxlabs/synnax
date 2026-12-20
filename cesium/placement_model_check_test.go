@@ -55,7 +55,11 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			idx := GenerateChannelKey()
 			keys := make([]cesium.ChannelKey, 2+rng.IntN(2))
 			channels := make([]cesium.Channel, 1, 1+len(keys))
-			channels[0] = cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT}
+			channels[0] = cesium.Channel{
+				Key:      idx,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
 			for k := range keys {
 				keys[k] = GenerateChannelKey()
 				channels = append(
