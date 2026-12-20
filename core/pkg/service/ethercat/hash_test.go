@@ -115,11 +115,16 @@ var _ = Describe("Module edits", func() {
 		return t.ConfigHash
 	}
 
-	for name, store := range map[string]func() config.Store{
-		"read":  func() config.Store { return svc.Read },
-		"write": func() config.Store { return svc.Write },
-	} {
-		Context("On a "+name+" task", func() {
+	for _, kind := range []string{"read", "write"} {
+		Context("On a "+kind+" task", func() {
+			// The service opens after Ginkgo builds the tree.
+			store := func() config.Store {
+				if kind == "read" {
+					return svc.Read
+				}
+				return svc.Write
+			}
+
 			It("Should change the config hash with the interface of the master", func(
 				ctx SpecContext,
 			) {
