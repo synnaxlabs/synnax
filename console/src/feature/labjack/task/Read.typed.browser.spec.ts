@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -125,6 +126,11 @@ describe("Read with typed devices", () => {
     const { identifier } = await client.labjack.devices.retrieve({ key });
     const first = await deploy(key, [createAnalogReadChannel("AIN0")]);
     const ain0 = await client.channels.retrieve(first.config.channels[0].channel);
+    await client.tasks.delete(first.key);
+    await client.labjack.devices.dispatch(
+      key,
+      labjack.device.set({ path: ["ports", "analog_input"], value: {} }),
+    );
     await client.channels.delete(ain0.key);
     const unmount = await failDeploy(key, [createAnalogReadChannel("AIN0")]);
     await screen.findByText(takenIndexMessage(`${identifier}_time`));
