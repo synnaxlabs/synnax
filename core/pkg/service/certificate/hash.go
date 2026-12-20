@@ -24,8 +24,8 @@ func HashedTables() []string { return append(secret.HashedTables(), tableName) }
 // Hash writes to h the chain of each certificate with keys, read through snap, and when
 // its private key last changed, so a new chain or private key changes the hash and a
 // rename does not. A file certificate writes neither, because its paths never change
-// and the Core cannot see a change to its files. For a key that no certificate has, it
-// writes only that the certificate is absent.
+// and the Core learns of a change to its files only after a Driver reads them. For a
+// key that no certificate has, it writes only that the certificate is absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
