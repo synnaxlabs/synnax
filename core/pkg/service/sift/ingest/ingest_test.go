@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -1609,6 +1610,94 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
+			It("Should send each value written before its stamps once, at its "+
+				"stamp, once storage holds the stamp", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
+				values := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(1),
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(values.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(1.0, 2.0, 3.0),
+				)))).To(BeTrue())
+				Consistently(chPoints, 200*time.Millisecond, 10*time.Millisecond).
+					Should(BeEmpty())
+				stamps := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{idx.Key()},
+					Start:          at(1),
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(stamps.Write(frame.NewUnary(
+					idx.Key(),
+					telem.NewSeries([]telem.TimeStamp{at(1), at(2), at(3)}),
+				)))).To(BeTrue())
+				_, authorized := MustSucceed2(stamps.Commit())
+				Expect(authorized).To(BeTrue())
+				_, authorized = MustSucceed2(values.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(values.Close()).To(Succeed())
+				Expect(stamps.Close()).To(Succeed())
+				want := []fake.Point{
+					point(at(1), 1.0),
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+				}
+				Eventually(chPoints).Should(Equal(want))
+				Expect(stop()).To(Succeed())
+				Expect(chPoints()).To(Equal(want))
+				// Points keeps one value per time, so the count shows each value went
+				// once.
+				Expect(rec.samples()).To(BeEquivalentTo(len(want)))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send none of the values that a writer drops when it closes "+
+				"before their stamps", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				values := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(1),
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(values.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(1.0, 2.0, 3.0),
+				)))).To(BeTrue())
+				Expect(values.Close()).To(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("count 3")),
+				))
+				// The stamps of the dropped values come after the close.
+				write(ctx, idx, []telem.TimeStamp{at(1), at(2), at(3)},
+					map[channel.Key]telem.Series{
+						other.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
+					})
+				otherPoints := func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}
+				Eventually(otherPoints).Should(HaveLen(3))
+				Expect(stop()).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
+				Expect(rec.samples()).To(BeEquivalentTo(3))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
 			DescribeTable(
 				"Should send the values of a channel that its writer commits "+
 					"late",
@@ -1824,7 +1913,10 @@ var _ = Describe("Engine", func() {
 					ch.Key(),
 					telem.NewSeriesV(1.0, 2.0),
 				)))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
+				Expect(w.Close()).To(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("count 2")),
+				))
 				behind := func() ingest.ChannelPositions { return rec.last().Behind }
 				Eventually(behind).Should(HaveKey(ch.Key()))
 				Expect(rec.retryErrors()).To(BeEmpty())
