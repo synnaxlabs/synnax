@@ -48,18 +48,14 @@ func (n Node) Close() error {
 	return err
 }
 
-// CreateChannels assigns keys to channels and creates their storage channels. It
-// returns the channels with their keys, in the same order as the input.
+// CreateChannels assigns keys to channels and records them for the framer. It returns
+// the channels with their keys, in the same order as the input.
 func (n Node) CreateChannels(
 	ctx context.Context,
 	channels []channel.Channel,
 ) ([]channel.Channel, error) {
 	allocated, err := n.Channel.Allocate(ctx, channels)
 	if err != nil {
-		return nil, err
-	}
-	stored := channel.ToStorage(allocated)
-	if err = n.Storage.TS.CreateChannel(ctx, stored...); err != nil {
 		return nil, err
 	}
 	n.records.add(allocated)

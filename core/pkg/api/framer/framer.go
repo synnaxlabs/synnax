@@ -574,15 +574,14 @@ func unopenedIndexes(channels []channel.Channel) channel.Keys {
 	}
 	var (
 		keys    = set.New(channel.KeysFromChannels(channels)...)
-		stored  = distchannel.ToStorage(dist)
-		stamped = distchannel.StampedIndexes(stored)
+		stamped = distchannel.StampedIndexes(dist)
 		indexes channel.Keys
 	)
-	for _, ch := range stored {
-		index, ok := stamped[ch.Key]
-		if k := channel.Key(index); ok && !keys.Contains(k) {
-			keys.Add(k)
-			indexes = append(indexes, k)
+	for _, ch := range dist {
+		index, ok := stamped[ch.Key()]
+		if ok && !keys.Contains(index) {
+			keys.Add(index)
+			indexes = append(indexes, index)
 		}
 	}
 	return indexes

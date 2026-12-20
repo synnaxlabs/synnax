@@ -21,26 +21,26 @@ import (
 // lacks. indexes maps each data channel to its index. An added index takes the highest
 // authority of the data channels it indexes, since a write to a data channel needs a
 // write to its index. cfg must hold one authority per key.
-func withIndexes(cfg Config, indexes map[cesium.ChannelKey]cesium.ChannelKey) Config {
+func withIndexes(cfg Config, indexes map[channel.Key]channel.Key) Config {
 	var (
 		n        = len(cfg.Keys)
 		existing = set.New(cfg.Keys...)
 		added    map[channel.Key]int
 	)
 	for i := range n {
-		idx, ok := indexes[uint32(cfg.Keys[i])]
-		if !ok || existing.Contains(channel.Key(idx)) {
+		idx, ok := indexes[cfg.Keys[i]]
+		if !ok || existing.Contains(idx) {
 			continue
 		}
-		if j, ok := added[channel.Key(idx)]; ok {
+		if j, ok := added[idx]; ok {
 			cfg.Authorities[j] = max(cfg.Authorities[j], cfg.Authorities[i])
 			continue
 		}
 		if added == nil {
 			added = make(map[channel.Key]int)
 		}
-		added[channel.Key(idx)] = len(cfg.Keys)
-		cfg.Keys = append(cfg.Keys, channel.Key(idx))
+		added[idx] = len(cfg.Keys)
+		cfg.Keys = append(cfg.Keys, idx)
 		cfg.Authorities = append(cfg.Authorities, cfg.Authorities[i])
 	}
 	return cfg
@@ -72,13 +72,14 @@ type stampGroup struct {
 // after start.
 func newIndexStamper(
 	keys []cesium.ChannelKey,
-	indexes map[cesium.ChannelKey]cesium.ChannelKey,
+	indexes map[channel.Key]channel.Key,
 	start telem.TimeStamp,
 ) *indexStamper {
 	written := set.New(keys...)
 	st := &indexStamper{groupOf: make(map[cesium.ChannelKey]*stampGroup)}
 	for _, k := range keys {
-		idx, ok := indexes[k]
+		index, ok := indexes[channel.Key(k)]
+		idx := cesium.ChannelKey(index)
 		if !ok || !written.Contains(idx) {
 			continue
 		}

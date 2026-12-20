@@ -31,6 +31,16 @@ func NewReads(ins alamos.Instrumentation, ch channel.Channel) *Reads {
 	return &Reads{ins: ins, ch: ch, resolver: newOffsetResolver(ch.DataType, ins, nil)}
 }
 
+// CheckIteratorConfig returns the error that OpenIterator returns for cfgs, or nil
+// when OpenIterator takes them.
+func CheckIteratorConfig(cfgs ...IteratorConfig) error {
+	_, err := config.New(defaultIteratorConfig, cfgs...)
+	return err
+}
+
+// defaultIteratorConfig is the config that the configs of an open override.
+var defaultIteratorConfig = IteratorConfig{AutoChunkSize: 1e5}
+
 // OpenIterator opens an iterator over the channel, whose cursors src opens, and which
 // takes its stamps from idx.
 func (r *Reads) OpenIterator(
@@ -38,7 +48,7 @@ func (r *Reads) OpenIterator(
 	idx *index.Domain,
 	cfgs ...IteratorConfig,
 ) (*Iterator, error) {
-	cfg, err := config.New(IteratorConfig{AutoChunkSize: 1e5}, cfgs...)
+	cfg, err := config.New(defaultIteratorConfig, cfgs...)
 	if err != nil {
 		return nil, err
 	}

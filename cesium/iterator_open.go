@@ -52,6 +52,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Reduction:     cfg.Reduction,
 			Cache:         cache,
 		}
+		if err = unary.CheckIteratorConfig(it.late); err != nil {
+			return nil, err
+		}
 	}
 	it.clocks = it.clockArr[:0]
 	if len(cfg.Timed) > 0 {
