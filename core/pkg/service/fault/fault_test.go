@@ -201,6 +201,25 @@ var _ = Describe("Reporter", func() {
 			)))
 	})
 
+	It("Should raise one status for each channel whose samples a failed sync took "+
+		"back, also when the log sync failed", func(ctx SpecContext) {
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(errors.Join(
+			samplesTakenBack(7, errors.New("disk failed")),
+			samplesTakenBack(9, cesium.ErrLogSyncFailed),
+		))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/7").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 7"),
+				ContainSubstring("disk failed"),
+			)))
+		Eventually(raised).WithArguments(ctx, "storage_fault/samples_taken_back/9").
+			Should(HaveField("Description", SatisfyAll(
+				ContainSubstring("samples of channel 9"),
+				Not(ContainSubstring("disk failed")),
+			)))
+	})
+
 	It("Should raise one status for a join with a member that is not a channel error",
 		func(ctx SpecContext) {
 			reporter.Bind(store.db, store.statuses)
@@ -591,6 +610,16 @@ func (t failingTx) Commit(ctx context.Context, opts ...any) error {
 		return errors.New("commit failed")
 	}
 	return t.Tx.Commit(ctx, opts...)
+}
+
+// samplesTakenBack returns the error of a take back of samples of the channel with key
+// after a sync that failed with cause.
+func samplesTakenBack(key cesium.ChannelKey, cause error) error {
+	return cesium.ChannelError{
+		Key: key,
+		Err: errors.Mark(errors.Wrap(cause, "took back the samples"),
+			cesium.ErrSamplesTakenBack),
+	}
 }
 
 // samplesDropped returns the error of a drop of count samples of the channel with key.

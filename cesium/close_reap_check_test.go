@@ -166,6 +166,33 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			MustSucceed2(e.clean.Commit(ctx, nil))
 			Expect(e.clean.Sync(ctx)).To(Succeed())
 		}
+		// split sends the report of the samples that the failed sync takes back to
+		// taken,
+		// and each other report to handled.
+		split := func(handled, taken chan error) func(error) {
+			return func(err error) {
+				if xerrors.Is(err, cesium.ErrSamplesTakenBack) {
+					taken <- err
+					return
+				}
+				handled <- err
+			}
+		}
+		// expectTaken expects the one report of the commit of faulted that the failed
+		// sync takes back, which readers may have seen.
+		expectTaken := func(e *reapEnv, taken chan error) {
+			GinkgoHelper()
+			var got error
+			Eventually(taken).Should(Receive(&got))
+			Expect(got).To(MatchError(errSyncFault))
+			Expect(got).To(MatchError(ContainSubstring("took back the samples from")))
+			for _, key := range []cesium.ChannelKey{e.idx, e.data} {
+				Expect(
+					got,
+				).To(MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))))
+			}
+			Expect(taken).ToNot(Receive())
+		}
 		shut := func(ctx context.Context, e *reapEnv) {
 			GinkgoHelper()
 			e.release()
@@ -176,10 +203,11 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 
 		It("Should return only the writer's own error from its Close, and hand the "+
 			"unlink fault to the handler as a failed clean", func(ctx SpecContext) {
-			handled := make(chan error, 8)
-			e := setup(ctx, func(err error) { handled <- err })
+			handled, taken := make(chan error, 8), make(chan error, 8)
+			e := setup(ctx, split(handled, taken))
 			e.faults.segmentRemoves.Store(true)
 			discard(ctx, e)
+			expectTaken(e, taken)
 			err := e.faulted.Close(ctx)
 			Expect(err).To(MatchError(errSyncFault))
 			Expect(err).ToNot(MatchError(errRemoveFault))
@@ -206,10 +234,11 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 		It("Should unlink the dead segments that it can, name only the failed one, "+
 			"and leave the rest to the orphan pass of the next Open",
 			func(ctx SpecContext) {
-				handled := make(chan error, 8)
-				e := setup(ctx, func(err error) { handled <- err })
+				handled, taken := make(chan error, 8), make(chan error, 8)
+				e := setup(ctx, split(handled, taken))
 				e.part.Store(true)
 				discard(ctx, e)
+				expectTaken(e, taken)
 				Expect(e.clean.Close(ctx)).To(Succeed())
 				var got error
 				Eventually(handled).Should(Receive(&got))

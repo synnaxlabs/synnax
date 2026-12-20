@@ -1,0 +1,9 @@
+[
+  {
+    "module": "cesium",
+    "package": "github.com/synnaxlabs/cesium",
+    "receiver": "Writer",
+    "name": "SyncDue",
+    "caller": "sy-6579-open-only-the-new-layout"
+  }
+]

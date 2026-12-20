@@ -39,6 +39,7 @@ const (
 	metadataKey   = "storage_fault/metadata"
 	tornKey       = "storage_fault/torn"
 	droppedKey    = "storage_fault/samples_dropped"
+	takenBackKey  = "storage_fault/samples_taken_back"
 	missingKey    = "storage_fault/missing_file"
 	placeKey      = "storage_fault/place"
 	truncateKey   = "storage_fault/truncate"
@@ -121,7 +122,7 @@ func channelMembers(err error) []error {
 		return []error{err}
 	}
 	for _, member := range members {
-		if _, ok := member.(cesium.ChannelError); !ok {
+		if _, ok := errors.AsType[cesium.ChannelError](member); !ok {
 			return []error{err}
 		}
 	}
@@ -305,6 +306,19 @@ func build(err error) status.Status[any] {
 				"switching, and writes fail when that last log fills. Check the free "+
 				"space and the health of the disk that holds the storage directory. "+
 				"A later checkpoint that succeeds clears this status. %s",
+			err.Error(),
+		)
+	case errors.Is(err, cesium.ErrSamplesTakenBack):
+		// A lost log sync also comes here, so the status names each channel.
+		key := channelKey(err)
+		st.Key = takenBackKey + "/" + key
+		st.Message = "Lost samples that a failed sync took back"
+		st.Description = fmt.Sprintf(
+			"A sync of the storage failed, so storage took back samples of channel "+
+				"%s that a writer committed and that reads may have returned. They "+
+				"are not stored. Check the free space and the health of the disk "+
+				"that holds the storage directory, then delete this status. %s",
+			key,
 			err.Error(),
 		)
 	case errors.Is(err, cesium.ErrLogSyncFailed):

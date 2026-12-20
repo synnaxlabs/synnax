@@ -475,6 +475,25 @@ func (f holdSyncFile) Sync() error {
 	return f.File.Sync()
 }
 
+// holdSyncFS holds every file sync of the file system that it wraps with h.
+type holdSyncFS struct {
+	fs.FS
+	h *syncHold
+}
+
+func (f holdSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return holdSyncFS{FS: sub, h: f.h}, err
+}
+
+func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return holdSyncFile{File: file, h: f.h}, nil
+}
+
 // holdChannelSyncFS holds the syncs of the channel files of the file system that it
 // wraps with h, so a call that syncs the pointer log does not wait for the hold.
 type holdChannelSyncFS struct {

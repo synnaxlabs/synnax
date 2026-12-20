@@ -297,8 +297,9 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			stamps := make([]telem.TimeStamp, per)
 			// A commit seals the segment of data once its samples pass the cap, and the
 			// next write creates a new segment. sealed is the number of samples of
-			// the full segment before that write.
-			sealed := 0
+			// the full segment before that write. The commit that seals asks for a
+			// Sync before it returns, and the Sync makes the full segment durable.
+			sealed, synced := 0, 0
 			for n := 0; segments(fs) < 2; n++ {
 				Expect(n).To(BeNumerically("<", 32))
 				sealed = n * per
@@ -310,8 +311,15 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 					telem.NewSeries(values(sealed, sealed+per)),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+					synced++
+				default:
+				}
 			}
 			Expect(segments(fs)).To(Equal(2))
+			Expect(synced).To(BeNumerically(">=", 1))
 			Expect(read(ctx, stamp(sealed).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed, sealed+5)))
 			failing.Store(true)
