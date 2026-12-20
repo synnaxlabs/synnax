@@ -35,6 +35,7 @@
 
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
+#include "driver/can/joiner.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 
@@ -294,6 +295,27 @@ TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
     );
 }
 
+/// @brief it should open the socket of a read task of a J1939 message with the filters
+/// of the message and of the J1939 transport protocol.
+TEST_F(CANConfigure, OpensReadSocketWithFiltersOfJ1939) {
+    const synnax::icd::CANIdentifier can{
+        .id = 0x18FECA00,
+        .extended = true,
+        .transport = synnax::icd::J1939Transport{},
+    };
+    const auto ic = this->create_icd({can});
+    const auto tsk = this->configure(
+        READ_TASK_TYPE,
+        this->read(ic, ic.messages[0]).to_json()
+    );
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    tsk->stop(false);
+    const auto filters = this->backend->filters();
+    ASSERT_NE(std::ranges::find(filters, port_filters({selector(can)})), filters.end());
+}
+
 /// @brief it should send the frame of a target with a period, with the identifier of
 /// its message and the default of its field.
 TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
@@ -308,6 +330,35 @@ TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
     ASSERT_EVENTUALLY_GE(this->backend->sent().size(), 2U);
     tsk->stop(false);
     ASSERT_EQ(this->backend->sent()[0], testutil::data_frame(0x321, {9}));
+}
+
+/// @brief it should set the status of the bus while a read or a write task holds it
+/// open, and after the task stops.
+TEST_F(CANConfigure, SetsStatusOfBus) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 0x123}}, 9);
+    const auto &m = ic.messages[0];
+    for (const auto &[type, cfg]: std::vector<std::pair<std::string, x::json::json>>{
+             {READ_TASK_TYPE, this->read(ic, m).to_json()},
+             {WRITE_TASK_TYPE, this->write(ic, m).to_json()},
+         }) {
+        this->ctx->clear();
+        auto tsk = this->configure(type, cfg);
+        ASSERT_NE(tsk, nullptr);
+        synnax::task::Command start{.type = "start", .key = "start"};
+        tsk->exec(start, this->cancel);
+        const auto message = [this] {
+            const auto all = this->ctx->device_snapshot();
+            return all.empty() ? "" : all.back().message;
+        };
+        ASSERT_EVENTUALLY_EQ(message(), "Connected");
+        const auto status = this->ctx->device_snapshot().back();
+        ASSERT_EQ(status.owner, synnax::can::bus::resource_id(this->dev.key));
+        ASSERT_EQ(status.details["bus"], this->dev.key.to_string());
+        ASSERT_EQ(status.details["state"], synnax::can::bus::STATE_ERROR_ACTIVE);
+        tsk->stop(false);
+        tsk.reset();
+        ASSERT_EVENTUALLY_EQ(message(), "Bus not connected");
+    }
 }
 
 /// @brief it should refuse a write task on a listen-only bus, and name the bus.

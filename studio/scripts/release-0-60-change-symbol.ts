@@ -204,7 +204,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     await session.click(change, { text: true });
     const group = drawer
-      .locator(".lyra-tabs__tab")
+      .locator(".console-schematic__symbols-groups-item")
       .filter({ hasText: "Valves" })
       .first();
     await session.waitFor(group);

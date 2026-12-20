@@ -109,13 +109,15 @@ public:
 
     /// @brief sends on t the messages of fr for each target with no period, as
     /// icd::Writer::write encodes them, and keeps the last good command of each field
-    /// of a target with a period.
+    /// of a target with a period. When the write fails, each target with no period that
+    /// binds a channel of fr drops each command that waits for the first command of
+    /// another field, as icd::Writer::drop_waiting does.
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
     /// nothing, and a target with no period then keeps no command of fr.
-    /// @param taken when not null, gets each command from before fr that the write
-    /// dropped with a failed message: one that waited for the first command of another
-    /// field and went out in no message before.
+    /// @param taken when not null, gets each command that the write dropped when it
+    /// failed, of a field with no good command in fr: one that waited for the first
+    /// command of another field and went out in no message before.
     /// @returns a warning about the first command that a field refused, and the error
     /// that closes t, after which the write sends nothing more, or else the first error
     /// of an encode, of the transport bytes, or of a write that t refuses. The error of

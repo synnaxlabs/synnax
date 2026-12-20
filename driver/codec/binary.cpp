@@ -203,6 +203,8 @@ double raw_value(const Encoding e, const std::uint64_t raw) {
 
 constexpr std::uint32_t MAX_STANDARD_CAN_ID = 0x7FF;
 constexpr std::uint32_t MAX_EXTENDED_CAN_ID = 0x1FFFFFFF;
+/// @brief J1939_PRIORITY holds the bits of a J1939 identifier that give the priority.
+constexpr std::uint32_t J1939_PRIORITY = 0x1C000000;
 /// @brief EXTENDED_BIT marks an extended identifier in the keys of Binary::exact.
 constexpr std::uint32_t EXTENDED_BIT = 1U << 31;
 
@@ -447,7 +449,10 @@ x::errors::Error Binary::route_can(const icd::CANIdentifier &id, const std::size
             "message " + name + ": identifier: id " + hex(id.id) +
                 " exceeds the maximum " + hex(width)
         );
-    const std::uint32_t mask = id.mask.value_or(width) & width;
+    std::uint32_t mask = id.mask.value_or(width) & width;
+    // The J1939-21 transport protocol does not carry the priority of a message.
+    if (std::holds_alternative<icd::J1939Transport>(id.transport))
+        mask &= ~J1939_PRIORITY;
     const Masked rule{
         .id = id.id & mask,
         .mask = mask,

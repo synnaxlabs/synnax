@@ -88,10 +88,10 @@ const bus = await client.can.buses.create({
   </Fragment>
 </Client.Tabs>
 
-The Driver opens the interface when the first task on the bus starts. All tasks on the
-bus share this connection, so many tasks can run on one bus. The Driver closes the
-interface when the last task on the bus stops. When the interface is down or fails, the
-tasks keep running, and the Driver tries again to open the interface.
+The Driver opens the interface when the first task on the bus starts, and closes it when
+the last one stops. All tasks on the bus share it, so many tasks can run on one bus. Two
+buses cannot use one interface. When the interface is down or fails, the tasks keep
+running, and the Driver tries again to open the interface.
 
 <Divider.Divider x />
 
@@ -145,7 +145,33 @@ await client.can.buses.delete(bus.key);
   </Fragment>
 </Client.Tabs>
 
-For the status of a bus, pass `include_status=True`.
+<Divider.Divider x />
+
+## Bus status
+
+While a task on the bus runs, the Driver reports the health of the bus. The Console
+shows it as a dot in the list of buses, and as a badge on the selected bus. Hover over
+either one for the details.
+
+| Message                | Meaning                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- |
+| Connected              | The bus works.                                                              |
+| Bus errors             | The controller counts many errors.                                          |
+| Error passive          | The controller counted too many errors to signal new ones.                  |
+| Bus off                | The controller left the bus after too many errors. No frame goes in or out. |
+| Adapter not found      | The computer has no interface with the name in **Interface**.               |
+| Adapter not ready      | The interface is down, or its settings do not match the bus.                |
+| Bus not connected      | The last task on the bus stopped.                                           |
+| Waiting for the Driver | No task opened the bus since you created it.                                |
+
+In a client, pass `include_status=True`. The status details also count the error frames
+on the bus, the frames that the computer dropped, and the frames that the adapter lost.
+
+**After a bus-off**, the Driver restarts the controller by itself: it takes the
+interface down and up, first after 100 ms, then up to 5 s apart. Other programs that use
+the interface see it go down for a moment. The restart needs the Linux capability
+`CAP_NET_ADMIN`, which the Driver service does not have by default. Without it, the
+status gives the command to run.
 
 <Divider.Divider x />
 
@@ -153,7 +179,7 @@ For the status of a bus, pass `include_status=True`.
 
 <Problem.List>
 
-<Problem.Item message={"there is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
+<Problem.Item message={"There is no network interface named <interface>. Check that the CAN adapter is plugged in and its kernel driver is loaded."}>
 <Problem.Cause>
 
 The Driver's computer has no interface with this name.
@@ -166,7 +192,7 @@ Check the name with `ip link show`.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> is down. Bring it up with: <command>"}>
+<Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
 The interface exists, but it is not up.
@@ -179,7 +205,7 @@ Run the command in the message.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<interface> runs at <rate> bit/s, but the device sets <rate> bit/s. Change the bitrate of the device, or run: <command>"}>
+<Problem.Item message={"<interface> runs at <rate> bit/s, but the bus sets <rate> bit/s. Change the bitrate of the bus, or run `<command>` as root."}>
 <Problem.Cause>
 
 A bus setting does not match the interface. CAN FD, the data bitrate, and listen-only
@@ -195,7 +221,7 @@ Change the bus in Synnax, or run the command in the message.
 
 <Problem.Item
   message={
-    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, then restart it with: ip link set <interface> type can restart"
+    "<interface> is bus-off after too many errors on the bus. Check the wiring, the termination, and the bitrate, and that another node acknowledges frames."
   }
 >
 <Problem.Cause>
@@ -205,12 +231,13 @@ The CAN controller stopped after too many bus errors.
 </Problem.Cause>
 <Problem.Fix>
 
-Fix the wiring, termination, or bitrate. Then run the command in the message.
+Fix the wiring, termination, or bitrate. The Driver then restarts the controller. If the
+message says that the Driver cannot, run the command in the message.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"the kernel of this host has no CAN support. Load it with: modprobe can_raw"}>
+<Problem.Item message={"The kernel of this host has no CAN support. Run `modprobe can_raw` as root."}>
 <Problem.Cause>
 
 The kernel has no CAN modules loaded.

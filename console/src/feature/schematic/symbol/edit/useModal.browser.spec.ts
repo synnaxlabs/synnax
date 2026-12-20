@@ -687,6 +687,29 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
     });
 
+    it("should import nothing while the discard prompt keeps the editor open", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      expect(await screen.findByText("Discard unsaved edits?")).toBeDefined();
+      fireEvent.click(findButton("Keep editing"));
+      await waitFor(() =>
+        expect(screen.queryByText("Discard unsaved edits?")).toBeNull(),
+      );
+      expect(screen.getByText("Parts")).toBeDefined();
+      // The import picks JSON files, and the loaded drawing came from an SVG pick.
+      expect(picker.lastInput().accept).not.toBe(".json");
+    });
+
+    it("should start the import once the discard prompt drops the edits", async () => {
+      const { picker } = await openCreateModal();
+      await loadSVG(picker);
+      fireEvent.click(screen.getByRole("button", { name: "Import symbol" }));
+      fireEvent.click(await waitFor(() => findButton("Discard")));
+      await waitFor(() => expect(picker.lastInput().accept).toBe(".json"));
+      expect(screen.queryByText("Parts")).toBeNull();
+    });
+
     it("rejects a non-SVG file without opening the editor", async () => {
       const { picker } = await openCreateModal();
       await pickFile(picker, "not_an_svg.txt", "hello");
