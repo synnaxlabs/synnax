@@ -128,6 +128,12 @@ class TestInterruptedDpkg:
         assert harness.sudo_calls() == [CHECK, REPAIR]
         assert list(harness.updates.iterdir()) == []
 
+    def test_sets_the_lock_timeout_before_the_check(self, harness: Harness) -> None:
+        harness.conf.unlink()
+        result = harness.run()
+        assert result.returncode == 0, result.stderr
+        assert harness.sudo_calls() == [f"tee {harness.conf}", CHECK, REPAIR]
+
     def test_leaves_a_dpkg_at_work_alone(self, harness: Harness) -> None:
         harness.at_work.touch()
         result = harness.run()

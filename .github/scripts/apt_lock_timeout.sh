@@ -13,8 +13,8 @@
 # fail at once. unattended-upgrades on a runner can hold the lock when a job starts. The
 # setting is in the apt config, so the apt-get that Playwright runs also waits.
 #
-# Also finishes the work of a dpkg that was cut short, such as by a shutdown of the host.
-# Until then, each apt-get install on the host fails, in every job.
+# Also finishes the work of a dpkg that was cut short, such as by a shutdown of the
+# host. Until then, each apt-get install on the host fails, in every job.
 #
 # Environment: APT_CONF_FILE (optional) names the config file to write, and
 # DPKG_UPDATES_DIR (optional) the directory where dpkg keeps its unfinished work.
