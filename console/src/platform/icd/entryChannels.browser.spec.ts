@@ -194,11 +194,12 @@ describe("ICD.configureEntries", () => {
 
     it("should give the fields that each multiplexor value selects an index named after it", async () => {
       const dev = { name: uniqueName("port") };
-      const { speed, torque } = await deploy(
+      const { speed, torque, power } = await deploy(
         await createModeEntry(
           client,
           createModeField("speed", 1, [1]),
           createModeField("torque", 1, [10, 2]),
+          createModeField("power", 1, [7, 3, 5, 4]),
         ),
         dev,
       );
@@ -209,6 +210,10 @@ describe("ICD.configureEntries", () => {
       expect(torque).toMatchObject({
         name: `${dev.name}_1_torque`,
         index: `${dev.name}_1_mode_2_10_time`,
+      });
+      expect(power).toMatchObject({
+        name: `${dev.name}_1_power`,
+        index: `${dev.name}_1_mode_3_to_5_7_time`,
       });
     });
 

@@ -91,6 +91,22 @@ const selectionKey = (field?: Field): string => {
   return selection == null ? "" : JSON.stringify(selection);
 };
 
+/**
+ * @returns sorted values as a name holds them, such as `1_4_to_7` for 1, 4, 5, 6, and
+ * 7. A DBC file can select a field at thousands of values in sequence.
+ */
+const nameOfValues = (values: number[]): string => {
+  const spans: { from: number; to: number }[] = [];
+  for (const value of values) {
+    const last = spans.at(-1);
+    if (last != null && value <= last.to + 1) last.to = value;
+    else spans.push({ from: value, to: value });
+  }
+  return spans
+    .map(({ from, to }) => (from === to ? `${from}` : `${from}_to_${to}`))
+    .join("_");
+};
+
 /** The fields that a message reads with one selection, which share an index. */
 interface Group {
   selection: string;
@@ -116,7 +132,7 @@ const groupsOf = ({ message, fields }: BoundMessage<ReadSource>): Group[] => {
     if (selection == null || groups.size === 1) return "";
     const { multiplexor, values } = selection;
     const name = message.payload.fields.find(({ key }) => key === multiplexor)?.name;
-    return channel.escapeInvalidName([name, ...values].join("_"));
+    return channel.escapeInvalidName([name, nameOfValues(values)].join("_"));
   };
   return [...groups].map(([selection, held]) => ({
     selection,
