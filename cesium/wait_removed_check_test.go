@@ -25,20 +25,21 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// holdFS refuses each Remove under the directory in refuse, and holds each Remove under
+// removeGateFS refuses each Remove under the directory in refuse, and holds each Remove
+// under
 // the directory in hold until release closes.
-type holdFS struct {
+type removeGateFS struct {
 	xfs.FS
 	dir           string
 	refuse, hold  *atomic.Pointer[string]
 	held, release chan struct{}
 }
 
-func under(name string, dir *string) bool {
+func underDir(name string, dir *string) bool {
 	return dir != nil && (name == *dir || strings.HasPrefix(name, *dir+"/"))
 }
 
-func (f *holdFS) Sub(name string) (xfs.FS, error) {
+func (f *removeGateFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
 		return nil, err
@@ -48,12 +49,12 @@ func (f *holdFS) Sub(name string) (xfs.FS, error) {
 	return &c, nil
 }
 
-func (f *holdFS) Remove(name string) error {
+func (f *removeGateFS) Remove(name string) error {
 	full := path.Join(f.dir, name)
-	if under(full, f.refuse.Load()) {
+	if underDir(full, f.refuse.Load()) {
 		return errRemoveRefused
 	}
-	if under(full, f.hold.Load()) {
+	if underDir(full, f.hold.Load()) {
 		select {
 		case f.held <- struct{}{}:
 		default:
@@ -67,7 +68,7 @@ var _ = Describe("WaitRemoved check of a key in removal", func() {
 	It("Should not end the wait on the failed removal of another key", func(
 		ctx SpecContext,
 	) {
-		fs := &holdFS{
+		fs := &removeGateFS{
 			FS:      xfs.NewMem(),
 			refuse:  &atomic.Pointer[string]{},
 			hold:    &atomic.Pointer[string]{},
