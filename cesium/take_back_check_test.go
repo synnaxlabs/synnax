@@ -298,6 +298,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 					"channel <" + strconv.Itoa(int(key)) + ">",
 				)))
 			}
+			GinkgoWriter.Printf("BESIDE-WRITE err=%v\n", besideErr)
 			if besideErr == nil {
 				// The history change of each key covers the samples at 30 s.
 				covers := func(key cesium.ChannelKey) types.GomegaMatcher {

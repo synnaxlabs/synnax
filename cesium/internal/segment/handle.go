@@ -257,16 +257,15 @@ func (h *Handle) sync() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	// The mark comes before the release, so no close finds the file dirty and unmarked.
-	if err == nil {
+	if err != nil {
+		h.fail(err)
+	} else {
 		h.synced, h.fresh = written, false
 	}
 	if dirty {
 		h.releaseLocked(false)
 	}
-	if h.failed != nil {
-		return h.failed
-	}
-	return err
+	return h.failed
 }
 
 func dir(name string) string {
