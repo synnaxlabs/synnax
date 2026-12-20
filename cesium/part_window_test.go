@@ -806,6 +806,7 @@ var _ = Describe("The parts that a read takes", func() {
 			fr := frame(100*i, 100).KeepKeys(set.New(clock1))
 			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
 			db.switchHead()
 		}
 		Expect(w.Close(ctx)).To(Succeed())
@@ -1000,6 +1001,11 @@ var _ = Describe("A frozen key over parts", func() {
 			fr = fr.Append(data1, telem.NewSeriesV(old[j]))
 			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
+			}
 		}
 		Expect(w.Close(ctx)).To(Succeed())
 		db.catchUp()
