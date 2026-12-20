@@ -119,8 +119,12 @@ func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	return n, nil
 }
 
-// labelText returns the text of the label of cfg, or "" when its variant has no label.
+// labelText returns the text that the label of cfg draws, or "" when its variant draws
+// no label. A text box stored a label that it never drew.
 func labelText(cfg v13.NodeConfig) string {
+	if _, ok := cfg.Variant.(v13.TextBoxNodeConfig); ok {
+		return ""
+	}
 	v := reflect.ValueOf(cfg.Variant)
 	if v.Kind() != reflect.Struct {
 		return ""

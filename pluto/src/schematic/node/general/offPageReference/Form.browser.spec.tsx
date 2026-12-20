@@ -104,7 +104,7 @@ describe("OffPageReferenceForm", () => {
     const Wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const values = CONFIG_Z.parse({
         variant: "off_page_reference",
-        label: { label: "Test Label" },
+        label: { text: "Test Label" },
         fillColor: initialColor,
         page: initialPage(target.key),
       });

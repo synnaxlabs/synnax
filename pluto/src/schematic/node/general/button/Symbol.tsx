@@ -15,6 +15,7 @@ import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Label } from "@/schematic/node/common/label";
 import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
@@ -22,6 +23,7 @@ import { Button as BaseButton } from "@/vis/button";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   onConfigChange,
   config: {
@@ -59,6 +61,7 @@ export const Symbol = ({
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
+        text={Label.drawnText(label, name)}
         mode={mode}
         onClick={onClick}
         onMouseDown={onMouseDown}
@@ -78,5 +81,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} text="Button" fillColor={resolve(fillColor)} />;
 };

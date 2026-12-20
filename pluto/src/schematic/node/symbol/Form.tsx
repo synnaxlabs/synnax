@@ -25,14 +25,10 @@ import { Enumeration } from "@/enumeration";
 import { Notation } from "@/notation";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
 import { Flow } from "@/schematic/flow";
-import {
-  changeBuiltin,
-  fixedEnds,
-  labelInside,
-  scalable,
-} from "@/schematic/node/builtins";
+import { fixedEnds, labelInside, scalable } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Form as NodeForm } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
@@ -139,7 +135,7 @@ const EnumerationFields = ({
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });
   const client = Synnax.use();
-  const { get } = Base.useContext();
+  const name = Label.useName();
   // A new enumeration starts as a copy of the one that the state shows.
   const draft = (): Enumeration.CreatePromptParams => {
     const cached =
@@ -147,7 +143,7 @@ const EnumerationFields = ({
         ? undefined
         : client?.enumerations.watch({ key: shown }).getCached();
     return {
-      name: get<string>(path.label.label).value.trim() || state.name,
+      name: name.trim() || state.name,
       entries: query.isLive(cached) ? cached.entries : Enumeration.createEntries(),
     };
   };
@@ -483,27 +479,10 @@ const ControlForm = (): ReactElement => {
   );
 };
 
-interface ValveSectionProps {
-  pair: Valves.Pair;
-}
-
-// A pick writes the swap as one edit, so one undo takes it back.
-const ValveSection = ({ pair }: ValveSectionProps): ReactElement => {
-  const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
-  const handleChange = (change: Partial<Valves.Pair>): void => {
-    const config = ctx.value();
-    if (config.spec.type !== "builtin") return;
-    const next = changeBuiltin(config, Valves.pick(config.spec.name, change));
-    Base.setChanged(ctx, path, config, next);
-  };
-  return (
-    <Base.Section title="Valve">
-      <Valves.Fields pairs={[pair]} onChange={handleChange} />
-    </Base.Section>
-  );
-};
-
-const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement => {
+const StyleForm = ({
+  nodeKey = "",
+  onBuiltinChange,
+}: Pick<FormProps, "nodeKey" | "onBuiltinChange">): ReactElement => {
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
@@ -512,7 +491,14 @@ const StyleForm = ({ nodeKey = "" }: Pick<FormProps, "nodeKey">): ReactElement =
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (
     <Base.Sections x>
-      {pair != null && <ValveSection pair={pair} />}
+      {ref.type === "builtin" && pair != null && (
+        <Base.Section title="Valve">
+          <Valves.Fields
+            pairs={[pair]}
+            onChange={(change) => onBuiltinChange?.(Valves.pick(ref.name, change))}
+          />
+        </Base.Section>
+      )}
       <DimensionFields
         configs={new Map([[nodeKey, config]])}
         onChange={([{ base, next }]) => {

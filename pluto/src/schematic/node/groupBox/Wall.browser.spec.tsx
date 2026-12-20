@@ -79,6 +79,8 @@ const Container = ({ wall, name }: ContainerProps): ReactElement => (
         <Node.GroupBox.spec.Node
           nodeKey="c"
           selected={false}
+          name=""
+          onNameChange={NOOP}
           onConfigChange={NOOP}
           config={schematic.groupBoxNodeConfigZ.parse({
             variant: "group_box",
@@ -448,6 +450,8 @@ describe("Container face", () => {
         nodeKey={nodeKey}
         position={position}
         selected={false}
+        name=""
+        onNameChange={NOOP}
         onConfigChange={NOOP}
         config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
       />

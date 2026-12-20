@@ -86,6 +86,7 @@ const renderEdge = (
   onChange = vi.fn(),
   config = spec.defaultConfig(),
   highlighted = false,
+  { name = "", onNameChange = vi.fn() } = {},
 ) => {
   const lines = Lines.createStore();
   const flow: RefObject<Flow | null> = { current: null };
@@ -103,6 +104,8 @@ const renderEdge = (
             targetNode="b"
             selected={selected}
             highlighted={highlighted}
+            name={name}
+            onNameChange={onNameChange}
             config={config}
             onChange={onChange}
           />
@@ -210,7 +213,12 @@ describe("Segmented", () => {
 
   it("should edit its label in place on a double click", async () => {
     const onChange = vi.fn();
-    const label = { text: "LOX", level: "small" as const, positions: [] };
+    const label = {
+      text: "LOX",
+      hidden: false,
+      level: "small" as const,
+      positions: [],
+    };
     const { container, lines } = renderEdge(false, onChange, {
       ...spec.defaultConfig(),
       label,
@@ -227,10 +235,32 @@ describe("Segmented", () => {
     expect(document.querySelector("[contenteditable='true']")).toBeNull();
   });
 
+  it("should rename the line when its label draws its name", async () => {
+    const onChange = vi.fn();
+    const onNameChange = vi.fn();
+    const { container, lines } = renderEdge(
+      false,
+      onChange,
+      spec.defaultConfig(),
+      false,
+      { name: "LOX", onNameChange },
+    );
+    act(() => lines.commit([{ ...LINE, labels: [LOX_COPY] }]));
+    fireEvent.doubleClick(container.querySelector(`[${Segmented.LABEL_ATTRIBUTE}]`)!);
+    await act(async () => await scheduler.nextFrame());
+    const field = document.querySelector<HTMLElement>("[contenteditable='true']");
+    expect(field?.textContent).toBe("LOX");
+    field!.innerText = "LOX fill";
+    fireEvent.keyDown(field!, { key: "Enter" });
+    expect(onNameChange).toHaveBeenCalledWith("LOX fill");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should move a label copy dragged across its line to the other side", async () => {
     const onChange = vi.fn();
     const label = {
       text: "LOX",
+      hidden: false,
       level: "small" as const,
       positions: [{ along: 0.3, below: false }],
     };

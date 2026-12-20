@@ -20,12 +20,7 @@ import {
   WRAP_WIDTH_BOUNDS,
   WRAP_WIDTH_DRAG_SCALE,
 } from "@/schematic/node/common/label/Label";
-
-const LABEL_INPUT_FIELD_PROPS: Partial<Input.TextProps> = { selectOnFocus: true };
-const MULTILINE_INPUT_FIELD_PROPS: Partial<Input.TextProps> = {
-  ...LABEL_INPUT_FIELD_PROPS,
-  area: true,
-};
+import { useName } from "@/schematic/node/common/label/name";
 
 interface FormProps {
   path: deep.Path<Config>;
@@ -51,15 +46,34 @@ const WrapWidthField = ({ path }: { path: deep.Target<number> }): ReactElement =
   );
 };
 
+/** ShowField shows or hides the label of a node or a line. */
+export const ShowField = ({ path }: { path: deep.Path<boolean> }): ReactElement => (
+  <Base.Field path={path} label="Show" padHelpText={false}>
+    {({ value, onChange }) => (
+      <Input.Switch value={!value} onChange={(v) => onChange(!v)} />
+    )}
+  </Base.Field>
+);
+
+/** TextField edits the own text of a label. While empty, it shows the name that the
+ * label draws in its place. */
+export const TextField = ({
+  path,
+  multiline,
+}: Pick<FormProps, "multiline"> & { path: deep.Path<string> }): ReactElement => (
+  <Base.TextField
+    path={path}
+    label="Text"
+    padHelpText={false}
+    grow
+    inputProps={{ selectOnFocus: true, area: multiline, placeholder: useName() }}
+  />
+);
+
 export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement => (
   <Flex.Box x align="stretch">
-    <Base.TextField
-      path={path.label}
-      label="Text"
-      padHelpText={false}
-      grow
-      inputProps={multiline ? MULTILINE_INPUT_FIELD_PROPS : LABEL_INPUT_FIELD_PROPS}
-    />
+    <ShowField path={path.hidden} />
+    <TextField path={path.text} multiline={multiline} />
     {!omit.includes("maxInlineSize") && <WrapWidthField path={path.maxInlineSize} />}
     <Base.Field
       visible={!omit.includes("level")}

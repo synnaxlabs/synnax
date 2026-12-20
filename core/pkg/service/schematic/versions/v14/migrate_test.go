@@ -464,7 +464,7 @@ var _ = Describe("MigrateNode", func() {
 			}))
 			Expect(out.Name).To(Equal(name))
 		},
-		Entry("its own", v13.TextBoxNodeConfig{LabeledConfig: label("Note")}, "Note"),
+		Entry("its own", v13.BoxNodeConfig{LabeledConfig: label("Bay 1")}, "Bay 1"),
 		Entry("of a static symbol", v13.FilterNodeConfig{
 			StaticSymbolConfig: v13.StaticSymbolConfig{LabeledConfig: label("F-1")},
 		}, "F-1"),
@@ -474,6 +474,10 @@ var _ = Describe("MigrateNode", func() {
 			},
 		}, "P-1"),
 		Entry("with no text", v13.BoxNodeConfig{LabeledConfig: label("")}, ""),
+		Entry("a text box, which never drew its label", v13.TextBoxNodeConfig{
+			LabeledConfig: label("Text box"),
+			Value:         "Close before start",
+		}, ""),
 		Entry("a group box, which has none", v13.GroupBoxNodeConfig{}, ""),
 		Entry("a line, which has none", v13.LineNodeConfig{}, ""),
 		Entry("no config", nil, ""),

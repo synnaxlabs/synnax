@@ -387,10 +387,9 @@ const halve = (
     }),
     schematic.addEdge({
       edge: {
+        ...pipe,
         key: keys.tail,
         source: tail,
-        target: pipe.target,
-        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
@@ -440,11 +439,11 @@ export const tee = (
       schematic.setNode({
         node: {
           key: node,
+          name: Node.builtinLabel(JUNCTION),
           position: xy.translate(at, { x: -HALF, y: -HALF }),
           config: Node.createConfig({
             variant: "symbol",
             spec: { type: "builtin", name: JUNCTION },
-            label: { label: Node.builtinLabel(JUNCTION) },
           }),
           ...(parent == null ? {} : { parent }),
         },
@@ -481,10 +480,13 @@ const legOf = (pipe: schematic.Edge, node: string): Leg =>
     ? { end: pipe.source, bends: pipe.config.bends }
     : { end: pipe.target, bends: pipe.config.bends.toReversed() };
 
+const drawnText = ({ name, config }: schematic.Edge): string =>
+  Node.Label.drawnText(config.label, name);
+
 // Joins two pipes through a symbol. A drawn join turns at through when it is not null,
 // and runs straight from the last corner of one pipe to the first of the other when it
-// is. The join keeps the label of the first pipe, with the copies of both pipes when
-// their labels match. lengthOf estimates how long each pipe draws.
+// is. The join keeps the name and label of the first pipe, with the copies of both pipes
+// when their labels draw the same text. lengthOf estimates how long each pipe draws.
 const join = (
   node: string,
   [a, b]: [schematic.Edge, schematic.Edge],
@@ -512,7 +514,7 @@ const join = (
   const { label } = first.config;
   const positions = [
     ...along(first, first.target.node !== node, 0, la),
-    ...(second.config.label.text === label.text
+    ...(drawnText(second) === drawnText(first)
       ? along(second, second.source.node !== node, la, lb)
       : []),
   ];

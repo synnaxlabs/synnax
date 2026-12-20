@@ -319,7 +319,7 @@ describe("Tank assembly", () => {
     ]);
     const next = edit(
       prior,
-      placement({ key: "new", config, position: { x: 60, y: 80 } }),
+      placement({ key: "new", name: "HX-1", config, position: { x: 60, y: 80 } }),
     );
     expect(next.nodes.find((n) => n.key === "old")?.config).toEqual(config);
     expect(next.nodes.find((n) => n.key === "new")?.config).toMatchObject({

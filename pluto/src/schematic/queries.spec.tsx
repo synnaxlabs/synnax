@@ -571,7 +571,7 @@ describe("schematic queries", () => {
             key: "g",
             position: { x: -20, y: -40 },
             zIndex: -1,
-            config: { variant: "group_box", name: "" },
+            config: { variant: "group_box" },
           },
         }),
         schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
@@ -624,6 +624,7 @@ describe("schematic queries", () => {
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
       zIndex: 0,
+      name: "",
       config,
     });
     const greenTank = schematic.setNode({

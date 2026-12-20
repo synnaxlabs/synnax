@@ -67,48 +67,47 @@ const valveSpec = (): schematic.symbol.Spec => {
   return spec;
 };
 
-const configOfPair = ({ base, state, command }: Pair): Node.Config => {
+const configOfPair = ({ state, command }: Pair): Node.Config => {
   const slots = { state: state.key, command: command.key };
-  const label = { label: base };
   if (!state.dataType.equals(DataType.UINT8))
-    return Node.bind(Node.createConfig({ variant: "setpoint", label }), slots);
+    return Node.bind(Node.createConfig({ variant: "setpoint" }), slots);
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name: VALVE },
-    label,
   });
   return Node.bind(config, slots, valveSpec());
 };
 
+/** Dropped is the name and config of a symbol that a drop makes. */
+export type Dropped = Pick<schematic.Node, "name" | "config">;
+
 /**
- * @returns the config of each symbol that a drop of the channels makes, in their
- * order. A numeric channel makes a value, and a string, JSON, or bytes channel makes a
+ * @returns the name and config of each symbol that a drop of the channels makes, in
+ * their order. A numeric channel makes a value, and a string, JSON, or bytes channel makes a
  * string display. A <base>_cmd and a <base>_state channel of one numeric data type make
  * one symbol, at the place of the first of the two: a valve for uint8, else a setpoint.
- * Index channels and UUID channels make none. Each symbol takes the channel name as its
- * label, and a pair takes its base.
+ * Index channels and UUID channels make none. Each symbol takes the name of its channel,
+ * and a pair takes its base.
  */
-export const configsOf = (channels: Channel[]): Node.Config[] => {
+export const symbolsOf = (channels: Channel[]): Dropped[] => {
   const used = new Set<channel.Key>();
-  const configs: Node.Config[] = [];
+  const symbols: Dropped[] = [];
   for (const ch of channels) {
     const kind = kindOf(ch);
     if (used.has(ch.key) || kind == null) continue;
     const pair = pairOf(ch, channels);
     if (pair != null && !used.has(pair.state.key) && !used.has(pair.command.key)) {
       used.add(pair.state.key).add(pair.command.key);
-      configs.push(configOfPair(pair));
+      symbols.push({ name: pair.base, config: configOfPair(pair) });
       continue;
     }
     used.add(ch.key);
-    const label = { label: ch.name };
-    const config =
-      kind === "text"
-        ? Node.createConfig({ variant: "string_display", label })
-        : Node.createConfig({ variant: "value", label });
-    configs.push(Node.bind(config, { state: ch.key }));
+    const config = Node.createConfig({
+      variant: kind === "text" ? "string_display" : "value",
+    });
+    symbols.push({ name: ch.name, config: Node.bind(config, { state: ch.key }) });
   }
-  return configs;
+  return symbols;
 };
 
 /**

@@ -26,12 +26,11 @@ import { changeVariant, states } from "@/schematic/edge/common/segmented/states"
 import type { Variant } from "@/schematic/edge/registry";
 import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
 
 const path = deep.path<schematic.SegmentedEdgeConfig & { variant: Variant }>();
-
-const LABEL_INPUT_PROPS: Partial<Input.TextProps> = { selectOnFocus: true };
 
 /** Props for the input of a line's width. */
 export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
@@ -223,12 +222,8 @@ export const Form = ({ tab, onTabChange }: Properties.SelectionProps): ReactElem
     <Tabs.Content itemKey="label">
       <Base.Sections x>
         <Base.Section title="Label">
-          <Base.TextField
-            path={path.label.text}
-            label="Text"
-            padHelpText={false}
-            inputProps={LABEL_INPUT_PROPS}
-          />
+          <Label.ShowField path={path.label.hidden} />
+          <Label.TextField path={path.label.text} />
           <Base.Field path={path.label.level} label="Size" padHelpText={false}>
             {({ value, onChange }) => (
               <Select.Text.Level value={value} onChange={onChange} />

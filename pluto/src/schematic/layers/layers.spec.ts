@@ -20,20 +20,21 @@ interface SymbolInput {
   zIndex?: number;
   parent?: string;
   x?: number;
-  label?: string;
   name?: string;
+  builtin?: string;
 }
 
 const createSymbol = (
   key: string,
-  { zIndex = 0, parent, x = 0, label = "", name = "valve" }: SymbolInput = {},
+  { zIndex = 0, parent, x = 0, name = "", builtin = "valve" }: SymbolInput = {},
 ): schematic.Node =>
   schematic.nodeZ.parse({
     key,
     position: { x, y: 0 },
     zIndex,
     parent,
-    config: { variant: "symbol", spec: { type: "builtin", name }, label: { label } },
+    name,
+    config: { variant: "symbol", spec: { type: "builtin", name: builtin } },
   });
 
 const createGroup = (key: string, parent?: string, name = ""): schematic.Node =>
@@ -42,7 +43,8 @@ const createGroup = (key: string, parent?: string, name = ""): schematic.Node =>
     position: { x: 0, y: 0 },
     zIndex: -1,
     parent,
-    config: { variant: Node.GroupBox.VARIANT, name },
+    name,
+    config: { variant: Node.GroupBox.VARIANT },
   });
 
 const createContainer = (key: string, name = ""): schematic.Node =>
@@ -50,9 +52,9 @@ const createContainer = (key: string, name = ""): schematic.Node =>
     key,
     position: { x: 0, y: 0 },
     zIndex: -1,
+    name,
     config: {
       variant: Node.GroupBox.VARIANT,
-      name,
       wall: {
         kind: "sealed",
         outline: { type: "builtin", name: "outline_can" },
@@ -182,8 +184,8 @@ describe("Layers", () => {
         [
           createSymbol("a"),
           createGroup("g"),
-          createSymbol("j1", { parent: "g", name: "cross_junction" }),
-          createSymbol("j2", { parent: "g", name: "cross_junction" }),
+          createSymbol("j1", { parent: "g", builtin: "cross_junction" }),
+          createSymbol("j2", { parent: "g", builtin: "cross_junction" }),
         ],
         [createLine("p", "j1", "j2")],
       );
@@ -198,8 +200,8 @@ describe("Layers", () => {
       expect(treeOf(doc)).toEqual([{ key: "g", children: [] }]);
     });
 
-    it("should name a symbol by its label, or by its kind when it has none", () => {
-      const doc = createDoc([createSymbol("a", { label: "Inlet" }), createSymbol("b")]);
+    it("should name a symbol by its name, or by its kind when it has none", () => {
+      const doc = createDoc([createSymbol("a", { name: "Inlet" }), createSymbol("b")]);
       expect(itemOf(doc, "a")?.name).toEqual("Inlet");
       expect(itemOf(doc, "b")?.name).toEqual(Node.builtinName("valve"));
     });
@@ -218,7 +220,7 @@ describe("Layers", () => {
 
     it("should name a line by its ends, or by its kind when an end is unknown", () => {
       const doc = createDoc(
-        [createSymbol("a", { label: "Tank" }), createSymbol("b", { label: "Pump" })],
+        [createSymbol("a", { name: "Tank" }), createSymbol("b", { name: "Pump" })],
         [createLine("p"), createLine("q", "a", "gone")],
       );
       expect(itemOf(doc, "p")).toMatchObject({ name: "Tank to Pump", variant: "pipe" });
@@ -232,44 +234,6 @@ describe("Layers", () => {
       ]);
       expect(itemOf(doc, "a")?.locked).toBe(true);
       expect(itemOf(doc, "b")?.locked).toBe(false);
-    });
-  });
-
-  describe("renameOf", () => {
-    const renamed = (node: schematic.Node, name: string): schematic.Node => {
-      const rename = Layers.renameOf(node.key, node.config);
-      if (rename == null) throw new Error(`${node.key} takes no name`);
-      return schematic.reduceAll(createDoc([node]), rename(name)).next.nodes[0];
-    };
-
-    it("should set the name of a group", () => {
-      expect(renamed(createGroup("g"), "Feed").config).toMatchObject({ name: "Feed" });
-    });
-
-    it("should keep no name for a group given the name it shows by default", () => {
-      const shown = itemOf(createDoc([createGroup("x")]), "x")?.name ?? "";
-      expect(shown).toBe(Node.GroupBox.spec.name);
-      const group = createGroup("g", undefined, "Feed");
-      expect(renamed(group, shown).config).toMatchObject({ name: "" });
-    });
-
-    it("should keep no name for a container given the name it shows by default", () => {
-      const renamedTo = renamed(createContainer("c", "Chamber"), "Container");
-      expect(renamedTo.config).toMatchObject({ name: "" });
-      expect(renamed(createContainer("c"), "Group").config).toMatchObject({
-        name: "Group",
-      });
-    });
-
-    it("should set the label of a symbol", () => {
-      expect(renamed(createSymbol("v"), "Inlet").config).toMatchObject({
-        label: { label: "Inlet" },
-      });
-    });
-
-    it("should give no rename for a line", () => {
-      const line = createLine("p");
-      expect(Layers.renameOf(line.key, line.config)).toBeUndefined();
     });
   });
 
@@ -442,7 +406,7 @@ describe("Layers", () => {
           [
             ...doc.nodes,
             createGroup("h", "g"),
-            createSymbol("j", { parent: "h", name: "cross_junction" }),
+            createSymbol("j", { parent: "h", builtin: "cross_junction" }),
           ],
           [],
         );

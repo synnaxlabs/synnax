@@ -565,9 +565,10 @@ const renderSchematic = async (
         flip: (dir) => flip(keys, dir),
         change: (name) =>
           changeSymbol(
-            keys,
-            { variant: "symbol", spec: { type: "builtin", name } },
-            Schematic.Node.BUILTINS.get(name),
+            keys.map((key) => ({
+              key,
+              input: { variant: "symbol", spec: { type: "builtin", name } },
+            })),
           ),
         hovered: hoveredNode,
       };
@@ -2952,7 +2953,7 @@ describe("Schematic editing", () => {
     it("should add a copy of a label where the menu opens, and remove it", async () => {
       const s = await renderSchematic(NODES, [
         pipe("e", ["a", "2"], ["b", "1"], {
-          label: { text: "Feed", level: "small", positions: [] },
+          label: { text: "Feed", hidden: false, level: "small", positions: [] },
         }),
       ]);
       await rightClick(midpoint("e"));
@@ -4363,10 +4364,9 @@ describe("Schematic editing", () => {
       await s.drop([ch.key], pane());
       const [node] = await made(s, 1);
       expect(xy.distance(node.position, at)).toBeLessThan(1);
-      expect(node.config).toMatchObject({
-        variant: "value",
-        channel: ch.key,
-        label: { label: ch.name },
+      expect(node).toMatchObject({
+        name: ch.name,
+        config: { variant: "value", channel: ch.key },
       });
       await waitFor(() =>
         expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
@@ -4381,10 +4381,10 @@ describe("Schematic editing", () => {
       const s = await renderSchematic(FAR);
       await s.drop([cmd.key, state.key], pane());
       const [node] = await made(s, 1);
+      expect(node.name).toBe(state.name.replace(/_state$/, ""));
       expect(node.config).toMatchObject({
         variant: "symbol",
         spec: { type: "builtin", name: "gate_valve" },
-        label: { label: state.name.replace(/_state$/, "") },
         states: [
           {
             key: "active",
@@ -6239,56 +6239,77 @@ describe("Schematic editing", () => {
   });
 
   describe("change symbol", () => {
-    const symbol = (name: string, label?: Partial<schematic.LabelConfig>): NewNode => ({
+    const symbol = (
+      builtin: string,
+      name: string,
+      label: Partial<schematic.LabelConfig> = {},
+    ): NewNode => ({
       key: "a",
+      name,
       position: { x: 100, y: 100 },
-      config: {
-        variant: "symbol",
-        spec: { type: "builtin", name },
-        ...(label == null ? {} : { label: schematic.labelConfigZ.parse(label) }),
-      },
+      config: { variant: "symbol", spec: { type: "builtin", name: builtin }, label },
     });
-    const labelOf = async (s: Rendered): Promise<schematic.LabelConfig | undefined> => {
-      const config = (await s.stored()).nodes.find((n) => n.key === "a")?.config;
-      return config != null && "label" in config ? config.label : undefined;
+    const drawn = async (
+      s: Rendered,
+    ): Promise<Pick<schematic.Node, "name"> & { label?: schematic.LabelConfig }> => {
+      const node = (await s.stored()).nodes.find((n) => n.key === "a");
+      if (node == null) throw new Error("the schematic lost its symbol");
+      return {
+        name: node.name,
+        label: "label" in node.config ? node.config.label : undefined,
+      };
     };
 
     it.each([
       [
-        "a label inside a bubble above a valve",
-        symbol("instrument_bubble", { label: "OX-PT-01", orientation: "center" }),
+        "move a label inside a bubble above a valve",
+        symbol("instrument_bubble", "OX-PT-01", { orientation: "center" }),
         "gate_valve",
-        { label: "OX-PT-01", orientation: "top" },
+        { name: "OX-PT-01", label: { orientation: "top" } },
       ],
       [
-        "a label that reads a transmitter's name inside a bubble",
-        symbol("pressure_transmitter", {
-          label: "Pressure transmitter",
-          orientation: "top",
-        }),
+        "name a transmitter that has its default name after the bubble, with its label inside",
+        symbol("pressure_transmitter", "Pressure transmitter"),
         "instrument_bubble",
-        { label: "PT 101", orientation: "center" },
+        { name: "PT 101", label: { text: "", orientation: "center" } },
       ],
       [
-        "a label inside a tank above a valve",
+        "keep the own text of a label where it is",
+        symbol("pressure_transmitter", "Pressure transmitter", { text: "Chamber" }),
+        "instrument_bubble",
+        { name: "PT 101", label: { text: "Chamber", orientation: "top" } },
+      ],
+      [
+        "move a label inside a tank above a valve",
         {
           key: "a",
+          name: "TK-1",
           position: { x: 100, y: 100 },
-          config: {
-            variant: "tank",
-            label: schematic.labelConfigZ.parse({
-              label: "TK-1",
-              orientation: "center",
-            }),
-          },
+          config: { variant: "tank", label: { orientation: "center" } },
         } satisfies NewNode,
         "gate_valve",
-        { label: "TK-1", orientation: "top" },
+        { name: "TK-1", label: { orientation: "top" } },
       ],
-    ] as const)("should move %s", async (_, node, name, label) => {
+    ] as const)("should %s", async (_, node, name, expected) => {
       const s = await renderSchematic([node], [], ["a"]);
       await s.change(name);
-      await waitFor(async () => expect(await labelOf(s)).toMatchObject(label));
+      await waitFor(async () => expect(await drawn(s)).toMatchObject(expected));
+    });
+
+    it("should take the symbol and its name back in one undo", async () => {
+      const s = await renderSchematic([symbol("gate_valve", "Gate valve")], [], ["a"]);
+      await s.change("solenoid_valve");
+      await waitFor(async () =>
+        expect(await drawn(s)).toMatchObject({ name: "Solenoid" }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      await waitFor(async () => {
+        const [node] = (await s.stored()).nodes;
+        expect(node).toMatchObject({
+          name: "Gate valve",
+          config: { spec: { name: "gate_valve" } },
+        });
+      });
     });
   });
 

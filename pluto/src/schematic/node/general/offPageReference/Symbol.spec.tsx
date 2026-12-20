@@ -122,10 +122,12 @@ describe("Symbol", () => {
         <OffPageReference.spec.Node
           nodeKey="n1"
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.offPageReferenceNodeConfigZ.parse({
             variant: "off_page_reference",
-            label: { label: "Ref" },
+            label: { text: "Ref" },
             page,
           })}
         />

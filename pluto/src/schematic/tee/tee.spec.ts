@@ -26,6 +26,7 @@ const pipe = (bends: xy.XY[] = []): schematic.Edge => ({
   source: { node: "a", param: "2" },
   target: { node: "b", param: "1" },
   zIndex: 0,
+  name: "",
   config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
 });
 
@@ -41,6 +42,7 @@ const labeled = (
     ...e.config,
     label: {
       text,
+      hidden: false,
       level: "small",
       positions: positions.map((along) => ({ along, below })),
     },
@@ -412,6 +414,7 @@ describe("tee", () => {
       position: at(0, 0),
       zIndex: 0,
       locked: false,
+      name: "",
       config: Node.createConfig({ variant }),
     });
     const edge = (
@@ -424,6 +427,7 @@ describe("tee", () => {
       source,
       target,
       zIndex: 0,
+      name: "",
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
     });
     const J: schematic.Node = {
@@ -431,6 +435,7 @@ describe("tee", () => {
       position: at(84, -16),
       zIndex: 0,
       locked: false,
+      name: "",
       config: Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "cross_junction" },
@@ -849,6 +854,7 @@ describe("tee", () => {
       position: at(x, y),
       zIndex: 0,
       locked: false,
+      name: "",
       config: symbol("valve"),
       ...(parent != null && { parent }),
     });
@@ -858,6 +864,7 @@ describe("tee", () => {
       position: xy.translate(center, at(-16, -16)),
       zIndex: 0,
       locked: false,
+      name: "",
       config: symbol("cross_junction"),
     });
 
@@ -886,6 +893,7 @@ describe("tee", () => {
       source: { node: sourceNode, param: sourceParam },
       target: { node: targetNode, param: targetParam },
       zIndex: 0,
+      name: "",
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), ...config },
     });
 

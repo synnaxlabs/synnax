@@ -90,7 +90,7 @@ describe("ButtonForm label", () => {
     const field = container.querySelector("textarea");
     if (field == null) throw new Error("expected a text area");
     fireEvent.change(field, { target: { value: "LAUNCH\nPUMP VC" } });
-    await waitFor(() => expect(value(path.label.label)).toBe("LAUNCH\nPUMP VC"));
+    await waitFor(() => expect(value(path.label.text)).toBe("LAUNCH\nPUMP VC"));
   });
 
   it("should set the wrap width", async () => {

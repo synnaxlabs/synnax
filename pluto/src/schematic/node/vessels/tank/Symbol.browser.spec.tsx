@@ -87,6 +87,8 @@ const renderTank = async (
             nodeKey={id}
             selected={selected}
             config={config}
+            name=""
+            onNameChange={() => {}}
             onConfigChange={onConfigChange}
           />
         );
@@ -262,7 +264,7 @@ describe("Tank supports", () => {
     const { container } = await renderTank({
       supports,
       heads: "dished",
-      label: { label: "TK-101", orientation },
+      label: { text: "TK-101", orientation },
     });
     const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
     const node = rectOf(container, ".react-flow__node");
@@ -275,7 +277,7 @@ describe("Tank supports", () => {
       const { container } = await renderTank({
         supports: "legs",
         heads: "dished",
-        label: { label: "TK-101", orientation },
+        label: { text: "TK-101", orientation },
       });
       const label = rectOf(container, `.${CSS.BE("symbol", "label")}`);
       const tank = rectOf(container, `.${CSS.B("tank")}`);
