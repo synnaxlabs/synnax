@@ -12,18 +12,17 @@ import { describe, expect, it } from "vitest";
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
 import {
-  expectHandlesInBox,
+  describeSteelParts,
   expectMediaInNodeColor,
   lookOf,
   OFF,
   ON,
   PUMP_ENUMERATION,
+  type Sides,
   specOf,
   switchCommands,
   switchState,
 } from "@/schematic/testutil";
-
-type Sides = Array<[key: string, side: string]>;
 
 /** ON_LINE are the parts that sit on a pipe, with a handle where it enters and one
  * where it leaves. */
@@ -206,27 +205,7 @@ describe("Test stands", () => {
     expect(fittings).not.toContain("thruster");
   });
 
-  describe.each(HANDLES)("%s", (name, sides) => {
-    it("should keep its handle keys on their sides", () => {
-      expect(
-        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
-      ).toEqual(sides);
-    });
-
-    it("should keep each handle on the edge of its box or inside it", () => {
-      expectHandlesInBox(specOf(name));
-    });
-
-    it("should draw in pixels, with strokes that keep their width", () => {
-      const spec = specOf(name);
-      expect(spec.scale).toBe(1);
-      expect(spec.strokeScaled).toBe(false);
-    });
-
-    it("should change no whole drawing, so its steel keeps its grays", () => {
-      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
-    });
-  });
+  describeSteelParts(HANDLES);
 
   describe.each(ON_LINE)("%s", (name) => {
     it("should sit on its pipe as a line part, sized to the pipe", () => {
