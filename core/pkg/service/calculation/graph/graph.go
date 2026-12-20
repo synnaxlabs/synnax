@@ -568,7 +568,7 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		invalidCount = 0
 		for i, ch := range channels {
 			c := byOutput[ch.Key()]
-			nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
+			nd, err := g.inspectNode(ctx, ch, c, analyzer)
 			if err != nil {
 				statuses[ch.Key()] = calculation.StatusFromError(c.Key, ch.Name, err)
 				invalidCount++
@@ -937,7 +937,7 @@ func (g *Graph) applyCalculated(
 	if prev != nil && prev.Name != ch.Name {
 		g.renameStatus(ctx, tx, c, ch.Name)
 	}
-	nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
+	nd, err := g.inspectNode(ctx, ch, c, analyzer)
 	if err != nil {
 		g.L.Info("calculated channel has invalid expression",
 			zap.Stringer("channel", ch.Key()),
@@ -1048,7 +1048,6 @@ func (g *Graph) newAnalyzer(tx gorp.Tx) *compiler.Analyzer {
 
 func (g *Graph) inspectNode(
 	ctx context.Context,
-	tx gorp.Tx,
 	ch channel.Channel,
 	c calculation.Calculation,
 	analyzer *compiler.Analyzer,
@@ -1121,7 +1120,7 @@ func (g *Graph) reconcileQueued(
 				}
 				continue
 			}
-			newNode, err := g.inspectNode(ctx, tx, refetched, c, analyzer)
+			newNode, err := g.inspectNode(ctx, refetched, c, analyzer)
 			oldInvalid := nd.invalid
 			oldType := nd.DataType
 			g.upsertNode(newNode)
