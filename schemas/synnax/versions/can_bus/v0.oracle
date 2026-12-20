@@ -70,7 +70,9 @@ Adapter union on backend Backend {
     }
     gs_usb {
         serial    string {
-            @doc value           "is the serial number that the adapter reports over USB."
+            @doc value           """
+                is the serial number that the adapter reports over USB.
+            """
             @validate min_length 1
         }
         interface uint8  {
