@@ -259,7 +259,10 @@ func (d stoppedData) backups() (*Backups, error) {
 	if err != nil {
 		return nil, err
 	}
-	return backups, backups.checkRestore()
+	if err = backups.checkRestore(); err != nil {
+		return nil, err
+	}
+	return backups, nil
 }
 
 // checkRepair refuses data that a Restore did not finish, whose update did not commit,
