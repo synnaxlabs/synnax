@@ -9,7 +9,7 @@
 
 import { enumeration } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, id } from "@synnaxlabs/x";
+import { color, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -31,15 +31,11 @@ describe("Options.use", () => {
     expect(result.current).toEqual({ states: [], loading: false });
   });
 
-  it("should load until the entries arrive", async () => {
-    const created = await remote.enumerations.create({
-      name: `options-${id.create()}`,
-      entries: [{ key: "off", value: 0, name: "Off" }],
-    });
-    const { result } = renderHook(() => Options.use(created.key), { wrapper });
+  it("should load until the Core answers", async () => {
+    const key = uuid.create();
+    const { result } = renderHook(() => Options.use(key), { wrapper });
     expect(result.current).toEqual({ states: [], loading: true });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.states).toHaveLength(1);
+    await waitFor(() => expect(result.current).toEqual({ states: [], loading: false }));
   });
 
   it("should return the entries of the enumeration", async () => {
@@ -62,6 +58,7 @@ describe("Options.use", () => {
         { key: "on", name: "On", value: 1, color: color.construct("#FF0000") },
       ]),
     );
+    expect(result.current.loading).toBe(false);
     await act(async () => {
       await remote.enumerations.retrieve(created.key);
       await remote.enumerations.dispatch(
