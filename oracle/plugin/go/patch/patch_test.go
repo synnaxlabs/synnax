@@ -803,30 +803,33 @@ var _ = Describe("Go Patch Plugin", func() {
 				)
 		})
 
-		It("Should set a struct whole when a type parameter has no default", func() {
-			resp := MustGenerate(`
-				import "schemas/x/patch"
+		DescribeTable("Should reject a struct with a type parameter without a default",
+			func(typ string) {
+				req := MustGenerateRequest(`
+					import "schemas/x/patch"
 
-				@go output "core/pkg/service/doc"
+					@go output "core/pkg/service/doc"
 
-				Pair struct<T> {
-					first  T
-					second T
-				}
-
-				Doc struct {
-					pair Pair<float64> {
-						@patch
+					Pair struct<T> {
+						key   string
+						value T
 					}
 
-					action Set extends patch.Set {}
-				}
-			`, "doc", loader, p)
-			ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
-				ToBeValidGoSource().
-				ToContain("return patch.Value(&d.Pair, c.Next())").
-				ToNotContain("Pair[float64]) Patch(")
-		})
+					Doc struct {
+						pair `+typ+` {
+							@patch
+						}
+
+						action Set extends patch.Set {}
+					}
+				`, "doc", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"doc.Doc.pair: path actions do not support a generic struct",
+				)))
+			},
+			Entry("as a field", "Pair<float64>"),
+			Entry("as a list entry", "Pair<float64>[]"),
+		)
 
 		It("Should leave the hash out for a document with @patch fields", func() {
 			resp := MustGenerate(`
