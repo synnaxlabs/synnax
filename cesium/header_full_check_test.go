@@ -399,7 +399,7 @@ func openHeaderDB(
 	opts ...cesium.Option,
 ) (*cesium.DB, error) {
 	return cesium.Open(ctx, "", append([]cesium.Option{
-		cesium.WithFS(fs),
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),

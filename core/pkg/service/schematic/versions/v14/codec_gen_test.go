@@ -63,7 +63,6 @@ var (
 				Default:     new(float64(30.5)),
 			},
 		},
-		Glow: v14.Glow("off"),
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
@@ -162,7 +161,6 @@ var _ = Describe("Codec", func() {
 							Positions: []v14.EdgeLabelPosition{},
 						},
 						States: []v14.StateBinding{},
-						Glow:   v14.Glow(""),
 					},
 				}},
 			}),
@@ -833,7 +831,6 @@ var _ = Describe("Codec", func() {
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
-				Glow:   v14.Glow(""),
 			}),
 			Entry("empty collections", v14.SegmentedEdgeConfig{
 				StalenessTimeout: telem.TimeSpan(2),
@@ -849,7 +846,6 @@ var _ = Describe("Codec", func() {
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
-				Glow:   v14.Glow("off"),
 			}),
 		)
 	})
@@ -1386,7 +1382,6 @@ func FuzzDecodeEdge(f *testing.F) {
 						Positions: []v14.EdgeLabelPosition{},
 					},
 					States: []v14.StateBinding{},
-					Glow:   v14.Glow(""),
 				},
 			}},
 		}
@@ -2489,7 +2484,6 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
-			Glow:   v14.Glow(""),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2512,7 +2506,6 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
-			Glow:   v14.Glow("off"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -143,7 +143,6 @@ describe("schematic clipboard", () => {
       const e = pipe("e1", "n1", "n2");
       const live = {
         states: [{ key: "rate", source: { type: "local" as const, value: -40 } }],
-        glow: "flowing" as const,
         stalenessTimeout: 8000000000,
       };
       const schem = await createSchematic({

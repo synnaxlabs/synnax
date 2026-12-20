@@ -38,7 +38,9 @@ type recovery struct {
 	// db is the identity of the database, and head the header of the head in use.
 	db   uint64
 	head checkpoint.Header
-	// parts are the parts that head names, read whole.
+	// held is the database identity that the caller holds, or 0 when it holds none.
+	held uint64
+	// parts are the parts that head names. Only a replay of a Tombstone reads one.
 	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
@@ -84,9 +86,9 @@ func (r *recovery) list() (old bool, err error) {
 			}
 			continue
 		}
-		if g, ok := generationOf(name, ".head"); ok {
+		if g, ok := numberOf(name, ".head"); ok {
 			r.heads = append(r.heads, g)
-		} else if g, ok := generationOf(name, ".log"); ok {
+		} else if g, ok := numberOf(name, ".log"); ok {
 			r.logs = append(r.logs, g)
 		}
 	}
@@ -95,8 +97,9 @@ func (r *recovery) list() (old bool, err error) {
 	return old, nil
 }
 
-// generationOf parses the generation of a file named by 16 hex digits and suffix.
-func generationOf(name, suffix string) (uint64, bool) {
+// numberOf parses the number of a file named by 16 hex digits and suffix: the
+// generation of a head or a log, or the identity of a segment.
+func numberOf(name, suffix string) (uint64, bool) {
 	hex, ok := strings.CutSuffix(name, suffix)
 	if !ok || len(hex) != 16 {
 		return 0, false
@@ -105,11 +108,14 @@ func generationOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest head that passes, loads its parts, and removes each newer
-// head that is not complete. It returns nil when the root holds no head that passes and
-// may start as a new database: at most an incomplete head 1, a log 1 that is missing or
-// holds only zeros, and no part, segment, or check file. For any other root whose heads
-// are all incomplete or corrupt, it returns an error that wraps place.ErrCorrupt.
+// pickHead takes the newest head that passes without reading its parts, and removes
+// each newer head that is not complete. It returns nil when the root holds no head that
+// passes and may start as a new database: at most an incomplete head 1, a log 1 that is
+// missing or holds only zeros, and no part, segment, or check file. For any other root
+// whose heads are all incomplete or corrupt, it returns an error that wraps
+// place.ErrCorrupt. When the head names a database other than the one that r holds, it
+// returns ErrIdentity before it changes any file, since an undo that a crash cut short
+// can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -123,6 +129,9 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 		case err != nil:
 			return nil, err
 		}
+		if h.DB != r.held {
+			return nil, identityError(h.DB, r.held)
+		}
 		for _, gen := range incomplete {
 			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
 				return nil, err
@@ -134,9 +143,7 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 			}
 		}
 		r.db, r.head = h.DB, h
-		if r.parts, err = checkpoint.LoadParts(r.fs, h, s); err != nil {
-			return nil, err
-		}
+		r.parts = checkpoint.NewIndex(h, s)
 		return s, nil
 	}
 	unused, err := r.unused(incomplete)
@@ -148,6 +155,24 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 		"no head of the database passes its checks: generations %v, with logs %v",
 		r.heads,
 		r.logs,
+	)
+}
+
+// identityError returns the ErrIdentity of a root whose head names database db, to a
+// caller that holds identity held.
+func identityError(db, held uint64) error {
+	if held == 0 {
+		return errors.Wrapf(
+			ErrIdentity,
+			"the root holds database %016x, and the caller holds no identity",
+			db,
+		)
+	}
+	return errors.Wrapf(
+		ErrIdentity,
+		"the root holds database %016x, and the caller holds %016x",
+		db,
+		held,
 	)
 }
 
@@ -194,7 +219,7 @@ func (r *recovery) dataFile() (string, error) {
 	for _, info := range infos {
 		name := info.Name()
 		if !info.IsDir() {
-			if _, ok := generationOf(name, ".part"); ok {
+			if _, ok := numberOf(name, ".part"); ok {
 				return name, nil
 			}
 			continue
@@ -255,6 +280,27 @@ func (r *recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 	return checkpoint.Header{}, false, nil
 }
 
+// logEmpty reports whether the log of generation holds no frame, from the identity in
+// its own header, since no head names one.
+func (r *recovery) logEmpty(generation uint64) (bool, error) {
+	b, ok, err := r.read(generation)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
+	}
+	db, ok := log.HeaderDB(b)
+	if !ok {
+		return true, nil
+	}
+	if _, _, ok = r.header(b, db, generation); !ok {
+		return true, nil
+	}
+	_, err = log.DecodeFrame(b[log.FramesStart:], db, generation, log.FramesStart)
+	return err != nil, nil
+}
+
 // identity returns the identity of the database whose heads and logs r lists, and the
 // name of the file it read it from: the newest head that passes its checks, else the
 // newest log whose header passes. A file of a format that only a newer version reads
@@ -307,6 +353,11 @@ func (r *recovery) checkLogs() error {
 	h, ok, err := r.newestHead()
 	if err != nil || !ok {
 		return err
+	}
+	// An undo that stopped after it renamed the logs leaves the heads of another
+	// database, which pickHead would refuse.
+	if h.DB != r.held {
+		return identityError(h.DB, r.held)
 	}
 	if lost, err = r.lostLog(h.Generation, h.DB); err != nil || lost == 0 {
 		return err

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -121,8 +122,11 @@ var _ = Describe("Service", func() {
 			Expect(st.Name).To(Equal("Engine bus"))
 			Expect(st.Variant).To(Equal(status.VariantInfo))
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
-			Expect(st.Details).
-				To(Equal(bus.StatusDetails{Rack: rackKey, Bus: s.Key}))
+			Expect(st.Details).To(Equal(bus.StatusDetails{
+				Rack:  rackKey,
+				Bus:   s.Key,
+				State: bus.StateClosed,
+			}))
 		})
 
 		It("Should refuse an empty interface", func(ctx SpecContext) {
@@ -189,6 +193,26 @@ var _ = Describe("Service", func() {
 			Expect(
 				MustSucceed(retrieveStatus(ctx, s.Key)).Name,
 			).To(Equal("Chassis bus"))
+		})
+
+		It("Should store valid details on a rename after a status with none", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			owner := s.ResourceID()
+			Expect(env.Status.NewWriter(tx).Set(ctx, &status.Status[any]{
+				Owner:   &owner,
+				Variant: status.VariantWarning,
+				Message: "Wiring under repair",
+				Time:    telem.Now(),
+			})).To(Succeed())
+			Expect(svc.NewWriter(tx).
+				Apply(ctx, s.Key, set([]string{"name"}, "Chassis bus"))).
+				To(Succeed())
+			Expect(MustSucceed(retrieveStatus(ctx, s.Key)).Details).
+				To(Equal(bus.StatusDetails{
+					Rack: rackKey, Bus: s.Key, State: bus.StateClosed,
+				}))
 		})
 
 		It("Should move the status with the bus to another rack", func(

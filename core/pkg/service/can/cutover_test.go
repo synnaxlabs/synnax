@@ -210,6 +210,7 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		Expect(st.Message).To(Equal("Failed to reach device"))
 		Expect(st.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(st.Details.State).To(Equal(canbus.StateClosed))
 		Expect(svc.Buses.NewRetrieve().Count(ctx, n.DB)).To(Equal(1))
 	})
 

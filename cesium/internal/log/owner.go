@@ -222,7 +222,6 @@ type Log struct {
 	size int64
 	gen  uint64
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		queue   []pending
@@ -315,7 +314,6 @@ func newLog(cfg Config) (*Log, error) {
 		cfg:     cfg,
 		gen:     cfg.Generation,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
@@ -478,7 +476,6 @@ func (l *Log) signal() {
 // close of the file. A failed sync fails the log, whose queued and later entries fail
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
-	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
 	var after <-chan struct{}
 	done := ctx.Done()
@@ -499,9 +496,6 @@ func (l *Log) Run(ctx context.Context) error {
 		}
 	}
 }
-
-// Done returns a channel that closes once Run returns.
-func (l *Log) Done() <-chan struct{} { return l.exit }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark.

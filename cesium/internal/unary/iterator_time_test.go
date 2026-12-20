@@ -10,18 +10,46 @@
 package unary_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// failSeekSource fails each seek of a cursor that opens in bounds, as a failed part
+// read does.
+type failSeekSource struct {
+	*domain.DB
+	bounds telem.TimeRange
+}
+
+func (s failSeekSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
+	if cfg.Bounds != s.bounds {
+		return s.DB.OpenCursor(cfg)
+	}
+	return domain.NewCursor(failSeekRanges{s.OpenIterator(cfg)}, cfg.Bounds)
+}
+
+type failSeekRanges struct{ *domain.Iterator }
+
+func (failSeekRanges) SeekGE(context.Context, telem.TimeStamp) bool { return false }
+
+func (failSeekRanges) Error() error { return ErrFault }
+
+func (r failSeekRanges) Close() error {
+	return errors.Combine(ErrFault, r.Iterator.Close())
+}
 
 var _ = Describe("Timed iteration", func() {
 	for fsName, openFS := range FileSystems {
@@ -129,6 +157,27 @@ var _ = Describe("Timed iteration", func() {
 				Expect(s.AlignmentBounds()).To(Equal(SeriesAt(fr, 0).AlignmentBounds()))
 				Expect(s.TimeRange).To(Equal(SeriesAt(fr, 0).TimeRange))
 			})
+
+			It("Should return the error of a clock that fails after its segments load",
+				func(ctx SpecContext) {
+					idx := indexDB.Index()
+					source, ok := idx.DB.(*domain.DB)
+					Expect(ok).To(BeTrue())
+					data.SetIndex(&index.Domain{
+						DB: failSeekSource{
+							DB:     source,
+							bounds: stamps[0].Range(stamps[len(stamps)-1] + 1),
+						},
+						Channel: idx.Channel,
+					})
+					iter := MustSucceed(data.OpenIterator(
+						unary.IteratorConfig{Bounds: telem.TimeRangeMax, Timed: true},
+					))
+					Expect(iter.SeekFirst(ctx)).To(BeTrue())
+					iter.Next(ctx, telem.TimeSpan(1e6)*telem.Second)
+					Expect(iter.Error()).To(MatchError(ErrFault))
+					Expect(iter.Close()).To(MatchError(ErrFault))
+				})
 
 			It("Should give no stamps for a read that is not timed", func(
 				ctx SpecContext,

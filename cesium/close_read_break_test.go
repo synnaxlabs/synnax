@@ -58,14 +58,15 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 
-	DescribeTable("Should remove no file of the key after Close returns, and leave "+
-		"the key for the next Open to remove", func(ctx SpecContext, covered bool) {
+	DescribeTable("Should remove the files of the key while an idle read of it stays "+
+		"open, so that no file goes after Close returns, and leave only the index for "+
+		"the next Open", func(ctx SpecContext, covered bool) {
 		fs := xfs.NewMem()
 		var work sync.WaitGroup
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -88,20 +89,23 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			writeIdx(ctx, db, 20)
 			writeIdx(ctx, db, 21)
 		}
-		held := MustSucceed(files(fs))
-		Expect(held).ToNot(BeEmpty(), "the files of a segment a read holds")
+		Eventually(files).WithArguments(fs).Should(BeNil(), "the files of an idle read")
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
+		Expect(iter.Error()).To(SatisfyAll(
+			MatchError(cesium.ErrChannelNotFound),
+			MatchError(ContainSubstring(dir)),
+		))
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		Expect(files(fs)).To(Equal(held), "a file went during Close")
-		Expect(iter.Close()).To(Succeed())
+		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		done := make(chan struct{})
 		go func() { work.Wait(); close(done) }()
 		Eventually(done).Should(BeClosed())
-		Expect(files(fs)).To(Equal(held), "a file went after Close returned")
+		Expect(files(fs)).To(BeNil(), "a file came back after Close returned")
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -147,7 +151,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -175,7 +179,7 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 		re := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),

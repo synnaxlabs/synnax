@@ -32,7 +32,7 @@ import (
 )
 
 // noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
-// and keeps in end the furthest end of a write to the file of log 1.
+// and keeps in end the furthest end of a synced write to the file of log 1.
 type noNextLogFS struct {
 	xfs.FS
 	end *atomic.Int64
@@ -55,7 +55,7 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return liveLogFile{File: file, end: f.end}, nil
+		return &liveLogFile{File: file, end: f.end}, nil
 	}
 	return f.FS.Open(name, flag)
 }
@@ -135,7 +135,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
@@ -159,7 +159,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(noNextLogFS{FS: disk, end: end}),
+				cesium.WithFS(noNextLogFS{FS: disk, end: end}), heldIdentity(disk),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
@@ -169,7 +169,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			return disk, db, end, GoRun(ctx, db.Run)
 		}
 
-		exhaust := func(ctx SpecContext, db *cesium.DB) {
+		exhaust := func(ctx SpecContext, db *cesium.DB, end *atomic.Int64) {
 			GinkgoHelper()
 			Expect(fillLog(ctx, db, 1, func() (bool, error) {
 				return false, nil
@@ -190,14 +190,18 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				err = db.Delete([]cesium.ChannelKey{channels[i].Key})
 			}
 			Expect(err).To(full)
+			// The log answers the refused delete before it writes the idle mark of the
+			// last delete that fit. The mark takes the second to last block, so the
+			// Restart of a recovery starts in the last block.
+			Eventually(end.Load).Should(BeNumerically(">", size-2*log.BlockSize))
 		}
 
 		It(
 			"Should keep the Restart in a full log, whose last two blocks only marks "+
 				"and the Restart may take",
 			func(ctx SpecContext) {
-				disk, db, _, stop := opened(ctx)
-				exhaust(ctx, db)
+				disk, db, end, stop := opened(ctx)
+				exhaust(ctx, db, end)
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 				Expect(recovered(ctx, image)).To(BeNil())
@@ -263,9 +267,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-			exhaust(ctx, db)
-			// The Restart frame of a repair then starts in the last block.
-			Expect(end.Load()).To(BeNumerically(">", size-2*log.BlockSize))
+			exhaust(ctx, db, end)
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			// A crash lost the last byte of each data segment.
@@ -306,7 +308,7 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 				GinkgoHelper()
 				return MustSucceed(cesium.Open(
 					ctx, "",
-					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}),
+					cesium.WithFS(logSpaceFS{FS: fs, full: noSpace}), heldIdentity(fs),
 					cesium.WithPointerLog(),
 					cesium.WithClock(timer),
 					cesium.WithRandom(rand.NewPCG(1, 2)),

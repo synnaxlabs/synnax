@@ -1057,8 +1057,7 @@ describe("auth", () => {
       });
       const keyed = createTestAuthClient({ apiKey: token });
       const { key } = await keyed.rotateAPIKey();
-      const kept = key.created.span(key.expires);
-      expect(kept.sub(lifetime).abs().lessThan(TimeSpan.SECOND)).toBe(true);
+      expect(key.expires.equals(key.created.add(lifetime))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 

@@ -403,6 +403,23 @@ describe("Grid drag-and-drop", () => {
   const draggable = (container: HTMLElement, itemTestId: string): HTMLElement =>
     container.querySelector(`[data-testid="${itemTestId}"]`) as HTMLElement;
 
+  // renderWithAnchor renders item x on top, with a spy for its moves, and an anchor on
+  // the right.
+  const renderWithAnchor = (editable = true) => {
+    const onMoveX = vi.fn();
+    const { container } = render(
+      <GridHost editable={editable} nodeKey={NODE_KEY}>
+        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
+          <div data-testid="x">X</div>
+        </Grid.Item>
+        <Grid.Item itemKey="anchor" location="right">
+          <div data-testid="anchor">A</div>
+        </Grid.Item>
+      </GridHost>,
+    );
+    return { container, onMoveX };
+  };
+
   it("should set draggable=true and a grab cursor on items in editable mode", () => {
     const { container } = render(
       <GridHost editable nodeKey={NODE_KEY}>
@@ -465,17 +482,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should not call onLocationChange before a drag has started", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     // No dragStart — the haul state is empty, so canDrop returns false and
     // onDragOver should be a no-op.
     fireEvent.dragOver(slot(container, "right") as HTMLElement, {
@@ -486,17 +493,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should ignore drag-over events that do not move the cursor", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     const right = slot(container, "right") as HTMLElement;
     fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
@@ -506,17 +503,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should reset Haul state on drop so a subsequent drag-over does not re-trigger", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor();
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     const right = slot(container, "right") as HTMLElement;
     fireEvent.dragOver(right, { screenX: 10, screenY: 10 });
@@ -577,17 +564,7 @@ describe("Grid drag-and-drop", () => {
   });
 
   it("should not register dragstart handlers on items in static (non-editable) mode", () => {
-    const onMoveX = vi.fn();
-    const { container } = render(
-      <GridHost editable={false} nodeKey={NODE_KEY}>
-        <Grid.Item itemKey="x" location="top" onLocationChange={onMoveX}>
-          <div data-testid="x">X</div>
-        </Grid.Item>
-        <Grid.Item itemKey="anchor" location="right">
-          <div data-testid="anchor">A</div>
-        </Grid.Item>
-      </GridHost>,
-    );
+    const { container, onMoveX } = renderWithAnchor(false);
     fireEvent.dragStart(draggable(container, "x"), DRAG);
     fireEvent.dragOver(slot(container, "right") as HTMLElement, {
       screenX: 10,

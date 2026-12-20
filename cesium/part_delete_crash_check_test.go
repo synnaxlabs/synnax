@@ -63,18 +63,17 @@ func partDelOpen(
 	fs xfs.FS,
 	clock *timetestutil.Clock,
 	sizeCap telem.Size,
+	opts ...cesium.Option,
 ) (*cesium.DB, error) {
-	return cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(fs),
+	return cesium.Open(ctx, "", append([]cesium.Option{
+		cesium.WithFS(fs), heldIdentity(fs),
 		cesium.WithPointerLog(),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
-		cesium.WithLogFileSize(8*log.MinDeleteReserve),
+		cesium.WithLogFileSize(8 * log.MinDeleteReserve),
 		cesium.WithPartSize(1),
 		cesium.WithFileSizeCap(sizeCap),
 		cesium.WithClock(clock),
-	)
+	}, opts...)...)
 }
 
 func partDelRead(ctx context.Context, db *cesium.DB) ([]float64, error) {
