@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/cesium/internal/log"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -162,24 +163,18 @@ var _ = Describe("Pointer log replay breaker", func() {
 			3,
 		)
 		keys := []cesium.ChannelKey{idx, data, other}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{
-				Key:      other,
-				Index:    idx,
-				DataType: telem.StringT,
-			},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			testutil.Channel{Key: other, Index: idx, DataType: telem.StringT},
+		)
 		second := telem.TimeStamp(0)
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range 40 {
 				second++
