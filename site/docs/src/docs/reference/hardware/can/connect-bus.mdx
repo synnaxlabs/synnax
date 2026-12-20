@@ -235,12 +235,13 @@ the interface lose frames.
 
 A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
 the Console. To connect a bus to one, set its `adapter` as the `adapter` of the new bus.
+When the Driver cannot list some, the `failures` of the result say why.
 
 <Client.Tabs exclude={["console"]}>
   <Fragment slot="python">
 
 ```python
-for interface in client.can.list_interfaces(rack.key):
+for interface in client.can.list_interfaces(rack.key).interfaces:
     print(interface.product, interface.serial, interface.adapter)
 ```
 
@@ -248,7 +249,8 @@ for interface in client.can.list_interfaces(rack.key):
   <Fragment slot="typescript">
 
 ```typescript
-for (const { product, serial, adapter } of await client.can.listInterfaces(rack.key))
+const { interfaces } = await client.can.listInterfaces(rack.key);
+for (const { product, serial, adapter } of interfaces)
   console.log(product, serial, adapter);
 ```
 
