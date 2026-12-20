@@ -94,8 +94,8 @@ func (rp *repairer) badLogs() []string {
 	return names
 }
 
-// lostHeadsReason is the reason of each segment file of a root whose heads and logs
-// are lost.
+// lostHeadsReason is the reason of each segment file and each part file of a root whose
+// heads and logs are lost.
 const lostHeadsReason = "the heads and logs of its database are lost"
 
 // listLost lists as unrecovered each segment file of the root of rp, a root whose
