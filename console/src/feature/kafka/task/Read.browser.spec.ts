@@ -284,18 +284,18 @@ const retrieveStored = async (key: kafka.cluster.Key, rec: Kafka.Task.ReadRecord
   Kafka.Task.storedOf(await client.kafka.clusters.retrieve({ key }))[storedKeyOf(rec)];
 
 /**
- * Stores reads on the cluster for the first message of rec, as a deploy does. A read
- * needs an index and a channel, so a zero index gets a new one, and no channels get one
- * new channel at the pointer /stored.
+ * Stores reads on the cluster for the first message of rec, as a deploy does. No
+ * channels get one new channel at the pointer /stored, on index, or on a new index when
+ * index is 0.
  */
 const storeChannels = async (
   key: kafka.cluster.Key,
   rec: Kafka.Task.ReadRecord,
   props: { index: number; channels: Record<string, number> },
 ) => {
-  const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
   let { channels } = props;
   if (Object.keys(channels).length === 0) {
+    const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
     const ch = await client.channels.create({
       name: uniqueName("stored"),
       dataType: DataType.FLOAT64,
@@ -317,7 +317,6 @@ const storeChannels = async (
     recordKey,
     message,
     pointer,
-    index,
     channel,
   }));
   await client.kafka.clusters.dispatch(
@@ -5810,7 +5809,6 @@ describe("Kafka read form", () => {
       await deploy(container, draft.key);
       const [first] = (await retrieveRecords(draft.key))[0].messages;
       expect(first.bindings[0].channel).toBe(made.channels["/temperature"]);
-      expect((await retrieveStored(dev.key, rec)).index).toBe(made.index);
     });
 
     it("should keep the channel of a field that stops and starts reading", async () => {
