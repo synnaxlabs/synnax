@@ -6556,6 +6556,7 @@ var _ = Describe("Repair", func() {
 					Expect(d.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{data},
+						nil,
 						all,
 					)).To(Succeed())
 					commitEach(
