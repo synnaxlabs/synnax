@@ -78,6 +78,7 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 					"",
 					cesium.WithFS(fs),
 					cesium.WithPointerLog(),
+					heldIdentity(fs),
 					cesium.WithClock(fake),
 					cesium.WithGCConfig(cesium.GCConfig{Rate: 1 << 20}),
 				))
@@ -125,6 +126,19 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			// The second write seals the segment of the first.
 			write(0, values)
 			write(1<<22, []int64{-1})
+			// The compactor first encodes the sealed clock, a second of the clock for
+			// each MiB it reads. The delete waits until the encode replaces the file of
+			// the clock, so that the Replace the log refuses is the one of data.
+			sealed := ""
+			for _, e := range MustSucceed(mem.List("1")) {
+				if sealed == "" && strings.HasSuffix(e.Name(), ".seg") {
+					sealed = "1/" + e.Name()
+				}
+			}
+			Eventually(func() bool {
+				fake.Advance(time.Second)
+				return MustSucceed(mem.Exists(sealed))
+			}).Should(BeFalse())
 			// The switch timer is the one timer before the delete. The delete leaves
 			// the
 			// segment above the dead share, and its rewrite takes three jobs of 1 MiB,

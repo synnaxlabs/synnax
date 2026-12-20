@@ -47,6 +47,7 @@ import {
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";
+import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -317,6 +318,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, server.rack];
 };
 
+const useRedeployTooltip = () => ICD.useRedeployTooltip([], { deploysDevice: true });
+
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -324,4 +327,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
+  useRedeployTooltip,
 });

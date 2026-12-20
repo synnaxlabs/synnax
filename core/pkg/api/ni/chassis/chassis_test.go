@@ -283,19 +283,6 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should leave out the chassis the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.RetrieveRequest{
-					Where: &chassis.Where{Serial: &filter.String{Eq: &d.Serial}},
-				},
-			))
-			Expect(res.Chassis).To(BeEmpty())
-		})
-
 		It("Should filter by serial and attach the status", func(ctx SpecContext) {
 			d := createChassis(ctx)
 			createChassis(ctx)
@@ -367,21 +354,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Chassis[0].Key).To(Equal(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			createChassis(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.RetrieveRequest{
-					Where: &chassis.Where{Name: &filter.String{Eq: &d.Name}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Chassis).To(HaveLen(1))
-		})
-
-		testutil.DescribeNameOrder(func() testutil.NameOrder[chassis.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[chassis.Key] {
 			return testutil.NameOrder[chassis.Key]{
 				Create: func(ctx SpecContext, name string) chassis.Key {
 					return createChassis(
@@ -423,37 +396,6 @@ var _ = Describe("Service", func() {
 			}
 		})
 
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createChassis(ctx)
-			b := createChassis(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apichassis.RetrieveRequest{
-				Where: &chassis.Where{
-					Name: &filter.String{In: []string{a.Name, b.Name}},
-				},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Chassis).To(HaveLen(1))
-			req.After = &apichassis.Cursor{Key: first.Chassis[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Chassis).To(HaveLen(1))
-			Expect(second.Chassis[0].Key).ToNot(Equal(first.Chassis[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createChassis(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apichassis.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apichassis.RetrieveRequest{
@@ -463,16 +405,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.model.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no chassis for a zero limit", func(ctx SpecContext) {
-			createChassis(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Chassis).To(BeEmpty())
 		})
 
 		It("Should return no chassis for a missing key", func(ctx SpecContext) {

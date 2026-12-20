@@ -107,6 +107,7 @@ import {
 } from "react-icons/lu";
 import {
   MdAccessTime,
+  MdAcUnit,
   MdAlignHorizontalCenter,
   MdAlignHorizontalLeft,
   MdAlignHorizontalRight,
@@ -184,11 +185,13 @@ import {
   MdQuestionMark,
   MdRedo,
   MdReplay,
+  MdRocketLaunch,
   MdRotate90DegreesCcw,
   MdRotate90DegreesCw,
   MdRotateLeft,
   MdRotateRight,
   MdSaveAlt,
+  MdScience,
   MdSensors,
   MdSettingsEthernet,
   MdSettingsInputSvideo,
@@ -200,6 +203,7 @@ import {
   MdTypeSpecimen,
   MdUndo,
   MdVerticalDistribute,
+  MdWidgets,
   MdWorkspacesFilled,
 } from "react-icons/md";
 import {
@@ -440,6 +444,10 @@ export const Range = wrapSVGIcon(MdOutlineTimelapse, "range");
 export const Redline = wrapSVGIcon(TbBaselineDensitySmall, "redline");
 export const Node = wrapSVGIcon(MdOutlineDeviceHub, "node");
 export const Channel = wrapSVGIcon(MdSensors, "channel");
+export const Widgets = wrapSVGIcon(MdWidgets, "widgets");
+export const Rocket = wrapSVGIcon(MdRocketLaunch, "rocket");
+export const Flask = wrapSVGIcon(MdScience, "flask");
+export const Snowflake = wrapSVGIcon(MdAcUnit, "snowflake");
 export const Resources = wrapSVGIcon(AiFillFolder, "resources");
 export const Group = wrapSVGIcon(AiFillFolder, "group");
 export const Ungroup = wrapSVGIcon(LuUngroup, "ungroup");

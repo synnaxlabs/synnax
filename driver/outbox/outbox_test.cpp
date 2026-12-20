@@ -69,6 +69,11 @@ std::shared_ptr<Transport> transport_of(const std::vector<x::errors::Error> &err
     );
 }
 
+/// @brief returns a status client whose transport answers as transport_of does.
+synnax::status::Client statuses_of(const std::vector<x::errors::Error> &errors) {
+    return synnax::status::Client(nullptr, nullptr, nullptr, transport_of(errors));
+}
+
 /// @brief returns a set of the status named key, which is message by default.
 ::grpc::status::SetByKeyOrNameRequest
 set_of(const std::string &message, const std::string &key = "") {
@@ -239,12 +244,7 @@ protected:
     /// unreachable, and that waits an hour before it retries.
     [[nodiscard]] std::unique_ptr<Outbox> open_blocked(Config cfg) const {
         cfg.dir = this->dir;
-        cfg.statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        );
+        cfg.statuses = statuses_of({freighter::UNREACHABLE});
         cfg.ranges = unreachable_ranges();
         cfg.retry.base_interval = x::telem::HOUR;
         cfg.retry.max_interval = x::telem::HOUR;
@@ -307,12 +307,7 @@ TEST_F(OutboxTest, GivesResolveErrorToDone) {
     const auto save_err = x::errors::Error(BASE_ERROR, "disk full");
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({x::errors::NIL})
-        ),
+        .statuses = statuses_of({x::errors::NIL}),
         .on_resolved = [save_err](const std::string &, const std::string &) {
             return save_err;
         },
@@ -550,12 +545,7 @@ TEST_F(OutboxTest, TakesEndOfSentCreateWhenFull) {
     );
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .ranges = synnax::ranger::Client(nullptr, creates, nullptr),
         .max_bytes = FULL_BYTES,
         .max_open_ranges = 1,
@@ -1311,12 +1301,7 @@ TEST_F(OutboxTest, MovesToNewSegmentAfterFailedSync) {
     {
         Config cfg{
             .dir = this->dir,
-            .statuses = synnax::status::Client(
-                nullptr,
-                nullptr,
-                nullptr,
-                transport_of({freighter::UNREACHABLE})
-            ),
+            .statuses = statuses_of({freighter::UNREACHABLE}),
             .on_sync =
                 [&](const x::errors::Error &err) {
                     if (!failing) return err;
@@ -1731,12 +1716,7 @@ TEST_F(OutboxTest, KeepsCompactionWhenOffsetSaveFails) {
     {
         Config cfg{
             .dir = this->dir,
-            .statuses = synnax::status::Client(
-                nullptr,
-                nullptr,
-                nullptr,
-                transport_of({freighter::UNREACHABLE})
-            ),
+            .statuses = statuses_of({freighter::UNREACHABLE}),
             .max_bytes = 4096,
             .on_save = [&](const x::errors::Error &err) {
                 // The first save comes before the compaction writes its segment, and
@@ -1894,12 +1874,7 @@ TEST_F(OutboxTest, NeverWaitsForSpare) {
     bool released = false;
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .segment_calls = 1,
         .sync_interval = 200 * x::telem::MILLISECOND,
         // The first spare holds the sync thread, so no spare opens.
@@ -1937,12 +1912,7 @@ TEST_F(OutboxTest, BoundsCallCount) {
     const auto open = [&](const std::filesystem::path &dir, const std::size_t max) {
         Config cfg{
             .dir = dir,
-            .statuses = synnax::status::Client(
-                nullptr,
-                nullptr,
-                nullptr,
-                transport_of({freighter::UNREACHABLE})
-            ),
+            .statuses = statuses_of({freighter::UNREACHABLE}),
             .max_calls = max,
         };
         cfg.retry.base_interval = x::telem::HOUR;
@@ -2003,12 +1973,7 @@ TEST_F(OutboxTest, FailsFastWhenNoSegmentOpens) {
     const auto fault = x::errors::Error(journal::BASE_ERROR, "disk full");
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .sync_interval = 2 * x::telem::SECOND,
         .on_sync = [&](const x::errors::Error &err) { return failing ? fault : err; },
         .on_create = [&](
@@ -2080,12 +2045,7 @@ TEST_F(OutboxTest, CompactsCallOverSmallerMaxPayload) {
     {
         Config cfg{
             .dir = this->dir,
-            .statuses = synnax::status::Client(
-                nullptr,
-                nullptr,
-                nullptr,
-                transport_of({freighter::UNREACHABLE})
-            ),
+            .statuses = statuses_of({freighter::UNREACHABLE}),
             .max_bytes = 4096,
             .max_payload = 1024,
         };
@@ -2117,12 +2077,7 @@ TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
     const auto fault = x::errors::Error(journal::BASE_ERROR, "disk full");
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .sync_interval = 2 * x::telem::SECOND,
         .on_sync = [&](const x::errors::Error &err) { return failing ? fault : err; },
         .on_create = [&](
@@ -2204,12 +2159,7 @@ TEST_F(OutboxTest, RefusesWhenWritesFallBehind) {
     bool released = false;
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .max_unwritten_bytes = 256,
         .on_write = [&](const x::errors::Error &) {
             std::unique_lock lock(stall_mu);
@@ -2251,12 +2201,7 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
     bool released = false;
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .ranges = unreachable_ranges(),
         .max_unwritten_bytes = 256,
         .on_write = [&](const x::errors::Error &) {
@@ -2308,12 +2253,7 @@ TEST_F(OutboxTest, TakesOneRangeEndWhenBehind) {
 TEST_F(OutboxTest, TakesLargeCallWithNoUnwrittenCalls) {
     Config cfg{
         .dir = this->dir,
-        .statuses = synnax::status::Client(
-            nullptr,
-            nullptr,
-            nullptr,
-            transport_of({freighter::UNREACHABLE})
-        ),
+        .statuses = statuses_of({freighter::UNREACHABLE}),
         .max_unwritten_bytes = 64,
     };
     cfg.retry.base_interval = x::telem::HOUR;
@@ -2334,12 +2274,7 @@ TEST_F(OutboxDeathTest, KeepsWrittenCallsAfterKill) {
         std::atomic<int> written = 0;
         Config cfg{
             .dir = this->dir,
-            .statuses = synnax::status::Client(
-                nullptr,
-                nullptr,
-                nullptr,
-                transport_of({freighter::UNREACHABLE})
-            ),
+            .statuses = statuses_of({freighter::UNREACHABLE}),
             .sync_interval = x::telem::HOUR,
             .on_write = [&](const x::errors::Error &err) {
                 if (!err) ++written;

@@ -97,29 +97,6 @@ func (e Edge) Validate() error {
 // Segment is a single orthogonal run in an edge's connector path.
 type Segment = v13.Segment
 
-// Glow sets when a line lights up.
-type Glow string
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = "off"
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = "flowing"
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = "changing"
-)
-
-// IsValid reports whether g is one of the defined Glow
-// values.
-func (g Glow) IsValid() bool {
-	switch g {
-	case GlowOff, GlowFlowing, GlowChanging:
-		return true
-	default:
-		return false
-	}
-}
-
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
 	StalenessConfig
@@ -138,8 +115,6 @@ type SegmentedEdgeConfig struct {
 	Label EdgeLabel `json:"label" msgpack:"label"`
 	// States binds the states of the line to channels.
 	States []StateBinding `json:"states" msgpack:"states"`
-	// Glow sets when the line lights up.
-	Glow Glow `json:"glow" msgpack:"glow"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -147,14 +122,12 @@ func (s *SegmentedEdgeConfig) SetDefaults() {
 	s.StalenessConfig.SetDefaults()
 	s.Label.SetDefaults()
 	s.StrokeWidth = 2
-	s.Glow = GlowChanging
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SegmentedEdgeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("glow", !s.Glow.IsValid(), "invalid glow: %v", s.Glow)
 	v.GreaterThanEq("stroke_width", s.StrokeWidth, 1)
 	v.LessThanEq("stroke_width", s.StrokeWidth, 20)
 	v.Exec(s.StalenessConfig.Validate)
@@ -818,6 +791,25 @@ type NumericTelemConfig = v13.NumericTelemConfig
 // actuated symbols.
 type ControlStateConfig = v13.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+type ReadoutConfig struct {
+	// Hidden hides the readout.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+	// Orientation is the side of the symbol that the readout sits on. Absent puts it on
+	// the side away from the actuator.
+	Orientation *spatial.OuterLocation `json:"orientation,omitzero" msgpack:"orientation,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadoutConfig) Validate() error {
+	v := validate.New()
+	if r.Orientation != nil {
+		v.Ternaryf("orientation", !r.Orientation.IsValid(), "invalid orientation: %v", *r.Orientation)
+	}
+	return v.Error()
+}
+
 // ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
 // symbols that show a level against a numeric range.
 type ScaleIndicatorConfig struct {
@@ -898,7 +890,8 @@ type Page = v13.Page
 
 // FormatConfig is how a node shows a number.
 type FormatConfig struct {
-	// Units is the unit suffix shown after the value. Absent shows none.
+	// Units is the unit suffix shown after the value. Absent shows none, or a percent
+	// sign in the readout of a rate from 0 to 100.
 	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
 	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
@@ -2065,6 +2058,8 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Readout is the configuration of the symbol's readout.
+	Readout ReadoutConfig `json:"readout" msgpack:"readout"`
 	// Mirrored is true when the symbol draws flipped across its vertical axis, before
 	// its orientation turns it.
 	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
@@ -2149,6 +2144,7 @@ func (s SymbolNodeConfig) Validate() error {
 	if s.Control != nil {
 		v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
 	}
+	v.Exec(func() error { return validate.PathedError(s.Readout.Validate(), "readout") })
 	return v.Error()
 }
 

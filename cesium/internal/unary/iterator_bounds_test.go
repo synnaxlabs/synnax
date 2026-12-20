@@ -45,19 +45,11 @@ var _ = Describe("Iterator at an edge of its bounds", func() {
 	var db *unary.DB
 	BeforeEach(func(ctx SpecContext) {
 		mem := fs.NewMem()
-		indexDB := MustOpen(unary.Open(ctx, unary.Config{
-			FS: MustSucceed(mem.Sub("index")),
-			Channel: channel.Channel{
-				Key: 1, Index: 1, IsIndex: true, DataType: telem.TimestampT,
-			},
-			Instrumentation: PanicLogger(),
-		}))
-		db = MustOpen(unary.Open(ctx, unary.Config{
-			FS:              MustSucceed(mem.Sub("data")),
+		var indexDB *unary.DB
+		indexDB, db = openIndexed(ctx, mem, unary.Config{
 			Channel:         channel.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 			Instrumentation: PanicLogger(),
-		}))
-		db.SetIndex(indexDB.Index())
+		})
 		Expect(testutil.WriteUnary(
 			ctx,
 			indexDB,

@@ -70,18 +70,84 @@ WriteChannel struct {
     @go marshal
 }
 
-StatusDetails struct {
-    rack      rack.Key {
-        @doc value "is the key of the rack the bus belongs to."
+State enum {
+    error_active    = "error_active" {
+        @doc value "is a controller that sends and receives with few errors."
     }
-    bus       Key      {
-        @doc value "is the key of the bus."
+    error_warning   = "error_warning" {
+        @doc value "is a controller whose error counter reached 96."
     }
-    connected bool = false {
-        @doc value "is true when a task on the bus holds its adapter open."
+    error_passive   = "error_passive" {
+        @doc value """
+            is a controller whose error counter reached 128, so it no longer signals
+            errors to the other nodes.
+        """
+    }
+    bus_off         = "bus_off" {
+        @doc value "is a controller that left the bus after too many errors."
+    }
+    adapter_missing = "adapter_missing" {
+        @doc value "is a bus whose adapter the host of the Driver does not have."
+    }
+    closed          = "closed" {
+        @doc value "is a bus whose adapter the Driver does not have open."
     }
 
-    @doc value "identifies the bus and rack that a status pertains to."
+    @doc value "is the state of a bus, as the Driver that opens it sees it."
+}
+
+StatusDetails struct {
+    rack         rack.Key {
+        @doc value "is the key of the rack the bus belongs to."
+    }
+    bus          Key      {
+        @doc value "is the key of the bus."
+    }
+    connected    bool = false {
+        @doc value """
+            is true when a task on the bus holds its adapter open, and false while the
+            controller is bus-off.
+        """
+    }
+    state        State = closed {
+        @doc value "is the state of the bus."
+    }
+    tx_errors    uint16?  {
+        @doc value """
+            is the transmit error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        """
+    }
+    rx_errors    uint16?  {
+        @doc value """
+            is the receive error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        """
+    }
+    error_frames uint64 = 0 {
+        @doc value """
+            is the number of error frames on the bus since the first task on the bus
+            started. Each protocol error, such as a bad checksum or a frame that no node
+            acknowledged, puts one error frame on the bus. A change of the state of the
+            controller is not an error frame.
+        """
+    }
+    dropped      uint64 = 0 {
+        @doc value """
+            is the number of frames that the host lost since the first task on the bus
+            started.
+        """
+    }
+    overruns     uint64 = 0 {
+        @doc value """
+            is the number of frames that the adapter lost since the first task on the
+            bus started. An adapter that reports a loss with no count adds 1.
+        """
+    }
+
+    @doc value """
+        identifies the bus and rack of a status, and holds the health of the bus.
+    """
 }
 
 Status = status.Status<StatusDetails> {

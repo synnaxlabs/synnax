@@ -133,7 +133,7 @@ export const TAB_FIELDS = {
     ],
   },
   telemetry: {
-    shared: ["stalenessTimeout", "precision", "notation", "rollingAverage"],
+    shared: ["stalenessTimeout", "precision", "notation", "rollingAverage", "readout"],
     own: [],
   },
   control: { shared: ["control"], own: [] },

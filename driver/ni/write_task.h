@@ -622,7 +622,10 @@ private:
             }
             bool flagged = false;
             auto err = this->hw_writer->write(this->active);
-            if (err.matches(daqmx::WRITE_LATE)) {
+            // After a wait that reports two writes in one tick, DAQmx reports them
+            // again on the next write, and still applies that write at its own tick.
+            if (err.matches(daqmx::WRITE_LATE) ||
+                err.matches(daqmx::MULTIPLE_WRITES_PER_CLOCK)) {
                 flagged = true;
                 err = x::errors::NIL;
             }

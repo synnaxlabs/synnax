@@ -45,9 +45,15 @@ var _ = Describe("Translator", func() {
 			Message: "Bus open",
 			Labels:  []label.Key{uuid.New()},
 			Details: bus.StatusDetails{
-				Rack:      rack.NewKey(1, 2),
-				Bus:       b.Key,
-				Connected: true,
+				Rack:        rack.NewKey(1, 2),
+				Bus:         b.Key,
+				Connected:   true,
+				State:       bus.StateErrorPassive,
+				TxErrors:    new(uint16(128)),
+				RxErrors:    new(uint16(0)),
+				ErrorFrames: 5_000_000_000,
+				Dropped:     7,
+				Overruns:    2,
 			},
 		}
 		Expect(pb.BusFromPB(MustSucceed(pb.BusToPB(b)))).To(Equal(b))

@@ -47,6 +47,16 @@ class TestBusClient:
         with pytest.raises(pydantic.ValidationError):
             can.bus.Bus.model_validate({**valid, **change})
 
+    def test_status_details_defaults(self) -> None:
+        """Should read status details with no health as a closed bus."""
+        details = can.bus.StatusDetails.model_validate(
+            {"rack": 1, "bus": "22222222-2222-4222-8222-222222222222"}
+        )
+        assert details.state == "closed"
+        assert details.connected is False
+        assert (details.tx_errors, details.rx_errors) == (None, None)
+        assert (details.error_frames, details.dropped, details.overruns) == (0, 0, 0)
+
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply the actions and keep the other fields."""
         created = client.can.buses.create(new_bus(rack))

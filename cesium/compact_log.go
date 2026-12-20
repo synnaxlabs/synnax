@@ -52,12 +52,11 @@ type compactor struct {
 	unopened set.Set[uint64]
 	rd       *segment.Reader
 	buf      []byte
-	// job is the rewrite in progress.
-	job     rewrite
-	step    func()
-	stepped chan error
-	fire    func()
-	fired   chan struct{}
+	job      rewrite
+	step     func()
+	stepped  chan error
+	fire     func()
+	fired    chan struct{}
 }
 
 // rewrite is the copy of an old segment into a new one.
@@ -239,7 +238,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 // error handler once until the file opens. Both return a nil file.
 func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
 	id := cand.Segment.ID
-	hs := c.e.readHandles(cand.Key, id)
+	hs := c.e.readHandles(cand.Key, id, cand.Segment.File)
 	h := hs.take(c.e.budget, c.e.fs)
 	file, err := h.Hold()
 	if err != nil {

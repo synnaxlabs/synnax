@@ -18,5 +18,6 @@ cc_library(
         "//driver/pipeline",
         "//freighter/cpp:freighter",
         "//x/cpp/sync",
+        "//x/cpp/telem",
     ],
 )

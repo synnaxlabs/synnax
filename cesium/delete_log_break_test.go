@@ -38,7 +38,7 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -99,8 +99,8 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		return out
 	}
 
-	It("Should read a pinned segment after a delete empties it, and unlink it after "+
-		"the iterator moves off it", func(ctx SpecContext) {
+	It("Should unlink a segment that a delete empties while an idle read of it stays "+
+		"open, and read on from the next segment", func(ctx SpecContext) {
 		write(ctx, 10, 11)
 		// A later session appends to an open segment, so a reopen after a crash seals
 		// the first one, and the next session starts a new one.
@@ -116,13 +116,11 @@ var _ = Describe("Delete on the pointer log, broken", func() {
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, span(0, 15))).
 			To(Succeed())
-		Expect(segments(data)).To(HaveLen(2))
-		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
-			To(Equal([]int64{10, 11}))
-		Expect(iter.SeekGE(ctx, 100*telem.SecondTS)).To(BeFalse())
 		// The unlink also waits for the log to cover the Tombstone.
 		Eventually(func() []string { return segments(data) }).Should(HaveLen(1))
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).
+			To(Equal([]int64{20, 21, 22}))
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series[0].Unmarshal[int64]()).

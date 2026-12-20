@@ -163,6 +163,9 @@ type LabeledConfig = versions.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = versions.ControlStateConfig
 
+// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+type ReadoutConfig = versions.ReadoutConfig
+
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
 type NodeConfig = versions.NodeConfig
@@ -435,18 +438,6 @@ const (
 	// WallKindScope is the limit of a skid, package, or room, with no wall. A line that
 	// crosses it gets a flag that names the next system.
 	WallKindScope WallKind = versions.WallKindScope
-)
-
-// Glow sets when a line lights up.
-type Glow = versions.Glow
-
-const (
-	// GlowOff keeps the line unlit.
-	GlowOff Glow = versions.GlowOff
-	// GlowFlowing lights the line while the medium flows.
-	GlowFlowing Glow = versions.GlowFlowing
-	// GlowChanging lights the line when its state changes.
-	GlowChanging Glow = versions.GlowChanging
 )
 
 // Where is a filter that selects schematics.
