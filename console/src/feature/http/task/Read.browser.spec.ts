@@ -15,10 +15,10 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { DataType, type payload, uuid } from "@synnaxlabs/x";
+import { array, DataType, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server } from "vitest/browser";
 import type { z } from "zod";
 
@@ -192,7 +192,6 @@ const storedRead = (
   key: String(ch.key),
   request: { method, path, query: [] },
   pointer,
-  index: ch.index,
   channel: ch.key,
 });
 
@@ -923,7 +922,9 @@ describe("Read", () => {
     expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
     expect((await retrieveChannel(logged.key)).index).toBe(index.key);
     const reads = await retrieveReads(httpServer.key);
-    expect(reads.every((r) => r.index === index.key)).toBe(true);
+    // The server stores no index: each read channel holds its own.
+    const held = await client.channels.retrieve(reads.map((r) => r.channel));
+    expect(held.every((c) => (c.isIndex ? c.key : c.index) === index.key)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);
@@ -1033,9 +1034,16 @@ describe("Read", () => {
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
     const kept = await createIndexed("kept");
-    // The server stores the read of the later message on a channel that is no index, so
-    // a new channel of that message fails.
-    const notIndex = await createIndexed("not_index");
+    const original = client.channels.create.bind(client.channels);
+    // A new channel of the later message fails.
+    const create = vi
+      .spyOn(client.channels, "create")
+      .mockImplementation(async (channels, options) => {
+        if (array.toArray(channels).some(({ name }) => name.endsWith("_w")))
+          throw new Error("connection lost");
+        return await original(channels, options);
+      });
+    onTestFinished(() => create.mockRestore());
     const u = createField("u");
     const ep = await createEndpoint({
       key: "ep1",
@@ -1045,10 +1053,9 @@ describe("Read", () => {
     ep.messages[0].bindings[0].channel = kept.key;
     const z = createField("z");
     await addMessage(ep, "failing", [z, createField("w")]);
-    ep.messages[1].bindings[0].channel = notIndex.key;
     const { container, httpServer } = await renderWithServer(
       [ep],
-      [storedRead(kept, "/u"), { ...storedRead(notIndex, "/z"), index: notIndex.key }],
+      [storedRead(kept, "/u")],
     );
     await screen.findAllByRole("treeitem", { name: /\/data/ });
     await clickDeploy(container);

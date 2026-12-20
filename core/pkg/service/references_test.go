@@ -463,7 +463,6 @@ var _ = Describe("References", Ordered, func() {
 						Query:  []xhttp.QueryParam{},
 					},
 					Pointer: "/value",
-					Index:   b.idx,
 					Channel: b.state,
 				}}
 				s.Writes = []httpserver.Write{{
@@ -479,7 +478,7 @@ var _ = Describe("References", Ordered, func() {
 					Entry(&s).
 					Exec(ctx, tx)
 				return gorp.FormatKey(s.Key), err
-			}, true, true),
+			}, false, true),
 			Entry("Kafka cluster", func(
 				ctx SpecContext,
 				tx gorp.Tx,

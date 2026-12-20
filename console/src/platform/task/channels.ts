@@ -45,7 +45,11 @@ const createChannelWithIndex = async (
 
 /** The channels of one read source, as the properties of a device store them. */
 export interface ReadChannelProps {
-  index: channel.Key;
+  /**
+   * The index of the source. Planning sets it, but only some devices store it. With
+   * none, planning finds the index from the channels.
+   */
+  index?: channel.Key;
   channels: Record<string, channel.Key>;
 }
 
@@ -98,6 +102,11 @@ export interface ReadChannelPlan {
    * when the device stores nothing for it until then.
    */
   props: ReadChannelProps | null;
+  /**
+   * The existing index that the indexed channels of the source go on. 0 when deploying
+   * creates the index, or when the source needs none.
+   */
+  index: channel.Key;
   /** The name of the index that deploying creates, if it creates one. */
   newIndex?: string;
   /** The key of the field whose channel is the index of the source. */
@@ -338,13 +347,16 @@ export const planChannels = async <P>(
 
 /**
  * Plans the channel of every enabled field of a read source: the one it has, if it
- * exists, the one the device stores for its pointer, or a new one. The index field or a
- * new indexed channel gets the stored index. When that is gone, it gets the channel of
- * the index field, the index of a live channel of the source, or a new one. A new
- * channel whose name is taken gets a number, such as `_2`, and fields claim their names
- * before a new index. A replaced channel that holds the name of its replacement moves
- * to a numbered name first, so the replacement keeps the plain one. Changes neither the
- * fields nor props.
+ * exists, the one the device stores for its pointer, or a new one. A stored channel on
+ * another index than the source's is not reused. The index of the source is the stored
+ * index, if it exists. Else it is the channel of the index field when that is an index,
+ * the index of a live channel of the source, or the index of a stored channel. The
+ * index field and each new indexed channel get it, or a new index when none
+ * exists. A new channel whose name is taken gets a number, such as `_2`, and fields
+ * claim their names before a new index. A replaced channel that holds the name of its
+ * replacement moves to a numbered name first, so the replacement keeps the plain one.
+ * The device stores the channel of the index field under its pointer. Changes neither
+ * the fields nor props.
  */
 export const planReadChannels = <F extends ReadChannelField>({
   planner,
@@ -354,7 +366,7 @@ export const planReadChannels = <F extends ReadChannelField>({
   indexKey,
   indexed = isFixed,
 }: PlanReadChannelsArgs<F>): ReadChannelPlan => {
-  const props = stored == null ? { index: 0, channels: {} } : deep.copy(stored);
+  const props: ReadChannelProps = stored == null ? { channels: {} } : deep.copy(stored);
   let saves = stored != null;
   const enabled = fields.filter(({ disabled }) => !disabled);
   const indexField = enabled.find(({ key }) => key === indexKey);
@@ -364,19 +376,28 @@ export const planReadChannels = <F extends ReadChannelField>({
       : `${namePrefix}${channel.escapeInvalidName(field.pointer)}`;
   const indexName =
     indexField == null ? `${namePrefix}_${ARRIVAL_NAME}` : nameOf(indexField);
-  const storedIndex = planner.retrieve(props.index);
-  const held = Object.values(props.channels).map((key) => planner.retrieve(key));
+  const storedIndex = planner.retrieve(stored?.index ?? 0);
   const current = new Map(enabled.map((f) => [f.key, planner.retrieve(f.channel)]));
+  const held = new Map(
+    enabled.map((f) => [f.key, planner.retrieve(props.channels[f.pointer])]),
+  );
+  const everyStored = Object.values(props.channels).map((key) => planner.retrieve(key));
   const replaced = new Map(
     enabled.map((f) => [f.key, planner.retrieve(f.replaces ?? 0)]),
   );
   planner.readNames([...enabled.map(nameOf), indexName]);
+  const own =
+    indexField == null
+      ? null
+      : (current.get(indexField.key) ?? held.get(indexField.key) ?? null);
+  const live = enabled.filter(indexed).map((f) => current.get(f.key) ?? null);
+  const index = storedIndex?.key ?? recoverIndex(own, [...live, ...everyStored]);
   const channels: Record<string, channel.Key> = {};
-  const live: channel.Channel[] = [];
   const bind = (field: F): boolean => {
-    const own = current.get(field.key);
-    if (own != null && indexed(field)) live.push(own);
-    const ch = own ?? planner.retrieve(props.channels[field.pointer]);
+    const kept = held.get(field.key);
+    const ch =
+      current.get(field.key) ??
+      (kept == null || onOtherIndex(kept, index) ? null : kept);
     if (ch == null) return false;
     channels[field.key] = ch.key;
     return true;
@@ -386,15 +407,17 @@ export const planReadChannels = <F extends ReadChannelField>({
     if (field !== indexField && !bind(field)) unbound.push(field);
   const needsIndex =
     enabled.some(indexed) && (indexField != null || unbound.some(indexed));
-  let createsIndex = false;
-  if (needsIndex && storedIndex == null) {
-    const own = indexField == null ? null : (current.get(indexField.key) ?? null);
-    props.index = recoverIndex(own, [...live, ...held]);
-    createsIndex = !primitive.isNonZero(props.index);
-    saves = true;
-  }
-  const takesIndex = createsIndex || primitive.isNonZero(props.index);
+  const takesIndex = needsIndex || storedIndex != null;
+  const createsIndex = takesIndex && !primitive.isNonZero(index);
   if (indexField != null && !takesIndex && !bind(indexField)) unbound.push(indexField);
+  if (takesIndex && !createsIndex) {
+    const at = indexField?.pointer;
+    if (props.index !== index || (at != null && props.channels[at] !== index)) {
+      props.index = index;
+      if (at != null) props.channels[at] = index;
+      saves = true;
+    }
+  }
   const planned = unbound.map(nameOf);
   const named = unbound.map((field, i): [F, string] => [field, planned[i]]);
   if (createsIndex && indexField != null) named.push([indexField, indexName]);
@@ -412,6 +435,7 @@ export const planReadChannels = <F extends ReadChannelField>({
   const newIndex = createsIndex ? planner.claim(indexName) : undefined;
   return {
     props: saves ? props : null,
+    index: takesIndex && !createsIndex ? index : 0,
     newIndex,
     indexField: indexField != null && takesIndex ? indexField.key : undefined,
     channels,
@@ -435,34 +459,46 @@ export const applyReadChannels = async (
   stored?: StoredChannels,
 ): Promise<void> => {
   for (const { key, name } of plan.renames) await client.channels.rename(key, name);
-  const props = deep.copy(plan.props ?? { index: 0, channels: {} });
+  const props = deep.copy(plan.props ?? { channels: {} });
   const save = () => {
     if (stored != null) stored.read[stored.key] = props;
   };
   if (plan.props != null) save();
+  let { index } = plan;
   if (plan.newIndex != null) {
-    const index = await client.channels.create({
+    ({ key: index } = await client.channels.create({
       name: plan.newIndex,
       dataType: "timestamp",
       isIndex: true,
-    });
-    props.index = index.key;
+    }));
+    props.index = index;
+    const indexField = fields.find(({ key }) => key === plan.indexField);
+    if (indexField != null) props.channels[indexField.pointer] = index;
+    save();
   }
   for (const field of fields) {
-    const ch = field.key === plan.indexField ? props.index : plan.channels[field.key];
+    const ch = field.key === plan.indexField ? index : plan.channels[field.key];
     if (ch != null) field.channel = ch;
   }
-  for (const { key, name, indexed } of plan.creates) {
-    const field = fields.find((f) => f.key === key);
-    if (field == null) throw new Error(`no field has the key ${key}`);
-    const ch = await client.channels.create({
-      name,
-      dataType: field.dataType,
-      ...(indexed ? { index: props.index } : { virtual: true }),
-    });
-    field.channel = ch.key;
-    props.channels[field.pointer] = ch.key;
-    save();
+  // With no index field, only a channel on it keeps a new index stored.
+  let unheld = plan.newIndex != null && plan.indexField == null ? index : 0;
+  try {
+    for (const { key, name, indexed } of plan.creates) {
+      const field = fields.find((f) => f.key === key);
+      if (field == null) throw new Error(`no field has the key ${key}`);
+      const ch = await client.channels.create({
+        name,
+        dataType: field.dataType,
+        ...(indexed ? { index } : { virtual: true }),
+      });
+      if (indexed) unheld = 0;
+      field.channel = ch.key;
+      props.channels[field.pointer] = ch.key;
+      save();
+    }
+  } catch (err) {
+    if (unheld !== 0) await client.channels.delete(unheld).catch(console.error);
+    throw errors.fromUnknown(err);
   }
 };
 
@@ -478,9 +514,20 @@ export const newChannelName = (
     ? plan.newIndex
     : plan.creates.find((create) => create.key === key)?.name;
 
+/** @returns the index of ch: its own key for an index, or 0 for a virtual channel. */
+const indexOf = (ch: channel.Channel): channel.Key => (ch.isIndex ? ch.key : ch.index);
+
 /**
- * @returns own, the channel of the index field, when it is an index. Else the first
- * index among those of channels, or 0.
+ * @returns whether ch is on another index than index. A virtual channel is on none, so
+ * it is on no other index.
+ */
+const onOtherIndex = (ch: channel.Channel, index: channel.Key): boolean => {
+  const own = indexOf(ch);
+  return primitive.isNonZero(own) && primitive.isNonZero(index) && own !== index;
+};
+
+/**
+ * @returns own when it is an index. Else the first index among those of channels, or 0.
  */
 const recoverIndex = (
   own: channel.Channel | null,
@@ -488,7 +535,7 @@ const recoverIndex = (
 ): channel.Key => {
   if (own?.isIndex === true) return own.key;
   for (const ch of channels)
-    if (ch != null && primitive.isNonZero(ch.index)) return ch.index;
+    if (ch != null && primitive.isNonZero(indexOf(ch))) return indexOf(ch);
   return 0;
 };
 
