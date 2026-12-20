@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -114,11 +115,11 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		indexKey = cesium.ChannelKey(1)
 		dataKeys = []cesium.ChannelKey{2, 3}
 		keys     = append([]cesium.ChannelKey{indexKey}, dataKeys...)
-		channels = []cesium.Channel{
-			{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-			{Key: 2, Index: 1, DataType: telem.Int64T},
-			{Key: 3, Index: 1, DataType: telem.Int64T},
-		}
+		types    = testutil.Types(
+			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+			testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+		)
 		start = 10 * telem.SecondTS
 	)
 	// write writes and commits two samples to each channel of written. When written
@@ -138,6 +139,7 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{group},
 			Start:  start,
+			Types:  types,
 		}))
 		series := make([]telem.Series, len(written))
 		for i, k := range written {
@@ -184,7 +186,6 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 				count := &stopCount{at: int64(at)}
 				db := openDBOnFS(ctx, stopFS{FS: disk, count: count})
 				stop := GoRun(ctx, db.Run)
-				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 				persist, writers := scenario(ctx, db, keys)
 				count.armed.Store(true)
 				persisted := persist() == nil

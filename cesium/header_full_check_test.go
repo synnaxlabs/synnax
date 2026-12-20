@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -374,7 +375,7 @@ func (i *headerImages) take() {
 
 const headerClock = cesium.ChannelKey(1)
 
-var headerChannel = cesium.Channel{
+var headerChannel = testutil.Channel{
 	Key:      headerClock,
 	IsIndex:  true,
 	DataType: telem.TimestampT,
@@ -476,6 +477,7 @@ func commitHeaderClock(
 		Channels: []cesium.ChannelKey{headerClock},
 		Clock:    headerClock,
 		Start:    telem.TimeStamp(second) * telem.SecondTS,
+		Types:    testutil.Types(headerChannel),
 	})
 	if err != nil {
 		return err
@@ -538,7 +540,6 @@ func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	// has the same entries in log 1, also when the owner starts late.
 	Eventually(h.prepared()).Should(BeClosed())
 	e.wait()
-	Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	Expect(commitHeaderClock(ctx, db, 1, func() bool {
 		return acked == count
 	}, func(n int64) {
@@ -775,9 +776,6 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	Eventually(h.prepared()).Should(BeClosed())
 	Eventually(tried).Should(BeClosed())
 	wait()
-	if c.before == 0 {
-		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
-	}
 	after, commits := 0, 0
 	err = commitHeaderClock(ctx, db, c.before+1, func() bool {
 		commits++
@@ -906,7 +904,6 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db := MustSucceed(openHeaderDB(ctx, disk))
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 			var acked int64
 			ack := func(n int64) { acked = n }
 			Expect(commitHeaderClock(
@@ -1050,6 +1047,7 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 						Channels: []cesium.ChannelKey{headerClock},
 						Clock:    headerClock,
 						Start:    telem.TimeStamp(count+1) * telem.SecondTS,
+						Types:    testutil.Types(headerChannel),
 					}
 					Expect(db.OpenWriter(ctx, cfg)).Error().To(SatisfyAll(
 						MatchError(
@@ -1102,7 +1100,6 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 				end: &atomic.Int64{},
 			}, cesium.WithExecutor(e.run)))
 			stop := GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 			Expect(commitHeaderClock(ctx, db, 1, func() bool { return fits > 1_000 },
 				func(n int64) {
 					fits = n
@@ -1123,7 +1120,6 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 				release: release,
 			}, cesium.WithExecutor(e.run)))
 			stop = GoRun(ctx, db.Run)
-			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 			var acked int64
 			refused := commitHeaderClock(
 				ctx,

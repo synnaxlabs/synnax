@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,7 +36,6 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 		))
 		DeferCleanup(StartRun(db.Run))
-		createWithIndex(ctx, db, index, data, telem.Int64T)
 	})
 	// sessionFrom writes a sample of each key at each of the seconds in one writer that
 	// starts at second start, then commits and closes.
@@ -50,6 +50,10 @@ var _ = Describe("Check: the kept stretch of a clock", func() {
 			Channels: keys,
 			Clock:    index,
 			Start:    telem.TimeStamp(start) * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: index, DataType: telem.Int64T},
+			),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeries(stamps),

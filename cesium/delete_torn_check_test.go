@@ -19,11 +19,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // failRemoveOnceFS fails the first Remove of name with err. Each later Remove of name
@@ -62,8 +62,39 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			errDir = errors.New("the removal of the directory failed")
 			failed = make(chan error, 8)
 			db     *cesium.DB
-			ch     = cesium.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
+			ch     = testutil.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
 		)
+		write := func(second telem.TimeStamp) error {
+			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
+				Start:    second * telem.SecondTS,
+				Types:    testutil.Types(ch),
+			})
+			if err != nil {
+				return err
+			}
+			_, _, err = w.Write(
+				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(second)), nil,
+			)
+			if err == nil {
+				_, _, err = w.Commit(ctx, nil)
+			}
+			return errors.Join(err, w.Close(ctx))
+		}
+		stamps := func() []telem.TimeStamp {
+			GinkgoHelper()
+			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Series
+			out := make([]telem.TimeStamp, 0, len(series))
+			for _, s := range series {
+				out = append(out, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			return out
+		}
 		reopen := func() {
 			GinkgoHelper()
 			Expect(db.Close(ctx)).To(Succeed())
@@ -96,7 +127,7 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			cesium.WithErrorHandler(func(err error) { failed <- err }),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
+		Expect(write(1)).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(failed).Should(Receive(MatchError(errDir)))
 		ofKey := func() []cesium.StoredKey {
@@ -110,20 +141,17 @@ var _ = Describe("Check: a removal that fails after its Drop", func() {
 			return stored
 		}
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
-		Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("its delete has not finished")),
-		))
+		Expect(write(2)).To(MatchError(cesium.ErrChannelNotFound))
 		stop()
 		reopen()
 		Expect(mem.Exists(dir)).To(BeFalse())
 		Expect(ofKey()).To(BeEmpty())
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
-		created := MustSucceed(db.RetrieveChannel(ctx, key))
-		Expect(created.IsIndex).To(BeTrue())
+		Expect(write(3)).To(Succeed())
+		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
 		reopen()
-		Expect(db.RetrieveChannel(ctx, key)).To(Equal(created))
+		Expect(stamps()).To(Equal([]telem.TimeStamp{3 * telem.SecondTS}))
+		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: key}}))
 	})
 })
 
@@ -169,7 +197,10 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
 			keys      = []cesium.ChannelKey{idx, data}
 			dir       = strconv.Itoa(int(data))
-			ch        = cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
+			types     = testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			errs      = make(chan error, 8)
 			db        *cesium.DB
 		)
@@ -189,22 +220,31 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 			cesium.WithErrorHandler(func(err error) { errs <- err }),
 		))
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
-			Clock:    idx,
-			Start:    10 * telem.SecondTS,
-		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
+		write := func(first telem.TimeStamp, values ...int64) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    first * telem.SecondTS,
+				Types:    types,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(first, first+1),
+				telem.NewSeries(values),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		}
+		values := func() []int64 {
+			GinkgoHelper()
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			out := make([]int64, 0, 2)
+			for _, s := range fr.Get(data).Series {
+				out = append(out, s.Unmarshal[int64]()...)
+			}
+			return out
+		}
+		write(10, 1, 2)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{data},
@@ -228,9 +268,8 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 		Expect(mem.Exists(dir)).To(BeFalse())
 		Consistently(db.Keys).WithTimeout(500 * time.Millisecond).
 			ShouldNot(ContainElement(HaveField("Key", data)))
-		Expect(db.CreateChannel(ctx, ch)).To(Succeed())
-		created := MustSucceed(db.RetrieveChannel(ctx, data))
-		Expect(created.Index).To(Equal(idx))
+		write(20, 3, 4)
+		Expect(values()).To(Equal([]int64{3, 4}))
 		ofKey := func() []cesium.StoredKey {
 			GinkgoHelper()
 			var stored []cesium.StoredKey
@@ -253,7 +292,7 @@ var _ = Describe("Check: a late removal of a directory whose root sync fails", f
 				cesium.WithLogFileSize(minLogFileSize),
 			),
 		)
-		Expect(db.RetrieveChannel(ctx, data)).To(Equal(created))
+		Expect(values()).To(Equal([]int64{3, 4}))
 		Expect(ofKey()).To(Equal([]cesium.StoredKey{{Key: data}}))
 	})
 })

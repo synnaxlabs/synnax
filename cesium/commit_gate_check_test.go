@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -106,12 +107,11 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		}
 		db := open()
 		stop := StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: gateData, Index: gateIdx, DataType: telem.Int64T},
-			cesium.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: gateData, Index: gateIdx, DataType: telem.Int64T},
+			testutil.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
+		)
 		all := []cesium.ChannelKey{gateIdx, gateData, gateOther}
 		openWriter := func(second telem.TimeStamp, keys ...cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
@@ -119,6 +119,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 				Clock:    gateIdx,
 				Channels: keys,
 				Start:    second * telem.SecondTS,
+				Types:    types,
 			}))
 		}
 		old := openWriter(gateOld, all...)
@@ -266,17 +267,17 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 		hold, fs := newSegReadHold(), xfs.NewMem()
 		db, closeDB := waitCheckOpen(ctx, segReadHoldFS{FS: fs, h: hold})
 		DeferCleanup(hold.unhold)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(
+			testutil.Channel{Key: gateIdx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: gateOther, Index: gateIdx, DataType: telem.Int64T},
+		)
 		open := func(key cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    gateIdx,
 				Channels: []cesium.ChannelKey{key},
 				Start:    10 * telem.SecondTS,
+				Types:    types,
 			}))
 		}
 		clock := open(gateIdx)
