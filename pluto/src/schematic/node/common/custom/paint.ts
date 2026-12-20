@@ -371,8 +371,8 @@ export const useUnmatched = (
 };
 
 /**
- * @returns the name of the entry that state selects at value, or null when none matches.
- * It is blank with no state, with no data, and while the enumeration loads.
+ * @returns the name of the entry that state selects at value, or null when none
+ * matches. It is blank with no state, with no data, and while the enumeration loads.
  */
 export const useEntryName = (
   state: schematic.symbol.State | undefined,

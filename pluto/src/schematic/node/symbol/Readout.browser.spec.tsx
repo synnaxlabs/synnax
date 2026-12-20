@@ -66,13 +66,13 @@ interface SymbolProps {
 // setup renders a symbol in a diagram. drawn returns what the worker draws in its
 // readout, and slot returns the box that the text must sit in, both in diagram units.
 const setup = async (initial: SymbolProps, readings: Record<number, number> = {}) => {
-  let readout: value.Value | null = null;
+  let drawn = (): ReturnType<value.Value["layout"]> => null;
   let updates = 0;
   class Probe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       if (!this.key.endsWith("-readout")) return;
-      readout = this;
+      drawn = () => this.layout(LAYOUT);
       updates++;
     }
   }
@@ -134,7 +134,7 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     sources,
     updates: () => updates,
     update: async (props: SymbolProps) => await rerender(<Diagram {...props} />),
-    drawn: () => readout?.layout(LAYOUT) ?? null,
+    drawn: () => drawn(),
     readout: () => find(".pluto-symbol-readout"),
     units: () => find(".pluto-value__units")?.textContent,
     side: () =>

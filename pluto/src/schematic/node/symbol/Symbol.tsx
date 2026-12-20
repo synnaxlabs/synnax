@@ -180,8 +180,8 @@ interface ReadoutOf extends schematic.FormatConfig {
 }
 
 // readoutOf returns what the readout of a symbol shows, where spec is symbol with the
-// node's bindings. It is undefined when the readout hides, and for a state that reads no
-// channel, which has no feedback to show.
+// node's bindings. It is undefined when the readout hides, and for a state that reads
+// no channel, which has no feedback to show.
 const readoutOf = (
   { spec: symbol, builtin }: Resolved,
   spec: schematic.symbol.Spec | undefined,

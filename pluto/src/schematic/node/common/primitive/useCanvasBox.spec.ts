@@ -139,7 +139,8 @@ describe("Primitive.useCanvasBox", () => {
     );
   });
 
-  // createSlotted puts the element in a slot beside the body, as a node holds a readout.
+  // createSlotted puts the element in a slot beside the body, as a node holds a
+  // readout.
   const createSlotted = () => {
     const el = createSymbol(LAYOUT);
     const root = el.parentElement as HTMLElement;

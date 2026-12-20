@@ -9,7 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { box, location, type notation, text, xy } from "@synnaxlabs/x";
+import { box, type location, type notation, text, xy } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
@@ -22,8 +22,8 @@ import { Primitive } from "@/schematic/node/general/value/primitive";
 import { telem } from "@/telem/aether";
 import { Value } from "@/vis/value";
 
-// The level that a new value stores, and a width that holds "Open" and "Closed" at it, so
-// a valve that moves does not resize its readout.
+// The level that a new value stores, and a width that holds "Open" and "Closed" at it,
+// so a valve that moves does not resize its readout.
 const LEVEL: text.Level = "h4";
 const UNITS_LEVEL = text.downLevel(LEVEL);
 const INLINE_SIZE = 82;
@@ -116,13 +116,13 @@ export interface ReadoutProps extends ContentProps {
 
 /**
  * Readout shows the state of a symbol in the box of a value. It starts on the side of
- * the body away from the actuator, which each drawing has at its top, and a person drags
- * it to another side. A drop on the start side clears the stored side, so the readout
- * turns with the symbol again.
+ * the body away from the actuator, which each drawing has at its top, and a person
+ * drags it to another side. A drop on the start side clears the stored side, so the
+ * readout turns with the symbol again.
  */
 export const Readout = Grid.createItem<ReadoutProps>(
   ({ config, orientation, onChange, ...rest }) => {
-    const start = Handle.smart("bottom", orientation);
+    const start: location.Outer = Handle.smart("bottom", orientation);
     return (
       <Grid.Item
         itemKey="readout"

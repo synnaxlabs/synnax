@@ -66,8 +66,8 @@ const VALVES: ReadonlySet<string> = new Set([
 
 /**
  * @returns whether state reads the enumeration of a built-in valve family. A built-in
- * valve whose state has no source shows no state unless its node sets its default, so it
- * draws hollow in its color.
+ * valve whose state has no source shows no state unless its node sets its default, so
+ * it draws hollow in its color.
  */
 export const isValve = (state: schematic.symbol.State): boolean =>
   state.type === "enumeration" &&
