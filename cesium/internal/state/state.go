@@ -108,8 +108,7 @@ type Channel struct {
 	// clocks holds the clocks that the segments name, in rising order. Published
 	// Channels share it.
 	clocks []uint32
-	// last is what Last returns.
-	last telem.TimeStamp
+	last   telem.TimeStamp
 }
 
 // ref names pointer ptr of segment seg, whose First is first.
