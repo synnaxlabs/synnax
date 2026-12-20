@@ -415,13 +415,14 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
    the `glow` field and its three modes were removed from schematic v14 before any
    release shipped them. A glow made a change easy to see, but it added a setting to
    every line and a second meaning for the same light tone.
-10. **No state turns a symbol or a line gray** (locked 2026-12-19). A shut valve, a
-    stopped pump, a power device that is off, and a line with no flow keep the color
-    their user picked. Filled and empty show the state. Lost data draws at rest, and a
-    stale, unknown, or deleted badge shows it, at the middle of a line. Line gray
-    replaced the user's color and gave gray two meanings, at rest and lost. The ISO set
-    keeps its own rule, a gray fill while on. A badge on each line of a lost channel
-    adds marks to a busy schematic, and that trade is real.
+10. **No state turns a picked color gray** (locked 2026-12-19). A shut valve, a stopped
+    pump, a power device that is off, and a line with no flow keep the color their user
+    picked. Filled and empty show the state. Lost data draws at rest, and a stale,
+    unknown, or deleted badge shows it, at the middle of a line. Line gray replaced the
+    user's color and gave gray two meanings, at rest and lost. A part that never takes
+    the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
+    rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
+    busy schematic, and that trade is real.
 
 ## 9 Open questions
 

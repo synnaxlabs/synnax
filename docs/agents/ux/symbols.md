@@ -198,9 +198,10 @@
   theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
-- Outside the ISO set, no symbol or line turns gray for its state, because gray would
-  replace the color its user picked. Filled and empty show open and shut, running and
-  stopped, or on and off. The stale and unknown badges show lost data.
+- Outside the ISO set, no line or part that takes its user's color turns gray for its
+  state, because gray would replace that color. Filled and empty show open and shut,
+  running and stopped, or on and off. The stale and unknown badges show lost data. A
+  part that never takes the user's color, such as a lamp, may rest in gray.
 
 ## Sensors
 
