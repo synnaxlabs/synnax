@@ -340,22 +340,7 @@ class _TestConductor:
                 "started_at": _iso(self.started_at),
                 "ended_at": _iso(ended_at),
                 "duration_s": _duration(self.started_at, ended_at),
-                **{
-                    k: v
-                    for k, v in stats.items()
-                    if k
-                    in (
-                        "total",
-                        "total_passed",
-                        "total_failed",
-                        "passed",
-                        "failed",
-                        "flaky",
-                        "skipped",
-                        "timeout",
-                        "killed",
-                    )
-                },
+                **stats,
             },
             "tests": tests_json,
         }

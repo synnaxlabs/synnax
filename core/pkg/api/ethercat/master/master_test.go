@@ -226,7 +226,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		testutil.DescribeNameOrder(func() testutil.NameOrder[master.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[master.Key] {
 			return testutil.NameOrder[master.Key]{
 				Create: func(ctx SpecContext, name string) master.Key {
 					return createMaster(
@@ -309,19 +309,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Masters[0].Status.Message).To(Equal("Running"))
 		})
 
-		It("Should leave out the masters the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			iface := createMaster(ctx).Interface
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					Where: &master.Where{Interface: &filter.String{Eq: &iface}},
-				},
-			))
-			Expect(res.Masters).To(BeEmpty())
-		})
-
 		It("Should find a master by its name", func(ctx SpecContext) {
 			m := createMaster(ctx, func(m *master.Master) { m.Name = "Pump bus" })
 			grantRetrieve(ctx)
@@ -334,54 +321,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(m.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createMaster(ctx)
-			b := createMaster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					Where: &master.Where{Key: &filter.Set[master.Key]{
-						In: []master.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Masters).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createMaster(ctx)
-			b := createMaster(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apimaster.RetrieveRequest{
-				Where: &master.Where{Key: &filter.Set[master.Key]{
-					In: []master.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Masters).To(HaveLen(1))
-			req.After = &apimaster.Cursor{Key: first.Masters[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Masters).To(HaveLen(1))
-			Expect(second.Masters[0].Key).
-				ToNot(Equal(first.Masters[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createMaster(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apimaster.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apimaster.RetrieveRequest{
@@ -391,16 +330,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no masters for a zero limit", func(ctx SpecContext) {
-			createMaster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apimaster.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Masters).To(BeEmpty())
 		})
 
 		It("Should return no masters for a missing key", func(ctx SpecContext) {

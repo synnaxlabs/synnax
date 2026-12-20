@@ -16,7 +16,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { capture } from "@synnaxlabs/site-common/analytics";
 import { send } from "@synnaxlabs/site-common/contact";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ReactElement, type SubmitEvent, useState } from "react";
 import * as z from "zod";
 
 const path = deep.path<z.infer<typeof formSchema>>();
@@ -40,7 +40,9 @@ export const ContactForm = (): ReactElement => {
     values: { name: "", email: "", phone: "", message: "" },
   });
 
-  const handleSubmit = (): void => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    if (loading || success) return;
     const post = async (): Promise<void> => {
       if (!methods.validate()) return;
       const value = methods.value();
@@ -68,6 +70,7 @@ export const ContactForm = (): ReactElement => {
           direction="y"
           style={{ width: "100%" }}
           gap="large"
+          onSubmit={handleSubmit}
         >
           <div className="contact-form-row">
             <Form.Field path={path.name} label="Name" align="stretch">
@@ -101,10 +104,6 @@ export const ContactForm = (): ReactElement => {
             size="large"
             variant="filled"
             style={{ alignSelf: "flex-end" }}
-            onClick={(e) => {
-              e.preventDefault();
-              handleSubmit();
-            }}
             status={loading ? "loading" : undefined}
             disabled={loading || success}
           >

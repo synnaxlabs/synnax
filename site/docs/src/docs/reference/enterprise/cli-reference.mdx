@@ -794,7 +794,8 @@ from an older backup. Stop the Core first. Without `--data`, the command uses th
 folder of the [Core service](#service), or `synnax-data` when there is no service.
 
 Without arguments, the command lists each channel that has data but no channel record,
-with the bytes of its data. It skips a channel that has a delete in progress:
+with the bytes of its data. It skips a channel that has a delete in progress, and each
+clock that holds the timestamps of other channels:
 
 ```bash
 synnax purge
@@ -806,10 +807,10 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress, or
-when a key is the index of a channel that keeps its data. Purge an index channel
-together with the channels that use it. A key with no data stays as it is, and the
-command names it.
+The command removes nothing when a key has a channel record or a delete in progress,
+when a key is the index of a channel that keeps its data, or when a key is a clock that
+holds the timestamps of other channels. Purge an index channel together with the
+channels that use it. A key with no data stays as it is, and the command names it.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.

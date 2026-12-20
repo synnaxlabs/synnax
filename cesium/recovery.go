@@ -40,7 +40,8 @@ type recovery struct {
 	head checkpoint.Header
 	// held is the database identity that the caller holds, or 0 when it holds none.
 	held uint64
-	// parts are the parts that head names. Only a replay of a Tombstone reads one.
+	// parts are the parts that head names. A replay of a Tombstone or a Check reads
+	// them.
 	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.

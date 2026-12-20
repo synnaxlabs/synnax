@@ -87,7 +87,8 @@ type engine struct {
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
-	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	// queues its entry and signals SyncDue, so that each entry fits in one log frame
+	// and one log file.
 	entryLimit int64
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.

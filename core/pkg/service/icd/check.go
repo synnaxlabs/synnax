@@ -145,10 +145,7 @@ func (c *checker) addSchema(err error) {
 }
 
 func pathOf(parent []string, segments ...string) []string {
-	return append(
-		append(make([]string, 0, len(parent)+len(segments)), parent...),
-		segments...,
-	)
+	return slices.Concat(parent, segments)
 }
 
 func (c *checker) checkMessage(path []string, m Message, framing *Framing) {

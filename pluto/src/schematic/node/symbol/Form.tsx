@@ -37,6 +37,7 @@ import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { DimensionFields } from "@/schematic/node/symbol/DimensionFields";
+import { readoutState } from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
 import { Synnax } from "@/synnax";
@@ -392,9 +393,31 @@ const WarningSection = ({
     </Base.Section>
   );
 
+interface ReadoutSectionProps {
+  /** The state that the readout shows. */
+  state: schematic.symbol.State;
+}
+
+const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
+  const [binding, handleChange] = NodeForm.useBinding(state.key);
+  return (
+    <Base.Section title="Readout">
+      <NodeForm.NegatedSwitchField
+        path={path.readout.hidden}
+        label="Show readout"
+        padHelpText={false}
+      />
+      {state.type === "number" && (
+        <FormatFields binding={binding} onChange={handleChange} />
+      )}
+    </Base.Section>
+  );
+};
+
 const TelemetryForm = (): ReactElement => {
   const { spec, builtin, missing, failed } = useSymbol();
   const motion = builtin && spec?.states.some((s) => s.key === Flow.RATE.key) === true;
+  const readout = readoutState(spec, builtin);
   return (
     <Base.Sections x>
       <WarningSection missing={missing} failed={failed} />
@@ -410,6 +433,7 @@ const TelemetryForm = (): ReactElement => {
             motion={motion && state.key === Flow.ACTIVE.key}
           />
         ))}
+      {readout != null && <ReadoutSection state={readout} />}
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>
