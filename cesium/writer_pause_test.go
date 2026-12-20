@@ -845,6 +845,24 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
+		It("Should keep the last key of a writer on its clock after a move of the "+
+			"others", func(ctx SpecContext) {
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			declared := w.Clocks()[0]
+			step(ctx, w, d1, d2)
+			fr := pause(ctx, w, 64, keys(d1), d2)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			fr = pause(ctx, w, 70, keys(d2), d1)
+			Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
+			Expect(clockOf(fr, d2)).To(Equal(declared))
+			Expect(lease.count()).To(Equal(2))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 2*70))
+			Expect(all(ctx, d2)).To(HaveLen(1 + 2*64 + 70))
+			Expect(handled.list()).To(BeEmpty())
+		})
+
 		It("Should keep the keys of a script that opens again on its clocks, with no "+
 			"new lease", func(ctx SpecContext) {
 			script := func() {
