@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  channel,
+  NotFoundError,
+  PathError,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { DataType, deep, errors, primitive } from "@synnaxlabs/x";
 
 /** @returns the channel with the given key, or null when it does not exist or is 0. */
@@ -537,6 +542,60 @@ const recoverIndex = (
   for (const ch of channels)
     if (ch != null && primitive.isNonZero(indexOf(ch))) return indexOf(ch);
   return 0;
+};
+
+/**
+ * @returns the index that the new channels of a form join: the index of channels, the
+ * existing channels that the form already maps for one kind of port, in port order. A
+ * channel that is null or virtual has none. When they sit on several indexes, the one
+ * named name wins, then the first that exists. 0 when none has an index. Read each
+ * channel through planner first, so that its index loads with it.
+ */
+export const retrieveSharedIndex = (
+  planner: Planner,
+  channels: (channel.Channel | null)[],
+  name: string,
+): channel.Key => {
+  const indexes = [
+    ...new Set(
+      channels
+        .flatMap((ch) => (ch == null ? [] : [indexOf(ch)]))
+        .filter(primitive.isNonZero),
+    ),
+  ]
+    .map((key) => planner.retrieveVisible(key))
+    .filter((ch) => ch != null);
+  return (indexes.find((ch) => ch.name === name) ?? indexes.at(0))?.key ?? 0;
+};
+
+/**
+ * Creates the index named name for the new channels of a form, when
+ * retrieveSharedIndex finds none.
+ *
+ * @throws an error that names the index when a channel holds its name. The form does
+ * not take that channel, since it could be the index of another device.
+ */
+export const createSharedIndex = async (
+  client: Client,
+  name: string,
+): Promise<channel.Key> => {
+  try {
+    const created = await client.channels.create({
+      name,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    return created.key;
+  } catch (e) {
+    if (!PathError.matches(e)) throw errors.fromUnknown(e);
+    const taken = await client.channels.retrieve({ name: [name] });
+    if (taken.length === 0) throw errors.fromUnknown(e);
+    throw new Error(
+      `A channel named ${name} already exists. Rename or delete it, or give the ` +
+        "task a channel that it indexes, then deploy again.",
+      { cause: e },
+    );
+  }
 };
 
 /** What a write target needs from its command channel. */

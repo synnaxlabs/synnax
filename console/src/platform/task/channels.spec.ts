@@ -734,6 +734,79 @@ describe("channels", () => {
     });
   });
 
+  describe("retrieveSharedIndex", () => {
+    const createOn = async (index: channel.Key) =>
+      await client.channels.create({
+        name: uniqueName("data"),
+        dataType: "float64",
+        index,
+      });
+    const shared = async (keys: channel.Key[], name: string) =>
+      await Task.planChannels(client, (planner) =>
+        Task.retrieveSharedIndex(
+          planner,
+          keys.map((key) => planner.retrieve(key)),
+          name,
+        ),
+      );
+
+    it("should give the index of the mapped channels", async () => {
+      const index = await createIndex(uniqueName("index"));
+      const data = await createOn(index.key);
+      expect(await shared([0, data.key], uniqueName("other"))).toBe(index.key);
+    });
+
+    it("should give the index with the form's own name over an earlier one", async () => {
+      const first = await createIndex(uniqueName("first"));
+      const own = await createIndex(uniqueName("own"));
+      const keys = [(await createOn(first.key)).key, (await createOn(own.key)).key];
+      expect(await shared(keys, own.name)).toBe(own.key);
+    });
+
+    it("should give the first index in port order when none has the name", async () => {
+      const first = await createIndex(uniqueName("first"));
+      const second = await createIndex(uniqueName("second"));
+      const keys = [(await createOn(first.key)).key, (await createOn(second.key)).key];
+      expect(await shared(keys, uniqueName("other"))).toBe(first.key);
+    });
+
+    it("should skip a virtual channel and a channel that is gone", async () => {
+      const virtual = await client.channels.create({
+        name: uniqueName("virtual"),
+        dataType: "float64",
+        virtual: true,
+      });
+      const gone = await createOn((await createIndex(uniqueName("gone"))).key);
+      await client.channels.delete(gone.key);
+      expect(await shared([virtual.key, gone.key], uniqueName("other"))).toBe(0);
+    });
+
+    it("should not take an index by its name", async () => {
+      const index = await createIndex(uniqueName("index"));
+      expect(await shared([], index.name)).toBe(0);
+    });
+  });
+
+  describe("createSharedIndex", () => {
+    it("should create an index with the name", async () => {
+      const name = uniqueName("index");
+      const key = await Task.createSharedIndex(client, name);
+      const created = await client.channels.retrieve(key);
+      expect(created.name).toBe(name);
+      expect(created.isIndex).toBe(true);
+    });
+
+    it("should name the index and keep the channel that holds its name", async () => {
+      const taken = await createIndex(uniqueName("index"));
+      await expect(Task.createSharedIndex(client, taken.name)).rejects.toThrow(
+        `A channel named ${taken.name} already exists. Rename or delete it`,
+      );
+      expect(await client.channels.retrieve({ name: [taken.name] })).toEqual([
+        expect.objectContaining({ key: taken.key }),
+      ]);
+    });
+  });
+
   describe("planCommandChannels", () => {
     it("should plan the name that deploying gives each new command channel, in deploy order", async () => {
       const held = uniqueName("cmd");

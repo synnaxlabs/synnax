@@ -100,7 +100,12 @@ private:
     Commands commands;
     /// @brief the keys of the state channels.
     std::set<synnax::channel::Key> state_channels;
-    /// @brief the index keys of the state channels.
+    /// @brief the keys of the state channels that the Core stores, which share one
+    /// time group.
+    std::set<synnax::channel::Key> stored_states;
+    /// @brief the index of each stored state channel. The writer opens on them in no
+    /// group: the Core stores the time of the group under each, and refuses a writer
+    /// with no start that does not hold them.
     std::set<synnax::channel::Key> state_indexes;
     /// @brief whether data saving is disabled for the task.
     bool data_saving_disabled;
@@ -204,7 +209,6 @@ public:
 
     explicit Sink(std::vector<synnax::channel::Key> cmd_channels):
         cmd_channels(std::move(cmd_channels)),
-        state_indexes({}),
         data_saving_disabled(false),
         state_rate(0) {}
 
@@ -251,6 +255,8 @@ public:
             if (!out.state) continue;
             this->chan_state[out.state->key] = out.state->data_type.cast(0);
             this->state_channels.insert(out.state->key);
+            if (out.state->is_virtual) continue;
+            this->stored_states.insert(out.state->key);
             if (out.state->index != 0) this->state_indexes.insert(out.state->index);
         }
     }
@@ -293,12 +299,17 @@ public:
             this->state_channels.begin(),
             this->state_channels.end()
         );
-        for (const auto idx: this->state_indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
+        keys.insert(keys.end(), this->state_indexes.begin(), this->state_indexes.end());
+        synnax::framer::WriterConfig cfg{
+            .channels = std::move(keys),
             .mode = data_saving_writer_mode(this->data_saving_disabled),
         };
+        if (!this->stored_states.empty())
+            cfg.time_groups.emplace_back(
+                this->stored_states.begin(),
+                this->stored_states.end()
+            );
+        return cfg;
     }
 
     /// @brief echoes the command that the last convert() gave each output to the state
@@ -328,9 +339,8 @@ public:
         fr.reserve(this->chan_state.size());
         for (const auto &[key, value]: this->chan_state)
             fr.emplace(key, x::telem::Series(value));
-        const auto now = x::telem::Timestamp::now();
-        for (const auto idx: this->state_indexes)
-            fr.emplace(idx, x::telem::Series(now));
+        if (!this->stored_states.empty())
+            fr.emplace_time(0, x::telem::Series(x::telem::Timestamp::now()));
         return x::errors::NIL;
     }
 };
