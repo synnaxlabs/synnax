@@ -1010,6 +1010,76 @@ var _ = Describe("Pause moves", func() {
 			Expect(from.Close(ctx)).To(Succeed())
 			Expect(to.Close(ctx)).To(Succeed())
 		}, SpecTimeout(time.Minute))
+
+		It("Should let another session sync and hand off its clock while keys move, "+
+			"and lose no sample of either", func(ctx SpecContext) {
+			group := cesium.Group{Index: idx, Keys: keys(idx, d7)}
+			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{group},
+				Start:  telem.SecondTS,
+			}))
+			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups:     []cesium.Group{group},
+				Start:      telem.SecondTS,
+				Inheriting: true,
+			}))
+			var (
+				done    = make(chan struct{})
+				written = make(chan int, 1)
+			)
+			// The session writes, commits, syncs, and hands its clock to its other
+			// writer, until the moves end.
+			go func() {
+				defer GinkgoRecover()
+				n := 0
+				for {
+					select {
+					case <-done:
+						written <- n
+						return
+					default:
+					}
+					n++
+					mustWrite(ctx, holder, telem.MultiFrame(
+						keys(idx, d7),
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(telem.TimeStamp(n)),
+							telem.NewSeriesV(int64(n)),
+						},
+					))
+					mustCommit(ctx, holder)
+					Expect(holder.SyncClock(ctx, idx)).To(Succeed())
+					Expect(db.Handoff(ctx, idx, holder, other)).To(Succeed())
+					holder, other = other, holder
+				}
+			}()
+			for range 24 {
+				m1, m2 := GenerateChannelKey(), GenerateChannelKey()
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: m1, Index: idx, DataType: telem.Int64T},
+					cesium.Channel{Key: m2, Index: idx, DataType: telem.Int64T},
+				)).To(Succeed())
+				w := open(ctx, cesium.WriterConfig{}, m1, m2)
+				declared := w.Clocks()[0]
+				step(ctx, w, m1, m2)
+				pause(ctx, w, 63, keys(m1), m2)
+				step(ctx, w, m2)
+				mustCommit(ctx, w)
+				fr := step(ctx, w, m1, m2)
+				Expect(clockOf(fr, m1)).ToNot(Equal(declared))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, m1)).To(HaveLen(1 + 64))
+			}
+			close(done)
+			var n int
+			Eventually(written).Should(Receive(&n))
+			Expect(holder.Close(ctx)).To(Succeed())
+			Expect(other.Close(ctx)).To(Succeed())
+			Expect(all(ctx, d7)).To(HaveLen(n))
+			Expect(handled.list()).To(BeEmpty())
+		}, SpecTimeout(5*time.Minute))
 	})
 
 	Describe("A crash", func() {
