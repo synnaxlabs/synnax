@@ -261,7 +261,11 @@ func (h *Handle) sync() error {
 	if err != nil {
 		h.fail(err)
 	} else {
-		h.synced, h.fresh = written, false
+		// A clean handle took no ref, so the budget may have synced and closed it.
+		if dirty {
+			h.synced = written
+		}
+		h.fresh = false
 	}
 	if dirty {
 		h.releaseLocked(false)

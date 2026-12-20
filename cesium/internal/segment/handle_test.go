@@ -232,6 +232,30 @@ var _ = Describe("Handle", func() {
 				Expect(h.Close()).To(Succeed())
 			})
 
+			It("Should keep the sync of a handle that the budget closed during a "+
+				"directory sync of the handle", func() {
+				h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
+				release := fs.Hold()
+				synced := make(chan error, 1)
+				go func() { synced <- syncOf(h) }()
+				Eventually(
+					fs.Held(),
+				).WithTimeout(syncTimeout).
+					Should(Receive(Equal("")))
+				fs.Unhold()
+				write(h, "1.seg")
+				second := MustSucceed(b.Create(fs, "2.seg"))
+				close(release)
+				Eventually(synced).WithTimeout(syncTimeout).Should(Receive(BeNil()))
+				Expect(syncOf(h)).To(Succeed())
+				Expect(fs.Ops()).To(Equal([]string{
+					"open 1.seg", "sync 1.seg", "close 1.seg", "open 2.seg", "syncdir ",
+				}))
+				Expect(second.Close()).To(Succeed())
+				Expect(read(h, 5)).To(Equal("1.seg"))
+				Expect(h.Close()).To(Succeed())
+			})
+
 			It("Should fail a sync that waits for a failed sync of the same handle",
 				func() {
 					h := MustSucceed(newBudget(1).Create(fs, "1.seg"))
