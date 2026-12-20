@@ -61,9 +61,9 @@ const readValue = (read: kafka.cluster.Read): string =>
 /**
  * Stores the read bindings of a task on its cluster. A binding replaces the stored read
  * of its channel, and the stored read of its topic, record key, message, and pointer.
- * Only the first binding of a channel, or of a pointer, counts, and a binding of a channel
- * that no longer exists is skipped. It reads the stored reads again first, so it keeps
- * the reads that another deploy stored since the form loaded.
+ * Only the first binding of a channel, or of a pointer, counts, and a binding of a
+ * channel that no longer exists is skipped. It reads the stored reads again first, so
+ * it keeps the reads that another deploy stored since the form loaded.
  */
 export const bind = async (
   client: Synnax,
