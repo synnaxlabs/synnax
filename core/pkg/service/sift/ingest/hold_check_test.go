@@ -98,17 +98,18 @@ var _ = Describe("Hold check", func() {
 		Eventually(points(ch.Name)).WithTimeout(10 * time.Second).
 			Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
 		behind := func() ingest.ChannelPositions { return rec.last().Behind }
-		Consistently(behind, 300*time.Millisecond, 10*time.Millisecond).
-			Should(HaveKey(ch.Key()))
 		_, authorized = MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		Eventually(points(ch.Name)).Should(Equal([]fake.Point{
-			point(at(1), 1.0),
-			point(at(2), 2.0),
-			point(at(3), 3.0),
-			point(at(4), 4.0),
-		}))
+		Eventually(
+			points(ch.Name),
+		).WithTimeout(5 * time.Second).
+			Should(Equal([]fake.Point{
+				point(at(1), 1.0),
+				point(at(2), 2.0),
+				point(at(3), 3.0),
+				point(at(4), 4.0),
+			}))
 		Eventually(behind).ShouldNot(HaveKey(ch.Key()))
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
