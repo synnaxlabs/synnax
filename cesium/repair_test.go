@@ -1515,9 +1515,9 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{14})
 		breakCommits(1)
 		disk := fs
-		fs = logAsideFS{FS: disk}
+		fs = asideFS{FS: disk, ext: ".log"}
 		Expect(repair(ctx, yes)).Error().To(And(
-			MatchError(errLogAside),
+			MatchError(errAside),
 			MatchError(ContainSubstring("the repair committed")),
 			MatchError(ContainSubstring("copy "+log.Name(1))),
 		))
@@ -2518,19 +2518,29 @@ var _ = Describe("Repair", func() {
 
 	It("Should rebuild the lost commits of two bad frames up to a valid commit after "+
 		"both", func(ctx SpecContext) {
+		// A mark frame between two commits comes only when the log is idle, so two bad
+		// frames side by side can read as one. A valid commit between them keeps two.
 		write(ctx, []telem.TimeStamp{10, 11}, stretch(12, 9000), stretch(9012, 600),
-			stretch(9612, 600))
-		breakCommits(1, 2)
+			stretch(9612, 600), stretch(10212, 600))
+		breakCommits(1, 3)
 		rep := MustSucceed(repair(ctx, yes))
 		Expect(rep.BadFrames).To(HaveLen(2))
+		rebuilt := func(key cesium.ChannelKey, samples int64) OmegaMatcher {
+			return SatisfyAll(HaveField("Key", key), HaveField("Samples", samples))
+		}
 		Expect(rep.Rebuilt).To(ConsistOf(
-			SatisfyAll(HaveField("Key", idx), HaveField("Samples", int64(9600))),
-			SatisfyAll(HaveField("Key", data), HaveField("Samples", int64(9600))),
+			rebuilt(
+				idx,
+				9000,
+			),
+			rebuilt(idx, 600),
+			rebuilt(data, 9000),
+			rebuilt(data, 600),
 		))
 		Expect(rep.Unplaced).To(BeEmpty())
 		Expect(rep.Tails).To(BeEmpty())
 		stamps, values := read(ctx)
-		Expect(stamps).To(HaveLen(10202))
+		Expect(stamps).To(HaveLen(10802))
 		for i := range values {
 			values[i] *= int64(telem.SecondTS)
 		}
@@ -5896,6 +5906,49 @@ var _ = Describe("Repair", func() {
 			expectAll(ctx)
 		})
 
+		It("Should set a part that fails its checks aside before its commit point, so "+
+			"a failed set aside of the heads after it keeps the part", func(
+			ctx SpecContext,
+		) {
+			h, s := writeSealed(ctx)
+			part := writePart(h.DB, 7, 3, s)
+			f := MustSucceed(fs.Open(part, os.O_RDWR))
+			MustSucceed(f.WriteAt([]byte{0xFF}, 40))
+			Expect(f.Close()).To(Succeed())
+			b := MustSucceed(xfs.ReadFile(fs, part))
+			heads := breakHeads()
+			disk := fs
+			fs = asideFS{FS: disk, ext: ".head"}
+			Expect(repair(ctx, yes)).Error().To(And(
+				MatchError(errAside),
+				MatchError(ContainSubstring("the repair committed")),
+				MatchError(ContainSubstring("copy "+heads[len(heads)-1])),
+				Not(MatchError(ContainSubstring(part))),
+			))
+			fs = disk
+			Expect(MustSucceed(fs.Exists(part))).To(BeFalse())
+			Expect(xfs.ReadFile(fs, part+".damaged")).To(Equal(b))
+			expectAll(ctx)
+			Expect(MustSucceed(fs.Exists(part))).To(BeFalse())
+			Expect(xfs.ReadFile(fs, part+".damaged")).To(Equal(b))
+		})
+
+		It("Should refuse a root whose part names the last switch", func(
+			ctx SpecContext,
+		) {
+			h, s := writeSealed(ctx)
+			writePart(h.DB, 7, math.MaxUint64, s)
+			breakHeads()
+			Expect(repair(ctx, yes)).Error().To(And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(
+					"the root holds a part of generation %d, which leaves no "+
+						"generation for the repair to write",
+					uint64(math.MaxUint64),
+				)),
+			))
+		})
+
 		It("Should rebuild a lost commit, and set its damaged log aside", func(
 			ctx SpecContext,
 		) {
@@ -6456,6 +6509,133 @@ var _ = Describe("Repair", func() {
 				[]telem.TimeStamp{12, 13},
 				[]int64{12, 13},
 			),
+		)
+
+		It(
+			"Should list a converted segment that gives way to a newer one, and keep its "+
+				"old file in place",
+			func(ctx SpecContext) {
+				stamps := []telem.TimeStamp{10, 11, 12, 13}
+				ptr := oldlayout.Pointer{
+					TimeRange: all,
+					File:      1,
+					Size:      uint32(len(stamps) * 8),
+				}
+				Expect(oldlayout.Write(fs,
+					oldlayout.Key{
+						Channel: oldlayout.Channel{
+							Name:     "time",
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+							Version:  3,
+						},
+						Counter:  1,
+						Pointers: []oldlayout.Pointer{ptr},
+						Files: map[uint16][]byte{
+							1: telem.NewSeriesSecondsTSV(stamps...).Data,
+						},
+					},
+					oldlayout.Key{
+						Channel: oldlayout.Channel{
+							Name:     "data",
+							Key:      data,
+							Index:    idx,
+							DataType: telem.Int64T,
+							Version:  3,
+						},
+						Counter:  1,
+						Pointers: []oldlayout.Pointer{ptr},
+						// The old file holds bytes past the segment, as of another
+						// segment that shares it.
+						Files: map[uint16][]byte{
+							1: append(
+								telem.NewSeries([]int64{10, 11, 12, 13}).Data,
+								make([]byte, 8)...,
+							),
+						},
+					},
+				)).To(Succeed())
+				old := fmt.Sprintf("%d/1.domain", data)
+				b := MustSucceed(xfs.ReadFile(fs, old))
+				capped = []cesium.Option{cesium.WithFileSizeCap(16 * telem.Byte)}
+				var (
+					db     uint64
+					s2, s3 *state.Snapshot
+				)
+				within(ctx, func(d *cesium.DB) {
+					commitOn(ctx, d, GenerateChannelKey(), switched)
+					var h checkpoint.Header
+					h, s2 = MustSucceed2(checkpoint.Read(fs, 2))
+					db = h.DB
+					Expect(d.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						nil,
+						all,
+					)).To(Succeed())
+					commitEach(
+						ctx,
+						d,
+						[]cesium.ChannelKey{data},
+						[]telem.TimeStamp{10, 11},
+					)
+					commitOn(ctx, d, GenerateChannelKey(), switchedTo(3))
+					_, s3 = MustSucceed2(checkpoint.Read(fs, 3))
+					commitOn(ctx, d, GenerateChannelKey(), switchedTo(4))
+				})
+				if !MustSucceed(fs.Exists(old)) {
+					Expect(xfs.WriteFile(fs, old, b)).To(Succeed())
+				}
+				// segmentOf returns the segment of data in s that File selects.
+				segmentOf := func(s *state.Snapshot, converted bool) state.Segment {
+					GinkgoHelper()
+					for _, ch := range s.Channels {
+						if ch.Key != data {
+							continue
+						}
+						for seg := range ch.All() {
+							if (seg.File != 0) == converted {
+								return *seg
+							}
+						}
+					}
+					Fail("no segment of data in the snapshot")
+					return state.Segment{}
+				}
+				older := segmentOf(s2, true)
+				newer := segmentOf(s3, false)
+				writePart(db, 7, 2, *s2)
+				s3.Channels = slices.Clone(s3.Channels)
+				for i, ch := range s3.Channels {
+					var segs []state.Segment
+					for seg := range ch.All() {
+						if written(s2, seg.ID) {
+							segs = append(segs, *seg)
+						}
+					}
+					s3.Channels[i] = state.NewChannel(ch.Key, segs...)
+				}
+				writePart(db, 8, 3, *s3)
+				breakHeads()
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Unrecovered).To(ContainElement(SatisfyAll(
+					HaveField("Key", data),
+					HaveField("Segment", older.ID),
+					HaveField("Filename()", old),
+					HaveField("Bytes", telem.Size(older.Length)),
+					HaveField(
+						"Reason",
+						segmentPath(data, newer.ID)+" holds only some of its samples",
+					),
+					HaveField("Name", ""),
+				)))
+				Expect(MustSucceed(xfs.ReadFile(fs, old))).To(Equal(b))
+				Expect(MustSucceed(fs.Exists(old + ".unrecovered"))).To(BeFalse())
+				stamps2, values := read(ctx)
+				Expect(stamps2).To(Equal(seconds(10, 11, 12, 13)))
+				Expect(values).To(Equal([]int64{10, 11}))
+			},
 		)
 
 		It(
@@ -7726,14 +7906,17 @@ func readBytes(
 	return data
 }
 
-// errLogAside is the error of logAsideFS.
-var errLogAside = errors.New("failed to rename a log aside")
+// errAside is the error of asideFS.
+var errAside = errors.New("failed to rename a file aside")
 
-// logAsideFS fails each rename of a log to a name that ends with .damaged, as a disk
-// that fails after the commit point of a repair.
-type logAsideFS struct{ xfs.FS }
+// asideFS fails each rename of a file whose name ends with ext to a name that ends with
+// .damaged, as a disk that fails after the commit point of a repair.
+type asideFS struct {
+	xfs.FS
+	ext string
+}
 
-func (f logAsideFS) Sub(name string) (xfs.FS, error) {
+func (f asideFS) Sub(name string) (xfs.FS, error) {
 	if name == "" {
 		return f, nil
 	}
@@ -7741,12 +7924,12 @@ func (f logAsideFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return logAsideFS{FS: sub}, nil
+	return asideFS{FS: sub, ext: f.ext}, nil
 }
 
-func (f logAsideFS) Rename(from, to string) error {
-	if strings.HasSuffix(from, ".log") && strings.HasSuffix(to, ".damaged") {
-		return errLogAside
+func (f asideFS) Rename(from, to string) error {
+	if strings.HasSuffix(from, f.ext) && strings.HasSuffix(to, ".damaged") {
+		return errAside
 	}
 	return f.FS.Rename(from, to)
 }

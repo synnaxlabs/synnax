@@ -82,6 +82,8 @@ const renderNode = async (
             <Node.REGISTRY.symbol.Node
               nodeKey="s1"
               selected={false}
+              name=""
+              onNameChange={() => {}}
               onConfigChange={onConfigChange}
               config={schematic.symbolNodeConfigZ.parse({
                 variant: "symbol",
@@ -130,6 +132,8 @@ const renderBuiltin = async (
         <Node.REGISTRY.symbol.Node
           nodeKey="s1"
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.symbolNodeConfigZ.parse({
             variant: "symbol",
@@ -263,6 +267,8 @@ describe("Symbol node", () => {
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={schematic.symbolNodeConfigZ.parse({
           variant: "symbol",
@@ -581,12 +587,14 @@ describe("Symbol label inside its drawing", () => {
     const config = schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { label: "PT 101", orientation: "center" },
+      label: { text: "PT 101", orientation: "center" },
     });
     const Labeled = ({ id }: NodeProps) => (
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={config}
       />

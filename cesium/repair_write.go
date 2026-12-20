@@ -31,12 +31,13 @@ const (
 	unrecoveredSuffix = ".unrecovered"
 )
 
-// write commits the repair. First it renames each unrecovered segment file and the file
-// of each bad part aside and syncs their directories, so no orphan pass after a crash
-// removes a file that the repair keeps. Then it writes the log of the next generation
-// with one Restart frame, then the head of that generation with the repaired state.
-// The header sector of the head is the commit point. Last it renames each log with a
-// bad frame and each bad file of the report aside, and syncs the root. ctx ends the
+// write commits the repair. First it renames each unrecovered segment file, the file
+// of each bad part, and each part file of the bad files aside and syncs their
+// directories, so no orphan pass after a crash removes a file that the repair keeps.
+// Then it writes the log of the next generation with one Restart frame, then the head
+// of that generation with the repaired state. The header sector of the head is the
+// commit point. Last it renames each log with a bad frame and each other bad file of
+// the report aside, and syncs the root. ctx ends the
 // repair only before the first write.
 func (rp *repairer) write(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -55,6 +56,9 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	if err = rp.setAsideParts(); err != nil {
+		return err
+	}
+	if err = rp.setAsideBadParts(); err != nil {
 		return err
 	}
 	g := rp.next
@@ -98,13 +102,15 @@ func (rp *repairer) damagedFiles() []string {
 		add(log.Name(bf.Generation))
 	}
 	for _, bf := range rp.rep.BadFiles {
-		add(bf.File)
+		if bf.Name == "" {
+			add(bf.File)
+		}
 	}
 	return names
 }
 
-// lostHeadsReason is the reason of each segment file of a root whose heads and logs
-// are lost.
+// lostHeadsReason is the reason of each segment file and each part file of a root whose
+// heads and logs are lost.
 const lostHeadsReason = "the heads and logs of its database are lost"
 
 // listLost lists as unrecovered each segment file of the root of rp, a root whose
@@ -204,9 +210,10 @@ func unpart(s *state.Snapshot) {
 	s.Channels, s.Kills = chs, nil
 }
 
-// setAsideDamaged renames each log of the report with a bad frame, and each bad file,
-// with the suffix .damaged, then syncs the root, and sets the names that it used in the
-// report. It must not rename before the commit: a root with no head reads as new.
+// setAsideDamaged renames each log of the report with a bad frame, and each bad file
+// that setAsideBadParts did not rename, with the suffix .damaged, then syncs the root,
+// and sets the names that it used in the report. It must not rename a head or a log
+// before the commit: a root with no head reads as new.
 func (rp *repairer) setAsideDamaged() error {
 	// A log can be in both lists.
 	names := make(map[string]string)
@@ -230,9 +237,40 @@ func (rp *repairer) setAsideDamaged() error {
 	}
 	for i := range rp.rep.BadFiles {
 		bf := &rp.rep.BadFiles[i]
+		if bf.Name != "" {
+			continue
+		}
 		if bf.Name, err = setAside(bf.File); err != nil {
 			return err
 		}
+	}
+	return rp.fs.SyncDir("")
+}
+
+// setAsideBadParts renames each part file of the bad files of the report aside and
+// syncs the root. It runs before the commit point, as the first open after the commit
+// removes each part file that the new head does not name.
+func (rp *repairer) setAsideBadParts() error {
+	renamed := false
+	for i := range rp.rep.BadFiles {
+		bf := &rp.rep.BadFiles[i]
+		if _, ok := numberOf(bf.File, ".part"); !ok {
+			continue
+		}
+		exists, err := rp.fs.Exists(bf.File)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if bf.Name, err = renameAside(rp.fs, bf.File, damagedSuffix); err != nil {
+			return err
+		}
+		renamed = true
+	}
+	if !renamed {
+		return nil
 	}
 	return rp.fs.SyncDir("")
 }
@@ -243,6 +281,9 @@ func (rp *repairer) setAsideDamaged() error {
 func (rp *repairer) setAsideFiles() error {
 	dirs := set.New[ChannelKey]()
 	for i, f := range rp.rep.Unrecovered {
+		if f.file != 0 {
+			continue
+		}
 		if rp.aside.Contains(f.Segment) {
 			rp.rep.Unrecovered[i].Name = segmentName(f.Key, f.Segment) +
 				unrecoveredSuffix

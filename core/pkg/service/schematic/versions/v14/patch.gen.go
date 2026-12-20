@@ -33,6 +33,8 @@ func (e *Edge) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "z_index":
 		return patch.Value(&e.ZIndex, c.Next())
+	case "name":
+		return patch.Value(&e.Name, c.Next())
 	case "config":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&e.Config, c)
@@ -51,12 +53,46 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "text":
 		return patch.Value(&el.Text, c.Next())
+	case "hidden":
+		return patch.Value(&el.Hidden, c.Next())
 	case "level":
 		return patch.Defaulted(&el.Level, c.Next(), func(def *EdgeLabel) {
 			el.Level = def.Level
 		})
 	case "positions":
 		return patch.Value(&el.Positions, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (lc *LabelConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "level":
+		return patch.Defaulted(&lc.Level, c.Next(), func(def *LabelConfig) {
+			lc.Level = def.Level
+		})
+	case "orientation":
+		return patch.Defaulted(&lc.Orientation, c.Next(), func(def *LabelConfig) {
+			lc.Orientation = def.Orientation
+		})
+	case "direction":
+		return patch.Defaulted(&lc.Direction, c.Next(), func(def *LabelConfig) {
+			lc.Direction = def.Direction
+		})
+	case "max_inline_size":
+		return patch.Defaulted(&lc.MaxInlineSize, c.Next(), func(def *LabelConfig) {
+			lc.MaxInlineSize = def.MaxInlineSize
+		})
+	case "align":
+		return patch.Defaulted(&lc.Align, c.Next(), func(def *LabelConfig) {
+			lc.Align = def.Align
+		})
+	case "text":
+		return patch.Value(&lc.Text, c.Next())
+	case "hidden":
+		return patch.Value(&lc.Hidden, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -76,6 +112,8 @@ func (n *Node) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&n.Parent, c.Next())
 	case "locked":
 		return patch.Value(&n.Locked, c.Next())
+	case "name":
+		return patch.Value(&n.Name, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -2123,8 +2161,6 @@ func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "assembly":
 		return patch.OptionalValue(&gbnc.Assembly, c.Next())
-	case "name":
-		return patch.Value(&gbnc.Name, c.Next())
 	case "wall":
 		if c = c.Next(); c.Done() || gbnc.Wall == nil {
 			return patch.OptionalValue(&gbnc.Wall, c)

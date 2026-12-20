@@ -382,6 +382,7 @@ The layout and inspection workflow are identical between local dev and CI.
    A test that ran again has one bundle for each attempt: `tests/<case>/`, then
    `tests/<case> (attempt 2)/`. `bundle_dir` names the last attempt.
    - `trace.zip` -> full Playwright trace (only on FAILED/TIMEOUT/KILLED)
+   - `trace_console_<n>.zip` -> the trace of Console n, when the test opens several
    - `server.log` -> server log sliced to this test's wall-clock window
    - `*.png`, `*.json`, `*.csv` -> screenshots and exports the test produced
 4. **Open the trace shell-first** when `all-failures.md` doesn't pinpoint it:

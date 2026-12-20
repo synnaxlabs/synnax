@@ -142,10 +142,10 @@ func ReadPart(fs xfs.FS, id uint64) (Part, error) {
 	return Part{DB: h.DB, Switch: h.sequence, header: h, channels: bd.channels}, nil
 }
 
-// readPart reads and checks the part p that a head names in the root fs of database db,
-// as ReadPart does. It returns the channels of the part, and an error that wraps
+// readChannels reads and checks p, a part that a head names in the root fs of database
+// db, as ReadPart does. It returns the channels of the part, and an error that wraps
 // place.ErrCorrupt when the part is missing or not the one that the head names.
-func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
+func (p *part) readChannels(fs xfs.FS, db uint64) ([]channel, error) {
 	pt, err := ReadPart(fs, p.ID)
 	if errors.Is(err, errAbsent) {
 		return nil, missingPart(p.ID)

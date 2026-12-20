@@ -152,8 +152,8 @@
   Actuator select, with None for no actuator. `valve` and `butterfly_valve_two` show
   them too, since each draws a pair of the grid. A pick swaps the built-in name to the
   new pair, as one undo step. The node keeps each binding whose state the new valve has
-  and drops the rest. A label that still reads the old valve's label takes the new
-  valve's label, as Change symbol does. A pick that keeps the pair changes nothing.
+  and drops the rest. A valve that still has the default name of the old one takes that
+  of the new one, as Change symbol does. A pick that keeps the pair changes nothing.
 - With several items selected, the Valve section edits each grid valve, and says "N of
   M" when other items are selected too. A part that the valves do not share shows Mixed.
   A pick sets that part on each valve, and each keeps its other part.
@@ -201,10 +201,10 @@
   theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
-- Outside the ISO set, no line or part that takes its user's color turns gray for its
-  state, because gray would replace that color. Filled and empty show open and shut,
-  running and stopped, or on and off. The stale and unknown badges show lost data. A
-  part that never takes the user's color, such as a lamp, may rest in gray.
+- No line or part that takes its user's color turns gray for its state, because gray
+  would replace that color. Filled and empty show open and shut, running and stopped, or
+  on and off. The stale and unknown badges show lost data. A part that never takes the
+  user's color, such as a lamp, may rest in gray.
 
 ## Readouts
 
@@ -259,7 +259,7 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol moves a label that reads the old symbol's label inside a bubble, and
+  Change symbol moves the label of a symbol with a default name inside a bubble, and
   moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
   above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
@@ -622,8 +622,8 @@
 - A container selects as a group does: a click takes it, its members, and its lines, and
   a double-click goes inside.
 - Convert to container is on the menu of one box or one group. The container keeps the
-  size the box draws at and the box's label as its name, and takes in each part beside
-  it whose center its wall holds. It starts as a scope with the box outline.
+  size the box draws at and the name of the box, and takes in each part beside it whose
+  center its wall holds. It starts as a scope with the box outline.
 - Properties show Wall (Sealed, Shield, Enclosure, Scope) and Outline (Box, Can,
   Cabinet, Custom symbol). A custom outline shows a Symbol picker. A pick of a wall kind
   moves a built-in outline that is the outline of the old kind to that of the new kind:
@@ -708,11 +708,12 @@
   filled with the ground, on lines that keep the full look. A solid mark takes the
   symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
   its F mark.
-- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
-  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
-  the colors of its entries never show. A symbol drawn in lines alone, such as an
-  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
-  fills its valve while open and its coil while energized.
+- An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
+  while it is open, running, or on, as a full design valve does, and is empty while it
+  is not. It never turns gray, and the colors of its entries never show. A symbol with
+  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
+  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
   symbol's color at the surface. Each keeps a tank's eight default points.
@@ -722,6 +723,21 @@
 - A pick of a set keeps the selected group when the set holds it, or a group of custom
   symbols, else selects its twin, such as Valves for ISO Valves, else General. A search
   looks through the picked set.
+
+## Names and labels
+
+- Each symbol, line, and group has one name. The layers panel, the header of Properties,
+  the confirms, and a new line plot all use it.
+- A label draws the name, unless it has its own text. Show hides a label and keeps the
+  name. A button and an off-page reference have no Show, since the label is their face,
+  and a blank button can still send a command.
+- The Label section starts with Name, Text, and Show. An empty Text shows the name in
+  gray, since that is what the label draws. Rejected: a Name field above the tabs, which
+  takes a quarter of the panel.
+- With no name, a text box goes by its text, a line by its two ends, and any other item
+  by the default name of its type, such as Gate valve.
+- A new symbol takes the default name of its type. A text box, a drawn line, and a group
+  start with none.
 
 ## Schematic editing
 
@@ -807,7 +823,7 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number makes a
   value and text makes a text display. Built-in channels drop the same way. A
   `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
-  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
+  valve for uint8, else a setpoint, named `<base>`. Index and UUID channels make none.
   Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
   on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
@@ -905,8 +921,8 @@
   pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
   tab. The submenu lists only the tabs that change an item in the selection. A paste
   skips group boxes and each field a target does not have, and a lock does not stop it.
-  Color follows the main color rule. Channels, label text, position, and keys are never
-  copied. A paste is one undo step.
+  Color follows the main color rule. Names, channels, label text, position, and keys are
+  never copied. A paste is one undo step.
 - The copied properties have their own store, so ⌘C and ⌘V keep the copied items. Copy
   and paste properties show and act only in edit mode, and the keys act only while the
   canvas has the focus.
@@ -954,8 +970,8 @@
   Shift-click adds the range between two items, and Cmd-click adds or takes out one
   item, each with all it holds. Only a selection made on the canvas opens the groups
   that hold it.
-- A double-click opens the Properties tab. Rename is only on the menu. A group's name
-  goes to its box, and a symbol's name to its label.
+- A double-click opens the Properties tab. Rename is only on the menu, and works on a
+  symbol, a line, and a group.
 - Hover outlines the item on the canvas. A lock button shows on hover, and stays shown
   while the item is locked.
 - A right-click opens the canvas menu at the pointer, with the panel items on top:

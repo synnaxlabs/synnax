@@ -796,17 +796,21 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   `schemas/arc/ir.oracle`, NEW). Each output channel has a group of its own, so from
   Phase 50, and before it for outputs with their own index, a cycle that writes part of
   its outputs stays legal: an early `return`, a trap, a `=>` edge, and a channel that
-  two stages write. The cost is 8 bytes of stamps per command sample, and per data
-  output sample that the compiler cannot merge. The compiler merges channels into one
-  group only when it proves that every write site of each writes all of them, one value
-  each, with no `return`, no expression that can trap, and no `=>` edge between the
-  first write and the last. One output port whose edges are all `->` sinks counts as one
-  write site, for each channel with no other write site. A new analyzer pass makes that
-  proof; today the analyzer records a body write per function, whatever the branch
-  (`arc/go/analyzer/statement/statement.go:1171`). The runtimes group a cycle's writes
-  by group, not by index (`arc/go/stl/channels/state.go:214-239`), and stop adding index
-  keys to a program's writes (`core/pkg/service/arc/runtime/dependencies.go:125-127`).
-  The runtimes tell a virtual output by its record's virtual flag, not by its index
+  two stages write. Until Phase 50 a runtime declares only its groups with no index
+  channel. Outputs on an index channel keep the path of `main`: their time goes under
+  the index key, in no declared group, because the Core refuses a write that holds part
+  of the declared groups that share an index. The cost is 8 bytes of stamps per command
+  sample, and per data output sample that the compiler cannot merge. The compiler merges
+  channels into one group only when it proves that every write site of each writes all
+  of them, one value each, with no `return`, no expression that can trap, and no `=>`
+  edge between the first write and the last. One output port whose edges are all `->`
+  sinks counts as one write site, for each channel with no other write site. A new
+  analyzer pass makes that proof; today the analyzer records a body write per function,
+  whatever the branch (`arc/go/analyzer/statement/statement.go:1171`). The runtimes
+  group a cycle's writes by group, not by index
+  (`arc/go/stl/channels/state.go:214-239`), and stop adding index keys to a program's
+  writes (`core/pkg/service/arc/runtime/dependencies.go:125-127`). The runtimes tell a
+  virtual output by its record's virtual flag, not by its index
   (`arc/go/stl/channels/state.go:141-145`, `arc/cpp/runtime/runtime.h:367-368` today).
   Each read pairs with the time series of its own clock, in Go and C++, and the Core
   runtime skips key 0, where it now retrieves the index of every stored read

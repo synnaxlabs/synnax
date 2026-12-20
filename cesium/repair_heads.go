@@ -36,6 +36,9 @@ type headless struct {
 	segments map[uint64]partSegment
 	// loaded is the switch up to which the state holds the segments of the parts.
 	loaded uint64
+	// newest holds, by key, the newest switch of a part that holds a segment of the
+	// key.
+	newest map[ChannelKey]uint64
 }
 
 // repairHead returns the state at the start of the oldest log whose header passes when
@@ -67,7 +70,11 @@ func (r *recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 		return nil, nil, lerr
 	}
 	r.db, r.head = db, checkpoint.Header{DB: db, Generation: gen}
-	r.headless = &headless{first: first, segments: segs}
+	newest := make(map[ChannelKey]uint64)
+	for _, p := range segs {
+		newest[p.key] = max(newest[p.key], p.since)
+	}
+	r.headless = &headless{first: first, segments: segs, newest: newest}
 	return &state.Snapshot{Sequence: first - 1, Limits: limits},
 		slices.Concat(bad, logs, parts), nil
 }
@@ -275,7 +282,7 @@ func (rp *repairer) giveWay(
 		case !covered(old, newer):
 			if err = rp.setAside(
 				key,
-				old.ID,
+				old,
 				dataFileName(
 					key,
 					newer.ID,
@@ -380,8 +387,11 @@ type start struct {
 // when that log is lost. It returns false when no log holds an entry after the head.
 func (r *recovery) firstLog() (start, bool, error) {
 	b, _, prev, ok, err := r.headLog()
+	if err == nil {
+		return start{b, log.FramesStart, r.first, prev}, ok, nil
+	}
 	if !errors.Is(err, place.ErrCorrupt) {
-		return start{b, log.FramesStart, r.first, prev}, ok, err
+		return start{}, false, err
 	}
 	r.gen, r.pos = r.head.Generation-1, log.Position{Sequence: r.covered + 1}
 	return r.passLost(r.pos.Sequence, err)
@@ -607,15 +617,7 @@ func (h *headless) with(segs map[uint64]held) map[uint64]held {
 
 // later reports whether a part that the state does not hold yet holds a segment of key.
 func (h *headless) later(key ChannelKey) bool {
-	if h == nil {
-		return false
-	}
-	for _, p := range h.segments {
-		if p.key == key && p.since > h.loaded {
-			return true
-		}
-	}
-	return false
+	return h != nil && h.newest[key] > h.loaded
 }
 
 // keep returns records, an entry of the log of generation, without what a part of a

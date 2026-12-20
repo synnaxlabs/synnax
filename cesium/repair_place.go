@@ -179,6 +179,7 @@ func (rp *repairer) heldSegments() map[uint64]held {
 type orphan struct {
 	key   ChannelKey
 	id    uint64
+	file  uint16
 	size  int64
 	aside bool
 }
@@ -239,6 +240,7 @@ func (rp *repairer) unrecover(o orphan, reason string) {
 	rp.rep.Unrecovered = append(rp.rep.Unrecovered, RepairFile{
 		Key:     o.key,
 		Segment: o.id,
+		file:    o.file,
 		Bytes:   telem.Size(o.size),
 		Reason:  reason,
 	})

@@ -13,6 +13,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -330,6 +331,151 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(stored[1]).To(matchPlaced(sources[1], 3, 4))
 		Expect(reports).ToNot(Receive())
 	})
+
+	It("Should refuse a frame that moves to another clock when the Sync of the group "+
+		"that it waits for fails, while the Sync goes on to the next group",
+		func(ctx SpecContext) {
+			var faults syncFaults
+			openDB(ctx, syncFaultFS{FS: xfs.NewMem(), faults: &faults})
+			// hold holds each segment sync from now until its release.
+			hold := func() (*syncHold, func()) {
+				h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+				release := sync.OnceFunc(func() { close(h.release) })
+				DeferCleanup(func() {
+					release()
+					faults.segmentHold.Store(nil)
+				})
+				h.armed.Store(true)
+				faults.segmentHold.Store(h)
+				return h, release
+			}
+			idx2, d := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: d, Index: idx2, DataType: telem.Int64T},
+			)).To(Succeed())
+			writeSource(ctx, 10, 11)
+			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{
+					{TimeOf: src, Keys: []cesium.ChannelKey{a}},
+					{Index: idx2, Keys: []cesium.ChannelKey{idx2, d}},
+				},
+				Start: sec(10),
+			}))
+			frame := func(v []int64, stamps ...telem.TimeStamp) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{a, idx2, d},
+					[]telem.Series{
+						telem.NewSeriesV(v...),
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeriesV(v...),
+					},
+				)
+			}
+			MustSucceed2(w.Write(ctx, frame([]int64{1, 2}, 10, 11), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			first, releaseFirst := hold()
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(first.held).Should(BeClosed())
+			written := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, frame([]int64{3, 4}, 12, 13), nil)
+				written <- err
+			}()
+			Consistently(written).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+			// The Sync of the second group holds with the writer free, so the frame
+			// goes on before the Sync can break the writer.
+			second, releaseSecond := hold()
+			faults.segmentSyncs.Store(true)
+			releaseFirst()
+			Eventually(second.held).Should(BeClosed())
+			faults.segmentSyncs.Store(false)
+			Eventually(written).Should(Receive(MatchError(errSyncFault)))
+			releaseSecond()
+			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+			Expect(read(ctx, a)).To(BeEmpty())
+			Eventually(reports).Should(Receive(MatchError(errSyncFault)))
+		})
+
+	It("Should fail a Sync that waits for stamps when a frame beside it moves to "+
+		"another clock and takes back the commits that the Sync was to make durable",
+		func(ctx SpecContext) {
+			var faults syncFaults
+			openDB(ctx, syncFaultFS{FS: xfs.NewMem(), faults: &faults})
+			writeSource(ctx, 6, 7)
+			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
+			source := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{
+					Index: idx,
+					Keys:  []cesium.ChannelKey{idx, src},
+				}},
+				Start:   sec(10),
+				Bounded: true,
+			}))
+			// The stamps of the first frame stay not durable until source syncs.
+			stamp(ctx, source, idx, 10, 11)
+			entered, resume := make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{{
+					TimeOf: src,
+					Keys:   []cesium.ChannelKey{a},
+					// The first call holds the Sync with the writer free, until the
+					// frame that moves has failed.
+					SyncClock: func(ctx context.Context) error {
+						if calls.Add(1) == 1 {
+							close(entered)
+							select {
+							case <-resume:
+							case <-ctx.Done():
+							}
+						}
+						return nil
+					},
+				}},
+				Start: sec(10),
+			}))
+			MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(entered).Should(BeClosed())
+			written := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, values([]cesium.ChannelKey{a}, 3, 4), nil)
+				written <- err
+			}()
+			Eventually(calls.Load).Should(BeEquivalentTo(2))
+			// The log sync of source holds after its segment syncs, so only the sync of
+			// the move meets the fault.
+			hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(hold.release) })
+			DeferCleanup(func() {
+				release()
+				faults.logHold.Store(nil)
+			})
+			hold.armed.Store(true)
+			faults.logHold.Store(hold)
+			sourced := make(chan error, 1)
+			go func() { sourced <- source.Sync(ctx) }()
+			Eventually(hold.held).Should(BeClosed())
+			faults.segmentSyncs.Store(true)
+			release()
+			Eventually(sourced).Should(Receive(Succeed()))
+			Eventually(written).Should(Receive(MatchError(errSyncFault)))
+			faults.segmentSyncs.Store(false)
+			close(resume)
+			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+			Expect(source.Close(ctx)).To(Succeed())
+			Expect(read(ctx, a)).To(BeEmpty())
+			Eventually(reports).Should(Receive(MatchError(errSyncFault)))
+		})
 
 	It("Should refuse a frame, and store none of it, when a Handoff takes the keys of "+
 		"another group while the frame waits for a Sync to move to another clock",

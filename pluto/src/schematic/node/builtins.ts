@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { record, type xy } from "@synnaxlabs/x";
 
 import { Agitators } from "@/schematic/node/agitators";
@@ -171,9 +171,11 @@ export const placeLabel = (
   return orientation;
 };
 
-/** Names holds the name that the symbols toolbar shows and the label of a new node. */
+/** The names of a built-in symbol. */
 export interface Names {
+  /** The name that the symbols toolbar shows, under the heading of its group. */
   name: string;
+  /** The name that a new node takes. */
   label: string;
 }
 
@@ -251,43 +253,4 @@ export const dropUnusedDimensions = (config: schematic.SymbolNodeConfig): void =
   if (!scalable(config)) config.scale = 1;
   for (const key of DIMENSION_KEYS)
     if (spec.type !== "builtin" || !DIMENSIONS[key](spec.name)) delete config[key];
-};
-
-/**
- * changeBuiltin returns the config of a symbol node changed to draw the built-in with
- * the name. The node keeps each binding whose state or command the new symbol has, and
- * drops the rest. A label that reads the label of the old built-in takes the label of
- * the new one, and the label takes its place for the new symbol (see placeLabel).
- * @throws {NotFoundError} if no built-in has the name.
- */
-export const changeBuiltin = (
-  config: schematic.SymbolNodeConfig,
-  name: string,
-): schematic.SymbolNodeConfig => {
-  const { spec } = config;
-  if (spec.type === "builtin" && spec.name === name) return config;
-  const next = BUILTINS.get(name);
-  if (next == null) throw new NotFoundError(`No built-in symbol is named ${name}`);
-  const changed = schematic.dropOrphans(
-    { ...config, spec: { type: "builtin", name } },
-    next.states,
-    next.commands,
-  );
-  dropUnusedDimensions(changed);
-  const old = spec.type === "builtin" ? NAMES.get(spec.name)?.label : undefined;
-  const reads = old != null && config.label.label === old;
-  const inside = labelInside(name);
-  const orientation = placeLabel(changed.label.orientation, reads, {
-    starts: inside,
-    holds: inside,
-  });
-  if (!reads && orientation === changed.label.orientation) return changed;
-  return {
-    ...changed,
-    label: {
-      ...changed.label,
-      orientation,
-      ...(reads ? { label: NAMES.get(name)?.label ?? old } : {}),
-    },
-  };
 };

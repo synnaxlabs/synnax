@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,6 +35,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -342,6 +345,29 @@ var _ = Describe("Repair", func() {
 			Expect(storage.OpenLayer(ctx, PointerLog(dir))).Error().
 				To(MatchError(ContainSubstring("corrupt")))
 		}
+		// breakHeads changes a byte of the header sector of each head of the
+		// time-series storage of dir.
+		breakHeads := func() {
+			GinkgoHelper()
+			root := filepath.Join(dir, "cesium")
+			var heads int
+			for _, info := range MustSucceed(os.ReadDir(root)) {
+				if filepath.Ext(info.Name()) != ".head" {
+					continue
+				}
+				f := MustSucceed(os.OpenFile(
+					filepath.Clean(filepath.Join(root, info.Name())),
+					os.O_RDWR,
+					0,
+				))
+				b := make([]byte, 1)
+				MustSucceed(f.ReadAt(b, 40))
+				MustSucceed(f.WriteAt([]byte{b[0] ^ 0xFF}, 40))
+				Expect(f.Close()).To(Succeed())
+				heads++
+			}
+			Expect(heads).To(BeNumerically(">", 0))
+		}
 
 		It("Should list the damage and refuse, naming --yes, with no terminal", func(
 			ctx SpecContext,
@@ -397,31 +423,70 @@ var _ = Describe("Repair", func() {
 			ctx SpecContext,
 		) {
 			WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3})
-			root := filepath.Join(dir, "cesium")
-			infos := MustSucceed(os.ReadDir(root))
-			var heads int
-			for _, info := range infos {
-				if filepath.Ext(info.Name()) != ".head" {
-					continue
-				}
-				f := MustSucceed(os.OpenFile(
-					filepath.Clean(filepath.Join(root, info.Name())),
-					os.O_RDWR,
-					0,
-				))
-				b := make([]byte, 1)
-				MustSucceed(f.ReadAt(b, 40))
-				MustSucceed(f.WriteAt([]byte{b[0] ^ 0xFF}, 40))
-				Expect(f.Close()).To(Succeed())
-				heads++
-			}
-			Expect(heads).To(BeNumerically(">", 0))
+			breakHeads()
 			expectCorrupt(ctx)
 			Expect(MustSucceed(runRepair(dir, "--yes"))).To(And(
 				ContainSubstring("Heads, logs, and parts that do not load"),
 				ContainSubstring("Repaired. The Core can start."),
 			))
 			Expect(Stamps(ctx, dir)).To(HaveLen(3))
+		})
+
+		It("Should list each channel whose deleted samples can be back, when it loads "+
+			"them from a part older than each log", func(ctx SpecContext) {
+			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			cfg := PointerLog(dir)
+			cfg.Clock, cfg.PartSize = clock, telem.Byte
+			l := MustSucceed(storage.OpenLayer(ctx, cfg))
+			stop := GoRun(ctx, l.Run)
+			Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+				Key:      IndexKey,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			// The switch after a commit seals its segment, and the next switch moves
+			// its record to a part. The switch to log 5 removes log 3, so the part of
+			// switch 3 is older than each log.
+			for g := 2; g <= 5; g++ {
+				second := telem.TimeStamp(g - 1)
+				w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: []cesium.ChannelKey{IndexKey},
+					Clock:    IndexKey,
+					Start:    second * telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+					IndexKey,
+					telem.NewSeriesSecondsTSV(second),
+				), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Eventually(clock.Deadlines).WithTimeout(10 * time.Second).
+					Should(ContainElement(
+						BeTemporally("==", clock.Now().Add(24*time.Hour)),
+					))
+				clock.Advance(25 * time.Hour)
+				head := filepath.Join(dir, "cesium", fmt.Sprintf("%016x.head", g))
+				Eventually(func() error {
+					_, err := os.Stat(head)
+					return err
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+			}
+			Expect(stop()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			breakHeads()
+			out := MustSucceed(runRepair(dir, "--yes"))
+			Expect(out).To(MatchRegexp(
+				`(?m)^Channels whose deleted samples can be back\n` +
+					`CHANNEL +SEGMENTS +TIME RANGE\n` +
+					strconv.Itoa(int(IndexKey)) + ` +[1-9][0-9]* +\S`,
+			))
+			Expect(out).To(ContainSubstring("Repaired. The Core can start."))
+			Expect(Stamps(ctx, dir)).To(Equal([]telem.TimeStamp{
+				telem.SecondTS,
+				2 * telem.SecondTS,
+				3 * telem.SecondTS,
+				4 * telem.SecondTS,
+			}))
 		})
 
 		It("Should list old files that stay in place before and after confirmation",
