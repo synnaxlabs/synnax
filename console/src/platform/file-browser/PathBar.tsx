@@ -33,6 +33,7 @@ import {
   separatorOf,
   withSeparator,
 } from "@/platform/file-browser/path";
+import { Suggestions } from "@/platform/suggestions";
 
 const MAX_SUGGESTIONS = 8;
 
@@ -165,14 +166,8 @@ const Field = ({
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (suggestions.length === 0) return;
-      const step = e.key === "ArrowDown" ? 1 : -1;
-      // With nothing highlighted, ArrowUp starts at the last suggestion.
-      setActive((a) =>
-        a < 0 && step < 0
-          ? suggestions.length - 1
-          : (a + step + suggestions.length) % suggestions.length,
-      );
+      const { key } = e;
+      setActive((a) => Suggestions.move(a, suggestions.length, key));
     } else if (e.key === "Tab") {
       // Tab completes the highlighted or only match, else the prefix that all share.
       e.preventDefault();
@@ -212,40 +207,20 @@ const Field = ({
         onBlur={onBlur}
       />
       {suggestions.length > 0 && (
-        <Flex.Box
-          y
-          empty
-          bordered
-          rounded="small"
-          role="listbox"
-          aria-label="Suggestions"
-          className={CSS.BE("file-browser", "suggestions")}
-        >
+        <Suggestions.List>
           {suggestions.map((s, i) => (
-            <Button.Button
+            <Suggestions.Option
               key={s.path}
-              variant="text"
-              size="small"
-              justify="start"
-              role="option"
-              aria-selected={i === active}
-              className={CSS.cls(
-                CSS.BE("file-browser", "suggestion"),
-                i === active && CSS.M("active"),
-              )}
-              onMouseDown={(e: MouseEvent) => {
-                // The field keeps the focus, so it stays open.
-                e.preventDefault();
-                choose(s);
-              }}
+              active={i === active}
+              onChoose={() => choose(s)}
             >
               {s.kind === "directory" ? <Icon.Folder /> : <Icon.File />}
               <Text.Text el="span" overflow="fade">
                 {s.kind === "directory" ? withSeparator(s.name) : s.name}
               </Text.Text>
-            </Button.Button>
+            </Suggestions.Option>
           ))}
-        </Flex.Box>
+        </Suggestions.List>
       )}
     </div>
   );
