@@ -326,14 +326,12 @@ interface SpanFieldProps {
 /** Stores nanoseconds, and reads a number typed alone as milliseconds. */
 const SpanField = ({ path: spanPath, label, check }: SpanFieldProps): ReactElement => (
   <Form.Field<number> path={spanPath} label={label} padHelpText={false}>
-    {({ value, onChange, ...p }) => (
+    {(p) => (
       <Input.TimeSpan
         {...p}
         inline
         unit={TimeSpan.MILLISECOND}
         precision={TimeSpan.NANOSECOND}
-        value={value}
-        onChange={onChange}
         check={check}
       />
     )}

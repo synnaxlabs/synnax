@@ -65,7 +65,7 @@ export const Palette = (): ReactElement => {
     >
       <Button.Button
         onClick={() => setVisible(true)}
-        className={CSS.cls(CSS.BE("palette", "btn"))}
+        className={CSS.BE("palette", "btn")}
         variant="outlined"
         align="center"
         justify="center"
