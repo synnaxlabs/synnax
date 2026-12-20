@@ -107,6 +107,9 @@ projects/stand_3/schematics/overview.json
   field written. The same records always give the same bytes, so Git shows only real
   changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the format
   version.
+- **Type**: Each file carries the `type` of its record, as an export does today
+  (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`
+  holds every device type.
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, and the
   hardware facts of §4.3.
 
@@ -123,7 +126,7 @@ projects/stand_3/schematics/overview.json
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
 field, apart from the record's `group` placement (stored-data principle 10.9). Views
-have this field today (`schemas/synnax/schematic.oracle:1029`), and the new fields copy
+have this field today (`schemas/synnax/schematic.oracle:1061`), and the new fields copy
 its shape. A folder takes the tier of its top parent, as a group move already moves its
 records to the project of the new top parent (`schemas/synnax/group.oracle:65-72`).
 
@@ -215,13 +218,20 @@ tiers that would break the rule is refused, and the plan lists the links in the 
 
 ### 4.3 Devices and wiring
 
-A device file holds only what people set: name, identifier, folder, and wiring. Rack,
-serial, model, resource name, alias, chassis, and ports stay in the Core, because the
-Driver owns them (`driver/common/sync.h:86-91`).
+A device file holds every field that people set, and no field that the Driver writes.
+Devices come in two kinds:
+
+| Kind                | Types                                                                              | In the file                                                                                        | Only in the Core                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                          | Name, identifier, folder, wiring, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, ports, and all else that a scan reads |
+| Set up by a person  | CAN bus, HTTP, Kafka, Modbus, MQTT, OPC UA, serial port, Sift, TCP, UDP, WebSocket | Name, folder, wiring, and the connection, with each secret by name                                 | Rack                                                                                      |
+
+The Driver keeps the first kind in step with its scans, and writes only the fields in
+the last column (`driver/common/sync.h:86-91`). No scan finds the second kind.
 
 ```json
 // projects/stand_3/devices/mod1.json
-{ "name": "Mod1", "identifier": "S3M1",
+{ "type": "ni_device", "name": "Mod1", "identifier": "S3M1",
   "analog_input": { "0": "pressure.pt_01", "1": "pressure.pt_02" } }
 
 // projects/stand_3/tasks/daq_analog_read.json, one entry
@@ -239,10 +249,19 @@ Driver owns them (`driver/common/sync.h:86-91`).
   folder that the step proposes. A task entry for a port with no wiring gets a channel
   from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
   3). The next export writes each one into its folder file and into the device's wiring.
-- **Matching hardware**: On a rebuilt Core or after a copy, the plan lists each file
-  device with no match. A person matches each one to found hardware once. The Console
-  may suggest a match by device type and port count. A file device that the Core lacks
-  is created and shows "not found" until a person matches it.
+- **A found device with no record**: The Core never creates one from a file. An NI
+  device, for example, requires a rack, a model, and a resource name
+  (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
+  or after a copy, the plan lists each such file, and a person matches it once to a
+  Core-wide device that the Driver found. The apply writes the file's fields to that
+  record and moves it into the unit. The Console may suggest a match by device type and
+  port count.
+- **A set-up device with no record**: The apply creates it from the file. Its rack is
+  required too (`schemas/synnax/modbus_server.oracle:425`), so a person picks the rack
+  in the plan. A Core with one rack needs no pick.
+- **Left out**: A person may leave a device out, such as a module that is not connected
+  yet. The apply then skips the device and the tasks that use it, and stores nothing for
+  them. Each later plan lists them again (§4.4).
 
 ### 4.4 Apply
 
@@ -253,7 +272,13 @@ part.
   base), the unit's files now (the target), and the Core's records. A record changed
   only in the files takes the file. A record changed only in the Core keeps the Core's
   version. A record changed in both is a conflict: the plan shows the Console edit that
-  the file would overwrite, and the default takes the file.
+  the file would overwrite, and the default takes the file. A record whose file and Core
+  version are equal is never a conflict. That is the normal case after a person exports
+  or commits a Console edit, a squash merge included.
+- **A file with no record**: When the base and the target hold the same file but the
+  Core has no record, a person deleted the record in the Console, or left it out of an
+  earlier apply (§4.3). The plan lists it and leaves it out by default, and a person can
+  create or match it there.
 - **Base files**: In milestone 1 the Core holds no repository. `sy apply` reads the base
   from the checkout's Git at the unit's stored commit, sends the base and the target,
   and the Core makes the plan. In milestone 2 the Core reads both from its own
@@ -300,9 +325,11 @@ part.
 A copy brings a tree, or one project's folder, from another Core as new records. It
 never deletes. Device files travel, with their wiring and without hardware facts: the
 plan lists each copied device, and a person matches it to found hardware on the target
-once (§4.3). Racks, hardware facts, and secret values never travel. The copy binds
-secrets by name, and the plan lists each one with no match. An Arc program names its
-rack by hostname.
+once (§4.3). A device that a person set up travels with its connection, which still
+points at the source's equipment. So the plan shows each copied connection, and a person
+confirms or changes it before the copy applies. Racks, hardware facts, and secret values
+never travel. The copy binds secrets by name, and the plan lists each one with no match.
+An Arc program names its rack by hostname.
 
 A copy carries each custom symbol, named color, and enumeration that its views use. On
 the target, a missing one is created. One at the same path with other contents keeps the
@@ -322,12 +349,12 @@ a picker.
 
 A restore applies the old files as a new target through the plan, so it can conflict,
 refuse, or be canceled like any apply. Only a restore that applies makes a commit,
-"Restored X from Y". The Core builds the commit object first and moves no branch. The
-apply stores its hash, and the branch moves to it after the transaction commits. A
-restore that fails leaves the branch as it was, so no later push carries it. If the Core
-stops between the two, the next start moves the branch. A restored record other than a
-channel gets a new key (§6.16), and the key of a restored channel is open (§7). Running
-tasks change only on a deploy. Old files lift through every later format migration.
+"Restored X from Y", after its transaction commits. A restore that fails makes none, so
+no later push carries it. If the Core stops between the two, the restored records show
+as changes that a person can commit. The stored commit then moves as after any commit
+from the Console (§4.7). A restored record other than a channel gets a new key (§6.16),
+and the key of a restored channel is open (§7). Running tasks change only on a deploy.
+Old files lift through every later format migration.
 
 At attach, the Core fetches each commit that it does not hold and keeps a Git ref to it,
 so a later squash merge or a deleted branch does not lose it. The attach warns when it
@@ -358,7 +385,16 @@ Milestone 2 adds a Git repository to the Core.
   the Console shows the link to open a pull request. When the remote refuses a push
   because its branch moved, the Core fetches and makes a merge commit if the two sides
   changed different files. If both changed one file, the push goes to a new branch, as
-  for a protected branch.
+  for a protected branch, and the Core's copy of the followed branch returns to the head
+  of the remote's.
+- **The stored commit after a push**: When a push reaches the branch that the Core
+  follows, the pushed commit becomes the unit's stored commit, if the branch held no
+  other change to the unit since the stored one. A range attached next then holds it. In
+  every other case the stored commit stays: before the push, while a pull request is
+  open, and when the branch held another change. The next pull then keeps the Console
+  edits that are not on the branch, since only the Core changed them. It finds the
+  merged ones equal, so they do not conflict. If the stored commit moved before the
+  merge, that pull would undo the edits.
 - **Review**: Review happens in pull requests on the Git host. The Core adds no approval
   step.
 - **Stored commits**: The Core stores commit hashes, never branch names. So it never
@@ -455,7 +491,10 @@ specs that apply a tree from the last stable release.
 10. **Hardware facts stay in the Core**: A serial number written to a file breaks on a
     rebuilt Core or a copy. Kubernetes keeps status apart from the desired state, and
     Argo CD says the `status` field "cannot be applied as a desired configuration". The
-    cost: a rebuilt Core needs one manual match for each device.
+    cost: on a rebuilt Core, a person matches each found device and picks a rack for
+    each set-up one. A placeholder record for a device with no match was the other
+    option. It makes the rack and the model optional for every reader, only to store an
+    unfinished state (stored-data principle 10.13).
 11. **Wiring on the device**: RFC 0081 put port maps on typed devices, and RFC 0120 §4.9
     makes the device the one owner of the link from port to channel. CODESYS keeps I/O
     mapping on the device. The cost: a reviewer opens the device file to see what a port
@@ -472,11 +511,12 @@ specs that apply a tree from the last stable release.
     top-level folder with the name of a Core-wide one. This is stricter than refusing
     only a shared full path, and it keeps every channel folder in one tier.
 15. **One record for each unit's applied commit**: Each unit records the commit it last
-    applied in one small record, keyed by its project, with a fixed key for the
-    Core-wide unit, as built-in records use. It holds the commit hash, the user, and the
-    time, and it deletes with its project. A field on the project was the other option,
-    but the Core-wide unit has no record, so the fact would have two homes. AVEVA System
-    Platform keeps a DeployedVersion on each instance for the same job.
+    applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
+    by its project, with a fixed key for the Core-wide unit, as built-in records use. It
+    holds the commit hash, the user, and the time, and it deletes with its project. A
+    field on the project was the other option, but the Core-wide unit has no record, so
+    the fact would have two homes. AVEVA System Platform keeps a DeployedVersion on each
+    instance for the same job.
 16. **A restored record gets a new key**: The files relink it by name. This departs from
     stored-data principle 11.8. Every tracked link to a record refuses, detaches, or
     cascades on delete, so no stored link holds the old key. One loss is known: a panel
