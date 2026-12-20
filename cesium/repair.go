@@ -29,8 +29,17 @@ import (
 // Each list is in rising order of key and segment, or of sequence, so the reports of
 // two repairs of one root compare equal.
 type Report struct {
-	// BadFrames holds each bad frame of the logs that a valid frame follows, in log
-	// order. A root with none, no bad part, and no buried segment opens.
+	// BadFiles holds each lost log, with one line for a run of missing logs, and, when
+	// no head of the root passes its checks, each other head, log, and part file that
+	// the repair does not load, by name.
+	BadFiles []BadFile
+	// Revived holds, by key, the segments that the repair loads from the parts older
+	// than its oldest log. Only a lost head held a delete between the two, so samples
+	// that it deleted can be back.
+	Revived []Revived
+	// BadFrames holds each bad frame of the logs that a valid frame or a later log
+	// follows, in log order. A root with none, no bad part, no bad file, and no buried
+	// segment opens.
 	BadFrames []BadFrame
 	// BadParts holds each part of the head that does not read, or each part file of a
 	// root whose heads and logs are lost, in order of identity. The repair writes the
@@ -80,10 +89,11 @@ type Report struct {
 
 // needed reports whether the root of r needs a repair to open.
 func (r *Report) needed() bool {
-	return len(r.BadFrames) > 0 || len(r.BadParts) > 0 || len(r.Buried) > 0
+	return len(r.BadFiles) > 0 || len(r.BadFrames) > 0 || len(r.BadParts) > 0 ||
+		len(r.Buried) > 0
 }
 
-// BadFrame is a bad frame of a log, which a valid frame follows.
+// BadFrame is a bad frame of a log, which a valid frame or a later log follows.
 type BadFrame struct {
 	// Generation is the generation of the log, and Offset the end of the valid frame
 	// before the bad frame, where the bad bytes can start.
@@ -104,6 +114,27 @@ type BadPart struct {
 	Reason string
 	// Name is the name that a committed repair gave the file of the part, or empty.
 	Name string
+}
+
+// BadFile is a head, a log, or a part file that a repair does not load, or a log that
+// is missing, with each missing log right after it.
+type BadFile struct {
+	// File is the name of the file in the root.
+	File string
+	// Reason says why the repair does not load it.
+	Reason string
+	// Name is the name that a committed repair gave the file, or empty, as for a file
+	// that is missing.
+	Name string
+}
+
+// Revived is what a repair loads of a key from the parts older than its oldest log.
+type Revived struct {
+	Key ChannelKey
+	// Segments is the number of segments.
+	Segments int
+	// TimeRange holds every sample of the segments.
+	TimeRange telem.TimeRange
 }
 
 // RepairExtent is an extent of samples of a segment that a repair lists.
@@ -129,18 +160,26 @@ func (r RepairExtent) Filename() string {
 	return dataFileName(r.Key, r.Segment, r.file)
 }
 
-// RepairFile is a segment file that a repair lists.
+// RepairFile is a segment file that a repair lists, or a version 0 segment in an old
+// data file, which other segments share.
 type RepairFile struct {
-	// Key is the key of the directory of the file, and Segment the identity in its
-	// name.
+	// Key is the key of the directory of the file, and Segment the identity of the
+	// segment.
 	Key     ChannelKey
 	Segment uint64
-	// Bytes is the size of the file.
+	file    uint16
+	// Bytes is the size of the file, or the committed length of a version 0 segment.
 	Bytes telem.Size
 	// Reason says why the repair lists the file.
 	Reason string
-	// Name is the name of the file after a committed repair, or empty.
+	// Name is the name of the file after a committed repair, or empty, as for an old
+	// data file, which stays in place.
 	Name string
+}
+
+// Filename returns the name of the file of f in the root before the repair.
+func (f RepairFile) Filename() string {
+	return dataFileName(f.Key, f.Segment, f.file)
 }
 
 // RepairSegment is a segment that a repair lists.
@@ -178,11 +217,13 @@ const lostReason = "from a bad frame, so it may be wrong"
 // Repair finds the bad frames of the logs of the root dirname on the pointer log
 // layout, the extents of those frames that it rebuilds from the segment files, the
 // parts that do not read, and the bytes that it cannot place, and hands the report to
-// confirm. opts are those of Open. A root with a bad frame, a bad part, or a buried
-// segment gets the report, also when it opens, and Repair writes only when confirm
-// returns true: the unrecovered segment files renamed aside, a new log and head, whose
-// header sector is the commit point, then the bad logs renamed aside. Any other root
-// that opens gets no confirm and no write. When confirm returns false, or ctx ends
+// confirm. opts are those of Open. When no head of the root passes its checks, Repair
+// rebuilds the state from the parts and the logs, and lists each head and part that it
+// does not load. A root with a bad frame, a bad part, a bad file, or a buried segment
+// gets the report, also when it opens, and Repair writes only when confirm returns
+// true: the unrecovered segment files renamed aside, a new log and head, whose header
+// sector is the commit point, then the bad logs and bad files renamed aside. Any other
+// root that opens gets no confirm and no write. When confirm returns false, or ctx ends
 // before the first write, every file keeps its bytes and its name.
 //
 // A root that holds a part or a segment file and no head or log of its database gets
@@ -198,9 +239,9 @@ const lostReason = "from a bad frame, so it may be wrong"
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
-// not repair, such as a missing log, or no head that passes in a root with logs. It
+// not repair, such as a root with logs where no head and no log header passes. It
 // returns a zero Report with each error. An error after the commit point says that the
-// repair committed, and names each log with a bad frame that it did not set aside.
+// repair committed, and names each damaged file that it did not set aside.
 func Repair(
 	ctx context.Context,
 	dirname string,
@@ -265,6 +306,12 @@ type repairer struct {
 	// after what every entry after the bad frame under repair names, and all what every
 	// entry after the first bad frame names.
 	gap, after, all *later
+	// next is the generation that the repair writes: one above every head, every log
+	// that the walk read, and every lost log. It can name a log that a switch prepared
+	// and never used: a higher one would make that log look lost after a crash. That
+	// log holds no valid frame: the walk reads each later log whose header passes, and
+	// lists as lost each other log with a byte other than zero after its headers.
+	next uint64
 	// lastLost holds, by clock, the last stamp that it can have lost in an earlier gap,
 	// in a skipped Commit, or with a segment whose file is gone.
 	lastLost map[ChannelKey]telem.TimeStamp
@@ -289,7 +336,8 @@ type repairer struct {
 }
 
 // openRepair reads the newest head of the root of o that passes, with no write, and
-// returns the repairer of its state, or nil for a root with no head.
+// returns the repairer of its state, or nil for an unused root. When no head passes, it
+// rebuilds the state from the parts and the logs.
 func openRepair(o *options) (*repairer, error) {
 	r := &recovery{
 		fs:       o.fs,
@@ -311,9 +359,16 @@ func openRepair(o *options) (*repairer, error) {
 	if errors.Is(err, errHeadsLost) {
 		return openLost(o, r)
 	}
+	var bad []BadFile
+	if errors.Is(err, place.ErrCorrupt) {
+		if snapshot, bad, err = r.repairHead(err); err != nil {
+			return nil, err
+		}
+	}
 	if err != nil || snapshot == nil {
 		return nil, err
 	}
+	r.covered = snapshot.Sequence
 	rp := &repairer{
 		o:        o,
 		fs:       o.fs,
@@ -324,11 +379,31 @@ func openRepair(o *options) (*repairer, error) {
 		files:    make(map[uint64]ChannelKey),
 		aside:    set.New[uint64](),
 	}
-	rp.rep.Buried = bury(snapshot)
-	for _, s := range rp.rep.Buried {
+	rp.rep.BadFiles = bad
+	if err = rp.open(snapshot); err != nil {
+		return nil, err
+	}
+	if r.headless != nil {
+		return rp, nil
+	}
+	if err = rp.own(r.parts); err != nil {
+		return nil, err
+	}
+	if err = rp.putBack(snapshot, r.parts.Parts()); err != nil {
+		return nil, err
+	}
+	return rp, rp.unindex(snapshot)
+}
+
+// open sets the state of rp to that of snapshot, in replay mode, without the buried
+// segments of snapshot, which it lists.
+func (rp *repairer) open(snapshot *state.Snapshot) (err error) {
+	buried := bury(snapshot)
+	rp.rep.Buried = append(rp.rep.Buried, buried...)
+	for _, s := range buried {
 		rp.dead[s.Segment] = s.Key
 	}
-	cfg := stateConfig(o)
+	cfg := stateConfig(rp.o)
 	cfg.Append = func(*log.Entry) {}
 	cfg.OnHead = func(uint64, *state.Snapshot) {}
 	cfg.OnDead = func(dead []state.Dead) {
@@ -336,20 +411,11 @@ func openRepair(o *options) (*repairer, error) {
 			rp.dead[d.Segment] = d.Key
 		}
 	}
-	cfg.Generation, cfg.Parts = r.head.Generation, r.parts.Parts()
-	if rp.state, err = state.Open(cfg, snapshot); err != nil {
-		return nil, err
+	if rp.r.parts != nil {
+		cfg.Generation, cfg.Parts = rp.r.head.Generation, rp.r.parts.Parts()
 	}
-	if err = rp.own(r.parts); err != nil {
-		return nil, err
-	}
-	if err = rp.putBack(snapshot, cfg.Parts); err != nil {
-		return nil, err
-	}
-	if err = rp.unindex(snapshot); err != nil {
-		return nil, err
-	}
-	return rp, nil
+	rp.state, err = state.Open(cfg, snapshot)
+	return err
 }
 
 // openLost returns the repairer of a root that holds segment or part files and no head
@@ -386,6 +452,9 @@ func (rp *repairer) own(parts *checkpoint.Index) error {
 		},
 		Executor: rp.o.executor,
 		Parts:    parts,
+		// The clean of the head would remove a bad log before a lost one. The next open
+		// cleans the root.
+		CleanDisabled: true,
 	})
 	return err
 }
@@ -480,19 +549,31 @@ func (rp *repairer) find(ctx context.Context) error {
 		},
 	)
 	rp.after = rp.all
-	if err != nil || strict {
+	if err != nil {
 		return err
 	}
-	_, _, err = rp.r.walk(
-		ctx,
-		func(gap int, sequence uint64, records []log.Record) error {
-			if gap == 0 {
-				return rp.replayEach(sequence, records)
-			}
-			return nil
-		},
-	)
-	return err
+	if !strict {
+		if _, _, err = rp.r.walk(
+			ctx,
+			func(gap int, sequence uint64, records []log.Record) error {
+				if gap == 0 {
+					return rp.replayEach(sequence, records)
+				}
+				return nil
+			},
+		); err != nil {
+			return err
+		}
+	}
+	rp.next = max(rp.r.gen, newest(rp.r.heads)) + 1
+	for _, l := range rp.r.lost {
+		rp.next = max(rp.next, l.last+1)
+		rp.rep.BadFiles = append(
+			rp.rep.BadFiles,
+			BadFile{File: log.Name(l.generation), Reason: l.reason},
+		)
+	}
+	return nil
 }
 
 // sort sorts each list of r.
@@ -514,47 +595,53 @@ func (r *Report) sort() {
 			return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Segment, b.Segment))
 		})
 	}
+	slices.SortFunc(r.BadFiles, func(a, b BadFile) int {
+		return cmp.Compare(a.File, b.File)
+	})
 	slices.SortStableFunc(r.Skipped, func(a, b RepairRecord) int {
 		return cmp.Compare(a.Sequence, b.Sequence)
 	})
 }
 
-// walk reads the logs after the head as replay does, and returns each bad frame that a
-// valid frame follows in its log, and the records of the bad frames. At a bad frame, it
-// goes on from the valid frame after it. It hands each entry of a valid frame to apply
-// with the number of bad frames before it, and leaves r at the end of the last valid
-// frame.
+// walk reads the logs after the head as replay does, sets r.gaps and r.lost, and
+// returns each bad frame that a valid frame or a later log follows, and the records of
+// the bad frames. At a bad frame, it goes on from the valid frame after it, and at a
+// lost log, from what passLost returns. It hands each entry of a valid frame to apply
+// with the number of gaps before it, and leaves r at the end of the last valid frame.
+// When no head passes, the first gap is the start of the walk, since the heads held
+// what the logs before it named, and an entry leaves out what a part of a newer switch
+// holds.
 func (r *recovery) walk(
 	ctx context.Context,
 	apply func(gap int, sequence uint64, records []log.Record) error,
 ) ([]BadFrame, []RepairRecord, error) {
-	b, h, prev, ok, err := r.headLog()
+	r.gaps, r.lost = nil, nil
+	if r.headless != nil {
+		r.gaps = append(r.gaps, gap{r.head.Generation, r.headless.first - 1})
+	}
+	s, ok, err := r.firstLog()
 	if err != nil || !ok {
 		return nil, nil, err
 	}
 	var (
-		bad      []BadFrame
-		lost     []RepairRecord
-		sequence = h.Sequence
-		end      = int64(log.FramesStart)
+		bad  []BadFrame
+		lost []RepairRecord
 	)
 	each := func(sequence uint64, records []log.Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return apply(len(bad), sequence, records)
+		if r.headless != nil {
+			records = r.headless.keep(r.gen, records)
+		}
+		return apply(len(r.gaps), sequence, records)
 	}
 	for {
-		if end, sequence, prev, err = r.frames(
-			b,
-			end,
-			sequence,
-			prev,
-			each,
-		); err != nil {
+		end, sequence, prev, err := r.frames(s.b, s.at, s.sequence, s.prev, each)
+		if err != nil {
 			return nil, nil, err
 		}
-		at, f, found, err := r.findFrame(b, r.gen, end)
+		at, f, found, err := r.frameAfter(s.b, end, sequence, prev)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -564,21 +651,26 @@ func (r *recovery) walk(
 				return nil, nil, err
 			}
 			bad, lost = append(bad, bf), append(lost, records...)
-			sequence, prev, end = f.Sequence, f.PrevCRC, at
+			r.gaps = append(r.gaps, gap{bf.Generation, bf.LastSequence})
+			s.at, s.sequence, s.prev = at, f.Sequence, f.PrevCRC
 			continue
 		}
 		next, crc, ok, err := r.follow(end, sequence, prev)
-		if err != nil || !ok {
-			r.pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
+		if ok {
+			r.buf, r.following = r.following, r.buf
+			s = start{next, log.FramesStart, r.first, crc}
+			continue
+		}
+		r.pos = log.Position{End: end, Sequence: sequence, PrevCRC: prev}
+		if s, ok, err = r.passLost(sequence, err); err != nil || !ok {
 			return bad, lost, err
 		}
-		r.buf, r.following = r.following, r.buf
-		b, prev, end = next, crc, log.FramesStart
 	}
 }
 
 // badFrame returns the bad frame at end of the log of r.gen, which entry sequence
-// starts and the valid frame f at at follows, and its records.
+// starts and the valid frame f at at follows, and the records of it that decode. It
+// returns an error that wraps place.ErrCorrupt when f comes before sequence.
 func (r *recovery) badFrame(
 	end int64,
 	sequence uint64,
@@ -607,7 +699,7 @@ func (r *recovery) badFrame(
 
 // lostOf returns the records of bf, a bad frame from off to at of the log of r.gen, as
 // far as a second read of its bytes decodes. The frame starts at off or at the next
-// block. It lists each entry that does not decode by its sequence alone.
+// block. It returns no record of an entry that does not decode: bf names it.
 func (r *recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 	b := make([]byte, at-off)
 	if err := r.reread(r.gen, b, off); err != nil {
@@ -630,9 +722,6 @@ func (r *recovery) lostOf(bf BadFrame, off, at int64) ([]RepairRecord, error) {
 			}
 			entries, sequence = entries[n:], sequence+1
 		}
-	}
-	for ; sequence <= bf.LastSequence; sequence++ {
-		out = append(out, RepairRecord{Sequence: sequence, Reason: lostReason})
 	}
 	return out, nil
 }

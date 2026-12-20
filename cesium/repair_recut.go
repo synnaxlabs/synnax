@@ -259,10 +259,11 @@ func (rp *repairer) cutAt(
 // realign returns c with its alignment taken again from its first stamp when c is a
 // Commit against stored stamps whose alignment no pointer of its clock in the state
 // holds, or c itself when it needs no new alignment. It returns false when the clock
-// holds no stamp, or only a part of the stamps, of the samples of c, and for a Commit
-// of no alignment that the clock holds which names an unknown segment: that segment can
-// be the one of its clock. records is the entry of c, whose Creates name the clocks of
-// new segments.
+// holds no stamp, or only a part of the stamps, of the samples of c, unless a later
+// part holds segments of the clock, with the alignments that the records name. It
+// also returns false for a Commit of no alignment that the clock holds which names an
+// unknown segment: that segment can be the one of its clock. records is the entry of
+// c, whose Creates name the clocks of new segments.
 func (rp *repairer) realign(
 	records []log.Record,
 	c *log.Commit,
@@ -271,14 +272,18 @@ func (rp *repairer) realign(
 	if !stored {
 		return c, true, nil
 	}
+	later := rp.r.headless.later(clock)
 	held := rp.heldSamples(clock, telem.Alignment(c.Alignment), c.Samples)
 	if held > 0 || unknown {
-		return c, held == c.Samples, nil
+		return c, held == c.Samples || later, nil
 	}
 	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
 	part, ok, err := rp.rebuiltPart(clock, c.Samples, first, last, true, true)
-	if err != nil || !ok {
+	if err != nil {
 		return c, false, err
+	}
+	if !ok {
+		return c, later, nil
 	}
 	out := *c
 	out.Alignment = uint64(part.Alignment)

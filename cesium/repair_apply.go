@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -25,12 +26,15 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// repairGaps rebuilds the gap of each bad frame in log order: it places the orphans of
-// the gap, rebuilds its extents, and applies the entries up to the next bad frame,
-// each record alone. Then it compares the state with the files.
+// repairGaps rebuilds each gap of the walk in log order: it places the orphans of the
+// gap, rebuilds its extents, and applies the entries up to the next gap, each record
+// alone. Then it compares the state with the files.
 func (rp *repairer) repairGaps(ctx context.Context) error {
-	for k, bf := range rp.rep.BadFrames {
-		segs := rp.heldSegments()
+	for k, g := range rp.r.gaps {
+		if err := rp.adopt(g.generation); err != nil {
+			return err
+		}
+		segs := rp.r.headless.with(rp.heldSegments())
 		placed, err := rp.place(segs)
 		if err != nil {
 			return err
@@ -39,7 +43,7 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err = rp.apply(bf, placed, &p); err != nil {
+		if err = rp.apply(g.last, placed, &p); err != nil {
 			return err
 		}
 		rp.rep.Rebuilt = append(rp.rep.Rebuilt, p.rebuilt...)
@@ -51,6 +55,9 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 			ctx,
 			func(gap int, sequence uint64, records []log.Record) error {
 				if gap == k+1 {
+					if err := rp.adopt(rp.r.gen); err != nil {
+						return err
+					}
 					return rp.replayEach(sequence, records)
 				}
 				if gap == k+2 {
@@ -66,13 +73,20 @@ func (rp *repairer) repairGaps(ctx context.Context) error {
 		}
 		rp.gap, rp.after = next, after
 	}
-	if len(rp.rep.BadFrames) == 0 && len(rp.rep.BadParts) > 0 {
+	if err := rp.adopt(math.MaxUint64); err != nil {
+		return err
+	}
+	if len(rp.r.gaps) == 0 && len(rp.rep.BadParts) > 0 {
 		// No gap listed the files that only a bad part names.
 		if _, err := rp.orphans(rp.heldSegments()); err != nil {
 			return err
 		}
 	}
-	return rp.checkFiles()
+	if err := rp.checkFiles(); err != nil {
+		return err
+	}
+	rp.revive()
+	return nil
 }
 
 // lose records that clock lost stamps up to last, which the repair does not place.
@@ -121,18 +135,18 @@ func listedAgain(ranges []RepairExtent, spans []span) []RepairExtent {
 	})
 }
 
-// apply puts p into the state at the bad frame bf: limits above every value of the
-// later entries and of the files, the placed segments, a commit for each clock write at
-// a fresh alignment or at the alignment of its copy, and the end of the gap of each
-// segment. It moves the extents of a clock write that breaks a rule from rebuilt to
-// unplaced, with the rule.
-func (rp *repairer) apply(bf BadFrame, placed []placement, p *plan) error {
+// apply puts p into the state in place of the lost entries up to sequence: limits above
+// every value of the later entries and of the files, the placed segments, a commit for
+// each clock write at a fresh alignment or at the alignment of its copy, and the end of
+// the gap of each segment. It moves the extents of a clock write that breaks a rule
+// from rebuilt to unplaced, with the rule.
+func (rp *repairer) apply(sequence uint64, placed []placement, p *plan) error {
 	files, err := rp.fileLimit()
 	if err != nil {
 		return err
 	}
 	rb := state.Rebuild{
-		Sequence: bf.LastSequence,
+		Sequence: sequence,
 		Limits: state.Limits{
 			Segments:   max(rp.all.limits.Segments, files),
 			Alignments: rp.all.limits.Alignments,
@@ -282,7 +296,8 @@ func (rp *repairer) fileLimit() (uint64, error) {
 // time. It lists those that break a rule, and lists as unplaced the bytes of each slot
 // of a Commit that the state leaves out, unless their file is gone, as when a later
 // delete took the whole segment. A Reserve below the limits of the rebuild is not
-// listed: the rebuild raised the limits above every later Reserve.
+// listed: the rebuild raised the limits above every later Reserve. Neither is a
+// Tombstone of a key whose every segment is in a later part, which holds what it left.
 func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 	records, stale, err := rp.retake(records)
 	if err != nil {
@@ -296,6 +311,10 @@ func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 		if r, ok := s.Record.(*log.Reserve); ok &&
 			r.Segments <= rp.all.limits.Segments &&
 			r.Alignments <= rp.all.limits.Alignments {
+			continue
+		}
+		if t, ok := s.Record.(*log.Tombstone); ok && rp.r.headless.later(t.Key) &&
+			len(rp.state.ReplaySegments(t.Key)) == 0 {
 			continue
 		}
 		r := recordOf(sequence, s.Record)

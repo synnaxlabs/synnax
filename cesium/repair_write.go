@@ -31,31 +31,37 @@ const (
 	unrecoveredSuffix = ".unrecovered"
 )
 
-// write commits the repair. First it renames each unrecovered segment file and the file
-// of each bad part aside and syncs their directories, so no orphan pass after a crash
-// removes a file that the repair keeps. Then it writes the log of the generation above
-// every head and log with no suffix, with one Restart frame, then the head of that
-// generation with the repaired state. The header sector of the head is the commit
-// point. Last it renames each log with a bad frame aside and syncs the root. ctx ends
-// the repair only before the first write.
+// write commits the repair. First it renames each unrecovered segment file, the file
+// of each bad part, and each part file of the bad files aside and syncs their
+// directories, so no orphan pass after a crash removes a file that the repair keeps.
+// Then it writes the log of the next generation with one Restart frame, then the head
+// of that generation with the repaired state. The header sector of the head is the
+// commit point. Last it renames each log with a bad frame and each other bad file of
+// the report aside, and syncs the root. ctx ends the
+// repair only before the first write.
 func (rp *repairer) write(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	snapshot := rp.state.ReplaySnapshot()
-	if len(rp.rep.BadParts) > 0 {
+	if rp.r.headless != nil || len(rp.rep.BadParts) > 0 {
 		unpart(snapshot)
 	}
-	if err := rp.setAsideFiles(); err != nil {
-		return err
-	}
-	if err := rp.setAsideParts(); err != nil {
-		return err
-	}
-	g, err := nextGeneration(rp.fs)
+	parts, err := rp.r.partLimit()
 	if err != nil {
 		return err
 	}
+	snapshot.Limits.Parts = max(snapshot.Limits.Parts, parts)
+	if err = rp.setAsideFiles(); err != nil {
+		return err
+	}
+	if err = rp.setAsideParts(); err != nil {
+		return err
+	}
+	if err = rp.setAsideBadParts(); err != nil {
+		return err
+	}
+	g := rp.next
 	if err = log.Prepare(rp.fs, g, rp.r.logSize); err != nil {
 		return err
 	}
@@ -71,24 +77,33 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	rp.rep.Repaired = true
-	if err = rp.setAsideLogs(); err != nil {
+	if err = rp.setAsideDamaged(); err != nil {
 		return errors.Wrapf(
 			err,
 			"the repair committed and the database opens, but the repair did not set "+
-				"each log with a bad frame aside. A log switch removes such a log, so "+
+				"each damaged file aside. A log switch removes a log with a bad frame, so "+
 				"copy %s before the next open to keep its bytes",
-			strings.Join(rp.badLogs(), ", "),
+			strings.Join(rp.damagedFiles(), ", "),
 		)
 	}
 	return nil
 }
 
-// badLogs returns the name of each log of the report with a bad frame, in log order.
-func (rp *repairer) badLogs() []string {
+// damagedFiles returns the name of each log with a bad frame, in log order, and then
+// each bad file of the report.
+func (rp *repairer) damagedFiles() []string {
 	var names []string
-	for _, bf := range rp.rep.BadFrames {
-		if name := log.Name(bf.Generation); !slices.Contains(names, name) {
+	add := func(name string) {
+		if !slices.Contains(names, name) {
 			names = append(names, name)
+		}
+	}
+	for _, bf := range rp.rep.BadFrames {
+		add(log.Name(bf.Generation))
+	}
+	for _, bf := range rp.rep.BadFiles {
+		if bf.Name == "" {
+			add(bf.File)
 		}
 	}
 	return names
@@ -161,8 +176,14 @@ func (rp *repairer) writeLost(ctx context.Context) error {
 }
 
 // writeHead writes the head of generation g that holds snapshot, with the parts that
-// the head of recovery names, as a switch does.
+// the head of recovery names, as a switch does. When no head passes, the head names no
+// part, and writeHead removes no file.
 func (rp *repairer) writeHead(g uint64, snapshot *state.Snapshot) error {
+	if rp.r.headless != nil {
+		// With no older head that passes, the clean of a switch removes every log below
+		// g, the bad logs included.
+		return checkpoint.Write(rp.fs, rp.r.db, g, snapshot)
+	}
 	rp.ckpt.Head(g, snapshot)
 	// The owner runs the queued head, then stops, once its context is done.
 	done, cancel := context.WithCancel(context.Background())
@@ -189,22 +210,67 @@ func unpart(s *state.Snapshot) {
 	s.Channels, s.Kills = chs, nil
 }
 
-// setAsideLogs renames each log of the report with a bad frame with the suffix
-// .damaged, then syncs the root, and sets the name that it used in the report.
-func (rp *repairer) setAsideLogs() error {
-	names := make(map[uint64]string)
-	for _, bf := range rp.rep.BadFrames {
-		if _, ok := names[bf.Generation]; ok {
+// setAsideDamaged renames each log of the report with a bad frame, and each bad file
+// that setAsideBadParts did not rename, with the suffix .damaged, then syncs the root,
+// and sets the names that it used in the report. It must not rename a head or a log
+// before the commit: a root with no head reads as new.
+func (rp *repairer) setAsideDamaged() error {
+	// A log can be in both lists.
+	names := make(map[string]string)
+	setAside := func(file string) (string, error) {
+		if name, ok := names[file]; ok {
+			return name, nil
+		}
+		exists, err := rp.fs.Exists(file)
+		if err != nil || !exists {
+			return "", err
+		}
+		names[file], err = renameAside(rp.fs, file, damagedSuffix)
+		return names[file], err
+	}
+	var err error
+	for i := range rp.rep.BadFrames {
+		bf := &rp.rep.BadFrames[i]
+		if bf.Name, err = setAside(log.Name(bf.Generation)); err != nil {
+			return err
+		}
+	}
+	for i := range rp.rep.BadFiles {
+		bf := &rp.rep.BadFiles[i]
+		if bf.Name != "" {
 			continue
 		}
-		name, err := renameAside(rp.fs, log.Name(bf.Generation), damagedSuffix)
+		if bf.Name, err = setAside(bf.File); err != nil {
+			return err
+		}
+	}
+	return rp.fs.SyncDir("")
+}
+
+// setAsideBadParts renames each part file of the bad files of the report aside and
+// syncs the root. It runs before the commit point, as the first open after the commit
+// removes each part file that the new head does not name.
+func (rp *repairer) setAsideBadParts() error {
+	renamed := false
+	for i := range rp.rep.BadFiles {
+		bf := &rp.rep.BadFiles[i]
+		if _, ok := numberOf(bf.File, ".part"); !ok {
+			continue
+		}
+		exists, err := rp.fs.Exists(bf.File)
 		if err != nil {
 			return err
 		}
-		names[bf.Generation] = name
+		if !exists {
+			continue
+		}
+		if bf.Name, err = renameAside(rp.fs, bf.File, damagedSuffix); err != nil {
+			return err
+		}
+		renamed = true
 	}
-	for i := range rp.rep.BadFrames {
-		rp.rep.BadFrames[i].Name = names[rp.rep.BadFrames[i].Generation]
+	if !renamed {
+		return nil
 	}
 	return rp.fs.SyncDir("")
 }
@@ -215,6 +281,9 @@ func (rp *repairer) setAsideLogs() error {
 func (rp *repairer) setAsideFiles() error {
 	dirs := set.New[ChannelKey]()
 	for i, f := range rp.rep.Unrecovered {
+		if f.file != 0 {
+			continue
+		}
 		if rp.aside.Contains(f.Segment) {
 			rp.rep.Unrecovered[i].Name = segmentName(f.Key, f.Segment) +
 				unrecoveredSuffix
@@ -304,24 +373,6 @@ func renameAside(fs xfs.FS, name, suffix string) (string, error) {
 		to = name + suffix + "." + strconv.Itoa(k)
 	}
 	return to, fs.Rename(name, to)
-}
-
-// nextGeneration returns one above the generation of every head and log in the root fs
-// with no suffix.
-func nextGeneration(fs xfs.FS) (uint64, error) {
-	infos, err := fs.List("")
-	if err != nil {
-		return 0, err
-	}
-	var g uint64
-	for _, info := range infos {
-		if n, ok := numberOf(info.Name(), ".head"); ok {
-			g = max(g, n)
-		} else if n, ok = numberOf(info.Name(), ".log"); ok {
-			g = max(g, n)
-		}
-	}
-	return g + 1, nil
 }
 
 // restartFrame writes one frame of a Restart entry at the start of the frames of the

@@ -258,16 +258,25 @@ func list(w io.Writer, rep cesium.Report) error {
 			b := rep.BadParts[i]
 			return []any{b.ID, timeRange(b.TimeRange), b.Reason}
 		})
+	t.add("Heads, logs, and parts that do not load", "FILE\tREASON",
+		len(rep.BadFiles), func(i int) []any {
+			return []any{rep.BadFiles[i].File, rep.BadFiles[i].Reason}
+		})
+	t.add("Channels whose deleted samples can be back",
+		"CHANNEL\tSEGMENTS\tTIME RANGE", len(rep.Revived), func(i int) []any {
+			r := rep.Revived[i]
+			return []any{r.Key, r.Segments, timeRange(r.TimeRange)}
+		})
 	t.add("Data to rebuild", "CHANNEL\tSEGMENT\tSAMPLES\tBYTES\tTIME RANGE",
 		len(rep.Rebuilt), func(i int) []any {
 			r := rep.Rebuilt[i]
 			return []any{r.Key, r.Segment, r.Samples, int64(r.Bytes), r.TimeRange}
 		})
 	t.addLeft(rep)
-	t.add("Files to set aside", "CHANNEL\tSEGMENT\tBYTES\tREASON",
+	t.add("Files to set aside", "CHANNEL\tFILE\tBYTES\tREASON",
 		len(rep.Unrecovered), func(i int) []any {
 			f := rep.Unrecovered[i]
-			return []any{f.Key, f.Segment, int64(f.Bytes), f.Reason}
+			return []any{f.Key, f.Filename(), int64(f.Bytes), f.Reason}
 		})
 	t.add("Old files left in place without a segment", "FILE", len(rep.Unnamed),
 		func(i int) []any { return []any{rep.Unnamed[i]} })

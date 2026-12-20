@@ -535,6 +535,52 @@ var _ = Describe("Recovery", func() {
 		)
 	})
 
+	DescribeTable("Should refuse to open log 1 when a crash tore its headers and a "+
+		"later file exists, and repair it as a bad log, not a new one",
+		func(ctx SpecContext, later func()) {
+			b := make([]byte, minLogFileSize)
+			header := log.Header{DB: 1, Generation: 1, Size: minLogFileSize}
+			copy(b, header.Encode(0)[:32])
+			Expect(xfs.WriteFile(fs, log.Name(1), b)).To(Succeed())
+			Expect(checkpoint.Write(fs, 1, 1, &state.Snapshot{})).To(Succeed())
+			later()
+			Expect(open(ctx)).Error().To(And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring("log 1 is missing or holds no header that "+
+					"passes its checks, but the root holds its head or a later log")),
+			))
+			Expect(xfs.ReadFile(fs, log.Name(1))).To(Equal(b))
+			rep := MustSucceed(cesium.Repair(
+				ctx,
+				"",
+				func(cesium.Report) bool { return true },
+				cesium.WithFS(fs), heldIdentity(fs),
+				cesium.WithPointerLog(),
+				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithRandom(rand.NewPCG(1, 2)),
+			))
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.BadFiles).To(ContainElement(cesium.BadFile{
+				File:   log.Name(1),
+				Reason: "no header of the log passes its check",
+				Name:   log.Name(1) + ".damaged",
+			}))
+			Expect(xfs.ReadFile(fs, log.Name(1)+".damaged")).To(Equal(b))
+			cycle(ctx)
+		},
+		Entry("when it is log 2", func() {
+			Expect(xfs.WriteFile(
+				fs,
+				log.Name(2),
+				make([]byte, minLogFileSize),
+			)).To(Succeed())
+		}),
+		Entry("when it is head 2", func() {
+			Expect(xfs.WriteFile(fs, checkpoint.Name(2), make([]byte, 512))).
+				To(Succeed())
+		}),
+	)
+
 	It("Should open a head that names parts, keep them at the next switch, and remove "+
 		"a part that no head names", func(ctx SpecContext) {
 		open := func() *cesium.DB {

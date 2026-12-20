@@ -114,22 +114,49 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	}, nil
 }
 
-// readPart reads and checks the part p that a head names in the root fs of database db,
-// as Read does a head. It returns the channels of the part, and an error that wraps
-// place.ErrCorrupt when the part is missing or not the one that the head names.
-func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
-	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
+// Part is a part file that ReadPart reads.
+type Part struct {
+	// DB is the identity of the database that wrote the part, and Switch the generation
+	// of the switch that wrote it.
+	DB, Switch uint64
+	header     Header
+	channels   []channel
+}
+
+// Channels returns the segments of p by key, in rising order of key.
+func (p Part) Channels() []*state.Channel { return stateChannels(p.channels) }
+
+// ReadPart reads and checks the part id in the root fs, as Read does a head, with no
+// head to name it. The caller checks DB. It returns an error that wraps
+// place.ErrCorrupt for a check that fails, a zero header sector included, and one that
+// wraps os.ErrNotExist when the root lacks the part.
+func ReadPart(fs xfs.FS, id uint64) (Part, error) {
+	h, b, err := partFormat.load(fs, PartName(id), id)
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
 	}
 	if err != nil {
+		return Part{}, err
+	}
+	return Part{DB: h.DB, Switch: h.sequence, header: h, channels: bd.channels}, nil
+}
+
+// readChannels reads and checks p, a part that a head names in the root fs of database
+// db, as ReadPart does. It returns the channels of the part, and an error that wraps
+// place.ErrCorrupt when the part is missing or not the one that the head names.
+func (p *part) readChannels(fs xfs.FS, db uint64) ([]channel, error) {
+	pt, err := ReadPart(fs, p.ID)
+	if errors.Is(err, errAbsent) {
+		return nil, missingPart(p.ID)
+	}
+	if err != nil {
 		return nil, err
 	}
-	if err = p.check(h, db); err != nil {
+	if err = p.check(pt.header, db); err != nil {
 		return nil, err
 	}
-	return bd.channels, nil
+	return pt.channels, nil
 }
 
 // check returns a corrupt error when h is not the header of p in database db.
@@ -158,6 +185,10 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 	return err
 }
 
+// errAbsent marks a file that the root lacks when load opens it, unlike a read that
+// fails with os.ErrNotExist after the open.
+var errAbsent = errors.Wrap(os.ErrNotExist, "file is absent")
+
 // missingPart returns the error of a read of the part id, which a head names and the
 // root lacks.
 func missingPart(id uint64) error {
@@ -166,8 +197,7 @@ func missingPart(id uint64) error {
 
 // load reads and checks the file name of the head of generation file, or of the part of
 // identity file, as Read does a head, and returns its header and its bytes. It opens
-// the file a second time after an error, and only the second error decides. A part
-// that it cannot open because the file does not exist is missing.
+// the file a second time after an error, and only the second error decides.
 func (f *format) load(
 	fs xfs.FS,
 	name string,
@@ -179,8 +209,8 @@ func (f *format) load(
 		return err
 	}
 	if err = again(open(), open); err != nil {
-		if f.kind == kindPart && errors.Is(err, os.ErrNotExist) {
-			err = missingPart(file)
+		if errors.Is(err, os.ErrNotExist) {
+			err = errors.Wrap(errAbsent, name)
 		}
 		return Header{}, nil, err
 	}
