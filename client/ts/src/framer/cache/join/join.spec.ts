@@ -280,6 +280,18 @@ describe("Joins", () => {
       expect(joins.bounced(DATA)).toBe(true);
     });
 
+    it("should not cover the span of a held series with no stamps", () => {
+      const { store, joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      write(joins, dataAt([1], 0));
+      write(joins, [DATA, createData([20], coreAlignment(1))]);
+      write(joins, dataAt([3], 2));
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(store.raw(DATA, BLOCK).coveredEnd.before(at(2))).toBe(true);
+      // The member holds the stamped series after it for the next landing.
+      expect(joins.catchUpFrom(DATA, RANGE.end.add(TimeSpan.days(1)))).toBe(BLOCK);
+    });
+
     it("should place the samples of the clock's own channel by themselves", () => {
       const { store, joins } = createJoins();
       joins.join(INDEX, INDEX);

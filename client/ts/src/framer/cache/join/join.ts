@@ -218,17 +218,21 @@ export class Joins {
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
       const held = m.take();
-      held.forEach((t) => this.place(m, t));
+      // The read can miss a series the stream sent with no stamps while it was in
+      // flight. The series after it stay held, so the open block's coverage stops
+      // before it and the next catch-up read fetches it.
+      const gap = held.findIndex(isUnstamped);
+      const placed = gap === -1 ? held : held.slice(0, gap);
+      placed.forEach((t) => this.place(m, t));
       // The stream owns the newest block the catch-up read filled, and closes it as
       // complete once it moves past.
       const newest = this.store.newestBlock(key);
       if (this.store.open(key) == null && Number.isFinite(newest))
         this.store.join(this.store.raw(key, newest));
-      // The read can miss a series the stream sent with no stamps while it was in
-      // flight, so the landing fails to join the member.
-      if (held.some(isUnstamped)) {
+      if (gap !== -1) {
         this.waitMember(m);
         m.fresh = true;
+        held.slice(gap + 1).forEach((t) => m.hold(t));
       }
     });
     return this.drain();
