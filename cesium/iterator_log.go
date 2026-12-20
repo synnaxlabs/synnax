@@ -253,6 +253,7 @@ func (v *logView) takeKept(count uint64) bool {
 	}
 	v.kept, v.loaded = false, true
 	v.use(count, v.live)
+	v.ins.L.Debug("a read takes back the load of its last call")
 	return true
 }
 
