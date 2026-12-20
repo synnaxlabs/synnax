@@ -67,12 +67,16 @@ interface Data {
 // the canvas, and name returns what the page shows.
 const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let number = (): string | undefined => undefined;
+  let drawn = (): box.Box | undefined => undefined;
+  let region = box.ZERO;
   let text = (): string | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
   class NumberProbe extends value.Value {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
+      drawn = () => this.layout(LAYOUT)?.box;
+      region = this.state.box;
     }
     override afterDelete(): void {
       super.afterDelete();
@@ -124,6 +128,8 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
               id: "r1",
               type: "readout",
               position: { x: 100, y: 40 },
+              // A schematic puts this border around each node.
+              style: { border: "1px solid transparent" },
               data: { config },
             },
           ]}
@@ -140,6 +146,8 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
   };
   const content = (): HTMLElement => find(".pluto-readout__content");
   await vi.waitFor(content);
+  const onPage = (b: box.Box): box.Box =>
+    box.translate(b, box.topLeft(box.construct(find(".react-flow__node"))));
   return {
     find,
     content,
@@ -147,6 +155,11 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     textSources,
     update: async (config: Config) => await rerender(<Diagram config={config} />),
     number: () => number(),
+    // drawn returns where the number draws on the page, and region the box that the
+    // worker centers it in. The symbol gets no position, so the worker draws from the
+    // corner of the node.
+    drawn: () => onPage(drawn() ?? box.ZERO),
+    region: () => onPage(region),
     text: () => text(),
     textWidth: () => textWidth(),
     name: () => content().textContent,
@@ -315,6 +328,21 @@ describe("Readout", () => {
       expect(s.units()).toBeUndefined();
       setReading(s, 1);
       await expectShown(s, { name: "Open" });
+    });
+
+    it("should draw a number that matches no entry in the middle", async () => {
+      const s = await named(7, { inlineSize: 200 });
+      await expectShown(s, { number: "7.00", unknown: true });
+      await vi.waitFor(() => {
+        expect(box.center(s.drawn()).x).toBeCloseTo(
+          box.center(box.construct(s.content())).x,
+          0,
+        );
+        expect(box.center(s.region()).y).toBeCloseTo(
+          box.center(box.construct(s.content())).y,
+          0,
+        );
+      });
     });
 
     it("should show the number for an enumeration with no entries", async () => {

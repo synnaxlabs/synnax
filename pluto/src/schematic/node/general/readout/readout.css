@@ -59,9 +59,9 @@
         }
     }
 
-    /* The width of a number holds the padding of the content. */
+    /* The width of a number holds the padding of the content, so it covers it. */
     & .pluto-readout__number {
-        justify-self: start;
+        place-self: stretch;
         margin: 0 -1.5rem;
     }
 

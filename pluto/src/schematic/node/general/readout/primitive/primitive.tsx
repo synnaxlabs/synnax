@@ -29,9 +29,15 @@ const FILL = CSS.variable("readout-fill");
 
 const heightOf = (level: text.Level): number => Component.HEIGHTS[size.BY_LEVEL[level]];
 
+/** The width of the clear border that a diagram puts around each node. */
+export const NODE_BORDER = 1;
+
 /** @returns where the canvas draws the number of a readout at position. */
 export const numberBox = (position: xy.XY, level: text.Level, width: number): box.Box =>
-  box.construct(xy.translateY(position, 1), { width, height: heightOf(level) });
+  box.construct(xy.translateY(position, NODE_BORDER), {
+    width,
+    height: heightOf(level),
+  });
 
 export interface BoxProps extends Omit<ComponentPropsWithRef<"div">, "color"> {
   level: text.Level;

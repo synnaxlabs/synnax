@@ -9,7 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { location, notation, text } from "@synnaxlabs/x";
+import { location, type notation, type text } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
@@ -69,6 +69,8 @@ const Number = ({
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
     box,
+    // A number takes the place of a name, which shows in the middle.
+    location: names == null ? undefined : location.CENTER,
     telem: Value.stringSource({ channel, precision, notation }),
     minWidth: names == null ? NUMBER_WIDTH : 0,
   });

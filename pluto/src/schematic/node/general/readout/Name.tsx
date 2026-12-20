@@ -9,17 +9,20 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
-import { primitive, type text, xy } from "@synnaxlabs/x";
+import { location, primitive, type text, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Options } from "@/schematic/node/common/options";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { Value } from "@/vis/value";
+
+const INSET = xy.construct(Primitive.NODE_BORDER);
 
 interface UnnamedProps {
   nodeKey: string;
@@ -29,8 +32,8 @@ interface UnnamedProps {
   color?: Value.UseProps["color"];
 }
 
-// Unnamed draws the number of a channel that names no entry. It holds the room that the
-// number needs, so the box widens to fit it.
+// Unnamed draws the number of a channel that names no entry where a name would show. It
+// holds the room that the number needs, so the box widens to fit it.
 const Unnamed = ({
   nodeKey,
   channel,
@@ -38,15 +41,25 @@ const Unnamed = ({
   level,
   color,
 }: UnnamedProps): ReactElement => {
+  const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(
+    xy.translate(position, INSET),
+  );
   const { width } = Value.use({
     aetherKey: `${nodeKey}-unnamed`,
     level,
     color,
-    box: Primitive.numberBox(position, level, 1),
+    box,
+    location: location.CENTER,
     telem: Value.stringSource({ channel }),
     minWidth: 0,
   });
-  return <div className={CSS.BE("readout", "number")} style={{ width }} />;
+  return (
+    <div
+      ref={ref}
+      className={CSS.BE("readout", "number")}
+      style={{ minWidth: width }}
+    />
+  );
 };
 
 /**

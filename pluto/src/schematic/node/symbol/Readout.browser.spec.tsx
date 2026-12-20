@@ -290,6 +290,15 @@ describe("Readout", () => {
       expect(s.readout()?.textContent).toBe("");
     });
 
+    it("should draw a number that names no state in the middle", async () => {
+      const s = await setup(unmatched(), { [READING]: NO_STATE });
+      await expectNumber(s, "3.0");
+      await vi.waitFor(() => {
+        const inner = box.center(s.drawn()!.box);
+        expect(inner.x).toBeCloseTo(box.center(s.slot()).x, 0);
+      });
+    });
+
     it("should widen for the number, never narrower than its names", async () => {
       const s = await setup(unmatched(), { [READING]: 1 });
       await expectWord(s, "Open");
