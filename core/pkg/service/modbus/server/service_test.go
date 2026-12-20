@@ -539,7 +539,7 @@ var _ = Describe("Service", func() {
 		It("Should not change with the channels of the server", func(ctx SpecContext) {
 			s := create(ctx)
 			before := hash(ctx, &s.Key)
-			reads := []server.Read{read(1, ch[1], ch[2])}
+			reads := []server.Read{read(1, ch[2])}
 			apply(ctx, s.Key, []string{"reads"}, reads)
 			apply(ctx, s.Key, []string{"writes"}, []server.Write{write(1, ch[3])})
 			Expect(hash(ctx, &s.Key)).To(Equal(before))
