@@ -42,7 +42,7 @@ type headless struct {
 // pickHead failed with err, with a line for each head and part that the repair does not
 // load. The walk then starts at that log, and adopt adds the segments of the parts. It
 // returns err when a head passes, so err came from its parts, or when no log header
-// passes.
+// passes, and an ErrIdentity when the logs name a database other than the held one.
 func (r *recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 	bad, lost, lerr := r.lostHeads()
 	if lerr != nil || !lost {
@@ -51,6 +51,9 @@ func (r *recovery) repairHead(err error) (*state.Snapshot, []BadFile, error) {
 	db, _, lerr := r.identity()
 	if lerr != nil || db == 0 {
 		return nil, nil, cmp.Or(lerr, err)
+	}
+	if db != r.held {
+		return nil, nil, identityError(db, r.held)
 	}
 	gen, first, logs, lerr := r.oldestLog(db)
 	if lerr != nil || gen == 0 {

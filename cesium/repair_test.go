@@ -63,6 +63,10 @@ var _ = Describe("Repair", func() {
 		capped []cesium.Option
 		// logGen is the generation of the log whose frames a spec reads and damages.
 		logGen uint64
+		// held is the identity that a head of the root named at the last open or repair
+		// of a spec. The caller still holds it once those heads are lost, as the
+		// metadata store of a Core does.
+		held uint64
 	)
 	opts := func() []cesium.Option {
 		return append([]cesium.Option{
@@ -70,7 +74,13 @@ var _ = Describe("Repair", func() {
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-			heldIdentity(fs),
+			lateOption(func() cesium.Option {
+				GinkgoHelper()
+				if id, _ := MustSucceed2(cesium.RootIdentity(fs)); id != 0 {
+					held = id
+				}
+				return cesium.WithIdentity(held)
+			}),
 		}, capped...)
 	}
 	open := func(ctx context.Context) (*cesium.DB, error) {
@@ -558,7 +568,7 @@ var _ = Describe("Repair", func() {
 		flip(ends[i] - 1)
 	}
 	BeforeEach(func() {
-		fs, capped, logGen = xfs.NewMem(), nil, 1
+		fs, capped, logGen, held = xfs.NewMem(), nil, 1, 0
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
 	})
@@ -5576,6 +5586,26 @@ var _ = Describe("Repair", func() {
 			}
 			expectAll(ctx)
 		})
+
+		DescribeTable(
+			"Should refuse logs of a database other than the held one, and "+
+				"write nothing",
+			func(ctx SpecContext, other func(uint64) uint64) {
+				write(ctx, []telem.TimeStamp{10, 11}, []telem.TimeStamp{12})
+				breakHeads()
+				before := snapshotFS(fs)
+				capped = []cesium.Option{cesium.WithIdentity(other(held))}
+				Expect(repair(ctx, yes)).Error().To(MatchError(cesium.ErrIdentity))
+				Expect(snapshotFS(fs)).To(Equal(before))
+			},
+			Entry("when the caller holds another identity", func(id uint64) uint64 {
+				return id + 1
+			}),
+			Entry(
+				"when the caller holds no identity",
+				func(uint64) uint64 { return 0 },
+			),
+		)
 
 		It("Should rebuild the state of a root with no head file from its logs", func(
 			ctx SpecContext,
