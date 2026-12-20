@@ -150,17 +150,19 @@ export class Store {
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
   private readonly liveSamples: number;
-  // clockOf holds the clock of each known channel, an index itself included, for the
-  // streamer.
+  // clockOf holds the clock of each channel's newest series.
   private readonly clockOf = new Map<channel.Key, number>();
   // floors holds the raw sample floor of each trimmed clock, and the floor before it.
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
+  // trimmed holds the end alignment of the newest append that trimmed each clock.
+  private readonly trimmed = new Map<number, bigint>();
   // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
   // each clock.
   private readonly channelsOf = new Map<number, Set<channel.Key>>();
-  // calculations holds the clocks of calculated channels: the index each calculation
-  // writes with its samples.
+  // calculations holds the clocks of calculated channels, once a block holds a series
+  // of each.
   private readonly calculations = new Set<number>();
+  private readonly calculated = new Set<channel.Key>();
   // historyless holds the channels that have no history to read.
   private readonly historyless = new Set<channel.Key>();
   // streamedTiles holds the raw tiles of each calculation clock whose blocks hold
@@ -209,6 +211,9 @@ export class Store {
     if (block instanceof cacheBlock.Raw) {
       for (const clock of block.clocks)
         map.getOrInsert(this.channelsOf, clock, () => new Set()).add(block.channel);
+      const newest = block.newestClock;
+      if (newest != null && !this.live.has(block.channel))
+        this.setClock(block.channel, newest);
       this.applyFloor(block);
       this.changed(block.channel);
       if (block.counted)
@@ -261,23 +266,35 @@ export class Store {
   private evict(kept: string | null): void {
     // A Map iterator walks past the holes that deletes leave, so the check comes first.
     if (this.bytes <= this.budget) return;
-    const stamps = new Set<string>();
-    for (const { block } of this.entries.values())
-      if (block instanceof cacheBlock.Raw && block.held)
-        for (const clock of block.clocks)
-          if (clock !== 0 && clock !== block.channel)
-            stamps.add(cacheBlock.rawKey(clock, block.tile));
+    let stamps: Set<string> | null = null;
+    const draws = (k: string, block: cacheBlock.Block): boolean => {
+      if (!(block instanceof cacheBlock.Raw)) return false;
+      stamps ??= this.heldStamps();
+      return stamps.has(k);
+    };
     let visits = this.entries.size;
     for (const [k, entry] of this.entries) {
       if (this.bytes <= this.budget || visits-- === 0) break;
       if (k === kept) continue;
-      if (!entry.block.held && !stamps.has(k)) this.delete(k);
+      if (!entry.block.held && !draws(k, entry.block)) this.delete(k);
       else {
         // A held block is in use, so it moves to the back as the most recently used.
         this.entries.delete(k);
         this.entries.set(k, entry);
       }
     }
+  }
+
+  // Returns the keys of the stamp blocks that held raw blocks draw on. It reads each
+  // held block's clocks now, since a block learns a clock before the store sets it.
+  private heldStamps(): Set<string> {
+    const stamps = new Set<string>();
+    for (const { block } of this.entries.values())
+      if (block instanceof cacheBlock.Raw && block.held)
+        for (const clock of block.clocks)
+          if (clock !== 0 && clock !== block.channel)
+            stamps.add(cacheBlock.rawKey(clock, block.tile));
+    return stamps;
   }
 
   /** Removes the block cached under the key. */
@@ -359,19 +376,27 @@ export class Store {
   }
 
   /**
-   * Records the channel, which decides whether history signals name it, and which clock
-   * the streamer groups its missed spans under.
+   * Records the channel, which decides whether history signals name it. The store
+   * learns the channel's clock from its series, not from the record.
    */
   setChannel(p: channel.Payload): void {
     this.names.set(p.key, p.name);
-    const index = p.isIndex ? p.key : p.index;
-    if (index !== 0) {
-      this.clockOf.set(p.key, index);
-      this.clockOf.set(index, index);
-    }
     if (p.virtual) this.leaseholders.delete(p.key);
     else this.leaseholders.set(p.key, p.leaseholder);
-    if (p.calculated && index !== 0) this.calculations.add(index);
+    if (!p.calculated) return;
+    this.calculated.add(p.key);
+    const clock = this.clockOf.get(p.key);
+    if (clock != null) this.calculations.add(clock);
+  }
+
+  /**
+   * Records the clock of the channel's newest series: one a block holds, or one a read
+   * or the stream brought. Call it only with the clock of a series of the channel.
+   */
+  setClock(ch: channel.Key, clock: number): void {
+    if (clock === 0) return;
+    this.clockOf.set(ch, clock);
+    if (this.calculated.has(ch)) this.calculations.add(clock);
   }
 
   /**
@@ -464,7 +489,7 @@ export class Store {
 
   /**
    * @returns the clock of the channel: the clock of its stream's buffer, else the one
-   * that setChannel recorded. Undefined when neither is known.
+   * of its newest series. Undefined when no series of the channel is known.
    */
   clock(ch: channel.Key): number | undefined {
     const streamed = this.live.get(ch)?.buffer.leadingBuffer?.clock;
@@ -569,6 +594,7 @@ export class Store {
    */
   append(block: cacheBlock.Raw, p: Series, newRun = false): void {
     const live = this.liveOf(block.channel);
+    this.setClock(block.channel, p.clock);
     const opened = live.block !== block;
     if (opened) this.join(block);
     if (newRun) {
@@ -581,7 +607,14 @@ export class Store {
     block.extend(p.timeRange.end, p);
     if (opened || flushed || res.allocated.series.length > 0)
       this.set(cacheBlock.rawKey(block.channel, block.tile), block);
-    if (p.clock !== 0) this.trim(p.clock, block);
+    if (p.clock === 0) return;
+    // The channels of a clock hold the same samples, so the first append of a span
+    // trims for all of them.
+    const end = p.alignmentBounds.upper;
+    const trimmed = this.trimmed.get(p.clock);
+    if (trimmed != null && end <= trimmed) return;
+    this.trimmed.set(p.clock, end);
+    this.trim(p.clock, block);
   }
 
   /**
@@ -603,6 +636,7 @@ export class Store {
     this.streamed.clear();
     this.clockOf.clear();
     this.floors.clear();
+    this.trimmed.clear();
     this.channelsOf.clear();
     this.streamedTiles.clear();
     this.holders.clear();

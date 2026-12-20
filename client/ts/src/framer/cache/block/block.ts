@@ -58,10 +58,6 @@ export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${ti
 
 const OFFSET_MASK = (1n << 32n) - 1n;
 
-/** @returns the alignment of the sample at the index of the number. */
-export const alignmentOf = (number: number | bigint, index: number): bigint =>
-  (BigInt(number) << 32n) | BigInt(index);
-
 /** @returns the number of the alignment: the stretch of its sample on its clock. */
 export const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
@@ -169,9 +165,22 @@ const meets = (a: TimeRange, b: TimeRange): boolean =>
 const sameSpace = (a: Series, b: Series): boolean =>
   domainOf(a.alignment) === domainOf(b.alignment) && meets(a.timeRange, b.timeRange);
 
+// Returns true when the series goes at the end of the list: it starts after the last
+// series of the list, in its number, at a later alignment.
+const follows = (list: Series[], series: Series): boolean => {
+  const last = list.at(-1);
+  if (last == null) return true;
+  return (
+    domainOf(last.alignment) === domainOf(series.alignment) &&
+    last.alignmentBounds.upper <= series.alignment &&
+    !series.timeRange.start.before(last.timeRange.start)
+  );
+};
+
 // Adds the series to the ordered list of one clock's series. Samples the list holds
 // in the series' space win. Returns the list in time order.
 const insertInto = (list: Series[], series: Series): Series[] => {
+  if (follows(list, series)) return [...list, series];
   const space = list.filter((s) => sameSpace(s, series)).sort(byAlignment);
   const plan = insertion.buildPlan(
     space.map((s) => s.alignmentBounds),
@@ -222,6 +231,7 @@ export class Raw implements Block {
   // of other channels. They tell those samples' times, and are not samples of the
   // channel, so they claim no coverage.
   private stamps: Series[] = [];
+  private stampBytes = 0;
   private _buffer: dynamic.Dynamic | null = null;
   // liveStamps holds the stamps of the live buffer when no one series of the clock
   // holds them. It grows with the buffer, so a reader that caches by series keeps its
@@ -262,6 +272,20 @@ export class Raw implements Block {
     return this._fetched.get(clock) ?? NO_SERIES;
   }
 
+  /** The clock of the block's newest series, or undefined when it holds none. */
+  get newestClock(): number | undefined {
+    const live = this.buffer?.leadingBuffer?.clock;
+    if (live != null && live !== 0) return live;
+    let newest: Series | undefined;
+    this._fetched.forEach((list) => {
+      const last = list.at(-1);
+      if (last == null || last.clock === 0) return;
+      if (newest == null || last.timeRange.end.after(newest.timeRange.end))
+        newest = last;
+    });
+    return newest?.clock;
+  }
+
   /** The clocks the block holds a series of or covered a span of. */
   get clocks(): IterableIterator<number> {
     const live = this.buffer?.leadingBuffer?.clock;
@@ -280,7 +304,7 @@ export class Raw implements Block {
   get bytes(): number {
     const live = this.buffer?.leadingBuffer?.byteCapacity.valueOf() ?? 0;
     let bytes = live + (this.liveStamps?.stamps.byteCapacity.valueOf() ?? 0);
-    bytes += sumBytes(this.stamps);
+    bytes += this.stampBytes;
     for (const series of this._fetched.values()) bytes += sumBytes(series);
     return bytes;
   }
@@ -439,7 +463,13 @@ export class Raw implements Block {
       s.alignment <= stamps.alignment &&
       stamps.alignmentBounds.upper <= s.alignmentBounds.upper;
     if (own.some(held) || (live != null && held(live))) return;
+    if (follows(this.stamps, stamps)) {
+      this.stamps.push(stamps);
+      this.stampBytes += stamps.byteCapacity.valueOf();
+      return;
+    }
     this.stamps = insertInto(this.stamps, stamps);
+    this.stampBytes = sumBytes(this.stamps);
   }
 
   /**
@@ -493,6 +523,32 @@ export class Raw implements Block {
       });
   }
 
+  // Returns the series of stamps that can hold the series' stamps. The list is in time
+  // order, and a number's series that repeats it start after the ones before, so the
+  // search stops at the first series of the number that ends before the series.
+  private stampsNear(s: Series): Series[] {
+    const list = this.stamps;
+    let hi = list.length;
+    if (!s.timeRange.isZero) {
+      const end = s.timeRange.end.valueOf();
+      let lo = 0;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (list[mid].timeRange.start.valueOf() < end) lo = mid + 1;
+        else hi = mid;
+      }
+    }
+    const near: Series[] = [];
+    const domain = domainOf(s.alignment);
+    for (let i = hi - 1; i >= 0; i--) {
+      const t = list[i];
+      if (domainOf(t.alignment) !== domain) continue;
+      if (t.alignmentBounds.upper <= s.alignment) break;
+      near.push(t);
+    }
+    return near;
+  }
+
   /**
    * @returns the stamps of the block's channel at the Core alignments of the series, in
    * its space, or undefined when the block does not hold each of them. Call it only on
@@ -501,10 +557,10 @@ export class Raw implements Block {
   stampsOf(s: Series): Series | undefined {
     const live = this.buffer?.leadingBuffer;
     const own = this.fetchedOf(this.channel);
-    const sources = [...own, ...this.stamps];
-    if (live != null) sources.push(live);
     const from = s.alignment;
     const to = from + BigInt(s.length);
+    const sources = [...own, ...this.stampsNear(s)];
+    if (live != null) sources.push(live);
     const inSpace = sources
       .filter(
         (t) =>

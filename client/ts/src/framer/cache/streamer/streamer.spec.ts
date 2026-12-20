@@ -1342,8 +1342,11 @@ describe("Multiplexed", () => {
     });
 
     it("should outdate every channel of an index a marker names one of", async () => {
-      const cache = createJoined(1, 2);
+      const cache = createCache();
       const { store, joins } = cache;
+      joins.join(1, 1);
+      joins.join(2, 1);
+      joins.landed(1, joins.waiting(1));
       setIndex(store);
       store.setChannel(
         new channel.Channel({

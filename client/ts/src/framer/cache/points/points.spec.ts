@@ -480,6 +480,27 @@ describe("Points", () => {
       }
     });
 
+    it("should join the clock of the first series the stream brings", async () => {
+      const core = new SyntheticCore({ rate: Rate.hz(100), start: START, now: START });
+      const { joins, subscribe, close } = createPoints(core);
+      const { key } = core.data[0];
+      const points = subscribe(key, window, RAW);
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        expect(joins.has(key)).toBe(false);
+        expect(points.value().series.length).toBe(0);
+        core.advance(TimeSpan.seconds(1));
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.seconds(1));
+        await expect.poll(() => points.value().series.length, POLL).toBeGreaterThan(0);
+        points
+          .value()
+          .series.series.forEach((s) => expect(s.clock).toBe(core.index.key));
+      } finally {
+        await close();
+      }
+    });
+
     it("should not read the newest stored sample for a static window that ended", async () => {
       const core = createIdle();
       let reads = 0;

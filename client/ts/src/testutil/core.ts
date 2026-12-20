@@ -688,11 +688,8 @@ export class SyntheticCore {
       const next = this.restarts.find((r) => r > lo);
       const hi = next == null ? to : Math.min(next, to);
       const first = domain === 0 ? 0 : this.restarts[domain - 1];
-      let alignment = DOMAIN * BigInt(domain + 1) + BigInt(lo - first);
-      // A calculation sums the alignments of its two inputs' series, and gives its
-      // index the same alignments.
-      if (key === this.calculated?.key || key === this.calculatedIndex?.key)
-        alignment *= 2n;
+      // A calculation and its index take the alignments of the primary input, data_0.
+      const alignment = DOMAIN * BigInt(domain + 1) + BigInt(lo - first);
       const timeRange =
         view == null
           ? this.range(lo, hi)
