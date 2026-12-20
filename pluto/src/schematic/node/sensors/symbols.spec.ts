@@ -272,13 +272,18 @@ describe("Sensors", () => {
   });
 
   describe("position_switch", () => {
-    it("should light its light in the color of its state while made", () => {
-      expect(lookOf(specOf("position_switch"), "light")).toEqual({
-        key: "light",
-        part: "light",
-        when: { type: "equals", state: "active", values: [1] },
-        fill: { type: "entry", state: "active" },
-      });
+    it("should outline its light in the color of its state, and fill it while made", () => {
+      const entry = { type: "entry", state: "active" };
+      const { looks } = specOf("position_switch");
+      expect(looks.filter((l) => l.part === "light")).toEqual([
+        { key: "light-edge", part: "light", stroke: entry },
+        {
+          key: "light",
+          part: "light",
+          when: { type: "equals", state: "active", values: [1] },
+          fill: entry,
+        },
+      ]);
     });
   });
 
