@@ -616,6 +616,26 @@ describe("planMessage", () => {
       expect(plan.channels.newIndex).toBeUndefined();
     });
 
+    it("should keep the index of a message that moves from arrival time to a time field", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_time`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound({ ts: 0, temp: temp.key }, undefined, undefined, [
+        "ts",
+      ]);
+      const [ts] = bound.fields;
+      bound.source.messages[0] = ICD.withTime(bound.source.messages[0], ts.key, 0);
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/temp": temp.key },
+      });
+      expect(read.time).toBe(ts.key);
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
     it("should give no channel to a time field with no binding", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_time`);
