@@ -9,3 +9,5 @@
 
 export * from "@/schematic/node/common/label/Form";
 export * from "@/schematic/node/common/label/Label";
+export * from "@/schematic/node/common/label/name";
+export * from "@/schematic/node/common/label/text";

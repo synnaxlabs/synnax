@@ -59,6 +59,8 @@ place a new fact, or review such a design. The principles behind it are in
     - The drawing is the design: shapes, named parts, handles, inputs, looks, and
       clicks. The placed copy is the wiring: the drawing reference, one binding per
       input, label, color, size, and rotation. A copy stores no drawing data.
+    - Each node and line stores one name, beside its config. Its label draws the name
+      and stores only text that replaces it.
     - Every equipment drawing, built-in or custom, uses one `symbol` node variant,
       except a vessel. A tank keeps its own `tank` variant, because each copy places its
       own nozzles, and `symbol` holds no geometry for one copy (RFC 0114 decision 9).

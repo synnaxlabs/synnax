@@ -802,14 +802,14 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         virtual: true,
       });
       const project = await client.projects.create({ name: uniqueName("project") });
-      const createNode = (key: string, label: string, bound: boolean) => ({
+      const createNode = (key: string, name: string, bound: boolean) => ({
         key,
+        name,
         position: { x: 0, y: 0 },
         zIndex: 0,
         config: schematic.nodeConfigZ.parse({
           variant: "symbol",
           spec: { type: "custom", key: symbol.key },
-          label: { label },
           commands: bound ? [{ key: "vent", channel: ch.key }] : [],
         }),
       });
@@ -818,7 +818,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         name: uniqueName("plant"),
         nodes: [
           createNode("vessel", "Vessel 1", true),
-          createNode("unlabeled", "", true),
+          createNode("unnamed", "", true),
         ],
       });
       const unbound = await client.schematics.create({
@@ -927,7 +927,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       fireEvent.click(findButton("Save"));
       await screen.findByText(used.name);
       await screen.findByText("Vessel 1 loses the Vent binding.");
-      await screen.findByText("A node with no label loses the Vent binding.");
+      await screen.findByText("Custom symbol loses the Vent binding.");
       await screen.findByText(unbound.name);
       await screen.findByText("Each node keeps its bindings.");
       fireEvent.click(findLastButton("Save"));
@@ -2804,12 +2804,12 @@ describe("Schematic.Symbol.Edit.useModal", () => {
         nodes: [
           {
             key: "tank",
+            name: "Tank 1",
             position: { x: 0, y: 0 },
             zIndex: 0,
             config: schematic.nodeConfigZ.parse({
               variant: "symbol",
               spec: { type: "custom", key: symbol.key },
-              label: { label: "Tank 1" },
             }),
           },
         ],

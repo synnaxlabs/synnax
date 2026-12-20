@@ -28,6 +28,8 @@ const VALUE_BACKGROUND_SHIFT = xy.construct(2, 2);
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   position,
   onConfigChange,
   selected,
@@ -79,7 +81,12 @@ export const Symbol = ({
 
   return (
     <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Indicator.Slot stale={stale} />
       {deleted && <Deleted.Item />}
       <Primitive.Value
