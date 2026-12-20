@@ -768,10 +768,10 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	armed.Store(true)
 	stop := GoRun(ctx, db.Run)
 	// Log 2 is ready before the first commit, so its header fails while log 1 has
-	// room. A steady process also waits for the step that gave the DB the answer. When
-	// log 2 is on disk before the open, the open already syncs it, so only the look of
-	// that step at log 2 shows the step. A process that prepares log 2 only once log 1
-	// is full is a spec of its own.
+	// room. A steady process also waits for the step that gave the DB the answer:
+	// tried closes in that step, but prepared closes at the open when log 2 is on disk
+	// before it. A process that prepares log 2 only once log 1 is full is a spec of
+	// its own.
 	Eventually(h.prepared()).Should(BeClosed())
 	Eventually(tried).Should(BeClosed())
 	wait()
