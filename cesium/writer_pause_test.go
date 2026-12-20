@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"slices"
@@ -484,6 +485,52 @@ var _ = Describe("Pause moves", func() {
 				fr = step(ctx, w, d1, d2)
 				Expect(clockOf(fr, d1)).To(Equal(firstLeased + 1))
 				Expect(w.Close(ctx)).To(Succeed())
+			})
+
+			It("Should count a pause once for a frame that a Write fails to write, "+
+				"and keep the writer open", func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2, d3)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2, d3)
+				// d1 and d3 each pause once a cycle, at frames apart, so their last
+				// samples end at other alignments and they move apart.
+				cycle := func(moving cesium.ChannelKey) {
+					GinkgoHelper()
+					step(ctx, w, d2)
+					mustCommit(ctx, w)
+					step(ctx, w, moving, d2)
+				}
+				for range 62 {
+					cycle(d1)
+					cycle(d3)
+				}
+				cycle(d3)
+				step(ctx, w, d2)
+				mustCommit(ctx, w)
+				// The frame is the 64th pause of d3 and the 63rd of d1. The move of d3
+				// fails at the end of the ctx of the Write, which writes nothing.
+				fr := frameAt(declared, next, d1, d2, d3)
+				wctx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				lease.mu.Lock()
+				lease.during, lease.err = cancel, errors.New("lease refused")
+				lease.mu.Unlock()
+				Expect(w.Write(wctx, fr, nil)).Error().To(MatchError(context.Canceled))
+				lease.mu.Lock()
+				lease.err = nil
+				lease.mu.Unlock()
+				fr, cut := MustSucceed2(
+					w.Write(ctx, frameAt(declared, next, d1, d2, d3), nil),
+				)
+				Expect(cut).To(BeFalse())
+				next++
+				Expect(clockOf(fr, d1)).To(Equal(declared))
+				Expect(clockOf(fr, d2)).To(Equal(declared))
+				Expect(clockOf(fr, d3)).ToNot(Equal(declared))
+				Expect(handled.list()).To(BeEmpty())
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 62 + 1))
 			})
 		})
 

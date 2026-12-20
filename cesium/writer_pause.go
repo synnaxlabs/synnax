@@ -58,6 +58,17 @@ type pauses struct {
 	n int
 	// end is the alignment after the last sample of the key, or zero before its first.
 	end telem.Alignment
+	// paused is the frame of the group at which the key paused. The pause counts once
+	// that frame lands.
+	paused int
+}
+
+// count returns the pauses of the key once frame, the checked frame, lands.
+func (p *pauses) count(frame int) int {
+	if p.paused == frame {
+		return p.n + 1
+	}
+	return p.n
 }
 
 func newAdaptive(
@@ -291,11 +302,12 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 	return fr, moved, nil
 }
 
-// countPauses counts a pause for each key of the checked frame that pauses, and returns
-// the sets of keys that move. A key is ready from its 64th pause on, at a frame that
-// holds it once w committed each of its samples. The ready keys whose last samples end
-// at one alignment move together, with each committed key of the frame that ends there
-// and has at least 48 pauses. No key moves when every key of w would.
+// countPauses marks a pause of each key of the checked frame that pauses, which counts
+// once the frame lands, and returns the sets of keys that move. A key is ready from its
+// 64th pause on, at a frame that holds it once w committed each of its samples. The
+// ready keys whose last samples end at one alignment move together, with each committed
+// key of the frame that ends there and has at least 48 pauses. No key moves when every
+// key of w would.
 func (w *logWriter) countPauses() [][]*logKey {
 	a := w.adapt
 	if w.in.n == 0 || w.in.held {
@@ -309,9 +321,9 @@ func (w *logWriter) countPauses() [][]*logKey {
 		}
 		p := a.pauses[lk.ch.Key]
 		if w.number != 0 && p.end.DomainIndex() == w.number && p.end != next {
-			p.n++
+			p.paused = w.frames
 		}
-		if a.moves && p.n >= pausesToMove && len(lk.ranges) == 0 {
+		if a.moves && p.count(w.frames) >= pausesToMove && len(lk.ranges) == 0 {
 			ready = append(ready, lk)
 		}
 	}
@@ -329,7 +341,8 @@ func (w *logWriter) countPauses() [][]*logKey {
 		var set []*logKey
 		for _, lk := range w.keys {
 			p, ok := a.pauses[lk.ch.Key]
-			if ok && p.end == end && p.n >= pausesToFollow && len(lk.ranges) == 0 &&
+			if ok && p.end == end && p.count(w.frames) >= pausesToFollow &&
+				len(lk.ranges) == 0 &&
 				w.lands(lk) {
 				set = append(set, lk)
 			}
@@ -373,7 +386,8 @@ func (w *Writer) movePause(
 		src.e.errorHandler(errors.Wrap(err, "pause move failed"))
 	}
 	for _, lk := range keys {
-		src.adapt.pauses[lk.ch.Key].n = 0
+		p := src.adapt.pauses[lk.ch.Key]
+		p.n, p.paused = 0, 0
 	}
 	return nil, nil
 }
@@ -517,7 +531,7 @@ func (w *logWriter) leave(p *logWriter, keys []*logKey) error {
 
 // wrote leaves out of fr, a written frame, the stamps of each adaptive group that
 // stored no sample of it, names the clock of each adaptive group in its series, and
-// keeps the end of the last sample of each key that a group wrote.
+// keeps the end of the last sample and the pause count of each key that a group wrote.
 func (w *Writer) wrote(fr Frame) Frame {
 	w.excluded = w.excluded[:0]
 	adapts := false
@@ -536,7 +550,11 @@ func (w *Writer) wrote(fr Frame) Frame {
 		end := telem.NewAlignment(g.number, g.next)
 		for _, lk := range g.keys {
 			if lk.ch.Key != g.clock && g.lands(lk) {
-				a.pauses[lk.ch.Key].end = end
+				p := a.pauses[lk.ch.Key]
+				if p.paused == g.frames {
+					p.n++
+				}
+				p.end = end
 			}
 		}
 	}
