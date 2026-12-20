@@ -68,36 +68,36 @@ func (f takeBackFile) Sync() error {
 	return nil
 }
 
-// holdFS holds the first failed Sync of a file until resume closes, and closes failed
-// once it holds it.
-type holdFS struct {
+// syncHoldFS holds the first failed Sync of a file until resume closes, and closes
+// failed once it holds it.
+type syncHoldFS struct {
 	xfs.FS
 	once           *sync.Once
 	failed, resume chan struct{}
 }
 
-func (f holdFS) Open(name string, flag int) (xfs.File, error) {
+func (f syncHoldFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
 	}
-	return holdFile{File: file, fs: f}, nil
+	return syncHoldFile{File: file, fs: f}, nil
 }
 
-func (f holdFS) Sub(name string) (xfs.FS, error) {
+func (f syncHoldFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
 		return nil, err
 	}
-	return holdFS{FS: sub, once: f.once, failed: f.failed, resume: f.resume}, nil
+	return syncHoldFS{FS: sub, once: f.once, failed: f.failed, resume: f.resume}, nil
 }
 
-type holdFile struct {
+type syncHoldFile struct {
 	xfs.File
-	fs holdFS
+	fs syncHoldFS
 }
 
-func (f holdFile) Sync() error {
+func (f syncHoldFile) Sync() error {
 	err := f.File.Sync()
 	if err != nil {
 		f.fs.once.Do(func() {
@@ -230,7 +230,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 		It("Should take back and report the samples of a write beside a failed sync, "+
 			"refuse the writer once the sync returned, and show none of them after "+
 			"the next Open", func(ctx SpecContext) {
-			fs := holdFS{
+			fs := syncHoldFS{
 				FS:     takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing},
 				once:   &sync.Once{},
 				failed: make(chan struct{}),
