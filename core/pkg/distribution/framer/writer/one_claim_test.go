@@ -13,7 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -35,8 +35,12 @@ var _ = Describe("One Cesium claim per key", func() {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			open := func(
 				name string,
@@ -77,8 +81,12 @@ var _ = Describe("One Cesium claim per key", func() {
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesiumtestutil.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 			)).To(Succeed())
 			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
 			dataKeys := channel.Keys{channel.Key(data)}
@@ -140,9 +148,9 @@ var _ = Describe("One Cesium claim per key", func() {
 		vData, aData := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesium.Channel{Key: vData, Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: aData, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesiumtestutil.Channel{Key: vData, Index: idx, DataType: telem.Int64T},
+			cesiumtestutil.Channel{Key: aData, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		open := func(
 			name string,
