@@ -197,7 +197,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 
@@ -317,7 +317,7 @@ describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 

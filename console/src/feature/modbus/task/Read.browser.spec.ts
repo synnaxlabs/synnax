@@ -24,6 +24,7 @@ import {
   createTaskReadOnlyClient,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -86,6 +87,19 @@ const createIndexedCoil = async (): Promise<{
 };
 
 describe("Read", () => {
+  it("should name the device in the redeploy tooltip", async () => {
+    const dev = await createModbusServer(client);
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
+    );
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createModbusServer(client);
     const float = await client.channels.create({

@@ -46,7 +46,7 @@ var _ = Describe("Check: the time order of the samples of a key", func() {
 				"",
 				append(
 					opts,
-					cesium.WithFS(fs),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithLogFileSize(minLogFileSize),
 				)...,
 			),

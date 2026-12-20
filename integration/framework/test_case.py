@@ -195,7 +195,6 @@ class TestCase(ABC):
         tlm[self._ch_state] = self._status.value
 
         if self._status.value >= STATUS.FAILED.value:
-            tlm[self._ch_state] = self._status.value
             self._should_stop = True
 
     def _handle_writer_error(self, e: Exception) -> None:
@@ -330,8 +329,8 @@ class TestCase(ABC):
         try:
             yield
         except Exception as e:
-            self.log(f"Failed to {action}: {e}")
             failure = f"Failed to {action}: {e}"
+            self.log(failure)
             if self._error_message is None:
                 self._error_message = failure
                 self._error_traceback = traceback.format_exc()
@@ -681,10 +680,8 @@ class TestCase(ABC):
             # in a finally of their own.
             try:
                 phase_started = sy.Timestamp.now()
-                try:
+                with self._try_to("tear down"):
                     self.teardown()
-                except Exception as teardown_error:
-                    self.log(f"Teardown error: {teardown_error}")
                 log_phase("teardown")
                 if self._notifications is not None:
                     self._notifications.close()

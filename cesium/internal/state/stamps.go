@@ -40,8 +40,12 @@ type stampWaitRequest struct {
 	// on is the clock of the needs, or zero for the clock of w.
 	on    uint32
 	needs []stampNeed
-	park  bool
-	done  chan error
+	// first and last are the first and last stamps that needs name.
+	first, last telem.TimeStamp
+	// pre holds the part records of the clock. The owner reads it until it answers.
+	pre  preloads
+	park bool
+	done chan error
 	// abandoned is true once the caller stopped waiting, and the owner then drops it.
 	abandoned atomic.Bool
 }
@@ -75,24 +79,47 @@ func (r *stampWaitRequest) undurable(cause error) error {
 		cause,
 		"clock %d has not made the stamps from %d to %d durable",
 		r.clock(),
-		r.needs[0].first,
-		r.needs[len(r.needs)-1].last,
+		r.first,
+		r.last,
 	)
 }
 
 // stampsDurable returns true and nil when the durable pointers of the clock of r hold
 // the stamps of each need, and true and an error when the visible pointers lack one,
-// since no later entry can make it durable. It returns false otherwise.
+// since no later entry can make it durable. It returns true and errMissing when r lacks
+// part records, and false otherwise.
 func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	clock := r.clock()
 	ch := s.core.channels[clock]
+	var pl *Preload
+	if ch != nil {
+		// A parked wait comes here again after each durable entry.
+		r.pre.needs.Keys = r.pre.needs.Keys[:0]
+		var loaded bool
+		if pl, loaded = r.pre.of(ch, r.first, r.last); !loaded {
+			return true, errMissing
+		}
+	}
+	held := func(n stampNeed, durableView bool) bool {
+		if ch == nil {
+			return false
+		}
+		ok, _ := ch.holds(
+			s.core.segments,
+			n.alignment,
+			n.samples,
+			n.first,
+			n.last,
+			durableView,
+			pl,
+		)
+		return ok
+	}
 	for _, n := range r.needs {
-		if ch != nil &&
-			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, true) {
+		if held(n, true) {
 			continue
 		}
-		if ch != nil &&
-			ch.holds(s.core.segments, n.alignment, n.samples, n.first, n.last, false) {
+		if held(n, false) {
 			return false, nil
 		}
 		return true, errors.Wrapf(
@@ -106,8 +133,8 @@ func (s *State) stampsDurable(r *stampWaitRequest) (bool, error) {
 	return true, nil
 }
 
-// checkStampWaits answers each parked wait whose stamps are durable or gone, and drops
-// the abandoned ones.
+// checkStampWaits answers each parked wait whose stamps are durable or gone, or which
+// lacks part records, and drops the abandoned ones.
 func (s *State) checkStampWaits() {
 	waits := s.stampWaits[:0]
 	for _, r := range s.stampWaits {
@@ -155,19 +182,17 @@ func (w *Writer) waitStamps(
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(true, clock, commits)
-	if err != nil {
-		return err
-	}
-	select {
-	case err = <-r.done:
-		return err
-	case <-w.s.exit:
-		return wait(w.s, r.done)
-	case <-ctx.Done():
-		r.abandoned.Store(true)
-		return r.undurable(ctx.Err())
-	}
+	return w.askStamps(true, clock, commits, func(r *stampWaitRequest) error {
+		select {
+		case err := <-r.done:
+			return err
+		case <-w.s.exit:
+			return wait(w.s, r.done)
+		case <-ctx.Done():
+			r.abandoned.Store(true)
+			return r.undurable(ctx.Err())
+		}
+	})
 }
 
 // StampsDurable returns nil when the durable pointers of the clock of w hold the stamps
@@ -178,39 +203,46 @@ func (w *Writer) StampsDurable(commits ...*log.Commit) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	r, err := w.askStamps(false, 0, commits)
-	if err != nil {
-		return err
-	}
-	return wait(w.s, r.done)
+	return w.askStamps(false, 0, commits, func(r *stampWaitRequest) error {
+		return wait(w.s, r.done)
+	})
 }
 
 // askStamps asks the owner if the stamps of commits on clock, or on the clock of w when
-// clock is zero, are durable. When park is true, the owner answers once they are.
+// clock is zero, are durable, and returns what await gets for the request. When park is
+// true, the owner answers once they are.
 func (w *Writer) askStamps(
 	park bool,
 	clock uint32,
 	commits []*log.Commit,
-) (*stampWaitRequest, error) {
+	await func(*stampWaitRequest) error,
+) error {
 	r := &stampWaitRequest{
+		pre:   preloads{ordered: true},
 		w:     w,
 		on:    clock,
 		needs: make([]stampNeed, len(commits)),
+		first: telem.TimeStampMax,
+		last:  telem.TimeStampMin,
 		park:  park,
 		done:  make(chan error, 1),
 	}
 	for i, c := range commits {
-		r.needs[i] = stampNeed{
+		n := stampNeed{
 			alignment: telem.Alignment(c.Alignment),
 			samples:   c.Samples,
 			first:     telem.TimeStamp(c.First),
 			last:      telem.TimeStamp(c.Last),
 		}
+		r.needs[i] = n
+		r.first, r.last = min(r.first, n.first), max(r.last, n.last)
 	}
-	if err := w.s.enqueue(r); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return w.s.preloaded(&r.pre, func() error {
+		if err := w.s.enqueue(r); err != nil {
+			return err
+		}
+		return await(r)
+	})
 }
 
 // pullBack cuts back to its durable view the visible data of each writer that pins the
@@ -222,38 +254,51 @@ func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 	if _, written := w.types[clock]; !written {
 		return nil
 	}
-	var tr telem.TimeRange
+	// A take back gives a range of the clock for each segment, with gaps between them.
+	var trs []telem.TimeRange
 	for _, t := range taken {
-		if t.Key == clock {
-			tr = t.TimeRange
+		if t.Key == clock && !t.TimeRange.IsZero() {
+			trs = append(trs, t.TimeRange)
 		}
 	}
 	ch := s.core.channels[clock]
-	if tr.IsZero() || ch == nil {
+	if len(trs) == 0 || ch == nil {
 		return nil
 	}
 	var pulled []Taken
+	pull := func(holder *Writer, seg *segEntry) {
+		if t, ok := undurable(seg); ok && slices.ContainsFunc(trs, t.OverlapsWith) {
+			s.cutToDurable(holder, seg)
+			pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
+		}
+	}
 	for _, cl := range ch.claims {
 		if !cl.pinned || cl.w == nil || cl.w == w {
 			continue
 		}
-		for _, seg := range cl.w.held {
-			if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
-				s.cutToDurable(seg)
-				pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
+		for _, seg := range cl.w.sealing {
+			if s.sealPending(seg) {
+				pull(cl.w, seg)
 			}
+		}
+		for _, seg := range cl.w.held {
+			pull(cl.w, seg)
 		}
 	}
 	s.checkStampWaits()
 	return pulled
 }
 
-// cutToDurable takes the visible view of seg back to its durable view, and keeps it
-// open for its holder, which takes it back at its next sync.
-func (s *State) cutToDurable(seg *segEntry) {
+// cutToDurable takes the visible view of seg, which w holds or sealed in view, back to
+// its durable view. w takes seg back at its next sync, and then logs the Seal of a
+// sealed seg at its durable length.
+func (s *State) cutToDurable(w *Writer, seg *segEntry) {
 	ch := s.core.channels[seg.key]
 	gone := seg.vis.Length > seg.dur.length
 	ch.toDurable(seg)
+	if seg.vis.Sealed {
+		resealDurable(w, ch, seg)
+	}
 	ch.checkViews()
 	if gone {
 		ch.publishCut()
@@ -265,57 +310,94 @@ func (s *State) cutToDurable(seg *segEntry) {
 // holds reports whether the pointers of c, a clock, in the durable view or the visible
 // one, hold a stamp for each of the n samples from alignment a, with first and last as
 // the stamps of the first and last. It reads, in time order, only the pointers from the
-// one that can hold first up to last. segs holds the segments of c.
+// one that can hold first up to last. segs holds the segments of c. With pre, the
+// records of pre stand for the segments that a part holds. It also returns the span of
+// the pointers that hold the samples in unchecked segments, or an empty span.
 func (c *keyEntry) holds(
 	segs map[uint64]*segEntry,
 	a telem.Alignment,
 	n uint32,
 	first, last telem.TimeStamp,
 	durableView bool,
-) bool {
+	pre *Preload,
+) (bool, span) {
 	// need is the sample index of the first sample that no pointer holds yet.
 	need, hi := a.SampleIndex(), a.SampleIndex()+n-1
+	old := noSpan()
 	i, found := slices.BinarySearchFunc(c.order, first, byFirst)
 	if !found && i > 0 {
 		i--
 	}
-	for ; i < len(c.order) && c.order[i].first <= last; i++ {
-		p, ok := pointerOf(segs, c.order[i], durableView)
-		if !ok || p.Alignment.DomainIndex() != a.DomainIndex() || p.end() < need {
-			continue
+	var parts Channel
+	j := 0
+	if pre != nil {
+		parts = pre.ordered()
+		j = parts.SearchGE(first)
+	}
+	for {
+		// The pointers of a domain rise in time and in sample index, so the first one
+		// in time order that ends at or after need holds need, or none does.
+		var p Pointer
+		ok, fallible := false, false
+		for ; i < len(c.order) && c.order[i].first <= last; i++ {
+			s := segs[c.order[i].seg]
+			if pre != nil && s.vis.Part != 0 {
+				continue
+			}
+			q, has := pointerOf(s, c.order[i].ptr, durableView)
+			if has && q.Alignment.DomainIndex() == a.DomainIndex() && q.end() >= need {
+				p, ok, fallible = q, true, unchecked(s.vis)
+				break
+			}
 		}
-		if p.Alignment.SampleIndex() > need ||
+		for ; j < len(parts.order) && parts.order[j].first <= last; j++ {
+			seg, q := parts.pointer(j)
+			if q.Alignment.DomainIndex() != a.DomainIndex() || q.end() < need {
+				continue
+			}
+			if !ok || q.Alignment < p.Alignment {
+				p, ok, fallible = q, true, unchecked(*seg)
+			}
+			break
+		}
+		if !ok || p.Alignment.SampleIndex() > need ||
 			(need == a.SampleIndex() && !stampAt(p, need, first)) {
-			return false
+			return false, old
+		}
+		if fallible {
+			old = old.cover(p)
 		}
 		if hi <= p.end() {
-			return stampAt(p, hi, last)
+			return stampAt(p, hi, last), old
 		}
 		need = p.end() + 1
 	}
-	return false
 }
 
-// pointerOf returns the pointer that r names in the durable view or the visible one,
-// and false when the durable view lacks it. The durable pointers of a segment are its
-// first visible pointers, each with the index and the First of its visible pointer.
-func pointerOf(segs map[uint64]*segEntry, r ref, durableView bool) (Pointer, bool) {
-	s := segs[r.seg]
+// unchecked reports whether seg is a version 0 segment with no check yet. The stamps of
+// such a clock can fall below the last stamp of their pointer.
+func unchecked(seg Segment) bool { return seg.Version == 0 && !seg.Checked }
+
+// pointerOf returns pointer i of s in the durable view or the visible one, and false
+// when the durable view lacks it. The durable pointers of a segment are its first
+// visible pointers, each with the index and the First of its visible pointer.
+func pointerOf(s *segEntry, i uint32, durableView bool) (Pointer, bool) {
 	ptrs := s.vis.Pointers
 	if durableView {
 		ptrs = s.dur.pointers
 	}
-	if int(r.ptr) >= ptrs.Len() {
+	if int(i) >= ptrs.Len() {
 		return Pointer{}, false
 	}
-	return ptrs.At(int(r.ptr)), true
+	return ptrs.At(int(i)), true
 }
 
 // end returns the sample index of the last sample of p.
 func (p Pointer) end() uint32 { return p.Alignment.SampleIndex() + p.Samples - 1 }
 
 // stampAt reports whether stamp can be the stamp of sample index i of p: its first or
-// last stamp at an end, and strictly between them inside.
+// last stamp at an end, and from the first to the last inside, since a converted clock
+// can repeat a stamp.
 func stampAt(p Pointer, i uint32, stamp telem.TimeStamp) bool {
 	switch i {
 	case p.Alignment.SampleIndex():
@@ -323,5 +405,5 @@ func stampAt(p Pointer, i uint32, stamp telem.TimeStamp) bool {
 	case p.end():
 		return stamp == p.Last
 	}
-	return p.First < stamp && stamp < p.Last
+	return p.First <= stamp && stamp <= p.Last
 }

@@ -438,10 +438,7 @@ def _code_snippet_from_traceback(tb_text: str) -> str | None:
     file_path = Path(target["file"])
     if not file_path.exists():
         return None
-    try:
-        lineno = int(target["line"])
-    except ValueError:
-        return None
+    lineno = int(target["line"])
     try:
         source = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:

@@ -20,7 +20,7 @@ from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
-from typing import Protocol, TypeAlias
+from typing import Protocol, TypeAlias, override
 
 from pydantic import ValidationError
 
@@ -1108,6 +1108,38 @@ class ReadTaskCase[ReadTaskT: ReadTask](TaskCase[ReadTaskT]):
                     f"Channel '{ch.name}' has {num_samples} persisted samples "
                     f"with data_saving disabled, expected 0"
                 )
+
+
+class ConnectionEditCase[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
+    """Base for read cases that also verify that a start applies an edit to the
+    connection of the device."""
+
+    @abstractmethod
+    def set_connection(self, *, simulated: bool) -> None:
+        """Edit the connection of the device so that it reaches the simulator, or, when
+        simulated is False, so that it reaches nothing."""
+
+    @override
+    def run(self) -> None:
+        self.test_start_applies_connection_edit()
+        super().run()
+
+    def test_start_applies_connection_edit(self) -> None:
+        """Deploy the task on a connection that reaches nothing, edit the connection to
+        reach the simulator, and verify that the next start reads from it."""
+        assert self.tsk is not None
+        self.log("Testing: Start applies an edit to the connection")
+        task = self.tsk._internal
+        self.set_connection(simulated=False)
+        try:
+            with self.client.open_streamer(self._channel_keys(self.tsk)) as streamer:
+                task.execute_command_sync("start", timeout=self.COMMAND_TIMEOUT)
+                frame = streamer.read(timeout=1)
+            task.execute_command_sync("stop", timeout=self.COMMAND_TIMEOUT)
+        finally:
+            self.set_connection(simulated=True)
+        assert frame is None, "the task read from a connection that reaches nothing"
+        self.assert_sample_count(task=self.tsk, duration=self.TASK_DURATION)
 
 
 class WriteTaskCase[TaskT: Task](TaskCase[TaskT]):

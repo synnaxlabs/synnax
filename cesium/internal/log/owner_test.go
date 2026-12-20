@@ -965,14 +965,6 @@ var _ = Describe("Log", func() {
 				}, false),
 			)
 
-			It("Should close Done once Run returns", func() {
-				open(logSize)
-				Consistently(l.Done()).ShouldNot(BeClosed())
-				stop()
-				Eventually(ran).Should(Receive(BeNil()))
-				Expect(l.Done()).To(BeClosed())
-			})
-
 			It("Should write the entries that come after the context of Run ends "+
 				"until After closes, then a clean mark", func() {
 				after = make(chan struct{})

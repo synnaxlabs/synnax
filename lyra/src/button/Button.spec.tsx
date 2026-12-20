@@ -33,34 +33,18 @@ describe("Button", () => {
   });
 
   describe("chassis keyboard activation", () => {
-    it("should activate a focusable div chassis on Enter", () => {
+    it.each([
+      ["a focusable div chassis on Enter", 0, "Enter"],
+      ["a focusable div chassis on Space", 0, " "],
+      ["a div chassis with roving tabIndex -1", -1, "Enter"],
+    ])("should activate %s", (_, tabIndex, key) => {
       const onClick = vi.fn();
       const c = render(
-        <Button.Button el="div" tabIndex={0} onClick={onClick}>
+        <Button.Button el="div" tabIndex={tabIndex} onClick={onClick}>
           Hello
         </Button.Button>,
       );
-      fireEvent.keyDown(c.getByText("Hello"), { key: "Enter" });
-      expect(onClick).toHaveBeenCalledTimes(1);
-    });
-    it("should activate a focusable div chassis on Space", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button el="div" tabIndex={0} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
-      fireEvent.keyDown(c.getByText("Hello"), { key: " " });
-      expect(onClick).toHaveBeenCalledTimes(1);
-    });
-    it("should activate a div chassis with roving tabIndex -1", () => {
-      const onClick = vi.fn();
-      const c = render(
-        <Button.Button el="div" tabIndex={-1} onClick={onClick}>
-          Hello
-        </Button.Button>,
-      );
-      fireEvent.keyDown(c.getByText("Hello"), { key: "Enter" });
+      fireEvent.keyDown(c.getByText("Hello"), { key });
       expect(onClick).toHaveBeenCalledTimes(1);
     });
     it("should not activate a non-focusable div chassis", () => {

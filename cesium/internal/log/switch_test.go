@@ -61,6 +61,12 @@ func (s *switches) get() ([]uint64, []uint64) {
 	return append([]uint64(nil), s.prepared...), append([]uint64(nil), s.switched...)
 }
 
+// answer is what the ack of an entry returns.
+type answer struct {
+	Seq uint64
+	Err error
+}
+
 var _ = Describe("Switch", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
 		Context(fsName, func() {
@@ -75,6 +81,8 @@ var _ = Describe("Switch", func() {
 				clock  *timetestutil.Clock
 				// closed matches the error that Run returns as l stops.
 				closed types.GomegaMatcher
+				// stop ends the context of Run.
+				stop context.CancelFunc
 			)
 
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
@@ -105,6 +113,7 @@ var _ = Describe("Switch", func() {
 				}))
 				ran = make(chan error, 1)
 				ctx, cancel := context.WithCancel(context.Background())
+				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {
 					cancel()
@@ -275,11 +284,13 @@ var _ = Describe("Switch", func() {
 				Eventually(switchedTo).Should(Equal([]uint64{generation + 1}))
 			})
 
+			// errNoSpace is the error of each Prepare that failing answers.
+			errNoSpace := errors.New("no space")
 			// failing answers each Prepare with an error, and sends its generation on
 			// failed once the log has the answer.
 			failing := func(failed chan<- uint64) func(next uint64) {
 				return func(next uint64) {
-					l.Prepared(next, errors.New("no space"))
+					l.Prepared(next, errNoSpace)
 					failed <- next
 				}
 			}
@@ -288,6 +299,137 @@ var _ = Describe("Switch", func() {
 				p, _ := calls.get()
 				return p
 			}
+
+			// answers waits for each of acks in turn, and sends its answer.
+			answers := func(acks ...log.Ack) <-chan answer {
+				ch := make(chan answer, len(acks))
+				go func() {
+					for _, a := range acks {
+						seq, err := a.Wait()
+						ch <- answer{Seq: seq, Err: err}
+					}
+				}()
+				return ch
+			}
+
+			// heldPastEnd opens a log whose Prepare waits, fills it past three
+			// quarters, and appends entries, of which the first does not fit before
+			// the end limit. It checks that no entry gets an answer before the next
+			// file is ready, makes it ready, and returns the answers.
+			heldPastEnd := func(entries ...*log.Entry) <-chan answer {
+				GinkgoHelper()
+				asked := make(chan uint64, 4)
+				open(func(next uint64) { asked <- next })
+				Eventually(asked).Should(Receive(Equal(uint64(generation + 1))))
+				Expect(fill()).To(Equal(uint64(7)))
+				acks := make([]log.Ack, len(entries))
+				for i, e := range entries {
+					acks[i] = l.Append(e)
+				}
+				got := answers(acks...)
+				Consistently(got).WithTimeout(100 * time.Millisecond).
+					ShouldNot(Receive())
+				ready(generation + 1)
+				return got
+			}
+
+			It(
+				"Should keep an entry that does not fit, and each later one, until the "+
+					"next file is ready, then log them in it in queue order",
+				func() {
+					got := heldPastEnd(commitEntry(logSize/4), commitEntry(64))
+					Eventually(got, zeroFill).Should(Receive(Equal(answer{Seq: 8})))
+					Eventually(got).Should(Receive(Equal(answer{Seq: 9})))
+					Expect(hook.refusals()).To(BeEmpty())
+					frames := walkLog(logBytes(fs, generation+1), generation+1)
+					Expect(frames[0].Sequence).To(Equal(uint64(8)))
+					var count uint32
+					for _, f := range frames {
+						count += f.Count
+					}
+					Expect(count).To(Equal(uint32(2)))
+					Expect(switchedTo()).To(Equal([]uint64{4}))
+				},
+			)
+
+			It(
+				"Should log an entry of the delete reserve that queues behind an entry "+
+					"that waits for the next file after that entry",
+				func() {
+					got := heldPastEnd(commitEntry(logSize/4), deleteEntry(64))
+					Eventually(got, zeroFill).Should(Receive(Equal(answer{Seq: 8})))
+					Eventually(got).Should(Receive(Equal(answer{Seq: 9})))
+					Expect(hook.refusals()).To(BeEmpty())
+					seqs, records := hook.get()
+					Expect(seqs[len(seqs)-2:]).To(Equal([]uint64{8, 9}))
+					Expect(records[len(records)-2][0]).To(BeAssignableToTypeOf(
+						&log.Commit{},
+					))
+					Expect(records[len(records)-1][0]).To(BeAssignableToTypeOf(
+						&log.Drop{},
+					))
+				},
+			)
+
+			It(
+				"Should refuse an entry that waits for the next file, and each later "+
+					"Commit, when the log closes before the file is ready",
+				func() {
+					asked := make(chan uint64, 4)
+					open(func(next uint64) { asked <- next })
+					Eventually(asked).Should(Receive(Equal(uint64(generation + 1))))
+					Expect(fill()).To(Equal(uint64(7)))
+					got := answers(
+						l.Append(commitEntry(logSize/4)),
+						l.Append(commitEntry(64)),
+					)
+					Consistently(got).WithTimeout(100 * time.Millisecond).
+						ShouldNot(Receive())
+					stop()
+					Eventually(got).Should(Receive(HaveField(
+						"Err",
+						MatchError(ContainSubstring(full)),
+					)))
+					Eventually(got).Should(Receive(HaveField("Err", MatchError(
+						ContainSubstring(
+							"log 3 refuses each fenced entry after one that did not fit",
+						),
+					))))
+					Expect(hook.refusals()).To(HaveLen(2))
+					Expect(switchedTo()).To(BeEmpty())
+				},
+			)
+
+			It(
+				"Should refuse the first entry that does not fit, and each later "+
+					"Commit, while the delete reserve still goes, once the next file "+
+					"failed",
+				func() {
+					failed := make(chan uint64, 4)
+					open(failing(failed))
+					Eventually(failed).Should(Receive(Equal(uint64(generation + 1))))
+					Expect(fill()).To(Equal(uint64(7)))
+					got := answers(
+						l.Append(commitEntry(logSize/4)),
+						l.Append(commitEntry(64)),
+						l.Append(deleteEntry(64)),
+					)
+					Eventually(got).Should(Receive(HaveField(
+						"Err",
+						SatisfyAll(
+							MatchError(ContainSubstring(full)),
+							MatchError(errNoSpace),
+						),
+					)))
+					Eventually(got).Should(Receive(HaveField("Err", MatchError(
+						ContainSubstring(
+							"log 3 refuses each fenced entry after one that did not fit",
+						),
+					))))
+					Eventually(got).Should(Receive(Equal(answer{Seq: 8})))
+					Expect(hook.refusals()).To(HaveLen(2))
+				},
+			)
 
 			It("Should stay in the live log when the next file fails, and not ask "+
 				"again before the retry interval passes", func() {
