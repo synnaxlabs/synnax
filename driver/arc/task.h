@@ -1003,7 +1003,6 @@ public:
                     std::lock_guard lock(task_ptr->state_mu);
                     task_ptr->state.send_warning(message, description);
                 },
-            .core_stamps_made = true,
             .loop_budget = cfg.loop_budget,
             .on_scopes = [task_ptr = task.get()](
                              const std::vector<::arc::runtime::scheduler::Path> &paths
@@ -1073,7 +1072,8 @@ public:
                         common::Background::Forwarder,
                         {message, description}
                     );
-                }
+                },
+                task->runtime->made_clocks
             );
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(

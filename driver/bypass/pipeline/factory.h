@@ -30,7 +30,8 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client);
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Key &task,
-    Warn warn = nullptr
+    Warn warn = nullptr,
+    std::vector<std::uint32_t> core_stamped = {}
 );
 
 std::shared_ptr<::driver::pipeline::StreamerFactory> create_streamer_factory(

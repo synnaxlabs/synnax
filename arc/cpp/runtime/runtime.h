@@ -124,6 +124,9 @@ class Runtime {
 public:
     std::vector<types::ChannelKey> read_channels;
     std::vector<types::ChannelKey> write_channels;
+    /// @brief the indexes in write_channels that the program never writes, so the
+    /// runtime makes each of their timestamps.
+    std::vector<types::ChannelKey> made_clocks;
     Runtime(
         const Config &cfg,
         std::shared_ptr<wasm::Module> mod,
@@ -461,19 +464,22 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         cfg.on_scopes
     );
     auto loop = loop::create(loop_cfg, cfg.rt_handle);
-    return {
-        std::make_shared<Runtime>(
-            cfg,
-            std::move(mod),
-            state,
-            std::move(sched),
-            std::move(loop),
-            time_module,
-            std::vector(reads.begin(), reads.end()),
-            std::vector(writes.begin(), writes.end()),
-            std::move(error_handler)
-        ),
-        x::errors::NIL
-    };
+    std::set<types::ChannelKey> made;
+    for (const auto &d: digests)
+        if (outputs.contains(d.key) && d.index != 0 && !outputs.contains(d.index))
+            made.insert(d.index);
+    auto runtime = std::make_shared<Runtime>(
+        cfg,
+        std::move(mod),
+        state,
+        std::move(sched),
+        std::move(loop),
+        time_module,
+        std::vector(reads.begin(), reads.end()),
+        std::vector(writes.begin(), writes.end()),
+        std::move(error_handler)
+    );
+    runtime->made_clocks = std::vector(made.begin(), made.end());
+    return {std::move(runtime), x::errors::NIL};
 }
 }

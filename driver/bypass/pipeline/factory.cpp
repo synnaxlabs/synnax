@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -56,10 +58,28 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
     };
 }
 
+namespace {
+/// @returns a function that gives the skew of the host clock to the Core clock that
+/// the connection checker of client measured, or none before its first measure.
+std::function<std::optional<x::telem::TimeSpan>(bool)>
+clock_skew(const std::shared_ptr<synnax::Synnax> &client) {
+    auto measured = std::make_shared<std::atomic<bool>>(false);
+    return [checker = client->connectivity,
+            measured](const bool fresh) -> std::optional<x::telem::TimeSpan> {
+        if (checker == nullptr) return std::nullopt;
+        const auto state = fresh ? checker->check() : checker->state();
+        if (state.status == synnax::connection::Status::CONNECTED) *measured = true;
+        if (!*measured) return std::nullopt;
+        return state.clock_skew;
+    };
+}
+}
+
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Key &task,
-    Warn warn
+    Warn warn,
+    std::vector<std::uint32_t> core_stamped
 ) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxWriterFactory>(
         ctx->client
@@ -95,6 +115,8 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
                 },
             .spill_size = outage.spill_size,
             .read_stored = read_stored(ctx->client),
+            .core_stamped = std::move(core_stamped),
+            .skew = clock_skew(ctx->client),
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );

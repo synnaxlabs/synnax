@@ -342,6 +342,15 @@ struct ForwarderConfig {
     /// of paced writes, held_wait, and a run of live overlaps.
     std::function<std::chrono::steady_clock::time_point()>
         clock = std::chrono::steady_clock::now;
+    /// @brief the indexes whose every timestamp the task makes on the host clock. The
+    /// first live send of a frame queued while the Core is reachable leaves them out,
+    /// so the Core stamps the frame. Every other send moves them to the Core clock by
+    /// skew.
+    std::vector<std::uint32_t> core_stamped;
+    /// @brief returns the skew of the host clock to the Core clock (host - Core), or
+    /// none before the first measure. With fresh, it measures again first. Null is no
+    /// skew.
+    std::function<std::optional<x::telem::TimeSpan>(bool fresh)> skew;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -438,6 +447,9 @@ class Forwarder {
         /// write path.
         std::unique_ptr<Extra> extra;
         Held held = Held::UNCHECKED;
+        /// @brief the live writer of the Core that was open when the frame queued, or
+        /// zero when the Core was unreachable.
+        std::uint64_t gen = 0;
 
         [[nodiscard]] const Filter *before() const {
             return this->extra != nullptr && this->extra->before ? &this->extra->before
@@ -462,6 +474,18 @@ class Forwarder {
     const std::function<void()> on_open;
     const std::function<void()> on_close;
     const x::breaker::Config backoff;
+    const std::set<std::uint32_t> core_stamped;
+    const std::function<std::optional<x::telem::TimeSpan>(bool)> skew_of;
+    /// @brief counts the opens of the live writer of the Core.
+    std::atomic<std::uint64_t> live_gen = 0;
+    mutable std::mutex skew_mu;
+    /// @brief the last skew before the Core was lost, and when it was lost. Requires
+    /// skew_mu.
+    std::optional<x::telem::TimeSpan> pre_skew;
+    x::telem::Timestamp lost_at = x::telem::Timestamp::now();
+    /// @brief the first skew after the Core came back, and when. Requires skew_mu.
+    std::optional<x::telem::TimeSpan> post_skew;
+    x::telem::Timestamp back_at = x::telem::Timestamp(0);
     const x::telem::TimeSpan subject_wait;
     const std::shared_ptr<spool::Spool> spool;
     const SegmentHeader segment_header;
@@ -1020,6 +1044,12 @@ class Forwarder {
     /// bytes in the budget and wakes a write that waits. Once a Core writer opens, the
     /// stall clock starts from the open. Requires mu.
     void set_reachable(const bool value) {
+        if (this->reachable && !value && this->skew_of) {
+            const auto skew = this->skew_of(false);
+            std::lock_guard lock(this->skew_mu);
+            this->pre_skew = skew;
+            this->lost_at = x::telem::Timestamp::now();
+        }
         this->reachable = value;
         if (value) {
             this->spool_refused = false;
@@ -1788,7 +1818,9 @@ class Forwarder {
         auto &done = this->split->done;
         for (const auto group: groups_of(reader->header, fr)) {
             if (done.contains(group)) continue;
-            auto err = writer.write(group_frame(reader->header, fr, group));
+            auto err = writer.write(
+                this->on_core_clock(group_frame(reader->header, fr, group))
+            );
             if (!err) err = writer.commit();
             if (!err) {
                 done.insert(group);
@@ -2086,7 +2118,77 @@ class Forwarder {
         const auto start = this->config.auto_index
                              ? spool::first_index_timestamp(header, fr)
                              : spool::first_timestamp(header, fr);
-        return start.value_or(x::telem::Timestamp(0));
+        if (!start) return x::telem::Timestamp(0);
+        if (!this->config.auto_index || this->core_stamped.empty()) return *start;
+        return *start - this->skew_at(*start, this->current_skew());
+    }
+
+    /// @returns the last measured skew, read once for a send.
+    [[nodiscard]] std::optional<x::telem::TimeSpan> current_skew() const {
+        return this->skew_of ? this->skew_of(false) : std::nullopt;
+    }
+
+    /// @returns the skew of the host clock at t, a time that the host made: a line from
+    /// the last skew before the outage to the first skew after it, or current for a
+    /// time after the Core came back.
+    [[nodiscard]] x::telem::TimeSpan skew_at(
+        const x::telem::Timestamp t,
+        const std::optional<x::telem::TimeSpan> &current
+    ) const {
+        std::lock_guard lock(this->skew_mu);
+        const auto zero = x::telem::TimeSpan::ZERO();
+        if (!this->post_skew || t >= this->back_at)
+            return current.value_or(
+                this->post_skew.value_or(this->pre_skew.value_or(zero))
+            );
+        if (!this->pre_skew || t <= this->lost_at || this->back_at <= this->lost_at)
+            return t <= this->lost_at && this->pre_skew ? *this->pre_skew
+                                                        : *this->post_skew;
+        const auto span = (this->back_at - this->lost_at).nanoseconds();
+        const auto into = (t - this->lost_at).nanoseconds();
+        const auto delta = (*this->post_skew - *this->pre_skew).nanoseconds();
+        const auto frac = static_cast<long double>(into) /
+                          static_cast<long double>(span);
+        return *this->pre_skew +
+               x::telem::TimeSpan(static_cast<std::int64_t>(frac * delta));
+    }
+
+    /// @returns a copy of fr with each index that the task makes moved from the host
+    /// clock to the Core clock.
+    [[nodiscard]] x::telem::Frame on_core_clock(const x::telem::Frame &fr) const {
+        auto out = fr.shallow_copy();
+        if (this->core_stamped.empty() || out.series == nullptr) return out;
+        const auto current = this->current_skew();
+        for (size_t i = 0; i < out.size(); i++) {
+            if (!this->core_stamped.contains(out.channels->at(i))) continue;
+            auto &series = out.series->at(i);
+            if (series.empty()) continue;
+            auto moved = series.deep_copy();
+            for (size_t j = 0; j < moved.size(); j++) {
+                const auto t = x::telem::Timestamp(moved.at<std::int64_t>(j));
+                moved.set(static_cast<int>(j), t - this->skew_at(t, current));
+            }
+            if (moved.time_range.start != x::telem::Timestamp(0))
+                moved.time_range = x::telem::TimeRange(
+                    moved.time_range.start -
+                        this->skew_at(moved.time_range.start, current),
+                    moved.time_range.end - this->skew_at(moved.time_range.end, current)
+                );
+            series = std::move(moved);
+        }
+        return out;
+    }
+
+    /// @returns a copy of fr without the indexes that the task makes, so the Core
+    /// stamps their groups.
+    [[nodiscard]] x::telem::Frame without_made(const x::telem::Frame &fr) const {
+        x::telem::Frame out(fr.size());
+        for (size_t i = 0; i < fr.size(); i++) {
+            const auto key = fr.channels->at(i);
+            if (this->core_stamped.contains(key)) continue;
+            out.emplace(key, fr.series->at(i).shallow_copy());
+        }
+        return out;
     }
 
     std::pair<std::optional<x::telem::Timestamp>, x::errors::Error>
@@ -2509,7 +2611,7 @@ class Forwarder {
                         if (fr->empty()) continue;
                     }
                 if (fr) {
-                    if (const auto w_err = writer.write(*fr)) {
+                    if (const auto w_err = writer.write(this->on_core_clock(*fr))) {
                         if (w_err.matches(HELD)) {
                             this->held_frames = frames + 1;
                             reader.reset();
@@ -2614,7 +2716,8 @@ class Forwarder {
             const auto &kept = run.unstored.front();
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
-                if (const auto w_err = writer.write(kept.frame)) return w_err;
+                if (const auto w_err = writer.write(this->on_core_clock(kept.frame)))
+                    return w_err;
             } else {
                 std::vector<x::telem::Frame> lone;
                 lone.push_back(kept.frame.shallow_copy());
@@ -2706,7 +2809,7 @@ class Forwarder {
         auto [writer, err] = this->server->open_writer(config, canceler);
         if (!err) {
             for (const auto &fr: frames) {
-                err = writer->write(fr);
+                err = writer->write(this->on_core_clock(fr));
                 if (err) break;
             }
             if (!err) err = writer->commit();
@@ -3193,10 +3296,17 @@ class Forwarder {
 
     /// @brief applies op to writer, and keeps the authorities that a reopened writer
     /// needs.
-    x::errors::Error apply(::driver::pipeline::Writer &writer, const Op &op) {
+    x::errors::Error
+    apply(::driver::pipeline::Writer &writer, const Op &op, const std::uint64_t gen) {
         if (const auto *fr = std::get_if<x::telem::Frame>(&op)) {
             this->live_claimed = true;
-            return writer.write(*fr);
+            if (this->core_stamped.empty()) return writer.write(*fr);
+            if (gen != 0 && gen == this->live_gen.load(std::memory_order_relaxed)) {
+                const auto out = this->without_made(*fr);
+                if (out.empty()) return x::errors::NIL;
+                return writer.write(out);
+            }
+            return writer.write(this->on_core_clock(*fr));
         }
         if (const auto *run = std::get_if<std::shared_ptr<Spill>>(&op))
             return this->replay_live(writer, **run);
@@ -3213,6 +3323,7 @@ class Forwarder {
     x::errors::Error send(::driver::pipeline::Writer &writer, size_t &stale) {
         while (!this->batch.empty() && !this->expired()) {
             const auto &op = this->batch.front().op;
+            const auto gen = this->batch.front().gen;
             // A replay sends many frames as one op, and the frames that lack channels
             // go together through a writer of their own, so their time is not the
             // cost of one op. Both commit.
@@ -3221,7 +3332,7 @@ class Forwarder {
                                 std::holds_alternative<std::shared_ptr<Spill>>(op);
             const auto start = this->clock();
             const auto err = lacking > 0 ? this->send_lacking(writer, lacking)
-                                         : this->apply(writer, op);
+                                         : this->apply(writer, op, gen);
             if (err) return err;
             const auto end = this->clock();
             this->progressed.store(
@@ -3433,6 +3544,13 @@ class Forwarder {
                 if (this->wait(open_err)) continue;
                 return;
             }
+            if (this->skew_of) {
+                const auto skew = this->skew_of(true);
+                std::lock_guard lock(this->skew_mu);
+                this->post_skew = skew;
+                this->back_at = x::telem::Timestamp::now();
+            }
+            this->live_gen.fetch_add(1, std::memory_order_relaxed);
             // A hold from before the open may have ended while the Core was away.
             this->end_hold();
             // The first open gets the channels of the claim.
@@ -3554,6 +3672,8 @@ public:
         on_open(cfg.on_open),
         on_close(cfg.on_close),
         backoff(cfg.breaker),
+        core_stamped(cfg.core_stamped.begin(), cfg.core_stamped.end()),
+        skew_of(cfg.skew),
         subject_wait(cfg.subject_wait),
         spool(cfg.spool),
         segment_header(cfg.segment_header),
@@ -3732,11 +3852,12 @@ private:
                 if (reserved) this->budget->release(bytes);
                 return {nullptr, this->err};
             }
-            if (reserved)
-                wake = this->push_locked(
-                    frame_entry(fr, bytes, filtered, held, dropped)
-                );
-            else if (
+            if (reserved) {
+                auto entry = frame_entry(fr, bytes, filtered, held, dropped);
+                if (this->reachable)
+                    entry.gen = this->live_gen.load(std::memory_order_relaxed);
+                wake = this->push_locked(std::move(entry));
+            } else if (
                 this->spool != nullptr && (!this->spool_refused || this->reachable)
             ) {
                 this->spill = std::make_shared<Spill>();
