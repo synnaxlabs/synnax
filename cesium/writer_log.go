@@ -2271,7 +2271,8 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 }
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and
-// reports to the error handler the samples that a commit asked to store.
+// keeps an ErrSamplesDropped for the samples that a commit asked to store, for Close to
+// return.
 func (w *logWriter) dropHeld(when string) {
 	var dropped []error
 	for _, lk := range w.keys {

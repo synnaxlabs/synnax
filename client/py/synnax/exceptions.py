@@ -180,9 +180,9 @@ class TooLargeError(ValidationError):
 
 
 class SamplesDroppedError(ValidationError):
-    """Raised by the close of a writer when the Core dropped samples that their index
-    has no timestamps for. The message names each channel and the number of samples it
-    dropped.
+    """Raised when the Core drops or refuses samples that their index has no timestamps
+    for: by the close of a writer, or by a write once the writer keeps too many such
+    samples. The message names each channel and the number of samples.
     """
 
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.unstamped"

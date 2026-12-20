@@ -281,11 +281,14 @@ func (w *Writer) Close(ctx context.Context) error {
 // before, of every channel and with no skip, then claims the clock. It fails where that
 // commit fails, or where an open of the clock at the write's first stamp fails. The
 // writer took its clock when Write returns no error and a frame that holds a series of
-// the clock. Skip refused the take when Write returns true and a frame that holds no
-// series of the channels of the writer. A call to skip with no lock held that returns
-// true skips at once. Otherwise, Write calls skip again under the lock of the channel's
-// claim. A nil skip skips nothing. A frame that one group refuses stores no sample in
-// any group.
+// the clock, except for a Streamed writer that has not taken it: its frame holds the
+// stored stamps of its samples as series of the clock. Write fails with
+// ErrSamplesDropped, and keeps no sample of the frame, when the writer keeps samples
+// with no stamps and the frame would pass the limit of such samples. Skip refused the
+// take when Write returns true and a frame that holds no series of the channels of the
+// writer. A call to skip with no lock held that returns true skips at once. Otherwise,
+// Write calls skip again under the lock of the channel's claim. A nil skip skips
+// nothing. A frame that one group refuses stores no sample in any group.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -465,8 +468,10 @@ func (w *Writer) commitGroups(
 // commit, or else the next alignment of that writer, and a commit stores no sample
 // until the clock stamps the start there. With no such writer, the samples of each
 // write until one finds the stamp of the start or such a writer stream with an
-// alignment that is never stored, and never store. The commit fails when the start lies
-// inside the stamps of the clock and is not a stamp.
+// alignment that is never stored. The writer keeps them and stores them once the clock
+// stores their stamps. Close drops the samples that are still not stamped, and returns
+// ErrSamplesDropped for them. The commit fails when the start lies inside the stamps of
+// the clock and is not a stamp.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

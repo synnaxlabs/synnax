@@ -737,7 +737,8 @@ func (e *engine) stampEdge(
 // returns true. Each piece of a series that lies on one run of stamps streams as its
 // own series with the alignment of its first stamp. A streamed writer follows the
 // series of each piece with the stamps of its stamped prefix. The samples with no place
-// stream with one alignment number of data that is not stored, and are never stored.
+// stream with one alignment number of data that is not stored. The writer keeps them,
+// and stores them once the clock stores their stamps.
 func (w *logWriter) writeData(
 	ctx context.Context,
 	fr Frame,
