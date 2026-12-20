@@ -31,6 +31,14 @@ import (
 
 var errBrkSync = errors.New("segment sync failed")
 
+// breakLogSize is the smallest log file at the smallest delete reserve, so that a few
+// hundred commits switch logs.
+var breakLogSize = log.MinFileSizeAt(log.MinDeleteReserve)
+
+// commitsOver returns a number of commits of an index and 100 Uint8 channels whose log
+// records hold more than size bytes. Each such commit logs more than 1,500 bytes.
+func commitsOver(size int64) int { return int(size/1_500) + 1 }
+
 // brkSegFS fails the Sync of every segment file while fail is set.
 type brkSegFS struct {
 	xfs.FS
@@ -231,7 +239,8 @@ var _ = Describe("Pointer log breaker", func() {
 			"",
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
-			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+			cesium.WithLogFileSize(telem.Size(breakLogSize)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		))
 		opened, run, closed := db, GoRun(GinkgoT().Context(), db.Run), false
@@ -419,8 +428,7 @@ var _ = Describe("Pointer log breaker", func() {
 			for i := range 100 {
 				series[i+1] = telem.NewSeriesV[uint8](1)
 			}
-			// 11,000 commits of 101 slots hold more than 16 MiB of records.
-			for i := range 11_000 {
+			for i := range commitsOver(2 * breakLogSize) {
 				series[0] = telem.NewSeries([]telem.TimeStamp{
 					telem.TimeStamp(i+1) * telem.SecondTS,
 				})
@@ -465,7 +473,7 @@ var _ = Describe("Pointer log breaker", func() {
 				}))
 				commits(failed, 1)
 				Expect(failed.Sync(ctx)).To(Succeed())
-				commits(failed, 10_500)
+				commits(failed, commitsOver(2*breakLogSize))
 				fail.Store(true)
 				Expect(failed.Sync(ctx)).To(MatchError(errBrkSync))
 				fail.Store(false)
@@ -476,10 +484,8 @@ var _ = Describe("Pointer log breaker", func() {
 					Clock:    idx,
 					Start:    (second + 1) * telem.SecondTS,
 				}))
-				// Two rounds of 4,500 commits hold about 14 MB of records, more than an
-				// 8 MiB log.
 				for range Sweep(2, 5) {
-					commits(w, Sweep(4_500, 9_000))
+					commits(w, commitsOver(int64(Sweep(1, 2))*breakLogSize))
 					Expect(w.Sync(ctx)).To(Succeed())
 				}
 				Expect(w.Close(ctx)).To(Succeed())
@@ -531,7 +537,8 @@ var _ = Describe("Pointer log breaker", func() {
 				}))
 				Expect(commits(failed, 1)).To(Succeed())
 				fail.Store(true)
-				Expect(commits(failed, 10_500)).To(MatchError(errBrkSync))
+				Expect(commits(failed, commitsOver(2*breakLogSize))).
+					To(MatchError(errBrkSync))
 				fail.Store(false)
 				Expect(failed.Close(ctx)).To(MatchError(errBrkSync))
 				before := newestLog()
@@ -541,7 +548,8 @@ var _ = Describe("Pointer log breaker", func() {
 					Start:    (second + 1) * telem.SecondTS,
 				}))
 				for range Sweep(2, 5) {
-					Expect(commits(w, Sweep(4_500, 9_000))).To(Succeed())
+					Expect(commits(w, commitsOver(int64(Sweep(1, 2))*breakLogSize))).
+						To(Succeed())
 				}
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(newestLog()).To(BeNumerically(">", before))
