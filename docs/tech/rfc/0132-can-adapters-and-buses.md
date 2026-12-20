@@ -355,9 +355,9 @@ Transport union on type {
 }
 ```
 
-Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`, and the home
-of a poll's request identifier waits for open question 4, before Phase 15. A new variant
-adds to the union and needs no migration.
+Phase 9 ships `frame`, `j1939`, and `fast_packet`. Phase 16 adds `iso_tp`. The
+identifier of a request is in the task, not here (§4.10). A new variant adds to the
+union and needs no migration.
 
 | Transport     | Longest payload | The session                                          |
 | ------------- | --------------- | ---------------------------------------------------- |
@@ -418,23 +418,43 @@ and SavvyCAN each have both views.
 
 ### 4.10 Requests and replies
 
-A CAN read entry may carry the existing `bus.Poll` when its message has a request
-identifier, on the ICD transport or on the task as open question 4 settles. The session
-sends the poll's query to that identifier at the poll rate and decodes the reply with
-the ICD. The Core lifts its refusal of a CAN poll for such an entry
-(`core/pkg/service/can/check.go:61`).
+An entry of a CAN read task reads one device, and holds the requests that the device
+answers:
 
-- **ISO-TP**: for an `iso_tp` message, the session sends the query in ISO-TP frames,
+```
+ReadEntry extends bus.BaseReadEntry {
+    requests Request[]
+}
+
+Request union on type {                             // each with a key and a rate
+    frame  { id, extended, fd, bitrate_switched, data }     // one frame, Phase 15
+    iso_tp { ... }                                          // ISO 15765-2, Phase 16
+}
+```
+
+`bus.ReadEntry` keeps the start request and the poll for the other four transports, and
+both entries extend `bus.BaseReadEntry`. The task sends each request at its rate, one at
+a time in each entry. The next one waits for a message of the entry, or for 100 ms. The
+ICD decodes the reply. CAN arbitration keeps two requests from colliding, so entries do
+not wait for each other, and a dead device does not slow a live one. The echo of a
+request is not a reply.
+
+The session does not order two tasks that poll one device, so the device can miss a
+request. Phase 16 settles this for ISO-TP, where a transfer holds its pair of
+identifiers.
+
+- **ISO-TP**: for an `iso_tp` request, the session sends the data in ISO-TP frames,
   sends flow control after the reply's first frame, and joins the consecutive frames. It
   runs in user space, as J1939 does: the kernel `CAN_ISOTP` socket is Linux only.
   isotp-c (MIT) is the reference.
-- **UDS**: a query of `22 F4 0D` reads data identifier `0xF40D`. The session waits
+- **UDS**: a request of `22 F4 0D` reads data identifier `0xF40D`. The session waits
   through "response pending" replies and names the negative response code of a refusal
   in the task status. The reply decodes with an ICD that multiplexes on the identifier
   bytes, as CSS Electronics decodes UDS with a DBC. A write target sends `2E`, the
   identifier, and the value, and waits for the positive reply.
-- **OBD-II**: a poll of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. It
-  needs no code beyond ISO-TP. The docs ship an OBD-II ICD as a DBC file to import.
+- **OBD-II**: a request of mode `01` and a PID to `0x7DF`, with replies on `0x7E8`. A
+  `frame` request reads each value whose reply fits one frame. A longer reply needs
+  ISO-TP, and no more code. The docs ship an OBD-II ICD as a DBC file to import.
 
 ### 4.11 J1939 as a node
 
@@ -556,8 +576,8 @@ references note and a live option (the `ux-work` skill) before the build.
 | 12    | Add the Ixxat VCI backend on Windows                   | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 13    | Add the NI-XNET backend on NI Linux Real-Time          | `driver/can`, `driver/rack`, `integration/tests/hitl`, `site/docs`                                                                                                                                                                                                                                                     | 8          |
 | 14    | Capture raw CAN frames and show them in a trace        | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/can`, `driver/can`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `site/docs`                                                                                                                                  | 2          |
-| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `site/docs`                                                                                                                            | 9          |
-| 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                                                                                                          | 15         |
+| 15    | Poll CAN devices with single-frame requests            | `schemas/synnax/bus.oracle`, `schemas/synnax/can.oracle`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions`, `core/pkg/service/bus`, `core/pkg/service/can`, `core/pkg/service/icd`, `driver/bus`, `driver/can`, `client/py`, `console/src/feature/can`, `console/src/platform`, `integration`, `site/docs`   | 9          |
+| 16    | Read and write UDS and OBD-II data over ISO-TP         | `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `console/src/feature/icd`, `integration/tests/hitl`, `site/docs`                                      | 15         |
 | 17    | Claim a J1939 address and send J1939 requests          | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `core/pkg/service/can`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                       | 9, 15      |
 | 18    | Import CANopen EDS files and start CANopen nodes       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `schemas/synnax/can.oracle`, `schemas/synnax/versions/can`, `core/pkg/service/icd`, `core/pkg/service/can`, `driver/can`, `driver/canopen`, `driver/ethercat`, `console/src/feature/icd`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs` | 9, 15      |
 | 19    | Import A2L files as ECU descriptions                   | `schemas/synnax/a2l.oracle`, `schemas/synnax/versions/a2l`, `core/pkg/service/a2l`, `client/ts/src/a2l`, `client/py/synnax/a2l`, `console/src/feature/a2l`, `site/docs`                                                                                                                                                | -          |
@@ -616,6 +636,22 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
     description, and a user learns which one a protocol uses.
 14. **J1939 address claim off by default**: a claim can push another ECU off its
     address. A user turns it on per bus.
+15. **Requests as a list on the CAN entry**: an entry reads one device, so the list says
+    which device must answer, and a disabled entry sends nothing. CANedge loggers and
+    python-can also store an ID and raw bytes. This does not reuse `bus.Poll`, as an
+    earlier draft of §4.10 planned. The cost is `bus.BaseReadEntry` in the code that
+    five transports share. The rejected options:
+    - **A list on the task, beside the entries**: the smallest change, but a disabled
+      entry leaves its requests on, a request has no device to wait for, and the CAN
+      entry keeps a poll and a start request that the Core must refuse.
+    - **An optional identifier on `bus.Poll`**: four transports get a field that they
+      must refuse, and one poll for each entry cannot read a second OBD-II value.
+    - **A list of polls on the shared entry**: no other transport asked for it, and the
+      identifier is still for CAN only.
+    - **The identifier on the ICD's `frame` transport**: RFC 0115 decision 17 keeps
+      requests out of the ICD.
+    - **A request as an ICD message**: the user must define a request message first. It
+      can come later as another variant of `Request`.
 
 ## 7 Open questions
 
@@ -627,17 +663,15 @@ config by the same rule. Phases 19 and 20 add new record types, which need no mi
    LabVIEW, and whether NI Linux Real-Time also shows its CAN ports as SocketCAN
    interfaces. If it does, Phase 13 may only test the SocketCAN backend on a cRIO. Not
    confirmed; settled before Phase 13.
-4. **Where a poll's request identifier lives**: on the `frame` variant of the ICD
-   transport (§4.8), or in the task's poll. Reviewed before Phase 15.
-5. **ISO-TP timing in user space**: whether the session meets a separation time under 1
+4. **ISO-TP timing in user space**: whether the session meets a separation time under 1
    ms. Not confirmed; Phase 16 measures it on the station.
-6. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
+5. **CANopen identifiers relative to the node ID**: the ICD shape that §4.12 sketches,
    and where a task names its nodes. Reviewed before Phase 18.
-7. **The A2L record and the XCP task**: a new record type and a new task model. They
+6. **The A2L record and the XCP task**: a new record type and a new task model. They
    come to you as a finished case before Phase 19.
-8. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
+7. **An XCP on CAN test peer**: we found no open-source XCP slave on CAN for a PC.
    Settled before Phase 20.
-9. **The seed and key library interface**: the calls that vendor libraries export. Not
+8. **The seed and key library interface**: the calls that vendor libraries export. Not
    confirmed; settled before Phase 22.
 
 ## 8 Out of scope

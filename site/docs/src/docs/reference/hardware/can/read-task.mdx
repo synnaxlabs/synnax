@@ -99,7 +99,7 @@ task = can.ReadTask(
     name="Engine",
     device=bus.key,
     entries=[
-        sy.bus.ReadEntry(
+        can.ReadEntry(
             icd=ic.key,
             messages=[
                 sy.icd.ReadMessage(
@@ -188,6 +188,208 @@ await task.start();
 
 <Divider.Divider x />
 
+## Poll a device
+
+Some devices send a value only after they receive a request. To poll such a device, add
+a **request** for each value to the entry that reads the replies. The task sends each
+request at its rate, one at a time. It sends the next one when a message of the entry
+arrives, or after 100 ms with no reply. Each entry waits only for its own device, so a
+device that does not answer does not slow the others.
+
+This example polls a vehicle with OBD-II. The request and its reply are one frame each:
+
+| Frame   | CAN ID  | Data                      | Meaning                                   |
+| ------- | ------- | ------------------------- | ----------------------------------------- |
+| Request | `0x7DF` | `02 01 05 00 00 00 00 00` | 2 bytes follow: read parameter `0x05` now |
+| Reply   | `0x7E8` | `03 41 05 7B ...`         | Parameter `0x05` is `0x7B`                |
+
+Parameter `0x05` is the coolant temperature plus 40, so `0x7B` is 83 °C. Write all 8
+bytes of the request: many devices ignore a shorter frame.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Create a CAN read task with an entry for the reply. Set its **ID** to `0x7E8`.
+2. Click **Open in editor**, and add two fields to the message:
+   - `parameter`, with start bit `16` and length `8`.
+   - `coolant_temperature`, with start bit `24`, length `8`, and offset `-40`. Set its
+     **Multiplexor** to `parameter` and its **Multiplex values** to `5`, so the task
+     reads it only from a reply that holds it.
+3. In the task, turn on `coolant_temperature`.
+4. Select the entry. Next to **Requests**, click **Add request**.
+5. Set **ID** to `0x7DF`, **Data** to `02 01 05 00 00 00 00 00`, and **Rate** to `2`.
+6. Click <Icon.Play /> (**Deploy and start**).
+
+The Console puts the fields of a message on one index channel, and a reply holds only
+one of the values. So in the Console, make one task for each value of a device that
+answers this way. In Python and TypeScript, one task can read them all.
+
+  </Fragment>
+  <Fragment slot="python">
+
+This task reads the coolant temperature and the intake manifold pressure. Each reply
+holds only one of them, so give each value its own index channel.
+
+```python
+import synnax as sy
+from synnax import can
+
+bus = client.can.buses.retrieve(name="Vehicle")
+
+parameter = sy.icd.UnsignedBinaryField(name="parameter", start_bit=16)
+temperature = sy.icd.UnsignedBinaryField(
+    name="coolant_temperature",
+    start_bit=24,
+    offset=-40,
+    units="°C",
+    multiplexor=parameter.key,
+    multiplex_values=[0x05],
+)
+pressure = sy.icd.UnsignedBinaryField(
+    name="intake_pressure",
+    start_bit=24,
+    units="kPa",
+    multiplexor=parameter.key,
+    multiplex_values=[0x0B],
+)
+reply = sy.icd.Message(
+    name="Reply",
+    payload=sy.icd.BinaryPayload(
+        identifier=sy.icd.CANIdentifier(id=0x7E8),
+        fields=[parameter, temperature, pressure],
+    ),
+)
+ic = client.icds.create(sy.ICD(name="OBD-II", messages=[reply]))
+
+bindings = []
+for field in (temperature, pressure):
+    time = client.channels.create(
+        name=f"{field.name}_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+    )
+    value = client.channels.create(
+        name=field.name, index=time.key, data_type=sy.DataType.FLOAT64
+    )
+    bindings.append(sy.icd.ReadBinding(field=field.key, channel=value.key))
+
+task = can.ReadTask(
+    name="OBD-II",
+    device=bus.key,
+    entries=[
+        can.ReadEntry(
+            icd=ic.key,
+            messages=[sy.icd.ReadMessage(message=reply.key, bindings=bindings)],
+            requests=[
+                can.FrameRequest(
+                    id=0x7DF,
+                    data=bytes([0x02, 0x01, 0x05, 0, 0, 0, 0, 0]),
+                    rate=2 * sy.Rate.HZ,
+                ),
+                can.FrameRequest(
+                    id=0x7DF,
+                    data=bytes([0x02, 0x01, 0x0B, 0, 0, 0, 0, 0]),
+                    rate=10 * sy.Rate.HZ,
+                ),
+            ],
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+This task reads the coolant temperature and the intake manifold pressure. Each reply
+holds only one of them, so give each value its own index channel.
+
+```typescript
+import { can } from "@synnaxlabs/client";
+import { uuid } from "@synnaxlabs/x";
+
+const bus = await client.can.buses.retrieve({ name: "Vehicle" });
+
+const parameter = uuid.create();
+const value = { kind: "unsigned" as const, startBit: 24, multiplexor: parameter };
+const ic = await client.icds.create({
+  name: "OBD-II",
+  messages: [
+    {
+      name: "Reply",
+      payload: {
+        format: "binary",
+        identifier: { type: "can", id: 0x7e8 },
+        fields: [
+          { key: parameter, name: "parameter", kind: "unsigned", startBit: 16 },
+          {
+            ...value,
+            name: "coolant_temperature",
+            offset: -40,
+            units: "°C",
+            multiplexValues: [0x05],
+          },
+          {
+            ...value,
+            name: "intake_pressure",
+            units: "kPa",
+            multiplexValues: [0x0b],
+          },
+        ],
+      },
+    },
+  ],
+});
+const [reply] = ic.messages;
+
+const bindings = [];
+for (const { key: field, name } of reply.payload.fields.slice(1)) {
+  const time = await client.channels.create({
+    name: `${name}_time`,
+    isIndex: true,
+    dataType: "timestamp",
+  });
+  const channel = await client.channels.create({
+    name,
+    index: time.key,
+    dataType: "float64",
+  });
+  bindings.push({ field, channel: channel.key });
+}
+
+const request = (parameter: number, rate: number) => ({
+  type: "frame" as const,
+  id: 0x7df,
+  data: new Uint8Array([0x02, 0x01, parameter, 0, 0, 0, 0, 0]),
+  rate,
+});
+const task = await client.tasks.create({
+  name: "OBD-II",
+  rack: bus.rack,
+  type: "can_read",
+  config: can.readConfigZ.parse({
+    device: bus.key,
+    entries: [
+      {
+        icd: ic.key,
+        messages: [{ message: reply.key, bindings }],
+        requests: [request(0x05, 2), request(0x0b, 10)],
+      },
+    ],
+  }),
+});
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+- **Frames that come on their own** -> read them in a different entry. Any message of an
+  entry ends its wait for a reply.
+- **Two tasks that poll one device** -> the tasks do not take turns. A device can miss a
+  request that comes while it answers another, so you can lose a sample.
+
+<Divider.Divider x />
+
 ## Task options
 
 | Field                  | Default | Notes                                                     |
@@ -202,7 +404,20 @@ Entry settings:
 | ---------- | ------- | ---------------------------------------------------- |
 | `icd`      |         | The ICD that holds the messages.                     |
 | `messages` |         | The messages to read, and the channel of each field. |
+| `requests` | `[]`    | The [requests](#poll-a-device) that the task sends.  |
 | `disabled` | `false` | The task skips a disabled entry.                     |
+
+Request settings:
+
+| Field              | Default   | Notes                                                                                         |
+| ------------------ | --------- | --------------------------------------------------------------------------------------------- |
+| `type`             | `"frame"` | Only `"frame"`. TypeScript needs it.                                                          |
+| `id`               |           | The CAN ID of the request. At most `0x7FF`, or `0x1FFFFFFF` with `extended`.                  |
+| `extended`         | `false`   | Sends a 29-bit ID.                                                                            |
+| `data`             |           | 1 to 8 bytes. With `fd`, also 12, 16, 20, 24, 32, 48, or 64 bytes.                            |
+| `rate`             | `1`       | How many times a second the task sends the request, in Hz.                                    |
+| `fd`               | `false`   | Sends a CAN FD frame. The bus must have CAN FD. The Console shows it only then.               |
+| `bitrate_switched` | `false`   | Sends the data at the data bitrate of the bus. Needs `fd`. **Bitrate switch** in the Console. |
 
 <Divider.Divider x />
 
@@ -241,9 +456,10 @@ Disable one of the entries, or change the ID or mask of one message.
 </Problem.Item>
 
 <Problem.Item
-  message={
-    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD"
-  }
+  message={[
+    "message <name> of ICD <icd> is a CAN FD frame, but CAN bus <bus> has no CAN FD",
+    "the request is a CAN FD frame, but CAN bus <bus> has no CAN FD",
+  ]}
 >
 <Problem.Cause>
 
@@ -253,33 +469,73 @@ The bus has CAN FD off.
 <Problem.Fix>
 
 Turn on **CAN FD** for the bus and the interface. Or turn off **CAN FD** in the
-identifier of the message.
+identifier of the message, or in the request.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"a CAN device sends frames on its own, so remove the poll"}>
+<Problem.Item
+  message={
+    "CAN bus <name> is listen-only, so a read task cannot send requests on it"
+  }
+>
 <Problem.Cause>
 
-An entry has a query.
+The bus has **Listen only** on, and an entry has requests.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Remove `poll` from the entry.
+Turn off **Listen only** on the bus and the interface. Or remove the requests.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"a CAN device sends frames on its own, so remove the start request"}>
+<Problem.Item
+  message={
+    "fields <a> and <b> write to one index channel, but different multiplexor values select them"
+  }
+>
 <Problem.Cause>
 
-An entry has a start request.
+A frame holds only one of the two fields, so they cannot share their times.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Remove `start_request` from the entry.
+In the Console, read each field in its own task. In Python and TypeScript, give each
+field a channel with its own index channel.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task runs, but a device does not answer its requests."}>
+<Problem.Cause>
+
+The request has the wrong CAN ID, or it has fewer than 8 bytes and the device ignores
+it. The task shows no warning.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the **ID** and **Extended ID** of the request against the manual of the device.
+Fill the data to 8 bytes with `00`. Then check that the message of the entry has the CAN
+ID of the reply.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to send request"}>
+<Problem.Cause>
+
+A request did not go out on the bus. The warning description gives the reason. The task
+keeps running, and the warning clears when a request goes out again.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check the [bus status](/reference/hardware/can/connect-bus#bus-status) for errors, and
+check that a device on the bus is on.
 
 </Problem.Fix>
 </Problem.Item>

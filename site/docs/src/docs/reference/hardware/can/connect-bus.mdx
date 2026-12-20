@@ -102,15 +102,15 @@ running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Field               | Default       | Notes                                                    |
-| ------------------- | ------------- | -------------------------------------------------------- |
-| `adapter.interface` |               |                                                          |
-| `adapter.backend`   | `"socketcan"` | Only SocketCAN.                                          |
-| `rack`              |               | **Connect from** in the Console.                         |
-| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                 |
-| `fd`                |               | Unset means classic CAN.                                 |
-| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                    |
-| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks can run. |
+| Field               | Default       | Notes                                                                     |
+| ------------------- | ------------- | ------------------------------------------------------------------------- |
+| `adapter.interface` |               |                                                                           |
+| `adapter.backend`   | `"socketcan"` | Only SocketCAN.                                                           |
+| `rack`              |               | **Connect from** in the Console.                                          |
+| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                  |
+| `fd`                |               | Unset means classic CAN.                                                  |
+| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                     |
+| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks with no requests can run. |
 
 The settings must match the interface. If they do not, a task fails to start, and its
 message gives the `ip link` command that fixes the interface. On a virtual `vcan`
