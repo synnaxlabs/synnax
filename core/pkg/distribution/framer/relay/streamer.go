@@ -40,6 +40,11 @@ type streamer struct {
 	// keys holds the streamer's channels. The relay's delta reads it to skip frames
 	// before they reach the streamer's buffer.
 	keys atomic.Pointer[keySets]
+	// owed holds the clocks that the streamer is owed, for the keys in owedFor. Only
+	// accepts reads or writes them, on the delta's goroutine, so the owed clocks follow
+	// the order of the frames.
+	owed    owed
+	owedFor *keySets
 }
 
 // keySets holds the channels of a streamer and the untimed ones among them.
@@ -123,15 +128,26 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 	s.keys.Store(&keySets{keys: set.New(keys...), untimed: set.New(untimed...)})
 }
 
-// accepts reports whether r holds any of the streamer's channels and comes from a
-// group the streamer does not exclude.
-func (s *streamer) accepts(r Response) bool {
+// accepts reports whether r comes from a group the streamer does not exclude, and holds
+// any of the streamer's channels or the time series of a clock that the streamer is
+// owed. It sets the owed clocks of r, and owes the clocks that the kept series of r go
+// past. A change to the streamer's keys clears every owed clock.
+func (s *streamer) accepts(r *Response) bool {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return false
 	}
-	keys := s.keys.Load().keys
+	ks := s.keys.Load()
+	if ks != s.owedFor {
+		s.owed.reset()
+		s.owedFor = ks
+	}
+	r.owed = s.owed.settle(r.Frame, nil)
+	s.owed.owe(r.ahead, ks.keys, ks.untimed)
+	if len(r.owed) > 0 {
+		return true
+	}
 	for k := range r.Frame.Keys() {
-		if keys.Contains(k) {
+		if ks.keys.Contains(k) {
 			return true
 		}
 	}
@@ -295,8 +311,14 @@ func (s *streamer) forward(
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants.
 			keys := s.keys.Load()
-			filtered := dropRepeats(r.Frame, r.Repeats, keys.keys, keys.untimed).
-				KeepTimed(keys.keys, keys.untimed)
+			filtered := dropRepeats(
+				r.Frame,
+				r.Repeats,
+				r.owed,
+				keys.keys,
+				keys.untimed,
+			).
+				KeepTimed(keys.keys, keys.untimed, r.owed)
 			if filtered.Empty() {
 				continue
 			}
@@ -307,24 +329,17 @@ func (s *streamer) forward(
 	}
 }
 
-// dropRepeats returns fr without the series of each clock of repeats that no series of
-// keys outside untimed, of another channel, names as its clock.
+// dropRepeats returns fr without the series of each clock of repeats that the streamer
+// is not owed and that no series of keys outside untimed, of another channel, names as
+// its clock.
 func dropRepeats(
 	fr frame.Frame,
-	repeats channel.Keys,
+	repeats, owed channel.Keys,
 	keys, untimed set.Set[channel.Key],
 ) frame.Frame {
 	var drop channel.Keys
 	for _, clock := range repeats {
-		named := false
-		for i, k := range fr.RawKeys() {
-			if k != clock && !fr.ShouldExcludeRaw(i) && keys.Contains(k) &&
-				!untimed.Contains(k) && channel.Key(fr.RawSeriesAt(i).Clock) == clock {
-				named = true
-				break
-			}
-		}
-		if !named {
+		if !slices.Contains(owed, clock) && !named(fr, clock, keys, untimed) {
 			drop = append(drop, clock)
 		}
 	}
@@ -332,4 +347,16 @@ func dropRepeats(
 		return fr
 	}
 	return fr.ExcludeKeys(drop)
+}
+
+// named reports whether a series of fr of keys outside untimed, of another channel,
+// names clock as its clock.
+func named(fr frame.Frame, clock channel.Key, keys, untimed set.Set[channel.Key]) bool {
+	for i, k := range fr.RawKeys() {
+		if k != clock && !fr.ShouldExcludeRaw(i) && keys.Contains(k) &&
+			!untimed.Contains(k) && channel.Key(fr.RawSeriesAt(i).Clock) == clock {
+			return true
+		}
+	}
+	return false
 }

@@ -404,13 +404,23 @@ func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 
 // KeepTimed filters the frame to the series of keys and the time series they need: the
 // series of each key that a kept series names as its clock, unless untimed holds the
-// key of the kept series. It returns a shallow copy of the filtered frame.
-func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
+// key of the kept series, and the series of each key of owed. A reader is owed a clock
+// when an earlier frame named it past the stamps of that frame. It returns a shallow
+// copy of the filtered frame.
+func (f Frame[K]) KeepTimed(keys, untimed set.Set[K], owed []K) Frame[K] {
 	var (
 		buf    [clockSetSize]uint32
 		clocks = buf[:0]
 		many   set.Set[uint32]
 	)
+	for _, c := range owed {
+		if !slices.Contains(clocks, uint32(c)) {
+			clocks = append(clocks, uint32(c))
+		}
+	}
+	if len(clocks) > clockSetSize {
+		many = set.New(clocks...)
+	}
 	for i, k := range f.keys {
 		if f.ShouldExcludeRaw(i) || !keys.Contains(k) || untimed.Contains(k) {
 			continue

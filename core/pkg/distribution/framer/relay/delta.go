@@ -26,9 +26,11 @@ import (
 // subscriber is a streamer's connection to the delta.
 type subscriber struct {
 	responses chan Response
-	// accepts reports whether the streamer wants a response. It runs on the delta's
-	// goroutine, so it must be safe to call concurrently with the streamer.
-	accepts func(Response) bool
+	// accepts reports whether the streamer wants a response, and may set the fields of
+	// the response that only the streamer reads. It runs on the delta's goroutine, so
+	// it
+	// must be safe to call concurrently with the streamer.
+	accepts func(*Response) bool
 	// missed receives a value for each dropped response when missedRequested is true.
 	// It holds one value, so drops that the streamer has not seen yet share one value.
 	missed          chan struct{}
@@ -171,18 +173,19 @@ func (d *delta) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 func (d *delta) send(res Response) {
 	for _, s := range d.subscribers {
-		if !s.accepts(res) {
+		out := res
+		if !s.accepts(&out) {
 			continue
 		}
 		if len(s.responses) == 0 {
 			s.dropping = false
 		}
 		select {
-		case s.responses <- res:
+		case s.responses <- out:
 			s.sent++
 		default:
 			if s.missedRequested {
-				s.recordDrop(res)
+				s.recordDrop(out)
 			}
 			if !s.dropping {
 				s.dropping = true
