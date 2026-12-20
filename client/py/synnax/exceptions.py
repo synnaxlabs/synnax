@@ -179,6 +179,15 @@ class TooLargeError(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
 
 
+class SamplesDroppedError(ValidationError):
+    """Raised by the close of a writer when the Core dropped samples that their index
+    has no timestamps for. The message names each channel and the number of samples it
+    dropped.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.unstamped"
+
+
 class ProviderLinked(ValidationError):
     """Raised when a user already has an account of a provider linked."""
 
@@ -257,6 +266,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
         if encoded.type.startswith(TooLargeError.TYPE):
             return TooLargeError(encoded.data)
+        if encoded.type.startswith(SamplesDroppedError.TYPE):
+            return SamplesDroppedError(encoded.data)
         if encoded.type.startswith(ProviderLinked.TYPE):
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):

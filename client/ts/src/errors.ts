@@ -32,6 +32,13 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
+/**
+ * Thrown by the close of a writer when the Core dropped samples that their index has no
+ * timestamps for. The message names each channel and the number of samples it dropped.
+ */
+export class SamplesDroppedError
+  extends /* @__PURE__ */ ValidationError.sub("unstamped") {}
+
 type Subject = "change" | "file";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
@@ -426,6 +433,8 @@ const decode = (payload: errors.Payload): Error | null => {
   if (belongsTo(payload.type, ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
     if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
+    if (payload.type === SamplesDroppedError.TYPE)
+      return new SamplesDroppedError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
