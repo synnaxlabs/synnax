@@ -873,9 +873,27 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 func analyzeCondition(ctx context.Context[parser.IExpressionContext]) {
 	expression.Analyze(ctx)
 	t := atypes.InferFromExpression(ctx)
+	if rejectSeriesCondition(ctx, t) {
+		return
+	}
 	if d, ok := expression.TruthyCondition(ctx.AST, ctx.AST, t); ok {
 		ctx.Diagnostics.Add(d)
 	}
+}
+
+// rejectSeriesCondition reports whether the condition of type t is a series, and adds
+// a diagnostic when it is. A series has no truth value of its own.
+func rejectSeriesCondition(
+	ctx context.Context[parser.IExpressionContext],
+	t types.Type,
+) bool {
+	if t.UnwrapChan().Kind != types.KindSeries {
+		return false
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		ctx.AST, "type mismatch: a condition must be a bool, got %s", t,
+	))
+	return true
 }
 
 func analyzeIfStatement(ctx context.Context[parser.IIfStatementContext]) {
@@ -930,7 +948,9 @@ func analyzeForStatement(ctx context.Context[parser.IForStatementContext]) {
 	case hasDeclare && len(idents) == 1:
 		analyzeForSingleIdent(loopCtx, clause, idents[0], expr)
 	case expr != nil:
-		expression.Analyze(loopCtx.Child(expr))
+		condCtx := loopCtx.Child(expr)
+		expression.Analyze(condCtx)
+		rejectSeriesCondition(condCtx, atypes.InferFromExpression(condCtx))
 	}
 
 	if block := ctx.AST.Block(); block != nil {
