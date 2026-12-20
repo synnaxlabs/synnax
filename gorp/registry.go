@@ -357,15 +357,16 @@ func (r *registry) dependents(
 // watchPlan is the part of a write's walk to the entries that watch it that depends
 // only on the tables and their references.
 type watchPlan struct {
-	// refs maps the name of a table to the Use references to it that lie on a chain of
-	// Use references from the written table to a table that watches it.
+	// refs maps the name of a table to the references to it that lie on a chain from
+	// the
+	// written table to a table that watches it.
 	refs map[string][]registeredReference
 	// watching maps the name of each table that watches the written table to the table.
 	watching map[string]registeredTable
 }
 
 // watchPlan returns the watchPlan of a write to the table named table. Its refs are nil
-// when no table watches it through a chain of Use references.
+// when no table that watches it has a Use reference on a chain from it.
 func (r *registry) watchPlan(table string) watchPlan {
 	r.mu.RLock()
 	p, ok := r.watches[table]
@@ -391,15 +392,18 @@ func (r *registry) planWatch(table string) watchPlan {
 	}
 	var edges []edge
 	reached := set.Set[string]{table: {}}
+	// users holds the tables with a Use reference to a reached table.
+	users := make(set.Set[string])
 	for frontier := []string{table}; len(frontier) > 0; {
 		var next []string
 		for _, target := range frontier {
 			for _, ref := range r.referencing[target] {
-				if ref.linkKind() != Use {
-					continue
-				}
 				edges = append(edges, edge{target: target, ref: ref})
-				if owner := ref.referenceID().Table; !reached.Contains(owner) {
+				owner := ref.referenceID().Table
+				if ref.linkKind() == Use {
+					users.Add(owner)
+				}
+				if !reached.Contains(owner) {
 					reached.Add(owner)
 					next = append(next, owner)
 				}
@@ -408,7 +412,7 @@ func (r *registry) planWatch(table string) watchPlan {
 		frontier = next
 	}
 	watching := make(map[string]registeredTable)
-	for t := range reached {
+	for t := range users {
 		if rt, ok := r.tables[t]; ok && rt.watches(table) {
 			watching[t] = rt
 		}
@@ -436,40 +440,49 @@ func (r *registry) planWatch(table string) watchPlan {
 	return watchPlan{refs: refs, watching: watching}
 }
 
-// targetSet runs the target hook of each entry that holds target through a chain of Use
-// references, when the table of the entry watches the table of target. p is the
-// watchPlan of the table of target. targetSet runs the hooks of the entries that hold
-// target directly first, then those one link further, and the hook of each entry once.
+// targetSet runs the target hook of each entry that uses target, or that uses an entry
+// with a chain of references of any kind to target, when the table of the entry watches
+// the table of target. p is the watchPlan of the table of target. targetSet runs the
+// hooks of the entries that hold target directly first, then those one link further,
+// and the hook of each entry once.
 func (r *registry) targetSet(
 	ctx context.Context,
 	tx Tx,
 	p watchPlan,
 	target Target,
 ) error {
-	seen := set.Set[Target]{target: {}}
+	var (
+		seen = set.Set[Target]{target: {}}
+		// hooked holds the entries that got their hook. A walk can reach an entry
+		// through a Place reference first and a Use reference later.
+		hooked = set.Set[Target]{target: {}}
+	)
 	for frontier := []Target{target}; len(frontier) > 0; {
-		var holders []Target
+		var holders, users []Target
 		for _, t := range frontier {
 			for _, ref := range p.refs[t.Table] {
 				keys, err := ref.dependentsOf(ctx, tx, t)
 				if err != nil {
 					return err
 				}
+				_, watched := p.watching[ref.referenceID().Table]
+				watched = watched && ref.linkKind() == Use
 				for _, k := range keys {
 					h := Target{Table: ref.referenceID().Table, Key: k}
 					if !seen.Contains(h) {
 						seen.Add(h)
 						holders = append(holders, h)
 					}
+					if watched && !hooked.Contains(h) {
+						hooked.Add(h)
+						users = append(users, h)
+					}
 				}
 			}
 		}
-		for _, h := range holders {
-			owner, ok := p.watching[h.Table]
-			if !ok {
-				continue
-			}
-			if err := owner.targetSet(ctx, tx, h.Key, target.Table); err != nil {
+		for _, u := range users {
+			owner := p.watching[u.Table]
+			if err := owner.targetSet(ctx, tx, u.Key, target.Table); err != nil {
 				return err
 			}
 		}
