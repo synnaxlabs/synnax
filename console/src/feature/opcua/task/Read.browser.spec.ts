@@ -262,6 +262,27 @@ describe("Read", () => {
     expect(await screen.findByText("No device selected")).toBeTruthy();
   });
 
+  it("should keep the width of the time field for a long node name", async () => {
+    const { device } = await createScannedDevice(client);
+    const widthOf = async (time?: OPCUA.Task.ReadChannel) => {
+      const config = createReadConfig(device.key, [createReadChannel()]);
+      const draft = await createDraft(
+        client,
+        time == null ? config : { ...config, time: toTimeNode(time) },
+      );
+      const rendered = await renderRead({ client, taskKey: draft.key });
+      await screen.findByText(time == null ? "Driver clock" : time.nodeName);
+      const field = rendered.container.querySelector(".console-opc-time-field");
+      const { width } = field!.getBoundingClientRect();
+      rendered.unmount();
+      return width;
+    };
+    const clock = await widthOf();
+    const long = createReadChannel({ dataType: "timestamp" });
+    long.nodeName = `${long.nodeName}${"LongNodeName".repeat(12)}`;
+    expect(await widthOf(long)).toBe(clock);
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createOPCServer(client);
     const float = await client.channels.create({
