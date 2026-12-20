@@ -1004,7 +1004,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	}
 	c.seeked = false
 	var own *segment.Reader
-	if lender == nil && r.Segment.Version == segment.ProgressionVersion {
+	if lender == nil {
 		own = e.decoder()
 	}
 	*lr = logReader{
@@ -1060,7 +1060,7 @@ type logReader struct {
 	// lender is the cursor whose segment reader r reads through, or nil when reads are
 	// not checked.
 	lender *logCursor
-	// own is the reader that r takes to decode a version 2 segment when lender is nil.
+	// own is the reader that r reads through when lender is nil.
 	own    *segment.Reader
 	seg    segment.Committed
 	hs     *segmentHandles
@@ -1093,7 +1093,7 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	} else if r.lender != nil {
 		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
-		err = r.seg.ReadStored(r.file, p[:n], at)
+		err = r.own.ReadStored(r.file, r.seg, p[:n], at)
 	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
 		err = r.seg.ReadError(rerr, at)
 	}
