@@ -33,15 +33,19 @@ export const NAV_PARK = { x: 26, y: 600 };
 /** SHOT_START is where the cursor rests as a shot starts, mid-window. */
 const SHOT_START = { x: 800, y: 450 };
 
-/**
- * startShot rests the cursor at SHOT_START, starts recording, and holds for hold ms, so
- * the shot opens on a still frame.
- */
+export interface StartShotOptions {
+  /** at is where the cursor rests as the shot starts. */
+  at?: { x: number; y: number };
+  /** hold is how long, in ms, the shot opens on a still frame. */
+  hold?: number;
+}
+
+/** startShot rests the cursor, starts recording, and holds on the first frame. */
 export const startShot = async (
   session: CaptureSession,
-  hold = 1500,
+  { at = SHOT_START, hold = 1500 }: StartShotOptions = {},
 ): Promise<void> => {
-  await session.moveTo(SHOT_START);
+  await session.moveTo(at);
   session.startRecording();
   await session.hold(hold);
 };

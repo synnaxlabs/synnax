@@ -24,7 +24,7 @@ const SVG = path.join(import.meta.dirname, "files", "tank.svg");
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
   await setup(session);
-  await capture.startShot(session, 1800);
+  await capture.startShot(session, { hold: 1800 });
 
   await session.click(
     page.getByRole("button", { name: "New symbol", exact: true }).first(),

@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.hideBottomToolbar(session);
     // The plot reads stored samples when the channel lands, so let some accrue.
     await session.settleWall(10000);
-    await capture.startShot(session, 1800);
+    await capture.startShot(session, { hold: 1800 });
 
     await capture.clickPanelCreate(session);
     await pickComponent(session, "Line plot", ".pluto-line-plot");

@@ -27,7 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.openSettings(session, "Users");
   const item = page.getByRole("option", { name: "Grace Hopper", exact: true });
   await session.waitFor(item);
-  await capture.startShot(session, 1800);
+  await capture.startShot(session, { hold: 1800 });
 
   const modal = await openCredentials(session, item);
   await createKey(session, modal, "Test stand scripts");

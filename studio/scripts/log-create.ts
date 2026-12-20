@@ -22,7 +22,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const [channel] = fixture.channels;
     await capture.logIn(session);
     await capture.clearPanel(session);
-    await capture.startShot(session, 1800);
+    await capture.startShot(session, { hold: 1800 });
 
     await capture.clickPanelCreate(session);
     await pickComponent(session, "Log", ".pluto-log");
