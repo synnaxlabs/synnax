@@ -228,6 +228,15 @@ func (c *keyEntry) cutPieces(ts []*log.Tombstone) []cutPieces {
 	return found
 }
 
+// HoldsCut reports whether cut lies inside p: past its first sample by alignment, and
+// inside its bytes by offset.
+func (p Pointer) HoldsCut(cut *log.Cut) bool {
+	a := telem.Alignment(cut.Alignment)
+	return a.DomainIndex() == p.Alignment.DomainIndex() &&
+		a.SampleIndex() > p.Alignment.SampleIndex() && a.SampleIndex() <= p.end() &&
+		cut.Offset > p.Offset && cut.Offset < p.Offset+p.Length
+}
+
 // checkCut checks that cut, the cut of side of t, names at, a piece that the range
 // reaches and that holds the alignment of cut, and lies inside it. end is the piece
 // that holds that end of the range by time, which cut must name. reaches reports
@@ -255,20 +264,16 @@ func checkCut(
 			cut.Segment)
 	}
 	p := at.p
-	a := telem.Alignment(cut.Alignment)
-	first, last := p.Alignment.SampleIndex(), p.Alignment.SampleIndex()+p.Samples-1
 	stamp := telem.TimeStamp(cut.Stamp)
 	err := FallError{
 		Key:       key,
 		side:      side,
 		offset:    cut.Offset,
-		alignment: a,
+		alignment: telem.Alignment(cut.Alignment),
 		first:     p.First,
 		last:      p.Last,
 	}
-	if a.DomainIndex() != p.Alignment.DomainIndex() || a.SampleIndex() <= first ||
-		a.SampleIndex() > last || cut.Offset <= p.Offset ||
-		cut.Offset >= p.Offset+p.Length || stamp < p.First {
+	if !p.HoldsCut(cut) || stamp < p.First {
 		return refuse("%s", err.text())
 	}
 	if stamp > p.Last && reaches() {

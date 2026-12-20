@@ -71,7 +71,7 @@ func (s *session) lackedAtRead(key cesium.ChannelKey) bool {
 func (s *session) wrote(written cesium.Frame) {
 	for _, c := range s.ws {
 		if holds(written, c.member.keys) {
-			c.member.dirty.Store(true)
+			c.member.writes.Add(1)
 		}
 		if holdsSamples(written, c.clock) {
 			c.entry.stamped(c.member)
@@ -168,7 +168,7 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 		if end, refused, err = s.w.Commit(ctx, s.skipLacked); err != nil {
 			err = s.fail(err)
 		}
-		s.kept = refused
+		s.kept.Store(refused)
 	}
 	s.readUnlockEntries()
 	if err != nil {
@@ -186,19 +186,19 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 // syncShared syncs the shared writer of the session. It then syncs the writer of the
 // holder of each clock whose handoff took records of the session that no sync covered
 // since. It returns the loss of samples of the session that a failed sync of another
-// writer recorded. With clean, a sync marks each clock that the session holds as clean;
-// only the session's own goroutine passes it, since a write beside a background sync
-// would leave its clock marked clean but unsynced.
-func (s *session) syncShared(ctx context.Context, clean bool) error {
-	moves := make([]uint64, len(s.ws))
+// writer recorded. A sync covers only the writes that it counted before it started, so
+// a write beside a background sync keeps its clock dirty.
+func (s *session) syncShared(ctx context.Context) error {
+	moves, writes := make([]uint64, len(s.ws)), make([]uint64, len(s.ws))
 	for i, c := range s.ws {
-		moves[i] = c.entry.moves.Load()
+		moves[i], writes[i] = c.entry.moves.Load(), c.member.writes.Load()
 	}
 	err := s.w.Sync(ctx)
 	if ended := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()); !ended {
+		kept := s.kept.Load()
 		for i, c := range s.ws {
-			if clean && err == nil && !s.kept {
-				c.member.dirty.Store(false)
+			if err == nil && !kept {
+				c.member.coverWrites(writes[i])
 			}
 			c.entry.syncedBy(c.member, moves[i], err)
 		}

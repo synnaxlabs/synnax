@@ -343,8 +343,10 @@ var errEndGateFault = errors.New("the disk refused the sync")
 // syncHold holds the first sync of a segment of its FS once armed, until free. The sync
 // then fails with fault when it is not nil.
 type syncHold struct {
-	armed         atomic.Bool
-	fault         error
+	armed atomic.Bool
+	fault error
+	// dir, when set, limits the hold to the segments in dir.
+	dir           string
 	held, release chan struct{}
 	free          func()
 }
@@ -370,7 +372,8 @@ func (f syncHoldFS) Sub(name string) (xfs.FS, error) {
 
 func (f syncHoldFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || path.Ext(name) != ".seg" {
+	if err != nil || path.Ext(name) != ".seg" ||
+		(f.hold.dir != "" && path.Dir(name) != f.hold.dir) {
 		return file, err
 	}
 	return syncHoldFile{File: file, hold: f.hold}, nil
