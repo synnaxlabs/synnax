@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,10 +28,30 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
 const minLogFileSize = 8 * log.DeleteReserve
+
+// heldIdentity returns the option that holds the identity of the database whose files
+// fs holds when Open applies the option, as the Core holds the identity that it stored,
+// so that a reopen passes the identity check of the pointer log. A spec of that check
+// states its own identity in a later option. It holds no identity for a root that no
+// head names.
+func heldIdentity(fs fs.FS) cesium.Option {
+	return lateOption(func() cesium.Option {
+		GinkgoHelper()
+		id, _ := MustSucceed2(cesium.RootIdentity(fs))
+		return cesium.WithIdentity(id)
+	})
+}
+
+// lateOption returns the option that build returns, built when Open applies it, so that
+// a list of options made before an Open reads the state of the Open.
+func lateOption[O ~func(P), P any](build func() O) O {
+	return func(p P) { build()(p) }
+}
 
 func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
@@ -40,6 +61,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
 			cesium.WithLogFileSize(minLogFileSize),
+			heldIdentity(fs),
 		}, opts...)...,
 	))
 }
@@ -49,6 +71,29 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,
+// a day after now. Run arms it in a goroutine of its own, so a spec that counts the
+// timers of clock, or moves clock past a day, waits for it first. Nothing may move
+// clock between the start of Run and the call.
+func awaitSwitchArmed(clock *timetestutil.Clock) {
+	GinkgoHelper()
+	Eventually(clock.Deadlines).
+		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
+}
+
+// switchTwice moves clock a day on before each of two switches of the pointer log on
+// root, and waits for the head of each. The first switch seals a segment that no writer
+// holds past its bound, and the second moves its record to a part when the sealed
+// records pass the part size.
+func switchTwice(clock *timetestutil.Clock, root fs.FS) {
+	GinkgoHelper()
+	awaitSwitchArmed(clock)
+	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
+		clock.Advance(25 * time.Hour)
+		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
+	}
 }
 
 // createWithIndex creates an index channel with key index and a data channel with key

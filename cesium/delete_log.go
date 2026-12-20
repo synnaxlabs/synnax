@@ -39,7 +39,8 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	asked := lo.Uniq(keys)
 	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.channels[key]
-		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
+		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key) ||
+			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
 		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
@@ -63,6 +64,7 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
 	}
+	db.deletes.Add(1)
 	db.engine.askDelete()
 	return nil
 }
@@ -92,6 +94,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 	}
 	pending := set.New(snapshot.Intents...)
 	users := clockUsers(snapshot)
+	kills := lo.GroupBy(
+		snapshot.Kills,
+		func(k state.Kill) ChannelKey { return k.Key },
+	)
 	for progress := true; progress; {
 		progress = false
 		for _, key := range slices.Sorted(maps.Keys(pending)) {
@@ -99,6 +105,15 @@ func (db *DB) removeDeleted(ctx context.Context) {
 				return
 			}
 			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
+				continue
+			}
+			used, err := db.usedInParts(key, kills)
+			if err != nil {
+				pending.Remove(key)
+				db.errorHandler(removeFailedError(key, err))
+				continue
+			}
+			if used {
 				continue
 			}
 			pending.Remove(key)
@@ -142,6 +157,44 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 		db.errorHandler(removeFailedError(key, err))
 	}
 	return dropped
+}
+
+// usedInParts reports whether a part holds a live record of another key on the deleted
+// key. It reads no part when the channel file of key names a data channel: an index
+// keeps its files while a part holds a record on it, so no record names a later data
+// channel of the same key.
+func (db *DB) usedInParts(
+	key ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	ch, ok, err := db.readChannel(key)
+	if err != nil {
+		return false, err
+	}
+	if ok && !ch.IsIndex {
+		return false, nil
+	}
+	return db.engine.usedInParts(key, kills)
+}
+
+// usedInParts reports whether a part holds a live record of another key on clock. kills
+// are those of each key in a state that holds the intent of clock, after which clock
+// gains no user.
+func (e *engine) usedInParts(
+	clock ChannelKey,
+	kills map[ChannelKey][]state.Kill,
+) (bool, error) {
+	count := e.register()
+	defer e.unregister(count)
+	// Load waits out a request of the state that drops parts.
+	e.state.Load(nil, nil)
+	return e.ckpt.Cache().Used(
+		clock,
+		e.state.Parts(),
+		func(key ChannelKey) ([]state.Kill, bool) {
+			return kills[key], e.state.Channel(key) != nil
+		},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.
@@ -245,6 +298,17 @@ func (db *DB) removeDropped(
 	return db.engine.dropDir(key)
 }
 
+// restartError returns the error that refuses the stored writes of db while its
+// recovery entry is pending, which is ErrDBClosed after Close. It returns nil when none
+// is.
+func (db *DB) restartError() error {
+	err := db.engine.restartError()
+	if err != nil && db.closed.Load() {
+		return ErrDBClosed
+	}
+	return err
+}
+
 // deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
 // claims tr in every key at once, builds the cuts of each key with data in tr, and logs
 // their Tombstones in one entry, the data keys first, so the delete is all or nothing.
@@ -266,6 +330,9 @@ func (db *DB) deleteTimeRangeLog(
 			tr.Start,
 			tr.End,
 		)
+	}
+	if err := db.restartError(); err != nil {
+		return nil, err
 	}
 	select {
 	case <-db.engine.ready:
@@ -375,6 +442,9 @@ func (e *engine) deleteRange(
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
 			return nil, indexInUse(ce.Clock, ce.Key, tr)
 		}
+		if fe, ok := errors.AsType[state.FallError](err); ok {
+			return nil, uncheckedFall(fe.Key, tr)
+		}
 		return nil, err
 	}
 	return deleted, nil
@@ -415,7 +485,9 @@ func (e *engine) tombstone(
 
 // cutPointer returns the cut of the pointer of edge, a pointer of ch, at the first
 // sample whose stamp is at or after at: a left cut, which keeps the samples before it,
-// or a right cut, which keeps it and the samples after it. It reads through rd.
+// or a right cut, which keeps it and the samples after it. The stamp of a left cut is
+// at least the first stamp of the pointer, which an unchecked stamp of a converted
+// clock can fall below. It reads through rd.
 func (e *engine) cutPointer(
 	rd *segment.Reader,
 	buf []byte,
@@ -429,6 +501,9 @@ func (e *engine) cutPointer(
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
+	}
+	if left {
+		stamp = max(stamp, p.First)
 	}
 	var offset uint32
 	if ch.DataType.IsVariable() {
@@ -465,9 +540,12 @@ type stampReader struct {
 	from    uint32
 	samples int
 	spans   []stampSpan
-	// h is the handle of segment hSeg, or nil.
+	// h is the handle of segment hSeg, whose committed part is com, or nil.
 	h    *segment.Handle
 	hSeg uint64
+	com  segment.Committed
+	// own is the reader that r takes to decode a version 2 segment when rd is nil.
+	own *segment.Reader
 }
 
 // openStamps returns the reader of the stamps of the samples of the pointer of edge,
@@ -548,18 +626,39 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 	})
 	sp := r.spans[s]
 	if r.h == nil || r.hSeg != sp.seg.ID {
-		if err := r.close(); err != nil {
+		if err := r.closeHandle(); err != nil {
 			return 0, err
 		}
-		r.h = r.e.budget.Open(r.e.fs, segmentName(r.clock, sp.seg.ID))
-		r.hSeg = sp.seg.ID
+		com, err := r.e.readCommitted(r.clock, sp.seg)
+		if err != nil {
+			return 0, err
+		}
+		r.h = r.e.budget.Open(
+			r.e.dataFS(sp.seg.File),
+			dataFileName(r.clock, sp.seg.ID, sp.seg.File),
+		)
+		r.hSeg, r.com = sp.seg.ID, com
 	}
-	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := com.Stamp(r.rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
+	rd := r.rd
+	if rd == nil && sp.seg.Version == segment.ProgressionVersion {
+		if r.own == nil {
+			r.own = r.e.decoder()
+		}
+		rd = r.own
+	}
+	stamp, err := r.com.Stamp(rd, r.h, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
+// close closes the handle of the segment that r reads, and gives back the reader that r
+// took to decode a version 2 segment.
 func (r *stampReader) close() error {
+	r.e.giveSegmentReader(r.own)
+	r.own = nil
+	return r.closeHandle()
+}
+
+func (r *stampReader) closeHandle() error {
 	if r.h == nil {
 		return nil
 	}
@@ -570,7 +669,8 @@ func (r *stampReader) close() error {
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
 // samples each hold a uint32 length and then that many bytes, through rd, with buf as
-// scratch space. It reads the trailers of a few blocks, not the whole pointer.
+// scratch space. It reads the trailers of a few blocks, and in a version 0 segment,
+// which has none, the pointer from its start to the sample.
 func (e *engine) variableOffset(
 	rd *segment.Reader,
 	buf []byte,
@@ -579,8 +679,14 @@ func (e *engine) variableOffset(
 	k int,
 ) (uint32, error) {
 	p := edge.Pointer
-	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
-	com := e.committed(key, edge.Segment)
+	com, err := e.readCommitted(key, edge.Segment)
+	if err != nil {
+		return 0, err
+	}
+	h := e.budget.Open(
+		e.dataFS(edge.Segment.File),
+		dataFileName(key, edge.Segment.ID, edge.Segment.File),
+	)
 	at, err := com.SeekFrom(rd, h, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

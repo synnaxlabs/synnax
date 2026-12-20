@@ -38,7 +38,10 @@ type recovery struct {
 	// db is the identity of the database, and head the header of the head in use.
 	db   uint64
 	head checkpoint.Header
-	// parts are the parts that head names, read whole.
+	// held is the database identity that the caller holds, or 0 when it holds none.
+	held uint64
+	// parts are the parts that head names. A replay of a Tombstone or a Check reads
+	// them.
 	parts *checkpoint.Index
 	// gen is the generation of the newest log, size the size of its file, and fresh is
 	// true when it holds no header yet. logHeader is its header.
@@ -52,6 +55,9 @@ type recovery struct {
 	pos   log.Position
 	// clean is true when the last valid frame is a clean mark.
 	clean bool
+	// preparing is true while the file of the next log can be cut short, and switched
+	// once the next log is live, so that a retry of restart goes on from there.
+	preparing, switched bool
 	// last is the last valid frame of the newest log and its offset, which recovery
 	// writes again. It is empty when that log holds no frame.
 	last    []byte
@@ -81,9 +87,9 @@ func (r *recovery) list() (old bool, err error) {
 			}
 			continue
 		}
-		if g, ok := generationOf(name, ".head"); ok {
+		if g, ok := numberOf(name, ".head"); ok {
 			r.heads = append(r.heads, g)
-		} else if g, ok := generationOf(name, ".log"); ok {
+		} else if g, ok := numberOf(name, ".log"); ok {
 			r.logs = append(r.logs, g)
 		}
 	}
@@ -92,8 +98,9 @@ func (r *recovery) list() (old bool, err error) {
 	return old, nil
 }
 
-// generationOf parses the generation of a file named by 16 hex digits and suffix.
-func generationOf(name, suffix string) (uint64, bool) {
+// numberOf parses the number of a file named by 16 hex digits and suffix: the
+// generation of a head or a log, or the identity of a segment.
+func numberOf(name, suffix string) (uint64, bool) {
 	hex, ok := strings.CutSuffix(name, suffix)
 	if !ok || len(hex) != 16 {
 		return 0, false
@@ -102,11 +109,14 @@ func generationOf(name, suffix string) (uint64, bool) {
 	return g, err == nil
 }
 
-// pickHead takes the newest head that passes, loads its parts, and removes each newer
-// head that is not complete. It returns nil when the root holds no head that passes and
-// may start as a new database: at most an incomplete head 1, and a log 1 that is
-// missing or holds only zeros. For any other root whose heads are all incomplete or
-// corrupt, it returns an error that wraps place.ErrCorrupt.
+// pickHead takes the newest head that passes without reading its parts, and removes
+// each newer head that is not complete. It returns nil when the root holds no head that
+// passes and may start as a new database: at most an incomplete head 1, a log 1 that is
+// missing or holds only zeros, and no part, segment, or check file. For any other root
+// whose heads are all incomplete or corrupt, it returns an error that wraps
+// place.ErrCorrupt. When the head names a database other than the one that r holds, it
+// returns ErrIdentity before it changes any file, since an undo that a crash cut short
+// can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -120,6 +130,9 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 		case err != nil:
 			return nil, err
 		}
+		if h.DB != r.held {
+			return nil, identityError(h.DB, r.held)
+		}
 		for _, gen := range incomplete {
 			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
 				return nil, err
@@ -131,9 +144,7 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 			}
 		}
 		r.db, r.head = h.DB, h
-		if r.parts, err = checkpoint.LoadParts(r.fs, h, s); err != nil {
-			return nil, err
-		}
+		r.parts = checkpoint.NewIndex(h, s)
 		return s, nil
 	}
 	unused, err := r.unused(incomplete)
@@ -148,9 +159,29 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 	)
 }
 
+// identityError returns the ErrIdentity of a root whose head names database db, to a
+// caller that holds identity held.
+func identityError(db, held uint64) error {
+	if held == 0 {
+		return errors.Wrapf(
+			ErrIdentity,
+			"the root holds database %016x, and the caller holds no identity",
+			db,
+		)
+	}
+	return errors.Wrapf(
+		ErrIdentity,
+		"the root holds database %016x, and the caller holds %016x",
+		db,
+		held,
+	)
+}
+
 // unused reports whether a root whose heads are all incomplete holds no database: at
 // most head 1, and log 1 with only zeros. A create writes log 1 as zeros, then head 1,
 // then the header of log 1, so a crash that cuts it short leaves no more than that.
+// Such a root that holds a part or a segment file lost its heads and logs, and unused
+// returns an error that wraps place.ErrCorrupt.
 func (r *recovery) unused(incomplete []uint64) (bool, error) {
 	later := func(g uint64) bool { return g > 1 }
 	if len(incomplete) < len(r.heads) || slices.ContainsFunc(r.heads, later) ||
@@ -161,7 +192,53 @@ func (r *recovery) unused(incomplete []uint64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return r.zeros(b, 1, 0)
+	unused, err := r.zeros(b, 1, 0)
+	if err != nil || !unused {
+		return false, err
+	}
+	name, err := r.dataFile()
+	if err != nil {
+		return false, err
+	}
+	if name != "" {
+		return false, errors.Wrapf(
+			place.ErrCorrupt,
+			"the root holds %s, and the heads and logs of its database are lost",
+			name,
+		)
+	}
+	return true, nil
+}
+
+// dataFile returns the name of a file that only a running database makes, or no name
+// when the root holds none: a part, or a segment or check file of a channel directory.
+func (r *recovery) dataFile() (string, error) {
+	infos, err := r.fs.List("")
+	if err != nil {
+		return "", err
+	}
+	for _, info := range infos {
+		name := info.Name()
+		if !info.IsDir() {
+			if _, ok := numberOf(name, ".part"); ok {
+				return name, nil
+			}
+			continue
+		}
+		if _, err = dirNameToKey(name); err != nil {
+			continue
+		}
+		files, err := r.fs.List(name)
+		if err != nil {
+			return "", err
+		}
+		for _, file := range files {
+			if segmentFile(file.Name()) {
+				return name + "/" + file.Name(), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // zeros reports whether b, the bytes of the log of generation, holds only zeros from
@@ -202,6 +279,27 @@ func (r *recovery) newestHead(skip ...error) (checkpoint.Header, bool, error) {
 		}
 	}
 	return checkpoint.Header{}, false, nil
+}
+
+// logEmpty reports whether the log of generation holds no frame, from the identity in
+// its own header, since no head names one.
+func (r *recovery) logEmpty(generation uint64) (bool, error) {
+	b, ok, err := r.read(generation)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
+	}
+	db, ok := log.HeaderDB(b)
+	if !ok {
+		return true, nil
+	}
+	if _, _, ok = r.header(b, db, generation); !ok {
+		return true, nil
+	}
+	_, err = log.DecodeFrame(b[log.FramesStart:], db, generation, log.FramesStart)
+	return err != nil, nil
 }
 
 // identity returns the identity of the database whose heads and logs r lists, and the
@@ -256,6 +354,11 @@ func (r *recovery) checkLogs() error {
 	h, ok, err := r.newestHead()
 	if err != nil || !ok {
 		return err
+	}
+	// An undo that stopped after it renamed the logs leaves the heads of another
+	// database, which pickHead would refuse.
+	if h.DB != r.held {
+		return identityError(h.DB, r.held)
 	}
 	if lost, err = r.lostLog(h.Generation, h.DB); err != nil || lost == 0 {
 		return err
@@ -808,61 +911,80 @@ func (r *recovery) writeHeaders(f xfs.File) error {
 	return err
 }
 
-// restart writes and syncs a frame that holds one Restart at the block boundary after
-// the last valid frame, unless that frame is a clean mark, and returns its sequence and
-// records. A Restart that would pass three quarters of the log goes in the next log
-// when its file is whole, or when the Restart does not fit in the live log, and
-// switched is then true.
-func (r *recovery) restart() (
-	sequence uint64,
-	records []log.Record,
-	switched bool,
-	err error,
-) {
-	if r.fresh || r.clean {
-		return 0, nil, false, nil
-	}
-	var e log.Entry
-	e.Add(&log.Restart{})
-	frame := log.Frame{
-		Count:    1,
-		Sequence: r.pos.Sequence,
-		PrevCRC:  r.pos.PrevCRC,
-		Entries:  e.Bytes(),
-	}
-	start := (r.pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
-	if end := start + int64(frame.Size()); end > r.size/4*3 {
-		whole, err := r.nextWhole()
-		if err != nil {
-			return 0, nil, false, err
+var errRestartSize = errors.New("restart frame does not fit")
+
+func (r *recovery) frameStart() int64 {
+	return (r.pos.End + log.BlockSize - 1) &^ (log.BlockSize - 1)
+}
+
+// A plain mark after a clean stop keeps the sequence and the live log. Otherwise the
+// first frame holds all cuts and Restart, even after a retry in a new log.
+func (r *recovery) restart(records []log.Record) error {
+	frame := log.Frame{Sequence: r.pos.Sequence, PrevCRC: r.pos.PrevCRC}
+	start := r.frameStart()
+	if len(records) > 0 {
+		var e log.Entry
+		for _, rec := range records {
+			e.Add(rec)
 		}
-		// The writer keeps the last two blocks of a log for marks, so a Restart always
-		// fits in it when no whole next log stands.
-		if whole {
-			if frame.PrevCRC, err = r.next(); err != nil {
-				return 0, nil, false, err
-			}
-			start, switched = log.FramesStart, true
+		frame.Count, frame.Entries = 1, e.Bytes()
+		var err error
+		if start, err = r.fitRestart(&frame, start); err != nil {
+			return err
 		}
 	}
 	b := frame.Append(nil, r.db, r.gen, uint64(start))
 	f, err := r.fs.Open(log.Name(r.gen), os.O_RDWR)
 	if err != nil {
-		return 0, nil, false, err
+		return err
 	}
-	if _, err = f.WriteAt(b, start); err == nil {
-		err = f.Sync()
+	if _, err = f.WriteAt(b, start); err != nil {
+		return errors.Join(err, f.Close())
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return 0, nil, false, err
+	if err = errors.Join(f.Sync(), f.Close()); err != nil {
+		return errors.Join(log.ErrSyncFailed, err)
 	}
-	sequence = r.pos.Sequence
 	r.pos = log.Position{
 		End:      start + int64(len(b)),
-		Sequence: sequence + 1,
+		Sequence: frame.Sequence + uint64(frame.Count),
 		PrevCRC:  frame.CRC,
 	}
-	return sequence, []log.Record{&log.Restart{}}, switched, nil
+	return nil
+}
+
+func (r *recovery) fitRestart(frame *log.Frame, start int64) (int64, error) {
+	size := int64(frame.Size())
+	limit := min(int64(log.MaxFrame), max(r.size-start, r.logSize-log.FramesStart))
+	if size > limit {
+		return 0, errors.Wrapf(
+			errRestartSize,
+			"Restart needs %d bytes, limit %d",
+			size,
+			limit,
+		)
+	}
+	if r.switched || start+size <= r.size/4*3 || log.FramesStart+size > r.logSize {
+		return start, nil
+	}
+	whole, err := r.nextWhole()
+	if err != nil {
+		return 0, err
+	}
+	if start+size > r.size && (!whole || r.preparing) {
+		r.preparing = true
+		if err = log.Prepare(r.fs, r.gen+1, r.logSize); err != nil {
+			return 0, err
+		}
+		r.preparing, whole = false, true
+	}
+	if whole {
+		if frame.PrevCRC, err = r.next(); err != nil {
+			return 0, err
+		}
+		r.switched, start = true, log.FramesStart
+		r.pos.End, r.pos.PrevCRC = start, frame.PrevCRC
+	}
+	return start, nil
 }
 
 // nextWhole reports whether the file of the next log exists at its full size.
@@ -900,7 +1022,9 @@ func (r *recovery) next() (uint32, error) {
 		return 0, err
 	}
 	if err = log.WriteHeader(f, h); err == nil {
-		err = f.Sync()
+		if err = f.Sync(); err != nil {
+			err = errors.Join(log.ErrSyncFailed, err)
+		}
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return 0, err

@@ -11,6 +11,7 @@
 
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -23,6 +24,7 @@
 
 #include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
+#include "driver/common/write_task.h"
 #include "driver/ni/daqmx/sugared.h"
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/names.h"
@@ -52,8 +54,13 @@ inline x::errors::Error translate_error(const x::errors::Error &err) {
             "The network cannot keep up with the stream rate. Make the sample rate a "
             "higher multiple of the stream rate."
         )};
-    return err.skip(daqmx::ANALOG_WRITE_OUT_OF_BOUNDS);
+    return err;
 }
+
+/// @brief the failed tries in a row after which a write task stops: about 17 minutes at
+/// one try each second. A write task keeps its DAQmx task, so it can need a restart
+/// after a module returns.
+constexpr int MAX_WRITE_RETRIES = 1000;
 
 /// @brief groups the positions of keys by key, in order of first appearance.
 inline std::vector<std::vector<std::size_t>>
@@ -216,7 +223,9 @@ public:
         result.task = std::make_unique<TaskT>(
             task,
             ctx,
-            x::breaker::default_config(task.name),
+            std::is_same_v<TaskT, common::WriteTask>
+                ? common::write_retry_config(task.name, MAX_WRITE_RETRIES)
+                : x::breaker::default_config(task.name),
             std::make_unique<SourceSinkT>(
                 std::move(cfg),
                 std::move(make_hw),

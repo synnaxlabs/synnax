@@ -12,13 +12,19 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Cryogenics } from "@/schematic/node/cryogenics";
-import { expectHandlesInBox, specOf } from "@/schematic/testutil";
+import {
+  describeSteelParts,
+  expectMediaInNodeColor,
+  lookOf,
+  OFF,
+  ON,
+  PUMP_ENUMERATION,
+  type Sides,
+  specOf,
+  switchCommands,
+  switchState,
+} from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
-
-const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
-
-type Sides = Array<[key: string, side: string]>;
 
 /** HANDLES are the sides of the handles of each vacuum or cryogenic part. */
 const HANDLES: Array<[name: string, sides: Sides]> = [
@@ -140,46 +146,9 @@ const VACUUM = [
   "leak_detector",
 ];
 
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
-const switchState = (enumeration: string): schematic.symbol.State => ({
-  type: "enumeration",
-  key: "active",
-  name: "State",
-  enumeration,
-  match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-  default: 0,
-});
-
-const commands = (deactivate: string, activate: string): schematic.symbol.Command[] => [
-  {
-    key: "deactivate",
-    name: deactivate,
-    state: "active",
-    value: { type: "fixed", value: 0 },
-  },
-  {
-    key: "activate",
-    name: activate,
-    state: "active",
-    value: { type: "fixed", value: 1 },
-  },
-];
-
 const CLICK: schematic.symbol.Interaction[] = [
   { type: "next", key: "click", commands: ["deactivate", "activate"] },
 ];
-
-const OFF: schematic.symbol.Condition = {
-  type: "equals",
-  state: "active",
-  values: [0],
-};
-const ON: schematic.symbol.Condition = { type: "equals", state: "active", values: [1] };
 
 const LIT = {
   type: "color",
@@ -200,13 +169,10 @@ describe("Vacuum and cryogenics", () => {
     );
   });
 
-  it("should list each part in its group of the symbols toolbar", () => {
-    expect([...Cryogenics.GROUP.symbols].sort()).toEqual(
-      HANDLES.map(([n]) => n).sort(),
-    );
-    expect(Object.keys(Cryogenics.BUILTINS).sort()).toEqual(
-      [...Cryogenics.GROUP.symbols].sort(),
-    );
+  const parts = Object.keys(Cryogenics.BUILTINS);
+
+  it("should draw each part of the board", () => {
+    expect([...parts].sort()).toEqual(HANDLES.map(([n]) => n).sort());
     expect(
       [
         ...MACHINES,
@@ -215,47 +181,53 @@ describe("Vacuum and cryogenics", () => {
         "vacuum_gauge",
         "superconducting_magnet",
       ].sort(),
-    ).toEqual([...Cryogenics.GROUP.symbols].sort());
+    ).toEqual([...parts].sort());
   });
 
-  it("should name each part apart from the parts of the other groups", () => {
-    const own = new Set(Cryogenics.GROUP.symbols);
+  it("should list only the parts that cryogenics alone uses in its group", () => {
+    expect(Node.GROUPS.find((g) => g.key === "cryogenics")?.symbols).toEqual([
+      "cold_trap",
+      "cold_head",
+      "temperature_stage",
+      "heat_switch",
+      "dilution_unit",
+      "superconducting_magnet",
+      "radiation_shield",
+      "dewar",
+      "phase_separator",
+    ]);
+  });
+
+  it.each([
+    ["vacuum_chamber", "vessels"],
+    ["cryopump", "pumps"],
+    ["ion_pump", "pumps"],
+    ["vacuum_gauge", "sensors"],
+    ["residual_gas_analyzer", "sensors"],
+    ["leak_detector", "sensors"],
+    ["bake_out_heater", "exchangers"],
+  ])("should list %s in the %s group, by what it is", (name, key) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toContain(name);
+  });
+
+  it("should name each part apart from the other symbols of the full set", () => {
+    const own = new Set(parts);
     const others = new Set(
-      Node.GROUPS.flatMap(({ symbols }) => symbols)
+      Node.SET_GROUPS.full
+        .flatMap(({ symbols }) => symbols)
         .filter((s) => !own.has(s))
         .map((s) => Node.builtinName(s)),
     );
-    expect(
-      Cryogenics.GROUP.symbols.filter((s) => others.has(Node.builtinName(s))),
-    ).toEqual([]);
+    expect(parts.filter((s) => others.has(Node.builtinName(s)))).toEqual([]);
   });
 
-  it("should list its group after the test stands", () => {
-    const keys = Node.GROUPS.map((g) => g.key);
-    expect(keys.indexOf("cryogenics")).toBe(keys.indexOf("stands") + 1);
+  it("should list its group last, after the test equipment", () => {
+    const keys = Node.SET_GROUPS.full.map((g) => g.key);
+    expect(keys.indexOf("cryogenics")).toBe(keys.length - 1);
+    expect(keys.indexOf("cryogenics")).toBe(keys.indexOf("test_equipment") + 1);
   });
 
-  describe.each(HANDLES)("%s", (name, sides) => {
-    it("should keep its handle keys on their sides", () => {
-      expect(
-        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
-      ).toEqual(sides);
-    });
-
-    it("should keep each handle on the edge of its box or inside it", () => {
-      expectHandlesInBox(specOf(name));
-    });
-
-    it("should draw in pixels, with strokes that keep their width", () => {
-      const spec = specOf(name);
-      expect(spec.scale).toBe(1);
-      expect(spec.strokeScaled).toBe(false);
-    });
-
-    it("should change no whole drawing, so its steel keeps its grays", () => {
-      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
-    });
-  });
+  describeSteelParts(HANDLES);
 
   describe("bake_out_heater", () => {
     const draw = Cryogenics.PARTS.bake_out_heater;
@@ -288,7 +260,7 @@ describe("Vacuum and cryogenics", () => {
 
     it("should start and stop as a pump does, with a click", () => {
       expect(spec.states).toEqual([switchState(PUMP_ENUMERATION)]);
-      expect(spec.commands).toEqual(commands("Stop", "Start"));
+      expect(spec.commands).toEqual(switchCommands("Stop", "Start"));
       expect(spec.interactions).toEqual(CLICK);
     });
   });
@@ -308,8 +280,8 @@ describe("Vacuum and cryogenics", () => {
     const spec = specOf(name);
 
     it("should turn on and off through the switch enumeration, with a click", () => {
-      expect(spec.states).toEqual([switchState(SWITCH_ENUMERATION)]);
-      expect(spec.commands).toEqual(commands("Turn off", "Turn on"));
+      expect(spec.states).toEqual([switchState()]);
+      expect(spec.commands).toEqual(switchCommands("Turn off", "Turn on"));
       expect(spec.interactions).toEqual(CLICK);
     });
   });
@@ -393,7 +365,7 @@ describe("Vacuum and cryogenics", () => {
   describe("superconducting_magnet", () => {
     it("should report while it carries current through the switch enumeration", () => {
       const spec = specOf("superconducting_magnet");
-      expect(spec.states).toEqual([switchState(SWITCH_ENUMERATION)]);
+      expect(spec.states).toEqual([switchState()]);
       expect(spec.commands).toEqual([]);
       expect(spec.interactions).toEqual([]);
     });
@@ -419,25 +391,11 @@ describe("Vacuum and cryogenics", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    for (const name of Cryogenics.GROUP.symbols) {
-      const spec = specOf(name);
-      const solid = spec.looks.find((l) => l.key === "solid");
-      if (solid != null)
-        expect({ name, solid }).toEqual({
-          name,
-          solid: { key: "solid", part: "solid", fill: { type: "node" } },
-        });
-      const wall = spec.looks.find((l) => l.key === "wall");
-      if (wall != null)
-        expect({ name, wall }).toEqual({
-          name,
-          wall: { key: "wall", part: "wall", stroke: { type: "node" } },
-        });
-    }
+    expectMediaInNodeColor(parts);
   });
 
   it("should draw no clip path or mask", () => {
-    for (const name of Cryogenics.GROUP.symbols)
+    for (const name of parts)
       expect({ name, markup: specOf(name).drawing.markup }).toEqual({
         name,
         markup: expect.not.stringMatching(/clip|mask/),

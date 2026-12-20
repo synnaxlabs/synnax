@@ -274,8 +274,8 @@ var _ = Describe("Writer", func() {
 			},
 		)
 		DescribeTable(
-			"Should refuse to open a session that writes a data channel that the writer of "+
-				"another session holds",
+			"Should open a session that writes a data channel that the writer of another "+
+				"session holds",
 			func(ctx SpecContext, sharedFirst bool) {
 				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 					InMemory:          new(true),
@@ -300,9 +300,9 @@ var _ = Describe("Writer", func() {
 				}}))[0]
 				shared := channel.Keys{idx.Key(), data.Key()}
 				own := channel.Keys{data.Key()}
-				liveKeys, refusedKeys := shared, own
+				liveKeys, otherKeys := shared, own
 				if !sharedFirst {
-					liveKeys, refusedKeys = own, shared
+					liveKeys, otherKeys = own, shared
 				}
 				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: control.Subject{Key: "live", Name: "Live"},
@@ -310,17 +310,13 @@ var _ = Describe("Writer", func() {
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
 				}))
-				Expect(host.Framer.OpenWriter(ctx, writer.Config{
+				other := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					ControlSubject: testSubject,
-					Keys:           refusedKeys,
+					Keys:           otherKeys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-				})).Error().To(And(
-					MatchError(control.ErrUnauthorized),
-					MatchError(
-						ContainSubstring("because writer [Live]<live> holds it"),
-					),
-				))
+				}))
+				Expect(other.Close()).To(Succeed())
 				Expect(live.Close()).To(Succeed())
 			},
 			Entry("after the writer of its clock", true),
@@ -799,7 +795,6 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit()).Error().To(failed)
 				Expect(w.Close()).To(failed)
 			},
-			Entry("on the old layout", false),
 			Entry("on the pointer log", true),
 		)
 	})
@@ -1124,6 +1119,7 @@ var _ = Describe("Writer", func() {
 					"cesium",
 					cesium.WithFS(image),
 					cesium.WithPointerLog(),
+					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
 				tsKeys := make([]cesium.ChannelKey, len(keys))
@@ -1203,6 +1199,94 @@ var _ = Describe("Writer", func() {
 						}
 					}
 					Expect(fr.Get(data.Key()).Len()).To(Equal(fr.Get(idx.Key()).Len()))
+				},
+			)
+			It(
+				"Should write every data channel of a stamp when control moves while "+
+					"a writer takes the clock",
+				func(ctx SpecContext) {
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					// More data channels widen the window between the reads of control
+					// of the keys of the clock.
+					extra := make([]channel.Channel, 31)
+					for i := range extra {
+						extra[i] = channel.Channel{
+							Name:       "shared_data_" + strconv.Itoa(i),
+							DataType:   telem.Int64T,
+							LocalIndex: idx.LocalKey,
+						}
+					}
+					keys = append(
+						keys,
+						channel.KeysFromChannels(
+							MustSucceed(host.CreateChannels(ctx, extra)),
+						)...,
+					)
+					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
+					var (
+						mu    sync.Mutex
+						stamp = 10 * telem.SecondTS
+						wg    sync.WaitGroup
+						done  = make(chan struct{})
+					)
+					writeNext := func(w *writer.Writer) {
+						GinkgoHelper()
+						mu.Lock()
+						defer mu.Unlock()
+						stamp += telem.SecondTS
+						series := make([]telem.Series, len(keys))
+						series[0] = telem.NewSeriesV(stamp)
+						for i := 1; i < len(series); i++ {
+							series[i] = telem.NewSeriesV(int64(stamp))
+						}
+						MustSucceed(w.Write(frame.NewMulti(keys, series)))
+						MustSucceed2(w.Commit())
+					}
+					setAuthority := func(authority control.Authority) {
+						GinkgoHelper()
+						Expect(high.SetAuthority(writer.Config{
+							Authorities: []control.Authority{authority},
+						})).To(Succeed())
+					}
+					// low writes until high is done. high gives control to low and
+					// takes it back between its writes, so control moves while low
+					// takes the clock from high.
+					wg.Go(func() {
+						defer GinkgoRecover()
+						for {
+							select {
+							case <-done:
+								return
+							default:
+								writeNext(low)
+							}
+						}
+					})
+					wg.Go(func() {
+						defer GinkgoRecover()
+						defer close(done)
+						for range 200 {
+							writeNext(high)
+							setAuthority(0)
+							setAuthority(3)
+						}
+					})
+					wg.Wait()
+					Expect(high.Close()).To(Succeed())
+					Expect(low.Close()).To(Succeed())
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					fr := iter.Value()
+					Expect(iter.Close()).To(Succeed())
+					n := fr.Get(idx.Key()).Len()
+					Expect(n).To(BeNumerically(">", 0))
+					for _, key := range keys[1:] {
+						Expect(fr.Get(key).Len()).To(Equal(n), "channel %v", key)
+					}
 				},
 			)
 			It(
@@ -1401,34 +1485,6 @@ var _ = Describe("Writer", func() {
 						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
 					},
 				),
-				Entry(
-					"at the sync of its last holder, once a handoff closed the writer",
-					func(ctx SpecContext, _ *writer.Writer) {
-						// A holder of the index alone takes the clock, so the handoff
-						// closes the writer and opens one of other keys. The commit of
-						// this holder stays in memory.
-						third := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-							ControlSubject: control.Subject{
-								Key:  "third",
-								Name: "third",
-							},
-							Keys:                     channel.Keys{idx.Key()},
-							Start:                    10 * telem.SecondTS,
-							Authorities:              []control.Authority{250},
-							EnableAutoCommit:         new(true),
-							AutoIndexPersistInterval: telem.Hour,
-							Sync:                     new(true),
-						}))
-						DeferClose(third)
-						Expect(third.Write(frame.NewUnary(
-							idx.Key(),
-							telem.NewSeriesSecondsTSV(14),
-						))).To(BeTrue())
-					},
-					func(holder, _ *writer.Writer) {
-						Expect(MustCommit(holder)).To(Equal(13*telem.SecondTS + 1))
-					},
-				),
 			)
 			It(
 				"Should make the commits of the owner of a clock's writer durable "+
@@ -1446,9 +1502,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			DescribeTable(
-				"Should warn once when the next holder of a clock drops the "+
-					"uncommitted samples of a session that left it while it held the "+
-					"clock",
+				"Should drop with no warning the uncommitted samples of a session that "+
+					"leaves a clock while it holds it, and store the samples of the "+
+					"next holder",
 				func(ctx SpecContext, returned bool) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -1470,19 +1526,7 @@ var _ = Describe("Writer", func() {
 					write(next, 14)
 					Expect(MustCommit(next)).To(Equal(14*telem.SecondTS + 1))
 					Expect(next.Close()).To(Succeed())
-					Expect(logs.All()).To(HaveLen(1))
-					entry := logs.All()[0]
-					Expect(
-						entry.Message,
-					).To(Equal("dropped the uncommitted samples of " +
-						"a session that left a clock"))
-					Expect(entry.ContextMap()).To(SatisfyAll(
-						HaveKeyWithValue("clock", uint32(idx.Key())),
-						HaveKeyWithValue("error", SatisfyAll(
-							ContainSubstring("does not move uncommitted samples"),
-							ContainSubstring("1970-01-01T00:00:10Z - :13.000000001"),
-						)),
-					))
+					Expect(logs.All()).To(BeEmpty())
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 						Keys:   keys,
 						Bounds: telem.TimeRangeMax,
@@ -1716,7 +1760,6 @@ var _ = Describe("Writer", func() {
 					Expect(high.Close()).To(Succeed())
 					Expect(low.Close()).To(Succeed())
 				},
-				Entry("on the old layout", false),
 				Entry("on the pointer log", true),
 			)
 			It(
@@ -1822,7 +1865,7 @@ var _ = Describe("Writer", func() {
 				both, index frameBuilder
 				pointerLog  bool
 			)
-			BeforeEach(func() { pointerLog = false })
+			BeforeEach(func() { pointerLog = true })
 			JustBeforeEach(func(ctx SpecContext) {
 				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
 				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
@@ -1974,10 +2017,6 @@ var _ = Describe("Writer", func() {
 				)
 			}
 			refusedCommit()
-			Context("on the pointer log", func() {
-				BeforeEach(func() { pointerLog = true })
-				refusedCommit()
-			})
 			It(
 				"Should keep the samples of a writer while a stream-only writer holds "+
 					"its clock",

@@ -248,27 +248,27 @@ _PART_SIZE = 64
 _LONG = "x" * 1000
 
 
+def _encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+    msg = Message(id=id_, message=message)
+    return JSONCodec().encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+
 @pytest.fixture
 def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Serves a stream that sends a message in parts, then a whole message. The
     server sends the first part marker, then waits for the event before the rest."""
-    codec = JSONCodec()
     resume = threading.Event()
 
-    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
-        msg = Message(id=id_, message=message)
-        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
-
     def handler(ws: ServerConnection) -> None:
-        ws.send(encode("open", 0, ""))
-        encoded = encode("data", 1, _LONG)
+        ws.send(_encode("open", 0, ""))
+        encoded = _encode("data", 1, _LONG)
         for start in range(0, len(encoded), _PART_SIZE):
             end = start + _PART_SIZE
             if end < len(encoded):
                 ws.send('{"type":"part"}')
             resume.wait(5)
             ws.send(encoded[start:end])
-        ws.send(encode("data", 2, "done"))
+        ws.send(_encode("data", 2, "done"))
         for _ in ws:
             pass
 
@@ -282,16 +282,11 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Returns the URL of a server that sends a message in two WebSocket fragments, the
     second one once the event is set, and then a second message.
     """
-    codec = JSONCodec()
     resume = threading.Event()
 
-    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
-        msg = Message(id=id_, message=message)
-        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
-
     def handler(ws: ServerConnection) -> None:
-        ws.send(encode("open", 0, ""))
-        encoded = encode("data", 1, _LONG)
+        ws.send(_encode("open", 0, ""))
+        encoded = _encode("data", 1, _LONG)
 
         def fragments() -> Iterator[bytes]:
             yield encoded[:_PART_SIZE]
@@ -299,7 +294,7 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
             yield encoded[_PART_SIZE:]
 
         ws.send(fragments())
-        ws.send(encode("data", 2, "done"))
+        ws.send(_encode("data", 2, "done"))
         for _ in ws:
             pass
 
@@ -311,33 +306,30 @@ def fragments_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
 _BURST = 500
 
 
-@pytest.fixture
-def burst_endpoint(host: str) -> Iterator[URL]:
-    """Returns the URL of a server that sends numbered messages with short gaps."""
+async def _send_burst(ws: AsyncServerConnection) -> None:
+    """Sends numbered messages with short gaps, then a close without an error."""
     codec = JSONCodec()
-
-    def handler(ws: ServerConnection) -> None:
-        for i in range(_BURST + 1):
-            msg = WebsocketMessage[Message](
-                type="open" if i == 0 else "data", payload=Message(id=i, message="")
-            )
-            ws.send(codec.encode(msg))
-            if i % 10 == 0:
-                time.sleep(0.001)
-        for _ in ws:
-            pass
-
-    with serve_in_thread(handler, host) as url:
-        yield url
+    for i in range(_BURST + 1):
+        msg = WebsocketMessage[Message](
+            type="open" if i == 0 else "data", payload=Message(id=i, message="")
+        )
+        await ws.send(codec.encode(msg))
+        if i % 10 == 0:
+            await asyncio.sleep(0.001)
+    close = WebsocketMessage[Message](type="close", payload=Message(id=0, message=""))
+    await ws.send(codec.encode(close))
+    await ws.wait_closed()
 
 
 @pytest.mark.asyncio
 class TestAsyncTimeout:
-    async def test_fragments(
-        self, fragments_endpoint: tuple[URL, threading.Event]
+    @pytest.mark.parametrize("endpoint", ["parts_endpoint", "fragments_endpoint"])
+    async def test_split_message(
+        self, request: pytest.FixtureRequest, endpoint: str
     ) -> None:
-        """Should keep the fragments of a message across a receive that times out."""
-        url, resume = fragments_endpoint
+        """Should keep the parts or fragments of a message across a receive that times
+        out."""
+        url, resume = request.getfixturevalue(endpoint)
         stream = await create_async_ws_client(url).stream("/", Message, Message)
         with pytest.raises(TimeoutError):
             await stream.receive(timeout=0.1)
@@ -347,25 +339,28 @@ class TestAsyncTimeout:
         await stream.close()
 
     @pytest.mark.parametrize("timeout", [0, 0.0001])
-    async def test_no_loss(self, burst_endpoint: URL, timeout: float) -> None:
+    async def test_no_loss(self, host: str, timeout: float) -> None:
         """Should lose and reorder no message while most receives time out."""
-        stream = await create_async_ws_client(burst_endpoint).stream(
-            "/", Message, Message
-        )
-        ids: list[int] = []
-        timeouts = 0
-        async with asyncio.timeout(30):
-            while len(ids) < _BURST:
+        # The server shares the event loop of the client. Under QEMU, a server
+        # thread gets almost no GIL time while the client polls without a block.
+        async with async_serve(_send_burst, host, 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            client = create_async_ws_client(URL(host=host, port=port))
+            stream = await client.stream("/", Message, Message)
+            ids: list[int] = []
+            timeouts = 0
+            while True:
                 try:
                     msg = await stream.receive(timeout=timeout)
                 except TimeoutError:
                     timeouts += 1
                     continue
+                except freighter.exceptions.EOF:
+                    break
                 assert msg.id is not None
                 ids.append(msg.id)
         assert ids == list(range(1, _BURST + 1))
         assert timeouts > 0
-        await stream.close()
 
 
 class TestParts:
@@ -392,20 +387,6 @@ class TestParts:
             await asyncio.wait_for(stream.receive(), 0.1)
         resume.set()
         assert await stream.receive() == Message(id=1, message=_LONG)
-        assert await stream.receive() == Message(id=2, message="done")
-        await stream.close()
-
-    @pytest.mark.asyncio
-    async def test_async_timeout(
-        self, parts_endpoint: tuple[URL, threading.Event]
-    ) -> None:
-        """Should keep the parts of a message across a receive that times out."""
-        url, resume = parts_endpoint
-        stream = await create_async_ws_client(url).stream("/", Message, Message)
-        with pytest.raises(TimeoutError):
-            await stream.receive(timeout=0.1)
-        resume.set()
-        assert await stream.receive(timeout=5) == Message(id=1, message=_LONG)
         assert await stream.receive() == Message(id=2, message="done")
         await stream.close()
 

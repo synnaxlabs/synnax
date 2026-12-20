@@ -242,7 +242,8 @@ func (s *Service) verify(
 	return p, h, plain, nil
 }
 
-// acquire waits for a free hash slot and returns the function that frees it.
+// acquire waits for a free hash slot and returns the function that frees it. When the
+// context has ended by the time the wait expires, acquire returns the context's error.
 func (s *Service) acquire(ctx context.Context) (func(), error) {
 	release := func() { <-s.slots }
 	select {
@@ -258,6 +259,9 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, auth.ErrBusy
 	}
 }
@@ -447,4 +451,32 @@ func (s *Service) rehash(
 		Hash:  func(p *Password) *[]byte { return &p.Hash },
 		Gone:  auth.ErrInvalidCredentials,
 	}.Rehash(ctx, s.cfg.DB, key, checked, s.seal(key, s.current.hash(plaintext)))
+}
+
+// Unapproved returns the user name of each stored password whose hash FIPS mode
+// refuses: every hash that is not PBKDF2. It skips each password that it cannot
+// decrypt, and returns their errors joined.
+func (s *Service) Unapproved(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]string, error) {
+	var stored []Password
+	if err := s.NewRetrieve().Entries(&stored).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var (
+		names []string
+		errs  []error
+	)
+	for _, p := range stored {
+		hash, err := s.open(p)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !owaspPBKDF2SHA512.made(hash) && !owaspPBKDF2SHA256.made(hash) {
+			names = append(names, p.Username)
+		}
+	}
+	return names, errors.Join(errs...)
 }

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -27,6 +28,8 @@
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/telem/frame.h"
 
+#include "driver/bypass/clocks.h"
+
 namespace driver::bypass {
 /// @brief maximum number of frames buffered per subscription before the oldest frames
 /// are dropped to make room for new ones.
@@ -42,9 +45,15 @@ class Subscription {
             list(std::move(list)), set(this->list.begin(), this->list.end()) {}
     };
 
+    /// @brief a queued frame and when it was published.
+    struct Entry {
+        x::telem::Frame frame;
+        std::chrono::steady_clock::time_point at;
+    };
+
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::deque<x::telem::Frame> queue;
+    std::deque<Entry> queue;
     /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
     mutable std::mutex keys_mu;
     std::shared_ptr<const Keys> keys;
@@ -64,9 +73,16 @@ public:
 
     /// @brief non-blocking pop. Returns true if a frame was available.
     bool try_pop(x::telem::Frame &frame) {
+        std::chrono::steady_clock::time_point at;
+        return this->try_pop(frame, at);
+    }
+
+    /// @brief non-blocking pop that also sets at to when the frame was published.
+    bool try_pop(x::telem::Frame &frame, std::chrono::steady_clock::time_point &at) {
         std::lock_guard lock(this->mu);
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
+        at = this->queue.front().at;
         this->queue.pop_front();
         return true;
     }
@@ -78,7 +94,7 @@ public:
             return !this->queue.empty() || this->closed.load();
         });
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
         this->queue.pop_front();
         return true;
     }
@@ -114,12 +130,13 @@ public:
         this->on_push = std::move(fn);
     }
 
-    /// @brief filters, applies alignment and clock, and pushes a frame. Returns true if
-    /// any channel matched (frame was delivered).
+    /// @brief filters, applies alignment and clock, and pushes a frame published at at.
+    /// Returns true if any channel matched (frame was delivered).
     bool filter_and_push(
         const x::telem::Frame &frame,
         const std::vector<x::telem::Alignment> &alignments,
-        const std::vector<std::uint32_t> &clocks
+        const std::vector<std::uint32_t> &clocks,
+        const std::chrono::steady_clock::time_point at
     ) {
         const auto keys = this->current_keys();
         bool all_match = true;
@@ -135,7 +152,7 @@ public:
                 copy.series->at(i).alignment = alignments[i];
                 copy.series->at(i).clock = clocks[i];
             }
-            this->push(std::move(copy));
+            this->push(std::move(copy), at);
             return true;
         }
         x::telem::Frame filtered;
@@ -151,14 +168,19 @@ public:
             }
         }
         if (!any_match) return false;
-        this->push(std::move(filtered));
+        this->push(std::move(filtered), at);
         return true;
     }
 
-    void push(x::telem::Frame frame) {
+    /// @brief queues a frame published at at.
+    void push(
+        x::telem::Frame frame,
+        const std::chrono::steady_clock::time_point at =
+            std::chrono::steady_clock::now()
+    ) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
-            const auto &oldest = this->queue.front();
+            const auto &oldest = this->queue.front().frame;
             LOG_FIRST_N(WARNING, 10)
                 << "[bus] subscription to " << this->current_keys()->list.size()
                 << " channels is full at " << this->cap
@@ -167,7 +189,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back(std::move(frame));
+        this->queue.push_back({std::move(frame), at});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }
@@ -187,9 +209,10 @@ private:
 /// fulfilling the role that Cesium plays on the server path, and the clock of each
 /// series' channel, the role of the Core's writer. Channels must be registered via
 /// register_channels before publishing. Registration locks; the publish hot path uses
-/// only atomic fetch_add. When externally-aligned frames (e.g. from Cesium) are
-/// observed, callers must invoke advance_alignments to keep the counters ahead of
-/// externally-assigned values.
+/// only atomic fetch_add. A bus with clocks keeps the clock of each registered channel
+/// on the disk, so restore_clocks can give it while the Core is unreachable. When
+/// externally-aligned frames (e.g. from Cesium) are observed, callers must invoke
+/// advance_alignments to keep the counters ahead of externally-assigned values.
 class Bus {
     mutable std::shared_mutex mu;
     std::vector<std::weak_ptr<Subscription>> subscribers;
@@ -202,17 +225,42 @@ class Bus {
 
     mutable std::shared_mutex stamps_mu;
     std::unordered_map<synnax::channel::Key, std::unique_ptr<Stamp>> stamps;
+    std::shared_ptr<Clocks> clocks;
 
 public:
+    /// @param clocks keeps the clocks of the channels across restarts. Null keeps
+    /// them only in memory.
+    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr): clocks(std::move(clocks)) {}
+
     /// @brief registers channels before their frames publish: an alignment counter for
     /// each, and the clock that the bus gives each of its series, which is the index of
     /// the channel, or zero for a channel with no index.
     void register_channels(const std::vector<synnax::channel::Channel> &channels) {
+        {
+            std::unique_lock lock(this->stamps_mu);
+            for (const auto &ch: channels) {
+                auto &stamp = this->stamps[ch.key];
+                if (stamp == nullptr) stamp = std::make_unique<Stamp>();
+                stamp->clock = clock_of(ch);
+            }
+        }
+        if (this->clocks == nullptr) return;
+        if (const auto err = this->clocks->set(channels))
+            LOG(WARNING) << "[bus] failed to save the clocks of " << channels.size()
+                         << " channels: " << err;
+    }
+
+    /// @brief gives each of keys the clock that the clocks of the bus kept for it.
+    /// A key with no kept clock keeps the clock it has.
+    void restore_clocks(const std::vector<synnax::channel::Key> &keys) {
+        if (this->clocks == nullptr) return;
+        const auto known = this->clocks->get(keys);
+        if (known.empty()) return;
         std::unique_lock lock(this->stamps_mu);
-        for (const auto &ch: channels) {
-            auto &stamp = this->stamps[ch.key];
+        for (const auto &[key, clock]: known) {
+            auto &stamp = this->stamps[key];
             if (stamp == nullptr) stamp = std::make_unique<Stamp>();
-            stamp->clock = ch.is_index ? ch.key : ch.index;
+            stamp->clock = clock;
         }
     }
 
@@ -234,6 +282,7 @@ public:
         thread_local std::vector<std::uint32_t> clocks;
         bool aligned = false;
         bool has_expired = false;
+        std::chrono::steady_clock::time_point at;
         {
             std::shared_lock lock(this->mu);
             for (auto &weak_sub: this->subscribers) {
@@ -261,9 +310,10 @@ public:
                         ));
                         clocks[i] = stamp.clock;
                     }
+                    at = std::chrono::steady_clock::now();
                     aligned = true;
                 }
-                if (sub->filter_and_push(frame, alignments, clocks)) {
+                if (sub->filter_and_push(frame, alignments, clocks, at)) {
                     VLOG(1) << "[bus] routing frame with " << frame.size()
                             << " channels to subscription";
                 }

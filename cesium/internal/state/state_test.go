@@ -19,6 +19,36 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("Pointer", func() {
+	DescribeTable("Should start the time range of a pointer after the one before it",
+		func(alignment telem.Alignment, start telem.TimeStamp) {
+			prev := state.Pointer{
+				First:     10,
+				Last:      12,
+				Alignment: telem.NewAlignment(1, 0),
+				Samples:   3,
+			}
+			p := state.Pointer{First: 20, Last: 22, Alignment: alignment, Samples: 3}
+			Expect(p.StartAfter(prev)).To(Equal(start))
+		},
+		Entry(
+			"at the stamp after it when the samples go on",
+			telem.NewAlignment(1, 3),
+			telem.TimeStamp(13),
+		),
+		Entry(
+			"at its own First after a gap in the samples",
+			telem.NewAlignment(1, 4),
+			telem.TimeStamp(20),
+		),
+		Entry(
+			"at its own First in another alignment domain",
+			telem.NewAlignment(2, 3),
+			telem.TimeStamp(20),
+		),
+	)
+})
+
 var _ = Describe("Channel", func() {
 	It("Should give the sealed and open segments in rising order of identity", func() {
 		ch := state.NewChannel(
@@ -86,6 +116,15 @@ var _ = Describe("Channel", func() {
 			Entry("in a gap", telem.TimeStamp(30), 1),
 			Entry("after the last", telem.TimeStamp(50), 2),
 		)
+		DescribeTable(
+			"Should find the first pointer whose First is after a stamp",
+			func(t telem.TimeStamp, pos int) { Expect(ch.After(t)).To(Equal(pos)) },
+			Entry("before the first", telem.TimeStamp(5), 0),
+			Entry("at the First of a pointer", telem.TimeStamp(20), 2),
+			Entry("just before the First of a pointer", telem.TimeStamp(19), 1),
+			Entry("inside a pointer", telem.TimeStamp(21), 2),
+			Entry("after the last", telem.TimeStamp(50), 3),
+		)
 		It("Should start a pointer that goes on from the one before it", func() {
 			r := MustBeOk(ch.At(1))
 			Expect(r.Segment.ID).To(Equal(uint64(2)))
@@ -102,6 +141,20 @@ var _ = Describe("Channel", func() {
 			Expect(empty.At(0)).To(BeZero())
 			Expect(state.Range{}.TimeRange()).To(BeZero())
 		})
+	})
+
+	It("Should give the sealed segments alone", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true},
+			state.Segment{ID: 2},
+			state.Segment{ID: 3, Sealed: true},
+		)
+		Expect(ch.Sealed()).To(Equal([]state.Segment{
+			{ID: 1, Sealed: true},
+			{ID: 3, Sealed: true},
+		}))
+		Expect(state.NewChannel(5).Sealed()).To(BeEmpty())
 	})
 
 	It("Should stop at the first segment that the caller declines", func() {
@@ -121,6 +174,20 @@ var _ = Describe("Channel", func() {
 		Expect(ch.Len()).To(BeZero())
 		Expect(segments(ch)).To(BeEmpty())
 		Expect(ch.Clocks()).To(BeEmpty())
+	})
+
+	It("Should give the stamp of its last sample in time order", func() {
+		ch := state.NewChannel(
+			5,
+			state.Segment{ID: 1, Sealed: true, Pointers: state.NewPointers(
+				state.Pointer{First: 40, Last: 42, Samples: 3},
+			)},
+			state.Segment{ID: 2, Pointers: state.NewPointers(
+				state.Pointer{First: 10, Last: 12, Samples: 3},
+			)},
+		)
+		Expect(ch.Last()).To(Equal(telem.TimeStamp(42)))
+		Expect(state.NewChannel(5).Last()).To(Equal(telem.TimeStampMin))
 	})
 
 	It("Should give each clock that its segments name once, in rising order", func() {
@@ -183,6 +250,31 @@ var _ = Describe("Bounds", func() {
 		),
 		Entry("with no pointer, at any stamp", seg(100), telem.TimeStamp(1000), false),
 	)
+	DescribeTable(
+		"Should fill each zero field with its default",
+		func(in, out state.Bounds) { Expect(in.OrDefault()).To(Equal(out)) },
+		Entry(
+			"with no field set",
+			state.Bounds{},
+			state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the length set",
+			state.Bounds{Length: 8},
+			state.Bounds{Length: 8, Pointers: 4096, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the pointer count set",
+			state.Bounds{Pointers: 2},
+			state.Bounds{Length: 1 << 30, Pointers: 2, Span: 7 * telem.Day},
+		),
+		Entry(
+			"with only the span set",
+			state.Bounds{Span: 5},
+			state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 5},
+		),
+		Entry("with every field set", b, b),
+	)
 })
 
 var _ = Describe("Segment", func() {
@@ -198,11 +290,15 @@ var _ = Describe("Segment", func() {
 			"ID",
 			"Clock",
 			"Version",
+			"File",
 			"DataType",
 			"Sealed",
+			"Checked",
 			"Length",
 			"TailCRC",
 			"Pointers",
+			"Part",
+			"Kept",
 		}))
 	})
 })

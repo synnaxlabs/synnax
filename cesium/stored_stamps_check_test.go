@@ -23,10 +23,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -73,12 +75,15 @@ var _ = Describe("Check: data written against stored stamps", func() {
 		mu      sync.Mutex
 		handled []error
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, failing, db, stop = nil, nil, nil, nil })
+	})
 	open := func(ctx context.Context) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 			cesium.WithPointerLog(),
 			cesium.WithErrorHandler(func(err error) {
@@ -234,13 +239,14 @@ var _ = Describe("Check: data written against stored stamps", func() {
 				To(Equal(telem.NewAlignment(second.DomainIndex(), 2)))
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(23*telem.SecondTS + 1))
 			Expect(w.Close(ctx)).To(Succeed())
-			Expect(reported()).To(ContainElement(SatisfyAll(
-				MatchError(index.ErrDiscontinuous),
-				MatchError(ContainSubstring(fmt.Sprintf(
-					"dropped 1 of the samples that a commit asked to store, as clock %d",
-					idx,
-				))),
-			)))
+			drops := lo.Filter(reported(), func(err error, _ int) bool {
+				return errors.Is(err, cesium.ErrSamplesDropped)
+			})
+			Expect(drops).To(HaveLen(1))
+			Expect(drops[0]).To(MatchError(index.ErrDiscontinuous))
+			Expect(
+				droppedCounts(drops[0]),
+			).To(Equal(map[cesium.ChannelKey]int{data: 1}))
 			values := make([]int64, 0, 2)
 			for _, s := range read(ctx, data, telem.TimeRangeMax).Series {
 				values = append(values, s.Unmarshal[int64]()...)

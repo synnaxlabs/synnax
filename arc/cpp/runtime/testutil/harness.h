@@ -101,15 +101,17 @@ public:
             );
         std::vector<state::ChannelDigest> digests;
         for (const auto &ch: channels)
-            digests.push_back({ch.key, ch.data_type, ch.index, ch.name});
+            digests.push_back({ch.key, ch.data_type, ch.index, ch.is_virtual, ch.name});
 
-        this->channel_state = std::make_shared<stl::channels::State>(digests);
+        auto groups = stl::channels::create_groups(digests, writes);
+        this->channel_state = std::make_shared<stl::channels::State>(digests, groups);
         auto str_st = std::make_shared<stl::strings::State>();
         auto series_st = std::make_shared<stl::series::State>();
         auto var_st = std::make_shared<stl::stateful::Variables>();
         state::Config state_cfg{
             .ir = static_cast<const ir::IR &>(this->program),
-            .channels = digests
+            .channels = digests,
+            .groups = std::move(groups),
         };
         auto [opened_state, open_err] = state::State::open(
             state_cfg,
@@ -187,7 +189,9 @@ public:
         };
         this->cycle_now = cycle.now;
         this->time_mod->set_now(cycle.now);
-        this->clock.advance(this->sched->next(cycle));
+        const auto reserved = this->sched->next(cycle);
+        this->clock.advance(reserved);
+        this->node_state->set_reserved(reserved);
     }
 
     /// @brief the stamp the last tick ran with.

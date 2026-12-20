@@ -10,6 +10,7 @@
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
+import { CSS as LyraCSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { height } from "@synnaxlabs/lyra/styletest";
@@ -428,6 +429,28 @@ const boxSelect = async (
   expect(caught).toBe(selected.length > 1);
 };
 
+/** pixels returns the red, green, and blue on screen at each point, in screen
+ * pixels. */
+const pixels = async (points: xy.XY[]): Promise<number[][]> => {
+  const el = query(".react-flow");
+  const r = el.getBoundingClientRect();
+  const shot = await page.screenshot({ element: el, save: false });
+  const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
+  const image = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const ctx = canvas.getContext("2d");
+  if (ctx == null) throw new Error("no 2D canvas context");
+  ctx.drawImage(image, 0, 0);
+  const ratio = image.width / r.width;
+  return points.map((p) => {
+    const x = Math.floor((p.x - r.x) * ratio);
+    const y = Math.floor((p.y - r.y) * ratio);
+    if (x < 0 || y < 0 || x >= image.width || y >= image.height)
+      throw new Error(`${x},${y} is off the schematic`);
+    return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
+  });
+};
+
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
 
 interface Rendered {
@@ -441,6 +464,8 @@ interface Rendered {
   haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
+  /** Starts a drag of the channels from outside the schematic, with no drop. */
+  drag: (channels: number[]) => Promise<void>;
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
@@ -540,9 +565,10 @@ const renderSchematic = async (
         flip: (dir) => flip(keys, dir),
         change: (name) =>
           changeSymbol(
-            keys,
-            { variant: "symbol", spec: { type: "builtin", name } },
-            Schematic.Node.BUILTINS.get(name),
+            keys.map((key) => ({
+              key,
+              input: { variant: "symbol", spec: { type: "builtin", name } },
+            })),
           ),
         hovered: hoveredNode,
       };
@@ -718,6 +744,15 @@ const renderSchematic = async (
         channels.map((key) => Channel.createHaulItem(key)),
         at,
       ),
+    drag: async (channels) => {
+      hauled = channels.map((key) => Channel.createHaulItem(key));
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channels"), {
+          dataTransfer: new DataTransfer(),
+        });
+        await frame();
+      });
+    },
     onSelectionChange,
     edit: () => fireEvent.click(screen.getByText("Edit")),
     order: async (step) => await arranged((a) => a.order(step)),
@@ -2915,10 +2950,32 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should draw the name of a line and rename it in place", async () => {
+      const s = await renderSchematic(NODES, [
+        { ...pipe("e", ["a", "2"], ["b", "1"]), name: "LOX feed" },
+      ]);
+      const label = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.LABEL_ATTRIBUTE}="0"]`),
+      );
+      fireEvent.doubleClick(label);
+      const field = await waitFor(() => query("[contenteditable='true']"));
+      if (!(field instanceof HTMLElement)) throw new Error("no label field");
+      expect(field.textContent).toBe("LOX feed");
+      field.innerText = "LOX main";
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(async () => {
+        const [edge] = (await s.stored()).edges;
+        expect(edge).toMatchObject({
+          name: "LOX main",
+          config: { label: { text: "" } },
+        });
+      });
+    });
+
     it("should add a copy of a label where the menu opens, and remove it", async () => {
       const s = await renderSchematic(NODES, [
         pipe("e", ["a", "2"], ["b", "1"], {
-          label: { text: "Feed", level: "small", positions: [] },
+          label: { text: "Feed", hidden: false, level: "small", positions: [] },
         }),
       ]);
       await rightClick(midpoint("e"));
@@ -4329,10 +4386,9 @@ describe("Schematic editing", () => {
       await s.drop([ch.key], pane());
       const [node] = await made(s, 1);
       expect(xy.distance(node.position, at)).toBeLessThan(1);
-      expect(node.config).toMatchObject({
-        variant: "value",
-        channel: ch.key,
-        label: { label: ch.name },
+      expect(node).toMatchObject({
+        name: ch.name,
+        config: { variant: "value", channel: ch.key },
       });
       await waitFor(() =>
         expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
@@ -4347,10 +4403,10 @@ describe("Schematic editing", () => {
       const s = await renderSchematic(FAR);
       await s.drop([cmd.key, state.key], pane());
       const [node] = await made(s, 1);
+      expect(node.name).toBe(state.name.replace(/_state$/, ""));
       expect(node.config).toMatchObject({
         variant: "symbol",
         spec: { type: "builtin", name: "gate_valve" },
-        label: { label: state.name.replace(/_state$/, "") },
         states: [
           {
             key: "active",
@@ -4557,6 +4613,52 @@ describe("Schematic editing", () => {
       });
     });
 
+    describe("highlight", () => {
+      const canvas = (): Element => query(".react-flow");
+
+      it("should mark the canvas as a drop target while channels drag in edit mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+        await s.drag([ch.key]);
+        expect(canvas()).toHaveAttribute("data-droppable");
+        fireEvent.dragEnter(canvas());
+        expect(canvas()).toHaveAttribute("data-drag-over");
+      });
+
+      it("should not mark the canvas while channels drag in view mode", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drag([ch.key]);
+        expect(canvas()).not.toHaveAttribute("data-droppable");
+      });
+
+      it("should paint the highlight where the canvas is empty", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        // The highlight tokens resolve on the document root, so the theme goes there.
+        const root = document.documentElement;
+        onTestFinished(() => LyraCSS.removeVars(root, "--pluto"));
+        LyraCSS.applyVars(
+          root,
+          Theming.toCSSVars(Theming.themeZ.parse(Theming.SYNNAX_LIGHT)),
+        );
+        const s = await renderSchematic(FAR);
+        const at = pane();
+        const points = Array.from({ length: 25 }, (_, i) =>
+          xy.translate(at, { x: (i % 5) * 3, y: Math.floor(i / 5) * 3 }),
+        );
+        const before = await pixels(points);
+        await s.drag([ch.key]);
+        fireEvent.dragEnter(canvas());
+        const after = await pixels(points);
+        // A dot of the grid draws over the highlight, so only most points change.
+        const changed = after.filter(
+          (c, i) => Math.hypot(...c.map((v, j) => v - before[i][j])) > 8,
+        );
+        expect(changed.length).toBeGreaterThan(points.length / 2);
+      });
+    });
+
     it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
       const [ch] = await createChannels(["", DataType.FLOAT32]);
       const s = await renderSchematic(FAR);
@@ -4641,6 +4743,20 @@ describe("Schematic editing", () => {
     const positions = async (s: Rendered): Promise<Record<string, xy.XY>> =>
       Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.position]));
 
+    const LOCKED_B = NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n));
+    // A drag of member a moves a, b, and the group box g by the same offset.
+    const expectGroupMovesOnDrag = async (s: Rendered): Promise<void> => {
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    };
+
     const FOCUSED = CSS.BEM("schematic", "node", "focused");
     const focused = (key: string): boolean =>
       document.querySelector(`.react-flow__node[data-id="${key}"] > .${FOCUSED}`) !=
@@ -4680,35 +4796,16 @@ describe("Schematic editing", () => {
 
     it("should move the whole group on a drag of a member", async () => {
       const s = await renderSchematic(NODES, EDGES);
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should move the whole group on a drag of a member selected without it", async () => {
       const s = await renderSchematic(NODES, EDGES, ["a"]);
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should keep a locked member out of its group on a delete of the group", async () => {
-      const s = await renderSchematic(
-        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
-        EDGES,
-      );
+      const s = await renderSchematic(LOCKED_B, EDGES);
       fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
       fireEvent.click(
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
@@ -4721,19 +4818,8 @@ describe("Schematic editing", () => {
     });
 
     it("should move a locked member with its group on a drag of the group", async () => {
-      const s = await renderSchematic(
-        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
-        EDGES,
-      );
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      const s = await renderSchematic(LOCKED_B, EDGES);
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should move a member alone after a double-click, and fit the box to it", async () => {
@@ -5963,28 +6049,6 @@ describe("Schematic editing", () => {
       const RED = { type: "fixed" as const, value: [255, 0, 0, 1] as color.RGBA };
       const ZOOM = 3;
 
-      /** pixels returns the red, green, and blue on screen at each point, in screen
-       * pixels. */
-      const pixels = async (points: xy.XY[]): Promise<number[][]> => {
-        const el = query(".react-flow");
-        const r = el.getBoundingClientRect();
-        const shot = await page.screenshot({ element: el, save: false });
-        const blob = await (await fetch(`data:image/png;base64,${shot}`)).blob();
-        const image = await createImageBitmap(blob);
-        const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext("2d");
-        if (ctx == null) throw new Error("no 2D canvas context");
-        ctx.drawImage(image, 0, 0);
-        const ratio = image.width / r.width;
-        return points.map((p) => {
-          const x = Math.floor((p.x - r.x) * ratio);
-          const y = Math.floor((p.y - r.y) * ratio);
-          if (x < 0 || y < 0 || x >= image.width || y >= image.height)
-            throw new Error(`${x},${y} is off the schematic`);
-          return [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3);
-        });
-      };
-
       // A pixel on a thin curve can blend the wall and its background at unit zoom.
       const wallColor = (): number[] => {
         const ring = query(`.react-flow__node[data-id="a"] .${CSS.BE("tank", "ring")}`);
@@ -6197,56 +6261,91 @@ describe("Schematic editing", () => {
   });
 
   describe("change symbol", () => {
-    const symbol = (name: string, label?: Partial<schematic.LabelConfig>): NewNode => ({
+    const symbol = (
+      builtin: string,
+      name: string,
+      label: Partial<schematic.LabelConfig> = {},
+    ): NewNode => ({
       key: "a",
+      name,
       position: { x: 100, y: 100 },
-      config: {
-        variant: "symbol",
-        spec: { type: "builtin", name },
-        ...(label == null ? {} : { label: schematic.labelConfigZ.parse(label) }),
-      },
+      config: { variant: "symbol", spec: { type: "builtin", name: builtin }, label },
     });
-    const labelOf = async (s: Rendered): Promise<schematic.LabelConfig | undefined> => {
-      const config = (await s.stored()).nodes.find((n) => n.key === "a")?.config;
-      return config != null && "label" in config ? config.label : undefined;
+    const drawn = async (
+      s: Rendered,
+    ): Promise<Pick<schematic.Node, "name"> & { label?: schematic.LabelConfig }> => {
+      const node = (await s.stored()).nodes.find((n) => n.key === "a");
+      if (node == null) throw new Error("the schematic lost its symbol");
+      return {
+        name: node.name,
+        label: "label" in node.config ? node.config.label : undefined,
+      };
     };
 
     it.each([
       [
-        "a label inside a bubble above a valve",
-        symbol("instrument_bubble", { label: "OX-PT-01", orientation: "center" }),
+        "move a label inside a bubble above a valve",
+        symbol("instrument_bubble", "OX-PT-01", { orientation: "center" }),
         "gate_valve",
-        { label: "OX-PT-01", orientation: "top" },
+        { name: "OX-PT-01", label: { orientation: "top" } },
       ],
       [
-        "a label that reads a transmitter's name inside a bubble",
-        symbol("pressure_transmitter", {
-          label: "Pressure transmitter",
-          orientation: "top",
-        }),
+        "name a transmitter that has its default name after the bubble, with its label inside",
+        symbol("pressure_transmitter", "Pressure transmitter"),
         "instrument_bubble",
-        { label: "PT 101", orientation: "center" },
+        { name: "PT 101", label: { text: "", orientation: "center" } },
       ],
       [
-        "a label inside a tank above a valve",
+        "keep the own text of a label where it is",
+        symbol("pressure_transmitter", "Pressure transmitter", { text: "Chamber" }),
+        "instrument_bubble",
+        { name: "PT 101", label: { text: "Chamber", orientation: "top" } },
+      ],
+      [
+        "move a label inside a tank above a valve",
         {
           key: "a",
+          name: "TK-1",
           position: { x: 100, y: 100 },
-          config: {
-            variant: "tank",
-            label: schematic.labelConfigZ.parse({
-              label: "TK-1",
-              orientation: "center",
-            }),
-          },
+          config: { variant: "tank", label: { orientation: "center" } },
         } satisfies NewNode,
         "gate_valve",
-        { label: "TK-1", orientation: "top" },
+        { name: "TK-1", label: { orientation: "top" } },
       ],
-    ] as const)("should move %s", async (_, node, name, label) => {
+    ] as const)("should %s", async (_, node, name, expected) => {
       const s = await renderSchematic([node], [], ["a"]);
       await s.change(name);
-      await waitFor(async () => expect(await labelOf(s)).toMatchObject(label));
+      await waitFor(async () => expect(await drawn(s)).toMatchObject(expected));
+    });
+
+    it("should keep the config of a symbol that stays the same", async () => {
+      const node = symbol("vent", "Vent");
+      const scaled = { ...node, config: { ...node.config, scale: 1.5 } } as NewNode;
+      const s = await renderSchematic([scaled], [], ["a"]);
+      const before = await s.stored();
+      await s.change("vent");
+      await s.change("flange");
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({ scale: 1 }),
+      );
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toEqual(before.nodes));
+    });
+
+    it("should take the symbol and its name back in one undo", async () => {
+      const s = await renderSchematic([symbol("gate_valve", "Gate valve")], [], ["a"]);
+      await s.change("solenoid_valve");
+      await waitFor(async () =>
+        expect(await drawn(s)).toMatchObject({ name: "Solenoid" }),
+      );
+      s.undo();
+      await waitFor(async () => {
+        const [node] = (await s.stored()).nodes;
+        expect(node).toMatchObject({
+          name: "Gate valve",
+          config: { spec: { name: "gate_valve" } },
+        });
+      });
     });
   });
 

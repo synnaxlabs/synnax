@@ -238,7 +238,11 @@ Create a user with a role, then give it a password:
 ```python
 engineer = next(r for r in client.access.roles.retrieve() if r.name == "Engineer")
 user = client.users.create(name="Jane Doe", role=engineer.key)
-client.auth.passwords.create("jdoe", "secret", subject=sy.user.resource_id(user.key))
+client.auth.passwords.create(
+    "jdoe",
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
 ```
 
   </Fragment>
@@ -253,7 +257,7 @@ const jane = await client.users.create({ name: "Jane Doe", role: engineer.key })
 await client.auth.passwords.create({
   subject: user.resourceID(jane.key),
   username: "jdoe",
-  password: "secret",
+  password: "their-new-password",
 });
 ```
 
@@ -275,8 +279,11 @@ Set the password of another user, or your own with your current password:
   <Fragment slot="python">
 
 ```python
-client.auth.passwords.set("new-secret", subject=sy.user.resource_id(user.key))
-client.auth.passwords.set("my-new-secret", current_password="my-secret")
+client.auth.passwords.set(
+    "their-new-password",
+    subject=sy.user.resource_id(user.key),
+)
+client.auth.passwords.set("your-new-password", current_password="your-password")
 ```
 
   </Fragment>
@@ -286,11 +293,11 @@ client.auth.passwords.set("my-new-secret", current_password="my-secret")
 ```typescript
 await client.auth.passwords.set({
   subject: user.resourceID(jane.key),
-  password: "new-secret",
+  password: "their-new-password",
 });
 await client.auth.passwords.set({
-  password: "my-new-secret",
-  currentPassword: "my-secret",
+  password: "your-new-password",
+  currentPassword: "your-password",
 });
 ```
 
@@ -357,7 +364,11 @@ await client.auth.oidc.unlink(...links.map((l) => l.key));
 </Client.Tabs>
 
 Removing a link ends its sessions. Leave out the subjects to list your own invites or
-links. A person links an account in a browser, so the Python client has no call for it.
+links. A person usually links an account in a browser. A program that has the
+authorization code from the provider can call `client.auth.oidc.link(credentials)` in
+Python or TypeScript. It raises `ProviderLinked` in Python, or `ProviderLinkedError` in
+TypeScript, when you already have an account of the provider linked, and
+`AccountLinked`, or `AccountLinkedError`, when the account is linked to another user.
 
 You cannot delete a role that a user holds. First give its users a different role.
 
@@ -365,13 +376,19 @@ You cannot delete a role that a user holds. First give its users a different rol
 
 ## The root user
 
-A Core starts with one root user, `synnax` with the password `seldon` by default. The
-root user always has the **Owner** role. At each start, the Core:
+A Core starts with one root user, `synnax` by default. The root user always has the
+**Owner** role. At each start, the Core:
 
 - Creates the root user from `--username` and `--password` if no user has that username.
   If a user has it, the Core makes that user the root user with the **Owner** role.
-- Sets the root password back to `--password`. A changed root password lasts only until
-  the next start.
+- Without `--password`, gives a new root user a random password. The Core writes it to
+  the `root-password` file in its data directory, which only the user that runs the Core
+  can read, and logs the path of the file. Log in with it, change the root password,
+  then delete the file. The file is not updated when the password changes. A Core with
+  `--mem` prints the password to standard error and writes no file.
+- With `--password`, sets the root password back to that value. A changed root password
+  then lasts only until the next start.
+- Logs a warning when the root password is `seldon`, the default of earlier versions.
 
 When you start the Core with a different `--username`, the previous root user stops
 being root but keeps the **Owner** role and its password. To remove it, delete it.
@@ -381,9 +398,10 @@ being root but keeps the **Owner** role and its password. To remove it, delete i
   root user, and the renamed user keeps the **Owner** role.
 </Note.Note>
 
-To change the root password for good, or to recover a forgotten one, restart the Core
-with a new `--password`. See the
-[CLI reference](/reference/enterprise/cli-reference#start).
+Without `--password`, a root password that you [set](#set-a-password) lasts. With
+`--password`, change that setting instead, because each start sets the root password
+back to it. To recover a forgotten root password, restart the Core with a new
+`--password`. See the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Divider.Divider x />
 

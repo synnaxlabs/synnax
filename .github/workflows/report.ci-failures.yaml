@@ -8,11 +8,12 @@
 # included in the file licenses/APL.txt.
 
 # Sorts the CI jobs that failed since the last successful sweep in the merge queue,
-# Nightly, and pushes to main. It reruns the failed jobs of a run that only infra faults
-# stopped, files or updates one `flake` issue per failed test, and posts one Slack
-# digest when a person needs to see something. .github/scripts/triage_failures.py
-# tells how. It starts Agent - Flake for one issue per test file that it files or
-# comments on, at most three a sweep, and that workflow gates the agent.
+# Nightly, pushes to main, Test - HITL, and Merge - Auto. It reruns the failed jobs of
+# a run that only infra faults stopped, files or updates one `flake` issue per failed
+# test outside Test - HITL and Merge - Auto, and posts one Slack digest when a person
+# needs to see something. .github/scripts/triage_failures.py tells how. It starts
+# Agent - Flake for one issue per test file that it files or comments on, at most three
+# a sweep, and that workflow gates the agent.
 
 name: Report - CI failures
 # The next sweep starts where the last successful Sweep started, not a Dry run.

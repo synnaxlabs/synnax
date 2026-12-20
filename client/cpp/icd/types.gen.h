@@ -34,8 +34,79 @@
 #include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "core/pkg/api/icd/pb/icd.pb.h"
-#include "core/pkg/service/icd/pb/icd.pb.h"
+namespace api::icd::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+class Sample;
+class ShapesRequest;
+class ShapesResponse;
+}
+
+namespace service::icd::pb {
+class BaseField;
+class BinaryBaseField;
+class BinaryField;
+class BinaryFieldFloatPayload;
+class BinaryFieldIntegerPayload;
+class BinaryFieldUnsignedPayload;
+class Checksum;
+class Framing;
+class FramingCobsPayload;
+class FramingDelimitedPayload;
+class FramingFixedPayload;
+class FramingSlipPayload;
+class FramingSyncPayload;
+class ICD;
+class Identifier;
+class IdentifierCanPayload;
+class IdentifierFieldPayload;
+class JSONBaseField;
+class JSONBaseMatch;
+class JSONField;
+class JSONFieldBooleanPayload;
+class JSONFieldBytesPayload;
+class JSONFieldFloatPayload;
+class JSONFieldIntegerPayload;
+class JSONFieldJsonPayload;
+class JSONFieldStringPayload;
+class JSONFieldTimestampPayload;
+class JSONFieldUnsignedPayload;
+class JSONFieldUuidPayload;
+class JSONMatch;
+class JSONMatchBooleanPayload;
+class JSONMatchFloatPayload;
+class JSONMatchIntegerPayload;
+class JSONMatchPresentPayload;
+class JSONMatchStringPayload;
+class JSONMatchUnsignedPayload;
+class Message;
+class Payload;
+class PayloadBinaryPayload;
+class PayloadJsonPayload;
+class PayloadTextPayload;
+class RawValue;
+class RawValueIntegerPayload;
+class RawValueUnsignedPayload;
+class States;
+class TextBaseField;
+class TextField;
+class TextFieldDelimitedPayload;
+class TextFieldTaggedPayload;
+class TimestampDefault;
+class TimestampDefaultConstantPayload;
+class TimestampDefaultNowPayload;
+class Transport;
+class TransportFastPacketPayload;
+class TransportFramePayload;
+class TransportJ1939Payload;
+class UUIDDefault;
+class UUIDDefaultConstantPayload;
+class UUIDDefaultRandomPayload;
+class Where;
+class Word;
+}
 
 namespace synnax::icd {
 
@@ -389,6 +460,63 @@ to_proto(const RawValue &value);
 std::pair<RawValue, x::errors::Error>
 raw_value_from_proto(const ::service::icd::pb::RawValue &pb);
 
+/// @brief FrameTransport sends the message in one CAN frame.
+struct FrameTransport {
+    std::string type = "frame";
+
+    static FrameTransport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportFramePayload;
+    [[nodiscard]] std::pair<::service::icd::pb::TransportFramePayload, x::errors::Error>
+    to_proto() const;
+    static std::pair<FrameTransport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportFramePayload &pb);
+};
+
+/// @brief J1939Transport sends the message as a J1939 parameter group: in one CAN
+/// frame, or, when it is longer than 8 bytes, in several that the J1939-21 transport
+/// protocol joins. The message takes the identifier of the group, not of the frames
+/// that carry its parts.
+struct J1939Transport {
+    std::string type = "j1939";
+
+    static J1939Transport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportJ1939Payload;
+    [[nodiscard]] std::pair<::service::icd::pb::TransportJ1939Payload, x::errors::Error>
+    to_proto() const;
+    static std::pair<J1939Transport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportJ1939Payload &pb);
+};
+
+/// @brief FastPacketTransport sends the message as an NMEA 2000 fast packet, which
+/// splits up to 223 bytes over several CAN frames.
+struct FastPacketTransport {
+    std::string type = "fast_packet";
+
+    static FastPacketTransport parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::TransportFastPacketPayload;
+    [[nodiscard]] std::
+        pair<::service::icd::pb::TransportFastPacketPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<FastPacketTransport, x::errors::Error>
+    from_proto(const ::service::icd::pb::TransportFastPacketPayload &pb);
+};
+
+/// @brief Transport is how a message crosses a CAN bus.
+using Transport = std::variant<FrameTransport, J1939Transport, FastPacketTransport>;
+
+Transport parse_transport(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Transport &value);
+[[nodiscard]] std::pair<::service::icd::pb::Transport, x::errors::Error>
+to_proto(const Transport &value);
+std::pair<Transport, x::errors::Error>
+transport_from_proto(const ::service::icd::pb::Transport &pb);
+
 /// @brief Where is a filter that selects ICDs.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -695,6 +823,8 @@ struct CANIdentifier {
     /// @brief mask is the bit mask applied to both identifiers before matching. When
     /// absent the identifiers must match exactly.
     std::optional<std::uint32_t> mask;
+    /// @brief transport is how the message crosses the bus.
+    Transport transport = Transport{std::in_place_type<FrameTransport>};
 
     static CANIdentifier parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

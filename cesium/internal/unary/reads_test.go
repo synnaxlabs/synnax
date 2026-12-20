@@ -159,7 +159,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				dataDB,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(telem.TimeRangeMax),
+				unary.IteratorConfig{Bounds: telem.TimeRangeMax},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeTrue())
@@ -170,6 +170,17 @@ var _ = Describe("Reads", func() {
 			Expect(i.Next(ctx, 2*telem.Second)).To(BeFalse())
 			Expect(i.Close()).To(Succeed())
 			Expect(dataDB.Holds()).To(BeZero())
+		})
+
+		It("Should give each iterator the Reads that opened it", func() {
+			reads := unary.NewReads(PanicLogger(), data)
+			i := MustSucceed(reads.OpenIterator(
+				dataDB,
+				&index.Domain{DB: idxDB, Channel: idx},
+			))
+			Expect(i.Reads()).To(BeIdenticalTo(reads))
+			Expect(i.Reads()).ToNot(BeIdenticalTo(unary.NewReads(PanicLogger(), data)))
+			Expect(i.Close()).To(Succeed())
 		})
 
 		It("Should refuse a config that is not valid", func() {
@@ -355,7 +366,7 @@ var _ = Describe("Reads", func() {
 			i := MustSucceed(reads.OpenIterator(
 				src,
 				&index.Domain{DB: idxDB, Channel: idx},
-				unary.IterRange(start.Range(telem.TimeStampMax)),
+				unary.IteratorConfig{Bounds: start.Range(telem.TimeStampMax)},
 			))
 			Expect(i.SeekFirst(ctx)).To(BeTrue())
 			Expect(i.Next(ctx, unary.AutoSpan)).To(BeTrue())

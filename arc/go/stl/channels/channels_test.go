@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -43,7 +44,7 @@ var _ = Describe("Channel", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			rt = testutil.NewRuntime(ctx)
-			cs = channels.NewProgramState([]channels.Digest{
+			cs = newState([]channels.Digest{
 				{Key: 1, DataType: telem.Float64T},
 				{Key: 2, DataType: telem.Int32T},
 				{Key: 3, DataType: telem.StringT},
@@ -363,7 +364,7 @@ var _ = Describe("Channel", func() {
 				},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			rtState = MustSucceed(rnode.New(analyzed))
 		})
 
@@ -518,6 +519,11 @@ var _ = Describe("Channel", func() {
 			progState    *rnode.ProgramState
 			channelState *channels.ProgramState
 			factory      rnode.Factory
+			digests      = []channels.Digest{
+				{Key: 10, Name: "pressure", DataType: telem.Float32T, Index: 11},
+				{Key: 12, DataType: telem.StringT, Index: 13},
+				{Key: 20, DataType: telem.Int32T, Index: 0, Virtual: true},
+			}
 		)
 		BeforeEach(func(ctx SpecContext) {
 			g := graph.Graph{
@@ -533,66 +539,64 @@ var _ = Describe("Channel", func() {
 				}},
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			channelState = channels.NewProgramState([]channels.Digest{
-				{Key: 10, Name: "pressure", DataType: telem.Float32T, Index: 11},
-				{Key: 12, DataType: telem.StringT, Index: 13},
-				{Key: 20, DataType: telem.Int32T, Index: 0},
-			})
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			channelState = newState(digests)
 			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
+		// createSource returns a source of the channel whose output has type t.
+		createSource := func(ch uint32, t types.Type) rnode.Node {
+			GinkgoHelper()
+			return MustSucceed(factory.Create(rnode.Config{
+				Node: ir.Node{
+					Type: "on",
+					Inputs: types.Params{
+						{Name: "channel", Type: types.U32(), Value: ch},
+					},
+					Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
+				},
+				State: progState.Node("source"),
+			}))
+		}
+
+		// next runs the source once and returns whether it emitted and the errors
+		// it reported.
+		next := func(ctx SpecContext, source rnode.Node) (bool, []error) {
+			var (
+				emitted bool
+				errs    []error
+			)
+			source.Next(rnode.Context{
+				Context:       ctx,
+				ReserveStamps: testutil.ReserveStamps(0),
+				MarkChanged:   func(int) { emitted = true },
+				ReportError:   func(err error) { errs = append(errs, err) },
+			})
+			return emitted, errs
+		}
+
 		Describe("Data Reading", func() {
 			It("Should read channel data after ingestion", func(ctx SpecContext) {
-				source := MustSucceed(factory.Create(rnode.Config{
-					Node: ir.Node{
-						Type: "on",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.F32()},
-						},
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: uint32(10)},
-						},
-					},
-					State: progState.Node("source"),
-				}))
+				source := createSource(10, types.F32())
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(10, telem.NewSeriesV[float32](1.5, 2.5, 3.5))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100, 101, 102))
-				channelState.Ingest(fr)
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				channelState.Ingest(clocked(digests, fr))
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
-				).To(MatchSeries(telem.NewSeriesV[float32](1.5, 2.5, 3.5)))
+				).To(MatchSeries(onClock(telem.NewSeriesV[float32](1.5, 2.5, 3.5), 11)))
 				Expect(
 					*progState.Node("source").OutputTime(0),
-				).To(MatchSeries(telem.NewSeriesSecondsTSV(100, 101, 102)))
+				).To(MatchSeries(onClock(telem.NewSeriesSecondsTSV(100, 101, 102), 11)))
 			})
 
 			It(
 				"Should keep the time range and clock of a batch trimmed at entry",
 				func(ctx SpecContext) {
-					source := MustSucceed(factory.Create(rnode.Config{
-						Node: ir.Node{
-							Type: "on",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.F32()},
-							},
-							Inputs: types.Params{
-								{Name: "channel", Type: types.U32(), Value: uint32(10)},
-							},
-						},
-						State: progState.Node("source"),
-					}))
+					source := createSource(10, types.F32())
 					source.Reset(rnode.Context{Context: ctx, Now: 101 * telem.SecondTS})
 					tr := telem.TimeRange{
 						Start: 100 * telem.SecondTS,
@@ -607,7 +611,7 @@ var _ = Describe("Channel", func() {
 					fr := telem.Frame[uint32]{}
 					fr = fr.Append(10, data)
 					fr = fr.Append(11, stamps)
-					channelState.Ingest(fr)
+					channelState.Ingest(clocked(digests, fr))
 					source.Next(rnode.Context{
 						Context:       ctx,
 						ReserveStamps: testutil.ReserveStamps(0),
@@ -647,7 +651,7 @@ var _ = Describe("Channel", func() {
 					t1.Alignment = telem.NewAlignment(1, 0)
 					fr1 = fr1.Append(10, d1)
 					fr1 = fr1.Append(11, t1)
-					channelState.Ingest(fr1)
+					channelState.Ingest(clocked(digests, fr1))
 					fr2 := telem.Frame[uint32]{}
 					d2 := telem.NewSeriesV[float32](3.5)
 					d2.Alignment = telem.NewAlignment(1, 2)
@@ -655,7 +659,7 @@ var _ = Describe("Channel", func() {
 					t2.Alignment = telem.NewAlignment(1, 2)
 					fr2 = fr2.Append(10, d2)
 					fr2 = fr2.Append(11, t2)
-					channelState.Ingest(fr2)
+					channelState.Ingest(clocked(digests, fr2))
 					outputCount := 0
 					source.Next(rnode.Context{
 						Context:       ctx,
@@ -663,7 +667,7 @@ var _ = Describe("Channel", func() {
 						MarkChanged:   func(int) { outputCount++ },
 					})
 					Expect(outputCount).To(Equal(1))
-					Expect(*nodeState.Output(0)).To(MatchSeries(d2))
+					Expect(*nodeState.Output(0)).To(MatchSeries(onClock(d2, 11)))
 				},
 			)
 
@@ -685,7 +689,7 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(12, telem.NewSeriesV("a", "b", "c"))
 				fr = fr.Append(13, telem.NewSeriesSecondsTSV(100, 101, 102))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				source.Next(rnode.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -700,28 +704,10 @@ var _ = Describe("Channel", func() {
 			})
 
 			It("Should handle channel without index", func(ctx SpecContext) {
-				source := MustSucceed(factory.Create(rnode.Config{
-					Node: ir.Node{
-						Type: "on",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.I32()},
-						},
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: uint32(20)},
-						},
-					},
-					State: progState.Node("source"),
-				}))
+				source := createSource(20, types.I32())
 				fr := telem.UnaryFrame[uint32](20, telem.NewSeriesV[int32](100, 200))
-				channelState.Ingest(fr)
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				channelState.Ingest(clocked(digests, fr))
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeTrue())
 				Expect(
 					*progState.Node("source").Output(0),
@@ -732,75 +718,36 @@ var _ = Describe("Channel", func() {
 			})
 
 			It("Should not trigger on empty channel", func(ctx SpecContext) {
-				source := MustSucceed(factory.Create(rnode.Config{
-					Node: ir.Node{
-						Type: "on",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.F32()},
-						},
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: uint32(999)},
-						},
-					},
-					State: progState.Node("source"),
-				}))
-				var outputChanged bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { outputChanged = true },
-					},
-				)
+				source := createSource(999, types.F32())
+				outputChanged, _ := next(ctx, source)
 				Expect(outputChanged).To(BeFalse())
 			})
 
 			It(
 				"Should generate a time series matching the current series length for virtual channels with accumulated reads",
 				func(ctx SpecContext) {
-					source := MustSucceed(factory.Create(rnode.Config{
-						Node: ir.Node{
-							Type: "on",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-							Inputs: types.Params{
-								{Name: "channel", Type: types.U32(), Value: uint32(20)},
-							},
-						},
-						State: progState.Node("source"),
-					}))
+					source := createSource(20, types.I32())
 					nodeState := progState.Node("source")
 					d1 := telem.NewSeriesV[int32](10, 20, 30)
 					d1.Alignment = telem.NewAlignment(1, 0)
-					channelState.Ingest(telem.UnaryFrame[uint32](20, d1))
-
-					var triggered bool
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
+					channelState.Ingest(
+						clocked(digests, telem.UnaryFrame[uint32](20, d1)),
 					)
+
+					triggered, _ := next(ctx, source)
 					Expect(triggered).To(BeTrue())
 					Expect(nodeState.Output(0).Len()).To(Equal(int64(3)))
 					Expect(nodeState.OutputTime(0).Len()).To(Equal(int64(3)))
 
 					channelState.ClearReads()
-					triggered = false
 
 					d2 := telem.NewSeriesV[int32](40, 50)
 					d2.Alignment = telem.NewAlignment(1, 3)
-					channelState.Ingest(telem.UnaryFrame[uint32](20, d2))
-
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
+					channelState.Ingest(
+						clocked(digests, telem.UnaryFrame[uint32](20, d2)),
 					)
+
+					triggered, _ = next(ctx, source)
 					Expect(triggered).To(BeTrue())
 					Expect(nodeState.Output(0).Len()).To(Equal(int64(2)))
 					Expect(nodeState.OutputTime(0).Len()).To(Equal(int64(2)),
@@ -811,23 +758,14 @@ var _ = Describe("Channel", func() {
 			It(
 				"Should stamp virtual channel reads from the cycle",
 				func(ctx SpecContext) {
-					source := MustSucceed(factory.Create(rnode.Config{
-						Node: ir.Node{
-							Type: "on",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.I32()},
-							},
-							Inputs: types.Params{
-								{Name: "channel", Type: types.U32(), Value: uint32(20)},
-							},
-						},
-						State: progState.Node("source"),
-					}))
+					source := createSource(20, types.I32())
 					nodeState := progState.Node("source")
 					for i := range 10 {
 						d := telem.NewSeriesV(int32(i))
 						d.Alignment = telem.NewAlignment(1, uint32(i))
-						channelState.Ingest(telem.UnaryFrame[uint32](20, d))
+						channelState.Ingest(
+							clocked(digests, telem.UnaryFrame[uint32](20, d)),
+						)
 
 						var triggered bool
 						now := telem.SecondTS * telem.TimeStamp(i+1)
@@ -868,7 +806,7 @@ var _ = Describe("Channel", func() {
 				t1.Alignment = telem.NewAlignment(1, 0)
 				fr1 = fr1.Append(10, d1)
 				fr1 = fr1.Append(11, t1)
-				channelState.Ingest(fr1)
+				channelState.Ingest(clocked(digests, fr1))
 
 				fr2 := telem.Frame[uint32]{}
 				d2 := telem.NewSeriesV[float32](1.0)
@@ -877,7 +815,7 @@ var _ = Describe("Channel", func() {
 				t2.Alignment = telem.NewAlignment(1, 1)
 				fr2 = fr2.Append(10, d2)
 				fr2 = fr2.Append(11, t2)
-				channelState.Ingest(fr2)
+				channelState.Ingest(clocked(digests, fr2))
 
 				outputCount := 0
 
@@ -890,9 +828,9 @@ var _ = Describe("Channel", func() {
 				)
 				Expect(outputCount).To(Equal(1))
 				o := nodeState.Output(0)
-				Expect(*o).To(MatchSeries(d1))
+				Expect(*o).To(MatchSeries(onClock(d1, 11)))
 				ot := nodeState.OutputTime(0)
-				Expect(*ot).To(MatchSeries(t1))
+				Expect(*ot).To(MatchSeries(onClock(t1, 11)))
 
 				source.Next(
 					rnode.Context{
@@ -903,43 +841,13 @@ var _ = Describe("Channel", func() {
 				)
 				Expect(outputCount).To(Equal(2))
 				o = nodeState.Output(0)
-				Expect(*o).To(MatchSeries(d2))
+				Expect(*o).To(MatchSeries(onClock(d2, 11)))
 				ot = nodeState.OutputTime(0)
-				Expect(*ot).To(MatchSeries(t2))
+				Expect(*ot).To(MatchSeries(onClock(t2, 11)))
 			})
 		})
 
 		Describe("Data types", func() {
-			// createSource returns a source of the channel whose output has type t.
-			createSource := func(ch uint32, t types.Type) rnode.Node {
-				GinkgoHelper()
-				return MustSucceed(factory.Create(rnode.Config{
-					Node: ir.Node{
-						Type: "on",
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: ch},
-						},
-						Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
-					},
-					State: progState.Node("source"),
-				}))
-			}
-			// next runs the source once and returns whether it emitted and the errors
-			// it reported.
-			next := func(ctx SpecContext, source rnode.Node) (bool, []error) {
-				var (
-					emitted bool
-					errs    []error
-				)
-				source.Next(rnode.Context{
-					Context:       ctx,
-					ReserveStamps: testutil.ReserveStamps(0),
-					MarkChanged:   func(int) { emitted = true },
-					ReportError:   func(err error) { errs = append(errs, err) },
-				})
-				return emitted, errs
-			}
-
 			It("Should convert a series of another type to the output type", func(
 				ctx SpecContext,
 			) {
@@ -947,12 +855,12 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(10, telem.NewSeriesV[int16](-1, 300))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100, 101))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				emitted, errs := next(ctx, source)
 				Expect(emitted).To(BeTrue())
 				Expect(errs).To(BeEmpty())
 				Expect(*progState.Node("source").Output(0)).
-					To(MatchSeries(telem.NewSeriesV[float32](-1, 300)))
+					To(MatchSeries(onClock(telem.NewSeriesV[float32](-1, 300), 11)))
 			})
 
 			It("Should emit a uuid series as the canonical text of each value", func(
@@ -963,7 +871,7 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(10, telem.NewSeriesV(id))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				emitted, errs := next(ctx, source)
 				Expect(errs).To(BeEmpty())
 				Expect(emitted).To(BeTrue())
@@ -979,7 +887,7 @@ var _ = Describe("Channel", func() {
 					fr := telem.Frame[uint32]{}
 					fr = fr.Append(10, telem.NewSeriesV[int16](300, -1))
 					fr = fr.Append(11, telem.NewSeriesSecondsTSV(100, 101))
-					channelState.Ingest(fr)
+					channelState.Ingest(clocked(digests, fr))
 					emitted, errs := next(ctx, source)
 					Expect(emitted).To(BeFalse())
 					Expect(errs).To(HaveLen(1))
@@ -992,9 +900,10 @@ var _ = Describe("Channel", func() {
 				"Should name a channel by its key when the program does not hold its name",
 				func(ctx SpecContext) {
 					source := createSource(20, types.I32())
-					channelState.Ingest(
+					channelState.Ingest(clocked(
+						digests,
 						telem.UnaryFrame[uint32](20, telem.NewSeriesV("a")),
-					)
+					))
 					_, errs := next(ctx, source)
 					Expect(errs).To(ConsistOf(
 						MatchError(
@@ -1011,7 +920,7 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(10, telem.NewSeriesV[int16](300))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				_, errs := next(ctx, source)
 				Expect(errs).To(ConsistOf(SatisfyAll(
 					MatchError(ContainSubstring(
@@ -1028,7 +937,7 @@ var _ = Describe("Channel", func() {
 					fr := telem.Frame[uint32]{}
 					fr = fr.Append(10, telem.NewSeriesV(math.NaN()))
 					fr = fr.Append(11, telem.NewSeriesSecondsTSV(100))
-					channelState.Ingest(fr)
+					channelState.Ingest(clocked(digests, fr))
 					emitted, errs := next(ctx, source)
 					Expect(emitted).To(BeFalse())
 					Expect(errs).To(HaveLen(1))
@@ -1044,12 +953,12 @@ var _ = Describe("Channel", func() {
 					fr := telem.Frame[uint32]{}
 					fr = fr.Append(10, telem.NewSeriesV(2.9, -2.9))
 					fr = fr.Append(11, telem.NewSeriesSecondsTSV(100, 101))
-					channelState.Ingest(fr)
+					channelState.Ingest(clocked(digests, fr))
 					emitted, errs := next(ctx, source)
 					Expect(emitted).To(BeTrue())
 					Expect(errs).To(BeEmpty())
 					Expect(*progState.Node("source").Output(0)).
-						To(MatchSeries(telem.NewSeriesV[int32](2, -2)))
+						To(MatchSeries(onClock(telem.NewSeriesV[int32](2, -2), 11)))
 				},
 			)
 
@@ -1061,10 +970,11 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(12, telem.Series{DataType: telem.JSONT, Data: text.Data})
 				fr = fr.Append(13, telem.NewSeriesSecondsTSV(100))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				emitted, _ := next(ctx, source)
 				Expect(emitted).To(BeTrue())
-				Expect(*progState.Node("source").Output(0)).To(MatchSeries(text))
+				Expect(*progState.Node("source").Output(0)).
+					To(MatchSeries(onClock(text, 13)))
 			})
 
 			It("Should report text against a number output and keep running", func(
@@ -1074,7 +984,7 @@ var _ = Describe("Channel", func() {
 				fr := telem.Frame[uint32]{}
 				fr = fr.Append(10, telem.NewSeriesV("a"))
 				fr = fr.Append(11, telem.NewSeriesSecondsTSV(100))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				emitted, errs := next(ctx, source)
 				Expect(emitted).To(BeFalse())
 				Expect(errs).To(ConsistOf(
@@ -1085,12 +995,12 @@ var _ = Describe("Channel", func() {
 				fr = telem.Frame[uint32]{}
 				fr = fr.Append(10, aligned(telem.NewSeriesV[float32](2), 1))
 				fr = fr.Append(11, aligned(telem.NewSeriesSecondsTSV(101), 1))
-				channelState.Ingest(fr)
+				channelState.Ingest(clocked(digests, fr))
 				emitted, errs = next(ctx, source)
 				Expect(emitted).To(BeTrue())
 				Expect(errs).To(BeEmpty())
 				Expect(*progState.Node("source").Output(0)).
-					To(MatchSeries(aligned(telem.NewSeriesV[float32](2), 1)))
+					To(MatchSeries(onClock(aligned(telem.NewSeriesV[float32](2), 1), 11)))
 			})
 		})
 
@@ -1098,18 +1008,7 @@ var _ = Describe("Channel", func() {
 			It(
 				"Should advance the watermark to prevent stale data from triggering",
 				func(ctx SpecContext) {
-					source := MustSucceed(factory.Create(rnode.Config{
-						Node: ir.Node{
-							Type: "on",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.F32()},
-							},
-							Inputs: types.Params{
-								{Name: "channel", Type: types.U32(), Value: uint32(10)},
-							},
-						},
-						State: progState.Node("source"),
-					}))
+					source := createSource(10, types.F32())
 					d1 := telem.NewSeriesV[float32](1.0)
 					d1.Alignment = telem.NewAlignment(1, 0)
 					t1 := telem.NewSeriesSecondsTSV(100)
@@ -1117,18 +1016,11 @@ var _ = Describe("Channel", func() {
 					fr1 := telem.Frame[uint32]{}
 					fr1 = fr1.Append(10, d1)
 					fr1 = fr1.Append(11, t1)
-					channelState.Ingest(fr1)
+					channelState.Ingest(clocked(digests, fr1))
 
 					source.Reset(rnode.Context{})
 
-					var triggered bool
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ := next(ctx, source)
 					Expect(
 						triggered,
 					).To(BeFalse(), "stale pre-reset data should not trigger the source")
@@ -1140,42 +1032,18 @@ var _ = Describe("Channel", func() {
 					fr2 := telem.Frame[uint32]{}
 					fr2 = fr2.Append(10, d2)
 					fr2 = fr2.Append(11, t2)
-					channelState.Ingest(fr2)
+					channelState.Ingest(clocked(digests, fr2))
 
-					source.Next(
-						rnode.Context{
-							Context:       ctx,
-							ReserveStamps: testutil.ReserveStamps(0),
-							MarkChanged:   func(int) { triggered = true },
-						},
-					)
+					triggered, _ = next(ctx, source)
 					Expect(
 						triggered,
 					).To(BeTrue(), "data written after reset should trigger the source")
 				},
 			)
 			It("Should be a no-op when channel has no data", func(ctx SpecContext) {
-				source := MustSucceed(factory.Create(rnode.Config{
-					Node: ir.Node{
-						Type: "on",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.F32()},
-						},
-						Inputs: types.Params{
-							{Name: "channel", Type: types.U32(), Value: uint32(10)},
-						},
-					},
-					State: progState.Node("source"),
-				}))
+				source := createSource(10, types.F32())
 				Expect(func() { source.Reset(rnode.Context{}) }).ToNot(Panic())
-				var triggered bool
-				source.Next(
-					rnode.Context{
-						Context:       ctx,
-						ReserveStamps: testutil.ReserveStamps(0),
-						MarkChanged:   func(int) { triggered = true },
-					},
-				)
+				triggered, _ := next(ctx, source)
 				Expect(triggered).To(BeFalse())
 			})
 		})
@@ -1184,25 +1052,14 @@ var _ = Describe("Channel", func() {
 			It(
 				"Should skip data when index series count mismatch",
 				func(ctx SpecContext) {
-					source := MustSucceed(factory.Create(rnode.Config{
-						Node: ir.Node{
-							Type: "on",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.F32()},
-							},
-							Inputs: types.Params{
-								{Name: "channel", Type: types.U32(), Value: uint32(10)},
-							},
-						},
-						State: progState.Node("source"),
-					}))
+					source := createSource(10, types.F32())
 					fr1 := telem.Frame[uint32]{}
 					fr1 = fr1.Append(10, telem.NewSeriesV[float32](1.0))
 					fr1 = fr1.Append(11, telem.NewSeriesSecondsTSV(10))
-					channelState.Ingest(fr1)
+					channelState.Ingest(clocked(digests, fr1))
 					fr2 := telem.Frame[uint32]{}
 					fr2 = fr2.Append(10, telem.NewSeriesV[float32](2.0))
-					channelState.Ingest(fr2)
+					channelState.Ingest(clocked(digests, fr2))
 					callCount := 0
 					source.Next(
 						rnode.Context{
@@ -1232,9 +1089,9 @@ var _ = Describe("Channel", func() {
 				}
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed2, diagnostics2 := graph.Analyze(ctx, g2, NewGraphRoot(nil))
-				Expect(diagnostics2.Ok()).To(BeTrue())
+				Expect(diagnostics2).To(HaveNoDiagnostics())
 				s2 := MustSucceed(rnode.New(analyzed2))
-				channelState := channels.NewProgramState([]channels.Digest{
+				channelState := newState([]channels.Digest{
 					{Key: 30, DataType: telem.Float64T, Index: 31},
 				})
 				source := MustSucceed(mod.Create(rnode.Config{
@@ -1278,6 +1135,14 @@ var _ = Describe("Channel", func() {
 			progState    *rnode.ProgramState
 			channelState *channels.ProgramState
 			factory      rnode.Factory
+			digests      = []channels.Digest{
+				{Key: 10, DataType: telem.Float32T, Index: 99},
+				{Key: 12, DataType: telem.Float32T, Index: 99},
+				{Key: 14, DataType: telem.Float32T, Index: 99},
+				{Key: 16, DataType: telem.Float32T, Index: 99},
+				{Key: 30, DataType: telem.Float32T, Index: 31},
+				{Key: 40, DataType: telem.Float32T, Index: 0, Virtual: true},
+			}
 		)
 		// Channels 10/12/14/16 share index 99; 30 has its own index (31); 40 has
 		// none. Node keys s0..s7 let a test bind up to eight `on` sources.
@@ -1309,15 +1174,8 @@ var _ = Describe("Channel", func() {
 				},
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			channelState = channels.NewProgramState([]channels.Digest{
-				{Key: 10, DataType: telem.Float32T, Index: 99},
-				{Key: 12, DataType: telem.Float32T, Index: 99},
-				{Key: 14, DataType: telem.Float32T, Index: 99},
-				{Key: 16, DataType: telem.Float32T, Index: 99},
-				{Key: 30, DataType: telem.Float32T, Index: 31},
-				{Key: 40, DataType: telem.Float32T, Index: 0},
-			})
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			channelState = newState(digests)
 			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
@@ -1349,20 +1207,20 @@ var _ = Describe("Channel", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(idxKey, t)
 			fr = fr.Append(dataKey, d)
-			channelState.Ingest(fr)
+			channelState.Ingest(clocked(digests, fr))
 		}
 		// writeIndexNoise writes a lone index sample: another channel sharing
 		// idxKey being written, which the relay still delivers to arc.
 		writeIndexNoise := func(idxKey uint32, ts telem.TimeStamp, a telem.Alignment) {
 			t := telem.NewSeriesV(ts)
 			t.Alignment = a
-			channelState.Ingest(telem.UnaryFrame(idxKey, t))
+			channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
 		}
 		// writeDataOnly writes a data sample with no accompanying index sample.
 		writeDataOnly := func(dataKey uint32, value float32, a telem.Alignment) {
 			d := telem.NewSeriesV(value)
 			d.Alignment = a
-			channelState.Ingest(telem.UnaryFrame(dataKey, d))
+			channelState.Ingest(clocked(digests, telem.UnaryFrame(dataKey, d)))
 		}
 		firesOn := func(ctx SpecContext, src rnode.Node) bool {
 			f := false
@@ -1735,7 +1593,7 @@ var _ = Describe("Channel", func() {
 			) {
 				t := telem.NewSeriesV(stamps...)
 				t.Alignment = a
-				channelState.Ingest(telem.UnaryFrame(idxKey, t))
+				channelState.Ingest(clocked(digests, telem.UnaryFrame(idxKey, t)))
 			}
 			writeDataSeries := func(
 				dataKey uint32,
@@ -1744,7 +1602,7 @@ var _ = Describe("Channel", func() {
 			) {
 				d := telem.NewSeriesV(values...)
 				d.Alignment = a
-				channelState.Ingest(telem.UnaryFrame(dataKey, d))
+				channelState.Ingest(clocked(digests, telem.UnaryFrame(dataKey, d)))
 			}
 			It(
 				"Should pair data with the samples of the index series that holds it",
@@ -2036,12 +1894,12 @@ var _ = Describe("Channel", func() {
 					},
 				},
 			}
-			channelState = channels.NewProgramState([]channels.Digest{
+			channelState = newState([]channels.Digest{
 				{Key: 100, DataType: telem.Float32T, Index: 101},
 			})
 			mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			progState = MustSucceed(rnode.New(analyzed))
 			factory = mod
 		})
@@ -2176,7 +2034,7 @@ var _ = Describe("Channel", func() {
 			It("Should report a write that does not convert and buffer nothing", func(
 				ctx SpecContext,
 			) {
-				state := channels.NewProgramState([]channels.Digest{
+				state := newState([]channels.Digest{
 					{Key: 200, DataType: telem.UUIDT, Index: 201},
 				})
 				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
@@ -2346,13 +2204,13 @@ var _ = Describe("Channel", func() {
 						},
 					},
 				}
-				channelState := channels.NewProgramState([]channels.Digest{
+				channelState := newState([]channels.Digest{
 					{Key: 1, DataType: telem.Int32T, Index: 2},
 					{Key: 3, DataType: telem.Int32T, Index: 4},
 				})
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 				s := MustSucceed(rnode.New(analyzed))
 				source := MustSucceed(mod.Create(rnode.Config{
 					Node: ir.Node{
@@ -2378,7 +2236,10 @@ var _ = Describe("Channel", func() {
 				ingestFr := telem.Frame[uint32]{}
 				ingestFr = ingestFr.Append(1, telem.NewSeriesV[int32](42, 99))
 				ingestFr = ingestFr.Append(2, telem.NewSeriesSecondsTSV(10, 20))
-				channelState.Ingest(ingestFr)
+				channelState.Ingest(clocked(
+					[]channels.Digest{{Key: 1, Index: 2}},
+					ingestFr,
+				))
 				source.Next(
 					rnode.Context{
 						Context:       ctx,
@@ -2473,7 +2334,7 @@ var _ = Describe("Channel", func() {
 							},
 						},
 					}
-					channelState := channels.NewProgramState([]channels.Digest{
+					channelState := newState([]channels.Digest{
 						{Key: 10, DataType: telem.Float32T, Index: 11},
 						{Key: 20, DataType: telem.Float64T, Index: 21},
 						{Key: 30, DataType: telem.Float32T, Index: 31},
@@ -2481,7 +2342,7 @@ var _ = Describe("Channel", func() {
 					})
 					mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 					analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-					Expect(diagnostics.Ok()).To(BeTrue())
+					Expect(diagnostics).To(HaveNoDiagnostics())
 					s := MustSucceed(rnode.New(analyzed))
 
 					factory := mod
@@ -2628,7 +2489,7 @@ var _ = Describe("Source Rebind", func() {
 				Target: ir.Handle{Node: "source", Param: "channel"},
 			}},
 		}
-		channelState = channels.NewProgramState([]channels.Digest{
+		channelState = newState([]channels.Digest{
 			{Key: 10, DataType: telem.Float32T},
 			{Key: 20, DataType: telem.Float32T},
 		})

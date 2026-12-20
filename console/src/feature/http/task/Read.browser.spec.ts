@@ -248,7 +248,17 @@ describe("Read", () => {
     );
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+    );
+  });
+
+  it("should name only the device in the redeploy tooltip while no endpoint reads an ICD", async () => {
+    const { draft } = await renderWithServer([
+      http.readEndpointZ.parse({ path: "/c" }),
+    ]);
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
     );
   });
 

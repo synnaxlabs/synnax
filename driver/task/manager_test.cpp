@@ -14,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -25,6 +26,8 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/types.gen.h"
@@ -35,6 +38,8 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/control/control.pb.h"
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
@@ -643,6 +648,29 @@ void edit_task(
     task = ASSERT_NIL_P(client->tasks.retrieve(task.key));
 }
 
+/// @brief reads frames from streamer until found returns true for one, for at most
+/// timeout. read has no deadline, so at the timeout this closes the sending side of
+/// streamer, which ends a read that waits for a frame that never comes. streamer
+/// then reads nothing more.
+/// @returns true if found returned true before the timeout.
+bool read_until(
+    synnax::framer::Streamer &streamer,
+    const std::function<bool(const x::telem::Frame &)> &found,
+    const std::chrono::milliseconds timeout
+) {
+    auto read = std::async(std::launch::async, [&] {
+        while (true) {
+            auto [frame, err] = streamer.read();
+            if (err) return false;
+            if (found(frame)) return true;
+        }
+    });
+    if (read.wait_for(timeout) == std::future_status::ready) return read.get();
+    streamer.close_send();
+    read.wait();
+    return false;
+}
+
 synnax::task::Status wait_for_task_status(
     synnax::framer::Streamer &streamer,
     const synnax::task::Task &task,
@@ -652,10 +680,9 @@ synnax::task::Status wait_for_task_status(
     x::telem::TimeSpan timeout = 5 * x::telem::SECOND
 ) {
     synnax::task::Status result;
-    const auto waited = x::testutil::eventually(
-        [&]() {
-            auto [frame, err] = streamer.read();
-            if (err) return false;
+    const auto found = read_until(
+        streamer,
+        [&](const x::telem::Frame &frame) {
             for (const auto &j: frame.series->at(0).json_values()) {
                 auto parser = x::json::Parser(j);
                 auto s = synnax::task::Status::parse(parser);
@@ -666,10 +693,11 @@ synnax::task::Status wait_for_task_status(
             }
             return false;
         },
-        [&]() { return "Timed out waiting for task status"; },
         std::chrono::duration_cast<std::chrono::milliseconds>(timeout.chrono())
     );
-    if (!waited) ADD_FAILURE_AT(file, line) << waited.message();
+    if (!found)
+        ADD_FAILURE_AT(file, line)
+            << "Timed out waiting for a status of task " << task.key;
     return result;
 }
 
@@ -859,33 +887,20 @@ protected:
         )> &done
     ) {
         std::unordered_map<synnax::resource::ID, synnax::task::Status> statuses;
-        std::promise<bool> ended;
-        auto read_all = ended.get_future();
-        std::thread reader([&] {
-            while (true) {
-                auto [frame, err] = streamer.read();
-                if (err) {
-                    ended.set_value(false);
-                    return;
-                }
+        const auto read_all = read_until(
+            streamer,
+            [&](const x::telem::Frame &frame) {
                 for (const auto &j: frame.series->at(0).json_values()) {
                     auto parser = x::json::Parser(j);
                     auto s = synnax::task::Status::parse(parser);
                     if (s.details.rack == rack.key && s.time >= since)
                         statuses[s.owner.value()] = s;
                 }
-                if (done(statuses)) {
-                    ended.set_value(true);
-                    return;
-                }
-            }
-        });
-        // read has no deadline, so closing the stream is what ends a read that waits
-        // for a status that never comes.
-        if (read_all.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
-            streamer.close_send();
-        reader.join();
-        if (!read_all.get()) ADD_FAILURE() << "Timed out waiting for task statuses";
+                return done(statuses);
+            },
+            std::chrono::seconds(5)
+        );
+        if (!read_all) ADD_FAILURE() << "Timed out waiting for task statuses";
         return statuses;
     }
 
@@ -2653,8 +2668,8 @@ TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
     EXPECT_FALSE(s.details.running);
@@ -2671,8 +2686,8 @@ TEST_F(TaskManagerTest, BootSetsAnErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_TRUE(s.details.cmd.empty());
     EXPECT_FALSE(s.details.running);
@@ -4759,7 +4774,32 @@ protected:
             .name = "cut",
             .type = SYNTHETIC_TASK_TYPE,
         };
+        const auto set_ch = ASSERT_NIL_P(
+            this->client->channels.retrieve(synnax::task::SET_CHANNEL)
+        );
+        auto sets = ASSERT_NIL_P(
+            this->client->telem.open_streamer({.channels = {set_ch.key}})
+        );
         ASSERT_NIL(this->rack.tasks.create(task));
+        // The Driver answers a cut start only for a task that it knows is on its rack,
+        // and the Core can send the set of a task after its create returns. Every
+        // streamer gets the frames in one order, so the start reaches the Driver after
+        // the set.
+        const auto set = read_until(
+            sets,
+            [&](const x::telem::Frame &frame) {
+                return std::ranges::any_of(
+                    frame.series->at(0).strings(),
+                    [&](const std::string &meta) {
+                        return x::json::Parser(meta).field<synnax::task::Key>("key") ==
+                               task.key;
+                    }
+                );
+            },
+            x::testutil::DEFAULT_TIMEOUT
+        );
+        ASSERT_NIL(sets.close());
+        ASSERT_TRUE(set) << "The Core sent no set of task " << task.key;
         before_start();
         send_start(this->client, task);
         ASSERT_EVENTUALLY_GE(this->pipe.lost(), 1);
@@ -5392,6 +5432,51 @@ TEST_F(SynnaxContextTest, WritesADeviceStatusWithItsNameAndRack) {
     EXPECT_EQ(stored.status.value().message, "Device connected");
     EXPECT_EQ(stored.status.value().name, "typed");
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
+}
+
+/// @brief it should write the status of a CAN bus with the name and rack of the bus.
+TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::can::bus::Bus bus{
+        .rack = rack.key,
+        .name = "engine",
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+    };
+    ASSERT_NIL(client->can.buses.create(bus));
+    const synnax::can::bus::Status status{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Bus off",
+        .time = x::telem::Timestamp::now(),
+        .details =
+            {
+                .bus = bus.key,
+                .connected = true,
+                .state = synnax::can::bus::STATE_BUS_OFF,
+                .error_frames = 5,
+            },
+        .owner = synnax::can::bus::resource_id(bus.key),
+    };
+    ctx->set_device_status(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(
+        client->can.buses.retrieve(bus.key, {.include_status = true})
+    );
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Bus off");
+    EXPECT_EQ(stored.status.value().name, "engine");
+    EXPECT_EQ(stored.status.value().details.rack, rack.key);
+    EXPECT_EQ(stored.status.value().details.state, synnax::can::bus::STATE_BUS_OFF);
+    EXPECT_EQ(stored.status.value().details.error_frames, 5);
 }
 
 /// @brief it should keep each device status that a task reports until cleared.

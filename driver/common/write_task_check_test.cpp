@@ -431,4 +431,27 @@ TEST(WriteTaskCheck, TakesTheLastSampleOfEachCommand) {
     };
     EXPECT_EQ(h.sink->recorded()[0], want);
 }
+
+/// @brief it should skip an empty command series, as the Core relays one, and write
+/// the other commands of the frame.
+TEST(WriteTaskCheck, SkipsAnEmptyCommandSeries) {
+    std::vector<x::telem::Frame> frames;
+    frames.push_back(frame_of(
+        std::pair{VALVE, x::telem::Series(x::telem::UINT8_T, 0)},
+        std::pair{SETPOINT, x::telem::Series(x::telem::FLOAT32_T, 0)},
+        std::pair{PUMP, x::telem::Series(std::int16_t{7})}
+    ));
+    Harness h(std::move(frames));
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        h.sink->recorded().size() == 1,
+        TIMEOUT,
+        INTERVAL
+    );
+    const Write want = {{PUMP, x::telem::INT16_T, std::int16_t{7}}};
+    EXPECT_EQ(h.sink->recorded()[0], want);
+    const auto status = h.latest();
+    ASSERT_TRUE(status.has_value());
+    EXPECT_NE(status.value().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_TRUE(status.value().details.running);
+}
 }

@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -112,7 +111,10 @@ func stopCore(
 func run(cmd *cobra.Command, opts Options) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
-	ins := instrumentation.Configure()
+	ins, err := instrumentation.Configure()
+	if err != nil {
+		return err
+	}
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
@@ -207,9 +209,7 @@ func GetCoreConfigFromViper(
 	}
 	factoryCfg.Hosts = lo.Map(
 		listeners,
-		func(l listener.Config, _ int) address.Address {
-			return l.Address
-		},
+		func(l listener.Config, _ int) string { return l.Address.Host },
 	)
 	licenseKey, err := readLicenseKey()
 	if err != nil {
@@ -272,6 +272,7 @@ func configFromFlags(ins alamos.Instrumentation) CoreConfig {
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
+		readsChecked:         new(viper.GetBool(FlagCheckReads)),
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),

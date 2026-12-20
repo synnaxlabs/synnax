@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,7 +31,12 @@ var _ = Describe("Open after a crash", func() {
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{}))
 			m := &createImager{disk: disk}
-			db := openDBOnFS(ctx, createImageFS{FS: disk, m: m})
+			// The spec holds every image at once, so small log files keep them small.
+			small := []cesium.Option{
+				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				cesium.WithLogFileSize(8 * log.MinDeleteReserve),
+			}
+			db := openDBOnFS(ctx, stepFS{FS: disk, m: m}, small...)
 			stop := GoRun(ctx, db.Run)
 			// Fixed keys keep each image the same from run to run.
 			keys := []cesium.ChannelKey{1, 2}
@@ -59,7 +65,7 @@ var _ = Describe("Open after a crash", func() {
 					imageDB, err := cesium.Open(
 						context.WithoutCancel(ctx),
 						"",
-						cesium.WithFS(img.disk),
+						append([]cesium.Option{cesium.WithFS(img.disk)}, small...)...,
 					)
 					if err == nil {
 						err = imageDB.Close(ctx)

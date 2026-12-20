@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <optional>
 
 #include "gtest/gtest.h"
 
@@ -142,6 +143,45 @@ TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
     ASSERT_OCCURRED_AS_P(result, x::errors::VALIDATION);
     EXPECT_EQ(result.second.data(), "The runtime needs a reporter.");
     EXPECT_EQ(result.first, nullptr);
+}
+
+/// @brief returns a config that loads a program with no nodes, whose authorities name
+/// the channels of digests.
+Config authority_config(const std::vector<state::ChannelDigest> &digests) {
+    Config cfg{
+        .program = {},
+        .retrieve_channels = [digests](const std::vector<types::ChannelKey> &keys)
+            -> std::pair<std::vector<state::ChannelDigest>, x::errors::Error> {
+            std::vector<state::ChannelDigest> found;
+            for (const auto key: keys)
+                for (const auto &d: digests)
+                    if (d.key == key) found.push_back(d);
+            return {found, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    cfg.program.wasm = testutil::empty_wasm();
+    for (const auto &d: digests)
+        cfg.program.authorities.channels[d.key] = 100;
+    return cfg;
+}
+
+/// @brief it should load a channel that only an authority names as an output, with its
+/// index among the channels it writes.
+TEST(RuntimeTest, LoadWritesAChannelThatOnlyAnAuthorityNames) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6}));
+}
+
+/// @brief it should load an output with no index.
+TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
 }
 
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is
@@ -706,6 +746,92 @@ struct WriteNode final : public node::Node {
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
 };
+
+/// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
+/// its next run one at late.
+struct StampNode final : public node::Node {
+    state::Node state;
+    std::optional<x::telem::Timestamp> late;
+    int runs = 0;
+
+    StampNode(state::Node &&state, const std::optional<x::telem::Timestamp> late):
+        state(std::move(state)), late(late) {}
+
+    x::errors::Error next(node::Context &ctx) override {
+        ctx.mark_self_changed();
+        this->runs++;
+        if (this->runs == 1) return this->write(ctx.reserve_stamps(1));
+        if (this->runs == 2 && this->late.has_value())
+            return this->write(this->late.value());
+        return x::errors::NIL;
+    }
+
+    void reset(node::Context &) override {}
+
+    [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+private:
+    [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
+        return this->state.write_series(
+            1,
+            x::mem::make_local_shared<x::telem::Series>(1.0),
+            x::mem::make_local_shared<x::telem::Series>(stamp)
+        );
+    }
+};
+
+/// @brief it should move a late stamp past two that the clock gave in one cycle.
+TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
+    auto prog = arc::ir::testutil::Builder()
+                    .node("first")
+                    .node("second")
+                    .strata({{"first", "second"}})
+                    .build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels =
+                    {
+                        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+                        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                    },
+                .groups = {{.channels = {1}, .clock = 2}},
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    node_impls["first"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("first")),
+        std::nullopt
+    );
+    node_impls["second"] = std::make_unique<StampNode>(
+        ASSERT_NIL_P(state->node("second")),
+        start - x::telem::SECOND
+    );
+    auto cfg = runtime_config();
+    cfg.now = [start] { return start; };
+    const auto runtime = std::make_shared<Runtime>(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{},
+        std::vector<arc::types::ChannelKey>{1}
+    );
+    ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
+    Output first;
+    ASSERT_TRUE(runtime->read(first));
+    EXPECT_EQ(first.frame.at<int64_t>(2, 0), start.nanoseconds());
+    EXPECT_EQ(first.frame.at<int64_t>(2, 1), start.nanoseconds() + 1);
+    Output second;
+    ASSERT_TRUE(runtime->read(second));
+    EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
+}
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.
 struct ComputeFixture {

@@ -116,7 +116,10 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
     );
     const auto read_batch = [&] {
         x::telem::Frame fr;
-        for (std::size_t i = 0; i < batch; i++)
+        for (std::size_t i = 0; i < batch; i++) {
+            // Each read repeats the timestamp of the document, which the reader drops
+            // unless it forgets the last one.
+            r.reset();
             if (const auto [msg, err] = r.read(
                     payload,
                     x::telem::Timestamp(1),
@@ -125,6 +128,7 @@ void read(benchmark::State &state, const std::size_t fields, const std::size_t b
                 );
                 err || !msg.has_value())
                 state.SkipWithError("read failed");
+        }
         return fr;
     };
     if (!read_correct(read_batch(), fields, batch)) state.SkipWithError("wrong frame");
@@ -222,6 +226,7 @@ void register_benchmarks() {
             );
     for (const auto &[fields, samples]:
          std::vector<std::pair<std::size_t, std::size_t>>{
+             {10, 1},
              {1, 100},
              {10, 10},
              {100, 10}

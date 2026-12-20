@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -448,6 +449,82 @@ var _ = Describe("Service", func() {
 			},
 		)
 	})
+	Describe("Unapproved", func() {
+		var (
+			ownDB  *gorp.DB
+			ownSvc *password.Service
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ownDB = DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(ownDB.Run)
+			ownSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:     aead,
+				DB:         ownDB,
+				WeakHashes: new(true),
+			}))
+		})
+		owner := func() resource.ID { return user.User{Key: uuid.New()}.ResourceID() }
+		DescribeTable(
+			"Should name each user whose hash is not PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, ownDB, owner(), name, hash())
+				Expect(ownSvc.Unapproved(ctx, ownDB)).To(ContainElement(name))
+			},
+			Entry("Argon2id", func() []byte { return argon2idHash(8, 1) }),
+			Entry("bcrypt", func() []byte {
+				return MustSucceed(
+					bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
+				)
+			}),
+		)
+		DescribeTable(
+			"Should not name a user whose hash is PBKDF2",
+			func(ctx SpecContext, hash func() []byte) {
+				name := uuid.New().String()
+				createHash(ctx, ownDB, owner(), name, hash())
+				Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
+			},
+			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
+			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
+		)
+		It("Should skip a record it cannot decrypt and name the others", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, ownDB, owner(), name, argon2idHash(8, 1))
+			Expect(gorp.WrapWriter[password.Key, *password.Password](ownDB).Set(
+				ctx,
+				&password.Password{
+					Key:      uuid.New(),
+					Subject:  owner(),
+					Username: "unreadable",
+					Hash:     []byte("not sealed"),
+				},
+			)).To(Succeed())
+			names, err := ownSvc.Unapproved(ctx, ownDB)
+			Expect(err).To(MatchError(ContainSubstring("decrypt the stored hash")))
+			Expect(names).To(ContainElement(name))
+			Expect(names).ToNot(ContainElement("unreadable"))
+		})
+		It("Should not name a user that the service hashed", func(ctx SpecContext) {
+			ownUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, *user.User]{
+					DB:   ownDB,
+					Name: string(resource.TypeUser),
+				},
+			))
+			u := user.User{Key: uuid.New(), Name: "subject"}
+			Expect(ownUsers.NewCreate().Entry(&u).Exec(ctx, ownDB)).To(Succeed())
+			name := uuid.New().String()
+			Expect(ownDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return ownSvc.NewWriter(tx).
+					Set(ctx, u.ResourceID(), name, hash(ownSvc, "p"))
+			})).To(Succeed())
+			Expect(ownSvc.Unapproved(ctx, ownDB)).ToNot(ContainElement(name))
+		})
+	})
 	Describe("Subject", func() {
 		It("Should delete the password when the subject is deleted", func(
 			ctx SpecContext,
@@ -461,20 +538,22 @@ var _ = Describe("Service", func() {
 
 var _ = Describe("Hash slots", func() {
 	var (
-		svc   *password.Service
-		slow  string
-		known string
+		svc      *password.Service
+		changing *changingAEAD
+		holder   string
+		known    string
 	)
 	BeforeEach(func(ctx SpecContext) {
+		changing = &changingAEAD{AEAD: aead}
 		svc = MustOpen(password.OpenService(ctx, password.ServiceConfig{
-			Cipher:              aead,
+			Cipher:              changing,
 			DB:                  db,
 			WeakHashes:          new(true),
 			MaxConcurrentHashes: 1,
 			HashWait:            50 * time.Millisecond,
 		}))
-		slow = uuid.New().String()
-		createHash(ctx, db, subject(), slow, argon2idHash(64*1024, 8))
+		holder = uuid.New().String()
+		createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
 		known = uuid.New().String()
 		bob := subject()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -482,23 +561,18 @@ var _ = Describe("Hash slots", func() {
 		})).To(Succeed())
 	})
 	DescribeTable(
-		"Should fail while a slow check holds the only slot",
+		"Should fail while another check holds the only slot",
 		func(
 			ctx SpecContext,
 			attempt func(context.Context) error,
 			expected error,
 		) {
-			done := make(chan struct{})
-			go func() {
-				defer GinkgoRecover()
-				defer close(done)
-				Expect(svc.Authenticate(ctx, proof(slow, "wrong"))).Error().
-					To(MatchError(auth.ErrInvalidCredentials))
-			}()
-			Eventually(func() error { return attempt(ctx) }).
-				WithPolling(time.Millisecond).
-				Should(MatchError(expected))
-			Eventually(done).WithTimeout(time.Minute).Should(BeClosed())
+			changing.change = func() {
+				Expect(attempt(ctx)).To(MatchError(expected))
+			}
+			Expect(svc.Authenticate(ctx, proof(holder, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(changing.change).To(BeNil())
 			Expect(svc.Authenticate(ctx, proof("nobody", "p"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		},
@@ -546,6 +620,37 @@ var _ = Describe("Hash slots", func() {
 			To(Equal(alice))
 		Expect(storedHash(ctx, svc, alice)).To(HavePrefix("$pbkdf2-sha512$"))
 	})
+})
+
+var _ = Describe("Hash wait", func() {
+	It(
+		"Should return the context error when the context ended and the wait expired",
+		func(ctx SpecContext) {
+			changing := &changingAEAD{AEAD: aead}
+			svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				Cipher:              changing,
+				DB:                  db,
+				WeakHashes:          new(true),
+				MaxConcurrentHashes: 1,
+				HashWait:            time.Nanosecond,
+			}))
+			holder := uuid.New().String()
+			createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			changing.change = func() {
+				// The ended context and the expired wait are both ready, and the
+				// wait picks one at random, so the attempt repeats.
+				for range 100 {
+					Expect(svc.Authenticate(cancelled, proof("nobody", "p"))).Error().
+						To(MatchError(context.Canceled))
+				}
+			}
+			Expect(svc.Authenticate(ctx, proof(holder, "wrong"))).Error().
+				To(MatchError(auth.ErrInvalidCredentials))
+			Expect(changing.change).To(BeNil())
+		},
+	)
 })
 
 var _ = Describe("Hash strength", func() {
@@ -762,12 +867,18 @@ var _ = Describe("Hash encryption", func() {
 		func(ctx SpecContext, hash []byte) {
 			oldDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(oldDB.Run)
-			p := password.Password{
-				Key: uuid.New(),
-				Subject: resource.ID{
-					Type: resource.TypeUser,
-					Key:  uuid.New().String(),
+			oldUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, *user.User]{
+					DB:   oldDB,
+					Name: string(resource.TypeUser),
 				},
+			))
+			u := user.User{Key: uuid.New(), Name: "old"}
+			Expect(oldUsers.NewCreate().Entry(&u).Exec(ctx, oldDB)).To(Succeed())
+			p := password.Password{
+				Key:      uuid.New(),
+				Subject:  u.ResourceID(),
 				Username: "old",
 				Hash:     hash,
 			}
@@ -825,7 +936,8 @@ var _ = Describe("Hash encryption", func() {
 })
 
 // changingAEAD runs change before the first Open, the step of a login that comes after
-// it reads the stored password and before it stores the password again.
+// it reads the stored password and before it stores the password again. The login
+// holds its hash slot while change runs.
 type changingAEAD struct {
 	cipher.AEAD
 	change func()

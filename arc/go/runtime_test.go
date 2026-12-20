@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -157,7 +159,13 @@ func newProgramHarness(
 ) *runtimeHarness {
 	GinkgoHelper()
 	nodeState := MustSucceed(node.New(prog.IR))
-	channelState := channels.NewProgramState(channelDigests)
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	channelState := channels.NewProgramState(
+		channelDigests,
+		channels.NewGroups(channelDigests, outputs),
+	)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
 	authorityState := &control.ProgramState{}
@@ -240,7 +248,9 @@ func (h *runtimeHarness) Tick(ctx context.Context, elapsed telem.TimeSpan) {
 	}
 	h.cycleNow = cycle.Now
 	h.timeMod.SetNow(cycle.Now)
-	h.clock.Advance(h.scheduler.Next(ctx, cycle))
+	reserved := h.scheduler.Next(ctx, cycle)
+	h.clock.Advance(reserved)
+	h.channelState.SetReserved(reserved)
 }
 
 func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {
@@ -265,8 +275,8 @@ func (h *runtimeHarness) IngestIndexed(
 	dataKey uint32,
 	data telem.Series,
 ) {
-	timestamps.Alignment = h.alignment
-	data.Alignment = h.alignment
+	timestamps.Alignment, timestamps.Clock = h.alignment, indexKey
+	data.Alignment, data.Clock = h.alignment, indexKey
 	h.alignment += telem.Alignment(data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(indexKey, timestamps)

@@ -12,41 +12,10 @@ package confluence
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
 )
-
-// abstractMultiSource sends values to many Inlets. It does not define Flow. The
-// concrete segments that wrap it, such as DeltaMultiplier, do.
-type abstractMultiSource[V Value] struct {
-	Out []Inlet[V]
-}
-
-// OutTo implements the Source interface. An inlet given more than once is held once, so
-// the source sends each value to it and closes it once.
-func (ams *abstractMultiSource[V]) OutTo(
-	inlets ...Inlet[V],
-) {
-	for _, inlet := range inlets {
-		if !slices.Contains(ams.Out, inlet) {
-			ams.Out = append(ams.Out, inlet)
-		}
-	}
-}
-
-// SendToEach sends the provided value to each Inlet in the Source.
-func (ams *abstractMultiSource[V]) SendToEach(ctx context.Context, v V) error {
-	for _, inlet := range ams.Out {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case inlet.Inlet() <- v:
-		}
-	}
-	return nil
-}
 
 // AbstractUnarySource is a basic implementation of a Source that sends values to a
 // single Outlet. The user can define a custom Flow method if they wish to
@@ -111,15 +80,6 @@ func (aas *AbstractAddressableSource[O]) Send(
 		return address.NewTargetNotFoundError(target)
 	}
 	return signal.SendUnderContext(ctx, inlet.Inlet(), v)
-}
-
-func (aas *AbstractAddressableSource[O]) SendToEach(ctx context.Context, v O) error {
-	for _, inlet := range aas.Out {
-		if err := signal.SendUnderContext(ctx, inlet.Inlet(), v); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // CloseInlets closes all Inlets provided to AbstractAddressableSource.OutTo.

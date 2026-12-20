@@ -32,29 +32,13 @@ var _ = Describe("Garbage Collection", func() {
 				dataDB   *unary.DB
 				dataFS   fs.FS
 				indexDB  *unary.DB
-				indexFS  fs.FS
 				dataKey  channel.Key = 2
 				indexKey channel.Key = 3
 			)
 			Describe("Garbage collection without threshold", func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs := openFS()
-					indexFS = MustSucceed(fs.Sub("index"))
-					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: indexFS,
-						Channel: channel.Channel{
-							Key:      indexKey,
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-							Index:    indexKey,
-						},
-						FileSize:        899 * telem.Byte,
-						GCThreshold:     math.SmallestNonzeroFloat32,
-						Instrumentation: PanicLogger(),
-					}))
-					dataFS = MustSucceed(fs.Sub("data"))
-					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: dataFS,
+					indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,
@@ -63,8 +47,8 @@ var _ = Describe("Garbage Collection", func() {
 						FileSize:        899 * telem.Byte,
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
-					}))
-					dataDB.SetIndex(indexDB.Index())
+					})
+					dataFS = MustSucceed(fs.Sub("data"))
 				})
 
 				It(
@@ -79,7 +63,7 @@ var _ = Describe("Garbage Collection", func() {
 								index[j] = telem.TimeStamp(i*10 + j)
 							}
 							Expect(
-								unary.Write(
+								testutil.WriteUnary(
 									ctx,
 									indexDB,
 									telem.TimeStamp(i*10)*telem.SecondTS,
@@ -87,7 +71,7 @@ var _ = Describe("Garbage Collection", func() {
 								),
 							).To(Succeed())
 							Expect(
-								unary.Write(
+								testutil.WriteUnary(
 									ctx,
 									dataDB,
 									telem.TimeStamp(i*10)*telem.SecondTS,
@@ -146,21 +130,7 @@ var _ = Describe("Garbage Collection", func() {
 			Describe("GC with threshold and many files", func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs := openFS()
-					indexFS = MustSucceed(fs.Sub("index"))
-					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: indexFS,
-						Channel: channel.Channel{
-							Key:      indexKey,
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-							Index:    indexKey,
-						},
-						FileSize:        50 * telem.Byte,
-						Instrumentation: PanicLogger(),
-					}))
-					dataFS = MustSucceed(fs.Sub("data"))
-					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: dataFS,
+					indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,
@@ -169,13 +139,13 @@ var _ = Describe("Garbage Collection", func() {
 						GCThreshold:     0.5,
 						FileSize:        50 * telem.Byte,
 						Instrumentation: PanicLogger(),
-					}))
-					dataDB.SetIndex(indexDB.Index())
+					})
+					dataFS = MustSucceed(fs.Sub("data"))
 				})
 
 				Specify("Only some files GC", func(ctx SpecContext) {
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							10*telem.SecondTS,
@@ -193,7 +163,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							20*telem.SecondTS,
@@ -201,7 +171,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							30*telem.SecondTS,
@@ -222,7 +192,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							indexDB,
 							50*telem.SecondTS,
@@ -231,7 +201,7 @@ var _ = Describe("Garbage Collection", func() {
 					).To(Succeed())
 
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							10*telem.SecondTS,
@@ -239,7 +209,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							20*telem.SecondTS,
@@ -247,7 +217,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							30*telem.SecondTS,
@@ -309,7 +279,7 @@ var _ = Describe("Garbage Collection", func() {
 
 					By("Writing more data")
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							50*telem.SecondTS,
@@ -317,7 +287,7 @@ var _ = Describe("Garbage Collection", func() {
 						),
 					).To(Succeed())
 					Expect(
-						unary.Write(
+						testutil.WriteUnary(
 							ctx,
 							dataDB,
 							17*telem.SecondTS,
@@ -372,22 +342,7 @@ var _ = Describe("Garbage Collection", func() {
 			Describe("Collecting while deleting", func() {
 				BeforeEach(func(ctx SpecContext) {
 					fs := openFS()
-					indexFS = MustSucceed(fs.Sub("index"))
-					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: indexFS,
-						Channel: channel.Channel{
-							Key:      indexKey,
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-							Index:    indexKey,
-						},
-						FileSize:        3600 * telem.Byte,
-						GCThreshold:     math.SmallestNonzeroFloat32,
-						Instrumentation: PanicLogger(),
-					}))
-					dataFS = MustSucceed(fs.Sub("data"))
-					dataDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: dataFS,
+					indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 						Channel: channel.Channel{
 							Key:      dataKey,
 							DataType: telem.Int64T,
@@ -396,8 +351,8 @@ var _ = Describe("Garbage Collection", func() {
 						FileSize:        3600 * telem.Byte,
 						GCThreshold:     math.SmallestNonzeroFloat32,
 						Instrumentation: PanicLogger(),
-					}))
-					dataDB.SetIndex(indexDB.Index())
+					})
+					dataFS = MustSucceed(fs.Sub("data"))
 				})
 
 				// Collection moves the surviving domains to the front of their file. A
@@ -422,13 +377,13 @@ var _ = Describe("Garbage Collection", func() {
 								timestamps[j] = telem.TimeStamp(10*i + 10 + j)
 							}
 							start := telem.TimeStamp(10*i+10) * telem.SecondTS
-							Expect(unary.Write(
+							Expect(testutil.WriteUnary(
 								ctx,
 								indexDB,
 								start,
 								telem.NewSeriesSecondsTSV(timestamps...),
 							)).To(Succeed())
-							Expect(unary.Write(
+							Expect(testutil.WriteUnary(
 								ctx,
 								dataDB,
 								start,

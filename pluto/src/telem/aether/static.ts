@@ -253,13 +253,6 @@ export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
   valueType: "series",
 });
 
-export const iterativeArray = (props: IterativeArrayProps): SeriesSourceSpec => ({
-  type: IterativeSeries.TYPE,
-  props,
-  variant: "source",
-  valueType: "series",
-});
-
 export const fixedNumber = (value: number): NumberSourceSpec => ({
   type: FixedNumber.TYPE,
   props: value,

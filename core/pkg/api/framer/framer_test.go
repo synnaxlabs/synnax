@@ -926,7 +926,7 @@ var _ = Describe("Framer", func() {
 			var key apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				key, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, root.ResourceID(), "Test stand", 0)
+					Create(ctx, root.ResourceID(), "Test stand", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
@@ -943,7 +943,7 @@ var _ = Describe("Framer", func() {
 					return err
 				}
 				key, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, r.ResourceID(), "Driver", 0)
+					Create(ctx, r.ResourceID(), "Driver", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: r.ResourceID(), Credential: key.Key}
@@ -1187,6 +1187,8 @@ var _ = Describe("Framer", func() {
 						api     *apiframer.Service
 						idx     channel.Channel
 						indexed channel.Channel
+						keys    channel.Keys
+						ack     apiframer.WriterResponse
 					)
 					BeforeEach(func(ctx SpecContext) {
 						st = DeferClose(storagetestutil.OpenLayer(
@@ -1239,6 +1241,7 @@ var _ = Describe("Framer", func() {
 						Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
 							return l.Channel.NewWriter(tx).Create(ctx, &indexed)
 						})).To(Succeed())
+						keys = channel.Keys{indexed.Key()}
 					})
 					// open opens a writer of indexed at 10s through the API, for a user
 					// that may create the channels of creatable. It returns the client
@@ -1274,16 +1277,102 @@ var _ = Describe("Framer", func() {
 						Expect(client.Send(apiframer.WriterRequest{
 							Config: apiframer.WriterConfig{
 								ControlSubject: control.Subject{Name: "indexed"},
-								Keys:           channel.Keys{indexed.Key()},
+								Keys:           keys,
 								Start:          10 * telem.SecondTS,
 								Authorities:    []uint32{uint32(authority)},
 							},
 						})).To(Succeed())
+						ack = MustSucceed(client.Receive())
 						Expect(
-							client.Receive(),
+							ack,
 						).To(HaveField("Command", svcframer.WriterCommandOpen))
 						return client, done
 					}
+					Describe("The clocks of the open reply", func() {
+						// closeWriter ends the writer that open started.
+						closeWriter := func(
+							client freighter.ClientStream[
+								apiframer.WriterRequest,
+								apiframer.WriterResponse,
+							],
+							done chan error,
+						) {
+							GinkgoHelper()
+							Expect(client.CloseSend()).To(Succeed())
+							Eventually(
+								done,
+							).WithTimeout(5 * time.Second).
+								Should(Receive(BeNil()))
+						}
+						It(
+							"Should hold the index that the user may write",
+							func(ctx SpecContext) {
+								client, done := open(ctx, 100, indexed, idx)
+								Expect(ack.Clocks).To(Equal(channel.Keys{idx.Key()}))
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should leave out an index that the user may not write",
+							func(ctx SpecContext) {
+								client, done := open(ctx, 100, indexed)
+								Expect(ack.Clocks).To(BeEmpty())
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should hold an index of the open list once",
+							func(ctx SpecContext) {
+								keys = channel.Keys{indexed.Key(), idx.Key()}
+								client, done := open(ctx, 100, indexed, idx)
+								Expect(ack.Clocks).To(Equal(channel.Keys{idx.Key()}))
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should give a virtual channel no clock",
+							func(ctx SpecContext) {
+								virtual := channel.Channel{
+									Name:     UniqueChannelName(),
+									DataType: telem.Float64T,
+									Virtual:  true,
+								}
+								Expect(nodeDB.WithTx(ctx, func(tx gorp.Tx) error {
+									return l.Channel.NewWriter(tx).Create(ctx, &virtual)
+								})).To(Succeed())
+								keys = channel.Keys{virtual.Key()}
+								client, done := open(ctx, 100, virtual)
+								Expect(ack.Clocks).To(BeEmpty())
+								closeWriter(client, done)
+							},
+						)
+						It(
+							"Should give a calculated channel no clock",
+							func(ctx SpecContext) {
+								calc := MustSucceed(calctestutil.Creator{
+									DB:          nodeDB,
+									Channel:     l.Channel,
+									Calculation: l.Calculation,
+								}.Create(ctx, calctestutil.Calculation{
+									Name: UniqueChannelName(),
+									Expression: fmt.Sprintf(
+										"return %s * 2",
+										indexed.Name,
+									),
+								}))
+								Expect(calc.Index()).ToNot(BeZero())
+								var index channel.Channel
+								Expect(l.Channel.NewRetrieve().
+									Where(channel.MatchKeys(calc.Index())).
+									Entry(&index).
+									Exec(ctx, nodeDB)).To(Succeed())
+								keys = channel.Keys{calc.Key()}
+								client, done := open(ctx, 100, calc, index)
+								Expect(ack.Clocks).To(BeEmpty())
+								closeWriter(client, done)
+							},
+						)
+					})
 					// openHolder opens a writer of idx at 10s that writes stamps and
 					// commits them.
 					openHolder := func(

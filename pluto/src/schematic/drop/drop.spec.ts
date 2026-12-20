@@ -29,15 +29,14 @@ const binding = (key: number, command?: number): schematic.StateBinding =>
     source: { type: "channel", key, command },
   });
 
-describe("Drop.configsOf", () => {
-  it("should make a value for a numeric channel, labeled with its name", () => {
+describe("Drop.symbolsOf", () => {
+  it("should make a value for a numeric channel, named after it", () => {
     const ch = createChannel("pressure");
-    expect(Drop.configsOf([ch])).toEqual([
-      Node.createConfig({
-        variant: "value",
-        label: { label: "pressure" },
-        channel: ch.key,
-      }),
+    expect(Drop.symbolsOf([ch])).toEqual([
+      {
+        name: "pressure",
+        config: Node.createConfig({ variant: "value", channel: ch.key }),
+      },
     ]);
   });
 
@@ -45,25 +44,23 @@ describe("Drop.configsOf", () => {
     "should make a string display for a %s channel",
     (dataType) => {
       const ch = createChannel("status", dataType);
-      expect(Drop.configsOf([ch])).toEqual([
-        Node.createConfig({
-          variant: "string_display",
-          label: { label: "status" },
-          channel: ch.key,
-        }),
+      expect(Drop.symbolsOf([ch])).toEqual([
+        {
+          name: "status",
+          config: Node.createConfig({ variant: "string_display", channel: ch.key }),
+        },
       ]);
     },
   );
 
   it("should make a value for a lone uint8 channel", () => {
-    expect(Drop.configsOf([createChannel("count", DataType.UINT8)])[0].variant).toBe(
-      "value",
-    );
+    const [{ config }] = Drop.symbolsOf([createChannel("count", DataType.UINT8)]);
+    expect(config.variant).toBe("value");
   });
 
   it("should make nothing for an index channel or a UUID channel", () => {
     expect(
-      Drop.configsOf([
+      Drop.symbolsOf([
         createChannel("time", DataType.TIMESTAMP, true),
         createChannel("id", DataType.UUID),
       ]),
@@ -73,12 +70,12 @@ describe("Drop.configsOf", () => {
   it("should make one valve for a uint8 command and state pair", () => {
     const cmd = createChannel("ox_vlv_cmd", DataType.UINT8);
     const state = createChannel("ox_vlv_state", DataType.UINT8);
-    const [config, ...rest] = Drop.configsOf([cmd, state]);
+    const [{ name, config }, ...rest] = Drop.symbolsOf([cmd, state]);
     expect(rest).toEqual([]);
+    expect(name).toBe("ox_vlv");
     expect(config).toMatchObject({
       variant: "symbol",
       spec: { type: "builtin", name: "gate_valve" },
-      label: { label: "ox_vlv" },
       states: [binding(state.key, cmd.key)],
     });
     expect(VALVE?.states[0].key).toBe("active");
@@ -87,52 +84,53 @@ describe("Drop.configsOf", () => {
   it("should make one setpoint for a pair of another numeric data type", () => {
     const state = createChannel("press_state", DataType.FLOAT32);
     const cmd = createChannel("press_cmd", DataType.FLOAT32);
-    expect(Drop.configsOf([state, cmd])).toEqual([
-      Node.createConfig({
-        variant: "setpoint",
-        label: { label: "press" },
-        stateChannel: state.key,
-        commandChannel: cmd.key,
-      }),
+    expect(Drop.symbolsOf([state, cmd])).toEqual([
+      {
+        name: "press",
+        config: Node.createConfig({
+          variant: "setpoint",
+          stateChannel: state.key,
+          commandChannel: cmd.key,
+        }),
+      },
     ]);
   });
 
   it("should not pair channels of different data types", () => {
-    const configs = Drop.configsOf([
+    const symbols = Drop.symbolsOf([
       createChannel("a_cmd", DataType.UINT8),
       createChannel("a_state", DataType.FLOAT32),
     ]);
-    expect(configs.map((c) => c.variant)).toEqual(["value", "value"]);
+    expect(symbols.map((s) => s.config.variant)).toEqual(["value", "value"]);
   });
 
   it("should pair only a _cmd channel with a _state channel", () => {
-    const configs = Drop.configsOf([
+    const symbols = Drop.symbolsOf([
       createChannel("a_cmd", DataType.UINT8),
       createChannel("a", DataType.UINT8),
     ]);
-    expect(configs.map((c) => c.variant)).toEqual(["value", "value"]);
+    expect(symbols.map((s) => s.config.variant)).toEqual(["value", "value"]);
   });
 
   it("should not pair string channels", () => {
-    const configs = Drop.configsOf([
+    const symbols = Drop.symbolsOf([
       createChannel("msg_cmd", DataType.STRING),
       createChannel("msg_state", DataType.STRING),
     ]);
-    expect(configs.map((c) => c.variant)).toEqual(["string_display", "string_display"]);
+    expect(symbols.map((s) => s.config.variant)).toEqual([
+      "string_display",
+      "string_display",
+    ]);
   });
 
   it("should keep the order of the channels, with a pair at its first channel", () => {
-    const configs = Drop.configsOf([
+    const symbols = Drop.symbolsOf([
       createChannel("temp"),
       createChannel("vlv_state", DataType.UINT8),
       createChannel("log", DataType.STRING),
       createChannel("vlv_cmd", DataType.UINT8),
     ]);
-    expect(configs.map((c) => ("label" in c ? c.label.label : null))).toEqual([
-      "temp",
-      "vlv",
-      "log",
-    ]);
+    expect(symbols.map((s) => s.name)).toEqual(["temp", "vlv", "log"]);
   });
 });
 

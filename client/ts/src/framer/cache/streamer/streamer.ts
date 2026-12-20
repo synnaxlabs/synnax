@@ -590,19 +590,37 @@ export class Multiplexed {
         if (this.connMu.closed) return;
         ins?.L.error("failed to update streamer", { error: e });
         const failure = status.fromException(e, "Failed to stream channel");
-        if (isDefinitive(e) && fresh.length > 0) {
-          // One of the new keys caused the rejection. Retry with one of them, and
-          // return the rest one at a time, until the culprit fails alone.
-          if (fresh.length === 1) {
+        if (isDefinitive(e)) {
+          // Retry with one of the new keys, and return the rest one at a time, until
+          // the culprit fails alone.
+          if (fresh.length > 1) {
+            this.deferred.push(...fresh.slice(1));
+            this.reconcileNow();
+            return;
+          }
+          let sentPass: boolean;
+          try {
+            sentPass = await this.sentKeysPass();
+          } catch (err) {
+            if (this.connMu.closed) return;
+            ins?.L.error("failed to update streamer", { error: err });
+            retry = true;
+            return;
+          }
+          if (fresh.length === 1 && sentPass) {
             this.rejected.set(fresh[0], errors.fromUnknown(e));
             this.setStatus(fresh[0], failure);
             this.settleAckWaiters();
             this.releaseDeferred();
-          } else {
-            this.deferred.push(...fresh.slice(1));
-            this.reconcileNow();
+            return;
           }
-          return;
+          // A key the stream carries caused the rejection, as when its channel was
+          // deleted, so every key narrows again on a new stream.
+          if (!sentPass) {
+            await this.releaseStream();
+            this.endStream();
+            return;
+          }
         }
         desired.forEach((key) => {
           if (!this.sentKeys.has(key)) this.setStatus(key, failure);
@@ -672,12 +690,34 @@ export class Multiplexed {
         this.runLoop = null;
         this.streamAbort = null;
         this.setAcked(new Set());
-        this.flushBuffers(this.sentKeys);
-        this.drop();
-        this.sentKeys = new Set();
-        this.sentUntimed = new Set();
-        this.reconcileNow();
+        this.endStream();
       }
+    }
+  }
+
+  // Marks the keys of a stream that ended while demand remains as lost, and opens a new
+  // stream with every demanded key.
+  private endStream(): void {
+    this.flushBuffers(this.sentKeys);
+    this.drop();
+    this.sentKeys = new Set();
+    this.sentUntimed = new Set();
+    this.reconcileNow();
+  }
+
+  // Returns false when the Core rejects the keys the stream carries now. Throws any
+  // other failure.
+  private async sentKeysPass(): Promise<boolean> {
+    if (this.streamer == null || this.sentKeys.size === 0) return true;
+    try {
+      await this.streamer.update(Array.from(this.sentKeys), {
+        waitForAck: true,
+        untimedKeys: Array.from(this.sentUntimed),
+      });
+      return true;
+    } catch (e) {
+      if (isDefinitive(e)) return false;
+      throw errors.fromUnknown(e);
     }
   }
 }

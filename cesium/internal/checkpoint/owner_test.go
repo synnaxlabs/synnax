@@ -161,10 +161,16 @@ var _ = Describe("Owner", func() {
 			func(c *checkpoint.Config) { c.OnFailed = nil },
 			"on_failed",
 		),
-		Entry("executor", func(c *checkpoint.Config) { c.Executor = nil }, "executor"),
+		Entry(
+			"a negative cache size",
+			func(c *checkpoint.Config) { c.CacheSize = -1 },
+			"cache_size",
+		),
 	)
 
-	It("Should run the queued work when ctx ends before Run takes it", func() {
+	DescribeTable("Should run the queued work when ctx ends before Run takes it", func(
+		exec func(func()),
+	) {
 		fs := xfs.NewMem()
 		prepared, failed := &calls{}, &calls{}
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
@@ -172,7 +178,7 @@ var _ = Describe("Owner", func() {
 			LogSize:    logSize,
 			OnPrepared: prepared.on,
 			OnFailed:   failed.on,
-			Executor:   goExec,
+			Executor:   exec,
 		}))
 		c.Prepare(4)
 		c.Head(3, sample(2))
@@ -184,7 +190,10 @@ var _ = Describe("Owner", func() {
 		Expect(failed.generations).To(BeEmpty())
 		Expect(readErr(fs, 3)).To(Succeed())
 		Expect(fs.Exists(log.Name(4))).To(BeTrue())
-	})
+	},
+		Entry("on the executor", goExec),
+		Entry("on the goroutine of Run without an executor", nil),
+	)
 
 	It("Should run the work that comes after ctx ends until After closes", func() {
 		fs := xfs.NewMem()

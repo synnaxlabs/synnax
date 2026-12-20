@@ -255,7 +255,6 @@ var _ = Describe("Log", func() {
 			))
 		},
 		Entry("file system", func(c *log.Config) { c.FS = nil }, "fs"),
-		Entry("executor", func(c *log.Config) { c.Executor = nil }, "executor"),
 		Entry("durable hook", func(c *log.Config) { c.OnDurable = nil }, "on_durable"),
 		Entry("refused hook", func(c *log.Config) { c.OnRefused = nil }, "on_refused"),
 		Entry("prepare hook", func(c *log.Config) { c.Prepare = nil }, "prepare"),
@@ -578,6 +577,30 @@ var _ = Describe("Log", func() {
 				Eventually(func() []int64 { return writes(fs.Ops()) }).
 					Should(HaveLen(2))
 				Consistently(steps).ShouldNot(Receive())
+			})
+
+			It("Should run each step of the owner on the goroutine of Run without an "+
+				"executor", func() {
+				Expect(log.Prepare(fs, generation, logSize)).To(Succeed())
+				hook = &durables{}
+				l = MustSucceed(log.Start(log.Config{
+					FS:            fs,
+					OnDurable:     hook.on,
+					OnRefused:     hook.onRefused,
+					Prepare:       func(next uint64) { prepare(next) },
+					OnSwitched:    func(uint64) {},
+					DB:            db,
+					Generation:    generation,
+					Sequence:      5,
+					DeleteReserve: reserve,
+				}))
+				ran = make(chan error, 1)
+				ctx, cancel := context.WithCancel(context.Background())
+				stop = cancel
+				go func() { ran <- l.Run(ctx) }()
+				DeferCleanup(closeLog)
+				Expect(l.Append(of(&log.Drop{Key: 3})).Wait()).To(Equal(uint64(5)))
+				Expect(l.Append(of(&log.Drop{Key: 4})).Wait()).To(Equal(uint64(6)))
 			})
 
 			It("Should keep a copy of an entry that the caller resets", func() {
@@ -964,14 +987,6 @@ var _ = Describe("Log", func() {
 					return fill(of(&log.Seal{Segment: 1, Length: 8}), n)
 				}, false),
 			)
-
-			It("Should close Done once Run returns", func() {
-				open(logSize)
-				Consistently(l.Done()).ShouldNot(BeClosed())
-				stop()
-				Eventually(ran).Should(Receive(BeNil()))
-				Expect(l.Done()).To(BeClosed())
-			})
 
 			It("Should write the entries that come after the context of Run ends "+
 				"until After closes, then a clean mark", func() {

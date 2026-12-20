@@ -249,7 +249,7 @@ The Driver no longer finds a device that it found before.
 <Problem.Body>
 <Problem.Cause>
 
-The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, or serial device.
+The Driver cannot connect to a Modbus, OPC UA, HTTP, TCP, WebSocket, or serial device.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -349,6 +349,25 @@ If the task was running, it keeps running with its old configuration.
 <Problem.Fix>
 
 Review the task in the task tab, then start it again.
+
+</Problem.Fix>
+</Problem.Body>
+
+### `Dropped command` or `Skipped earlier commands`
+
+<Problem.Body>
+<Problem.Cause>
+
+The hardware took no commands for a time, such as after a lost connection. A write task
+drops a command that waited more than 5 seconds, and sends only the newest command of
+each channel. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
+
+</Problem.Cause>
+<Problem.Fix>
+
+Fix the connection. Check the state of the hardware, then send the command again. The
+warning clears when the hardware takes a command on each channel that it names.
 
 </Problem.Fix>
 </Problem.Body>

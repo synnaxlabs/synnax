@@ -207,7 +207,7 @@ func (c cutover) moveChassis(
 		if modules, err = c.detachModules(ctx, next.Key); err != nil {
 			return err
 		}
-		if err = w.Delete(ctx, next.Key); err != nil {
+		if err := w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
 	}
@@ -218,18 +218,15 @@ func (c cutover) moveChassis(
 		return err
 	}
 	next.Key, next.Group = legacy.TypedKey(d.Key), g
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
+	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[chassis.StatusDetails],
+	return legacy.CarryStatus[chassis.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -325,7 +322,7 @@ func (c cutover) moveDevice(
 		return nil
 	}
 	var found []device.Device
-	if err = c.svc.Devices.NewRetrieve().
+	if err := c.svc.Devices.NewRetrieve().
 		Where(sameHardware(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
@@ -339,7 +336,7 @@ func (c cutover) moveDevice(
 		if found[0].Alias != "" {
 			next.Alias = found[0].Alias
 		}
-		if err = w.Delete(ctx, found[0].Key); err != nil {
+		if err := w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
 	}
@@ -353,14 +350,11 @@ func (c cutover) moveDevice(
 		return err
 	}
 	next.Key = legacy.TypedKey(d.Key)
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[device.StatusDetails],
+	return legacy.CarryStatus[device.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -375,21 +369,6 @@ func sameHardware(d device.Device) device.Filter {
 		device.MatchRacks(d.Rack),
 		device.MatchHasSerial(false),
 	)
-}
-
-func (c cutover) finish(
-	ctx context.Context,
-	d legacy.Device,
-	id resource.ID,
-	carry func(
-		context.Context,
-		gorp.Tx,
-		*status.Service,
-		legacy.Key,
-		resource.ID,
-	) error,
-) error {
-	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 
 func optional(k channel.Key) *channel.Key {

@@ -18,7 +18,6 @@ import { describe, expect, it } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
-import { General } from "@/schematic/node/general";
 import { StringDisplay } from "@/schematic/node/general/stringDisplay";
 import { Primitive } from "@/schematic/node/general/stringDisplay/primitive";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
@@ -109,9 +108,10 @@ describe("StringDisplay", () => {
   });
 
   // Console's StaticSymbolList filters by group, so a symbol missing from
-  // GROUP.symbols is reachable only through search.
+  // its group is reachable only through search.
   it("should be listed in the general group", () => {
-    expect(General.GROUP.symbols).toContain("string_display");
+    const general = Node.GROUPS.find((g) => g.key === "general")?.symbols ?? [];
+    expect(general).toContain("string_display");
   });
 });
 
@@ -138,6 +138,8 @@ describe("StringDisplay.Symbol deleted channel", () => {
           <Display
             nodeKey="s1"
             selected={false}
+            name=""
+            onNameChange={() => {}}
             onConfigChange={() => {}}
             config={Node.createConfig({ variant: "string_display", channel: ch.key })}
           />
