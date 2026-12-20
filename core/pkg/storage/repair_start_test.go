@@ -384,6 +384,17 @@ var _ = Describe("A start on damaged time-series files", func() {
 		Expect(h.all()).To(BeEmpty())
 	})
 
+	It("Should repair a root whose heads are lost and whose log stays, and open with "+
+		"every sample", func(ctx SpecContext) {
+		for name := range files() {
+			if path.Ext(name) == ".head" {
+				Expect(os.Remove(filepath.Join(dir, "cesium", name))).To(Succeed())
+			}
+		}
+		Expect(start(ctx, false)).To(Equal(seconds(1, 2, 3, 4, 5)))
+		Expect(h.all()).To(ConsistOf(repaired(HaveField("Repaired", BeTrue()))))
+	})
+
 	Describe("inside an update", func() {
 		It("Should repair the files of an update that converts nothing, and leave "+
 			"files that the older version opens after an undo", func(ctx SpecContext) {

@@ -64,11 +64,11 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
-// OnPointerLog reports whether fs holds a database of the pointer log: a head, also an
-// incomplete one, or a part or a segment file whose heads and logs are lost. Any other
-// root is on the old layout: a backup of a root on the pointer log holds no file of fs,
-// and its restore leaves fs as it is. No DB may be open on fs.
-func OnPointerLog(fs xfs.FS) (bool, error) {
+// HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
+// an incomplete one, or a part or a segment file whose heads and logs are lost. Any
+// other root is on the old layout: a backup of a root on the pointer log holds no file
+// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+func HoldsPointerLog(fs xfs.FS) (bool, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
 		return false, err

@@ -117,7 +117,7 @@ func writeOldChannels(fs xfs.FS, chs ...cesium.Channel) {
 // backUpMeta copies the metadata files of the database in fs to backup.
 func backUpMeta(fs, backup xfs.FS) {
 	GinkgoHelper()
-	Expect(cesium.OnPointerLog(fs)).To(BeFalse())
+	Expect(cesium.HoldsPointerLog(fs)).To(BeFalse())
 	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
 		MustSucceed(backup.Sub(path.Dir(file)))
 		Expect(xfs.CopyFile(fs, backup, file)).To(Succeed())
@@ -187,14 +187,14 @@ var _ = Describe("Meta backup", func() {
 		)
 	})
 
-	Describe("OnPointerLog", func() {
-		It("Should report no head for an empty root", func() {
-			Expect(cesium.OnPointerLog(fs)).To(BeFalse())
+	Describe("HoldsPointerLog", func() {
+		It("Should report false for an empty root", func() {
+			Expect(cesium.HoldsPointerLog(fs)).To(BeFalse())
 		})
 
-		It("Should report no head for the old layout", func() {
+		It("Should report false for the old layout", func() {
 			writeOldChannels(fs, metaIndexCh)
-			Expect(cesium.OnPointerLog(fs)).To(BeFalse())
+			Expect(cesium.HoldsPointerLog(fs)).To(BeFalse())
 		})
 
 		It(
@@ -204,9 +204,9 @@ var _ = Describe("Meta backup", func() {
 				writeOldChannels(fs, metaIndexCh, metaDataCh)
 				db := openDBOnFS(ctx, fs)
 				Expect(db.Close(ctx)).To(Succeed())
-				Expect(cesium.OnPointerLog(fs)).To(BeTrue())
+				Expect(cesium.HoldsPointerLog(fs)).To(BeTrue())
 				MustSucceed(cesium.UndoPointerLog(fs))
-				Expect(cesium.OnPointerLog(fs)).To(BeFalse())
+				Expect(cesium.HoldsPointerLog(fs)).To(BeFalse())
 			},
 		)
 
@@ -214,7 +214,7 @@ var _ = Describe("Meta backup", func() {
 			Expect(
 				MustSucceed(fs.Open("0000000000000001.head", os.O_CREATE)).Close(),
 			).To(Succeed())
-			Expect(cesium.OnPointerLog(fs)).To(BeTrue())
+			Expect(cesium.HoldsPointerLog(fs)).To(BeTrue())
 		})
 
 		It("Should report the segment files of a root whose heads and logs are lost, "+
@@ -236,7 +236,7 @@ var _ = Describe("Meta backup", func() {
 					Expect(fs.Remove(info.Name())).To(Succeed())
 				}
 			}
-			Expect(cesium.OnPointerLog(fs)).To(BeTrue())
+			Expect(cesium.HoldsPointerLog(fs)).To(BeTrue())
 		})
 	})
 

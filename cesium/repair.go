@@ -139,9 +139,11 @@ type CommittedError struct {
 	Err error
 }
 
-func (e *CommittedError) Error() string { return e.Err.Error() }
+// Error implements error.
+func (e CommittedError) Error() string { return e.Err.Error() }
 
-func (e *CommittedError) Unwrap() error { return e.Err }
+// Unwrap returns Err.
+func (e CommittedError) Unwrap() error { return e.Err }
 
 // Revived is what a repair loads of a key from the parts older than its oldest log.
 type Revived struct {
@@ -256,7 +258,7 @@ const lostReason = "from a bad frame, so it may be wrong"
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
 // not repair, such as a root with logs where no head and no log header passes. It
 // returns a zero Report with each error. An error after the commit point is a
-// *CommittedError, which holds the report of the committed repair.
+// CommittedError, which holds the report of the committed repair.
 func Repair(
 	ctx context.Context,
 	dirname string,

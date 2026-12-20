@@ -1521,9 +1521,9 @@ var _ = Describe("Repair", func() {
 			MatchError(errAside),
 			MatchError(ContainSubstring("the repair committed")),
 			MatchError(func(err error) bool {
-				var committed *cesium.CommittedError
-				return errors.As(err, &committed) && committed.Report.Repaired
-			}, "a *cesium.CommittedError of a committed repair"),
+				committed, ok := errors.AsType[cesium.CommittedError](err)
+				return ok && committed.Report.Repaired
+			}, "a cesium.CommittedError of a committed repair"),
 			MatchError(ContainSubstring("copy "+log.Name(1))),
 		))
 		fs = disk
@@ -5874,9 +5874,9 @@ var _ = Describe("Repair", func() {
 				MatchError(errAside),
 				MatchError(ContainSubstring("the repair committed")),
 				MatchError(func(err error) bool {
-					var committed *cesium.CommittedError
-					return errors.As(err, &committed) && committed.Report.Repaired
-				}, "a *cesium.CommittedError of a committed repair"),
+					committed, ok := errors.AsType[cesium.CommittedError](err)
+					return ok && committed.Report.Repaired
+				}, "a cesium.CommittedError of a committed repair"),
 				MatchError(ContainSubstring("copy "+heads[len(heads)-1])),
 				Not(MatchError(ContainSubstring(part))),
 			))

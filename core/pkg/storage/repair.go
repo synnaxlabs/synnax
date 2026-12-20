@@ -70,6 +70,7 @@ func Adopt(
 // them.
 type RepairedError struct{ Report cesium.Report }
 
+// Error implements error.
 func (e RepairedError) Error() string {
 	return fmt.Sprintf(
 		"repaired damaged time-series files, and wrote storage log %d",
@@ -120,8 +121,7 @@ func repairAndOpen(
 		},
 		opts...,
 	)
-	var committed *cesium.CommittedError
-	if errors.As(err, &committed) {
+	if committed, ok := errors.AsType[cesium.CommittedError](err); ok {
 		rep = committed.Report
 	}
 	if err != nil && !rep.Repaired {
