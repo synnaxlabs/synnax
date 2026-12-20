@@ -51,7 +51,7 @@ var _ = Describe("Resync order check", func() {
 			if ctx.Value(deployMarker{}) == nil {
 				resyncs.Add(1)
 				if hold.CompareAndSwap(true, false) {
-					entered <- text
+					entered <- text.Raw
 					select {
 					case <-release:
 					case <-ctx.Done():
