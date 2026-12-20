@@ -21,8 +21,6 @@ import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
 import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
 
-export { addTime };
-
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
  * no channels.

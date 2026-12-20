@@ -49,8 +49,6 @@ class Member {
   joined = false;
   held: Timed[] = [];
   refs = 0;
-  // from is the first raw block the member's catch-up read must fetch, when known.
-  from: number | null = null;
   // fresh is true from a landing until the member places a streamed sample.
   fresh = false;
 
@@ -164,15 +162,13 @@ export class Joins {
 
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * of samples its read missed, of its first held sample, or of at, whichever is first.
-   * A stream drop never moves it back, since windows read the raw blocks they need
-   * before it.
+   * of its first held sample, or of at, whichever is first. A stream drop never moves
+   * it back, since windows read the raw blocks they need before it.
    */
   catchUpFrom(ch: channel.Key, at: TimeStamp): number {
-    let from = cacheBlock.rawTile(at);
+    const from = cacheBlock.rawTile(at);
     const m = this.members.get(ch);
     if (m == null) return from;
-    if (m.from != null) from = Math.min(from, m.from);
     const first = m.held.find(({ series }) => series.length > 0);
     if (first == null) return from;
     if (first.time != null && first.time.length > 0)
@@ -197,7 +193,6 @@ export class Joins {
       if (m == null || m.wait !== wait) return;
       m.joined = true;
       this.store.setHistoryless(key, historyless);
-      m.from = null;
       m.fresh = true;
       m.take().forEach((t) => this.place(m, t));
       // The stream owns the newest block the catch-up read filled, and closes it as

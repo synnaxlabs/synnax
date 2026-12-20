@@ -22,10 +22,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
-import { addTime } from "@/framer/adapter";
 import { join } from "@/framer/cache/join";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
 
 // Returns the stores a streamer writes into, with no join that can wait.

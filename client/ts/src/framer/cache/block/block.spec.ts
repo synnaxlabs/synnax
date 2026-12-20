@@ -53,29 +53,43 @@ describe("block", () => {
     });
   });
 
-  describe("sameSpace", () => {
+  describe("alignment space", () => {
+    // Returns the fetched series of clock 0 after the block takes a, then b.
+    const fill = (a: Series, b: Series): readonly Series[] => {
+      const block = new cacheBlock.Raw(3, 0);
+      block.fill([a], seconds(4));
+      block.fill([b], seconds(4));
+      return block.fetchedOf(0);
+    };
+
     it("should put series of one number with meeting spans in one space", () => {
       const a = createValues(
         blockAlignment(3, 0),
         [1, 2],
         seconds(1).range(seconds(3)),
       );
-      const b = createValues(blockAlignment(3, 2), [3], seconds(3).range(seconds(4)));
-      expect(cacheBlock.sameSpace(a, b)).toBe(false);
-      const c = createValues(blockAlignment(3, 2), [3], seconds(2).range(seconds(4)));
-      expect(cacheBlock.sameSpace(a, c)).toBe(true);
+      const b = createValues(
+        blockAlignment(3, 1),
+        [9, 3],
+        seconds(2).range(seconds(4)),
+      );
+      const [first, second, ...rest] = fill(a, b);
+      expect(rest).toHaveLength(0);
+      expect(first).toBe(a);
+      expect(second.alignment).toBe(blockAlignment(3, 2));
+      expect(Array.from(second)).toEqual([3]);
     });
 
     it("should put series of two numbers in two spaces", () => {
       const a = createValues(blockAlignment(3, 0), [1], seconds(1).range(seconds(3)));
       const b = createValues(blockAlignment(4, 0), [1], seconds(1).range(seconds(3)));
-      expect(cacheBlock.sameSpace(a, b)).toBe(false);
+      expect(fill(a, b)).toEqual([a, b]);
     });
 
     it("should put a series with no time range in each space of its number", () => {
       const a = createValues(blockAlignment(3, 0), [1], seconds(1).range(seconds(3)));
       const b = createValues(blockAlignment(3, 0), [1], TimeRange.ZERO);
-      expect(cacheBlock.sameSpace(a, b)).toBe(true);
+      expect(fill(a, b)).toEqual([a]);
     });
   });
 

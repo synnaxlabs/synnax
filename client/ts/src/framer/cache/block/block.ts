@@ -164,11 +164,9 @@ const byAlignment = (a: Series, b: Series): number =>
 const meets = (a: TimeRange, b: TimeRange): boolean =>
   a.isZero || b.isZero || a.overlapsWith(b);
 
-/**
- * @returns true when a and b are in one alignment space: the same number, and spans
- * that can hold the same stretch. A repeated number with other stamps is another space.
- */
-export const sameSpace = (a: Series, b: Series): boolean =>
+// Returns true when a and b are in one alignment space: the same number, and spans that
+// can hold the same stretch. A repeated number with other stamps is another space.
+const sameSpace = (a: Series, b: Series): boolean =>
   domainOf(a.alignment) === domainOf(b.alignment) && meets(a.timeRange, b.timeRange);
 
 // Adds the series to the ordered list of one clock's series. Samples the list holds

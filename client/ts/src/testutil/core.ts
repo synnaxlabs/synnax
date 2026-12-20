@@ -28,7 +28,8 @@ import {
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/errors";
 import { framer } from "@/framer";
-import { addTime, ReadAdapter } from "@/framer/adapter";
+import { ReadAdapter } from "@/framer/adapter";
+import { addTime } from "@/framer/testutil";
 import { query } from "@/query";
 
 // Samples per series in an unreduced read, matching an iterator response.

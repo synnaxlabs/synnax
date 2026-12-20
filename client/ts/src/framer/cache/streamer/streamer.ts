@@ -66,7 +66,6 @@ export type FrameHandler = (
   timeOf: join.TimeOf,
 ) => void;
 
-/** Receives per-key data-plane status transitions for demanded channels. */
 /** Returns the stamps frame holds for the series, or undefined when it holds none. */
 export const timeIn = (frame: Frame, s: Series): Series | undefined => {
   try {
@@ -77,6 +76,7 @@ export const timeIn = (frame: Frame, s: Series): Series | undefined => {
   }
 };
 
+/** Receives per-key data-plane status transitions for demanded channels. */
 export type StatusHandler = (key: channel.Key, status: status.Status) => void;
 
 /**
