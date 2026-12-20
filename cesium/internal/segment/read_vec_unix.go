@@ -13,6 +13,7 @@ package segment
 
 import (
 	"io"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,32 +23,52 @@ const maxVecBlocks = 500
 
 // readVectored reads the stream bytes of p at stream offset off of s, which cross more
 // than one block, from r in one preadv per maxVecBlocks blocks, with each trailer read
-// into a scratch buffer. It returns false when r has no file descriptor or a read comes
-// up short, and the caller then reads block by block, which reports the error.
+// into a scratch buffer. It returns false when r is not a syscall.Conn or a read fails
+// or comes up short, and the caller then reads block by block, which reports the
+// error. The RawConn holds the file open for each preadv, so a racing Close cannot
+// hand the read a reused descriptor.
 func (s *Committed) readVectored(r io.ReaderAt, p []byte, off int64) bool {
-	f, ok := r.(interface{ Fd() uintptr })
+	c, ok := r.(syscall.Conn)
 	if !ok {
 		return false
 	}
-	fd := int(f.Fd())
-	var scratch [variableTrailer]byte
-	t := scratch[:s.trailer()]
-	var arr [16][]byte
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return false
+	}
+	v := &vecRead{}
+	t := v.scratch[:s.trailer()]
 	for len(p) > 0 {
-		iovs, at, want := arr[:0], s.FileOffset(off), 0
+		want := 0
+		v.iovs, v.at = v.arr[:0], s.FileOffset(off)
 		for blocks := 0; len(p) > 0 && blocks < maxVecBlocks; blocks++ {
-			n := min(int(BlockSize-off%BlockSize), len(p))
+			size := min(int(BlockSize-off%BlockSize), len(p))
 			if blocks > 0 && len(t) > 0 {
-				iovs = append(iovs, t)
+				v.iovs = append(v.iovs, t)
 				want += len(t)
 			}
-			iovs = append(iovs, p[:n])
-			want += n
-			p, off = p[n:], off+int64(n)
+			v.iovs = append(v.iovs, p[:size])
+			want += size
+			p, off = p[size:], off+int64(size)
 		}
-		if n, err := unix.Preadv(fd, iovs, at); err != nil || n != want {
+		if err = rc.Read(v.preadv); err != nil || v.err != nil || v.n != want {
 			return false
 		}
 	}
+	return true
+}
+
+// vecRead holds the iovecs of one preadv and its result.
+type vecRead struct {
+	scratch [variableTrailer]byte
+	arr     [16][]byte
+	iovs    [][]byte
+	at      int64
+	n       int
+	err     error
+}
+
+func (v *vecRead) preadv(fd uintptr) bool {
+	v.n, v.err = unix.Preadv(int(fd), v.iovs, v.at)
 	return true
 }
