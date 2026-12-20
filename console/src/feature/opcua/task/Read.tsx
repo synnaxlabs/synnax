@@ -255,10 +255,10 @@ interface ReadPlan {
 // node, as a v0.62 task did. It keeps that channel with no binding, and never gives its
 // index to a new channel, which would then take the time of the node. Every other
 // entry keeps the channel that the server binds to its node. New channels take the
-// index of the first data channel of the task, else of the first data channel that the
-// server binds and the caller can retrieve, so two tasks with one name do not share an
-// index by its name. A channel that the caller cannot retrieve is one of another task,
-// so it counts as gone.
+// index of the first data channel of the task, else of the first data channel bound to
+// one of its nodes. The other reads of the server can belong to other tasks, so they
+// never give an index. A channel that the caller cannot retrieve is one of another
+// task, so it counts as gone.
 const planReads = (
   planner: Task.Planner,
   { bindings, name: server }: Device.Target,
@@ -274,7 +274,6 @@ const planReads = (
       return [c.key, isOwn ? planner.retrieve(key) : planner.retrieveVisible(key)];
     }),
   );
-  const mapped = bindings.reads.map(({ channel }) => planner.retrieveVisible(channel));
   planner.readNames(
     enabled.filter(({ name }) => !primitive.isNonZero(name)).map(channelName),
   );
@@ -288,7 +287,7 @@ const planReads = (
       return ch?.key === c.channel ? ch : null;
     })
     .find(indexed);
-  const other = [...data.map((c) => bound.get(c.key)), ...mapped].find(indexed);
+  const other = data.map((c) => bound.get(c.key)).find(indexed);
   const index =
     mine != null
       ? (planner.retrieve(mine.index)?.key ?? 0)

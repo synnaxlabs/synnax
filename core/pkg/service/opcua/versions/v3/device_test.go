@@ -134,10 +134,10 @@ var _ = Describe("Time node", func() {
 		return out
 	}
 
-	It("Should make the first enabled index entry the time node", func(
+	It("Should make the first enabled index entry with no channel the time node", func(
 		ctx SpecContext,
 	) {
-		in := read("ns=2;s=Clock", 1, true, false)
+		in := read("ns=2;s=Clock", 0, true, false)
 		in.Field = "Time"
 		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
 			Channels: []v2.ReadChannel{read("ns=2;s=Temp", 2, false, false), in},
@@ -151,18 +151,31 @@ var _ = Describe("Time node", func() {
 		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(2)))
 	})
 
-	It("Should keep a second enabled index entry with its channel", func(
+	It("Should keep a second enabled index entry with no channel", func(
 		ctx SpecContext,
 	) {
 		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
 			Channels: []v2.ReadChannel{
-				read("ns=2;s=A", 1, true, false),
-				read("ns=2;s=B", 2, true, false),
+				read("ns=2;s=A", 0, true, false),
+				read("ns=2;s=B", 0, true, false),
 			},
 		}))
 		Expect(cfg.Time).To(HaveValue(HaveField("NodeID", "ns=2;s=A")))
 		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=B"}))
-		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(2)))
+	})
+
+	It("Should keep an enabled index entry with a channel as a channel", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Channels: []v2.ReadChannel{
+				read("ns=2;s=Clock", 1, true, false),
+				read("ns=2;s=Temp", 2, false, false),
+			},
+		}))
+		Expect(cfg.Time).To(BeNil())
+		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=Clock", "ns=2;s=Temp"}))
+		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(1)))
 	})
 
 	It("Should keep a disabled index entry, disabled, with no channel", func(

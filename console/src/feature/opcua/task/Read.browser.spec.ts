@@ -402,37 +402,25 @@ describe("Read", () => {
     ).toBeTruthy();
   });
 
-  it("should keep the index when every data node is replaced and the task redeploys", async () => {
+  it("should not give a new task the index of another task on the same server", async () => {
     const dev = await createOPCServer(client);
-    const replaced = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [replaced]));
-    const first = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(replaced.nodeName));
-    const deployed = await deployAndAwaitTask(
-      client,
-      first.container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    await reportTaskStopped(client, deployed.payload);
-    first.unmount();
-    const [index] = await retrieveCreatedIndex(dev.name);
-    const ch = createReadChannel();
-    await client.tasks.configure(
-      { ...ZERO_DRAFT, key: draft.key, config: createReadConfig(dev.key, [ch]) },
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    const second = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-    const { config } = await deployAndAwaitTask(
-      client,
-      second.container,
-      draft.key,
-      OPCUA.Task.READ_SCHEMAS,
-    );
-    const created = await client.channels.retrieve(config.channels[0].channel);
-    expect(created.index).toBe(index.key);
-    expect(await retrieveCreatedIndex(dev.name)).toHaveLength(1);
+    const deployNew = async (ch: OPCUA.Task.ReadChannel) => {
+      const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
+      const view = await renderRead({ client, taskKey: draft.key });
+      await screen.findByText(new RegExp(ch.nodeName));
+      const deployed = await deployAndAwaitTask(
+        client,
+        view.container,
+        draft.key,
+        OPCUA.Task.READ_SCHEMAS,
+      );
+      await reportTaskStopped(client, deployed.payload);
+      view.unmount();
+      return await client.channels.retrieve(deployed.config.channels[0].channel);
+    };
+    const first = await deployNew(createReadChannel());
+    const second = await deployNew(createReadChannel());
+    expect(second.index).not.toBe(first.index);
   });
 
   it("should deploy when the server binds a node to a channel the caller cannot retrieve", async () => {

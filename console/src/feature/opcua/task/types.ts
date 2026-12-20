@@ -48,8 +48,6 @@ const validateNodeIDs = ({
 
 export const READ_TYPE = `${PREFIX}_read`;
 
-export interface ReadConfig extends opcua.ReadConfig {}
-
 const readConfigZ = opcua.readConfigZ;
 
 const STRUCTURE_FIELD_ERROR = "Array sampling cannot read structure fields";

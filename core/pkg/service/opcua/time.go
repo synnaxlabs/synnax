@@ -90,7 +90,10 @@ func retrieveRecords(
 // readIndexMigration sets the index flag of each stored v2 read channel from its
 // channel record, since a client could leave the flag off an index channel or set it on
 // a data channel. The flag is on only for the entry that timeEntry picks. An entry with
-// no channel, or with a deleted one, keeps its flag. So does a disabled entry.
+// no channel, or with a deleted one, keeps its flag. So does a disabled entry. The
+// picked entry and an enabled flagged entry with a deleted channel lose their channel,
+// so that the v3 migration makes one of them the time node. The time then goes to the
+// index of the data channels, which is the channel of the picked entry.
 func readIndexMigration(channels *channel.Service) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_read_index_flag",
@@ -115,8 +118,14 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 				timed := timeEntry(entries, records)
 				for j := range c.Channels {
 					ch := &c.Channels[j]
-					if _, ok := records[ch.Channel]; ok && !ch.Disabled {
+					if ch.Disabled || ch.Channel == 0 {
+						continue
+					}
+					if _, ok := records[ch.Channel]; ok {
 						ch.IsIndex = j == timed
+					}
+					if ch.IsIndex {
+						ch.Channel = 0
 					}
 				}
 				if err := w.Set(ctx, c); err != nil {
@@ -130,8 +139,9 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 
 // reconcileTime gives c the time node of an entry whose channel gives the time of
 // every other entry, as readIndexMigration and the v3 migration do for stored configs.
-// It covers imports and the configs that tasks held inline, which skip those steps. A
-// config with a time node keeps it.
+// It covers imports and the configs that tasks held inline, which skip those steps, so
+// an entry they flagged as an index reaches it as a channel. A config with a time node
+// keeps it.
 func reconcileTime(
 	ctx context.Context,
 	channels *channel.Service,

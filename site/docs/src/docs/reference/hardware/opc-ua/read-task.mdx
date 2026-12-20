@@ -301,17 +301,17 @@ be running.
 
 ## Task options
 
-| Field                  | Default                 | Notes                                                                           |
-| ---------------------- | ----------------------- | ------------------------------------------------------------------------------- |
-| `device`               |                         | **OPC UA server** in the Console. The key of the server.                        |
-| `sampling`             | `{"type": "unary"}`     | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays). |
-| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                               |
-| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode. |
-| `sampling.size`        | `1`                     | Values in each array node.                                                      |
-| `nan_fill_enabled`     | `false`                 | See [bad values](#bad-values).                                                  |
-| `time`                 | None                    | **Time** in the Console. See [server timestamps](#use-server-timestamps).       |
-| `data_saving_disabled` | `false`                 | See [data saving](/reference/hardware/tasks#data-saving).                       |
-| `auto_start`           | `false`                 | Starts the task each time the Driver starts.                                    |
+| Field                  | Default                 | Notes                                                                                                                         |
+| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `device`               |                         | **OPC UA server** in the Console. The key of the server.                                                                      |
+| `sampling`             | `{"type": "unary"}`     | `sy.opcua.ArraySampling(size=5)` reads arrays. See [read arrays](#read-arrays).                                               |
+| `sample_rate`          | 50 Hz (10 Hz in Python) | Reads per second. At most 10,000.                                                                                             |
+| `stream_rate`          | 25 Hz (5 Hz in Python)  | Frames per second sent to the Core. At most the sample rate. Not in array mode.                                               |
+| `sampling.size`        | `1`                     | Values in each array node.                                                                                                    |
+| `nan_fill_enabled`     | `false`                 | See [bad values](#bad-values).                                                                                                |
+| `time`                 |                         | **Time** in the Console. Unset, the Driver times each read by its own clock. See [server timestamps](#use-server-timestamps). |
+| `data_saving_disabled` | `false`                 | See [data saving](/reference/hardware/tasks#data-saving).                                                                     |
+| `auto_start`           | `false`                 | Starts the task each time the Driver starts.                                                                                  |
 
 See [timing](/reference/hardware/tasks#timing). When a task has more nodes than the
 server accepts in one request, the Driver splits each read into smaller requests.

@@ -971,6 +971,34 @@ var _ = Describe("Cutover", func() {
 			},
 		)
 
+		DescribeTable("Should keep the time source of an imported v0.62 task",
+			func(ctx SpecContext, in []entry, want []string) {
+				channels := make([]any, len(in))
+				for i, en := range in {
+					channels[i] = map[string]any{
+						"key": en.name, "node_id": node(en.name),
+						"channel": keys[en.name], "is_index": en.isIndex,
+					}
+				}
+				svc := open(ctx)
+				out := MustSucceed(MustSucceed(svc.Read.Decode(
+					ctx, v2.Version, msgpack.EncodedJSON{"channels": channels},
+				)).Normalize(ctx, e.db))
+				Expect(out).ToNot(HaveKey("time"))
+				nodes := make([]any, len(want))
+				for i, name := range want {
+					nodes[i] = HaveKeyWithValue("node_id", node(name))
+				}
+				Expect(out["channels"]).To(ConsistOf(nodes...))
+			},
+			Entry("with only its index",
+				[]entry{{name: "A", isIndex: true}}, []string{"A"},
+			),
+			Entry("with its index beside data of another index",
+				[]entry{{name: "A", isIndex: true}, {name: "b"}}, []string{"A", "b"},
+			),
+		)
+
 		DescribeTable("Should give a time node to a config that skips the stored steps",
 			func(
 				ctx SpecContext,
