@@ -659,6 +659,28 @@ TEST(ScannerTest, testKeepsStoredAliasWhenAliasReadsEmpty) {
     EXPECT_TRUE(devices[0].status.value().details.connected);
 }
 
+/// @brief it should warn once about a device whose alias keeps reading empty, and warn
+/// again when the alias reads empty after it read.
+TEST(ScannerTest, testWarnsOncePerEmptyAlias) {
+    const auto serial = unique_serial();
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {.serial = serial, .product = "NI 9474", .alias = ""},
+    });
+    CoreScanner s(api);
+    const std::string warning = "device has an empty user alias, skipping: 9474 (" +
+                                serial + ")";
+    CaptureSink sink;
+    for (std::size_t i = 0; i < 3; i++)
+        ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = i}));
+    EXPECT_EQ(sink.warnings(warning), 1);
+    EXPECT_EQ(sink.count(warning), 2);
+    api->resources[0].alias = "cDAQ1Mod1";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 3}));
+    api->resources[0].alias = "";
+    ASSERT_NIL(s.scanner.scan(common::ScannerContext{.count = 4}));
+    EXPECT_EQ(sink.warnings(warning), 2);
+}
+
 /// @brief it should not store a new device whose alias reads empty.
 TEST(ScannerTest, testSkipsNewDeviceWithEmptyAlias) {
     CoreScanner s(

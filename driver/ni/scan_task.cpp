@@ -157,11 +157,16 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     // Tasks address a device by its stored alias, which an empty one would replace. A
     // chassis stores no alias.
     if (!dev.is_chassis && dev.alias.empty()) {
-        LOG(WARNING) << SCAN_LOG_PREFIX
-                     << "device has an empty user alias, skipping: " << dev.model
-                     << " (" << dev.key << ")";
+        const auto msg = SCAN_LOG_PREFIX +
+                         "device has an empty user alias, skipping: " + dev.model +
+                         " (" + dev.key + ")";
+        if (this->unaliased_keys.insert(dev.key).second)
+            LOG(WARNING) << msg;
+        else
+            VLOG(1) << msg;
         return {Device(), SKIP_DEVICE_ERR};
     }
+    this->unaliased_keys.erase(dev.key);
     if (!this->syscfg->GetResourceProperty(
             resource,
             dev.is_chassis ? NISysCfgResourcePropertyProvidesLinkName
