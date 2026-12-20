@@ -11,23 +11,24 @@ import { color } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Primitive } from "@/schematic/node/general/value/primitive";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
 
 const getUnits = (container: HTMLElement): HTMLElement => {
-  const el = container.querySelector<HTMLElement>(".pluto-value__units .lyra-text");
+  const el = container.querySelector<HTMLElement>(".pluto-readout__units .lyra-text");
   if (el == null) throw new Error("expected a units text");
   return el;
 };
 
-describe("value symbol", () => {
+describe("Readout primitive", () => {
   describe("units", () => {
     it("should paint the units in the quiet gray shade", () => {
       const { container } = render(
-        <Primitive.Value
+        <Primitive.Readout
           strokeColor={color.construct("#00ff00")}
           units="psi"
           orientation="left"
-          inlineSize={80}
+          level="h4"
+          width={80}
         />,
       );
       const units = getUnits(container);
@@ -37,14 +38,15 @@ describe("value symbol", () => {
 
     it("should hide the units cell when the units are empty", () => {
       const { container } = render(
-        <Primitive.Value
+        <Primitive.Readout
           strokeColor={color.construct("#00ff00")}
           units=""
           orientation="left"
-          inlineSize={80}
+          level="h4"
+          width={80}
         />,
       );
-      expect(container.querySelector(".pluto-value__units")).toBeNull();
+      expect(container.querySelector(".pluto-readout__units")).toBeNull();
     });
   });
 });

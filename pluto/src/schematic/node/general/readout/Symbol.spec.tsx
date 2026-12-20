@@ -1,0 +1,143 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id, uuid } from "@synnaxlabs/x";
+import { render, waitFor } from "@testing-library/react";
+import { ReactFlowProvider } from "@xyflow/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
+
+import { CSS } from "@/css";
+import { Readout } from "@/schematic/node/general/readout";
+import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
+import { value } from "@/vis/value/aether";
+
+type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
+
+const client = createTestClient();
+
+const createChannel = async (dataType = DataType.FLOAT32): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: `readout_${id.create()}`,
+    dataType,
+    virtual: true,
+  });
+
+const createEnumeration = async (): Promise<string> =>
+  (
+    await client.enumerations.create({
+      name: `readout_${id.create()}`,
+      entries: [{ key: id.create(), name: "Primed", value: 1 }],
+    })
+  ).key;
+
+const Node = ({ config }: { config: Config }): ReactElement => (
+  <ReactFlowProvider>
+    <Readout.spec.Node
+      nodeKey="r1"
+      selected={false}
+      name=""
+      onNameChange={vi.fn()}
+      onConfigChange={vi.fn()}
+      config={schematic.readoutNodeConfigZ.parse({ variant: "readout", ...config })}
+    />
+  </ReactFlowProvider>
+);
+
+const renderNode = async (config: Config): Promise<ReturnType<typeof render>> => {
+  const Wrapper = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: {
+      ...value.REGISTRY,
+      ...stringValue.REGISTRY,
+      ...stateIndicator.REGISTRY,
+    },
+    telemFactories: [],
+    renderContext: canvasTest.record(),
+  });
+  return render(
+    <Wrapper>
+      <Node config={config} />
+    </Wrapper>,
+  );
+};
+
+describe("Readout deleted channel", () => {
+  it.each<[string, DataType, () => Promise<Config>]>([
+    ["a number", DataType.FLOAT32, async () => ({})],
+    ["text", DataType.STRING, async () => ({})],
+    [
+      "a name",
+      DataType.UINT8,
+      async () => ({ enumeration: await createEnumeration() }),
+    ],
+  ])(
+    "should show only the deleted badge, below the box, for %s",
+    async (_, dataType, createConfig) => {
+      const ch = await createChannel(dataType);
+      await client.channels.delete(ch.key);
+      const { findByText, queryByRole } = await renderNode({
+        channel: ch.key,
+        ...(await createConfig()),
+      });
+      const text = await findByText("Deleted channel");
+      expect(text.closest(".lyra-badge")).not.toBeNull();
+      expect(text.closest(`.${CSS.BE("grid", "item")}`)).not.toBeNull();
+      expect(text.closest(`.${CSS.BE("readout", "content")}`)).toBeNull();
+      expect(queryByRole("img", { name: "Unknown" })).toBeNull();
+    },
+  );
+
+  it("should say nothing while its channel exists", async () => {
+    const ch = await createChannel();
+    const { container, queryByText } = await renderNode({ channel: ch.key });
+    await waitFor(() =>
+      expect(
+        container.querySelector(`.${CSS.BE("readout", "content")}`),
+      ).not.toBeNull(),
+    );
+    expect(queryByText("Deleted channel")).toBeNull();
+  });
+});
+
+describe("Readout staleness", () => {
+  const Wrapper = createSynnaxWrapper({
+    client: null,
+    additionalRegistry: {
+      ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+      ...stalenessTest.createRegistry(
+        stateIndicator.StateIndicator.TYPE,
+        stateIndicator.stateZ,
+      ),
+    },
+    telemFactories: [],
+  });
+
+  it.each<[string, Config]>([
+    ["a number", { channel: 1 }],
+    ["a name", { channel: 1, enumeration: uuid.create() }],
+  ])("should show the stale indicator below the box for %s", async (_, config) => {
+    const { findByRole } = render(
+      <Wrapper>
+        <Node config={config} />
+      </Wrapper>,
+    );
+    const indicator = await findByRole("img", { name: "Stale" });
+    expect(indicator.closest(".pluto-grid__item")?.classList).toContain(
+      "lyra--location-bottom",
+    );
+  });
+});

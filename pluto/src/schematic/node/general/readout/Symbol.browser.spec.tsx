@@ -1,0 +1,428 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { renderThemed, treatment } from "@synnaxlabs/lyra/styletest";
+import { box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
+import { ReactFlow } from "@xyflow/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
+
+import type { aether } from "@/aether/aether";
+import { Primitive } from "@/schematic/node/common/primitive";
+import { Readout } from "@/schematic/node/general/readout";
+import { createChannelTelem } from "@/schematic/node/testutil";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
+import { stringValue } from "@/vis/stringValue/aether";
+import { value } from "@/vis/value/aether";
+
+type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
+
+const client = createTestClient();
+
+const LAYOUT = {
+  region: box.ZERO,
+  canvases: ["upper2d" as const],
+  pointer: null,
+  viewportScale: scale.XY.IDENTITY,
+};
+
+const createChannel = async (
+  dataType: DataType = DataType.FLOAT32,
+): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: `readout_${id.create()}`,
+      dataType,
+      virtual: true,
+    })
+  ).key;
+
+type Entry = Partial<enumeration.Entry> & Pick<enumeration.Entry, "name" | "value">;
+
+const createEnumeration = async (...entries: Entry[]): Promise<enumeration.Key> =>
+  (
+    await client.enumerations.create({
+      name: `readout_${id.create()}`,
+      entries: entries.map((e) => ({ key: uuid.create(), ...e })),
+    })
+  ).key;
+
+interface Data {
+  values?: Record<number, number>;
+  texts?: Record<number, string>;
+}
+
+// setup renders a readout in a diagram. number and text return what the worker draws on
+// the canvas, and name returns what the page shows.
+const setup = async (initial: Config, { values, texts }: Data = {}) => {
+  let number = (): string | undefined => undefined;
+  let text = (): string | undefined => undefined;
+  class NumberProbe extends value.Value {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      number = () => this.layout(LAYOUT)?.text;
+    }
+    override afterDelete(): void {
+      super.afterDelete();
+      number = () => undefined;
+    }
+  }
+  class TextProbe extends stringValue.StringValue {
+    override afterUpdate(ctx: aether.Context): void {
+      super.afterUpdate(ctx);
+      text = () => this.layout(LAYOUT)?.text;
+    }
+    override afterDelete(): void {
+      super.afterDelete();
+      text = () => undefined;
+    }
+  }
+  const { factory, sources, textSources } = createChannelTelem(values, texts);
+  const Wrapper = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: {
+      ...stateIndicator.REGISTRY,
+      [value.Value.TYPE]: NumberProbe,
+      [stringValue.StringValue.TYPE]: TextProbe,
+    },
+    telemFactories: [factory],
+    renderContext: canvasTest.record(),
+  });
+  const Node = ({ data }: { data: { config: Config } }): ReactElement => (
+    <Readout.spec.Node
+      nodeKey="r1"
+      selected={false}
+      name=""
+      onNameChange={vi.fn()}
+      onConfigChange={vi.fn()}
+      config={schematic.readoutNodeConfigZ.parse({
+        variant: "readout",
+        ...data.config,
+      })}
+    />
+  );
+  const nodeTypes = { readout: Node };
+  const Diagram = ({ config }: { config: Config }): ReactElement => (
+    <Wrapper>
+      <div style={{ width: 600, height: 400 }}>
+        <ReactFlow
+          nodes={[
+            {
+              id: "r1",
+              type: "readout",
+              position: { x: 100, y: 40 },
+              data: { config },
+            },
+          ]}
+          nodeTypes={nodeTypes}
+        />
+      </div>
+    </Wrapper>
+  );
+  const { container, rerender } = await renderThemed(<Diagram config={initial} />);
+  const find = (selector: string): HTMLElement => {
+    const el = container.querySelector<HTMLElement>(selector);
+    if (el == null) throw new Error(`expected ${selector}`);
+    return el;
+  };
+  const content = (): HTMLElement => find(".pluto-readout__content");
+  await vi.waitFor(content);
+  return {
+    find,
+    content,
+    sources,
+    textSources,
+    update: async (config: Config) => await rerender(<Diagram config={config} />),
+    number: () => number(),
+    text: () => text(),
+    name: () => content().textContent,
+    width: () => content().offsetWidth,
+    units: () => container.querySelector(".pluto-readout__units")?.textContent,
+    unknown: () => container.querySelector("[aria-label=Unknown]") != null,
+  };
+};
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+interface Shown {
+  number?: string;
+  text?: string;
+  name?: string;
+  unknown?: boolean;
+}
+
+const expectShown = async (
+  s: Setup,
+  { number, text, name = "", unknown = false }: Shown,
+): Promise<void> =>
+  await expect
+    .poll(() => ({
+      number: s.number(),
+      text: s.text(),
+      name: s.name(),
+      unknown: s.unknown(),
+    }))
+    .toEqual({ number, text, name, unknown });
+
+describe("Readout", () => {
+  describe("number", () => {
+    it.each([DataType.FLOAT32, DataType.UINT8, DataType.INT64])(
+      "should draw the number and the units of a %s channel",
+      async (dataType) => {
+        const channel = await createChannel(dataType);
+        const s = await setup(
+          { channel, units: "psi", precision: 1 },
+          { values: { [channel]: 12.34 } },
+        );
+        await expectShown(s, { number: "12.3" });
+        expect(s.units()).toBe("psi");
+        s.sources.get(channel)?.setValue(7);
+        await expectShown(s, { number: "7.0" });
+      },
+    );
+
+    it("should show no badge for a channel with no data", async () => {
+      const s = await setup({ channel: await createChannel() });
+      await expectShown(s, { number: "" });
+    });
+
+    it("should show no badge with no channel", async () => {
+      await expectShown(await setup({}), { number: "" });
+    });
+  });
+
+  describe("text", () => {
+    it.each([DataType.STRING, DataType.JSON, DataType.BYTES])(
+      "should draw the text of a %s channel",
+      async (dataType) => {
+        const channel = await createChannel(dataType);
+        const s = await setup({ channel }, { texts: { [channel]: "ready" } });
+        await expectShown(s, { text: "ready" });
+        s.textSources.get(channel)?.setValue("armed");
+        await expectShown(s, { text: "armed" });
+      },
+    );
+
+    it("should keep its width for text that is longer", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const s = await setup(
+        { channel, inlineSize: 90 },
+        { texts: { [channel]: "a long message from the sequence" } },
+      );
+      await expectShown(s, { text: "a long message from the sequence" });
+      expect(s.width()).toBe(90);
+    });
+
+    it("should paint its fill behind the text", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const fillColor = { type: "fixed" as const, value: color.construct("#0000ff") };
+      const s = await setup({ channel, fillColor }, { texts: { [channel]: "ready" } });
+      await expectShown(s, { text: "ready" });
+      expect(getComputedStyle(s.content()).backgroundColor).toBe("rgb(0, 0, 255)");
+    });
+
+    it("should leave an enumeration and the units that it stores out", async () => {
+      const channel = await createChannel(DataType.STRING);
+      const enumeration = await createEnumeration({ name: "Open", value: 1 });
+      const s = await setup(
+        { channel, enumeration, units: "psi" },
+        { texts: { [channel]: "1" } },
+      );
+      await expectShown(s, { text: "1" });
+      expect(s.units()).toBeUndefined();
+    });
+  });
+
+  it("should follow its channel from a number to text and back", async () => {
+    const number = await createChannel();
+    const text = await createChannel(DataType.STRING);
+    const s = await setup(
+      { channel: number },
+      { values: { [number]: 5 }, texts: { [text]: "ready" } },
+    );
+    await expectShown(s, { number: "5.00" });
+    await s.update({ channel: text });
+    await expectShown(s, { text: "ready" });
+    await s.update({ channel: number });
+    await expectShown(s, { number: "5.00" });
+  });
+
+  describe("name", () => {
+    const named = async (reading: number | undefined, extra: Config = {}) => {
+      const channel = await createChannel(DataType.UINT8);
+      const enumeration = await createEnumeration(
+        { name: "Closed", value: 0 },
+        { name: "Open", value: 1, color: { type: "fixed", value: ORANGE } },
+      );
+      return await setup(
+        { channel, enumeration, ...extra },
+        reading == null ? {} : { values: { [channel]: reading } },
+      );
+    };
+
+    const ORANGE = color.construct("#ff8800");
+    const GREEN = color.construct("#00ff00");
+    const BLUE = color.construct("#0000ff");
+
+    const setReading = (s: Setup, reading: number): void =>
+      [...s.sources.values()].forEach((source) => source.setValue(reading));
+
+    it("should show the name of the entry that the channel matches", async () => {
+      const s = await named(1);
+      await expectShown(s, { name: "Open" });
+      setReading(s, 0);
+      await expectShown(s, { name: "Closed" });
+    });
+
+    it("should draw the name in the middle, with tabular digits", async () => {
+      const s = await named(1, { inlineSize: 200 });
+      await expectShown(s, { name: "Open" });
+      const name = s.find(".pluto-readout__content .lyra-text");
+      expect(treatment(name)).toBe("numeric");
+      const inner = box.center(box.construct(name));
+      const outer = box.center(box.construct(s.content()));
+      expect(inner.x).toBeCloseTo(outer.x, 0);
+      expect(inner.y).toBeCloseTo(outer.y, 0);
+    });
+
+    it("should be blank under the unknown badge with no data", async () => {
+      await expectShown(await named(undefined), { unknown: true });
+    });
+
+    it("should be blank with no badge when it has no channel", async () => {
+      await expectShown(await named(undefined, { channel: 0 }), {});
+    });
+
+    it("should show the number under the unknown badge when no entry matches", async () => {
+      const s = await named(7, { units: "psi" });
+      await expectShown(s, { number: "7.00", unknown: true });
+      expect(s.units()).toBeUndefined();
+      setReading(s, 1);
+      await expectShown(s, { name: "Open" });
+    });
+
+    it("should show the number for an enumeration with no entries", async () => {
+      const enumeration = await createEnumeration();
+      await expectShown(await named(7, { enumeration }), {
+        number: "7.00",
+        unknown: true,
+      });
+    });
+
+    it("should take the name of an entry that comes later", async () => {
+      const key = await createEnumeration({ name: "Closed", value: 0 });
+      const s = await named(2, { enumeration: key });
+      await expectShown(s, { number: "2.00", unknown: true });
+      const entry = { key: uuid.create(), name: "Venting", value: 2, abnormal: false };
+      await client.enumerations.dispatch(
+        key,
+        enumeration.set({ path: ["entries"], value: [entry] }),
+      );
+      await expectShown(s, { name: "Venting" });
+    });
+
+    it.each([
+      ["", "Option 2"],
+      ["Open (manual)", "Open (manual)"],
+      ["N/A", "N/A"],
+      ["Décharge é_1", "Décharge é_1"],
+    ])("should show an entry named %j as %s", async (name, shown) => {
+      const enumeration = await createEnumeration({ name, value: 2 });
+      await expectShown(await named(2, { enumeration }), { name: shown });
+    });
+
+    it("should match the last sample, not the average that it stores", async () => {
+      const s = await named(0, { rollingAverage: 10 });
+      await expectShown(s, { name: "Closed" });
+      setReading(s, 1);
+      await expectShown(s, { name: "Open" });
+    });
+
+    it("should fit its longest name at each width, and keep that width", async () => {
+      const enumeration = await createEnumeration(
+        { name: "Off", value: 0 },
+        { name: "Open by hand at the panel", value: 1 },
+      );
+      const s = await named(0, { enumeration, inlineSize: 40 });
+      await expectShown(s, { name: "Off" });
+      const width = s.width();
+      setReading(s, 1);
+      await expectShown(s, { name: "Open by hand at the panel" });
+      expect(s.width()).toBe(width);
+      const name = s.find(".pluto-readout__content .lyra-text");
+      expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+      expect(name.offsetWidth).toBeLessThan(width);
+      await s.update({
+        channel: [...s.sources.keys()][0],
+        enumeration,
+        inlineSize: 400,
+      });
+      await expect.poll(() => s.width()).toBe(400);
+    });
+
+    it("should widen for a number that is longer than its names", async () => {
+      const s = await named(1);
+      await expectShown(s, { name: "Open" });
+      const width = s.width();
+      setReading(s, 1234567890);
+      await expectShown(s, { number: "1234567890.00", unknown: true });
+      await expect.poll(() => s.width()).toBeGreaterThan(width);
+    });
+
+    it("should take the color of the entry over its stroke and its fill", async () => {
+      const s = await named(1, {
+        strokeColor: { type: "fixed", value: GREEN },
+        fillColor: { type: "fixed", value: BLUE },
+      });
+      await expectShown(s, { name: "Open" });
+      const stroke = (): string =>
+        s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
+      const fill = (): string => getComputedStyle(s.content()).backgroundColor;
+      expect(stroke()).toBe(color.rgbaString(ORANGE));
+      expect(fill()).toBe("rgba(0, 0, 0, 0)");
+      setReading(s, 0);
+      await expectShown(s, { name: "Closed" });
+      expect(stroke()).toBe(color.rgbaString(GREEN));
+      expect(fill()).toBe("rgb(0, 0, 255)");
+    });
+  });
+
+  describe("connection points", () => {
+    const side = (s: Setup, handle: string): location.Outer => {
+      const { x, y } = box.center(
+        box.construct(s.find(`.react-flow__handle[data-handleid="${handle}"]`)),
+      );
+      const b = box.construct(s.find(".pluto-readout"));
+      const distance = {
+        left: Math.abs(x - box.left(b)),
+        right: Math.abs(x - box.right(b)),
+        top: Math.abs(y - box.top(b)),
+        bottom: Math.abs(y - box.bottom(b)),
+      };
+      return (Object.keys(distance) as location.Outer[]).reduce((a, c) =>
+        distance[c] < distance[a] ? c : a,
+      );
+    };
+
+    it("should sit on the four sides, and turn with the stored orientation", async () => {
+      const s = await setup({ orientation: "left" });
+      const at = (): location.Outer[] => ["1", "2", "3", "4"].map((h) => side(s, h));
+      const before = at();
+      expect([...before].sort()).toEqual(["bottom", "left", "right", "top"]);
+      await s.update({ orientation: "top" });
+      await vi.waitFor(() => expect(at()).not.toEqual(before));
+      expect([...at()].sort()).toEqual(["bottom", "left", "right", "top"]);
+    });
+  });
+});

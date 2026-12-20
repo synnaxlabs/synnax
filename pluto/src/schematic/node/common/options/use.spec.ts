@@ -28,7 +28,18 @@ describe("Options.use", () => {
 
   it("should return no states for a node that names no enumeration", () => {
     const { result } = renderHook(() => Options.use(undefined), { wrapper });
-    expect(result.current).toEqual([]);
+    expect(result.current).toEqual({ states: [], loading: false });
+  });
+
+  it("should load until the entries arrive", async () => {
+    const created = await remote.enumerations.create({
+      name: `options-${id.create()}`,
+      entries: [{ key: "off", value: 0, name: "Off" }],
+    });
+    const { result } = renderHook(() => Options.use(created.key), { wrapper });
+    expect(result.current).toEqual({ states: [], loading: true });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.states).toHaveLength(1);
   });
 
   it("should return the entries of the enumeration", async () => {
@@ -46,7 +57,7 @@ describe("Options.use", () => {
     });
     const { result } = renderHook(() => Options.use(created.key), { wrapper });
     await waitFor(() =>
-      expect(result.current).toEqual([
+      expect(result.current.states).toEqual([
         { key: "off", name: "Off", value: 0, color: undefined },
         { key: "on", name: "On", value: 1, color: color.construct("#FF0000") },
       ]),
@@ -58,6 +69,15 @@ describe("Options.use", () => {
         enumeration.set({ path: ["entries", "on", "name"], value: "Running" }),
       );
     });
-    await waitFor(() => expect(result.current[1].name).toBe("Running"));
+    await waitFor(() => expect(result.current.states[1].name).toBe("Running"));
+  });
+});
+
+describe("Options.optionName", () => {
+  it.each([
+    ["its name", { name: "Open", value: 1 }, "Open"],
+    ["its value when it has no name", { name: "", value: 2 }, "Option 2"],
+  ])("should show a state by %s", (_, state, expected) => {
+    expect(Options.optionName(state)).toBe(expected);
   });
 });

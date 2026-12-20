@@ -29,7 +29,7 @@ import { userEvent } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
-import { Value } from "@/schematic/node/general/value";
+import { Readout } from "@/schematic/node/general/readout";
 import { Diagram } from "@/vis/diagram";
 
 const LEFT = "1";
@@ -46,13 +46,13 @@ const ZOOMS = [0.5, 0.75, 1, 1.5];
 const COLOR = color.construct("#00ff00");
 
 type Store = ReturnType<typeof useReactFlowStoreApi>;
-type ValueNode = Node<{ units: string }, "custom">;
+type ReadoutNode = Node<{ units: string }, "custom">;
 
-const ValueNodeRenderer = ({ data }: NodeProps<ValueNode>): ReactElement => (
+const ReadoutNodeRenderer = ({ data }: NodeProps<ReadoutNode>): ReactElement => (
   <div className={Grid.DRAG_HANDLE_CLASS}>
-    <Value.spec.Preview
-      {...schematic.valueNodeConfigZ.parse({
-        variant: "value",
+    <Readout.spec.Preview
+      {...schematic.readoutNodeConfigZ.parse({
+        variant: "readout",
         strokeColor: { type: "fixed", value: COLOR },
       })}
       units={data.units}
@@ -60,16 +60,16 @@ const ValueNodeRenderer = ({ data }: NodeProps<ValueNode>): ReactElement => (
   </div>
 );
 
-const NODE_TYPES = { custom: ValueNodeRenderer };
+const NODE_TYPES = { custom: ReadoutNodeRenderer };
 
-const NODES: ValueNode[] = [
+const NODES: ReadoutNode[] = [
   { id: "a", type: "custom", position: { x: 50, y: 50 }, data: { units: UNITS } },
   { id: "b", type: "custom", position: { x: 500, y: 50 }, data: { units: UNITS } },
 ];
 
 interface Context {
   store: Store;
-  flow: ReactFlowInstance<ValueNode>;
+  flow: ReactFlowInstance<ReadoutNode>;
 }
 
 interface FlowProps {
@@ -80,7 +80,7 @@ interface FlowProps {
 
 const Tap = ({ contextRef }: Pick<FlowProps, "contextRef">): null => {
   const store = useReactFlowStoreApi();
-  const flow = useReactFlow<ValueNode>();
+  const flow = useReactFlow<ReadoutNode>();
   useEffect(() => {
     contextRef.current = { store, flow };
   }, [store, flow]);
@@ -157,7 +157,7 @@ const nodeBox = (nodeKey: string): DOMRect =>
   queryRect(`.react-flow__node[data-id="${nodeKey}"]`);
 
 const outerBox = (nodeKey: string): DOMRect =>
-  queryRect(`.react-flow__node[data-id="${nodeKey}"] .${CSS.B("value")}`);
+  queryRect(`.react-flow__node[data-id="${nodeKey}"] .${CSS.B("readout")}`);
 
 const internalNode = (store: Store, nodeKey: string): InternalNode => {
   const node = store.nodesStore.getState().nodeLookup.get(nodeKey);
@@ -212,7 +212,7 @@ const expectOnRightEdge = async (store: Store, nodeKey: string): Promise<void> =
     expect(point.y).toBeCloseTo(edge.y, 0);
   });
 
-describe("value symbol connection points", () => {
+describe("Readout connection points", () => {
   describe.each([
     { editable: false, mode: "viewing" },
     { editable: true, mode: "editing" },
@@ -255,7 +255,7 @@ describe("value symbol connection points", () => {
     },
   );
 
-  it("should keep a level pipe straight when the value widens at a new zoom", async () => {
+  it("should keep a level pipe straight when the readout widens at a new zoom", async () => {
     const { store, widen, rezoom } = await renderFlow(1, false);
     await rezoom(0.5);
     await widen();

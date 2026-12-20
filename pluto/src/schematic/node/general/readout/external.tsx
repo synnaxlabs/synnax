@@ -12,38 +12,42 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
-import { ValueForm } from "@/schematic/node/general/value/Form";
-import { Primitive } from "@/schematic/node/general/value/primitive";
-import { Symbol } from "@/schematic/node/general/value/Symbol";
+import { NAME, ReadoutForm } from "@/schematic/node/general/readout/Form";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Symbol } from "@/schematic/node/general/readout/Symbol";
 import type { Spec } from "@/schematic/node/spec";
-
-const PREVIEW_DIMENSIONS = { width: 60, height: 25 };
 
 const Preview = ({
   strokeColor,
+  fillColor,
   textColor,
   orientation,
   units,
   inlineSize,
-}: schematic.ValueNodeConfig): ReactElement => {
+  level,
+}: schematic.ReadoutNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Primitive.Value
+    <Primitive.Readout
       strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
       orientation={orientation}
       units={units}
-      inlineSize={inlineSize}
-      dimensions={PREVIEW_DIMENSIONS}
+      width={inlineSize}
+      level={level}
     >
-      <Text.Text color={resolve(textColor)}>50.00</Text.Text>
-    </Primitive.Value>
+      <Text.Text level={level} variant="numeric" color={resolve(textColor)}>
+        50.00
+      </Text.Text>
+    </Primitive.Readout>
   );
 };
 
-export const spec: Spec<"value", schematic.ValueNodeConfig> = {
-  key: "value",
-  name: "Value",
-  Form: ValueForm,
+export const spec: Spec<"readout", schematic.ReadoutNodeConfig> = {
+  key: "readout",
+  name: NAME,
+  searchTerms: "Value Text display State indicator",
+  Form: ReadoutForm,
   Node: Symbol,
   Preview,
   zIndex: 4,

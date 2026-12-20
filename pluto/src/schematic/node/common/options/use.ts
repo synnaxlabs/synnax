@@ -18,17 +18,26 @@ export interface State extends Pick<enumeration.Entry, "key" | "name" | "value">
   color?: color.Color;
 }
 
-/**
- * Returns the states that a node draws: the entries of the enumeration that it names.
- * Returns no states for a node that names none, and while the enumeration loads.
- */
-export const use = (key: enumeration.Key | undefined): State[] => {
+/** @returns the name a state shows, falling back to its value. */
+export const optionName = ({ name, value }: Pick<State, "name" | "value">): string =>
+  name || `Option ${value}`;
+
+export interface UseReturn {
+  /** The entries of the enumeration. Empty for a node that names none. */
+  states: State[];
+  /** Set while the enumeration loads, when states is empty. */
+  loading: boolean;
+}
+
+/** Returns the states that a node draws: the entries of the enumeration it names. */
+export const use = (key: enumeration.Key | undefined): UseReturn => {
   const resolve = Color.useResolve();
-  const { data } = Enumeration.useResult(key == null ? null : { key });
-  return (data?.entries ?? []).map(({ key, name, value, color }) => ({
+  const { data, variant } = Enumeration.useResult(key == null ? null : { key });
+  const states = (data?.entries ?? []).map(({ key, name, value, color }) => ({
     key,
     name,
     value,
     color: color == null ? undefined : resolve(color),
   }));
+  return { states, loading: variant === "loading" };
 };
