@@ -400,6 +400,100 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         EXPECT_EQ(written[i].at<uint64_t>(1, 0), i);
 }
 
+/// @brief it should give the reopened writer each sample and its stamp once, when a
+/// failed write holds two clocks and each frame next to it holds only one.
+TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
+    using x::telem::Frame;
+    using x::telem::Series;
+    using x::telem::Timestamp;
+
+    const auto stamp = [](const int ms) {
+        return Timestamp(x::telem::MILLISECOND * ms);
+    };
+    auto reads = std::make_shared<std::vector<Frame>>();
+    auto &first = reads->emplace_back(1, Series(10));
+    first.emplace(2, Series(stamp(1000)));
+    auto &both = reads->emplace_back(1, Series(std::vector{11, 12}));
+    both.emplace(2, Series(std::vector{stamp(2000), stamp(3000)}));
+    both.emplace(3, Series(std::vector{30, 31, 32}));
+    both.emplace(4, Series(std::vector{stamp(5000), stamp(5250), stamp(5500)}));
+    auto &last = reads->emplace_back(3, Series(33));
+    last.emplace(4, Series(stamp(5750)));
+
+    std::vector<Frame> expected;
+    for (const auto &fr: *reads)
+        expected.push_back(fr.deep_copy());
+    const auto factory = std::make_shared<testutil::WriterFactory>();
+    factory->return_false_ok_on = {1};
+    factory->close_errors = {freighter::UNREACHABLE};
+    const synnax::framer::WriterConfig cfg{.channels = {1, 2, 3, 4}};
+    auto pipeline = Acquisition(
+        factory,
+        cfg,
+        testutil::simple_source(reads),
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_EQ(factory->writes->size(), 3);
+    pipeline.stop();
+    ASSERT_EQ(factory->writer_opens.load(), 2);
+    ASSERT_EQ(factory->config.channels, cfg.channels);
+    const auto written = factory->writes->snapshot();
+    ASSERT_EQ(written.size(), 3);
+
+    synnax::framer::Codec codec(
+        factory->config.channels,
+        {x::telem::INT32_T,
+         x::telem::TIMESTAMP_T,
+         x::telem::INT32_T,
+         x::telem::TIMESTAMP_T}
+    );
+    std::vector<uint8_t> bytes;
+    for (size_t i = 0; i < written.size(); i++) {
+        assert_frames_equal(expected[i], written[i]);
+        ASSERT_NIL(codec.encode(written[i], bytes));
+        assert_frames_equal(expected[i], ASSERT_NIL_P(codec.decode(bytes)));
+    }
+    EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 2), 1);
+    EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 4), 4);
+}
+
+/// @brief it should write a read that fails after it fills one channel in its own
+/// frame, and leave no series of it in the next frame, which has another clock.
+TEST(AcquisitionPipeline, WritesPartialReadApartFromAnotherClock) {
+    using x::telem::Frame;
+    using x::telem::Series;
+
+    auto reads = std::make_shared<std::vector<Frame>>();
+    const auto expected_partial = reads->emplace_back(1, Series(11)).deep_copy();
+    auto &next = reads->emplace_back(3, Series(31));
+    next.emplace(4, Series(x::telem::Timestamp(500)));
+    const auto expected = next.deep_copy();
+    reads->emplace_back();
+    const auto results = std::make_shared<std::vector<x::errors::Error>>();
+    results->push_back(TEMPORARY);
+    results->push_back(x::errors::NIL);
+    results->emplace_back(errors::NOMINAL_SHUTDOWN_ERROR);
+    const auto source = std::make_shared<testutil::Source>(reads, results);
+    const auto factory = std::make_shared<testutil::WriterFactory>();
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig{.channels = {1, 2, 3, 4}},
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    pipeline.stop();
+    ASSERT_NIL(source->stop_err);
+    const auto written = factory->writes->snapshot();
+    ASSERT_EQ(written.size(), 2);
+    assert_frames_equal(expected_partial, written[0]);
+    assert_frames_equal(expected, written[1]);
+}
+
 /// @brief it should set authorities whose change failed on the reopened writer.
 TEST(AcquisitionPipeline, SetsFailedAuthoritiesOnReopenedWriter) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();

@@ -48,8 +48,17 @@ std::vector<Group> create_groups(
     return groups;
 }
 
+std::vector<std::vector<types::ChannelKey>>
+time_groups(const std::vector<Group> &groups) {
+    std::vector<std::vector<types::ChannelKey>> declared;
+    for (const auto &g: groups)
+        if (g.clock == 0) declared.push_back(g.channels);
+    return declared;
+}
+
 State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     groups(std::move(groups)),
+    declared(this->groups.size(), x::telem::NO_GROUP),
     times(this->groups.size()),
     last_stamps(this->groups.size()),
     writers(this->groups.size()) {
@@ -57,7 +66,9 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
     }
+    std::uint32_t position = 0;
     for (size_t g = 0; g < this->groups.size(); g++) {
+        if (this->groups[g].clock == 0) this->declared[g] = position++;
         for (const auto key: this->groups[g].channels)
             this->group_of[key] = g;
         if (const auto clock = this->groups[g].clock; clock != 0)
@@ -85,10 +96,34 @@ State::convert(const types::ChannelKey key, const Series &data) const {
     };
 }
 
+/// @brief returns the time that the writer of frame gave the time group of the series
+/// at i, or null when the series has a clock, has no group, or its group has no time.
+static const x::telem::Series *
+group_time(const x::telem::Frame &frame, const size_t i) {
+    if (frame.series->at(i).clock != 0 || frame.groups == nullptr ||
+        frame.times == nullptr)
+        return nullptr;
+    const auto group = frame.groups->at(i);
+    if (group == x::telem::NO_GROUP) return nullptr;
+    for (const auto &t: *frame.times)
+        if (t.group == group) return &t.series;
+    return nullptr;
+}
+
 void State::ingest(const x::telem::Frame &frame) {
     for (size_t i = 0; i < frame.size(); i++) {
         auto &[series, ingested] = this->reads[frame.channels->at(i)];
-        series.emplace_back(std::move(frame.series->at(i)));
+        Buffered buffered;
+        if (const auto *time = group_time(frame, i); time != nullptr) {
+            buffered.time = x::mem::make_local_shared<x::telem::Series>(
+                time->shallow_copy()
+            );
+            buffered.writer = frame.writer;
+        }
+        buffered.data = x::mem::make_local_shared<x::telem::Series>(
+            std::move(frame.series->at(i))
+        );
+        series.push_back(std::move(buffered));
         ingested++;
     }
 }
@@ -99,7 +134,7 @@ std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey
         return {x::telem::MultiSeries{}, false};
     x::telem::MultiSeries ms;
     for (const auto &s: it->second.series)
-        ms.series.push_back(s->deep_copy());
+        ms.series.push_back(s.data->deep_copy());
     return {std::move(ms), true};
 }
 
@@ -306,6 +341,17 @@ Read State::read_series(const types::ChannelKey key) {
         read.first = it->second.ingested - it->second.series.size();
     read.data = std::move(data);
     if (!ok) return read;
+    const auto &buffered = this->reads.at(key).series;
+    read.group_times.reserve(buffered.size());
+    read.writers.reserve(buffered.size());
+    for (const auto &b: buffered) {
+        read.writers.push_back(b.writer);
+        if (b.time == nullptr) {
+            read.group_times.emplace_back(std::nullopt);
+            continue;
+        }
+        read.group_times.emplace_back(b.time->deep_copy());
+    }
     const auto &series = read.data.series;
     for (size_t i = 0; i < series.size(); i++) {
         const auto clock = series[i].clock;
@@ -319,7 +365,7 @@ Read State::read_series(const types::ChannelKey key) {
         if (it == this->reads.end()) continue;
         read.time.series.reserve(read.time.series.size() + it->second.series.size());
         for (const auto &t: it->second.series)
-            read.time.series.push_back(t->deep_copy());
+            read.time.series.push_back(t.data->deep_copy());
     }
     read.ok = true;
     return read;
@@ -533,14 +579,20 @@ x::telem::Timestamp State::stamp_group(
     return last;
 }
 
+/// @brief clears buf for the next cycle, without changing the samples that a shallow
+/// copy of it holds.
+static void clear(Series &buf) {
+    buf->detach_buffer();
+    buf->time_range = x::telem::TimeRange();
+    buf->alignment = x::telem::Alignment();
+}
+
 /// @brief adds a shallow copy of buf to out under key, when it holds samples, and
 /// clears buf for the next cycle.
 static void emit(x::telem::Frame &out, const types::ChannelKey key, Series &buf) {
     if (buf == nullptr || buf->empty()) return;
     out.emplace(key, buf->shallow_copy());
-    buf->detach_buffer();
-    buf->time_range = x::telem::TimeRange();
-    buf->alignment = x::telem::Alignment();
+    clear(buf);
 }
 
 bool State::times_kept(const types::ChannelKey key, const Series &time) const {
@@ -549,7 +601,7 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
     const auto upper = lower + time->size();
     for (const auto &[other, buf]: this->reads) {
         if (other == key || buf.series.empty()) continue;
-        const auto &kept = buf.series.back();
+        const auto &kept = buf.series.back().data;
         if (kept->clock != key) continue;
         const auto kept_lower = kept->alignment.uint64();
         if (lower <= kept_lower && kept_lower + kept->size() <= upper) return true;
@@ -563,7 +615,8 @@ void State::clear_reads() {
         if (series.size() <= 1) continue;
         size_t kept = 0;
         for (size_t i = 0; i < series.size(); i++) {
-            if (i + 1 < series.size() && !this->times_kept(key, series[i])) continue;
+            if (i + 1 < series.size() && !this->times_kept(key, series[i].data))
+                continue;
             if (kept != i) series[kept] = std::move(series[i]);
             kept++;
         }
@@ -586,7 +639,8 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
             emit(out, clock, time);
             continue;
         }
-        time->detach_buffer();
+        out.emplace_time(this->declared[g], time->shallow_copy());
+        clear(time);
     }
     this->active_write_keys.clear();
     return highest;
