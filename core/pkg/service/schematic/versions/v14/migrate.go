@@ -134,7 +134,7 @@ func labelText(cfg v13.NodeConfig) string {
 	if !f.IsValid() {
 		return ""
 	}
-	labeled, ok := f.Interface().(v13.LabeledConfig)
+	labeled, ok := reflect.TypeAssert[v13.LabeledConfig](f)
 	if !ok {
 		return ""
 	}
