@@ -32,7 +32,9 @@ class HTTPDeployOnStart(SimulatorCase):
            unchanged config never rebuilds the instance.
         2. Rename does not restart — a metadata-only save leaves the running
            instance streaming with its config hash untouched.
-        3. Rack move keeps instance running — moving the server and row to
+        3. Start applies a server edit — an edit to the connection of the
+           server is used by the next start.
+        4. Rack move keeps instance running — moving the server and row to
            another rack leaves the live instance streaming, and stop still
            reaches it.
     """
@@ -46,6 +48,7 @@ class HTTPDeployOnStart(SimulatorCase):
     def run(self) -> None:
         self.test_start_deploys_latest_config()
         self.test_rename_does_not_restart()
+        self.test_start_applies_server_edit()
         self.test_rack_move_keeps_instance_running()
 
     def _make_task(self, name: str, ch_name: str, rate: float) -> sy.http.ReadTask:
@@ -150,6 +153,30 @@ class HTTPDeployOnStart(SimulatorCase):
         finally:
             cleanup_task(self.client, task)
 
+    def test_start_applies_server_edit(self) -> None:
+        """Deploy the task on a base path that the server does not have, fix the base
+        path, and verify the next start reads from it."""
+        self.log("Testing: Start applies an edit to the server")
+        task = self._make_task("HTTP Deploy Server Test", "http_deploy_server_ch", 10)
+        base_path = self.server.base_path
+        try:
+            self._set_server(["base_path"], "/missing")
+            self.client.tasks.configure(task)
+            with self.client.open_streamer(read_channel_keys(task)) as streamer:
+                task._internal.execute_command_sync("start", timeout=15)
+                frame = streamer.read(timeout=1)
+            assert frame is None, "task read from a base path that does not exist"
+            task.stop()
+
+            self._set_server(["base_path"], base_path)
+            self._start(task)
+            self._assert_streaming(task, "after the server edit")
+            self.log("  Next start read from the new base path")
+            task.stop()
+        finally:
+            self._set_server(["base_path"], base_path)
+            cleanup_task(self.client, task)
+
     def test_rack_move_keeps_instance_running(self) -> None:
         """Move the server and its task to another rack and verify the instance keeps
         running."""
@@ -160,7 +187,7 @@ class HTTPDeployOnStart(SimulatorCase):
             self.client.tasks.configure(task)
             self._start(task)
 
-            self._move_server(ghost.key)
+            self._set_server(["rack"], ghost.key)
             self.client.tasks.configure(task)
             assert task._internal.rack == ghost.key, "task did not follow its server"
             self._assert_streaming(task, "after rack move")
@@ -172,10 +199,10 @@ class HTTPDeployOnStart(SimulatorCase):
             self.log("  Stop reached the live instance")
         finally:
             cleanup_task(self.client, task)
-            self._move_server(self.server.rack)
+            self._set_server(["rack"], self.server.rack)
 
-    def _move_server(self, rack: sy.rack.Key) -> None:
+    def _set_server(self, path: list[str], value: str | int) -> None:
         self.client.http.servers.dispatch(
             self.server.key,
-            sy.http.server.set(sy.http.server.SetPayload(path=["rack"], value=rack)),
+            sy.http.server.set(sy.http.server.SetPayload(path=path, value=value)),
         )

@@ -79,6 +79,11 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
         """Return the read task named name that reads entries from the device of the
         simulator."""
 
+    @abstractmethod
+    def set_connection(self, *, simulated: bool) -> None:
+        """Edit the connection of the device so that it reaches the simulator, or, when
+        simulated is False, so that it reaches nothing."""
+
     def icd(self, name: str) -> sy.ICD:
         """Return the ICD named name of the reading: one message whose fields are the
         temperature and the pressure, in that order."""
@@ -124,6 +129,28 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
 
     def _channel_keys(self, task: ReadTaskT) -> list[int]:
         return self._channels
+
+    @override
+    def run(self) -> None:
+        self.test_start_applies_connection_edit()
+        super().run()
+
+    def test_start_applies_connection_edit(self) -> None:
+        """Deploy the task on a connection that reaches nothing, edit the connection to
+        reach the simulator, and verify that the next start reads from it."""
+        assert self.tsk is not None
+        self.log("Testing: Start applies an edit to the connection")
+        task = self.tsk._internal
+        self.set_connection(simulated=False)
+        try:
+            with self.client.open_streamer(self._channels) as streamer:
+                task.execute_command_sync("start", timeout=self.COMMAND_TIMEOUT)
+                frame = streamer.read(timeout=1)
+            task.execute_command_sync("stop", timeout=self.COMMAND_TIMEOUT)
+        finally:
+            self.set_connection(simulated=True)
+        assert frame is None, "the task read from a connection that reaches nothing"
+        self.assert_sample_count(task=self.tsk, duration=self.TASK_DURATION)
 
 
 class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
