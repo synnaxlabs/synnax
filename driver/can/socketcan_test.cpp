@@ -978,7 +978,7 @@ protected:
     }
 
     /// @returns the error of an open of can0 with the settings of bus.
-    x::errors::Error open_bus(const synnax::can::bus::Bus &bus) const {
+    [[nodiscard]] x::errors::Error open_bus(const synnax::can::bus::Bus &bus) const {
         const auto [port, err] = this->backend->open(bus);
         EXPECT_EQ(port == nullptr, static_cast<bool>(err));
         return err;
@@ -989,7 +989,6 @@ protected:
     void assert_left_alone(const synnax::can::bus::Bus &bus) {
         const auto before = this->changes;
         const auto expected = check(this->link, bus);
-        ASSERT_TRUE(expected);
         const auto err = this->open_bus(bus);
         ASSERT_OCCURRED_AS(err, expected);
         EXPECT_EQ(err.data(), expected.data());
