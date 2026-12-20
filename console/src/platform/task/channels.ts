@@ -480,17 +480,25 @@ export const applyReadChannels = async (
     const ch = field.key === plan.indexField ? index : plan.channels[field.key];
     if (ch != null) field.channel = ch;
   }
-  for (const { key, name, indexed } of plan.creates) {
-    const field = fields.find((f) => f.key === key);
-    if (field == null) throw new Error(`no field has the key ${key}`);
-    const ch = await client.channels.create({
-      name,
-      dataType: field.dataType,
-      ...(indexed ? { index } : { virtual: true }),
-    });
-    field.channel = ch.key;
-    props.channels[field.pointer] = ch.key;
-    save();
+  // With no index field, only a channel on it keeps a new index stored.
+  let unheld = plan.newIndex != null && plan.indexField == null ? index : 0;
+  try {
+    for (const { key, name, indexed } of plan.creates) {
+      const field = fields.find((f) => f.key === key);
+      if (field == null) throw new Error(`no field has the key ${key}`);
+      const ch = await client.channels.create({
+        name,
+        dataType: field.dataType,
+        ...(indexed ? { index } : { virtual: true }),
+      });
+      if (indexed) unheld = 0;
+      field.channel = ch.key;
+      props.channels[field.pointer] = ch.key;
+      save();
+    }
+  } catch (err) {
+    if (unheld !== 0) await client.channels.delete(unheld).catch(console.error);
+    throw errors.fromUnknown(err);
   }
 };
 

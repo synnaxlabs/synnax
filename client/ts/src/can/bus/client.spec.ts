@@ -44,7 +44,7 @@ describe("CAN bus", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: id.create(), dataType: "timestamp", isIndex: true },
         { name: id.create(), dataType: "float64", virtual: true },
         { name: id.create(), dataType: "float64", virtual: true },
@@ -62,7 +62,7 @@ describe("CAN bus", async () => {
     });
 
     it("should set the reads and writes of a bus", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: `can_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `can_rpm_${id.create()}`, dataType: "float64", virtual: true },
         { name: `can_cmd_${id.create()}`, dataType: "float64", virtual: true },

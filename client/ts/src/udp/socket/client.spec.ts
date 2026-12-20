@@ -50,7 +50,7 @@ describe("UDP socket", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
@@ -68,7 +68,7 @@ describe("UDP socket", async () => {
     });
 
     it("should set the reads and writes of a socket", async () => {
-      const [index, lat, cmd] = await client.channels.create([
+      const [, lat, cmd] = await client.channels.create([
         { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },

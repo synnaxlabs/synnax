@@ -15,6 +15,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
+import { array } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
@@ -468,6 +469,32 @@ describe("channels", () => {
       expect(fields[1].channel).not.toBe(foreign.key);
       expect((await client.channels.retrieve(fields[1].channel)).index).toBe(own.key);
       expect(read.src.channels["/temp"]).toBe(fields[1].channel);
+    });
+
+    it("should delete the new index of a message with no time field when its channels fail", async () => {
+      const prefix = uniqueName("src");
+      const stored = { read: {}, key: "src" };
+      const original = client.channels.create.bind(client.channels);
+      const create = vi
+        .spyOn(client.channels, "create")
+        .mockImplementation(async (channels, options) => {
+          if (array.toArray(channels).some(({ name }) => name === `${prefix}_temp`))
+            throw new Error("connection lost");
+          return await original(channels, options);
+        });
+      await expect(
+        configure({
+          stored,
+          fields: [createField("temp", "/temp")],
+          namePrefix: prefix,
+          indexKey: "",
+        }),
+      ).rejects.toThrow("connection lost");
+      create.mockRestore();
+      const fields = [createField("temp", "/temp")];
+      await configure({ stored, fields, namePrefix: prefix, indexKey: "" });
+      const { index } = await client.channels.retrieve(fields[0].channel);
+      expect((await client.channels.retrieve(index)).name).toBe(`${prefix}_time`);
     });
 
     it("should number a new index when the channels of a message are gone", async () => {

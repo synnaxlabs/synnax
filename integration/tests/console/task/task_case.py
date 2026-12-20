@@ -251,9 +251,11 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
         for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
-            for read in tcp_server.reads.values():
-                keys.add(read.index)
-                keys.update(read.channels.values())
+            read_keys = [
+                k for read in tcp_server.reads.values() for k in read.channels.values()
+            ]
+            keys.update(read_keys)
+            keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
             keys.update(w.channel for w in tcp_server.writes.values())
         keys.discard(0)
         delete_channels(self.client, list(keys))
