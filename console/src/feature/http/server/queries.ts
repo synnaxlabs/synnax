@@ -12,8 +12,6 @@ import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, type record, uuid, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { ICD } from "@/platform/icd";
-
 const RESOURCE_NAME = "HTTP server";
 
 const BASE_QUERY = { includeStatus: true } as const;
@@ -32,9 +30,6 @@ export const { use, useResult: useRetrieve } = Flux.createRetrieve<
     client.http.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.http.servers.watch(query).getCached(),
 });
-
-/** The server of a task form, for the tooltip of Redeploy. */
-export const useRedeployDevice = ICD.createUseRedeployDevice("server", useRetrieve);
 
 export const { useUpdate: useRename } = Flux.createUpdate<
   record.KeyedNamed<http.server.Key>

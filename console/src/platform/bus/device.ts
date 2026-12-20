@@ -11,7 +11,6 @@ import type { channel, rack, Synnax } from "@synnaxlabs/client";
 import type { FC } from "react";
 
 import type { Device } from "@/platform/device";
-import type { ICD } from "@/platform/icd";
 import type { Task } from "@/platform/task";
 
 /** The channels that deploys made for the tasks on a device, which the next reuses. */
@@ -48,6 +47,4 @@ export interface DeviceModule<
   useConnectModal: Device.WrapTaskFormParams<D>["useConfigure"];
   useNoneSelected: () => Device.NoneSelectedParams;
   Select: FC;
-  /** Returns the device of the task form for the tooltip of Redeploy. */
-  useRedeployDevice: () => ICD.RedeployDevice | undefined;
 }

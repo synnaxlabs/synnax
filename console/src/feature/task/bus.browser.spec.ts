@@ -57,8 +57,6 @@ interface Make {
     WRITE_SCHEMAS: Bus.WriteSchemas;
   };
   /** Reads the channels that deploys keep on a device of the make. */
-  /** What the Console calls the device in a sentence. */
-  noun: string;
   channels: Pick<Bus.ChannelStore<unknown>, "retrieve">;
   createDevice: (
     client: Synnax,
@@ -69,7 +67,6 @@ const MAKES: Make[] = [
   {
     name: "Serial",
     task: Serial.Task,
-    noun: "port",
     channels: Serial.Port.CHANNELS,
     createDevice: async (client) =>
       await createPort(client, (await createPortRack(client)).key),
@@ -77,7 +74,6 @@ const MAKES: Make[] = [
   {
     name: "TCP",
     task: TCP.Task,
-    noun: "server",
     channels: TCP.Server.CHANNELS,
     createDevice: async (client) =>
       await createServer(
@@ -88,7 +84,6 @@ const MAKES: Make[] = [
   {
     name: "UDP",
     task: UDP.Task,
-    noun: "socket",
     channels: {
       retrieve: async (client, key) => {
         const { name, rack, reads, writes } = await client.udp.sockets.retrieve({
@@ -105,7 +100,6 @@ const MAKES: Make[] = [
   {
     name: "WebSocket",
     task: WebSocket.Task,
-    noun: "server",
     channels: WebSocket.Server.CHANNELS,
     createDevice: async (client) =>
       await createWebSocketServer(
@@ -126,8 +120,7 @@ const TEXT = icd.textPayloadZ.parse({
   ],
 });
 
-describe.each(MAKES)("$name read task form", (make) => {
-  const { task, noun, channels, createDevice } = make;
+describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) => {
   const { FORMS, READ_SCHEMAS, READ_TYPE } = task;
 
   /** Renders, as the user of as, the form of a draft read task on device, if any. */
@@ -197,14 +190,14 @@ describe.each(MAKES)("$name read task form", (make) => {
     expect((await client.icds.retrieve(entry.icd)).messages).toEqual(ic.messages);
   });
 
-  it("should name the device and the ICD of each entry in the redeploy tooltip", async () => {
+  it("should name the ICD of each entry in the redeploy tooltip", async () => {
     const first = await createEntry(client, TEXT);
     const second = await createEntry(client, TEXT);
-    const { dev, key } = await renderRead([first, second]);
+    const { key } = await renderRead([first, second]);
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task, the ${noun} ${dev.name}, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 
@@ -250,8 +243,7 @@ const PERIOD = Number(TimeSpan.milliseconds(250).valueOf());
 const boundChannels = ({ message }: bus.WriteTarget): number[] =>
   message.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
 
-describe.each(MAKES)("$name write task form", (make) => {
-  const { task: t, noun, channels, createDevice } = make;
+describe.each(MAKES)("$name write task form", ({ task: t, channels, createDevice }) => {
   const { FORMS, WRITE_SCHEMAS, WRITE_TYPE } = t;
 
   const retrieveTargets = async (key: task.Key) =>
@@ -318,14 +310,14 @@ describe.each(MAKES)("$name write task form", (make) => {
     expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("should name the device and the ICD of each target in the redeploy tooltip", async () => {
+  it("should name the ICD of each target in the redeploy tooltip", async () => {
     const first = await createTarget(client, createValve());
     const second = await createTarget(client, createValve());
-    const { dev, key } = await renderWrite([first, second]);
+    const { key } = await renderWrite([first, second]);
     const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
     await reportTaskRunning(client, await client.tasks.retrieve({ key }), "stale");
     await expectRedeployTooltip(
-      `This task, the ${noun} ${dev.name}, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 

@@ -234,11 +234,11 @@ describe("Read", () => {
     expect(screen.queryByText("No endpoints")).toBeNull();
   });
 
-  it("should name the server and the ICD of each endpoint that reads one in the redeploy tooltip", async () => {
+  it("should name the ICD of each endpoint that reads one in the redeploy tooltip", async () => {
     const first = await createEndpoint({ path: "/a" });
     const second = await createEndpoint({ path: "/b" });
     const raw = http.readEndpointZ.parse({ path: "/c" });
-    const { draft, httpServer } = await renderWithServer([first, raw, second]);
+    const { draft } = await renderWithServer([first, raw, second]);
     const [a, b] = await retrieveNames(
       client,
       [first, second].map(({ icd: key }) => {
@@ -248,16 +248,17 @@ describe("Read", () => {
     );
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task, the server ${httpServer.name}, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      `This task, its device, or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
     );
   });
 
-  it("should name only the server in the redeploy tooltip while no endpoint reads an ICD", async () => {
-    const raw = http.readEndpointZ.parse({ path: "/c" });
-    const { draft, httpServer } = await renderWithServer([raw]);
+  it("should name only the device in the redeploy tooltip while no endpoint reads an ICD", async () => {
+    const { draft } = await renderWithServer([
+      http.readEndpointZ.parse({ path: "/c" }),
+    ]);
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task or the server ${httpServer.name} changed since deploy. Redeploy to apply.`,
+      "This task or its device changed since deploy. Redeploy to apply.",
     );
   });
 

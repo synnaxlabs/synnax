@@ -16,11 +16,9 @@ import { createBus, createBusRack } from "@/feature/can/testutil";
 import {
   awaitEditableForm,
   clickListButton,
-  expectRedeployTooltip,
   findDetailsButton,
   preloadForms,
   renderTaskFormTab,
-  reportTaskRunning,
   selectFromDropdown,
 } from "@/platform/task/testutil";
 
@@ -30,8 +28,8 @@ const client = createTestClient();
 
 const NO_CAN_ID = "Message has no CAN identifier";
 
-/** Opens a new CAN read task with no entry on a new bus. */
-const renderRead = async () => {
+/** Opens a new CAN read task, adds an entry, and returns the entry's tree item. */
+const addEntry = async (): Promise<HTMLElement> => {
   const dev = await createBus(client, (await createBusRack(client)).key);
   const draft = await client.tasks.create(
     {
@@ -46,12 +44,6 @@ const renderRead = async () => {
     taskKey: draft.key,
   });
   await awaitEditableForm();
-  return { dev, draft };
-};
-
-/** Opens a new CAN read task, adds an entry, and returns the entry's tree item. */
-const addEntry = async (): Promise<HTMLElement> => {
-  const { dev } = await renderRead();
   await clickListButton("Add entry");
   return await screen.findByRole("treeitem", { name: new RegExp(dev.name) });
 };
@@ -73,14 +65,6 @@ describe("CAN read task form", () => {
     await selectFromDropdown("None", "CAN");
     await waitFor(() =>
       expect(within(item).queryByRole("img", { name: NO_CAN_ID })).toBeNull(),
-    );
-  });
-
-  it("should name the bus in the redeploy tooltip", async () => {
-    const { dev, draft } = await renderRead();
-    await reportTaskRunning(client, draft, "stale");
-    await expectRedeployTooltip(
-      `This task or the bus ${dev.name} changed since deploy. Redeploy to apply.`,
     );
   });
 });

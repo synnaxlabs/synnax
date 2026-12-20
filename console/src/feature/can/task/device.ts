@@ -11,7 +11,6 @@ import { can } from "@synnaxlabs/client";
 
 import { Bus as CANBus } from "@/feature/can/bus";
 import type { Bus } from "@/platform/bus";
-import { ICD } from "@/platform/icd";
 
 /** What the bus task forms need from the CAN bus module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof CANBus.useConfigured>> = {
@@ -21,5 +20,4 @@ export const DEVICE: Bus.DeviceModule<ReturnType<typeof CANBus.useConfigured>> =
   useConnectModal: CANBus.useConnectModal,
   useNoneSelected: CANBus.useNoneSelected,
   Select: CANBus.Select,
-  useRedeployDevice: ICD.createUseRedeployDevice("bus", CANBus.useRetrieve),
 };

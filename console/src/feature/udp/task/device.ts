@@ -11,7 +11,6 @@ import { udp } from "@synnaxlabs/client";
 
 import { Socket } from "@/feature/udp/socket";
 import type { Bus } from "@/platform/bus";
-import { ICD } from "@/platform/icd";
 
 /** The socket of a task form. A socket holds its whole address, so it is configured. */
 export interface View extends udp.socket.Socket {
@@ -31,5 +30,4 @@ export const DEVICE: Bus.DeviceModule<View> = {
   useConnectModal: Socket.useConnectModal,
   useNoneSelected: Socket.useNoneSelected,
   Select: Socket.Select,
-  useRedeployDevice: ICD.createUseRedeployDevice("socket", Socket.useRetrieve),
 };
