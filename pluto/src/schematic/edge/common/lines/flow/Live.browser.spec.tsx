@@ -336,8 +336,8 @@ describe("Live lines", () => {
     it("should show a state channel on the messages of a data line", async () => {
       const data = edge("data");
       data.config.states = [bound("messages", keys.uint8)];
-      // A message crosses this line in 1.4 s. The marks hide only once the last one is
-      // across, and a running sender starts the next one after 1.2 s.
+      // The marks hide once the last message is across, 1.4 s here. On a line that a
+      // message crosses in under 1.2 s, they also hide between messages.
       const { marks, set } = await draw([data], [line(data, 0, 80)]);
       await moves(marks);
       set("uint8", 0);
