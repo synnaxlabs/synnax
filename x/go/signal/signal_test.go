@@ -584,6 +584,16 @@ var _ = Describe("Signal", func() {
 			},
 		)
 
+		It("NewHardShutdown should return the error of a deferral", func() {
+			ctx, cancel := signal.Isolated()
+			ctx.Go(func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}, signal.DeferErr(func() error { return errRoutineFailed }))
+			closer := signal.NewHardShutdown(ctx, cancel)
+			Expect(closer.Close()).To(MatchError(errRoutineFailed))
+		})
+
 		It(
 			"NewGracefulShutdown should wait for routines and then cancel context",
 			func() {

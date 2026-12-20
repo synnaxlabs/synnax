@@ -237,10 +237,18 @@ func (r *routine) runPostlude(err error) error {
 	r.state.state = RoutineStateStopping
 	r.ctx.mu.Unlock()
 
+	var deferErr error
 	for i := range r.deferrals {
 		if dErr := r.deferrals[len(r.deferrals)-i-1].f(); dErr != nil {
-			err = errors.Combine(err, dErr)
+			deferErr = errors.Combine(deferErr, dErr)
 		}
+	}
+	// Is does not see a secondary error, so a deferral failure must lead a context
+	// error, else callers skip it as a cancellation.
+	if err == nil || errors.IsAny(err, context.Canceled, context.DeadlineExceeded) {
+		err = errors.Combine(deferErr, err)
+	} else {
+		err = errors.Combine(err, deferErr)
 	}
 
 	r.ctx.mu.Lock()
