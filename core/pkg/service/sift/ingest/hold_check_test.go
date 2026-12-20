@@ -27,8 +27,8 @@ import (
 )
 
 var _ = Describe("Hold check", func() {
-	It("Should hold a channel until storage holds the last of two dropped frames, "+
-		"when its writer commits only the first", func(ctx SpecContext) {
+	DescribeTable("Should send the second frame of a writer that commits the first "+
+		"frame, then the second", func(ctx SpecContext, drop bool) {
 		server := MustOpen(fake.Open(fake.Config{}))
 		conn := MustOpen(grpc.NewClient(
 			server.Address(),
@@ -71,10 +71,14 @@ var _ = Describe("Hold check", func() {
 		writeOther(0)
 		writeOther(1)
 		Eventually(points(other.Name)).Should(HaveLen(2))
-		// A paused Sift fills the live buffer, so the stream drops the next frames.
-		server.Pause()
-		writeOther(2)
-		Consistently(points(other.Name), 50*time.Millisecond).Should(HaveLen(2))
+		if drop {
+			// A paused Sift fills the live buffer, so the stream drops the next frames.
+			server.Pause()
+			writeOther(2)
+			Consistently(points(other.Name), 50*time.Millisecond).Should(HaveLen(2))
+		} else {
+			writeOther(2)
+		}
 		for i := 3; i < count; i++ {
 			writeOther(i)
 		}
@@ -94,7 +98,9 @@ var _ = Describe("Hold check", func() {
 			MustSucceed(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(3.0, 4.0)))),
 		).
 			To(BeTrue())
-		server.Resume()
+		if drop {
+			server.Resume()
+		}
 		Eventually(points(ch.Name)).WithTimeout(10 * time.Second).
 			Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
 		behind := func() ingest.ChannelPositions { return rec.last().Behind }
@@ -115,5 +121,8 @@ var _ = Describe("Hold check", func() {
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(server.Points("stand", other.Name)).To(HaveLen(count))
 		Expect(server.Invalid()).To(BeEmpty())
-	})
+	},
+		Entry("when the live stream drops both frames", true),
+		Entry("when the live stream carries both frames", false),
+	)
 })
