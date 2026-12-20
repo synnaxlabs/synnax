@@ -107,6 +107,23 @@ var _ = Describe("Hold check", func() {
 		_, authorized = MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
+		// Synnax stores all four values, so only Sift can miss the last two.
+		it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:   channel.Keys{ch.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		var stored []float64
+		for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; ok = it.Next(
+			framer.IteratorAutoSpan,
+		) {
+			for _, sr := range it.Value().Get(ch.Key()).Series {
+				for i := range int(sr.Len()) {
+					stored = append(stored, MustSucceed(telem.ValueAs[float64](sr, i)))
+				}
+			}
+		}
+		Expect(it.Close()).To(Succeed())
+		Expect(stored).To(Equal([]float64{1, 2, 3, 4}))
 		Eventually(
 			points(ch.Name),
 		).WithTimeout(5 * time.Second).
