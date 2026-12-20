@@ -72,7 +72,7 @@ describe("useRedeployTooltip", () => {
     async ({ deploysDevice, want }) => {
       const { result } = await renderHookWithConsole(
         () => ICD.useRedeployTooltip([], { deploysDevice }),
-        { client },
+        { client: null },
       );
       expect(result.current).toBe(want);
     },
