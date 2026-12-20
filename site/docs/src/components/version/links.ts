@@ -23,10 +23,9 @@ export const track = (selector: string): void => {
   });
   // The tab sync changes the query with no page load, so a link updates on use too,
   // including the context menu that opens or copies it.
-  const find = ({ target }: Event): HTMLAnchorElement | null =>
-    target instanceof Element ? target.closest<HTMLAnchorElement>(selector) : null;
-  const use = (event: Event): void => {
-    const link = find(event);
+  const use = ({ target }: Event): void => {
+    if (!(target instanceof Element)) return;
+    const link = target.closest<HTMLAnchorElement>(selector);
     if (link != null) follow(link);
   };
   document.addEventListener("click", use, true);
