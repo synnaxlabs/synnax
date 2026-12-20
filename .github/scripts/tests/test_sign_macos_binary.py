@@ -11,7 +11,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sign_macos_binary.sh"
 
@@ -94,18 +94,17 @@ def sign(
     result = subprocess.run(
         [str(SCRIPT), "binary", *entitlements],
         cwd=tmp_path,
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "STATE": str(state),
-            "KEYCHAIN_NAME": "build.keychain",
-            "KEYCHAIN_PASSWORD": "keychain-password",
-            "CERT_ID": "Developer ID Application",
-            "APPLE_ID": "apple-id",
-            "APPLE_PASSWORD": "apple-password",
-            "APPLE_TEAM_ID": "team",
-        },
+        env=stub_env(
+            bin_dir,
+            LOG=str(log),
+            STATE=str(state),
+            KEYCHAIN_NAME="build.keychain",
+            KEYCHAIN_PASSWORD="keychain-password",
+            CERT_ID="Developer ID Application",
+            APPLE_ID="apple-id",
+            APPLE_PASSWORD="apple-password",
+            APPLE_TEAM_ID="team",
+        ),
         capture_output=True,
         text=True,
     )

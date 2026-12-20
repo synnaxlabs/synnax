@@ -4721,6 +4721,20 @@ describe("Schematic editing", () => {
     const positions = async (s: Rendered): Promise<Record<string, xy.XY>> =>
       Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.position]));
 
+    const LOCKED_B = NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n));
+    // A drag of member a moves a, b, and the group box g by the same offset.
+    const expectGroupMovesOnDrag = async (s: Rendered): Promise<void> => {
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    };
+
     const FOCUSED = CSS.BEM("schematic", "node", "focused");
     const focused = (key: string): boolean =>
       document.querySelector(`.react-flow__node[data-id="${key}"] > .${FOCUSED}`) !=
@@ -4760,35 +4774,16 @@ describe("Schematic editing", () => {
 
     it("should move the whole group on a drag of a member", async () => {
       const s = await renderSchematic(NODES, EDGES);
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should move the whole group on a drag of a member selected without it", async () => {
       const s = await renderSchematic(NODES, EDGES, ["a"]);
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should keep a locked member out of its group on a delete of the group", async () => {
-      const s = await renderSchematic(
-        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
-        EDGES,
-      );
+      const s = await renderSchematic(LOCKED_B, EDGES);
       fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
       fireEvent.click(
         await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
@@ -4801,19 +4796,8 @@ describe("Schematic editing", () => {
     });
 
     it("should move a locked member with its group on a drag of the group", async () => {
-      const s = await renderSchematic(
-        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
-        EDGES,
-      );
-      const from = body("a");
-      await drag(from, xy.translate(from, { x: 60, y: 40 }));
-      await waitFor(async () => {
-        const at = await positions(s);
-        const by = xy.sub(at.a, { x: 100, y: 100 });
-        expect(by.x).toBeGreaterThan(0);
-        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
-        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
-      });
+      const s = await renderSchematic(LOCKED_B, EDGES);
+      await expectGroupMovesOnDrag(s);
     });
 
     it("should move a member alone after a double-click, and fit the box to it", async () => {

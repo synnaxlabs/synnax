@@ -347,7 +347,7 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 	})
 
 	It(
-		"Should keep old lines unbound with the default glow and timeout",
+		"Should keep old lines unbound with the default timeout",
 		func(ctx SpecContext) {
 			out := MustSucceed(
 				v14.MigrateSegmentedEdgeConfig(
@@ -356,7 +356,6 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 				),
 			)
 			Expect(out.States).To(BeEmpty())
-			Expect(out.Glow).To(Equal(v14.GlowChanging))
 			Expect(out.StalenessTimeout).To(Equal(5 * telem.Second))
 			Expect(out.Validate()).To(Succeed())
 		},

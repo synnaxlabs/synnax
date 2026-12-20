@@ -222,7 +222,6 @@ type Log struct {
 	size int64
 	gen  uint64
 	wake chan struct{}
-	exit chan struct{}
 	mu   struct {
 		sync.Mutex
 		queue   []pending
@@ -240,6 +239,9 @@ type Log struct {
 		switchAsked bool
 		// sealRefused is true once the log refused an entry that holds a Seal.
 		sealRefused bool
+		// held is true while the queue holds entries that wait for the file of the
+		// next log.
+		held bool
 	}
 	// The fields below belong to the steps of the owner.
 	step    func()
@@ -315,7 +317,6 @@ func newLog(cfg Config) (*Log, error) {
 		cfg:     cfg,
 		gen:     cfg.Generation,
 		wake:    make(chan struct{}, 1),
-		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
@@ -478,7 +479,6 @@ func (l *Log) signal() {
 // close of the file. A failed sync fails the log, whose queued and later entries fail
 // with it, and Run goes on.
 func (l *Log) Run(ctx context.Context) error {
-	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
 	var after <-chan struct{}
 	done := ctx.Done()
@@ -499,9 +499,6 @@ func (l *Log) Run(ctx context.Context) error {
 		}
 	}
 }
-
-// Done returns a channel that closes once Run returns.
-func (l *Log) Done() <-chan struct{} { return l.exit }
 
 // run is one step of the owner: it writes the queued entries, then a switch that a
 // Switch asked for and a mark when the log is idle, or the last mark.
@@ -541,12 +538,18 @@ func (l *Log) idle() bool {
 }
 
 // write writes queue as frames of at most MaxFrame bytes, one sync each, and acks each
-// entry after the sync of its frame.
+// entry after the sync of its frame. When an entry does not fit while the file of the
+// next log is not ready and no Prepare of it failed, write puts that entry and each
+// later one back at the head of the queue, unanswered, for the step after Prepared.
 func (l *Log) write(queue []pending) {
 	var (
 		batch  []pending
 		failed error
 	)
+	l.mu.Lock()
+	l.mu.held = false
+	closing := l.mu.closing
+	l.mu.Unlock()
 	l.buf = l.buf[:0]
 	start := l.nextStart()
 	flush := func() {
@@ -571,7 +574,7 @@ func (l *Log) write(queue []pending) {
 		batch, l.buf = batch[:0], l.buf[:0]
 		start = l.nextStart()
 	}
-	for _, p := range queue {
+	for i, p := range queue {
 		if failed != nil {
 			l.refuse(p, failed)
 			continue
@@ -598,6 +601,25 @@ func (l *Log) write(queue []pending) {
 		if err := l.fits(p, start, size); err != nil {
 			// Each entry ahead of a refusal gets its answer first.
 			flush()
+			empty := int64(FrameHeaderSize + len(p.entry))
+			if failed == nil && !closing && (!p.fenced || !l.fencedFull) &&
+				l.inside(p, FramesStart, empty) {
+				l.mu.Lock()
+				held := l.mu.prepareErr == nil
+				if held {
+					l.mu.held = true
+					l.mu.queue = append(queue[i:len(queue):len(queue)], l.mu.queue...)
+				}
+				// A Prepared after the switch above saw no held entries.
+				ready := l.mu.prepared > l.gen
+				l.mu.Unlock()
+				if held {
+					if ready {
+						l.signal()
+					}
+					return
+				}
+			}
 			l.refuseFit(p, err, failed)
 			continue
 		}

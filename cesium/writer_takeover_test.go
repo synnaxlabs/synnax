@@ -48,6 +48,9 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		keys             []cesium.ChannelKey
 		written          []sample
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, opens, db, stop = nil, nil, nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
 	errs := func() []error {
 		mu.Lock()
@@ -58,7 +61,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 	openOnly := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithErrorHandler(func(err error) {

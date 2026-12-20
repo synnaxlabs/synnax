@@ -13,14 +13,14 @@ import numpy as np
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import resources, wait
+from framework import wait
 from framework.utils import create_time_index, create_virtual_channel
 from tests.driver.modbus_task import assert_sim_coils
 from tests.driver.outage_case import (
     LEAD,
     Fault,
+    ModbusOutageCase,
     Outage,
-    OutageCase,
     check_gap,
     eventually,
     gap_bound,
@@ -105,22 +105,14 @@ def check_handoff(
         )
 
 
-class _OutageControl(OutageCase):
+class _OutageControl(ModbusOutageCase):
     """Two Arcs on one Driver write one Modbus coil at authority 200 and 100. The
     first gives up control during an outage, and the coil follows the second. The
     Core gets the commands of both in order."""
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.simulator(ModbusSim.device_name)}
-
-    _sim: ModbusSim | None = None
-
     def setup(self) -> None:
         self.set_manual_timeout(300)
         super().setup()
-        self._sim = ModbusSim()
-        self._sim.start()
         for name in (COMMAND, STATE):
             index = create_time_index(self.core, f"{name}_time")
             self.core.channels.create(
@@ -198,14 +190,6 @@ class _OutageControl(OutageCase):
                 check_handoff(channel, times, frame[channel].to_numpy(), outage=outage)
 
         eventually(check, DRAIN_TIMEOUT)
-
-    def teardown(self) -> None:
-        try:
-            if self._sim is not None:
-                with self._try_to("stop the Modbus simulator"):
-                    self._sim.stop()
-        finally:
-            super().teardown()
 
 
 class OutageControlRestart(_OutageControl):

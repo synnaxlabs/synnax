@@ -16,16 +16,16 @@ through a stall.
 
 import dataclasses
 import re
-import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
 import numpy as np
+from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import cores, drivers, wait
+from framework import cores, drivers, resources, wait
 from framework.proxy import SeverableProxy
 from framework.test_case import TestCase
 from framework.utils import hold
@@ -80,12 +80,6 @@ class Outage:
     start: sy.Timestamp
     cut: sy.Timestamp
     end: sy.Timestamp
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return int(s.getsockname()[1])
 
 
 def at_start(at: sy.Timestamp, outage: Outage, spacing: sy.TimeSpan) -> bool:
@@ -252,22 +246,12 @@ class OutageCase(TestCase):
         driver_binary = self.first_driver()
         if core_binary is None or driver_binary is None:
             self.skip("needs --core-binary and --driver-binary")
-        connection = dataclasses.replace(
-            self.synnax_connection,
-            server_address="localhost",
-            port=_free_port(),
-            secure=False,
-            ca_cert=None,
-        )
-        self._core = cores.Process(
+        self._core = cores.start_isolated(
             binary=core_binary,
-            core=cores.Core(
-                connection=connection, log_path=self.results_dir / "core.log"
-            ),
-            persisted=True,
-            driver_disabled=True,
+            login=self.synnax_connection,
+            log_path=self.results_dir / "core.log",
         )
-        self._core.wait_ready()
+        connection = self._core.core.connection
         self._proxy = SeverableProxy(
             target_host="localhost", target_port=connection.port
         )
@@ -336,5 +320,28 @@ class OutageCase(TestCase):
             if self._core is not None:
                 with self._try_to("stop the Core"):
                     cores.stop([self._core])
+        finally:
+            super().teardown()
+
+
+class ModbusOutageCase(OutageCase):
+    """An OutageCase that also runs the Modbus simulator, started after the Core."""
+
+    _sim: ModbusSim | None = None
+
+    @classmethod
+    def resources(cls) -> frozenset[str]:
+        return super().resources() | {resources.simulator(ModbusSim.device_name)}
+
+    def setup(self) -> None:
+        super().setup()
+        self._sim = ModbusSim()
+        self._sim.start()
+
+    def teardown(self) -> None:
+        try:
+            if self._sim is not None:
+                with self._try_to("stop the Modbus simulator"):
+                    self._sim.stop()
         finally:
             super().teardown()

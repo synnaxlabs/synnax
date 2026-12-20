@@ -78,7 +78,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
    * project also moves the panel into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move panels out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;

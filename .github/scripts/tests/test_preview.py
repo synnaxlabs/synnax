@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import yaml
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "preview.sh"
 
@@ -101,18 +102,14 @@ class Host:
         self.logs = path / "logs"
         self.logs.mkdir()
         self.sites.mkdir()
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for name, body in (
-            ("docker", FAKE_DOCKER),
-            ("aws", FAKE_AWS),
-            ("flock", FAKE_FLOCK),
-            ("systemd-run", FAKE_SYSTEMD_RUN),
-            ("sleep", "#!/bin/sh\n"),
-        ):
-            fake = bin_dir / name
-            fake.write_text(body)
-            fake.chmod(0o755)
+        stubs = {
+            "docker": FAKE_DOCKER,
+            "aws": FAKE_AWS,
+            "flock": FAKE_FLOCK,
+            "systemd-run": FAKE_SYSTEMD_RUN,
+            "sleep": "#!/bin/sh\n",
+        }
+        bin_dir = write_stubs(path / "bin", stubs)
         (path / "calls").touch()
         (path / "containers").touch()
         self.agent_config = path / "amazon-ssm-agent.json"
@@ -137,15 +134,14 @@ class Host:
             "PREVIEW_DEVICES_MEMORY=2g\n"
             f"PREVIEW_LOGS={self.logs}\n"
         )
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "PREVIEW_ENV": str(env_file),
-            "PREVIEW_AGENT_CONFIG": str(self.agent_config),
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            PREVIEW_ENV=str(env_file),
+            PREVIEW_AGENT_CONFIG=str(self.agent_config),
             # The specs mark with small times, which a real deploy never sends.
-            "PREVIEW_STALE_SECONDS": str(10**10),
-        }
+            PREVIEW_STALE_SECONDS=str(10**10),
+        )
 
     def notices(self) -> list[str]:
         path = self.sites / "notices"
@@ -465,6 +461,8 @@ class TestDevices:
 
 
 WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
+# A command sender that prints the command it would send.
+SENDER = '#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n'
 
 
 class TestWorkflowSwitch:
@@ -570,10 +568,9 @@ class TestWorkflowSwitch:
     def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
         """Runs the deploy step's script with a fake command sender, and returns the
         command it would send."""
-        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
-        sender.parent.mkdir(parents=True)
-        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
-        sender.chmod(0o755)
+        write_stubs(
+            tmp_path / ".github" / "scripts", {"run_preview_command.sh": SENDER}
+        )
         step = self.step(deploy, "run_preview_command.sh")
         assert "up" in step["run"]
         env = {
@@ -611,10 +608,9 @@ class TestWorkflowSwitch:
     def test_should_send_a_down_command_the_document_admits(
         self, jobs: dict[str, Any], tmp_path: Path
     ) -> None:
-        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
-        sender.parent.mkdir(parents=True)
-        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
-        sender.chmod(0o755)
+        write_stubs(
+            tmp_path / ".github" / "scripts", {"run_preview_command.sh": SENDER}
+        )
         step = self.step(jobs["teardown"], "preview down")
         env = {**os.environ, "PR": "12", "CLOSED_AT": "2026-12-17T22:00:00Z"}
         result = subprocess.run(
@@ -1207,8 +1203,7 @@ esac
 def console_host(host: Host) -> Host:
     docker = host.path / "bin" / "docker"
     docker.rename(host.path / "bin" / "docker-base")
-    docker.write_text(CONSOLE_DOCKER)
-    docker.chmod(0o755)
+    write_stubs(host.path / "bin", {"docker": CONSOLE_DOCKER})
     return host
 
 
@@ -1376,25 +1371,19 @@ class Poster:
         scripts.mkdir()
         for script in (POST, POST.parent / "gh_api.sh"):
             (scripts / script.name).write_text(script.read_text())
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for fake, body in (
-            (scripts / "run_preview_command.sh", FAKE_RUN),
-            (bin_dir / "gh", FAKE_GH),
-        ):
-            fake.write_text(body)
-        for fake in (*scripts.iterdir(), bin_dir / "gh"):
-            fake.chmod(0o755)
+        write_stubs(scripts, {"run_preview_command.sh": FAKE_RUN})
+        for script in scripts.iterdir():
+            script.chmod(0o755)
+        bin_dir = write_stubs(path / "bin", {"gh": FAKE_GH})
         (path / "calls").touch()
         self.script = scripts / POST.name
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "INSTANCE": "i-1",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GH_API_RETRY_DELAY": "0",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            INSTANCE="i-1",
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GH_API_RETRY_DELAY="0",
+        )
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
