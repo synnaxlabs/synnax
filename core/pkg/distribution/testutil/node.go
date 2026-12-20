@@ -58,7 +58,7 @@ func (n Node) CreateChannels(
 	if err != nil {
 		return nil, err
 	}
-	n.records.add(allocated)
+	n.records.add(n.Storage.TS, allocated)
 	return allocated, nil
 }
 
