@@ -38,3 +38,10 @@ export const useRedeployTooltip = (
   const start = deploysDevice ? "This task, its device," : "This task";
   return `${start} or the ${noun} ${names} ${CHANGED}`;
 };
+
+/**
+ * Returns the tooltip of Redeploy for a task that uses no ICD and that an edit to its
+ * device changes.
+ */
+export const useDeviceRedeployTooltip = () =>
+  useRedeployTooltip([], { deploysDevice: true });

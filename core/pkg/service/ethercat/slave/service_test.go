@@ -157,6 +157,7 @@ var _ = Describe("Service", func() {
 					BitLength: 16,
 					DataType:  telem.Int16T,
 				},
+				PDOIndex: 0x1A00,
 			}}}),
 			Entry("calibration", "settings", settings(2, 5)),
 		)

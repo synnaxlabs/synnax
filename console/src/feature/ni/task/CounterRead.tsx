@@ -31,6 +31,7 @@ import {
   deployCounterReadConfigZ,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
+import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<CounterReadSchemas>>();
@@ -175,4 +176,5 @@ export const CounterRead = Task.wrapForm({
   deployConfigZ: deployCounterReadConfigZ,
   type: "ni_counter_read",
   onConfigure,
+  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
 });

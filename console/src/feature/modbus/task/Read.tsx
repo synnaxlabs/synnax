@@ -286,8 +286,6 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   return [config, server.rack];
 };
 
-const useRedeployTooltip = () => ICD.useRedeployTooltip([], { deploysDevice: true });
-
 export const Read = Task.wrapForm({
   Properties,
   Form,
@@ -295,5 +293,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "modbus_read",
   onConfigure,
-  useRedeployTooltip,
+  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
 });

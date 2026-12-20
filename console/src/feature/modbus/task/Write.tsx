@@ -326,8 +326,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, server.rack];
 };
 
-const useRedeployTooltip = () => ICD.useRedeployTooltip([], { deploysDevice: true });
-
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -335,5 +333,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "modbus_write",
   onConfigure,
-  useRedeployTooltip,
+  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
 });
