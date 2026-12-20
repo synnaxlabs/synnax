@@ -400,6 +400,19 @@ describe("Joins", () => {
       expect(store.open(DATA)).toBeNull();
       expect(keysOf(joins)).toEqual([]);
     });
+
+    it("should keep a member in its join when it joins again on another clock", () => {
+      const { store, joins } = createJoined();
+      joins.join(DATA, 9);
+      expect(joins.clockOf(DATA)).toBe(INDEX);
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(true);
+      expect(store.open(DATA)).not.toBeNull();
+      write(joins, dataAt([3], 2));
+      expect(streamed(store, DATA)).toEqual([10, 20, 30]);
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(false);
+    });
   });
 
   describe("join with no clock", () => {

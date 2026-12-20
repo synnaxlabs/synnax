@@ -86,7 +86,7 @@ export class Joiner {
     if (clock == null) {
       this.unclocked.add(entry);
       this.adopt();
-    } else this.attach(entry, clock);
+    } else this.attach(entry, joins.clockOf(ch) ?? clock);
     if (entry.clock != null) this.wake([entry.clock]);
     let left = false;
     return () => {

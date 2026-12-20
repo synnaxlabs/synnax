@@ -201,6 +201,23 @@ describe("Joiner", () => {
     }
   });
 
+  it("should leave a channel that joined on two clocks once both joins leave", async () => {
+    const core = createCore({ clockOnly: true });
+    const [clock, data] = [core.index.key, core.data[0].key];
+    const { joins, joiner, close } = createJoiner(core);
+    try {
+      const first = joiner.join(data, clock, () => {});
+      const second = joiner.join(data, clock + 1000, () => {});
+      expect(joins.clockOf(data)).toBe(clock);
+      second();
+      expect(joins.has(data)).toBe(true);
+      first();
+      expect(joins.has(data)).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+
   it("should keep the caught-up index samples until the join lands", async () => {
     const core = createCore();
     const [index, data] = [core.index.key, core.data[0].key];

@@ -108,15 +108,13 @@ export class Joins {
   /**
    * Adds the channel to the join of its clock, which must be the clock of a series of
    * the channel. A channel with no known clock passes null, and joins the clock of its
-   * first streamed series. A new member waits for a catch-up.
+   * first streamed series. A channel in a join stays in it, whatever the clock, so it
+   * leaves by the clock that clockOf returns. A new member waits for a catch-up.
    */
   join(ch: channel.Key, clock: number | null): void {
-    if (clock != null) {
-      this.enlist(ch, clock).refs++;
-      return;
-    }
     const m = this.members.get(ch);
     if (m != null) m.refs++;
+    else if (clock != null) this.enlist(ch, clock).refs++;
     else this.unclocked.set(ch, (this.unclocked.get(ch) ?? 0) + 1);
   }
 
