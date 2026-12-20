@@ -331,7 +331,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 
     auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
     if (server_err) return {common::ConfigureResult{}, server_err};
-    const device::RequestBuilder builder = [server, reader, endpoints = cfg.endpoints]()
+    device::RequestBuilder builder = [server, reader, endpoints = cfg.endpoints]()
         -> std::pair<std::vector<Request>, x::errors::Error> {
         const auto [conn, err] = device::read_connection(server, reader);
         if (err) return {std::vector<Request>{}, err};
@@ -348,7 +348,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     auto source = std::make_unique<ReadTaskSource>(
         std::move(cfg),
         processor,
-        builder,
+        std::move(builder),
         std::move(readers)
     );
 
