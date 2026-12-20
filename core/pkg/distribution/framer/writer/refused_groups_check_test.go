@@ -56,11 +56,11 @@ var _ = Describe("Refused writes across index groups", func() {
 			Clock:        xtime.Real,
 		}))
 		svc.SetChannelResolver(newChannelRecords(
-			indexChannel(idx1),
-			dataChannel(data1, idx1),
-			indexChannel(idx2),
-			dataChannel(data2, idx2),
-			dataChannel(data1b, idx1),
+			indexRecord(idx1),
+			dataRecord(data1, idx1),
+			indexRecord(idx2),
+			dataRecord(data2, idx2),
+			dataRecord(data1b, idx1),
 		))
 	}
 	BeforeEach(func(ctx SpecContext) { setup(ctx) })

@@ -74,7 +74,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			Clock:             xtime.Real,
 		}))
 		svc.SetChannelResolver(newChannelRecords(
-			indexChannel(stored),
+			indexRecord(stored),
 			leasedVirtual(virtual),
 		))
 		return svc, writes

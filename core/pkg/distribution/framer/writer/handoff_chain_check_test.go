@@ -54,7 +54,7 @@ var _ = Describe(
 				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
-			svc.SetChannelResolver(newChannelRecords(indexChannel(x), indexChannel(y)))
+			svc.SetChannelResolver(newChannelRecords(indexRecord(x), indexRecord(y)))
 			open := func(
 				name string,
 				keys channel.Keys,

@@ -52,10 +52,10 @@ var _ = Describe("Session sync and errors", func() {
 			Clock:        timetestutil.NewClock(time.Unix(0, 0)),
 		}))
 		svc.SetChannelResolver(newChannelRecords(
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
+			indexRecord(idxA),
+			dataRecord(dataA, idxA),
+			indexRecord(idxB),
+			dataRecord(dataB, idxB),
 		))
 	})
 	// durable returns the number of samples of key that a DB opened on the same files

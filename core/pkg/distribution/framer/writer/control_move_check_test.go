@@ -37,7 +37,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-func indexChannel(key channel.Key) channel.Channel {
+func indexChannel(key channel.Key) cesium.Channel {
+	return cesium.Channel{Key: uint32(key), IsIndex: true, DataType: telem.TimestampT}
+}
+
+func dataChannel(key, idx channel.Key) cesium.Channel {
+	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
+}
+
+// indexRecord returns the record of the index channel key.
+func indexRecord(key channel.Key) channel.Channel {
 	return channel.Channel{
 		Leaseholder: key.Lease(),
 		LocalKey:    key.LocalKey(),
@@ -47,7 +56,8 @@ func indexChannel(key channel.Key) channel.Channel {
 	}
 }
 
-func dataChannel(key, idx channel.Key) channel.Channel {
+// dataRecord returns the record of the Int64 data channel key on the index idx.
+func dataRecord(key, idx channel.Key) channel.Channel {
 	return channel.Channel{
 		Leaseholder: key.Lease(),
 		LocalKey:    key.LocalKey(),
@@ -220,11 +230,11 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			Clock:        xtime.Real,
 		}))
 		svc.SetChannelResolver(newChannelRecords(
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			dataChannel(heldA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
+			indexRecord(idxA),
+			dataRecord(dataA, idxA),
+			dataRecord(heldA, idxA),
+			indexRecord(idxB),
+			dataRecord(dataB, idxB),
 		))
 	})
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {

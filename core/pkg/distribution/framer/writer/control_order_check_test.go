@@ -156,10 +156,10 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			Clock:        xtime.Real,
 		}))
 		svc.SetChannelResolver(newChannelRecords(
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
+			indexRecord(idxA),
+			dataRecord(dataA, idxA),
+			indexRecord(idxB),
+			dataRecord(dataB, idxB),
 			leasedVirtual(v),
 			leasedVirtual(v2),
 		))

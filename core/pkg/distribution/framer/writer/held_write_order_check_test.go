@@ -134,8 +134,8 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				Clock:             xtime.Real,
 			}))
 			svc.SetChannelResolver(newChannelRecords(
-				indexChannel(index),
-				dataChannel(data, index),
+				indexRecord(index),
+				dataRecord(data, index),
 			))
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
 			// A session that writes only the data channel starts at a stamp that the
