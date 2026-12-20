@@ -40,7 +40,8 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// readFaultFS fails each ReadAt on the files of the directory that failing names.
+// readFaultFS fails each ReadAt on the files of the directory that failing names,
+// whether the file opens through a Sub of the directory or by its path from the root.
 type readFaultFS struct {
 	xfs.FS
 	dir     string
@@ -62,7 +63,11 @@ func (f readFaultFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readFaultFile{File: file, dir: f.dir, failing: f.failing}, nil
+	return readFaultFile{
+		File:    file,
+		dir:     path.Join(f.dir, path.Dir(name)),
+		failing: f.failing,
+	}, nil
 }
 
 type readFaultFile struct {
@@ -299,8 +304,9 @@ var _ = Describe("Storage stream check", func() {
 		failing := &atomic.Pointer[string]{}
 		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
-			KV:   kv,
-			Gorp: gorp.Wrap(kv),
+			KV:                kv,
+			Gorp:              gorp.Wrap(kv),
+			PointerLogEnabled: true,
 			TS: DeferCloseContext(MustSucceed(cesium.Open(
 				ctx,
 				"",

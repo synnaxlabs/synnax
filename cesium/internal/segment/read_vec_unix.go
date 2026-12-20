@@ -14,8 +14,6 @@ package segment
 import (
 	"io"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // maxVecBlocks bounds the blocks of one preadv. A block takes up to two iovecs, its
@@ -24,24 +22,32 @@ const maxVecBlocks = 500
 
 // readVectored reads the stream bytes of p at stream offset off of s, which cross more
 // than one block, from r in one preadv per maxVecBlocks blocks, with each trailer read
-// into a scratch buffer. It returns false when r is not a syscall.Conn or a read fails
-// or comes up short, and the caller then reads block by block, which reports the
-// error. The RawConn holds the file open for each preadv, so a racing Close cannot
-// hand the read a reused descriptor.
-func (s *Committed) readVectored(r io.ReaderAt, p []byte, off int64) bool {
+// into a scratch buffer. It reads through v, or through a new vecRead when v is nil. It
+// returns false when r is not a syscall.Conn or a read fails or comes up short, and the
+// caller then reads block by block, which reports the error. The RawConn holds the file
+// open for each preadv, so a racing Close cannot hand the read a reused descriptor.
+func (s *Committed) readVectored(v *vecRead, r io.ReaderAt, p []byte, off int64) bool {
 	c, ok := r.(syscall.Conn)
 	if !ok {
 		return false
 	}
-	rc, err := c.SyscallConn()
-	if err != nil {
-		return false
+	if v == nil {
+		v = &vecRead{}
 	}
-	v := &vecRead{}
+	if v.conn != c {
+		rc, err := c.SyscallConn()
+		if err != nil {
+			return false
+		}
+		v.conn, v.rc = c, rc
+	}
+	if v.read == nil {
+		v.read = v.preadv
+	}
 	t := v.scratch[:s.trailer()]
 	for len(p) > 0 {
 		want := 0
-		v.iovs, v.at = v.arr[:0], s.FileOffset(off)
+		v.iovs, v.at = v.iovs[:0], s.FileOffset(off)
 		for blocks := 0; len(p) > 0 && blocks < maxVecBlocks; blocks++ {
 			size := min(int(BlockSize-off%BlockSize), len(p))
 			if blocks > 0 && len(t) > 0 {
@@ -52,26 +58,38 @@ func (s *Committed) readVectored(r io.ReaderAt, p []byte, off int64) bool {
 			want += size
 			p, off = p[size:], off+int64(size)
 		}
-		if err = rc.Read(v.preadv); err != nil || v.err != nil || v.n != want {
+		err := v.rc.Read(v.read)
+		clear(v.iovs)
+		if err != nil || v.err != nil || v.n != want {
 			return false
 		}
 	}
 	return true
 }
 
-// vecRead holds the iovecs of one preadv and its result.
+// vecRead holds the iovecs of a preadv and its result. A Reader keeps one across its
+// reads, so later reads of the same file reuse its iovec list and its RawConn.
 type vecRead struct {
 	scratch [variableTrailer]byte
-	arr     [16][]byte
-	iovs    [][]byte
-	at      int64
-	n       int
-	err     error
+	// iovs is cleared after each preadv, so a kept vecRead holds no bytes of a caller.
+	iovs [][]byte
+	sys  sysPreadv
+	// conn is the file that rc reads.
+	conn syscall.Conn
+	rc   syscall.RawConn
+	// read is preadv bound to the vecRead, made once, so a read passes no new func.
+	read func(uintptr) bool
+	at   int64
+	n    int
+	err  error
 }
+
+// reset drops the file that v reads, so a pooled Reader does not keep it.
+func (v *vecRead) reset() { v.conn, v.rc = nil, nil }
 
 // preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
 // waits for the poller, which a regular file does not use.
 func (v *vecRead) preadv(fd uintptr) bool {
-	v.n, v.err = unix.Preadv(int(fd), v.iovs, v.at)
+	v.n, v.err = v.sys.preadv(fd, v.iovs, v.at)
 	return true
 }

@@ -131,6 +131,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 	if _, _, err = w.commit(ctx, nil); err != nil {
 		return err
 	}
+	// A take back while a wait releases the lock takes the commits of w, so the move
+	// fails with it.
+	taken := w.takeBacks
 	if err = w.waitStamps(ctx, true); err != nil {
 		return err
 	}
@@ -138,7 +141,9 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 		return err
 	}
 	// The move syncs w with the lock held, so a sync of w in progress lands here.
-	w.awaitFlight()
+	if w.awaitFlight(); w.takeBacks != taken {
+		return w.takeBackErr
+	}
 	return nil
 }
 

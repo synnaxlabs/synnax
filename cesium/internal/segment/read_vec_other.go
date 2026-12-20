@@ -13,5 +13,13 @@ package segment
 
 import "io"
 
+// vecRead holds nothing: no vectored read runs on this platform.
+type vecRead struct{}
+
+// reset does nothing.
+func (*vecRead) reset() {}
+
 // readVectored returns false: the caller reads block by block.
-func (s *Committed) readVectored(io.ReaderAt, []byte, int64) bool { return false }
+func (s *Committed) readVectored(*vecRead, io.ReaderAt, []byte, int64) bool {
+	return false
+}

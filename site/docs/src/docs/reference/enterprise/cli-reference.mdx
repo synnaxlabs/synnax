@@ -311,6 +311,16 @@ update. The Core still refuses data that a newer Core opened. See
 
 </Field.Item>
 
+<Field.Item name="--check-reads" env="SYNNAX_CHECK_READS">
+
+Checks each block of stored samples that a read reads against the checksum that the Core
+stored when it wrote the block. A read of a damaged block then fails with an error, and
+other reads go on. Without it, a read of a damaged block returns wrong data with no
+error. The Core always stores checksums, so you can turn the check on or off at any
+start. It makes reads slower.
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always
