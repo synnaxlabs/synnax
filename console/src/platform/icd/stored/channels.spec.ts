@@ -28,14 +28,15 @@ describe("ICD.Stored", () => {
       fields: {
         key: string;
         pointer: string;
-        type: "float" | "integer" | "string";
+        type: "float" | "integer" | "string" | "timestamp";
         scale?: number;
+        timeFormat?: "unix_ms";
       }[],
       written = new Set<channel.Key>(),
       index: channel.Key = 0,
     ) =>
       ICD.Stored.bindingsOf(
-        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4, "/o": 5 },
+        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4, "/o": 5, "/t": 10 },
         fields.map((f) => icd.jsonFieldZ.parse({ name: "field", ...f })),
         written,
         stored,
@@ -120,6 +121,16 @@ describe("ICD.Stored", () => {
     it("should bind no channel on another index than the message's", () => {
       expect(
         channelsOf([{ key: a, pointer: "/o", type: "float" }], new Set(), 10),
+      ).toEqual([[a, 0]]);
+    });
+
+    it("should bind no index channel, even to a timestamp field", () => {
+      expect(
+        channelsOf(
+          [{ key: a, pointer: "/t", type: "timestamp", timeFormat: "unix_ms" }],
+          new Set(),
+          10,
+        ),
       ).toEqual([[a, 0]]);
     });
 
