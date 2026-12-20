@@ -93,15 +93,18 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should not block a write once the relay stops",
 			func(ctx SpecContext, stored bool) {
 				key := channel.NewKey(node.KeyFree, 1)
+				resolved := records{}
 				if stored {
 					key = channel.NewKey(1, 1)
-					Expect(store.TS.CreateChannel(ctx, cesium.Channel{
-						Key:      cesium.ChannelKey(key),
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					})).To(Succeed())
+					resolved[key] = channel.Channel{
+						Leaseholder: 1,
+						LocalKey:    1,
+						LocalIndex:  1,
+						IsIndex:     true,
+						DataType:    telem.TimestampT,
+					}
 				}
-				svc.SetChannelResolver(noRecords{})
+				svc.SetChannelResolver(resolved)
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -137,21 +140,22 @@ var _ = Describe("Service", func() {
 			low  = control.Subject{Key: "low", Name: "Low"}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
-		BeforeEach(func(ctx SpecContext) {
-			Expect(store.TS.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(idx),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
+		BeforeEach(func() {
+			svc.SetChannelResolver(records{
+				idx: {
+					Leaseholder: 1,
+					LocalKey:    idx.LocalKey(),
+					LocalIndex:  idx.LocalKey(),
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
 				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(data),
-					Index:    cesium.ChannelKey(idx),
-					DataType: telem.Int64T,
+				data: {
+					Leaseholder: 1,
+					LocalKey:    data.LocalKey(),
+					LocalIndex:  idx.LocalKey(),
+					DataType:    telem.Int64T,
 				},
-			)).To(Succeed())
-			svc.SetChannelResolver(noRecords{})
+			})
 		})
 		open := func(
 			ctx SpecContext,
@@ -309,14 +313,4 @@ func (r records) Resolve(
 		}
 	}
 	return resolved, nil
-}
-
-// noRecords resolves no channel to a record.
-type noRecords struct{}
-
-func (noRecords) Resolve(
-	context.Context,
-	channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	return nil, nil
 }
