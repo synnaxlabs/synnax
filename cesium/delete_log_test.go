@@ -737,6 +737,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{data},
+				nil,
 				span(5, 8),
 			)).To(Succeed())
 			MustSucceed2(w.Commit(ctx, nil))
