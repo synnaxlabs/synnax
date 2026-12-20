@@ -98,6 +98,8 @@ type engine struct {
 	// value first, so a pooled value holds nothing of its key or its read, and no value
 	// that a cursor, a reader, or an iterator returned holds pooled memory.
 	cursors, readers, clocks sync.Pool
+	// reads holds the Reads of each key that the iterators of the key share.
+	reads keyReads
 	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
 	// blocks is the cache of checked blocks that the segment readers share, or nil when
