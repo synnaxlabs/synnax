@@ -50,6 +50,14 @@ const createGatedEntries = (calls: string[], gate: Promise<void>) => [
   },
 ];
 
+// Waits for the first check to name the cluster. A hook that renders before it sees
+// an extra pass once the key arrives.
+const waitForClusterKey = async (client: Client): Promise<void> => {
+  await expect
+    .poll(() => client.connection.status.details.clusterKey !== "")
+    .toBe(true);
+};
+
 // Renders a synchronizer with one listener, and waits for it to listen. ended reads
 // whether the listener ended.
 const renderListener = async (client: Client) => {
@@ -100,6 +108,7 @@ describe("Synchronizer.use", () => {
     const calls: string[] = [];
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
+    await waitForClusterKey(client);
     renderHook(() => Synchronizer.use(createGatedEntries(calls, gate)), { wrapper });
     await waitFor(() => expect(calls).toContain("first:start"));
     expect(calls).not.toContain("second");
@@ -112,6 +121,7 @@ describe("Synchronizer.use", () => {
     const calls: string[] = [];
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { wrapper } = await createConsoleWrapper({ client });
+    await waitForClusterKey(client);
     const { unmount } = renderHook(
       () => Synchronizer.use(createGatedEntries(calls, gate)),
       { wrapper },
@@ -157,6 +167,7 @@ describe("Synchronizer.use", () => {
       const calls: string[] = [];
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const { wrapper } = await createConsoleWrapper({ client: closing });
+      await waitForClusterKey(closing);
       renderHook(
         () =>
           Synchronizer.use([

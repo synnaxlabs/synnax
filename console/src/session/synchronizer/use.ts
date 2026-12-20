@@ -86,23 +86,24 @@ export const use = <S, A extends Action>(
       if (gen === generation) setVerified(true);
     };
     // The connection machine demands the change stream itself; the host only reacts to
-    // the facts it publishes. A new epoch or a denial starts a pass. A new cluster key
-    // means another Core, so nothing verified still holds; a denied stream keeps the
-    // epoch at 0, so only the key shows the replacement.
+    // the facts it publishes. A new epoch, a denial, or a cluster key first learned
+    // after contact starts a pass. A new cluster key means another Core, so nothing
+    // verified still holds; a denied stream keeps the epoch at 0, so only the key shows
+    // the replacement.
     const { connection } = client;
     let { epoch, streamDenied, clusterKey } = connection.status.details;
     if (madeContact(connection.status.details)) void reconcile();
     destructors.push(
       connection.onChange(({ details }) => {
         const replaced = clusterKey !== "" && details.clusterKey !== clusterKey;
-        // The stream can go live before the first check names the cluster, and the pass
-        // at that contact then runs without the key.
+        // The stream can go live before the first check names the cluster. The pass at
+        // that contact ran without the key, so it verified nothing about the partition.
         const named =
           clusterKey === "" && details.clusterKey !== "" && madeContact(details);
         const advanced = details.epoch > 0 && details.epoch !== epoch;
         const denied = details.streamDenied && !streamDenied;
         ({ epoch, streamDenied, clusterKey } = details);
-        if (replaced) {
+        if (replaced || named) {
           generation += 1;
           setVerified(false);
         }
