@@ -265,27 +265,39 @@ func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 		return nil
 	}
 	var pulled []Taken
+	pull := func(holder *Writer, seg *segEntry) {
+		if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
+			s.cutToDurable(holder, seg)
+			pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
+		}
+	}
 	for _, cl := range ch.claims {
 		if !cl.pinned || cl.w == nil || cl.w == w {
 			continue
 		}
-		for _, seg := range cl.w.held {
-			if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
-				s.cutToDurable(seg)
-				pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
+		for _, seg := range cl.w.sealing {
+			if s.sealPending(seg) {
+				pull(cl.w, seg)
 			}
+		}
+		for _, seg := range cl.w.held {
+			pull(cl.w, seg)
 		}
 	}
 	s.checkStampWaits()
 	return pulled
 }
 
-// cutToDurable takes the visible view of seg back to its durable view, and keeps it
-// open for its holder, which takes it back at its next sync.
-func (s *State) cutToDurable(seg *segEntry) {
+// cutToDurable takes the visible view of seg, which w holds or sealed in view, back to
+// its durable view. w takes seg back at its next sync, and then logs the Seal of a
+// sealed seg at its durable length.
+func (s *State) cutToDurable(w *Writer, seg *segEntry) {
 	ch := s.core.channels[seg.key]
 	gone := seg.vis.Length > seg.dur.length
 	ch.toDurable(seg)
+	if seg.vis.Sealed {
+		resealDurable(w, ch, seg)
+	}
 	ch.checkViews()
 	if gone {
 		ch.publishCut()
