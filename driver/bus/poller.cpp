@@ -36,13 +36,27 @@ void Poller::sent(
     const std::size_t request,
     const std::chrono::steady_clock::time_point now
 ) {
+    this->skip(request, now);
     this->reply = Reply{
         .request = request,
         .deadline = now + REPLY_TIMEOUT.chrono(),
     };
+}
+
+void Poller::skip(
+    const std::size_t request,
+    const std::chrono::steady_clock::time_point now
+) {
+    this->reply.reset();
     auto &r = this->requests[request];
     r.next += r.period.chrono();
     if (r.next <= now) r.next = now + r.period.chrono();
+}
+
+void Poller::reset() {
+    this->reply.reset();
+    for (auto &r: this->requests)
+        r.next = {};
 }
 
 std::optional<std::size_t> Poller::waiting() const {

@@ -8,9 +8,11 @@
 // included in the file licenses/APL.txt.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -18,6 +20,7 @@
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bus/device.h"
@@ -355,6 +358,53 @@ TEST(Frame, RefusesHeaderOfMessageOfSeveralFrames) {
                 "one frame"
         );
     }
+}
+
+/// @brief it should give a request a frame of its kind that holds exactly its data.
+TEST(Frame, GivesRequestFrameOfItsKind) {
+    const auto classic = testutil::request(0x7DF, {2, 1, 12}, x::telem::Rate(1));
+    ASSERT_EQ(
+        ASSERT_NIL_P(request_frame(device(false), classic)),
+        testutil::data_frame(0x7DF, {2, 1, 12})
+    );
+    auto fd = testutil::request(0x18DB33F1, testutil::bytes(64), x::telem::Rate(1));
+    fd.extended = true;
+    fd.fd = true;
+    fd.bitrate_switched = true;
+    auto expected = testutil::data_frame(0x18DB33F1, testutil::bytes(64), {}, true);
+    expected.fd = true;
+    expected.bitrate_switched = true;
+    ASSERT_EQ(ASSERT_NIL_P(request_frame(device(true), fd)), expected);
+}
+
+/// @brief it should refuse a request of data that no frame of its kind holds, and a CAN
+/// FD request on a bus with no CAN FD.
+TEST(Frame, RefusesRequestThatNoFrameHolds) {
+    const auto refusal =
+        [](const bool bus_fd, const bool request_fd, const std::size_t n) {
+            auto r = testutil::request(0x7DF, testutil::bytes(n), x::telem::Rate(1));
+            r.fd = request_fd;
+            const auto [_, err] = request_frame(device(bus_fd), r);
+            EXPECT_TRUE(err.matches(driver::errors::CONFIGURATION_ERROR));
+            return err.data();
+        };
+    const std::string prefix = "the request with CAN ID 0x7DF ";
+    ASSERT_EQ(
+        refusal(true, false, 9),
+        prefix + "has 9 bytes of data, which no classic CAN frame holds"
+    );
+    ASSERT_EQ(
+        refusal(true, true, 9),
+        prefix + "has 9 bytes of data, which no CAN FD frame holds"
+    );
+    ASSERT_EQ(
+        refusal(true, true, 65),
+        prefix + "has 65 bytes of data, which no CAN FD frame holds"
+    );
+    ASSERT_EQ(
+        refusal(false, true, 8),
+        prefix + "is a CAN FD frame, but CAN bus engine has no CAN FD"
+    );
 }
 
 /// @brief it should select every frame with an empty mask.

@@ -114,4 +114,28 @@ TEST(Poller, WaitsForNextPeriodAfterReplyTimeout) {
     p.sent(0, at(0));
     ASSERT_EQ(p.wait(at(0)), millis(500));
 }
+
+/// @brief it should put a request that could not go out off to its next period, and
+/// hold no other request back for it.
+TEST(Poller, PutsSkippedRequestOffToNextPeriod) {
+    Poller p({millis(200), millis(300)});
+    p.skip(0, at(0));
+    ASSERT_EQ(p.waiting(), std::nullopt);
+    ASSERT_EQ(p.due(at(0)), Due(1));
+    p.skip(1, at(0));
+    ASSERT_EQ(p.due(at(199)), std::nullopt);
+    ASSERT_EQ(p.wait(at(199)), millis(1));
+    ASSERT_EQ(p.due(at(200)), Due(0));
+}
+
+/// @brief it should have each request due at once after a reset, with no reply due.
+TEST(Poller, HasEachRequestDueAfterReset) {
+    Poller p({millis(200), millis(300)});
+    p.sent(0, at(0));
+    p.reset();
+    ASSERT_EQ(p.waiting(), std::nullopt);
+    ASSERT_EQ(p.due(at(1)), Due(0));
+    p.skip(0, at(1));
+    ASSERT_EQ(p.due(at(1)), Due(1));
+}
 }

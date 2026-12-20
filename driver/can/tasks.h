@@ -28,6 +28,7 @@
 #include "driver/bus/device.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
+#include "driver/can/requester.h"
 #include "driver/can/session.h"
 #include "driver/can/status.h"
 #include "driver/common/common.h"
@@ -41,20 +42,23 @@ namespace driver::can {
 /// next flush of its device statuses.
 Report report_status(std::shared_ptr<task::Context> ctx);
 
-/// @brief Subscribe subscribes a read task to the session of its bus.
+/// @brief Acquire returns the session of the bus of a read task.
 /// @returns transport::CONFIG_ERROR or transport::CRITICAL_ERROR when the bus cannot
 /// open with its settings, as Sessions::acquire does.
-using Subscribe = std::function<
-    std::pair<std::unique_ptr<Subscription>, x::errors::Error>()>;
+using Acquire = std::function<std::pair<std::shared_ptr<Session>, x::errors::Error>()>;
 
 /// @brief Source reads the ICD messages of the entries of a read task from its
-/// subscription to the session of its bus.
+/// subscription to the session of its bus, and sends the requests of the entries.
 class Source final : public common::Source {
-    Subscribe subscribe;
+    Acquire acquire;
+    std::vector<Selector> selected;
     icd::Reader reader;
+    Requester requester;
     std::vector<synnax::channel::Channel> bound;
     bool data_saving_disabled;
-    /// @brief sub is the subscription to the session while the source runs.
+    /// @brief session is the session of the bus while the source runs, and sub is the
+    /// subscription to it.
+    std::shared_ptr<Session> session;
     std::unique_ptr<Subscription> sub;
     /// @brief messages holds the messages of the last read.
     std::vector<Message> messages;
@@ -62,14 +66,18 @@ class Source final : public common::Source {
     x::telem::Timestamp stamp;
 
 public:
-    /// @param subscribe subscribes to the session of the bus.
+    /// @param acquire returns the session of the bus.
+    /// @param selected the selector of each message of the entries.
     /// @param reader reads the messages of the entries.
+    /// @param requester sends the requests of the entries.
     /// @param bound the channel of each binding of the entries.
     /// @param data_saving_disabled true when the task streams its data without saving
     /// it.
     Source(
-        Subscribe subscribe,
+        Acquire acquire,
+        std::vector<Selector> selected,
         icd::Reader reader,
+        Requester requester,
         std::vector<synnax::channel::Channel> bound,
         bool data_saving_disabled
     );
@@ -89,11 +97,13 @@ public:
     /// it.
     x::errors::Error stop() override;
 
-    /// @brief reads into fr up to bus::BATCH messages: the messages that arrive within
-    /// bus::READ_TIMEOUT, and then the messages that the subscription holds. A message
+    /// @brief sends the requests that are due, and reads into fr up to bus::BATCH
+    /// messages: the messages that arrive within bus::READ_TIMEOUT or before the next
+    /// request is due, and then the messages that the subscription holds. A message
     /// takes the time that the session gives its last frame, or 1 ns after the last
     /// message when that is later. A read after a loss warns that the task or the host
-    /// dropped frames, or that a message of several frames did not arrive whole.
+    /// dropped frames, or that a message of several frames did not arrive whole. A read
+    /// warns of a request that did not go out until one does.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
     /// bus-off, with what to check or the command that fixes it. A read returns the
     /// frames that arrived before the port failed, and the next read returns the error.
@@ -105,8 +115,8 @@ public:
 /// entries.
 /// @param cfg the options of the task.
 /// @returns the error of the retrieve of the ICDs of entries or their channels, the
-/// error of check_fd for each message that the task reads, and the error of
-/// icd::Reader::create.
+/// error of check_fd for each message that the task reads, and the errors of
+/// icd::Reader::create and Requester::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,

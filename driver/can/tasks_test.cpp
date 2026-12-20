@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/can/bus/types.gen.h"
+#include "client/cpp/can/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
@@ -34,6 +35,7 @@
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
 #include "driver/can/port.h"
+#include "driver/can/requester.h"
 #include "driver/can/session.h"
 #include "driver/can/tasks.h"
 #include "driver/can/testutil.h"
@@ -41,6 +43,7 @@
 #include "driver/icd/reader.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
+#include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 
@@ -100,9 +103,16 @@ struct Fixture {
     }
 
     /// @returns a source that reads the message from the session of its bus in
-    /// sessions.
-    [[nodiscard]] std::unique_ptr<Source>
-    source(const std::shared_ptr<Sessions> &sessions) const {
+    /// sessions, and sends requests for it on the clock now.
+    [[nodiscard]] std::unique_ptr<Source> source(
+        const std::shared_ptr<Sessions> &sessions,
+        const std::vector<synnax::can::FrameRequest> &requests = {},
+        transport::Clock now = std::chrono::steady_clock::now
+    ) const {
+        synnax::can::ReadEntry entry;
+        entry.messages = this->reads;
+        entry.requests.assign(requests.begin(), requests.end());
+        auto requester = ASSERT_NIL_P(Requester::create({}, {entry}, std::move(now)));
         auto reader = ASSERT_NIL_P(
             icd::Reader::create(
                 {{.ic = this->ic, .reads = this->reads}},
@@ -112,13 +122,10 @@ struct Fixture {
         );
         const auto s = ASSERT_NIL_P(selector(this->ic, this->ic.messages[0]));
         return std::make_unique<Source>(
-            [sessions,
-             s]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                auto [session, err] = sessions->acquire(props(), testutil::NO_REPORT);
-                if (err) return {nullptr, err};
-                return {session->subscribe({s}), x::errors::NIL};
-            },
+            [sessions] { return sessions->acquire(props(), testutil::NO_REPORT); },
+            std::vector{s},
             std::move(reader),
+            std::move(requester),
             std::vector{this->channels.at(2)},
             false
         );
@@ -461,6 +468,128 @@ TEST(Source, StartsWhileInterfaceIsUnreachable) {
     ASSERT_NIL(src->start("", cancel));
     x::telem::Frame fr(2);
     ASSERT_OCCURRED_AS(src->read(cancel, fr).error, transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should poll two values of one message in turn, and read each reply.
+TEST(Source, PollsTwoValuesInTurn) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = Fixture({.id = 0x7E8})
+                         .source(
+                             sessions(backend),
+                             {testutil::request(0x7DF, {1}, x::telem::Rate(1)),
+                              testutil::request(0x7DF, {2}, x::telem::Rate(1))},
+                             [] {
+                                 return std::chrono::steady_clock::time_point(
+                                     std::chrono::hours(1)
+                                 );
+                             }
+                         );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    for (const std::uint8_t value: {1, 2}) {
+        x::telem::Frame fr(2);
+        ASSERT_NIL(src->read(cancel, fr).error);
+        ASSERT_TRUE(fr.empty());
+        ASSERT_EQ(backend->sent().size(), value);
+        ASSERT_EQ(backend->sent().back(), testutil::data_frame(0x7DF, {value}));
+        backend->push({testutil::data_frame(0x7E8, {value}, RECEIVED)});
+        const auto res = read(*src, fr);
+        ASSERT_NIL(res.error);
+        ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+        ASSERT_EQ(fr.at<double>(2, 0), value);
+    }
+}
+
+/// @brief it should record the echo of a request whose identifier a message matches,
+/// and still wait for the reply.
+TEST(Source, RecordsEchoOfRequestAndWaitsForReply) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = Fixture({.id = 0x700, .mask = 0x700})
+                         .source(
+                             sessions(backend),
+                             {testutil::request(0x7DF, {1}, x::telem::Rate(1)),
+                              testutil::request(0x7DF, {2}, x::telem::Rate(1))},
+                             [] {
+                                 return std::chrono::steady_clock::time_point(
+                                     std::chrono::hours(1)
+                                 );
+                             }
+                         );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    x::telem::Frame echo(2);
+    ASSERT_NIL(read(*src, echo).error);
+    ASSERT_EQ(echo.at<double>(2, 0), 1.0);
+    x::telem::Frame none(2);
+    ASSERT_NIL(src->read(cancel, none).error);
+    ASSERT_TRUE(none.empty());
+    ASSERT_EQ(backend->sent().size(), 1U);
+    backend->push({testutil::data_frame(0x7E8, {7}, RECEIVED)});
+    x::telem::Frame reply(2);
+    ASSERT_NIL(read(*src, reply).error);
+    ASSERT_EQ(reply.at<double>(2, 0), 7.0);
+    ASSERT_NIL(src->read(cancel, none).error);
+    ASSERT_EQ(backend->sent().size(), 2U);
+}
+
+/// @brief it should keep reading, and warn until a request goes out, while the send
+/// queue is full.
+TEST(Source, WarnsOfRequestThatDidNotGoOut) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    std::chrono::steady_clock::time_point now(std::chrono::hours(1));
+    const auto src = Fixture().source(
+        sessions(backend),
+        {testutil::request(0x7DF, {1}, x::telem::Rate(1))},
+        [&now] { return now; }
+    );
+    backend->fail_writes(
+        x::errors::Error(transport::UNREACHABLE_ERROR, "The send queue stayed full.")
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    backend->push({testutil::data_frame(0x123, {7}, RECEIVED)});
+    x::telem::Frame fr(2);
+    const auto filled = [&] {
+        const auto res = src->read(cancel, fr);
+        EXPECT_NIL(res.error);
+        EXPECT_EQ(res.warning.message, "Failed to send request");
+        EXPECT_EQ(res.warning.description, "The send queue stayed full.");
+        return !fr.empty();
+    };
+    ASSERT_EVENTUALLY_TRUE(filled());
+    ASSERT_EQ(fr.at<double>(2, 0), 7.0);
+    backend->fail_writes(x::errors::NIL);
+    now += std::chrono::seconds(1);
+    ASSERT_TRUE(src->read(cancel, fr).warning.empty());
+    ASSERT_EQ(backend->sent().size(), 1U);
+}
+
+/// @brief it should send a request as soon as the bus is back, not at its next period,
+/// and at once when the task starts again.
+TEST(Source, SendsRequestWhenBusIsBack) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    backend->fail(check(std::nullopt, props()));
+    const auto src = Fixture().source(
+        std::make_shared<Sessions>(Session::Config{
+            .backend = backend,
+            .min_backoff = x::telem::MILLISECOND,
+        }),
+        {testutil::request(0x7DF, {1}, x::telem::Rate(0.001))}
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    x::telem::Frame fr(2);
+    ASSERT_OCCURRED_AS(src->read(cancel, fr).error, transport::UNREACHABLE_ERROR);
+    ASSERT_TRUE(backend->sent().empty());
+    backend->fail(x::errors::NIL);
+    const auto sent = [&] {
+        src->read(cancel, fr);
+        return backend->sent().size();
+    };
+    ASSERT_EVENTUALLY_EQ(sent(), 1U);
+    ASSERT_NIL(src->stop());
+    ASSERT_NIL(src->start("", cancel));
+    ASSERT_EVENTUALLY_EQ(sent(), 2U);
 }
 
 /// @brief it should fail to start when the settings of the device do not match the

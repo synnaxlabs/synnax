@@ -60,6 +60,13 @@ public:
     /// once, not once for each period it missed.
     void sent(std::size_t request, std::chrono::steady_clock::time_point now);
 
+    /// @brief puts request off to its next period, because it could not go out at now.
+    /// No reply is due for it.
+    void skip(std::size_t request, std::chrono::steady_clock::time_point now);
+
+    /// @brief makes each request due at once, with no reply due.
+    void reset();
+
     /// @returns the request that went out last, until replied ends its wait.
     [[nodiscard]] std::optional<std::size_t> waiting() const;
 

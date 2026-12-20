@@ -207,6 +207,49 @@ cc_test(
 )
 
 cc_library(
+    name = "requester",
+    srcs = ["requester.cpp"],
+    hdrs = ["requester.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":frame",
+        ":session",
+        "//client/cpp/can",
+        "//client/cpp/can/bus",
+        "//driver/bus:device",
+        "//driver/bus:poller",
+        "//driver/bus:receiver",
+        "//driver/common",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "requester_test",
+    size = "small",
+    srcs = ["requester_test.cpp"],
+    deps = [
+        ":frame",
+        ":requester",
+        ":session",
+        ":testutil",
+        "//client/cpp/can",
+        "//client/cpp/can/bus",
+        "//driver/bus:device",
+        "//driver/bus:receiver",
+        "//driver/common",
+        "//driver/errors",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "link",
     srcs = ["link.cpp"],
     hdrs = ["link.h"],
@@ -299,9 +342,9 @@ cc_library(
         ":frame",
         ":joiner",
         ":port",
+        ":requester",
         ":session",
         ":status",
-        "//client/cpp/bus",
         "//client/cpp/can",
         "//client/cpp/can/bus",
         "//client/cpp/channel",
@@ -335,6 +378,7 @@ cc_library(
         ":frame",
         ":port",
         ":status",
+        "//client/cpp/can",
         "//client/cpp/can/bus",
         "//x/cpp/errors",
         "//x/cpp/telem",
@@ -370,6 +414,7 @@ cc_test(
         ":joiner",
         ":link",
         ":port",
+        ":requester",
         ":session",
         ":tasks",
         ":testutil",

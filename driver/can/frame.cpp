@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
+#include <format>
 #include <string>
 #include <variant>
 #include <vector>
@@ -119,6 +120,40 @@ x::errors::Error check_fd(
         "message " + msg.name + " of ICD " + ic.name +
             " is a CAN FD frame, but CAN bus " + dev.name + " has no CAN FD"
     );
+}
+
+std::pair<Frame, x::errors::Error> request_frame(
+    const bus::Device<synnax::can::bus::Bus> &dev,
+    const synnax::can::FrameRequest &request
+) {
+    const auto invalid = [&request](const std::string &why) {
+        return std::pair{
+            Frame{},
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                std::format("the request with CAN ID 0x{:X} {}", request.id, why)
+            ),
+        };
+    };
+    if (request.fd && !dev.props.fd.has_value())
+        return invalid("is a CAN FD frame, but CAN bus " + dev.name + " has no CAN FD");
+    const auto n = request.data.size();
+    if (n > (request.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH) || fd_length(n) != n)
+        return invalid(
+            std::format(
+                "has {} bytes of data, which no {} frame holds",
+                n,
+                request.fd ? "CAN FD" : "classic CAN"
+            )
+        );
+    Frame f;
+    f.id = request.id & (request.extended ? EXTENDED_MASK : STANDARD_MASK);
+    f.extended = request.extended;
+    f.fd = request.fd;
+    f.bitrate_switched = request.fd && request.bitrate_switched;
+    f.length = static_cast<std::uint8_t>(n);
+    std::ranges::copy(request.data, f.data.begin());
+    return {f, x::errors::NIL};
 }
 
 std::pair<bus::Encode, x::errors::Error>

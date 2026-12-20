@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "client/cpp/can/bus/types.gen.h"
+#include "client/cpp/can/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 
@@ -146,6 +147,19 @@ inline std::vector<Frame> fast_packet(
 /// @brief NO_REPORT drops the statuses of a session.
 inline const Report NO_REPORT = [](const synnax::can::bus::Status &) {};
 
+/// @returns a request with the identifier id and data, at rate.
+inline synnax::can::FrameRequest request(
+    const std::uint32_t id,
+    std::vector<std::uint8_t> data,
+    const x::telem::Rate rate
+) {
+    synnax::can::FrameRequest r;
+    r.rate = rate;
+    r.id = id;
+    r.data = std::move(data);
+    return r;
+}
+
 /// @brief Backend is a CAN backend that a spec drives. Each open gives a port onto one
 /// shared bus: a read gives the next arrival that the spec pushed, whatever the filters
 /// of the port, and a write keeps its frame and queues it for a read. A restart puts a
@@ -182,6 +196,8 @@ private:
         x::errors::Error err;
         /// @brief restart_err fails each restart while it is set.
         x::errors::Error restart_err;
+        /// @brief write_err fails each write while it is set.
+        x::errors::Error write_err;
         /// @brief interfaces is what each list gives.
         std::vector<Interface> interfaces;
         /// @brief list_err fails each list while it is set.
@@ -224,6 +240,7 @@ private:
         x::errors::Error write(const Frame &frame, x::telem::TimeSpan) override {
             {
                 const std::lock_guard lock(this->state->mu);
+                if (this->state->write_err) return this->state->write_err;
                 this->state->sent.push_back(frame);
                 this->state->pending.push_back({.frames = {frame}});
             }
@@ -278,6 +295,12 @@ public:
         this->state->restart_err = err;
     }
 
+    /// @brief makes each later write fail with err, or succeed when err is NIL.
+    void fail_writes(const x::errors::Error &err) const {
+        const std::lock_guard lock(this->state->mu);
+        this->state->write_err = err;
+    }
+
     /// @brief makes each later list give interfaces.
     void set_interfaces(std::vector<Interface> interfaces) const {
         const std::lock_guard lock(this->state->mu);
@@ -302,7 +325,7 @@ public:
         return this->state->restarts;
     }
 
-    /// @returns the frames of each write, in order.
+    /// @returns the frames of each write that did not fail, in order.
     [[nodiscard]] std::vector<Frame> sent() const {
         const std::lock_guard lock(this->state->mu);
         return this->state->sent;
