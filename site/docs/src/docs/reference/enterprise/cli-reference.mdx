@@ -833,12 +833,13 @@ of the storage log or a part of a checkpoint that does not read:
 synnax repair
 ```
 
-It lists the data that it rebuilds, the data that it cannot place, and the files that it
-sets aside, then asks. It deletes no file: it adds `.unrecovered` to the name of each
-segment file that it cannot use, and `.damaged` to the name of each bad log or part. The
-next start of the Core can delete the data that the repair cannot place. To keep it,
-copy the files that the list names before you answer. It also repairs a part that does
-not read when the Core can start, and it changes nothing when it finds no damage.
+It lists the data that it rebuilds, the data that it cannot place, the files that it
+sets aside, and the channels that can lack samples of a bad part, then asks. It deletes
+no file: it adds `.unrecovered` to the name of each segment file that it cannot use, and
+`.damaged` to the name of each bad log or part. The next start of the Core can delete
+the data that the repair cannot place. To keep it, copy the files that the list names
+before you answer. It also repairs a part that does not read when the Core can start,
+and it changes nothing when it finds no damage.
 
 The command refuses while an update of the data has not finished. Start the Core to undo
 the update, then run the command again. When damaged data fails an update to a new

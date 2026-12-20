@@ -2380,8 +2380,8 @@ var _ = Describe("Repair", func() {
 				parted(ctx, later(ctx))
 				breakCommits(1)
 				// The part is one chunk, from byte 4096, so a flip there fails the
-				// chunk
-				// against both copies of its checksum, and no record of the part reads.
+				// chunk against both copies of its checksum, and no record of the part
+				// reads.
 				part[4096+8] ^= 0xFF
 				Expect(xfs.WriteFile(fs, partFile, part)).To(Succeed())
 				before := snapshotFS(fs)

@@ -35,7 +35,8 @@ type Lost struct {
 // bytes of its pointers lie in chunks that match the chunk table or its copy. keyOf
 // returns the key of a segment whose channel record does not read, and false when it
 // knows none. kills is as in Scan. A missing or damaged part only yields fewer records,
-// so Salvage returns an error only when it cannot close the file of the part.
+// so Salvage returns an error only when the cache does not name hp, or when it cannot
+// close the file of the part.
 func (c *Cache) Salvage(
 	hp state.Part,
 	kills func(key uint32) ([]state.Kill, bool),
@@ -168,11 +169,8 @@ func (s *salvage) records(
 		return nil, nil, false
 	}
 	ss, ps := secs[sectionSegs], secs[sectionPtrs]
-	sSize, pSize := uint64(
-		partFormat.sizes[sectionSegs],
-	), uint64(
-		partFormat.sizes[sectionPtrs],
-	)
+	sSize := uint64(partFormat.sizes[sectionSegs])
+	pSize := uint64(partFormat.sizes[sectionPtrs])
 	var (
 		out  []salvaged
 		miss []missed
@@ -223,10 +221,10 @@ func (s *salvage) records(
 }
 
 // table reads the header and the chunks of the part, and returns its section table:
-// the one at the end of the file when its chunks match, else the copy in the header
-// sector when the sector passes or a chunk matches with the copy in place of the
-// table. It returns false when neither table is proven, or the header names another
-// file.
+// the one at the end of the file when each chunk that holds it matches, with the copy
+// in place of the table in each chunk that matches only so. Else it returns the copy
+// in the header sector when the sector passes. It returns false when neither table is
+// proven, or the header names another file.
 func (s *salvage) table() ([]byte, bool) {
 	sector := s.b[:sectorSize]
 	sectorRead, sectorOK := s.load(0, sectorSize, func() (err error) {
@@ -269,32 +267,29 @@ func (s *salvage) table() ([]byte, bool) {
 	tableSize := uint64(len(partFormat.sections)) * tableEntry
 	lo, hi := s.h.table, s.h.chunks
 	copyOf := sector[tableCopy : tableCopy+tableSize]
-	if s.readable(lo, hi) {
-		return s.b[lo:hi], true
-	}
-	if !sectorRead {
-		return nil, false
-	}
 	// Zeros over the table alone fail the chunks that hold it. Each such chunk that
-	// matches with the copy in place of the table proves the copy and its own bytes.
-	proven := sectorOK
+	// matches with the copy in place of the table proves its own bytes and that part of
+	// the copy.
 	for i := (lo - bodyStart) / chunkSize; i <= (hi-1-bodyStart)/chunkSize; i++ {
 		clo, chi := chunkRange(s.h, i)
-		if s.good[i] || !read[i] {
+		if !sectorRead || s.good[i] || !read[i] {
 			continue
 		}
 		b := slices.Clone(s.b[clo:chi])
 		olo, ohi := max(lo, clo), min(hi, chi)
 		copy(b[olo-clo:ohi-clo], copyOf[olo-lo:ohi-lo])
 		if matches(i, b) {
-			s.good[i], proven = true, true
+			s.good[i] = true
 			copy(s.b[olo:ohi], copyOf[olo-lo:ohi-lo])
 		}
 	}
-	if !proven {
-		return nil, false
+	if s.readable(lo, hi) {
+		return s.b[lo:hi], true
 	}
-	return copyOf, true
+	if sectorOK {
+		return copyOf, true
+	}
+	return nil, false
 }
 
 var errChunk = partFormat.corrupt("chunk fails its check")

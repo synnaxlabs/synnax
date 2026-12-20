@@ -12,6 +12,8 @@ package cesium_test
 import (
 	"context"
 	"encoding/binary"
+	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -256,6 +258,33 @@ var _ = Describe("Repair of a bad part", func() {
 		}
 		Expect(untimed).To(ContainElements(kept))
 		Expect(stored(ctx)).To(BeEmpty())
+	})
+
+	It("Should lose a record whose channel record is lost when two channel "+
+		"directories hold its file", func(ctx SpecContext) {
+		last, other := keys[channels-1], keys[channels-2]
+		dir := strconv.Itoa(int(last))
+		var name string
+		for _, info := range MustSucceed(fs.List(dir)) {
+			if strings.HasSuffix(info.Name(), ".seg") {
+				name = info.Name()
+			}
+		}
+		Expect(name).ToNot(BeEmpty())
+		data := MustSucceed(xfs.ReadFile(fs, dir+"/"+name))
+		copied := strconv.Itoa(int(keys[0])) + "/" + name
+		Expect(xfs.WriteFile(fs, copied, data)).To(Succeed())
+		damage(func(b []byte) { b[segs+8] ^= 0xFF })
+		rep := repair(ctx)
+		kept, _ := expected(0)
+		Expect(kept).To(ContainElements(last, other))
+		untimed := make([]cesium.ChannelKey, 0, len(rep.Untimed))
+		for _, e := range rep.Untimed {
+			untimed = append(untimed, e.Key)
+		}
+		Expect(untimed).To(ContainElement(other))
+		Expect(untimed).ToNot(ContainElement(last))
+		Expect(fileKeys(rep.Unrecovered)).To(ContainElement(last))
 	})
 })
 
