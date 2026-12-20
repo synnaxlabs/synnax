@@ -254,19 +254,20 @@ func (s *State) pullBack(w *Writer, taken []Taken) []Taken {
 	if _, written := w.types[clock]; !written {
 		return nil
 	}
-	var tr telem.TimeRange
+	// A take back gives a range of the clock for each segment, with gaps between them.
+	var trs []telem.TimeRange
 	for _, t := range taken {
-		if t.Key == clock {
-			tr = t.TimeRange
+		if t.Key == clock && !t.TimeRange.IsZero() {
+			trs = append(trs, t.TimeRange)
 		}
 	}
 	ch := s.core.channels[clock]
-	if tr.IsZero() || ch == nil {
+	if len(trs) == 0 || ch == nil {
 		return nil
 	}
 	var pulled []Taken
 	pull := func(holder *Writer, seg *segEntry) {
-		if t, ok := undurable(seg); ok && t.OverlapsWith(tr) {
+		if t, ok := undurable(seg); ok && slices.ContainsFunc(trs, t.OverlapsWith) {
 			s.cutToDurable(holder, seg)
 			pulled = append(pulled, Taken{Key: seg.key, TimeRange: t})
 		}
