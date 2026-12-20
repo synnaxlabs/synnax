@@ -55,6 +55,8 @@ type Result =
 interface State {
   rack: rack.Key;
   result: Result;
+  /** The last interfaces found. They name the picked one during a request. */
+  known: can.Interface[];
 }
 
 const note = (crude: status.Crude): Result => ({
@@ -97,6 +99,7 @@ const labelOf = (adapter: can.bus.Adapter, known: can.Interface[]): string => {
 };
 
 interface InterfaceInputProps extends Input.Control<string> {
+  adapter: can.bus.Adapter;
   blocked: Rack.BlockedReason | null;
 }
 
@@ -105,23 +108,22 @@ const NO_RACK: Rack.BlockedReason = { message: "Select the Driver to connect fro
 const InterfaceInput = ({
   value,
   onChange,
+  adapter,
   blocked: rackBlocked,
 }: InterfaceInputProps): ReactElement => {
   const client = Synnax.use();
   const { set } = Form.useContext();
   const rack = Form.useFieldValue(formPath.rack);
-  const adapter = Form.useFieldValue(formPath.adapter);
   // A person cannot type the identity of a vendor's adapter, only pick it.
   const picks = adapter.backend !== "socketcan";
   const blocked = rackBlocked ?? (rack === 0 ? NO_RACK : null);
   const [state, setState] = useState<State | null>(null);
-  // The last interfaces that a Driver found. They name the picked one during a request.
-  const [known, setKnown] = useState<can.Interface[]>([]);
   const [open, setOpen] = useState(false);
   // The text typed since the list opened. The list shows every interface until then.
   const [typed, setTyped] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
   const ref = useRef<HTMLInputElement>(null);
+  const known = state?.known ?? [];
   const current = state?.rack === rack ? state.result : null;
   const found = current?.variant === "success" ? current.interfaces : [];
   const prefix = typed?.toLowerCase() ?? "";
@@ -129,7 +131,7 @@ const InterfaceInput = ({
     .map((i) => ({ ...describeInterface(i, found), adapter: i.adapter }))
     .filter(({ name }) => name.toLowerCase().startsWith(prefix));
   const request = async (): Promise<void> => {
-    const pending: State = { rack, result: { variant: "loading" } };
+    const pending: State = { rack, result: { variant: "loading" }, known };
     setState(pending);
     let result: Result;
     try {
@@ -140,9 +142,13 @@ const InterfaceInput = ({
         status: status.fromException(e, "Failed to list CAN interfaces"),
       };
     }
-    if (result.variant === "success") setKnown(result.interfaces);
+    const next: State = {
+      rack,
+      result,
+      known: result.variant === "success" ? result.interfaces : known,
+    };
     // A newer request, such as one to another Driver, keeps its own result.
-    setState((s) => (s === pending ? { rack, result } : s));
+    setState((s) => (s === pending ? next : s));
   };
   const show = (): void => {
     if (blocked != null) return;
@@ -189,7 +195,7 @@ const InterfaceInput = ({
         ref={ref}
         value={picks ? labelOf(adapter, known) : value}
         onChange={handleChange}
-        placeholder={picks ? "Select an interface" : "can0"}
+        placeholder={picks ? "Select interface" : "can0"}
         readOnly={picks}
         disabled={picks && blocked != null}
         spellCheck={false}
@@ -253,16 +259,16 @@ export interface InterfaceFieldProps {
  * a vendor's adapter can only be picked.
  */
 export const InterfaceField = ({ blocked }: InterfaceFieldProps): ReactElement => {
-  const { backend } = Form.useFieldValue(formPath.adapter);
+  const adapter = Form.useFieldValue(formPath.adapter);
   return (
     <Form.Field<string>
-      path={backend === "kvaser" ? EAN_PATH : INTERFACE_PATH}
+      path={adapter.backend === "kvaser" ? EAN_PATH : INTERFACE_PATH}
       label="Interface"
       padHelpText={false}
       emptiable
       required
     >
-      {(p) => <InterfaceInput {...p} blocked={blocked} />}
+      {(p) => <InterfaceInput {...p} adapter={adapter} blocked={blocked} />}
     </Form.Field>
   );
 };

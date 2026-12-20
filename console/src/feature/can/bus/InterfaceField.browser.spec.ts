@@ -432,6 +432,24 @@ describe("CAN.Bus.useConnectModal interface list", () => {
       expect(input.value).toBe(stored);
     });
 
+    it("should keep the newest name when an older command gets its answer late", async () => {
+      const driver = await createManualDriver();
+      const stored = "Kvaser · SN 10042 · CH 2";
+      const input = await openStored(driver.rack.key, createHybrid(1), stored);
+      await waitFor(() => expect(input.disabled).toBe(false));
+      input.focus();
+      fireEvent.click(input);
+      const older = await driver.nextCommand();
+      await pressEscape();
+      fireEvent.click(input);
+      const newer = await driver.nextCommand();
+      await driver.answer(newer, [createHybrid(0), createHybrid(1)]);
+      const named = "Kvaser Hybrid 2xCAN/LIN · SN 10042 · CH 2";
+      expect(input.value).toBe(named);
+      await driver.answer(older, [LEAF]);
+      expect(input.value).toBe(named);
+    });
+
     it("should let the person type again after a SocketCAN interface is picked", async () => {
       const driver = await createDriver(createListInterfacesReply([CAN0]));
       const input = await openStored(driver.rack.key, LEAF, "Kvaser · SN 21728 · CH 1");

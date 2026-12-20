@@ -211,7 +211,7 @@ describe("CAN.Bus.useConnectModal", () => {
       });
       await pickBackend("SocketCAN", "Kvaser");
       const input =
-        await screen.findByPlaceholderText<HTMLInputElement>("Select an interface");
+        await screen.findByPlaceholderText<HTMLInputElement>("Select interface");
       await waitFor(() => expect(input.disabled).toBe(false));
       fireEvent.click(input);
       fireEvent.mouseDown(await screen.findByRole("option"));
@@ -232,7 +232,7 @@ describe("CAN.Bus.useConnectModal", () => {
         target: { value: uniqueName("can_bus") },
       });
       await pickBackend("SocketCAN", "Kvaser");
-      await screen.findByPlaceholderText("Select an interface");
+      await screen.findByPlaceholderText("Select interface");
       pressSubmit();
       expect(await screen.findByText("Interface is required")).toBeTruthy();
     });
