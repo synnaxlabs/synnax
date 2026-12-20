@@ -151,7 +151,7 @@ func bindDefaultModules(
 	GinkgoHelper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := stlchannels.NewProgramState(nil)
+	channelState := stlchannels.NewProgramState(nil, nil)
 	MustSucceed(stateful.NewHost(ctx, r, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, r, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))

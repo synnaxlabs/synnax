@@ -11,14 +11,17 @@ package runtime_test
 
 import (
 	"fmt"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -629,6 +632,190 @@ var _ = Describe("Dependencies", Ordered, func() {
 				Expect(deps.Writes.Contains(writeCh.Key())).To(BeTrue())
 				Expect(deps.Writes.Contains(indexCh.Key())).To(BeTrue())
 				Expect(deps.ChannelDigests).To(HaveLen(4))
+			},
+		)
+	})
+
+	Describe("Groups", func() {
+		create := func(ctx SpecContext, ch *channel.Channel, opts ...channel.CreateOption) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, ch, opts...)
+			})).To(Succeed())
+		}
+		newIndex := func(ctx SpecContext) *channel.Channel {
+			GinkgoHelper()
+			idx := &channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			create(ctx, idx)
+			return idx
+		}
+		newData := func(ctx SpecContext, idx *channel.Channel) *channel.Channel {
+			GinkgoHelper()
+			ch := &channel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			create(ctx, ch)
+			return ch
+		}
+		writes := func(chs ...*channel.Channel) arc.Program {
+			w := make(map[uint32]string, len(chs))
+			for _, ch := range chs {
+				w[uint32(ch.Key())] = ch.Name
+			}
+			return arc.Program{Nodes: []ir.Node{{
+				Key:      "write_node",
+				Type:     "write",
+				Channels: types.Channels{Write: w},
+			}}}
+		}
+		keys := func(chs ...*channel.Channel) []uint32 {
+			k := make([]uint32, len(chs))
+			for i, ch := range chs {
+				k[i] = uint32(ch.Key())
+			}
+			slices.Sort(k)
+			return k
+		}
+
+		It(
+			"Should put the outputs on one index in one group and the index in none",
+			func(ctx SpecContext) {
+				idx := newIndex(ctx)
+				a, b := newData(ctx, idx), newData(ctx, idx)
+				deps := MustSucceed(
+					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b, idx)),
+				)
+				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
+					Channels: keys(a, b),
+					Clock:    uint32(idx.Key()),
+				}}))
+				Expect(deps.Writes.Contains(idx.Key())).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should put the outputs on two indexes in two groups",
+			func(ctx SpecContext) {
+				idx1, idx2 := newIndex(ctx), newIndex(ctx)
+				a, b := newData(ctx, idx1), newData(ctx, idx2)
+				deps := MustSucceed(
+					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b)),
+				)
+				Expect(deps.Groups).To(ConsistOf(
+					stlchannels.Group{Channels: keys(a), Clock: uint32(idx1.Key())},
+					stlchannels.Group{Channels: keys(b), Clock: uint32(idx2.Key())},
+				))
+			},
+		)
+
+		It(
+			"Should put virtual outputs on one index in one group",
+			func(ctx SpecContext) {
+				a := &channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					DataType:    telem.Float64T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+				}
+				create(ctx, a, channel.FreeIndex())
+				b := &channel.Channel{
+					Name:        channeltestutil.UniqueChannelName(),
+					DataType:    telem.Float64T,
+					Leaseholder: node.KeyFree,
+					Virtual:     true,
+					LocalIndex:  a.LocalIndex,
+				}
+				create(ctx, b)
+				deps := MustSucceed(
+					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b)),
+				)
+				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
+					Channels: keys(a, b),
+					Clock:    uint32(a.Index()),
+				}}))
+				Expect(deps.ChannelDigests).To(ContainElement(
+					HaveField("Virtual", BeTrue()),
+				))
+			},
+		)
+
+		It(
+			"Should put a virtual output with no index in no group",
+			func(ctx SpecContext) {
+				ch := &channel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				create(ctx, ch)
+				deps := MustSucceed(
+					runtime.NewDependencies(ctx, db, channelSvc, writes(ch)),
+				)
+				Expect(deps.Groups).To(BeEmpty())
+				Expect(deps.ChannelDigests).To(ConsistOf(stlchannels.Digest{
+					Key:      uint32(ch.Key()),
+					Name:     ch.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}))
+			},
+		)
+
+		Describe("A stored channel with no index", func() {
+			var ch channel.Channel
+			BeforeAll(func(ctx SpecContext) {
+				ch = *newData(ctx, newIndex(ctx))
+				ch.LocalKey += 10000
+				ch.LocalIndex = 0
+				ch.Name = channeltestutil.UniqueChannelName()
+				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+			})
+
+			It("Should get a group of its own", func(ctx SpecContext) {
+				deps := MustSucceed(
+					runtime.NewDependencies(ctx, db, channelSvc, writes(&ch)),
+				)
+				Expect(deps.Groups).To(Equal([]stlchannels.Group{
+					{Channels: keys(&ch)},
+				}))
+				Expect(deps.Writes.Slice()).To(ConsistOf(ch.Key()))
+			})
+
+			It("Should load a program that reads it", func(ctx SpecContext) {
+				prog := arc.Program{Nodes: []ir.Node{{
+					Key:  "read_node",
+					Type: "on",
+					Channels: types.Channels{
+						Read: map[uint32]string{uint32(ch.Key()): ch.Name},
+					},
+				}}}
+				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
+				Expect(deps.Reads.Slice()).To(ConsistOf(ch.Key()))
+			})
+		})
+
+		It(
+			"Should give a channel that only an authority names a group",
+			func(ctx SpecContext) {
+				idx := newIndex(ctx)
+				ch := newData(ctx, idx)
+				prog := arc.Program{Authorities: ir.Authorities{
+					Channels: map[uint32]uint8{uint32(ch.Key()): 100},
+				}}
+				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
+				Expect(deps.Groups).To(Equal([]stlchannels.Group{{
+					Channels: keys(ch),
+					Clock:    uint32(idx.Key()),
+				}}))
+				Expect(deps.Writes.Contains(idx.Key())).To(BeTrue())
 			},
 		)
 	})

@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
@@ -37,6 +38,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -157,7 +159,13 @@ func newProgramHarness(
 ) *runtimeHarness {
 	GinkgoHelper()
 	nodeState := MustSucceed(node.New(prog.IR))
-	channelState := channels.NewProgramState(channelDigests)
+	outputs := set.New(lo.Map(channelDigests, func(d channels.Digest, _ int) uint32 {
+		return d.Key
+	})...)
+	channelState := channels.NewProgramState(
+		channelDigests,
+		channels.NewGroups(channelDigests, outputs),
+	)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
 	authorityState := &control.ProgramState{}
