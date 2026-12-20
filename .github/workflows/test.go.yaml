@@ -899,11 +899,14 @@ jobs:
           && hashFiles(format('{0}/ginkgo-*.json', inputs.directory)) != '' }}
         shell: bash
         env:
+          FILES: ${{ runner.temp }}/suite-times/files-${{ matrix.shard }}.tsv
+          SPLIT: .github/go-suite-times/${{ inputs.directory }}.files.json
           TIMES: ${{ runner.temp }}/suite-times/run-${{ matrix.shard }}.tsv
         run: |
           mkdir -p "$(dirname "$TIMES")"
           python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_suite_times.py" record \
-            ginkgo-*.json > "$TIMES"
+            --split="$GITHUB_WORKSPACE/$SPLIT" --files-out="$FILES" ginkgo-*.json \
+            > "$TIMES"
         working-directory: ${{ inputs.directory }}
 
       - name: Upload the suite times
