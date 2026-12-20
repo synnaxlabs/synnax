@@ -322,8 +322,9 @@ fields that CANalyzer, PCAN-View, CanKing, and Vehicle Spy show.
   `11c7a1ef638`).
 - **Loss**: the session counts host drops (`SO_RXQ_OVFL` and vendor queue overruns) and
   adapter overruns (`CAN_ERR_CRTL_RX_OVERFLOW` and vendor counters) apart. CANlib flags
-  a loss with no count, so each flag adds 1. The gs_usb overflow flag has no count
-  either, and older candleLight firmware loses frames with no flag at all.
+  a loss with no count, so each flagged message adds 1. A full receive queue sets both
+  overrun flags of CANlib, and counts as a host drop. The gs_usb overflow flag has no
+  count either, and older candleLight firmware loses frames with no flag at all.
 - **Full send queue**: a write waits and retries within its deadline. A SocketCAN
   interface queues 10 frames by default, and `write` fails with `ENOBUFS` when full.
 
@@ -585,7 +586,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 3     | Report CAN bus health and align adapter clocks         | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                               | 2          |
 | 4     | List the CAN interfaces that a Driver finds            | `driver/can`, `driver/rack`, `client/ts/src/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                                                               | 2          |
 | 5     | Add the Kvaser CANlib backend on Windows               | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                | 3, 4       |
-| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `client/ts/src/can`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                             | 5          |
+| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `client/ts/src/can`, `client/py/synnax/can`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                     | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |

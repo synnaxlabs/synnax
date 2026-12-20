@@ -299,21 +299,19 @@ class TestListInterfaces:
         )
         driver.join()
 
-    def test_driver_fails(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should raise the reason when the Driver fails to list the interfaces."""
+    def test_refused_command(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise the reason when the Driver does not take the command."""
+        reason = "The task does not accept the 'list_interfaces' command."
         driver = _scan_driver(
             client,
             rack,
             sy.status.VARIANT_ERROR,
-            "Failed to list CAN interfaces",
-            "failed to read `/sys/class/net`: Permission denied",
+            "Failed to execute command",
+            reason,
         )
         with pytest.raises(RuntimeError) as err:
             client.can.list_interfaces(rack.key)
-        assert str(err.value) == (
-            "Failed to list CAN interfaces: failed to read `/sys/class/net`: "
-            "Permission denied"
-        )
+        assert str(err.value) == f"Failed to execute command: {reason}"
         driver.join()
 
     def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:

@@ -16,7 +16,7 @@ acknowledges the frames of the other, so every case needs both.
 from dataclasses import dataclass
 
 import numpy as np
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 import synnax as sy
 from framework import resources
@@ -43,28 +43,23 @@ def find_adapters(
 
     :raises TimeoutError: If the Driver does not list both adapters within timeout.
     """
-    adapter_type = TypeAdapter[can.bus.Adapter](can.bus.Adapter)
     answer = ""
 
     def listed() -> dict[can.bus.Backend, can.bus.Adapter] | None:
         nonlocal answer
         try:
             rack = client.racks.retrieve_embedded_rack("can").key
-            scan = client.tasks.retrieve(type="can_scan", rack=rack, one=True)
-            status = scan.execute_command_sync("list_interfaces")
+            listing = client.can.list_interfaces(rack)
         except (sy.NotFoundError, RuntimeError, TimeoutError) as e:
             # The Driver creates its scan task some seconds after the Core starts.
             answer = str(e)
             return None
-        answer = f"{status.message}. {status.description}"
-        data = status.details.data if status.details is not None else None
-        interfaces = data["interfaces"] if data is not None else None
+        answer = str(listing)
         found: dict[can.bus.Backend, can.bus.Adapter] = {}
-        for i in interfaces if isinstance(interfaces, list) else []:
+        for i in listing.interfaces:
             # The Kvaser driver also lists virtual interfaces, which have no serial.
-            if isinstance(i, dict) and "serial" in i:
-                adapter = adapter_type.validate_python(i["adapter"])
-                found.setdefault(adapter.backend, adapter)
+            if i.serial is not None:
+                found.setdefault(i.adapter.backend, i.adapter)
         return found if all(b in found for b in BACKENDS) else None
 
     adapters = sy.poll(listed, timeout=timeout, interval=1)
