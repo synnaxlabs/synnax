@@ -82,7 +82,12 @@ var _ = Describe("Create rollback", func() {
 			)
 			StartRun(ts.Run)
 			node = testutil.NewNode(ctx, distribution.LayerConfig{
-				Storage: &storage.Layer{KV: base.KV, TS: ts, Gorp: base.Gorp},
+				Storage: &storage.Layer{
+					KV:                base.KV,
+					TS:                ts,
+					Gorp:              base.Gorp,
+					PointerLogEnabled: true,
+				},
 			})
 			svc = openService(ctx, node, channel.ServiceConfig{Instrumentation: ins})
 			ch := newIndex()
@@ -92,8 +97,8 @@ var _ = Describe("Create rollback", func() {
 					return err
 				}
 				gorp.BeforeCommit(tx, func(context.Context) error {
-					// A storage delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					// A storage delete fails when its entry fails to append to the log.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					return rollback
 				})
 				return nil

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -278,24 +279,21 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	It("Should convert a root that a crash cut short before a convert wrote a "+
 		"segment, part, or head as the old layout, not refuse it as lost data",
 		func(ctx SpecContext) {
-			db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs)))
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
+			Expect(oldlayout.Write(fs, oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Key:      key,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+					Version:  3,
+				},
+				Counter: 1,
+				Pointers: []oldlayout.Pointer{{
+					TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+					File:      1,
+					Size:      24,
+				}},
+				Files: map[uint16][]byte{1: telem.NewSeriesSecondsTSV(1, 2, 3).Data},
 			})).To(Succeed())
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock:    key,
-				Channels: []cesium.ChannelKey{key},
-				Start:    telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-				key,
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-			), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(db.Close(ctx)).To(Succeed())
 			dir := strconv.FormatUint(uint64(key), 10)
 			Expect(xfs.WriteFile(fs, dir+"/channel", []byte{1})).To(Succeed())
 			Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).

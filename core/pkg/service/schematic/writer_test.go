@@ -1403,7 +1403,7 @@ var _ = Describe("Writer", func() {
 								"pump",
 								"config",
 								"label",
-								"label",
+								"text",
 							},
 							Value: "Main Pump",
 						}),

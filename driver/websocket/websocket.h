@@ -51,12 +51,8 @@ const x::telem::TimeSpan PING_INTERVAL = 10 * x::telem::SECOND;
 const x::telem::TimeSpan PONG_TIMEOUT = 10 * x::telem::SECOND;
 
 /// @brief Device is a WebSocket server that tasks run on. Its key is the key of the
-/// server, and its properties are how the Driver connects to it, with the secrets read.
-using Device = bus::Device<Config>;
-
-/// @brief Devices shares the connection to each WebSocket server among the tasks on
-/// the server.
-using Devices = bus::Devices<Config>;
+/// server, and its properties are the server as the Core stores it.
+using Device = bus::Device<synnax::websocket::server::Server>;
 
 /// @brief reads how the Driver connects to server, with the secrets of its login and
 /// its TLS certificates, through reader.
@@ -71,8 +67,8 @@ std::pair<Config, x::errors::Error> read_connection(
 std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
 open(const Config &cfg);
 
-/// @brief reads the WebSocket server with key through client, and its secrets through
-/// reader.
+/// @brief reads the WebSocket server with key through client, and checks that the
+/// Driver can read its secrets through reader.
 /// @returns VALIDATION when key is not a UUID, NOT_FOUND when no server has the key,
 /// and the errors of read_connection.
 std::pair<Device, x::errors::Error> retrieve(
@@ -87,7 +83,8 @@ std::pair<Device, x::errors::Error> retrieve(
 transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device &dev);
 
 /// @brief creates the factory of the tasks that read and send ICD messages on
-/// WebSocket connections. The tasks on one device share its connection, and read its
-/// secrets through reader when they configure.
+/// WebSocket connections. The tasks on one device share its connection. A task reads
+/// the secrets of the device through reader on each start, and a connection opens again
+/// with the secrets that the last start read, so a reopen does not need the Core.
 std::unique_ptr<task::Factory> create_factory(std::shared_ptr<secret::Reader> reader);
 }

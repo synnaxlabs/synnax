@@ -104,6 +104,7 @@ cc_test(
         "requires-core",
     ],
     deps = [
+        "//arc/cpp/runtime/testutil:module",
         "//client/cpp/testutil",
         "//driver/arc",
         "//x/cpp/testutil",

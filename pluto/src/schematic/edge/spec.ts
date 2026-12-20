@@ -16,6 +16,9 @@ import type { Diagram } from "@/vis/diagram";
 
 export interface EdgeProps extends Diagram.EdgeProps {
   onChange: (p: Partial<schematic.EdgeConfig>) => void;
+  /** name is the name of the line, which its label draws unless it has its own text. */
+  name: string;
+  onNameChange: (name: string) => void;
   config: schematic.EdgeConfig;
   /** Whether the schematic outlines the line, as for a hover on its layer. */
   highlighted?: boolean;

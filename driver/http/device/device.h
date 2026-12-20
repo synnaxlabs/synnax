@@ -11,9 +11,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "client/cpp/http/server/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -75,4 +77,11 @@ struct ConnectionConfig {
 /// @returns the resolved request.
 [[nodiscard]] Request
 build_request(const ConnectionConfig &conn, const RequestConfig &req);
+
+/// @brief reads the credentials of the server of a task, and builds the request of each
+/// endpoint with them. A task calls it on each start, so a start sends credentials that
+/// changed while the task was stopped.
+/// @returns one request per endpoint, in order, or the error of a read.
+using RequestBuilder = std::function<
+    std::pair<std::vector<Request>, x::errors::Error>()>;
 }

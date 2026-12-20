@@ -39,7 +39,13 @@ const Wrapper = createSynnaxWrapper({
   telemFactories: [],
 });
 
-const NODE = { nodeKey: "n1", selected: false, onConfigChange: () => {} };
+const NODE = {
+  nodeKey: "n1",
+  name: "",
+  selected: false,
+  onNameChange: () => {},
+  onConfigChange: () => {},
+};
 
 const READOUTS: Array<[string, () => ReactElement]> = [
   [

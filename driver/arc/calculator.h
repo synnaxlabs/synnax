@@ -36,6 +36,8 @@ class Calculator {
     struct Module {
         std::shared_ptr<::arc::runtime::Runtime> runtime;
         std::unordered_set<::arc::types::ChannelKey> reads;
+        /// @brief the index of the calculated channel, the clock of its results.
+        ::arc::types::ChannelKey clock = 0;
     };
     std::vector<Module> modules;
     /// @brief the calculated channels and their indexes.
@@ -68,7 +70,10 @@ class Calculator {
                 rt->read_channels.begin(),
                 rt->read_channels.end()
             );
-            loaded.push_back({std::move(rt), std::move(reads)});
+            auto [calculated, calc_err] = this->cfg.retrieve_channels({c.channel});
+            if (calc_err) return calc_err;
+            const auto clock = calculated.empty() ? 0 : calculated[0].index;
+            loaded.push_back({std::move(rt), std::move(reads), clock});
         }
         this->modules = std::move(loaded);
         this->computed = std::move(loaded_computed);
@@ -177,7 +182,7 @@ public:
     /// added. A calculation with no input in frame does not run.
     void compute(x::telem::Frame &frame) {
         this->used = true;
-        for (const auto &[rt, reads]: this->modules) {
+        for (const auto &[rt, reads, clock]: this->modules) {
             auto read = false;
             for (const auto [key, _]: frame)
                 if (reads.contains(key)) {
@@ -188,8 +193,10 @@ public:
             const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
-            for (auto [key, series]: rt->compute(in))
+            for (auto [key, series]: rt->compute(in)) {
+                series.clock = clock;
                 frame.emplace(key, std::move(series));
+            }
         }
     }
 };

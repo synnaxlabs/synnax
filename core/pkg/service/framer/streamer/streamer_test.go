@@ -51,6 +51,11 @@ var _ = Describe("Streamer", Ordered, func() {
 		writerSvc    *writer.Service
 		channelGraph *calcgraph.Graph
 	)
+	// clocked returns fr with the clocks that the writer of the service layer sets.
+	clocked := func(fr frame.Frame) frame.Frame {
+		GinkgoHelper()
+		return MustSucceed(Clock(GinkgoT().Context(), node.DB, channelSvc, fr))
+	}
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
@@ -252,7 +257,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.Frame).To(MatchWrittenFrame(writtenFr.Frame))
@@ -295,7 +300,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					ch.Key(),
 					telem.NewSeriesV[float32](1, 2, 3),
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				Expect(res.Ack).To(BeFalse())
 				Expect(res.Frame.KeysSlice()).To(Equal(keys))
@@ -355,7 +360,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			var res streamer.Response
 			Eventually(func(g Gomega) {
-				g.Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+				g.Expect(w.Write(clocked(frame.NewUnary(key, telem.NewSeriesV[float32](1))))).
 					To(BeTrue())
 				g.Expect(outlet.Outlet()).To(Receive(&res))
 			}).WithTimeout(10 * time.Second).WithPolling(5 * time.Millisecond).
@@ -390,7 +395,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Inlet() <- streamer.Config{Keys: []channel.Key{key}}
 			Expect(receive(w, key, outlet).Applied).To(Equal(1))
 			for range 5 {
-				Expect(w.Write(frame.NewUnary(key, telem.NewSeriesV[float32](1)))).
+				Expect(
+					w.Write(clocked(frame.NewUnary(key, telem.NewSeriesV[float32](1)))),
+				).
 					To(BeTrue())
 			}
 			// The five frames reach the throttle well inside one period, so it sends
@@ -459,7 +466,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck:  true,
 				ThrottleRate: telem.Rate(1),
 			})))
-			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](1)))).
+			Expect(
+				t.w.Write(clocked(frame.NewUnary(t.a, telem.NewSeriesV[float32](1)))),
+			).
 				To(BeTrue())
 			Eventually(t.outlet.Outlet(), 3*time.Second).Should(Receive())
 			_, t.probe = flow(MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -474,7 +483,9 @@ var _ = Describe("Streamer", Ordered, func() {
 		// they opened, so the probe gets it last.
 		writeA := func(t throttled) {
 			GinkgoHelper()
-			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](2)))).
+			Expect(
+				t.w.Write(clocked(frame.NewUnary(t.a, telem.NewSeriesV[float32](2)))),
+			).
 				To(BeTrue())
 			Eventually(t.probe.Outlet()).Should(Receive())
 		}
@@ -533,7 +544,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				// A frame of b counts the update once the streamer applies it.
 				writeB := func(g Gomega) {
 					fr := frame.NewUnary(t.b, telem.NewSeriesV[float32](3))
-					g.Expect(t.w.Write(fr)).To(BeTrue())
+					g.Expect(t.w.Write(clocked(fr))).To(BeTrue())
 				}
 				expectBefore(collect(t, writeB), t.a)
 			},
@@ -597,7 +608,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					telem.NewSeriesV[float32](-1, -2, -3, -4, -5),
 				},
 			)
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			inlet.Close()
@@ -650,7 +661,7 @@ var _ = Describe("Streamer", Ordered, func() {
 						telem.NewSeriesV[float32](-1, -2, -3, -4, -5),
 					},
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
 				inlet.Close()
@@ -722,21 +733,21 @@ var _ = Describe("Streamer", Ordered, func() {
 				// dataA is the primary input, and a live join drops a primary stamp
 				// with no dataB sample. wB waits for its write, so dataB is stored
 				// before the frame of dataA.
-				Expect(wB.Write(frame.NewMulti(
+				Expect(wB.Write(clocked(frame.NewMulti(
 					keysB,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](1, 2, 3),
 					},
-				))).To(BeTrue())
+				)))).To(BeTrue())
 
-				Expect(wA.Write(frame.NewMulti(
+				Expect(wA.Write(clocked(frame.NewMulti(
 					keysA,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2, 3),
 						telem.NewSeriesV[float32](10, 20, 30),
 					},
-				))).To(BeTrue())
+				)))).To(BeTrue())
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -771,11 +782,11 @@ var _ = Describe("Streamer", Ordered, func() {
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			Expect(w.Write(clocked(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 				telem.NewSeriesV[float32](1, 2, 3),
 				telem.NewSeriesV[float32](1, 2, 3),
-			}))).To(BeTrue())
+			})))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			inlet.Close()
@@ -872,7 +883,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3, 4))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
 			Expect(
@@ -911,7 +922,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				for _, v := range []float32{1, 2, 3} {
 					Expect(
-						w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v))),
+						w.Write(clocked(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))),
 					).To(BeTrue())
 				}
 				var res streamer.Response
@@ -989,7 +1000,7 @@ var _ = Describe("Streamer", Ordered, func() {
 						telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8),
 					},
 				)
-				Expect(w.Write(writtenFr)).To(BeTrue())
+				Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 				var res streamer.Response
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1073,13 +1084,13 @@ var _ = Describe("Streamer", Ordered, func() {
 			for i := range values {
 				stamps[i] = start + telem.TimeStamp(i)*telem.SecondTS
 			}
-			Expect(st.writer.Write(frame.NewMulti(
+			Expect(st.writer.Write(clocked(frame.NewMulti(
 				st.keys,
 				[]telem.Series{
 					telem.NewSeries(stamps),
 					telem.NewSeries(values),
 				},
-			))).To(BeTrue())
+			)))).To(BeTrue())
 		}
 
 		It("Should carry calculation state across frames", func(ctx SpecContext) {
@@ -1143,10 +1154,10 @@ var _ = Describe("Streamer", Ordered, func() {
 					time.Sleep(300 * time.Millisecond)
 				}
 				for range 1000 {
-					Expect(w.Write(frame.NewUnary(
+					Expect(w.Write(clocked(frame.NewUnary(
 						ch.Key(),
 						telem.NewSeriesV[float32](1),
-					))).To(BeTrue())
+					)))).To(BeTrue())
 				}
 			}
 			var data, markers, firstMarker int
@@ -1215,7 +1226,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(Receive())
 
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))
@@ -1278,7 +1289,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Eventually(outlet.Outlet()).Should(Receive())
 
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1320,7 +1331,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				ch.Key(),
 				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6),
 			)
-			Expect(w.Write(writtenFr)).To(BeTrue())
+			Expect(w.Write(clocked(writtenFr))).To(BeTrue())
 
 			var res streamer.Response
 			Eventually(outlet.Outlet(), 500*time.Millisecond).Should(Receive(&res))
