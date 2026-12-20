@@ -97,7 +97,7 @@ interface RecordParams {
   /** The fields of the record's message format. */
   fields: icd.JSONField[];
   recordKey?: string;
-  index?: string;
+  time?: string;
   /** The channel of each field the task reads, by field key. All fields by default. */
   bound?: Record<string, number>;
   /** The match rule of the record's message. */
@@ -124,7 +124,7 @@ interface RenderParams extends Partial<RecordParams> {
 const createRecord = async ({
   fields,
   recordKey = "",
-  index,
+  time,
   bound = Object.fromEntries(fields.map(({ key }) => [key, 0])),
   match,
 }: RecordParams): Promise<Kafka.Task.ReadRecord> => {
@@ -144,7 +144,7 @@ const createRecord = async ({
   return kafka.readRecordZ.parse({
     icd: format.key,
     recordKey,
-    messages: [{ message: message.key, index, bindings }],
+    messages: [{ message: message.key, time, bindings }],
   });
 };
 
@@ -152,7 +152,7 @@ const createRecord = async ({
 const renderRead = async ({
   fields,
   recordKey,
-  index,
+  time,
   bound,
   match,
   records = [],
@@ -165,7 +165,7 @@ const renderRead = async ({
   const first =
     fields == null
       ? []
-      : [await createRecord({ fields, recordKey, index, bound, match })];
+      : [await createRecord({ fields, recordKey, time, bound, match })];
   const config = Kafka.Task.READ_SCHEMAS.config.parse({
     device: dev.key,
     topics: empty ? [] : [{ name: TOPIC, records: [...first, ...records] }, ...topics],
@@ -1488,7 +1488,7 @@ describe("Kafka read form", () => {
           messages: [
             {
               message: message.key,
-              index: fields[0].key,
+              time: fields[0].key,
               bindings: fields.map(({ key }) => ({ field: key, channel: 0 })),
             },
           ],
@@ -1552,7 +1552,7 @@ describe("Kafka read form", () => {
       const rec = await createRecord({
         fields: [time, createField("rpm", "float")],
         recordKey: "pump",
-        index: time.key,
+        time: time.key,
         match: { type: "present", pointer: "/rpm" },
       });
       const { draft, dev } = await renderRead({ records: [rec] });
@@ -1579,7 +1579,7 @@ describe("Kafka read form", () => {
       const [faultTime] = ICD.jsonFields(messages[1]);
       expect(record.messages[1]).toMatchObject({
         message: messages[1].key,
-        index: faultTime.key,
+        time: faultTime.key,
       });
       expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 2]);
     });
@@ -1589,7 +1589,7 @@ describe("Kafka read form", () => {
       const rec = await createRecord({
         fields: [time, createField("rpm", "float")],
         recordKey: "pump",
-        index: time.key,
+        time: time.key,
         match: { type: "present", pointer: "/rpm" },
       });
       const { draft, dev } = await renderRead({ records: [rec] });
@@ -1620,7 +1620,7 @@ describe("Kafka read form", () => {
       return await createRecord({
         fields: [time, createField("rpm", "float")],
         recordKey,
-        index: time.key,
+        time: time.key,
         match: { type: "present", pointer: "/rpm" },
       });
     };
@@ -1772,7 +1772,7 @@ describe("Kafka read form", () => {
         return next;
       });
       const [, read] = record.messages;
-      expect(read.index).toBe(time.key);
+      expect(read.time).toBe(time.key);
       expect(read.bindings.map(({ field }) => field)).toContain(time.key);
       const { messages } = await client.icds.retrieve(rec.icd);
       const message = messages.find(({ key }) => key === untimed.key);
@@ -1811,7 +1811,7 @@ describe("Kafka read form", () => {
       ]);
       expect(record.messages[1]).toMatchObject({
         message: fault.message.key,
-        index: fault.time.key,
+        time: fault.time.key,
         bindings: [{ field: fault.time.key }, { field: fault.fault.key }],
       });
     });
@@ -2081,7 +2081,7 @@ describe("Kafka read form", () => {
       const rec = await createRecord({
         fields: [time, createField("rpm", "float")],
         recordKey: "pump",
-        index: time.key,
+        time: time.key,
       });
       const { draft, dev } = await renderRead({ records: [rec] });
       const dialog = await openAddData(dev, {
@@ -2122,7 +2122,7 @@ describe("Kafka read form", () => {
       const rec = await createRecord({
         fields: [time, createField("rpm", "float"), createField("status", "float")],
         recordKey: "pump",
-        index: time.key,
+        time: time.key,
         match: { type: "present", pointer: "/rpm" },
       });
       const { draft, dev } = await renderRead({ records: [rec] });
@@ -2154,7 +2154,7 @@ describe("Kafka read form", () => {
       const time = createTimeField();
       const rec = await createRecord({
         fields: [time, createField("rpm", "float"), createField("status", "string")],
-        index: time.key,
+        time: time.key,
         match: { type: "present", pointer: "/rpm" },
       });
       const { draft, dev } = await renderRead({ records: [rec] });
@@ -2332,7 +2332,7 @@ describe("Kafka read form", () => {
         return next;
       });
       expect(records[1]).toMatchObject({ icd: records[0].icd, recordKey: "pump" });
-      expect(records[1].messages[0].index).toBeUndefined();
+      expect(records[1].messages[0].time).toBeUndefined();
       const { messages } = await client.icds.retrieve(records[0].icd);
       expect(messages.map(({ name }) => name)).toEqual(["oven-1", "oven pump"]);
       expect(messages[1].payload).toMatchObject({
@@ -2350,7 +2350,7 @@ describe("Kafka read form", () => {
       const { draft, dev } = await renderRead({
         fields,
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
       const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });
@@ -2367,7 +2367,7 @@ describe("Kafka read form", () => {
       expect(records[1].messages).toHaveLength(1);
       expect(records[1].messages[0]).toMatchObject({
         message: read.message,
-        index: time.key,
+        time: time.key,
       });
       expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual(
         fields.map(({ key }) => key),
@@ -2388,7 +2388,7 @@ describe("Kafka read form", () => {
         const rendered = await renderRead({
           fields: [time, temperature],
           recordKey: "oven-1",
-          index: time.key,
+          time: time.key,
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const [oven] = await retrieveRecords(rendered.draft.key);
@@ -2488,7 +2488,7 @@ describe("Kafka read form", () => {
           return next;
         });
         const [read] = records[1].messages;
-        expect(read.index).toBe(time.key);
+        expect(read.time).toBe(time.key);
         expect(read.bindings.map(({ field }) => field)).toContain(time.key);
       });
 
@@ -2513,7 +2513,7 @@ describe("Kafka read form", () => {
       const { draft, dev } = await renderRead({
         fields: [time, temperature],
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
       const shape = {
@@ -2545,7 +2545,7 @@ describe("Kafka read form", () => {
       expect(records[0].messages[0].bindings).toHaveLength(2);
       expect(records[1].messages[0]).toMatchObject({
         message: messages[0].key,
-        index: time.key,
+        time: time.key,
       });
       expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual(
         fields.map(({ key }) => key),
@@ -2570,7 +2570,7 @@ describe("Kafka read form", () => {
         const { draft, dev } = await renderRead({
           fields: [time, createField("temperature", "float")],
           recordKey: "oven-1",
-          index: time.key,
+          time: time.key,
           as: await createICDReaderClient(client),
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
@@ -2749,7 +2749,7 @@ describe("Kafka read form", () => {
         const { draft, dev } = await renderRead({
           fields: [time, createField("temperature", "float")],
           recordKey: "oven-1",
-          index: time.key,
+          time: time.key,
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const shape = {
@@ -2943,7 +2943,7 @@ describe("Kafka read form", () => {
         const { dev } = await renderRead({
           fields: [time, createField("temperature", "float"), pressure],
           recordKey: "oven-1",
-          index: time.key,
+          time: time.key,
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const shape = {
@@ -3072,7 +3072,7 @@ describe("Kafka read form", () => {
       const { draft, dev } = await renderRead({
         fields: [time, createField("temperature", "float")],
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
       const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });
@@ -3105,7 +3105,7 @@ describe("Kafka read form", () => {
       const held = await createRecord({
         fields: [time, createField("temperature", "float")],
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       const pump = kafka.readRecordZ.parse({
         ...held,
@@ -3165,7 +3165,7 @@ describe("Kafka read form", () => {
       const held = await createRecord({
         fields: [time, createField("temperature", "float")],
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       const pump = kafka.readRecordZ.parse({
         ...held,
@@ -3237,7 +3237,7 @@ describe("Kafka read form", () => {
       const { draft, dev } = await renderRead({
         fields: [time, createField("temperature", "float")],
         recordKey: "oven-1",
-        index: time.key,
+        time: time.key,
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
       const shapeOf = (key: string, pressure: object) => ({
@@ -5277,7 +5277,7 @@ describe("Kafka read form", () => {
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
-          index: time.key,
+          time: time.key,
           bindings: [
             { field: temperature.key, channel: 0 },
             { field: time.key, channel: 0 },
@@ -5301,7 +5301,7 @@ describe("Kafka read form", () => {
       const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
       const { draft } = await renderRead({
         fields: [time, sent],
-        index: time.key,
+        time: time.key,
         bound: { [time.key]: timeCh.key },
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
@@ -5713,7 +5713,7 @@ describe("Kafka read form", () => {
       const time = createTimeField();
       const rec = await createRecord({
         fields: [time, createField("temperature", "float")],
-        index: time.key,
+        time: time.key,
       });
       await renderRead({
         records: [rec],
@@ -5812,7 +5812,7 @@ describe("Kafka read form", () => {
       const { container, dev, draft } = await renderRead({
         fields: [time, temperature],
         recordKey: "pump",
-        index: time.key,
+        time: time.key,
       });
       const created = await deploy(container, draft.key);
       const [read] = created.config.topics[0].records[0].messages;
@@ -5823,7 +5823,7 @@ describe("Kafka read form", () => {
       expect(indexCh.name).toBe(`${dev.name}_oven_pump_time`);
       const dataCh = await client.channels.retrieve(channelOf(temperature.key));
       expect(dataCh.index).toBe(indexCh.key);
-      expect(read.index).toBe(time.key);
+      expect(read.time).toBe(time.key);
     });
 
     /**

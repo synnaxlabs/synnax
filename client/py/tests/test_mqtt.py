@@ -71,7 +71,7 @@ class TestMQTTReadTask:
         assert entry.icd == icd_key
         message = entry.messages[0]
         assert message.message == message_key
-        assert message.index is None
+        assert message.time is None
         assert message.bindings[0].field == field_key
         assert message.bindings[0].channel == 12
         assert message.bindings[0].data_type is None

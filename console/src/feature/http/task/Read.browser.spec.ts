@@ -1250,7 +1250,7 @@ describe("Add data", () => {
     });
     await waitFor(async () => {
       const [{ messages }] = await retrieveEndpoints(draft.key);
-      expect(messages[0].index).toBe(fields[0].key);
+      expect(messages[0].time).toBe(fields[0].key);
       expect(messages[0].bindings.map(({ field }) => field)).toEqual(
         fields.map(({ key }) => key),
       );
@@ -1292,7 +1292,7 @@ describe("Add data", () => {
         { pointer: "/state" },
       ]);
       const [{ messages }] = await retrieveEndpoints(draft.key);
-      expect(messages[0].index).toBeUndefined();
+      expect(messages[0].time).toBeUndefined();
       expect(messages[0].bindings).toHaveLength(2);
     });
   });
@@ -1398,7 +1398,7 @@ describe("Add data", () => {
       const fields = await retrieveFields(icdKey);
       expect(fields).toMatchObject([{ pointer: "/time", type: "timestamp" }]);
       const [{ messages }] = await retrieveEndpoints(draft.key);
-      expect(messages[0].index).toBe(fields[0].key);
+      expect(messages[0].time).toBe(fields[0].key);
     });
   });
 

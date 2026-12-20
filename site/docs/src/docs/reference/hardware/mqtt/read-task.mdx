@@ -351,7 +351,7 @@ the whole payload. A broker can send such a payload when it delivers a message t
 quality of service 1.
 
 In code, bind the timestamp field to the index channel, and put the key of the field in
-`index` on the message:
+`time` on the message:
 
 <Client.Tabs
   unavailable={{
@@ -371,7 +371,7 @@ sample = sy.icd.Message(
 )
 read = sy.icd.ReadMessage(
     message=sample.key,
-    index=stamp.key,
+    time=stamp.key,
     bindings=[
         sy.icd.ReadBinding(field=stamp.key, channel=sample_time.key),
         sy.icd.ReadBinding(field=value.key, channel=sample_value.key),
@@ -401,7 +401,7 @@ const sample = icd.messageZ.parse({
 });
 const read = icd.readMessageZ.parse({
   message: sample.key,
-  index: stamp.key,
+  time: stamp.key,
   bindings: [
     { field: stamp.key, channel: sampleTime.key },
     { field: value.key, channel: sampleValue.key },
@@ -647,11 +647,11 @@ A topic has these settings:
 | `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                                |
 | `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2).         |
 | `retained_ignored` | `false`          | Skips the retained message of the topic.                                                                 |
-| `index`            |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
+| `time`             |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
 | `icd`              |                  | The key of the ICD that holds the messages of the topic.                                                 |
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
-its `messages` has the key of the `message`, its `index`, and its `bindings`. A binding
+its `messages` has the key of the `message`, its `time`, and its `bindings`. A binding
 gives the key of a `field` and the `channel` that records it.
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
@@ -757,14 +757,14 @@ See [types](/reference/hardware/icds/reference#types). After an edit of the type
 <Problem.Item message={["The index field ... must be a timestamp field", "The index field ... cannot take a constant default", "The index field ... must write to an index channel", "Field ... cannot write to index channel ..., because only the index field can"]}>
 <Problem.Cause>
 
-The `index` of a message names a field that cannot give timestamps, or a field other
-than the index writes to an index channel. An index field cannot have a constant
-default, because each sample needs the time from its own payload.
+The `time` of a message names a field that cannot give timestamps, or a field other than
+the time field writes to an index channel. A time field cannot have a constant default,
+because each sample needs the time from its own payload.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `index` to a timestamp field with no constant default, and bind it to the index
+Set `time` to a timestamp field with no constant default, and bind it to the index
 channel. Bind each other field to a data channel. To keep a second timestamp, bind its
 field to a data channel of the `timestamp` data type. To remove a default in the
 Console, open the field's **Options** in the ICD editor and turn off **Optional**.
