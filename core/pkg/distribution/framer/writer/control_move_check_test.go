@@ -10,6 +10,7 @@
 package writer_test
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"regexp"
@@ -36,12 +37,59 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-func indexChannel(key channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), IsIndex: true, DataType: telem.TimestampT}
+func indexChannel(key channel.Key) channel.Channel {
+	return channel.Channel{
+		Leaseholder: key.Lease(),
+		LocalKey:    key.LocalKey(),
+		LocalIndex:  key.LocalKey(),
+		IsIndex:     true,
+		DataType:    telem.TimestampT,
+	}
 }
 
-func dataChannel(key, idx channel.Key) cesium.Channel {
-	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
+func dataChannel(key, idx channel.Key) channel.Channel {
+	return channel.Channel{
+		Leaseholder: key.Lease(),
+		LocalKey:    key.LocalKey(),
+		LocalIndex:  idx.LocalKey(),
+		DataType:    telem.Int64T,
+	}
+}
+
+// leasedVirtual returns the record of the leased virtual channel key.
+func leasedVirtual(key channel.Key) channel.Channel {
+	return channel.Channel{
+		Leaseholder: key.Lease(),
+		LocalKey:    key.LocalKey(),
+		DataType:    telem.Int64T,
+		Virtual:     true,
+	}
+}
+
+// channelRecords resolves the channel records it holds, as the channel service does
+// for a writer service.
+type channelRecords map[channel.Key]channel.Channel
+
+func newChannelRecords(chs ...channel.Channel) channelRecords {
+	r := make(channelRecords, len(chs))
+	for _, ch := range chs {
+		r[ch.Key()] = ch
+	}
+	return r
+}
+
+// Resolve implements channel.Resolver.
+func (r channelRecords) Resolve(
+	_ context.Context,
+	keys channel.Keys,
+) (map[channel.Key]channel.Channel, error) {
+	records := make(map[channel.Key]channel.Channel, len(keys))
+	for _, k := range keys {
+		if ch, ok := r[k]; ok {
+			records[k] = ch
+		}
+	}
+	return records, nil
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
@@ -165,20 +213,19 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),
 		))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			dataChannel(heldA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
-		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
+		svc.SetChannelResolver(newChannelRecords(
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			dataChannel(heldA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+		))
 	})
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()

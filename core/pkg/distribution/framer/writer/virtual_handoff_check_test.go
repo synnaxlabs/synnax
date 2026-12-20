@@ -11,7 +11,6 @@ package writer_test
 
 import (
 	"bytes"
-	"context"
 	"sync/atomic"
 	"time"
 
@@ -46,22 +45,6 @@ func (h *handoffInlet) Inlet() chan<- relay.Response {
 	return h.Stream.Inlet()
 }
 
-// leasedRecords resolves the records of leased virtual channels.
-type leasedRecords map[channel.Key]channel.Channel
-
-func (r leasedRecords) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if ch, ok := r[k]; ok {
-			records[k] = ch
-		}
-	}
-	return records, nil
-}
-
 var _ = Describe("Check: the stream order of a control handoff", func() {
 	var (
 		virtual = channel.NewKey(1, 1)
@@ -82,11 +65,6 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		}
 		db := MustOpenContext(cesium.Open(ctx, "", opts...))
 		DeferCleanup(StartRun(db.Run))
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      cesium.ChannelKey(stored),
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
 		writes := &handoffInlet{Stream: confluence.NewStream[relay.Response](10)}
 		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:                db,
@@ -95,12 +73,10 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			PointerLogEnabled: new(pointerLog),
 			Clock:             xtime.Real,
 		}))
-		svc.SetChannelResolver(leasedRecords{virtual: {
-			Leaseholder: virtual.Lease(),
-			LocalKey:    virtual.LocalKey(),
-			DataType:    telem.Int64T,
-			Virtual:     true,
-		}})
+		svc.SetChannelResolver(newChannelRecords(
+			indexChannel(stored),
+			leasedVirtual(virtual),
+		))
 		return svc, writes
 	}
 	config := func(

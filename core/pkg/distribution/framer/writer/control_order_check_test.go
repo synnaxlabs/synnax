@@ -121,35 +121,6 @@ func (r *controlRecorder) batches() []writer.ControlUpdate {
 	return slices.Clone(r.updates)
 }
 
-// virtualRecords resolves the records of virtual channels, which Cesium does not store.
-type virtualRecords map[channel.Key]channel.Channel
-
-func (r virtualRecords) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if ch, ok := r[k]; ok {
-			records[k] = ch
-		}
-	}
-	return records, nil
-}
-
-func newVirtualRecords(keys ...channel.Key) virtualRecords {
-	r := make(virtualRecords, len(keys))
-	for _, k := range keys {
-		r[k] = channel.Channel{
-			Leaseholder: k.Lease(),
-			LocalKey:    k.LocalKey(),
-			DataType:    telem.Int64T,
-			Virtual:     true,
-		}
-	}
-	return r
-}
-
 var _ = Describe("Check: control transfers reach observers as core/v0.62.0", func() {
 	var (
 		db     *cesium.DB
@@ -177,13 +148,6 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 		fsys := persistFS{FS: xfs.NewMem(), hold: holdA}
 		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fsys)))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
-		)).To(Succeed())
 		writes = confluence.NewStream[relay.Response](100)
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
@@ -191,7 +155,14 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(newVirtualRecords(v, v2))
+		svc.SetChannelResolver(newChannelRecords(
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+			leasedVirtual(v),
+			leasedVirtual(v2),
+		))
 		rec = &controlRecorder{}
 		DeferCleanup(svc.OnControlUpdate(rec.record))
 		DeferCleanup(holdA.release)

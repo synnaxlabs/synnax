@@ -46,19 +46,6 @@ var _ = Describe(
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),
 			))
 			DeferCleanup(StartRun(db.Run))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(x),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(y),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-			)).To(Succeed())
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 				TS:                db,
@@ -67,6 +54,7 @@ var _ = Describe(
 				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
+			svc.SetChannelResolver(newChannelRecords(indexChannel(x), indexChannel(y)))
 			open := func(
 				name string,
 				keys channel.Keys,

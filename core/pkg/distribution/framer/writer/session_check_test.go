@@ -45,19 +45,18 @@ var _ = Describe("Session sync and errors", func() {
 		fs = xfs.NewMem()
 		db = MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(fs)))
 		StartRun(db.Run)
-		Expect(db.CreateChannel(
-			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
-		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
 			RelayStopped: make(chan struct{}),
 			Clock:        timetestutil.NewClock(time.Unix(0, 0)),
 		}))
+		svc.SetChannelResolver(newChannelRecords(
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+		))
 	})
 	// durable returns the number of samples of key that a DB opened on the same files
 	// sees, as a restart after a crash would.
