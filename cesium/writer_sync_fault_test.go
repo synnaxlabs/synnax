@@ -332,6 +332,65 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 13}))
 	})
 
+	// holdSync starts a Sync of w and returns once its segment sync is held, with the
+	// release of the hold and the answer of the Sync.
+	holdSync := func(ctx context.Context, w *cesium.Writer) (func(), <-chan error) {
+		GinkgoHelper()
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		DeferCleanup(func() {
+			release()
+			faults.segmentHold.Store(nil)
+		})
+		hold.armed.Store(true)
+		faults.segmentHold.Store(hold)
+		synced := make(chan error, 1)
+		go func() { synced <- w.Sync(ctx) }()
+		Eventually(hold.held).Should(BeClosed())
+		return release, synced
+	}
+
+	DescribeTable("Should wait for a Sync whose file syncs run with the writer free, "+
+		"then go on",
+		func(
+			ctx SpecContext,
+			call func(context.Context, *cesium.Writer, *cesium.Writer) error,
+		) {
+			w := openAt(ctx, 10)
+			MustSucceed2(w.Write(ctx, seconds(10, 11), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels:   keys[1:],
+				Clock:      idx,
+				Start:      11 * telem.SecondTS,
+				Inheriting: true,
+			}))
+			release, synced := holdSync(ctx, w)
+			called := make(chan error, 1)
+			go func() { called <- call(ctx, w, next) }()
+			Consistently(called).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+			release()
+			Eventually(synced).Should(Receive(Succeed()))
+			Eventually(called).Should(Receive(Succeed()))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			Expect(stored(ctx)).To(Equal([]int64{10, 11}))
+		},
+		Entry("a Handoff", func(
+			ctx context.Context,
+			w, next *cesium.Writer,
+		) error {
+			return db.Handoff(ctx, idx, w, next)
+		}),
+		Entry("a writer Close", func(
+			ctx context.Context,
+			w, _ *cesium.Writer,
+		) error {
+			return w.Close(ctx)
+		}),
+	)
+
 	It(
 		"Should take back the commits of a full segment whose Seal a failed Sync did not "+
 			"log, and report them in one error",

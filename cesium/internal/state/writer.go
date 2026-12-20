@@ -1328,14 +1328,13 @@ func (r *takeBackRequest) run(s *State) {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, and of every segment that w sealed with a Seal that is
-// not
-// durable yet, seals each at its durable length, and returns their Seals, which the
-// caller logs, and the samples it took, in key order. It logs no Seal that the state
-// holds after a refusal. It also takes
-// such samples out of each segment of a writer that pins the clock of w and needs the
-// stamps that w took back, and returns them with its own. A segment with no durable
-// Create leaves the state for OnDead instead. A writer calls it after a failed segment
-// sync or a refused entry, with no entry of its own in the log queue.
+// not durable yet, seals each at its durable length, and returns their Seals, which
+// the caller logs, and the samples it took, in key order. It returns no Seal that the
+// state holds after a refusal. It also takes such samples out of each segment of a
+// writer that pins the clock of w and needs the stamps that w took back, and returns
+// them with its own. A segment with no durable Create leaves the state for OnDead
+// instead. A writer calls it after a failed segment sync or a refused entry, with no
+// entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
@@ -1451,10 +1450,9 @@ func (s *State) sealPending(seg *segEntry) bool {
 
 // takeBackSealed takes seg, which w sealed in view with a Seal that is not durable,
 // back to its durable view, keeps it sealed there, and appends its Seal at the durable
-// length
-// to seals. It appends none when unknown is true or the state holds a refused Seal of
-// seg, which the state then logs at the new length. A segment with no durable Create
-// leaves the state instead, unless unknown is true.
+// length to seals. It appends none when unknown is true or the state holds a refused
+// Seal of seg, which the state then logs at the new length. A segment with no durable
+// Create leaves the state instead, unless unknown is true.
 func (s *State) takeBackSealed(
 	w *Writer,
 	seg *segEntry,

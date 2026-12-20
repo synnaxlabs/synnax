@@ -81,6 +81,8 @@ var _ = Describe("Switch", func() {
 				clock  *timetestutil.Clock
 				// closed matches the error that Run returns as l stops.
 				closed types.GomegaMatcher
+				// stop ends the context of Run.
+				stop context.CancelFunc
 			)
 
 			// open starts log 3 of logSize bytes, and answers each Prepare with answer.
@@ -111,6 +113,7 @@ var _ = Describe("Switch", func() {
 				}))
 				ran = make(chan error, 1)
 				ctx, cancel := context.WithCancel(context.Background())
+				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {
 					cancel()
@@ -365,6 +368,35 @@ var _ = Describe("Switch", func() {
 					Expect(records[len(records)-1][0]).To(BeAssignableToTypeOf(
 						&log.Drop{},
 					))
+				},
+			)
+
+			It(
+				"Should refuse an entry that waits for the next file, and each later "+
+					"Commit, when the log closes before the file is ready",
+				func() {
+					asked := make(chan uint64, 4)
+					open(func(next uint64) { asked <- next })
+					Eventually(asked).Should(Receive(Equal(uint64(generation + 1))))
+					Expect(fill()).To(Equal(uint64(7)))
+					got := answers(
+						l.Append(commitEntry(logSize/4)),
+						l.Append(commitEntry(64)),
+					)
+					Consistently(got).WithTimeout(100 * time.Millisecond).
+						ShouldNot(Receive())
+					stop()
+					Eventually(got).Should(Receive(HaveField(
+						"Err",
+						MatchError(ContainSubstring(full)),
+					)))
+					Eventually(got).Should(Receive(HaveField("Err", MatchError(
+						ContainSubstring(
+							"log 3 refuses each fenced entry after one that did not fit",
+						),
+					))))
+					Expect(hook.refusals()).To(HaveLen(2))
+					Expect(switchedTo()).To(BeEmpty())
 				},
 			)
 

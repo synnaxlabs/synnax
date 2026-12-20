@@ -123,11 +123,10 @@ func (w *Writer) fail(err error) error {
 // then stay visible, and a later call syncs them. When Run stops first, the wait ends
 // with an error that wraps ErrDBClosed, and the sync takes those commits back. It syncs
 // every group, also after one that fails, and joins their errors. Its file and log
-// syncs
-// run with the writer free, so a Write, Commit, or EndDomain runs beside them, and one
-// Sync of a group runs at a time. After a Close that runs meanwhile, it syncs no other
-// group. On the old layout, it persists the index of each channel that the writer
-// stores, and syncs no file.
+// syncs run with the writer free, so a Write, Commit, or EndDomain runs beside them,
+// and one Sync of a group runs at a time. After a Close that runs meanwhile, it syncs
+// no other group. On the old layout, it persists the index of each channel that the
+// writer stores, and syncs no file.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()
@@ -180,9 +179,8 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 }
 
 // SyncDue returns a channel that receives a value when the writer holds work that only
-// a
-// Sync releases: a segment that a commit sealed, or log records that fill an entry. It
-// holds one value at most, and a Sync after a receive releases all of the work. It
+// a Sync releases: a segment that a commit sealed, or log records that fill an entry.
+// It holds one value at most, and a Sync after a receive releases all of the work. It
 // returns nil on the old layout, which needs no such Sync.
 func (w *Writer) SyncDue() <-chan struct{} { return w.due }
 
@@ -288,17 +286,13 @@ func (w *Writer) Close(ctx context.Context) error {
 // their clock takes its clock at the first write that holds a series of it, unless skip
 // returns true for the clock. The take commits the samples that the writer wrote
 // before, of every channel and with no skip, then claims the clock. It fails where that
-// commit fails, or where an open of the clock at the write's first stamp fails. When
-// ctx ends in the wait for stamps of that commit, Write writes nothing and returns the
-// error, the commit stays visible, and the next write that holds a series of the clock
-// takes it. The writer took its clock when Write returns no error and a frame that
-// holds a series of the clock. Skip refused the take when Write returns true and a
-// frame that holds no series of the channels of the writer. A call to skip with no lock
-// held that returns true skips at once. Otherwise, Write calls skip again under the
-// lock of the channel's claim. A nil skip skips nothing. An auto commit that syncs ends
-// as Sync does when ctx ends in the wait for stamps: Write returns the written frame
-// with the error, and its commit stays visible. A frame that one group refuses stores
-// no sample in any group.
+// commit fails, or where an open of the clock at the write's first stamp fails. The
+// writer took its clock when Write returns no error and a frame that holds a series of
+// the clock. Skip refused the take when Write returns true and a frame that holds no
+// series of the channels of the writer. A call to skip with no lock held that returns
+// true skips at once. Otherwise, Write calls skip again under the lock of the channel's
+// claim. A nil skip skips nothing. A frame that one group refuses stores no sample in
+// any group.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
@@ -436,10 +430,9 @@ func (w *Writer) commitGroups(
 // its own last sample. On the old layout, Commit also leaves a channel whose samples a
 // commit already stored, and does not call skip for it. A nil skip skips nothing. On
 // the old layout, after a write that skipped a channel and landed in no channel, the
-// next commit commits nothing, unless a later write landed in a channel. A Commit that
-// syncs ends as Sync does when ctx ends in the wait for stamps: its commit stays
-// visible, and the groups after it still commit. When the commit of a group fails, the
-// groups before it stay committed, and the groups after it do not commit.
+// next commit commits nothing, unless a later write landed in a channel. When the
+// commit of a group fails, the groups before it stay committed, and the groups after it
+// do not commit.
 //
 // On the old layout, a writer of data channels without their clock commits nothing
 // while the clock stamps none of its samples yet. When the clock stamps only the first
@@ -509,11 +502,9 @@ func (w *Writer) Commit(
 // that clock at a skipped channel: the clock keeps its domain, and some of its data
 // channels may end theirs. When a clock has stamps to commit and skip holds it, no
 // channel of that clock ends. A skip on one clock does not stop the other clocks. It
-// returns true when any clock keeps its domain for skip. A nil skip skips nothing. When
-// ctx ends in the wait for the stamps of a clock, that clock's commit stays visible,
-// the other clocks still end, and EndDomain returns the error as Sync does. On the
-// pointer log layout, clocks limit the end to the groups of those clocks, and the other
-// groups neither commit nor end.
+// returns true when any clock keeps its domain for skip. A nil skip skips nothing. On
+// the pointer log layout, clocks limit the end to the groups of those clocks, and the
+// other groups neither commit nor end.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

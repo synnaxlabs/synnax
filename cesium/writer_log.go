@@ -135,8 +135,7 @@ type logWriter struct {
 	records  []logRecord
 	commits  []*log.Commit
 	// queued holds the full entries before entry, oldest first, which the next sync
-	// logs
-	// in order, so no entry passes the entry limit.
+	// logs in order, so no entry passes the entry limit.
 	queued []log.Entry
 	// logged holds the Commits of queued and entry. spent holds those of the entries
 	// since the last state commit that succeeded, which the state may still read: the
@@ -609,7 +608,7 @@ func (w *logWriter) check(fr Frame) error {
 
 // settle commits the samples that w wrote against the stored stamps of its clock, with
 // no skip, when the checked frame takes the clock. A write settles every writer of its
-// frame before one of them claims, because the commit can wait for stamps.
+// frame before one of them claims.
 func (w *logWriter) settle(ctx context.Context) error {
 	if !w.in.taking {
 		return nil
