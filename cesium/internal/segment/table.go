@@ -21,8 +21,7 @@ import (
 
 // table is the footer and the fences of a version 2 segment.
 type table struct {
-	db, id uint64
-	// last is the last stamp of the segment.
+	db, id                uint64
 	last                  int64
 	entries, samples, raw uint32
 	// at is the stream offset of the first entry.

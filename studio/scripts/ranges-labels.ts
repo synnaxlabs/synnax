@@ -63,10 +63,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       el.style.setProperty("display", "none");
   });
 
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   // Create the new label through the selector's "New label" option.
   await session.click(trigger, { text: true });

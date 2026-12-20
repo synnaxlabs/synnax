@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { color, location, sleep, TimeSpan } from "@synnaxlabs/x";
+import { color, DataType, location, sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -804,6 +804,71 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n3")).control).toBeUndefined();
     });
 
+    it("hides the readout of every selected symbol that can show one", async () => {
+      const createConfig = (key: string): Record<string, unknown> =>
+        PSchematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name: key === "n3" ? "regulator" : "valve" },
+        });
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig,
+      });
+      await openTab("Telemetry");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Show readout"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(
+                async (k) => (await retrieveConfig(key, k)).readout,
+              ),
+            ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: true }, { hidden: false }]);
+    });
+
+    it("counts a custom symbol in the readouts only with the state of a valve", async () => {
+      const create = async (states: schematic.symbol.State[]) => {
+        const payload = createSymbolPayload(uniqueName("custom"));
+        return await client.schematics.symbols.create({
+          ...payload,
+          data: { ...payload.data, states },
+        });
+      };
+      const valve = PSchematic.Node.BUILTINS.get("valve");
+      assertDefined(valve);
+      const symbols: Record<string, schematic.symbol.Symbol> = {
+        n1: await create(valve.states),
+        n2: await create([]),
+      };
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig: (key) =>
+          PSchematic.Node.createConfig({
+            variant: "symbol",
+            spec:
+              key in symbols
+                ? { type: "custom", key: symbols[key].key }
+                : { type: "builtin", name: "valve" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Show readout"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(
+                async (k) => (await retrieveConfig(key, k)).readout,
+              ),
+            ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: false }, { hidden: true }]);
+    });
+
     it("hides the Telemetry tab when no selected symbol has staleness", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
       await screen.findByRole("tab", { name: "Style" });
@@ -817,7 +882,8 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Telemetry");
       await screen.findByText("Staleness");
-      expect(screen.getByText("1 of 2")).toBeTruthy();
+      // The readout and the staleness.
+      expect(screen.getAllByText("1 of 2")).toHaveLength(2);
     });
 
     it("shows one coverage control and no accessory menu for a single jacket", async () => {
@@ -1740,16 +1806,16 @@ describe("Schematic toolbar Properties", () => {
         .toEqual([{ key: "contents", source: { type: "local", value: 1 } }]);
     });
 
-    it("keeps a bound rate and removes only unsupported states when the type changes", async () => {
-      const rate = schematic.stateBindingZ.parse({
-        key: "rate",
+    it("keeps a bound flow and removes only unsupported states when the type changes", async () => {
+      const flow = schematic.stateBindingZ.parse({
+        key: "flow",
         source: { type: "local", value: -8 },
       });
       const { key } = await renderLines({
         selected: ["e1"],
         e1: {
           states: [
-            rate,
+            flow,
             schematic.stateBindingZ.parse({
               key: "contents",
               source: { type: "local", value: 2 },
@@ -1764,7 +1830,7 @@ describe("Schematic toolbar Properties", () => {
         .poll(async () => await retrieveConfig(key, "e1"))
         .toMatchObject({
           variant: "vacuum",
-          states: [rate],
+          states: [flow],
         });
       expect(screen.queryByText("Color")).toBeNull();
       await openTab("Telemetry");
@@ -1779,7 +1845,7 @@ describe("Schematic toolbar Properties", () => {
         e1: {
           states: [
             schematic.stateBindingZ.parse({
-              key: "rate",
+              key: "flow",
               source,
               bounds: { lower: 0, upper: 10 },
             }),
@@ -1795,11 +1861,63 @@ describe("Schematic toolbar Properties", () => {
       const bounds = { lower: 0, upper: 20 };
       await expect
         .poll(async () => await linesOf(key, "states"))
-        .toEqual([[{ key: "rate", source, bounds }], [{ key: "rate", bounds }]]);
+        .toEqual([[{ key: "flow", source, bounds }], [{ key: "flow", bounds }]]);
     });
 
-    it("saves a zero nominal rate on a pump and pipe together", async () => {
+    it.each([DataType.BOOLEAN, DataType.UINT8])(
+      "leaves a line that shows a %s channel out of a nominal rate edit",
+      async (dataType) => {
+        const channel = await client.channels.create({
+          name: uniqueName("flow"),
+          dataType,
+          virtual: true,
+        });
+        const flow = schematic.stateBindingZ.parse({
+          key: "flow",
+          source: { type: "channel", key: channel.key },
+        });
+        const { key, result } = await renderLines({
+          selected: ["e1", "e2"],
+          e1: { states: [flow] },
+        });
+        await openTab("Telemetry");
+        await screen.findByText("1 of 2");
+        const input = getInputByItemLabel(result.container, "Nominal");
+        fireEvent.change(input, { target: { value: "20" } });
+        fireEvent.blur(input);
+        await expect
+          .poll(async () => await linesOf(key, "states"))
+          .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
+      },
+    );
+
+    it("leaves a line whose channel type is not known out of a nominal rate edit", async () => {
+      const channel = await client.channels.create({
+        name: uniqueName("flow"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      await client.channels.delete(channel.key);
+      const flow = schematic.stateBindingZ.parse({
+        key: "flow",
+        source: { type: "channel", key: channel.key },
+      });
       const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { states: [flow] },
+      });
+      await openTab("Telemetry");
+      await screen.findByText("1 of 2");
+      const input = getInputByItemLabel(result.container, "Nominal");
+      fireEvent.change(input, { target: { value: "20" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => await linesOf(key, "states"))
+        .toEqual([[flow], [{ key: "flow", bounds: { lower: 0, upper: 20 } }]]);
+    });
+
+    it("keeps the nominal rates of a pump and a pipe apart", async () => {
+      const { key } = await renderLines({
         selected: ["n1", "e1"],
         createConfig: () =>
           schematic.symbolNodeConfigZ.parse({
@@ -1808,30 +1926,26 @@ describe("Schematic toolbar Properties", () => {
           }),
       });
       await openTab("Telemetry");
-      await screen.findByText("Nominal");
-      const input = getInputByItemLabel(result.container, "Nominal");
+      const section = (await screen.findByText("Flow")).closest<HTMLElement>(
+        ".lyra-form-section",
+      );
+      assertDefined(section);
+      const input = getInputByItemLabel(section, "Nominal");
       fireEvent.change(input, { target: { value: "0" } });
       fireEvent.blur(input);
-      const stopped = [{ key: "rate", bounds: { upper: 0 } }];
       await expect
         .poll(async () =>
           client.schematics.configsOf(await client.schematics.retrieve(key)),
         )
         .toMatchObject({
-          n1: { states: stopped },
-          e1: { states: stopped },
+          n1: { states: [] },
+          e1: { states: [{ key: "flow", bounds: { upper: 0 } }] },
           e2: { states: [] },
         });
     });
 
-    it("sets the glow and staleness timeout of all selected lines", async () => {
+    it("sets the staleness timeout of all selected lines", async () => {
       const { key, result } = await renderLines({ selected: ["e1", "e2"] });
-      await openTab("Style");
-      fireEvent.click(await screen.findByText("While changing"));
-      fireEvent.click(await screen.findByText("While flowing"));
-      await expect
-        .poll(async () => await linesOf(key, "glow"))
-        .toEqual(["flowing", "flowing"]);
       await openTab("Telemetry");
       await screen.findByText("Timeout");
       const input = getInputByItemLabel(result.container, "Timeout");

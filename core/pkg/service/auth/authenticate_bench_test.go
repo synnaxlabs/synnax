@@ -104,7 +104,8 @@ func createBenchCredentials(
 		if err = pw.NewWriter(tx).Set(ctx, subject, "bench", h); err != nil {
 			return err
 		}
-		_, token, err = keys.NewWriter(tx).Create(ctx, subject, "bench", 0)
+		_, token, err = keys.NewWriter(tx).
+			Create(ctx, subject, "bench", apikey.Expiry{})
 		return err
 	}); err != nil {
 		b.Fatal(err)

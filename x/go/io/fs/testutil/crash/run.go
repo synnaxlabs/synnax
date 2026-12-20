@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -84,7 +85,8 @@ type run struct {
 // Exhaustive. It returns the counts of what it checked, and a *Violation for the first
 // rule that the engine breaks, an error that matches validate.ErrValidation for a bad
 // cfg, an error when no fault of the profile fired after the open, so the run checked
-// nothing that the profile names, or nil when the engine holds.
+// nothing that the profile names, an error that holds the stack of a check that
+// panicked before the run found a violation, or nil when the engine holds.
 func Run(ctx context.Context, cfg Config) (Result, error) {
 	if err := cfg.validate(); err != nil {
 		return Result{}, err
@@ -114,7 +116,7 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	var checker sync.WaitGroup
 	checker.Go(func() {
 		for c := range r.checks {
-			r.check(ctx, c.snapshot, c.attempts)
+			r.checkGuarded(ctx, c.snapshot, c.attempts)
 			close(c.done)
 		}
 	})
@@ -600,6 +602,29 @@ func (r *run) abort(err error) {
 	defer r.mu.Unlock()
 	if r.err == nil {
 		r.err = err
+	}
+}
+
+// checkGuarded runs check on the goroutine of the checker, where a panic ends the
+// process with no report, such as the panic of an engine that starts a GoRun after ctx
+// ends. It turns a panic into an error of the run that holds its stack.
+func (r *run) checkGuarded(ctx context.Context, s *snapshot, attempts []attempt) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.panicked(p, debug.Stack())
+		}
+	}()
+	r.check(ctx, s, attempts)
+}
+
+// panicked ends the run with the panic p of a check and its stack, unless the run
+// already found a violation, which stays its error. It does not end the ctx of the
+// workload: a commit that fails on that ctx would break R0 at the first event.
+func (r *run) panicked(p any, stack []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err == nil && r.broken == nil {
+		r.err = errors.Newf("crash: a check panicked: %v\n%s", p, stack)
 	}
 }
 

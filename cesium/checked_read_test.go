@@ -66,7 +66,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -108,7 +108,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			return cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithReadsChecked(),
@@ -161,7 +161,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithReadsChecked(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
@@ -210,7 +210,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		Expect(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithReadsChecked(),
 		)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -227,7 +227,7 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			db := MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(minLogFileSize),

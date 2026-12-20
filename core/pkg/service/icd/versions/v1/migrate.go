@@ -45,17 +45,27 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 	return m, nil
 }
 
-// MigrateIdentifier lifts a v0 identifier to v1. The value of a field identifier
-// becomes a signed integer.
+// MigrateIdentifier lifts a v0 identifier to v1. A CAN identifier gets the frame
+// transport, the only one that v0 had. The value of a field identifier becomes a signed
+// integer.
 func MigrateIdentifier(ctx context.Context, old v0.Identifier) (Identifier, error) {
-	field, ok := old.Variant.(v0.FieldIdentifier)
-	if !ok {
-		return autoMigrateIdentifier(ctx, old)
+	if field, ok := old.Variant.(v0.FieldIdentifier); ok {
+		return Identifier{Variant: FieldIdentifier{
+			Field: field.Field,
+			Value: RawValue{
+				Variant: IntegerRawValue{Value: payload.Integer(field.Value)},
+			},
+		}}, nil
 	}
-	return Identifier{Variant: FieldIdentifier{
-		Field: field.Field,
-		Value: RawValue{Variant: IntegerRawValue{Value: payload.Integer(field.Value)}},
-	}}, nil
+	id, err := autoMigrateIdentifier(ctx, old)
+	if err != nil {
+		return Identifier{}, err
+	}
+	if can, ok := id.Variant.(CANIdentifier); ok {
+		can.Transport.Variant = FrameTransport{}
+		id.Variant = can
+	}
+	return id, nil
 }
 
 func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {

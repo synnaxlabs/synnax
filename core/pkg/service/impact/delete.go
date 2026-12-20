@@ -50,10 +50,7 @@ type batch struct {
 
 // CompareEntries orders entries by record type, then key.
 func CompareEntries(a, b Entry) int {
-	return cmp.Or(
-		strings.Compare(string(a.Record.Type), string(b.Record.Type)),
-		strings.Compare(a.Record.Key, b.Record.Key),
-	)
+	return compareRecords(a.Record, b.Record)
 }
 
 // planDelete plans the delete of records, as seen by snap, through the Deleter of each

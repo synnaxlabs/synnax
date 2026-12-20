@@ -176,6 +176,9 @@ timeout, the retries, and the request delay. **Requests** holds the other option
 | `connection.retries`                                   | `1`                   | How many times the Driver sends a request again at once after a fault, from 0 to 10. |
 | `request_policy.delay`                                 | `0`                   | The wait between requests on the connection, from 0 to 5 s.                          |
 | `request_policy.max_read_registers`                    | `125`                 | The most registers in one read, from 1 to 125.                                       |
+| `request_policy.max_write_registers`                   | `123`                 | Not in the Console. The most registers in one write, from 1 to 123.                  |
+| `request_policy.max_read_bits`                         | `2000`                | Not in the Console. The most coils or discrete inputs in one read, from 1 to 2000.   |
+| `request_policy.max_write_bits`                        | `1968`                | Not in the Console. The most coils in one write, from 1 to 1968.                     |
 | `request_policy.max_gap`                               | `125`                 | The widest gap between channels that one read spans. `0` reads only yours.           |
 | `request_policy.write_function`                        | `"multiple"`          | `"multiple"` writes with function codes 15 and 16. `"single"` uses 05 and 06.        |
 | `request_policy.mask_write_supported`                  | `false`               | Bit writes in a holding register use function code 22, in one request.               |
@@ -192,10 +195,12 @@ them, with A the most significant byte.
 | Little-endian (DCBA) | `True`          | `False`         |
 
 A request that times out or loses its connection is sent again at once, up to
-**Retries** times. When the unit does not reply to three attempts in a row, the Driver
-stops sending requests to it for 10 seconds, so that a unit that is off does not slow
-down the other units on the connection. A connection that fails does not count toward
-the three.
+**Retries** times. A write is never sent again after 3 seconds. When a unit that shares
+its connection with other units does not reply to three attempts in a row, the Driver
+stops sending requests to it for 10 seconds, so that it does not slow down the other
+units. In that time, a command to the unit can get too old, and the write task then
+[drops it](/reference/hardware/tasks#commands-during-an-outage). A connection that fails
+does not count toward the three.
 
 <Divider.Divider x />
 

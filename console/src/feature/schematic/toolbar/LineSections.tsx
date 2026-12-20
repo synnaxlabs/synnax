@@ -54,7 +54,6 @@ const editorOf = ({ configs, onChange }: LineSectionProps) => {
 /** Sets the type and width of every selected line. A field that differs shows Mixed. */
 export const LineStyleSection = (props: LineSectionProps): ReactElement => {
   const { all, edit } = editorOf(props);
-  const moving = all.filter((c) => c.variant !== "capillary");
   return (
     <Form.Section title="Line style" actions={props.note}>
       <Input.Item label="Type" padHelpText={false}>
@@ -74,19 +73,6 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
           onChange={(strokeWidth) => edit((c) => ({ ...c, strokeWidth }))}
         />
       </Input.Item>
-      {moving.length > 0 && (
-        <Schematic.Edge.Segmented.GlowField
-          value={MultiEdit.common(moving.map((c) => c.glow))}
-          label={
-            moving.length === all.length
-              ? "Glow"
-              : `Glow (${moving.length} of ${all.length})`
-          }
-          onChange={(glow) =>
-            edit((c) => (c.variant === "capillary" ? c : { ...c, glow }))
-          }
-        />
-      )}
     </Form.Section>
   );
 };

@@ -88,11 +88,14 @@ Identifier union on type {
         bitrate_switched bool = false {
             @doc value "is true when a CAN FD frame switches to the data bitrate."
         }
-        mask             uint32? {
+        mask             uint32?   {
             @doc value """
                 is the bit mask applied to both identifiers before matching. When absent
                 the identifiers must match exactly.
             """
+        }
+        transport        Transport = frame {
+            @doc value "is how the message crosses the bus."
         }
 
         @doc value "matches a CAN frame by arbitration identifier."
@@ -981,4 +984,27 @@ ShapesResponse struct {
 
     @doc value "holds the documents of a request and the shapes of its JSON documents."
     @go output "core/pkg/api/icd"
+}
+
+Transport union on type {
+    frame {
+        @doc value "sends the message in one CAN frame."
+    }
+    j1939 {
+        @doc value """
+            sends the message as a J1939 parameter group: in one CAN frame, or, when it
+            is longer than 8 bytes, in several that the J1939-21 transport protocol
+            joins. The message takes the identifier of the group, not of the frames that
+            carry its parts.
+        """
+    }
+    fast_packet {
+        @doc value """
+            sends the message as an NMEA 2000 fast packet, which splits up to 223 bytes
+            over several CAN frames.
+        """
+    }
+
+    @doc value  "is how a message crosses a CAN bus."
+    @go marshal
 }

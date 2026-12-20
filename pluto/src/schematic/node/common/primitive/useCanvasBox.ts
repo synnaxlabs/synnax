@@ -8,16 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { box, xy } from "@synnaxlabs/x";
-import { type RefCallback, useRef, useState } from "react";
+import { type RefCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 
-const ROOT_SELECTOR = `.${CSS.B("symbol-primitive")}`;
+const PRIMITIVE_SELECTOR = `.${CSS.B("symbol-primitive")}`;
+const NODE_SELECTOR = ".react-flow__node";
 
+// An item beside the body of a symbol sits in the node, outside every primitive.
 const rootOf = (el: HTMLElement): HTMLElement => {
-  const root = el.closest(ROOT_SELECTOR);
+  const root = el.closest(PRIMITIVE_SELECTOR) ?? el.closest(NODE_SELECTOR);
   if (!(root instanceof HTMLElement))
-    throw new Error("useCanvasBox needs an element inside a symbol primitive");
+    throw new Error(
+      "useCanvasBox needs an element inside a symbol primitive or a node",
+    );
   return root;
 };
 
@@ -53,28 +57,40 @@ export interface UseCanvasBoxReturn<E extends HTMLElement> {
 
 /**
  * useCanvasBox measures where an element sits in a symbol, so the worker can draw into
- * it. It measures again when the element or the symbol resizes.
+ * it. It measures again when the element, its parent, or the symbol resizes, and when
+ * layout changes.
  * @param position - The node's position. The symbol's root must sit at it.
- * @throws {Error} if the element is not inside a symbol primitive.
+ * @param layout - Names what places the element with no resize, such as the insets of
+ * the body it sits beside.
+ * @throws {Error} if the element is not inside a symbol primitive or a node.
  */
 export const useCanvasBox = <E extends HTMLElement>(
   position: xy.XY = xy.ZERO,
+  layout?: string,
 ): UseCanvasBoxReturn<E> => {
   const [offset, setOffset] = useState<box.Box>(box.ZERO);
   const disconnectRef = useRef<(() => void) | null>(null);
+  const updateRef = useRef<(() => void) | null>(null);
   const ref = (el: E | null): void => {
     disconnectRef.current?.();
     disconnectRef.current = null;
+    updateRef.current = null;
     if (el == null) return;
     const root = rootOf(el);
-    const observer = new ResizeObserver(() => {
+    const update = (): void => {
       const next = measure(el, root);
       setOffset((prev) => (box.equals(prev, next) ? prev : next));
-    });
-    // A sibling that grows moves the element without resizing it, but resizes the root.
+    };
+    const observer = new ResizeObserver(update);
+    // A sibling that grows moves the element without resizing it, but resizes the root,
+    // or the slot that holds both.
     observer.observe(el);
     observer.observe(root);
+    if (el.parentElement != null && el.parentElement !== root)
+      observer.observe(el.parentElement);
+    updateRef.current = update;
     disconnectRef.current = () => observer.disconnect();
   };
+  useLayoutEffect(() => updateRef.current?.(), [layout]);
   return { ref, box: box.translate(offset, position) };
 };

@@ -66,6 +66,31 @@ TEST(Bus, RejectsUnknownBackend) {
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
+/// @brief it should round trip the health of a bus through JSON, and read details with
+/// no health as a closed bus.
+TEST(StatusDetails, RoundTripsJSON) {
+    const StatusDetails details{
+        .rack = 1,
+        .bus = x::uuid::create(),
+        .connected = true,
+        .state = STATE_BUS_OFF,
+        .tx_errors = 256,
+        .rx_errors = 3,
+        .error_frames = 5000000000,
+        .dropped = 7,
+        .overruns = 2,
+    };
+    auto j = details.to_json();
+    x::json::Parser parser(j);
+    ASSERT_EQ(StatusDetails::parse(parser).to_json(), j);
+    ASSERT_NIL(parser.error());
+    j.erase("state");
+    j.erase("tx_errors");
+    const auto closed = StatusDetails::parse(x::json::Parser(j));
+    ASSERT_EQ(closed.state, STATE_CLOSED);
+    ASSERT_EQ(closed.tx_errors, std::nullopt);
+}
+
 /// @brief it should round trip a set action through JSON.
 TEST(Action, RoundTripsSet) {
     const Action action = set(SetPayload{.path = {"bitrate"}, .value = 250000});

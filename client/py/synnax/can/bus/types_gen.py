@@ -20,6 +20,28 @@ from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
+STATE_ERROR_ACTIVE: Literal["error_active"] = "error_active"
+
+STATE_ERROR_WARNING: Literal["error_warning"] = "error_warning"
+
+STATE_ERROR_PASSIVE: Literal["error_passive"] = "error_passive"
+
+STATE_BUS_OFF: Literal["bus_off"] = "bus_off"
+
+STATE_ADAPTER_MISSING: Literal["adapter_missing"] = "adapter_missing"
+
+STATE_CLOSED: Literal["closed"] = "closed"
+
+
+State = Literal[
+    "error_active",
+    "error_warning",
+    "error_passive",
+    "bus_off",
+    "adapter_missing",
+    "closed",
+]
+
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
 
@@ -93,17 +115,37 @@ Adapter = Annotated[
 
 
 class StatusDetails(BaseModel):
-    """Identifies the bus and rack that a status pertains to.
+    """Identifies the bus and rack of a status, and holds the health of the bus.
 
     Attributes:
         rack: Is the key of the rack the bus belongs to.
         bus: Is the key of the bus.
-        connected: Is true when a task on the bus holds its adapter open.
+        connected: Is true when a task on the bus holds its adapter open, and false
+            while the controller is bus-off.
+        state: Is the state of the bus.
+        tx_errors: Is the transmit error counter of the controller. It is unset while
+            the adapter is closed, and when the adapter does not report it.
+        rx_errors: Is the receive error counter of the controller. It is unset while the
+            adapter is closed, and when the adapter does not report it.
+        error_frames: Is the number of error frames on the bus since the first task on
+            the bus started. Each protocol error, such as a bad checksum or a frame that
+            no node acknowledged, puts one error frame on the bus. A change of the state
+            of the controller is not an error frame.
+        dropped: Is the number of frames that the host lost since the first task on the
+            bus started.
+        overruns: Is the number of frames that the adapter lost since the first task on
+            the bus started. An adapter that reports a loss with no count adds 1.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     bus: Key
     connected: bool = False
+    state: State = "closed"
+    tx_errors: int | None = Field(default=None, ge=0, le=65535)
+    rx_errors: int | None = Field(default=None, ge=0, le=65535)
+    error_frames: int = Field(default=0, ge=0, le=18446744073709551615)
+    dropped: int = Field(default=0, ge=0, le=18446744073709551615)
+    overruns: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class Where(BaseModel):

@@ -18,6 +18,7 @@ import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { INTERFACE_PATH, InterfaceField } from "@/feature/can/bus/InterfaceField";
 import {
   formPath,
   type formSchema,
@@ -29,8 +30,6 @@ import { INTEGRATION_KEY, MAKE } from "@/feature/can/bus/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
-
-const INTERFACE_PATH = deep.variant(formPath.adapter, "backend", "socketcan").interface;
 
 const beforeValidate = ({
   get,
@@ -122,13 +121,7 @@ const Connect = ({
           <Form.Sections>
             <Form.Section title="Interface">
               <Flex.Box x>
-                <Form.TextField
-                  path={INTERFACE_PATH}
-                  label="Interface"
-                  padHelpText={false}
-                  required
-                  inputProps={INTERFACE_INPUT_PROPS}
-                />
+                <InterfaceField blocked={reason} />
                 <BackendField path={formPath.adapter.backend} />
               </Flex.Box>
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
@@ -179,8 +172,6 @@ const NAME_INPUT_PROPS = {
   autoFocus: true,
 } as const;
 
-const INTERFACE_INPUT_PROPS = { placeholder: "can0" } as const;
-
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 
 export const NETWORK: PlatformDevice.Network = {
@@ -192,5 +183,4 @@ export const NETWORK: PlatformDevice.Network = {
   make: MAKE,
   location: { shape: "plain" },
   Connect,
-  connectionless: true,
 };

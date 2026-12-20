@@ -434,7 +434,6 @@ export class GroupedClient<
   readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
     (key, acts) => this.dispatchRequest(key, acts),
   );
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor(
