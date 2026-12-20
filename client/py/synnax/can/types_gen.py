@@ -11,25 +11,29 @@
 
 from __future__ import annotations
 
-from typing import override as _override
+from typing import Annotated, Literal, override as _override
+from uuid import uuid4
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from synnax import bus as bus_, task
 from synnax.can import bus
+from x import telem
+from x.codec import Bytes
 
 
-class ReadConfig(task.PersistConfig):
-    """Configures a CAN read task, which reads the frames of a CAN bus as ICD messages
-    and writes their fields to channels.
+class BaseRequest(BaseModel):
+    """Holds the fields that every request shares.
 
     Attributes:
-        device: Is the key of the CAN bus to read from, if any.
-        entries: Contains the devices on the bus and the messages each one sends.
+        key: Uniquely identifies the request within its entry.
+        rate: Is how often the task sends the request, in Hertz.
     """
 
-    device: bus.Key | None = None
-    entries: list[bus_.ReadEntry] = Field(default_factory=list)
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    rate: telem.Rate = Field(
+        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -55,6 +59,58 @@ class WriteConfig(task.StartConfig):
 
 class ScanConfig(task.KeyedConfig):
     """Configures the CAN scan task, which carries no settings."""
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class FrameRequest(BaseRequest):
+    """Is a request of one frame."""
+
+    type: Literal["frame"] = "frame"
+    id: int = Field(ge=0, le=4294967295)
+    extended: bool = False
+    fd: bool = False
+    bitrate_switched: bool = False
+    data: Bytes = Field(min_length=1)
+
+
+# Is a request that a CAN read task sends at a fixed rate, and that the device of
+# its entry answers.
+Request = Annotated[
+    FrameRequest,
+    Field(discriminator="type"),
+]
+
+
+class ReadEntry(bus_.BaseReadEntry):
+    """Reads the messages of one device on a CAN bus.
+
+    Attributes:
+        requests: Are the requests that ask the device to send. The task sends one at a
+            time, and waits for a message of the entry before it sends the next. Empty
+            when the device sends on its own.
+    """
+
+    requests: list[Request] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ReadConfig(task.PersistConfig):
+    """Configures a CAN read task, which reads the frames of a CAN bus as ICD messages
+    and writes their fields to channels.
+
+    Attributes:
+        device: Is the key of the CAN bus to read from, if any.
+        entries: Contains the devices on the bus and the messages each one sends.
+    """
+
+    device: bus.Key | None = None
+    entries: list[ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

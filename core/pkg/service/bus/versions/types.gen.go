@@ -16,6 +16,9 @@ import "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 // Poll is a query that a read task sends at a fixed rate.
 type Poll = v0.Poll
 
+// BaseReadEntry holds the fields that the read entries of every transport share.
+type BaseReadEntry = v0.BaseReadEntry
+
 // ReadEntry reads the messages of one device on a serial port or a socket.
 type ReadEntry = v0.ReadEntry
 

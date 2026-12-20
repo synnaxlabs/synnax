@@ -10,11 +10,12 @@
 from synnax.can import bus
 from synnax.can.client import Client
 from synnax.can.types import ReadTask, WriteTask
-from synnax.can.types_gen import ReadConfig, WriteConfig
+from synnax.can.types_gen import ReadConfig, ReadEntry, WriteConfig
 
 __all__ = [
     "Client",
     "ReadConfig",
+    "ReadEntry",
     "ReadTask",
     "WriteConfig",
     "WriteTask",

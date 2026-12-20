@@ -10,14 +10,15 @@
 from pydantic import BaseModel
 
 from synnax import task
-from synnax.bus.types_gen import ReadEntry, WriteTarget
+from synnax.bus.types_gen import BaseReadEntry, ReadEntry, WriteTarget
 
 
-class ReadTask[C: BaseModel, K](
+class ReadTask[C: BaseModel, K, E: BaseReadEntry = ReadEntry](
     task.StarterStopperMixin, task.JSONConfigMixin[C], task.Protocol
 ):
     """The base of a task that reads the ICD messages of a bus device. A subclass sets
-    ``TYPE`` and ``_config_t``, its config type, and documents the parameters.
+    ``TYPE`` and ``_config_t``, its config type, and documents the parameters. ``E`` is
+    the type of the entries of the config.
     """
 
     _config_t: type[C]
@@ -31,7 +32,7 @@ class ReadTask[C: BaseModel, K](
         name: str = "",
         data_saving_disabled: bool = False,
         auto_start: bool = False,
-        entries: list[ReadEntry] | None = None,
+        entries: list[E] | None = None,
     ) -> None:
         if self._wrap(internal, name, self._config_t):
             return

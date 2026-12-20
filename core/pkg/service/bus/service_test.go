@@ -177,7 +177,9 @@ func newTestConfig(chs channels) testConfig {
 				})
 			},
 		)},
-		Entries:     func(c *tcp.ReadConfig) []bus.ReadEntry { return c.Entries },
+		Entries: func(c *tcp.ReadConfig) []*bus.BaseReadEntry {
+			return bus.BaseReadEntries(c.Entries)
+		},
 		Targets:     func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
 		ReadDevice:  func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
 		WriteDevice: func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
@@ -192,6 +194,24 @@ func newTestConfig(chs channels) testConfig {
 		DeviceTables: []string{"tcp_server"},
 	}
 }
+
+var _ = Describe("BaseReadEntries", func() {
+	It("Should return pointers into the entries, in order", func() {
+		entries := []bus.ReadEntry{
+			{Key: "pump"},
+			{Key: "tank"},
+		}
+		bases := bus.BaseReadEntries(entries)
+		Expect(bases).To(HaveExactElements(
+			BeIdenticalTo(&entries[0].BaseReadEntry),
+			BeIdenticalTo(&entries[1].BaseReadEntry),
+		))
+	})
+
+	It("Should return no bases for no entries", func() {
+		Expect(bus.BaseReadEntries(nil)).To(BeEmpty())
+	})
+})
 
 var _ = Describe("ServiceConfig", func() {
 	It("Should accept a config with every required field", func() {

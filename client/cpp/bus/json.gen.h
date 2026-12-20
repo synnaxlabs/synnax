@@ -45,8 +45,8 @@ inline x::json::json Poll::to_json() const {
     return j;
 }
 
-inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
-    return ReadEntry{
+inline BaseReadEntry BaseReadEntry::parse(x::json::Parser parser) {
+    return BaseReadEntry{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .icd = parser.field<::synnax::icd::Key>("icd"),
@@ -54,17 +54,30 @@ inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
         ),
-        .start_request = parser.field<std::vector<std::uint8_t>>("start_request", {}),
-        .poll = parser.field<std::optional<Poll>>("poll"),
     };
 }
 
-inline x::json::json ReadEntry::to_json() const {
+inline x::json::json BaseReadEntry::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["disabled"] = this->disabled;
     j["icd"] = this->icd.to_json();
     j["messages"] = x::json::to_array(this->messages);
+    return j;
+}
+
+inline ReadEntry ReadEntry::parse(x::json::Parser parser) {
+    ReadEntry result;
+    static_cast<BaseReadEntry &>(result) = BaseReadEntry::parse(parser);
+    result.start_request = parser.field<std::vector<std::uint8_t>>("start_request", {});
+    result.poll = parser.field<std::optional<Poll>>("poll");
+    return result;
+}
+
+inline x::json::json ReadEntry::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseReadEntry::to_json(); parent.is_object())
+        j.update(parent);
     j["start_request"] = x::json::to_json(this->start_request);
     if (this->poll.has_value()) j["poll"] = this->poll->to_json();
     return j;

@@ -100,13 +100,13 @@ inline synnax::bus::ReadEntry read_entry(
     const synnax::icd::DelimitedTextField &v,
     const synnax::channel::Key key
 ) {
-    return {
+    return {{
         .icd = ic.key,
         .messages = {{
             .message = ic.messages[0].key,
             .bindings = {{.field = v.key, .channel = key}},
         }},
-    };
+    }};
 }
 
 /// @returns a target that writes the channel with key to the field v of the message

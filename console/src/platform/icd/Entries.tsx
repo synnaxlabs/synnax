@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
+import { type bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -44,32 +44,32 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
-import { PollFields } from "@/platform/icd/Poll";
 import { type Field, type Messages, readFields } from "@/platform/icd/read";
+import { type EntryRequests, STREAM_REQUESTS } from "@/platform/icd/Requests";
 import {
   addHomeMessages,
   createNumbered,
   numberedName,
   sourcePrefix,
 } from "@/platform/icd/sources";
-import { StartRequestField } from "@/platform/icd/StartRequest";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
 
 /** The entries of every task form that reads ICD messages from a port or a socket. */
-const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
+const ENTRIES = deep.path<{ config: { entries: bus.BaseReadEntry[] } }>().config
+  .entries;
 
-const entryPath = (key: string): deep.Path<bus.ReadEntry> => ENTRIES[key];
+const entryPath = (key: string): deep.Path<bus.BaseReadEntry> => ENTRIES[key];
 
 /** @returns the payload of each message that one of entries reads and its ICD holds. */
-const payloadsIn = (entries: bus.ReadEntry[], messages: Messages): icd.Payload[] =>
+const payloadsIn = (entries: bus.BaseReadEntry[], messages: Messages): icd.Payload[] =>
   entries
     .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
     .filter((p) => p != null);
 
-const enabledIn = (entries: bus.ReadEntry[]): bus.ReadEntry[] =>
+const enabledIn = (entries: bus.BaseReadEntry[]): bus.BaseReadEntry[] =>
   entries.filter(({ disabled }) => !disabled);
 
 // The Core reads the enabled entries of a task as one stream of one format.
@@ -78,7 +78,10 @@ const enabledIn = (entries: bus.ReadEntry[]): bus.ReadEntry[] =>
  * @returns an empty payload for a new message of entries, beside the messages of the
  * enabled entries, else of any entry, else binary.
  */
-const streamPayload = (entries: bus.ReadEntry[], messages: Messages): icd.Payload => {
+const streamPayload = (
+  entries: bus.BaseReadEntry[],
+  messages: Messages,
+): icd.Payload => {
   const enabled = payloadsIn(enabledIn(entries), messages);
   const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
   return createSiblingPayload(siblings, "binary");
@@ -89,7 +92,7 @@ const streamPayload = (entries: bus.ReadEntry[], messages: Messages): icd.Payloa
  * enabled entries, or every format when they read no message.
  */
 const entryFormats = (
-  entries: bus.ReadEntry[],
+  entries: bus.BaseReadEntry[],
   key: string,
   messages: Messages,
 ): readonly payload.Format[] => {
@@ -144,7 +147,7 @@ type MessageProps = Omit<MessageSectionsProps, "format">;
 
 /** @returns the props that the panels of a message of an entry share. */
 const messageProps = (
-  entry: bus.ReadEntry,
+  entry: bus.BaseReadEntry,
   read: number,
   prefix: string,
 ): MessageProps => {
@@ -162,8 +165,8 @@ const messageProps = (
 interface EntryDetailsProps {
   /** The key of the entry. */
   entry: string;
-  /** Hides the start request and the poll, for a device that sends on its own. */
-  requestsUnsupported?: boolean;
+  /** Edits the requests that the task sends the device of the entry. */
+  Requests: EntryRequests["Fields"];
   /** The open form of the ICD of the entry. */
   format?: FormatForm;
   /** The props of the message of an entry that reads one. */
@@ -179,13 +182,13 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry, its start request, and its poll. An entry that reads one
- * message also shows its format and timestamp, which each message of an entry that
- * reads several shows on its own.
+ * The details of an entry and its requests. An entry that reads one message also shows
+ * its format and timestamp, which each message of an entry that reads several shows on
+ * its own.
  */
 const EntryDetails = ({
   entry,
-  requestsUnsupported = false,
+  Requests,
   format,
   message,
   onAddField,
@@ -234,12 +237,7 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
-          {!requestsUnsupported && (
-            <>
-              <StartRequestField path={path} hex={entryFormat === "binary"} />
-              <PollFields path={path} />
-            </>
-          )}
+          {Requests != null && <Requests entry={entry} format={entryFormat} />}
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -249,7 +247,7 @@ const EntryDetails = ({
   );
 };
 
-interface PanesProps extends EntriesProps {
+interface PanesProps extends Required<EntriesProps> {
   /** The escaped name of the device, which starts the names of new channels. */
   prefix: string;
 }
@@ -257,15 +255,12 @@ interface PanesProps extends EntriesProps {
 export interface EntriesProps {
   /** The device of the entries, with the channels that deploys stored for it. */
   device: { name: string; read: Task.StoredChannels["read"] };
-  /**
-   * Hides the start request and the poll of each entry, for a device that sends on its
-   * own.
-   */
-  requestsUnsupported?: boolean;
+  /** The requests of each entry. A start request and a poll when absent. */
+  requests?: EntryRequests;
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElement => {
+const Panes = ({ device, requests, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
@@ -321,7 +316,7 @@ const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElemen
       create: (held) => [createNumbered(held, payload)],
     });
     made.current.add(message.key);
-    const entry = bus.readEntryZ.parse({
+    const entry = requests.schema.parse({
       icd: icdKey,
       messages: [icd.readMessageZ.parse({ message: message.key })],
     });
@@ -382,7 +377,7 @@ const Panes = ({ device, requestsUnsupported, prefix }: PanesProps): ReactElemen
       <EntryDetails
         key={entry.key}
         entry={entry.key}
-        requestsUnsupported={requestsUnsupported}
+        Requests={requests.Fields}
         format={format}
         message={
           entry.messages.length === 1
@@ -444,7 +439,7 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
   const bound = entries
     .filter(({ disabled }) => !disabled)
     .flatMap((source) =>
-      source.messages.flatMap((read, r): BoundMessage<bus.ReadEntry>[] => {
+      source.messages.flatMap((read, r): BoundMessage<bus.BaseReadEntry>[] => {
         const message = messageOf(messages, source, r);
         if (message == null) return [];
         const fields = readFields<Field>(message.payload.fields, read);
@@ -472,26 +467,21 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD. Unless
- * requestsUnsupported is set, it can send the device a start request each time the
- * connection opens, and poll it with a query. A new entry with no ICD to join reads a
- * new ICD named after the device. The channels that deploying creates start with the
- * name of the device and the position of the entry, such as `port_2_pressure`.
+ * `config.entries` of its form. Each entry reads messages of one ICD, and can send the
+ * device requests. A new entry with no ICD to join reads a new ICD named after the
+ * device. The channels that deploying creates start with the name of the device and the
+ * position of the entry, such as `port_2_pressure`.
  */
 export const Entries = ({
   device,
-  requestsUnsupported,
+  requests = STREAM_REQUESTS,
 }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
       <EntryPlans prefix={prefix} stored={device.read}>
-        <Panes
-          device={device}
-          requestsUnsupported={requestsUnsupported}
-          prefix={prefix}
-        />
+        <Panes device={device} requests={requests} prefix={prefix} />
       </EntryPlans>
     </WithFormats>
   );

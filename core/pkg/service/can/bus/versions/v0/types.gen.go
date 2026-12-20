@@ -315,7 +315,7 @@ type Bus struct {
 	// Fd configures CAN FD. Absent when the bus carries only classic frames.
 	Fd *FD `json:"fd,omitzero" msgpack:"fd,omitempty"`
 	// ListenOnly is true when the Driver never sends or acknowledges a frame on the
-	// bus. Only read tasks can use the bus.
+	// bus. Only read tasks with no requests can use the bus.
 	ListenOnly bool `json:"listen_only" msgpack:"listen_only"`
 	// Reads holds the channels that deploying read tasks made for each message, keyed
 	// by the key of the read entry and the key of the message joined as

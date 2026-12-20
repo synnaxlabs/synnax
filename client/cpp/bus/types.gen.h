@@ -24,6 +24,7 @@
 namespace synnax::bus {
 
 struct Poll;
+struct BaseReadEntry;
 struct WriteTarget;
 struct ReadEntry;
 
@@ -36,6 +37,23 @@ struct Poll {
     ::x::telem::Rate rate = ::x::telem::Rate(1);
 
     static Poll parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief BaseReadEntry holds the fields that the read entries of every transport
+/// share.
+struct BaseReadEntry {
+    /// @brief key uniquely identifies the entry within the task.
+    std::string key;
+    /// @brief disabled is true when the entry is excluded from the task.
+    bool disabled = false;
+    /// @brief icd is the key of the ICD that holds the messages of the entry.
+    ::synnax::icd::Key icd;
+    /// @brief messages are the messages the device sends. Each frame is read as the
+    /// message whose match rule it meets.
+    std::vector<::synnax::icd::ReadMessage> messages = {};
+
+    static BaseReadEntry parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -59,16 +77,7 @@ struct WriteTarget {
 };
 
 /// @brief ReadEntry reads the messages of one device on a serial port or a socket.
-struct ReadEntry {
-    /// @brief key uniquely identifies the entry within the task.
-    std::string key;
-    /// @brief disabled is true when the entry is excluded from the task.
-    bool disabled = false;
-    /// @brief icd is the key of the ICD that holds the messages of the entry.
-    ::synnax::icd::Key icd;
-    /// @brief messages are the messages the device sends. Each frame is read as the
-    /// message whose match rule it meets.
-    std::vector<::synnax::icd::ReadMessage> messages = {};
+struct ReadEntry : public BaseReadEntry {
     /// @brief start_request is the request that the device must receive once each time
     /// the connection opens, before it sends, such as a subscribe message. The task
     /// frames it with the framing of the ICD. Empty when the device needs none.

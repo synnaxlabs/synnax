@@ -82,7 +82,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				return nil
 			},
 			Detach: func(e *ReadConfig, t icd.Key) {
-				e.Entries = slices.DeleteFunc(e.Entries, func(v2 servicebus.ReadEntry) bool {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v2 ReadEntry) bool {
 					if v2.ICD == t {
 						return true
 					}
@@ -90,7 +90,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, *ReadConfig] {
 				})
 			},
 			Drop: func(e *ReadConfig, t icd.Key) {
-				e.Entries = slices.DeleteFunc(e.Entries, func(v6 servicebus.ReadEntry) bool {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v6 ReadEntry) bool {
 					if v6.ICD == t {
 						return true
 					}

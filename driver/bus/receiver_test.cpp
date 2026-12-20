@@ -169,7 +169,9 @@ struct Config {
     /// @brief returns the entry that reads the message, and sends poll.
     [[nodiscard]] synnax::bus::ReadEntry
     entry(std::optional<synnax::bus::Poll> poll = std::nullopt) const {
-        return {.icd = this->ic.key, .messages = {this->read}, .poll = std::move(poll)};
+        synnax::bus::ReadEntry entry{{.icd = this->ic.key, .messages = {this->read}}};
+        entry.poll = std::move(poll);
+        return entry;
     }
 };
 
@@ -954,7 +956,7 @@ TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
 /// binary in a COBS framing.
 TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsBinaryInCOBS) {
     const auto binary = pairs(synnax::icd::CobsFraming{});
-    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+    synnax::bus::ReadEntry empty{{.icd = binary.ic.key}};
     empty.start_request = {'g', 'o'};
     auto r = ASSERT_NIL_P(
         receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
@@ -968,7 +970,7 @@ TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsBinaryInCOBS) {
 /// @brief it should send the start request of an entry that reads no messages as text.
 TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsText) {
     const auto binary = pairs(std::nullopt);
-    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+    synnax::bus::ReadEntry empty{{.icd = binary.ic.key}};
     empty.start_request = {'g', 'o'};
     auto r = ASSERT_NIL_P(
         receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
@@ -1229,7 +1231,7 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     auto a = lines("A", 2, 1);
     const auto b = lines("B", 3, 4);
     a.ic.messages.push_back(b.ic.messages.front());
-    const synnax::bus::ReadEntry second{.icd = a.ic.key, .messages = {b.read}};
+    const synnax::bus::ReadEntry second{{.icd = a.ic.key, .messages = {b.read}}};
     auto r = ASSERT_NIL_P(
         receiver({a.entry(), second}, {a.ic}, merged(a.channels, b.channels), false)
     );
@@ -1248,11 +1250,8 @@ TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
     auto b = lines("B", 3, 4);
     b.ic.messages.front().name = "reply";
     a.ic.messages.push_back(b.ic.messages.front());
-    const synnax::bus::ReadEntry second{
-        .icd = a.ic.key,
-        .messages = {b.read},
-        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
-    };
+    synnax::bus::ReadEntry second{{.icd = a.ic.key, .messages = {b.read}}};
+    second.poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)};
     const auto err = refused(
         {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(1)}), second},
         {a.ic},
@@ -1270,10 +1269,8 @@ TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
 /// the poll query of an entry with no messages.
 TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsQuery) {
     const auto a = lines("A", 2, 1);
-    const synnax::bus::ReadEntry empty{
-        .icd = a.ic.key,
-        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
-    };
+    synnax::bus::ReadEntry empty{{.icd = a.ic.key}};
+    empty.poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)};
     const auto err = refused({a.entry(), empty}, {a.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(

@@ -44,6 +44,24 @@ export interface PollZ extends PollZSchema {}
 /** Poll is a query that a read task sends at a fixed rate. */
 export const pollZ: PollZ = pollZSchema;
 export interface Poll extends z.infer<typeof pollZ> {}
+const baseReadEntryZSchema = z.object({
+  /** key uniquely identifies the entry within the task. */
+  key: z.string().default(id.create),
+  /** disabled is true when the entry is excluded from the task. */
+  disabled: z.boolean().default(false),
+  /** icd is the key of the ICD that holds the messages of the entry. */
+  icd: icd.keyZ,
+  /**
+   * messages are the messages the device sends. Each frame is read as the message whose
+   * match rule it meets.
+   */
+  messages: icd.readMessageZ.array().default(() => []),
+});
+type BaseReadEntryZSchema = typeof baseReadEntryZSchema;
+export interface BaseReadEntryZ extends BaseReadEntryZSchema {}
+/** BaseReadEntry holds the fields that the read entries of every transport share. */
+export const baseReadEntryZ: BaseReadEntryZ = baseReadEntryZSchema;
+export interface BaseReadEntry extends z.infer<typeof baseReadEntryZ> {}
 const writeTargetZSchema = z.object({
   /** key uniquely identifies the target within the task. */
   key: z.string().default(id.create),
@@ -64,32 +82,12 @@ export interface WriteTargetZ extends WriteTargetZSchema {}
 /** WriteTarget sends one message to one device on a serial port or a socket. */
 export const writeTargetZ: WriteTargetZ = writeTargetZSchema;
 export interface WriteTarget extends z.infer<typeof writeTargetZ> {}
-const readEntryZSchema = z.object({
-  /** key uniquely identifies the entry within the task. */
-  key: z.string().default(id.create),
-  /** disabled is true when the entry is excluded from the task. */
-  disabled: z.boolean().default(false),
-  /** icd is the key of the ICD that holds the messages of the entry. */
-  icd: icd.keyZ,
-  /**
-   * messages are the messages the device sends. Each frame is read as the message whose
-   * match rule it meets.
-   */
-  messages: icd.readMessageZ.array().default(() => []),
-  /**
-   * startRequest is the request that the device must receive once each time the
-   * connection opens, before it sends, such as a subscribe message. The task frames it
-   * with the framing of the ICD. Empty when the device needs none.
-   */
+
+const readEntryZSchema = baseReadEntryZ.extend({
   startRequest: binary.bytesZ.default(() => new Uint8Array()),
-  /**
-   * poll is the query that asks the device to send. Absent when the device sends on its
-   * own.
-   */
   poll: zod.nullToUndefined(pollZ),
 });
 type ReadEntryZSchema = typeof readEntryZSchema;
 export interface ReadEntryZ extends ReadEntryZSchema {}
-/** ReadEntry reads the messages of one device on a serial port or a socket. */
 export const readEntryZ: ReadEntryZ = readEntryZSchema;
 export interface ReadEntry extends z.infer<typeof readEntryZ> {}

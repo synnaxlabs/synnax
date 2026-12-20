@@ -74,10 +74,11 @@ Report report_status(std::shared_ptr<task::Context> ctx) {
 namespace {
 /// @returns the factory of the tasks that read and send ICD messages on CAN buses.
 std::unique_ptr<task::Factory> create_buses(const std::shared_ptr<Sessions> &sessions) {
+    using Config = bus::FactoryConfig<synnax::can::bus::Bus, synnax::can::ReadEntry>;
     return std::make_unique<bus::Factory<
         synnax::can::ReadConfig,
         synnax::can::WriteConfig,
-        synnax::can::bus::Bus>>(bus::FactoryConfig<synnax::can::bus::Bus>{
+        synnax::can::bus::Bus>>(Config{
         .name = INTEGRATION_NAME,
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
@@ -102,6 +103,8 @@ std::unique_ptr<task::Factory> create_buses(const std::shared_ptr<Sessions> &ses
         .datagram = true,
         // The session of the bus sets its status.
         .connectionless = true,
+        .sends =
+            [](const synnax::can::ReadEntry &entry) { return !entry.requests.empty(); },
         .check_send =
             [](const Device &dev) {
                 if (!dev.props.listen_only) return x::errors::NIL;
@@ -123,7 +126,7 @@ std::unique_ptr<task::Factory> create_buses(const std::shared_ptr<Sessions> &ses
                     const std::shared_ptr<task::Context> &ctx,
                     const synnax::task::Task &task,
                     const synnax::task::PersistConfig &cfg,
-                    const std::vector<synnax::bus::ReadEntry> &entries,
+                    const std::vector<synnax::can::ReadEntry> &entries,
                     const Device &dev
                 ) { return configure_entries(ctx, task, cfg, entries, dev, sessions); },
     });

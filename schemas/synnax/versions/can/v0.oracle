@@ -10,12 +10,73 @@
 import "schemas/synnax/versions/bus/v0"
 import "schemas/synnax/versions/can_bus/v0"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/telem/v0"
+
+BaseRequest struct {
+    key  string = create {
+        @doc value "uniquely identifies the request within its entry."
+        @key
+    }
+    rate telem.Rate = 1Hz {
+        @doc value    "is how often the task sends the request, in Hertz."
+        @validate gt  0Hz
+        @validate max 1000MHz
+    }
+
+    @doc value  "holds the fields that every request shares."
+    @go marshal
+}
+
+Request union on type extends BaseRequest {
+    frame {
+        id               uint32 {
+            @doc value "is the CAN identifier of the frame."
+        }
+        extended         bool = false {
+            @doc value "is true when the identifier is a 29-bit extended identifier."
+        }
+        fd               bool = false {
+            @doc value "is true when the request is sent as a CAN FD frame."
+        }
+        bitrate_switched bool = false {
+            @doc value "is true when a CAN FD frame switches to the data bitrate."
+        }
+        data             bytes  {
+            @doc value           """
+                is the data of the frame. The task sends these bytes and no more, so a
+                device that expects 8 bytes needs all 8.
+            """
+            @validate min_length 1
+        }
+
+        @doc value "is a request of one frame."
+    }
+
+    @doc value  """
+        is a request that a CAN read task sends at a fixed rate, and that the device of
+        its entry answers.
+    """
+    @go marshal
+}
+
+ReadEntry struct extends bus.BaseReadEntry {
+    requests Request[] = [] {
+        @doc value """
+            are the requests that ask the device to send. The task sends one at a time,
+            and waits for a message of the entry before it sends the next. Empty when
+            the device sends on its own.
+        """
+    }
+
+    @doc value  "reads the messages of one device on a CAN bus."
+    @go marshal
+}
 
 ReadConfig struct extends task.PersistConfig {
-    device  can_bus.Key?    {
+    device  can_bus.Key? {
         @doc value "is the key of the CAN bus to read from, if any."
     }
-    entries bus.ReadEntry[] {
+    entries ReadEntry[]  {
         @doc value "contains the devices on the bus and the messages each one sends."
     }
 

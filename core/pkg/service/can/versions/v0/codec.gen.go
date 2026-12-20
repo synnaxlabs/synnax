@@ -14,8 +14,34 @@ package v0
 import (
 	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (br BaseRequest) EncodeOrc(w *orc.Writer) error {
+	w.String(br.Key)
+	w.Float64(float64(br.Rate))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (br *BaseRequest) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if br.Key, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Float64()
+		if err != nil {
+			return err
+		}
+		br.Rate = telem.Rate(rawV)
+	}
+	return nil
+}
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
@@ -75,13 +101,155 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			rc.Entries = make([]servicebus.ReadEntry, n)
+			rc.Entries = make([]ReadEntry, n)
 			for i := range rc.Entries {
 				if err = rc.Entries[i].DecodeOrc(r); err != nil {
 					return err
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
+	w.String(re.Key)
+	w.Bool(re.Disabled)
+	w.Write(re.ICD[:])
+	w.Bool(re.Messages != nil)
+	if re.Messages != nil {
+		w.Uint32(uint32(len(re.Messages)))
+		for i := range re.Messages {
+			if err := re.Messages[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(re.Requests != nil)
+	if re.Requests != nil {
+		w.Uint32(uint32(len(re.Requests)))
+		for i := range re.Requests {
+			if err := re.Requests[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if re.Key, err = r.String(); err != nil {
+		return err
+	}
+	if re.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if _, err := r.Read(re.ICD[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			re.Messages = make([]icd.ReadMessage, n)
+			for i := range re.Messages {
+				if err = re.Messages[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			re.Requests = make([]Request, n)
+			for i := range re.Requests {
+				if err = re.Requests[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rv Request) EncodeOrc(w *orc.Writer) error {
+	switch v := rv.Variant.(type) {
+	case FrameRequest:
+		w.String("frame")
+		if err := v.BaseRequest.EncodeOrc(w); err != nil {
+			return err
+		}
+		w.Uint32(uint32(v.ID))
+		w.Bool(v.Extended)
+		w.Bool(v.Fd)
+		w.Bool(v.BitrateSwitched)
+		w.Bool(v.Data != nil)
+		if v.Data != nil {
+			w.WriteWithLen(v.Data)
+		}
+	default:
+		return errors.Newf("Request: nil or unknown variant %T", rv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Request) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "frame":
+		var v FrameRequest
+		if err := v.BaseRequest.DecodeOrc(r); err != nil {
+			return err
+		}
+		if v.ID, err = r.Uint32(); err != nil {
+			return err
+		}
+		if v.Extended, err = r.Bool(); err != nil {
+			return err
+		}
+		if v.Fd, err = r.Bool(); err != nil {
+			return err
+		}
+		if v.BitrateSwitched, err = r.Bool(); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				v.Data, err = r.ReadWithLen()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		rv.Variant = v
+	default:
+		return errors.Newf("Request: unknown variant %q", tag)
 	}
 	return nil
 }

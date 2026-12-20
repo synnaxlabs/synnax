@@ -18,6 +18,56 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (bre BaseReadEntry) EncodeOrc(w *orc.Writer) error {
+	w.String(bre.Key)
+	w.Bool(bre.Disabled)
+	w.Write(bre.ICD[:])
+	w.Bool(bre.Messages != nil)
+	if bre.Messages != nil {
+		w.Uint32(uint32(len(bre.Messages)))
+		for i := range bre.Messages {
+			if err := bre.Messages[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (bre *BaseReadEntry) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if bre.Key, err = r.String(); err != nil {
+		return err
+	}
+	if bre.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
+	if _, err := r.Read(bre.ICD[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			bre.Messages = make([]icd.ReadMessage, n)
+			for i := range bre.Messages {
+				if err = bre.Messages[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (p Poll) EncodeOrc(w *orc.Writer) error {
 	w.Bool(p.Query != nil)
 	if p.Query != nil {

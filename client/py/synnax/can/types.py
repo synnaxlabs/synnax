@@ -9,10 +9,10 @@
 
 from synnax.bus import task as bus_task
 from synnax.can.bus.types_gen import Key as BusKey
-from synnax.can.types_gen import ReadConfig, WriteConfig
+from synnax.can.types_gen import ReadConfig, ReadEntry, WriteConfig
 
 
-class ReadTask(bus_task.ReadTask[ReadConfig, BusKey]):
+class ReadTask(bus_task.ReadTask[ReadConfig, BusKey, ReadEntry]):
     """A read task that reads the frames of a CAN bus as ICD messages and writes their
     fields to Synnax channels.
 

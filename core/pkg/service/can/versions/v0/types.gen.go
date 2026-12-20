@@ -12,13 +12,203 @@
 package v0
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"strconv"
 
 	servicebus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	"github.com/synnaxlabs/x/errors"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// BaseRequest holds the fields that every request shares.
+type BaseRequest struct {
+	// Key uniquely identifies the request within its entry.
+	Key string `json:"key" msgpack:"key"`
+	// Rate is how often the task sends the request, in Hertz.
+	Rate telem.Rate `json:"rate" msgpack:"rate"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *BaseRequest) SetDefaults() {
+	b.Rate = 1
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseRequest) Validate() error {
+	v := validate.New()
+	v.GreaterThan("rate", b.Rate, 0)
+	v.LessThanEq("rate", b.Rate, 1000000000)
+	return v.Error()
+}
+
+// RequestType is the "type" value that selects a variant of Request.
+type RequestType string
+
+// FrameRequestType is a request of one frame.
+const FrameRequestType RequestType = "frame"
+
+// RequestVariant is implemented by every Request variant.
+type RequestVariant interface {
+	isRequestVariant()
+}
+
+// FrameRequest is a request of one frame.
+type FrameRequest struct {
+	BaseRequest
+	// ID is the CAN identifier of the frame.
+	ID uint32 `json:"id" msgpack:"id"`
+	// Extended is true when the identifier is a 29-bit extended identifier.
+	Extended bool `json:"extended" msgpack:"extended"`
+	// Fd is true when the request is sent as a CAN FD frame.
+	Fd bool `json:"fd" msgpack:"fd"`
+	// BitrateSwitched is true when a CAN FD frame switches to the data bitrate.
+	BitrateSwitched bool `json:"bitrate_switched" msgpack:"bitrate_switched"`
+	// Data is the data of the frame. The task sends these bytes and no more, so a
+	// device that expects 8 bytes needs all 8.
+	Data []byte `json:"data" msgpack:"data"`
+}
+
+func (FrameRequest) isRequestVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (f *FrameRequest) SetDefaults() {
+	f.BaseRequest.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FrameRequest) Validate() error {
+	v := validate.New()
+	v.MinBytes("data", f.Data, 1)
+	v.Exec(f.BaseRequest.Validate)
+	return v.Error()
+}
+
+// Request is a request that a CAN read task sends at a fixed rate, and that the device
+// of its entry answers.
+type Request struct {
+	Variant RequestVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Request) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case FrameRequest:
+		return json.MarshalEncode(enc, struct {
+			Type RequestType `json:"type"`
+			FrameRequest
+		}{Type: FrameRequestType, FrameRequest: v})
+	default:
+		return errors.Newf("Request: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Request) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type RequestType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case FrameRequestType:
+		var v struct {
+			Type RequestType `json:"type"`
+			FrameRequest
+		}
+		v.FrameRequest.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FrameRequest
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Request: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Request) Type() RequestType {
+	switch u.Variant.(type) {
+	case FrameRequest:
+		return FrameRequestType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Request) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case FrameRequest:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u Request) Base() BaseRequest {
+	switch variant := u.Variant.(type) {
+	case FrameRequest:
+		return variant.BaseRequest
+	}
+	return BaseRequest{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *Request) SetBase(base BaseRequest) {
+	switch variant := u.Variant.(type) {
+	case FrameRequest:
+		variant.BaseRequest = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("Request: cannot set the base of variant %T", variant))
+	}
+}
+
+// ReadEntry reads the messages of one device on a CAN bus.
+type ReadEntry struct {
+	servicebus.BaseReadEntry
+	// Requests are the requests that ask the device to send. The task sends one at a
+	// time, and waits for a message of the entry before it sends the next. Empty when
+	// the device sends on its own.
+	Requests []Request `json:"requests" msgpack:"requests"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadEntry) Validate() error {
+	v := validate.New()
+	for i := range r.Requests {
+		v.Exec(func() error { return validate.PathedError(r.Requests[i].Validate(), "requests", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
 
 // ReadConfig configures a CAN read task, which reads the frames of a CAN bus as ICD
 // messages and writes their fields to channels.
@@ -27,7 +217,7 @@ type ReadConfig struct {
 	// Device is the key of the CAN bus to read from, if any.
 	Device *canbus.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Entries contains the devices on the bus and the messages each one sends.
-	Entries []servicebus.ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []ReadEntry `json:"entries" msgpack:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

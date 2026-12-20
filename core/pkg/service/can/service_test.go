@@ -279,8 +279,6 @@ var _ = Describe("Service", func() {
 		It("Should skip a disabled entry", func(ctx SpecContext) {
 			disabled := entry(engine, plain)
 			disabled["disabled"] = true
-			disabled["poll"] = map[string]any{"query": "AQ==", "rate": 5}
-			disabled["start_request"] = "AQ=="
 			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
 				classic, entry(engine, speed), disabled,
 			)))
@@ -297,18 +295,6 @@ var _ = Describe("Service", func() {
 				MatchError(expected),
 			))
 		},
-			Entry("that polls the device", func() msgpack.EncodedJSON {
-				e := entry(engine, speed)
-				e["poll"] = map[string]any{"query": "AQ==", "rate": 5}
-				return readConfig(classic, e)
-			}, "entries.0.poll: a CAN device sends frames on its own, so remove the "+
-				"poll"),
-			Entry("that sends the device a start request", func() msgpack.EncodedJSON {
-				e := entry(engine, speed)
-				e["start_request"] = "AQ=="
-				return readConfig(classic, e)
-			}, "entries.0.start_request: a CAN device sends frames on its own, so "+
-				"remove the start request"),
 			Entry("that reads a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))
@@ -347,6 +333,38 @@ var _ = Describe("Service", func() {
 				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
 					"then deploy the task.",
 			))
+		})
+
+		It("Should drop the binding of a field that an ICD edit removes", func(
+			ctx SpecContext,
+		) {
+			payload, ok := speed.Payload.Variant.(icd.BinaryPayload)
+			value := MustBeOk(payload, ok).Fields[0].Base().Key
+			bound := entry(engine)
+			bound["messages"] = []any{
+				map[string]any{
+					"message": speed.Key,
+					"bindings": []any{
+						map[string]any{"field": value, "channel": commands[0]},
+					},
+				},
+			}
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, bound)))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, engine.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{
+							"messages", speed.Key.String(), "payload", "fields",
+						},
+						Key: value.String(),
+					},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"messages",
+					HaveExactElements(HaveKeyWithValue("bindings", BeEmpty())),
+				)))
 		})
 
 		// keyedEntry returns the entry of the messages msgs of ic under key, so that a

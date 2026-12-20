@@ -40,13 +40,13 @@ func (p *Poll) HashContent(h *content.Hash) {
 func (re *ReadEntry) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "key":
-		return patch.Value(&re.Key, c.Next())
+		return patch.Value(&re.BaseReadEntry.Key, c.Next())
 	case "disabled":
-		return patch.Value(&re.Disabled, c.Next())
+		return patch.Value(&re.BaseReadEntry.Disabled, c.Next())
 	case "icd":
-		return patch.Value(&re.ICD, c.Next())
+		return patch.Value(&re.BaseReadEntry.ICD, c.Next())
 	case "messages":
-		return patch.Value(&re.Messages, c.Next())
+		return patch.Value(&re.BaseReadEntry.Messages, c.Next())
 	case "start_request":
 		return patch.Value(&re.StartRequest, c.Next())
 	case "poll":
@@ -65,15 +65,15 @@ func (re *ReadEntry) Patch(c patch.Cursor) error {
 }
 
 // PatchKey returns the key that paths name the value by in a list.
-func (re *ReadEntry) PatchKey() string { return re.Key }
+func (re *ReadEntry) PatchKey() string { return re.BaseReadEntry.Key }
 
 // HashContent writes the content of the value to h, without its keys.
 func (re *ReadEntry) HashContent(h *content.Hash) {
-	h.Bool(re.Disabled)
-	h.Bytes(re.ICD[:])
-	h.Len(len(re.Messages))
-	for i0 := range re.Messages {
-		re.Messages[i0].HashContent(h)
+	h.Bool(re.BaseReadEntry.Disabled)
+	h.Bytes(re.BaseReadEntry.ICD[:])
+	h.Len(len(re.BaseReadEntry.Messages))
+	for i0 := range re.BaseReadEntry.Messages {
+		re.BaseReadEntry.Messages[i0].HashContent(h)
 	}
 	h.Bytes(re.StartRequest)
 	if re.Poll == nil {

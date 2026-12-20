@@ -150,16 +150,15 @@ protected:
         const auto &f = std::get<synnax::icd::BinaryPayload>(m.payload);
         synnax::can::ReadConfig cfg;
         cfg.device = this->dev.key;
-        cfg.entries = {{
+        cfg.entries = {{{
             .icd = ic.key,
             .messages = {{
                 .message = m.key,
-                .bindings = {
-                    {.field = synnax::icd::base(f.fields[0]).key,
-                     .channel = this->create_channel()}
-                },
+                .bindings =
+                    {{.field = synnax::icd::base(f.fields[0]).key,
+                      .channel = this->create_channel()}},
             }},
-        }};
+        }}};
         return cfg;
     }
 
@@ -213,7 +212,7 @@ TEST_F(CANConfigure, OpensReadSocketWithFilterOfEachMessage) {
     }
     synnax::can::ReadConfig cfg;
     cfg.device = this->dev.key;
-    cfg.entries = {{.icd = ic.key, .messages = reads}};
+    cfg.entries = {{{.icd = ic.key, .messages = reads}}};
     const auto tsk = this->configure(READ_TASK_TYPE, cfg.to_json());
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};

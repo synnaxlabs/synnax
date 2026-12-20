@@ -28,7 +28,26 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
+var (
+	fullyPopulatedBaseRequest = v0.BaseRequest{Key: "test_1", Rate: telem.Rate(2.5)}
+)
+
 var _ = Describe("Codec", func() {
+	Describe("BaseRequest", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.BaseRequest) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.BaseRequest
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedBaseRequest),
+			Entry("zero values", v0.BaseRequest{Key: "", Rate: telem.Rate(0)}),
+		)
+	})
 	Describe("ReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.ReadConfig) {
@@ -45,7 +64,7 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-				Entries: []servicebus.ReadEntry{
+				Entries: []v0.ReadEntry{
 					{
 						Key:      "test_6",
 						Disabled: true,
@@ -63,8 +82,16 @@ var _ = Describe("Codec", func() {
 								},
 							},
 						},
-						StartRequest: []byte{16, 17, 18},
-						Poll:         new(servicebus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
+						Requests: []v0.Request{
+							{Variant: v0.FrameRequest{
+								BaseRequest:     fullyPopulatedBaseRequest,
+								ID:              18,
+								Extended:        false,
+								Fd:              true,
+								BitrateSwitched: false,
+								Data:            []byte{21, 22, 23},
+							}},
+						},
 					},
 				},
 			}),
@@ -73,20 +100,96 @@ var _ = Describe("Codec", func() {
 				AutoStart:          false,
 				DataSavingDisabled: false,
 				Device:             nil,
-				Entries:            []servicebus.ReadEntry{},
+				Entries:            []v0.ReadEntry{},
 			}),
 			Entry("empty collections", v0.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
 				Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-				Entries:            []servicebus.ReadEntry{},
+				Entries:            []v0.ReadEntry{},
 			}),
 		)
 		It("should keep the stored name", func() {
 			Expect(types.Name[v0.ReadConfig]()).To(Equal("can_read_config"))
 			Expect(types.Name[*v0.ReadConfig]()).To(Equal("can_read_config"))
 		})
+	})
+	Describe("ReadEntry", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.ReadEntry) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.ReadEntry
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.ReadEntry{
+				Key:      "test_1",
+				Disabled: false,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Messages: []icd.ReadMessage{
+					{
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+						Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+						Bindings: []icd.ReadBinding{
+							{
+								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+								Channel:  channel.Key(10),
+								DataType: new(telem.DataType("test_10")),
+							},
+						},
+					},
+				},
+				Requests: []v0.Request{
+					{Variant: v0.FrameRequest{
+						BaseRequest:     fullyPopulatedBaseRequest,
+						ID:              13,
+						Extended:        true,
+						Fd:              false,
+						BitrateSwitched: true,
+						Data:            []byte{16, 17, 18},
+					}},
+				},
+			}),
+			Entry("zero values", v0.ReadEntry{
+				Key:      "",
+				Disabled: false,
+				ICD:      uuid.Nil(),
+				Messages: []icd.ReadMessage{},
+				Requests: []v0.Request{},
+			}),
+			Entry("empty collections", v0.ReadEntry{
+				Key:      "test_1",
+				Disabled: false,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Messages: []icd.ReadMessage{},
+				Requests: []v0.Request{},
+			}),
+		)
+	})
+	Describe("Request", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.Request) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.Request
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("frame variant", v0.Request{Variant: v0.FrameRequest{
+				BaseRequest:     fullyPopulatedBaseRequest,
+				ID:              2,
+				Extended:        false,
+				Fd:              true,
+				BitrateSwitched: false,
+				Data:            []byte{5, 6, 7},
+			}}),
+		)
 	})
 	Describe("ScanConfig", func() {
 		DescribeTable("should round-trip encode and decode",
@@ -163,13 +266,30 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeBaseRequest(b *testing.B) {
+	seed := fullyPopulatedBaseRequest
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.BaseRequest
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 	seed := v0.ReadConfig{
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
 		Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-		Entries: []servicebus.ReadEntry{
+		Entries: []v0.ReadEntry{
 			{
 				Key:      "test_6",
 				Disabled: true,
@@ -187,8 +307,16 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 						},
 					},
 				},
-				StartRequest: []byte{16, 17, 18},
-				Poll:         new(servicebus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
+				Requests: []v0.Request{
+					{Variant: v0.FrameRequest{
+						BaseRequest:     fullyPopulatedBaseRequest,
+						ID:              18,
+						Extended:        false,
+						Fd:              true,
+						BitrateSwitched: false,
+						Data:            []byte{21, 22, 23},
+					}},
+				},
 			},
 		},
 	}
@@ -200,6 +328,74 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.ReadConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeReadEntry(b *testing.B) {
+	seed := v0.ReadEntry{
+		Key:      "test_1",
+		Disabled: false,
+		ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+		Messages: []icd.ReadMessage{
+			{
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				Bindings: []icd.ReadBinding{
+					{
+						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+						Channel:  channel.Key(10),
+						DataType: new(telem.DataType("test_10")),
+					},
+				},
+			},
+		},
+		Requests: []v0.Request{
+			{Variant: v0.FrameRequest{
+				BaseRequest:     fullyPopulatedBaseRequest,
+				ID:              13,
+				Extended:        true,
+				Fd:              false,
+				BitrateSwitched: true,
+				Data:            []byte{16, 17, 18},
+			}},
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.ReadEntry
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeRequest(b *testing.B) {
+	seed := v0.Request{Variant: v0.FrameRequest{
+		BaseRequest:     fullyPopulatedBaseRequest,
+		ID:              2,
+		Extended:        false,
+		Fd:              true,
+		BitrateSwitched: false,
+		Data:            []byte{5, 6, 7},
+	}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.Request
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -265,6 +461,45 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	}
 }
 
+func FuzzDecodeBaseRequest(f *testing.F) {
+	{
+		seed := fullyPopulatedBaseRequest
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.BaseRequest{Key: "", Rate: telem.Rate(0)}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.BaseRequest
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.BaseRequest
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeReadConfig(f *testing.F) {
 	{
 		seed := v0.ReadConfig{
@@ -272,7 +507,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-			Entries: []servicebus.ReadEntry{
+			Entries: []v0.ReadEntry{
 				{
 					Key:      "test_6",
 					Disabled: true,
@@ -290,8 +525,16 @@ func FuzzDecodeReadConfig(f *testing.F) {
 							},
 						},
 					},
-					StartRequest: []byte{16, 17, 18},
-					Poll:         new(servicebus.Poll{Query: []byte{18, 19, 20}, Rate: telem.Rate(19.5)}),
+					Requests: []v0.Request{
+						{Variant: v0.FrameRequest{
+							BaseRequest:     fullyPopulatedBaseRequest,
+							ID:              18,
+							Extended:        false,
+							Fd:              true,
+							BitrateSwitched: false,
+							Data:            []byte{21, 22, 23},
+						}},
+					},
 				},
 			},
 		}
@@ -307,7 +550,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: false,
 			Device:             nil,
-			Entries:            []servicebus.ReadEntry{},
+			Entries:            []v0.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -321,7 +564,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			AutoStart:          false,
 			DataSavingDisabled: true,
 			Device:             new(canbus.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-			Entries:            []servicebus.ReadEntry{},
+			Entries:            []v0.ReadEntry{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -341,6 +584,130 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.ReadConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeReadEntry(f *testing.F) {
+	{
+		seed := v0.ReadEntry{
+			Key:      "test_1",
+			Disabled: false,
+			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Messages: []icd.ReadMessage{
+				{
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Index:   new(icd.FieldKey(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+					Bindings: []icd.ReadBinding{
+						{
+							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+							Channel:  channel.Key(10),
+							DataType: new(telem.DataType("test_10")),
+						},
+					},
+				},
+			},
+			Requests: []v0.Request{
+				{Variant: v0.FrameRequest{
+					BaseRequest:     fullyPopulatedBaseRequest,
+					ID:              13,
+					Extended:        true,
+					Fd:              false,
+					BitrateSwitched: true,
+					Data:            []byte{16, 17, 18},
+				}},
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.ReadEntry{
+			Key:      "",
+			Disabled: false,
+			ICD:      uuid.Nil(),
+			Messages: []icd.ReadMessage{},
+			Requests: []v0.Request{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.ReadEntry{
+			Key:      "test_1",
+			Disabled: false,
+			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Messages: []icd.ReadMessage{},
+			Requests: []v0.Request{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.ReadEntry
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.ReadEntry
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeRequest(f *testing.F) {
+	{
+		seed := v0.Request{Variant: v0.FrameRequest{
+			BaseRequest:     fullyPopulatedBaseRequest,
+			ID:              2,
+			Extended:        false,
+			Fd:              true,
+			BitrateSwitched: false,
+			Data:            []byte{5, 6, 7},
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.Request
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.Request
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

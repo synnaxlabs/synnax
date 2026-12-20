@@ -21,6 +21,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 )
 
+// BaseReadEntries returns a pointer to the base of each of entries, in order, as
+// ServiceConfig.Entries does.
+func BaseReadEntries(entries []ReadEntry) []*BaseReadEntry {
+	bases := make([]*BaseReadEntry, len(entries))
+	for i := range entries {
+		bases[i] = &entries[i].BaseReadEntry
+	}
+	return bases
+}
+
 // readsOf returns the read of each enabled entry of cfg, at entries.i of cfg.
 func (s *Service[R, W, PR, PW]) readsOf(cfg PR) []read.Read {
 	var reads []read.Read
@@ -42,17 +52,17 @@ func detachEntries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	r read.Resolver,
-	entries []ReadEntry,
+	entries []*BaseReadEntry,
 ) (bool, error) {
 	return read.DetachEach(
 		ctx,
 		snap,
 		r,
 		entries,
-		func(e ReadEntry) (icd.Key, []icd.ReadMessage, bool) {
+		func(e *BaseReadEntry) (icd.Key, []icd.ReadMessage, bool) {
 			return e.ICD, e.Messages, true
 		},
-		func(e ReadEntry, msgs []icd.ReadMessage) ReadEntry {
+		func(e *BaseReadEntry, msgs []icd.ReadMessage) *BaseReadEntry {
 			e.Messages = msgs
 			return e
 		},

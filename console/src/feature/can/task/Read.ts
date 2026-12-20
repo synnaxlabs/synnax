@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { can } from "@synnaxlabs/client";
+
 import { DEVICE } from "@/feature/can/task/device";
 import { READ_SCHEMAS } from "@/feature/can/task/types";
 import { Bus } from "@/platform/bus";
 
-// A CAN device sends frames on its own, and the Core refuses a poll or a start request.
 export const Read = Bus.createRead({
   device: DEVICE,
   schemas: READ_SCHEMAS,
-  requestsUnsupported: true,
+  requests: { schema: can.readEntryZ },
   identifier: "can",
 });

@@ -236,7 +236,7 @@ class Bus(BaseModel):
         bitrate: Is the nominal bitrate of the bus, in bits/s.
         fd: Configures CAN FD. Absent when the bus carries only classic frames.
         listen_only: Is true when the Driver never sends or acknowledges a frame on the
-            bus. Only read tasks can use the bus.
+            bus. Only read tasks with no requests can use the bus.
         reads: Holds the channels that deploying read tasks made for each message, keyed
             by the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.

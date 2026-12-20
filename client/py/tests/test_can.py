@@ -47,7 +47,6 @@ def _read_task(
     bus: sy.can.bus.Bus,
     *,
     identifier: sy.icd.CANIdentifier | None = None,
-    poll: sy.bus.Poll | None = None,
 ) -> sy.can.ReadTask:
     """Returns a read task on bus that reads one message into a new channel."""
     ic, message, level = _create_message(
@@ -56,7 +55,7 @@ def _read_task(
     task = sy.can.ReadTask(
         name="Read",
         entries=[
-            sy.bus.ReadEntry(
+            sy.can.ReadEntry(
                 icd=ic.key,
                 messages=[
                     sy.icd.ReadMessage(
@@ -64,7 +63,6 @@ def _read_task(
                         bindings=[sy.icd.ReadBinding(field=level.key, channel=1234)],
                     )
                 ],
-                poll=poll,
             )
         ],
     )
@@ -139,19 +137,6 @@ class TestCANTask:
         parsed = sy.can.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
-
-    def test_reject_poll(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
-        """Should refuse a read entry that polls, since a CAN bus sends frames on its
-        own."""
-        bus = _create_bus(client, task_targets.rack)
-        task = _read_task(
-            client,
-            task_targets,
-            bus,
-            poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
-        )
-        with pytest.raises(sy.ValidationError, match="remove the poll"):
-            client.tasks.configure(task)
 
     def test_save_message_with_no_identifier(
         self, client: sy.Synnax, task_targets: TaskTargets

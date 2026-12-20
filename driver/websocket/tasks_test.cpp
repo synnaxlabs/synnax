@@ -258,13 +258,13 @@ TEST_F(WebSocketTasks, SendsStartRequestAgainAfterReconnect) {
 TEST_F(WebSocketTasks, SendsStartRequestOfBinaryEntryAsBinary) {
     synnax::icd::UnsignedBinaryField v;
     const auto ic = binary_icd(v);
-    synnax::bus::ReadEntry entry{
+    synnax::bus::ReadEntry entry{{
         .icd = ic.key,
         .messages = {{
             .message = ic.messages[0].key,
             .bindings = {{.field = v.key, .channel = 2}},
         }},
-    };
+    }};
     entry.start_request = {0x01, 0x02};
     this->create_read(entry, ic);
     ASSERT_TRUE(this->reader->start("start", this->cancel));

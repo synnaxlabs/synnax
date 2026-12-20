@@ -177,7 +177,7 @@ Bus struct {
     listen_only bool = false {
         @doc value """
             is true when the Driver never sends or acknowledges a frame on the bus. Only
-            read tasks can use the bus.
+            read tasks with no requests can use the bus.
         """
         @patch
     }

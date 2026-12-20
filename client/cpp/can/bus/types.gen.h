@@ -306,7 +306,7 @@ struct Bus {
     /// @brief fd configures CAN FD. Absent when the bus carries only classic frames.
     std::optional<FD> fd;
     /// @brief listen_only is true when the Driver never sends or acknowledges a frame
-    /// on the bus. Only read tasks can use the bus.
+    /// on the bus. Only read tasks with no requests can use the bus.
     bool listen_only = false;
     /// @brief status is the current status of the bus.
     std::optional<Status> status;

@@ -118,7 +118,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			WriteLadder:     versions.WriteConfigLadder,
 			ReadReferences:  readConfigReferences(),
 			WriteReferences: writeConfigReferences(),
-			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+			Entries: func(c *ReadConfig) []*bus.BaseReadEntry {
+				return bus.BaseReadEntries(c.Entries)
+			},
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },

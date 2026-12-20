@@ -51,6 +51,27 @@ class Poll(BaseModel):
     )
 
 
+class BaseReadEntry(BaseModel):
+    """Holds the fields that the read entries of every transport share.
+
+    Attributes:
+        key: Uniquely identifies the entry within the task.
+        disabled: Is true when the entry is excluded from the task.
+        icd: Is the key of the ICD that holds the messages of the entry.
+        messages: Are the messages the device sends. Each frame is read as the message
+            whose match rule it meets.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    icd: icd_.Key
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
 class WriteTarget(BaseModel):
     """Sends one message to one device on a serial port or a socket.
 
@@ -74,15 +95,10 @@ class WriteTarget(BaseModel):
         return hash(self.key)
 
 
-class ReadEntry(BaseModel):
+class ReadEntry(BaseReadEntry):
     """Reads the messages of one device on a serial port or a socket.
 
     Attributes:
-        key: Uniquely identifies the entry within the task.
-        disabled: Is true when the entry is excluded from the task.
-        icd: Is the key of the ICD that holds the messages of the entry.
-        messages: Are the messages the device sends. Each frame is read as the message
-            whose match rule it meets.
         start_request: Is the request that the device must receive once each time the
             connection opens, before it sends, such as a subscribe message. The task
             frames it with the framing of the ICD. Empty when the device needs none.
@@ -90,10 +106,6 @@ class ReadEntry(BaseModel):
             its own.
     """
 
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    icd: icd_.Key
-    messages: list[icd_.ReadMessage] = Field(default_factory=list)
     start_request: Bytes = b""
     poll: Poll | None = None
 

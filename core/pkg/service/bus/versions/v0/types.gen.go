@@ -65,8 +65,8 @@ func (p Poll) Validate() error {
 	return v.Error()
 }
 
-// ReadEntry reads the messages of one device on a serial port or a socket.
-type ReadEntry struct {
+// BaseReadEntry holds the fields that the read entries of every transport share.
+type BaseReadEntry struct {
 	// Key uniquely identifies the entry within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Disabled is true when the entry is excluded from the task.
@@ -76,6 +76,11 @@ type ReadEntry struct {
 	// Messages are the messages the device sends. Each frame is read as the message
 	// whose match rule it meets.
 	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+}
+
+// ReadEntry reads the messages of one device on a serial port or a socket.
+type ReadEntry struct {
+	BaseReadEntry
 	// StartRequest is the request that the device must receive once each time the
 	// connection opens, before it sends, such as a subscribe message. The task frames
 	// it with the framing of the ICD. Empty when the device needs none.

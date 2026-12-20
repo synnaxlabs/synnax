@@ -148,7 +148,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			WriteLadder:     versions.WriteConfigLadder,
 			ReadReferences:  readConfigReferences(),
 			WriteReferences: writeConfigReferences(),
-			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+			Entries:         entries,
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 			ReadDevice:      func(c *ReadConfig) *canbus.Key { return c.Device },
 			WriteDevice:     func(c *WriteConfig) *canbus.Key { return c.Device },
@@ -181,6 +181,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
+}
+
+// entries returns the base of each read entry of c, as bus.ServiceConfig.Entries does.
+func entries(c *ReadConfig) []*bus.BaseReadEntry {
+	bases := make([]*bus.BaseReadEntry, len(c.Entries))
+	for i := range c.Entries {
+		bases[i] = &c.Entries[i].BaseReadEntry
+	}
+	return bases
 }
 
 // Stores returns the config stores the service owns, for registry assembly.

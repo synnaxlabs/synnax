@@ -15,8 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/can/bus/types.gen.h"
+#include "client/cpp/can/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/task/types.gen.h"
@@ -111,7 +111,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
-    const std::vector<synnax::bus::ReadEntry> &entries,
+    const std::vector<synnax::can::ReadEntry> &entries,
     const bus::Device<synnax::can::bus::Bus> &dev,
     const std::shared_ptr<Sessions> &sessions
 );

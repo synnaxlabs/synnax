@@ -332,7 +332,7 @@ type Bus struct {
 	// fd configures CAN FD. Absent when the bus carries only classic frames.
 	Fd *FD `protobuf:"bytes,6,opt,name=fd,proto3,oneof" json:"fd,omitempty"`
 	// listen_only is true when the Driver never sends or acknowledges a frame on the bus.
-	// Only read tasks can use the bus.
+	// Only read tasks with no requests can use the bus.
 	ListenOnly bool `protobuf:"varint,7,opt,name=listen_only,json=listenOnly,proto3" json:"listen_only,omitempty"`
 	// status is the current status of the bus.
 	Status        *pb.Status `protobuf:"bytes,10,opt,name=status,proto3,oneof" json:"status,omitempty"`

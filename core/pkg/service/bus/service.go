@@ -78,10 +78,11 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	WriteReferences []gorp.Reference[uuid.UUID, PW]
-	// Entries returns the read entries of a read task config.
+	// Entries returns the base of each read entry of a read task config, in order. Each
+	// points into the config, because the service writes to it.
 	//
 	// [REQUIRED]
-	Entries func(cfg PR) []ReadEntry
+	Entries func(cfg PR) []*BaseReadEntry
 	// Targets returns the write targets of a write task config.
 	//
 	// [REQUIRED]
@@ -216,7 +217,7 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	Write       *config.Service[W, PW]
 	reads       read.Resolver
 	writes      write.Resolver
-	entries     func(cfg PR) []ReadEntry
+	entries     func(cfg PR) []*BaseReadEntry
 	targets     func(cfg PW) []WriteTarget
 	readDevice  func(cfg PR) *uuid.UUID
 	writeDevice func(cfg PW) *uuid.UUID

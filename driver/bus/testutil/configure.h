@@ -38,6 +38,9 @@ namespace driver::bus::testutil {
 template<typename ReadConfig, typename WriteConfig>
 class ConfigureFixture : public ::testing::Test {
 protected:
+    /// @brief Entry is the type of the read entries of ReadConfig.
+    using Entry = decltype(ReadConfig::entries)::value_type;
+
     x::breaker::Breaker cancel;
     std::shared_ptr<synnax::Synnax> client = std::make_shared<synnax::Synnax>(
         new_test_client()
@@ -65,10 +68,8 @@ protected:
 
     /// @returns the task of a commanded configure of a read task named name with
     /// entries, or nullptr when the configure fails.
-    std::unique_ptr<task::Task> configure_task(
-        const std::vector<synnax::bus::ReadEntry> &entries,
-        const std::string &name = ""
-    ) {
+    std::unique_ptr<task::Task>
+    configure_task(const std::vector<Entry> &entries, const std::string &name = "") {
         ReadConfig cfg;
         cfg.device = this->device();
         cfg.entries = entries;
@@ -82,7 +83,7 @@ protected:
     /// @returns the task of a commanded configure of a read task named name with entry,
     /// or nullptr when the configure fails.
     std::unique_ptr<task::Task>
-    configure_task(const synnax::bus::ReadEntry &entry, const std::string &name = "") {
+    configure_task(const Entry &entry, const std::string &name = "") {
         return this->configure_task(std::vector{entry}, name);
     }
 
@@ -106,7 +107,7 @@ protected:
 
     /// @returns the status of a commanded configure of a read task with entries that
     /// fails.
-    synnax::task::Status configure(const std::vector<synnax::bus::ReadEntry> &entries) {
+    synnax::task::Status configure(const std::vector<Entry> &entries) {
         EXPECT_EQ(this->configure_task(entries), nullptr);
         EXPECT_FALSE(this->ctx->snapshot().empty());
         return this->ctx->last_status();
@@ -114,7 +115,7 @@ protected:
 
     /// @returns the status of a commanded configure of a read task with entry that
     /// fails.
-    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
+    synnax::task::Status configure(const Entry &entry) {
         return this->configure(std::vector{entry});
     }
 
