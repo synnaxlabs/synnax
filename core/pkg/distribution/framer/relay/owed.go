@@ -85,8 +85,8 @@ func findPast(fr frame.Frame, dst []past, ends []stampEnd) ([]past, []stampEnd) 
 	return dst, ends
 }
 
-// owedClock is a clock whose time series a reader is owed up to end. by is a key whose
-// series named the clock past its stamps.
+// owedClock is a clock whose time series a reader is owed up to end, for the series of
+// key by that named the clock past its stamps.
 type owedClock struct {
 	clock channel.Key
 	end   telem.Alignment
@@ -96,8 +96,8 @@ type owedClock struct {
 // owed holds the clocks whose later time series a reader of the relay is owed: a series
 // that the reader keeps named the clock past the stamps of the clock in its frame. The
 // reader keeps the later time series of such a clock until they reach the end of the
-// series that named it. It holds at most one entry per clock. The zero value owes
-// nothing.
+// series that named it. It holds at most one entry per clock and key. The zero value
+// owes nothing.
 type owed struct{ clocks []owedClock }
 
 // settle returns kept with each owed clock whose time series in fr hold samples before
@@ -126,7 +126,7 @@ func (o *owed) settle(fr frame.Frame, kept channel.Keys) channel.Keys {
 				covered = covered || s.AlignmentBounds().Upper >= c.end
 			}
 		}
-		if pass {
+		if pass && !slices.Contains(kept, c.clock) {
 			kept = append(kept, c.clock)
 		}
 		return covered
@@ -135,14 +135,14 @@ func (o *owed) settle(fr frame.Frame, kept channel.Keys) channel.Keys {
 }
 
 // owe adds the clock of each series of ahead whose key keys holds and untimed does not,
-// or moves its owed end on to the end of the series.
+// or moves the owed end of that clock and key on to the end of the series.
 func (o *owed) owe(ahead []past, keys, untimed set.Set[channel.Key]) {
 	for _, p := range ahead {
 		if !keys.Contains(p.key) || untimed.Contains(p.key) {
 			continue
 		}
 		i := slices.IndexFunc(o.clocks, func(c owedClock) bool {
-			return c.clock == p.clock
+			return c.clock == p.clock && c.by == p.key
 		})
 		switch {
 		case i < 0:
@@ -151,7 +151,7 @@ func (o *owed) owe(ahead []past, keys, untimed set.Set[channel.Key]) {
 				owedClock{clock: p.clock, end: p.end, by: p.key},
 			)
 		case p.end > o.clocks[i].end:
-			o.clocks[i].end, o.clocks[i].by = p.end, p.key
+			o.clocks[i].end = p.end
 		}
 	}
 }
@@ -159,7 +159,7 @@ func (o *owed) owe(ahead []past, keys, untimed set.Set[channel.Key]) {
 // reset clears every owed clock.
 func (o *owed) reset() { o.clocks = o.clocks[:0] }
 
-// retain clears each owed clock whose naming key keys no longer holds.
+// retain clears the owed clocks of each key that keys no longer holds.
 func (o *owed) retain(keys set.Set[channel.Key]) {
 	o.clocks = slices.DeleteFunc(o.clocks, func(c owedClock) bool {
 		return !keys.Contains(c.by)
