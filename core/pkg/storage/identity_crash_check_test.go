@@ -142,13 +142,21 @@ var _ = Describe(
 				}
 				var want map[cesium.ChannelKey][]byte
 				if converts {
+					// A Core before 0.63 leaves its stores at its version, with no
+					// identity and a Cesium directory of the old layout.
 					old := cfg(disk)
 					old.Version = "0.62.0"
 					l := MustSucceed(storage.OpenLayer(ctx, old))
-					Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-					write(ctx, l, 1, indexCh.Key, dataCh.Key)
-					want = MustSucceed(samplesOf(ctx, l))
+					Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 					Expect(l.Close(ctx)).To(Succeed())
+					Expect(disk.Remove("data/cesium")).To(Succeed())
+					writeOldOn(
+						MustSucceed(disk.Sub("data/cesium")),
+						1,
+						indexCh.Key,
+						dataCh.Key,
+					)
+					want = oldSamples(1)
 					disk.Writeback()
 				}
 

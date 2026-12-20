@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -32,6 +33,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -44,6 +46,7 @@
 #include "driver/http/write_task.h"
 #include "driver/icd/writer.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::http {
 using ::synnax::http::WriteEndpoint;
@@ -113,8 +116,8 @@ const RetryConfig NO_RETRY{.initial_wait = 3600 * x::telem::SECOND};
 /// @brief the note that a dropped command was not sent again because of its method.
 const std::string NOT_RESENT = "the endpoint is not idempotent.";
 
-/// @brief builds a WriteTaskSink that sends the enabled endpoints of cfg, each made by
-/// endpoint with ic, to the server at base_url.
+/// @brief builds and starts a WriteTaskSink that sends the enabled endpoints of cfg,
+/// each made by endpoint with ic, to the server at base_url.
 std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     WriteTaskConfig &cfg,
     const std::string &base_url,
@@ -132,6 +135,7 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
 
     std::vector<synnax::channel::Channel> commands;
     std::vector<driver::icd::Writer> writers;
+    std::vector<std::string> formats;
     for (const auto &ep: cfg.endpoints) {
         if (ep.disabled) continue;
         const auto &wm = ep.message.value();
@@ -148,21 +152,23 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         writers.push_back(
             ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
         );
+        formats.push_back(writers.back().format());
     }
-    auto requests = build_requests(conn, cfg.endpoints, writers);
 
     auto processor = std::make_shared<Processor>();
-    return {
-        std::make_unique<WriteTaskSink>(
-            commands,
-            processor,
-            std::move(requests),
-            std::move(writers),
-            idempotent_endpoints(cfg.endpoints),
-            retry
-        ),
-        std::move(processor),
-    };
+    auto sink = std::make_unique<WriteTaskSink>(
+        commands,
+        processor,
+        [requests = build_requests(conn, cfg.endpoints, formats)] {
+            return std::make_pair(requests, x::errors::NIL);
+        },
+        std::move(writers),
+        idempotent_endpoints(cfg.endpoints),
+        retry
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_NIL(sink->start("", cancel));
+    return {std::move(sink), std::move(processor)};
 }
 
 /// @brief counts the requests that match a given path.
@@ -2815,7 +2821,7 @@ TEST(HTTPWriteTask, NamesItsCommandChannels) {
     const WriteTaskSink sink(
         {{.key = 7, .name = "heater_cmd"}},
         std::make_shared<Processor>(),
-        {},
+        nullptr,
         {},
         {}
     );
@@ -2851,5 +2857,104 @@ TEST(HTTPWriteTask, ConfigureResolvesServer) {
     ASSERT_NIL(err);
     EXPECT_NE(res.task, nullptr);
     ASSERT_OCCURRED_AS_P(configure(x::uuid::create()), x::errors::NOT_FOUND);
+}
+
+/// @brief it should send the login in a file that changed while the task was stopped.
+TEST(HTTPWriteTask, StartReadsLoginFileAgain) {
+    testutil::Server peer({.routes = {{.method = Method::POST, .path = "/a"}}});
+    ASSERT_NIL(peer.start());
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_write_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            peer.base_url(),
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto cmd = create_command_channel(*client);
+    synnax::task::Task task;
+    task.config = {
+        {"device", server.key.to_string()},
+        {"endpoints",
+         x::json::json::array({create_icd_endpoint(*client, "/a", cmd).to_json()})},
+    };
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    const auto res = ASSERT_NIL_P(
+        configure_write(ctx, task, std::make_shared<Processor>(), token.reader(*client))
+    );
+    auto commands = ASSERT_NIL_P(client->telem.open_writer(
+        synnax::framer::WriterConfig{
+            .channels = {cmd.key},
+            .start = x::telem::Timestamp::now(),
+            .mode = synnax::framer::WriterMode::StreamOnly,
+        }
+    ));
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    for (const std::string value: {"old", "new"}) {
+        token.write(value);
+        ctx->clear();
+        res.task->exec(start, cancel);
+        ASSERT_EVENTUALLY_EQ(
+            ctx->last_status().variant,
+            synnax::status::VARIANT_SUCCESS
+        );
+        ASSERT_NIL(commands.write(x::telem::Frame(cmd.key, x::telem::Series(1.0))));
+        ASSERT_EVENTUALLY_FALSE(peer.received_requests().empty());
+        res.task->stop(false);
+        const auto headers = peer.received_requests().front().headers;
+        EXPECT_EQ(headers.find("Authorization")->second, "Bearer " + value);
+        peer.clear_requests();
+    }
+    ASSERT_NIL(commands.close());
+}
+
+/// @brief it should fail a deploy and a start while the login file is missing.
+TEST(HTTPWriteTask, FailsOnMissingLoginFile) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_write_test_rack"))
+    );
+    const secret::testutil::FileSecret token(rack.key, "old");
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
+            *client,
+            rack.key,
+            "http://localhost:1",
+            ::synnax::http::auth::BearerAuth{.token = token.key}
+        )
+    );
+    const auto cmd = create_command_channel(*client);
+    synnax::task::Task task;
+    task.config = {
+        {"device", server.key.to_string()},
+        {"endpoints",
+         x::json::json::array({create_icd_endpoint(*client, "/a", cmd).to_json()})},
+    };
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    const auto configure = [&] {
+        return configure_write(
+            ctx,
+            task,
+            std::make_shared<Processor>(),
+            token.reader(*client)
+        );
+    };
+    const auto res = ASSERT_NIL_P(configure());
+    token.remove();
+    ASSERT_OCCURRED_AS_P(configure(), x::fs::NOT_FOUND);
+    x::breaker::Breaker cancel;
+    synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    res.task->exec(start, cancel);
+    const auto status = ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_FALSE(status.details.running);
 }
 }

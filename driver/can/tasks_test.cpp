@@ -330,7 +330,7 @@ TEST(Source, ReadsLargestMessagesOfSeveralFrames) {
         ASSERT_TRUE(res.warning.empty()) << res.warning.description;
         ASSERT_EQ(fr.length(), 1U);
         ASSERT_EQ(fr.at<double>(2, 0), static_cast<double>(data.back()));
-        ASSERT_EQ(fr.at<std::int64_t>(1, 0), frames.back().time.nanoseconds());
+        ASSERT_EQ(time_at(fr, 0), frames.back().time.nanoseconds());
     }
 }
 
