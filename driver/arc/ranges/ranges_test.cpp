@@ -82,9 +82,6 @@ protected:
         this->dir = std::filesystem::temp_directory_path() /
                     ("ranges_test_" + x::uuid::create().to_string());
         this->outbox = this->open_outbox(this->client);
-        // A login can wait over a second for the password checks that every test on the
-        // Core shares, so it happens here and not in a send that wait_sent times.
-        ASSERT_NIL(this->client->auth->authenticate());
     }
 
     void TearDown() override {
@@ -124,7 +121,7 @@ protected:
         );
     }
 
-    void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
+    void wait_sent() const { testutil::wait_sent(*this->outbox); }
 
     /// @brief runs the node that f describes once in a module that reports through
     /// report.
@@ -467,15 +464,12 @@ TEST(CallsTest, ReportsLastReasonOfAMessage) {
 /// Core should hold the range with the times of the runs after it reconnects.
 TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     CorePipe pipe(test_client_config().port);
+    pipe.pause();
     auto cfg = test_client_config();
     cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
-    const auto piped = std::make_shared<synnax::Synnax>(cfg);
-    // Logs in before the pipe pauses, so the send that wait_sent times needs no login.
-    ASSERT_NIL(piped->auth->authenticate());
-    pipe.pause();
     this->outbox.reset();
-    this->outbox = this->open_outbox(piped);
+    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
     Module module(this->outbox, noopReporter());
     auto ctx = make_context();
 
@@ -512,15 +506,12 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
 /// @brief it should report the creates a full outbox refused once it sends a call.
 TEST_F(RangesTest, ReportsRefusedCreatesOnceSent) {
     CorePipe pipe(test_client_config().port);
+    pipe.pause();
     auto cfg = test_client_config();
     cfg.host = "127.0.0.1";
     cfg.port = pipe.port;
-    const auto piped = std::make_shared<synnax::Synnax>(cfg);
-    // Logs in before the pipe pauses, so the send that wait_sent times needs no login.
-    ASSERT_NIL(piped->auth->authenticate());
-    pipe.pause();
     this->outbox.reset();
-    this->outbox = this->open_outbox(piped, ONE_CALL);
+    this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg), ONE_CALL);
     const auto reports = std::make_shared<Reports>();
     Module module(this->outbox, recordingReporter(reports));
     auto ctx = make_context();

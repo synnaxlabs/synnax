@@ -140,9 +140,6 @@ protected:
                           ("status_keys_" + x::uuid::create().to_string());
         this->keys = ASSERT_NIL_P(Keys::open(this->keys_path, "cluster"));
         this->outbox = this->open_outbox(this->client);
-        // A login can wait over a second for the password checks that every test on the
-        // Core shares, so it happens here and not in a send that wait_sent times.
-        ASSERT_NIL(this->client->auth->authenticate());
     }
 
     void TearDown() override {
@@ -182,7 +179,7 @@ protected:
         return std::make_shared<synnax::Synnax>(cfg);
     }
 
-    void wait_sent() const { ASSERT_EVENTUALLY_EQ(this->outbox->size(), 0); }
+    void wait_sent() const { testutil::wait_sent(*this->outbox); }
 };
 
 /// @brief it should send a set that an outbox behind on its writes refused to the
@@ -613,8 +610,9 @@ TEST_F(StatusTest, ReportsAFailedKeySave) {
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
-    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    this->wait_sent();
     const auto got = reports->snapshot();
+    ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].message, KEY_SAVE_FAILURE_MSG);
     EXPECT_TRUE(got[0].description.contains("disk full"));
 }
@@ -637,8 +635,9 @@ TEST_F(StatusTest, ReportsDuplicateStatusNames) {
     auto created = ASSERT_NIL_P(module.create(f.make_config()));
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
-    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    this->wait_sent();
     const auto got = reports->snapshot();
+    ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].message, MULTI_MATCH_MSG);
     EXPECT_TRUE(got[0].description.contains(name));
 }
