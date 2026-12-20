@@ -121,7 +121,7 @@ func channelMembers(err error) []error {
 		return []error{err}
 	}
 	for _, member := range members {
-		if _, ok := member.(cesium.ChannelError); !ok {
+		if _, ok := errors.AsType[cesium.ChannelError](member); !ok {
 			return []error{err}
 		}
 	}
