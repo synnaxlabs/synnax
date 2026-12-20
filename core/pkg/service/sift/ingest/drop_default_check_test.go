@@ -10,6 +10,7 @@
 package ingest_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -71,8 +72,9 @@ var _ = Describe("Drop default check", func() {
 			}))
 		}
 		e := newEngine()
+		sCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)
-		go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0), fillIdx.Key(): at(0)}, nil) }()
+		go func() { done <- e.Stream(sCtx, ingest.Positions{idx.Key(): at(0), fillIdx.Key(): at(0)}, nil) }()
 		start := telem.Now()
 		Eventually(func() telem.TimeStamp { return rec.last().Through }).
 			Should(BeNumerically(">", start))
@@ -174,7 +176,7 @@ var _ = Describe("Drop default check", func() {
 			Expect(w.Close()).To(Succeed())
 		}
 		closedStored, closedSent := settle()
-		e.Stop()
+		cancel()
 		Eventually(done).Should(Receive(Succeed()))
 		uploadSent := closedSent
 		if closedSent < closedStored {
