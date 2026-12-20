@@ -502,6 +502,22 @@ var _ = Describe("MigrateLabelConfig", func() {
 	})
 })
 
+var _ = Describe("MigrateLabeledConfig", func() {
+	It(
+		"Should keep the orientation and the look of the label and drop its text",
+		func(ctx SpecContext) {
+			out := MustSucceed(v14.MigrateLabeledConfig(ctx, v13.LabeledConfig{
+				Label:       v13.LabelConfig{Label: "Vent", MaxInlineSize: 90},
+				Orientation: spatial.OuterLocationTop,
+			}))
+			Expect(out).To(Equal(v14.LabeledConfig{
+				Label:       v14.LabelConfig{MaxInlineSize: 90},
+				Orientation: spatial.OuterLocationTop,
+			}))
+		},
+	)
+})
+
 var _ = Describe("MigrateEdge", func() {
 	It("Should keep the edge and store its stroke color as a fixed color",
 		func(ctx SpecContext) {

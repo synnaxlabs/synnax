@@ -530,10 +530,10 @@ NodeConfig union on variant extends v13.NodeConfig {
     }
     group_box {
         -locked
-        assembly bool?  {
+        assembly bool? {
             @doc value "is true for a tank grouped with its accessories."
         }
-        wall     Wall?  {
+        wall     Wall? {
             @doc value """
                 is the wall that makes the group a container of a fixed size. Absent,
                 the box fits its members.

@@ -134,7 +134,11 @@ func labelText(cfg v13.NodeConfig) string {
 	if !f.IsValid() {
 		return ""
 	}
-	return f.Interface().(v13.LabeledConfig).Label.Label
+	labeled, ok := f.Interface().(v13.LabeledConfig)
+	if !ok {
+		return ""
+	}
+	return labeled.Label.Label
 }
 
 // MigrateLabelConfig lifts a v13 label config to v14. It drops the text, which
