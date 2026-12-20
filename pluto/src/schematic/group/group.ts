@@ -803,7 +803,7 @@ export const convertActions = ({
   if (isConfig(config)) {
     if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
-  } else if (config.variant === "box") {
+  } else if (config.variant === "box")
     converted = schematic.setNode({
       node: {
         ...node,
@@ -811,7 +811,7 @@ export const convertActions = ({
         config: { variant: Node.GroupBox.VARIANT, wall },
       },
     });
-  } else return null;
+  else return null;
   const parent = node.parent ?? null;
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;

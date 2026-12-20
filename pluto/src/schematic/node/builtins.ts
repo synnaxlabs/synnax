@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { record, type xy } from "@synnaxlabs/x";
 
 import { Agitators } from "@/schematic/node/agitators";
@@ -171,10 +171,11 @@ export const placeLabel = (
   return orientation;
 };
 
-/** Names holds the name that the symbols toolbar shows, and the name of a new node, which
- * its label draws. */
+/** The names of a built-in symbol. */
 export interface Names {
+  /** The name that the symbols toolbar shows, under the heading of its group. */
   name: string;
+  /** The name that a new node takes. */
   label: string;
 }
 
