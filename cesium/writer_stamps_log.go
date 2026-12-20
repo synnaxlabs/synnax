@@ -67,8 +67,10 @@ type placer struct {
 	anchor    telem.Alignment
 	misplaced bool
 	// unplaced counts the samples of a stored writer that it wrote before its first
-	// sample had an alignment. They stream on a number that is never stored.
-	unplaced uint32
+	// sample had an alignment. They stream on a number that is never stored. early is
+	// the number of them that the call that placed the first sample placed, at the
+	// start of its pieces.
+	unplaced, early uint32
 	// stored is true for a writer that stores its samples.
 	stored bool
 	// stopped is true once a sample can have no place on the stamps of the clock, and
@@ -79,6 +81,10 @@ type placer struct {
 	err                 error
 	unstored, unstamped uint32
 	pieces              []piece
+	// unsent is the samples of a streamed writer that went ahead and streamed with no
+	// stamps, at most one piece per clock and domain. A later write streams their
+	// stamps once the clock stores them.
+	unsent []piece
 }
 
 // piece is the samples of a write whose stamps touch, and from is the first stamp of
@@ -92,8 +98,8 @@ type piece struct {
 
 // place places n samples, and returns the pieces of those that have a place, in order.
 // When the pieces hold fewer than n samples, the rest have none. Until its first sample
-// has a place, a stored writer tries to locate start again at each call. Once it does,
-// the samples that it could not place keep their positions, and stay with no place.
+// has a place, a stored writer tries to locate start again at each call. The call that
+// places it places the samples of earlier calls first, and sets early to their number.
 func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	p.pieces = p.pieces[:0]
 	p.checkSource()
@@ -115,14 +121,15 @@ func (p *placer) place(ctx context.Context, n uint32) ([]piece, error) {
 	return p.pieces, nil
 }
 
-// begin locates start, and then moves next past the samples of earlier calls, which get
-// no piece.
+// begin locates start, and then places the samples of earlier calls.
 func (p *placer) begin(ctx context.Context) error {
 	if err := p.locate(ctx); err != nil || !p.started {
 		return err
 	}
+	placed := p.placed
 	err := p.fill(p.unplaced)
-	p.pieces = p.pieces[:0]
+	p.early = uint32(p.placed - placed)
+	p.unplaced -= p.early
 	return err
 }
 
@@ -260,6 +267,34 @@ func (p *placer) following() (state.Ref, bool, error) {
 		}
 		from = r.Pointer.Last + 1
 	}
+}
+
+// owe adds to unsent the samples of pc past the first k, whose stamps did not stream
+// with pc. A piece of unsent on the same clock and domain grows to hold them, so no
+// sample loses its stamps. That can stream again the stamps of the samples between.
+func (p *placer) owe(pc piece, k uint32) {
+	if k >= pc.samples {
+		return
+	}
+	tail := piece{
+		alignment: pc.alignment.AddSamples(k),
+		samples:   pc.samples - k,
+		from:      pc.from,
+		clock:     pc.clock,
+	}
+	for i := range p.unsent {
+		u := &p.unsent[i]
+		if u.clock != tail.clock ||
+			u.alignment.DomainIndex() != tail.alignment.DomainIndex() {
+			continue
+		}
+		end := tail.alignment.AddSamples(tail.samples)
+		if end > u.alignment.AddSamples(u.samples) {
+			u.samples = end.SampleIndex() - u.alignment.SampleIndex()
+		}
+		return
+	}
+	p.unsent = append(p.unsent, tail)
 }
 
 // stop places no later sample on a stamp. It records err for a stored writer, whose
@@ -713,6 +748,15 @@ func (w *logWriter) writeData(
 	if err != nil {
 		return fr, false, err
 	}
+	if pieces, err = w.landEarly(ctx, pieces); err != nil {
+		return fr, false, err
+	}
+	// The unsent stamps go in before cut, since an append can compact a filtered frame
+	// and move the raw indices that split sets. cut skips them, as the writer does not
+	// write its clock.
+	if fr, err = w.sendUnsent(fr); err != nil {
+		return fr, false, err
+	}
 	keys, whole := fr.RawKeys(), w.cut(fr, skip)
 	count := len(keys)
 	split := func(j, i, to int, a telem.Alignment, clock ChannelKey) {
@@ -760,11 +804,20 @@ func (w *logWriter) writeData(
 				return fr, false, err
 			}
 			if stamps.Len() > 0 {
+				// The clock stores the stamps of the samples before p too, and can
+				// have stored them after sendUnsent read them.
+				if fr, err = w.sendUnsent(fr); err != nil {
+					return fr, false, err
+				}
 				fr = fr.Append(p.clock, stamps)
 			}
+			w.stamps.owe(p, uint32(stamps.Len()))
 		}
 	}
 	if left > 0 {
+		if !w.stamps.started && !w.stamps.stopped && !w.unstored {
+			w.keepEarly(keys, whole, left)
+		}
 		a, err := w.stamps.unstoredAt(left)
 		if err != nil {
 			return fr, false, err
@@ -776,6 +829,219 @@ func (w *logWriter) writeData(
 		}
 	}
 	return fr.ExcludeKeys(w.excluded), len(w.excluded) > 0, nil
+}
+
+// earlyWrite is the bytes of the samples of one write that came before the first
+// sample of the writer had a place. off is the offset in each series of the bytes that
+// no piece placed yet, and left the number of those samples.
+type earlyWrite struct {
+	keys   []*logKey
+	series []telem.Series
+	off    []int
+	left   uint32
+}
+
+// keepEarly keeps a copy of the bytes of the n samples of each series of whole that w
+// writes, until the clock stamps start.
+func (w *logWriter) keepEarly(keys []ChannelKey, whole []telem.Series, n uint32) {
+	ew := earlyWrite{left: n}
+	for i, k := range keys {
+		if w.cuts[i] < 0 {
+			continue
+		}
+		s := whole[i]
+		s.Data = slices.Clone(s.Data[w.cuts[i]:])
+		w.earlySize += int64(len(s.Data))
+		ew.keys = append(ew.keys, w.byKey[k])
+		ew.series = append(ew.series, s)
+		ew.off = append(ew.off, 0)
+	}
+	w.early = append(w.early, ew)
+}
+
+// refuseEarly refuses fr, the checked frame, when w would keep it as early samples and
+// the bytes that w keeps would then pass the entry limit. It first places the early
+// samples on the stamps that the clock has now. The error wraps ErrSamplesDropped with
+// the count of samples of fr for each key, and w keeps the early samples that it holds.
+// Any other error is an error of the placement.
+func (w *logWriter) refuseEarly(ctx context.Context, fr Frame) error {
+	if w.stamps == nil || w.unstored || w.in.n == 0 || w.in.held || w.in.taking {
+		return nil
+	}
+	if err := w.placeEarly(ctx); err != nil {
+		return err
+	}
+	if w.stamps.started || w.stamps.stopped {
+		return nil
+	}
+	size := w.earlySize
+	var refused []error
+	for i, k := range fr.RawKeys() {
+		if _, ok := w.byKey[k]; !ok || fr.ShouldExcludeRaw(i) ||
+			(w.in.skip != nil && w.in.skip(k)) {
+			continue
+		}
+		size += int64(len(fr.RawSeriesAt(i).Data))
+		refused = appendDropped(refused, k, uint32(w.in.n))
+	}
+	if size <= w.e.entryLimit {
+		return nil
+	}
+	return errors.Join(refused...)
+}
+
+// landEarly appends the bytes of the early samples that the first pieces place, and
+// returns the pieces of the samples after them. Once the first sample of w has a place,
+// an early sample that no piece placed never gets one, and w drops its bytes.
+func (w *logWriter) landEarly(ctx context.Context, pieces []piece) ([]piece, error) {
+	n := w.stamps.early
+	w.stamps.early = 0
+	// An unstored writer keeps no bytes: its early samples streamed, and their pieces
+	// go unused.
+	for n > 0 {
+		p := &pieces[0]
+		k := min(n, p.samples)
+		if len(w.early) > 0 {
+			ew := &w.early[0]
+			k = min(k, ew.left)
+			if err := w.landWrite(ctx, ew, *p, k); err != nil {
+				return nil, err
+			}
+			if ew.left == 0 {
+				w.early = w.early[1:]
+			}
+		}
+		n -= k
+		p.alignment, p.samples = p.alignment.AddSamples(k), p.samples-k
+		if p.samples == 0 {
+			pieces = pieces[1:]
+		}
+	}
+	if w.stamps.started || w.stamps.stopped {
+		w.early, w.earlySize = nil, 0
+	}
+	return pieces, nil
+}
+
+// landWrite appends the bytes of the next k samples of ew at the start of p.
+func (w *logWriter) landWrite(
+	ctx context.Context,
+	ew *earlyWrite,
+	p piece,
+	k uint32,
+) error {
+	if p.clock != w.clock {
+		if err := w.moveClock(ctx, p.clock, p.from); err != nil {
+			return err
+		}
+	}
+	for i, lk := range ew.keys {
+		// The samples that a commit asked to store come first, and stay asked.
+		asked := min(k, lk.unplaced)
+		if err := w.landKey(ctx, lk, ew, i, p, asked); err != nil {
+			return err
+		}
+		if asked > 0 {
+			lk.closeRange()
+			lk.asked, lk.unplaced = len(lk.ranges), lk.unplaced-asked
+		}
+		p.alignment = p.alignment.AddSamples(asked)
+		if err := w.landKey(ctx, lk, ew, i, p, k-asked); err != nil {
+			return err
+		}
+	}
+	w.samples += k
+	ew.left -= k
+	return nil
+}
+
+// landKey appends the bytes of the next n samples of key i of ew at the start of p.
+func (w *logWriter) landKey(
+	ctx context.Context,
+	lk *logKey,
+	ew *earlyWrite,
+	i int,
+	p piece,
+	n uint32,
+) error {
+	if n == 0 {
+		return nil
+	}
+	s := ew.series[i]
+	to := ew.off[i] + sampleBytes(s, ew.off[i], n)
+	w.track(lk, p.alignment, n, 0, 0, p.from)
+	if err := w.append(ctx, lk, s.Data[ew.off[i]:to]); err != nil {
+		w.putBack()
+		return err
+	}
+	ew.off[i] = to
+	return nil
+}
+
+// takeEarly takes the bytes of lk out of the early samples of w, and returns the count
+// of its samples that w kept.
+func (w *logWriter) takeEarly(lk *logKey) uint32 {
+	var n uint32
+	for j := range w.early {
+		ew := &w.early[j]
+		i := slices.Index(ew.keys, lk)
+		if i < 0 {
+			continue
+		}
+		n += ew.left
+		w.earlySize -= int64(len(ew.series[i].Data) - ew.off[i])
+		ew.keys = slices.Delete(ew.keys, i, i+1)
+		ew.series = slices.Delete(ew.series, i, i+1)
+		ew.off = slices.Delete(ew.off, i, i+1)
+	}
+	return n
+}
+
+// placeEarly places the early samples of w for a commit, once the clock stamps start.
+func (w *logWriter) placeEarly(ctx context.Context) error {
+	if len(w.early) == 0 || w.stamps.started || w.stamps.stopped {
+		return nil
+	}
+	pieces, err := w.stamps.place(ctx, 0)
+	if err == nil {
+		_, err = w.landEarly(ctx, pieces)
+	}
+	return err
+}
+
+// sendUnsent appends to fr the stored stamps of the unsent samples of a streamed
+// writer, as one series per piece at its alignment, and keeps in unsent the samples
+// whose stamps the clock does not store yet. The writer of the clock can stream those
+// stamps before the samples go ahead of them, and a reader of the data alone drops that
+// frame.
+func (w *logWriter) sendUnsent(fr Frame) (Frame, error) {
+	if !w.streamed || len(w.stamps.unsent) == 0 {
+		return fr, nil
+	}
+	if w.stamps.misplaced {
+		w.stamps.unsent = w.stamps.unsent[:0]
+		return fr, nil
+	}
+	// kept is a new slice, so a failed read leaves unsent as it was.
+	kept := make([]piece, 0, len(w.stamps.unsent))
+	for _, u := range w.stamps.unsent {
+		stamps, err := w.e.stampSeries(u.clock, u.alignment, u.samples, u.from)
+		if err != nil {
+			return fr, err
+		}
+		k := uint32(stamps.Len())
+		if k > 0 {
+			fr = fr.Append(u.clock, stamps)
+		}
+		u.alignment, u.samples = u.alignment.AddSamples(k), u.samples-k
+		// A sample that is not ahead has a visible stamp, and so do the samples
+		// before it on its clock.
+		if u.samples > 0 && (w.stamps.ahead || u.clock != w.clock) {
+			kept = append(kept, u)
+		}
+	}
+	w.stamps.unsent = kept
+	return fr, nil
 }
 
 // cut sets cuts to 0 for each series of fr that the writer writes, and to -1 for the

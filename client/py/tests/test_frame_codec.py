@@ -864,6 +864,21 @@ class TestAgreement:
         )
         assert struct.unpack_from("<II", encoded, 7) == (1, 9)
 
+    def test_decodes_only_declared_clock(self) -> None:
+        """Should decode a frame from the Core that holds only a declared clock."""
+        # The first frame of a state that requests key 6 (float32), with clock 9
+        # declared and one stamp of it, as the Core encodes the stamps that it owes a
+        # streamer with no data beside them.
+        decoded = Codec(keys=[6], data_types=[sy.DataType.FLOAT32]).decode(
+            _hex(
+                "BE 01000000 09 09 01000000 09000000 01000000 09000000 0100000000000000"
+            )
+        )
+        assert list(decoded.keys) == [9]
+        assert decoded.series[0].data_type == sy.DataType.TIMESTAMP
+        assert decoded.series[0].clock == 9
+        assert list(decoded.series[0].to_numpy()) == [1]
+
     @pytest.mark.skipif(
         sys.maxsize < 2**32, reason="a 32-bit process cannot hold a 4 GiB series"
     )

@@ -1670,8 +1670,8 @@ var _ = Describe("Writer Behavior", func() {
 					}
 
 					It(
-						"Should drop a one-sample commit that no writer of the clock "+
-							"stamps at the write",
+						"Should store a one-sample commit that no writer of the clock "+
+							"stamps at the write, once the clock stamps it",
 						func(ctx SpecContext) {
 							db, reports := newReportsDB(ctx)
 							idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -1696,17 +1696,11 @@ var _ = Describe("Writer Behavior", func() {
 									db.Read(ctx, telem.TimeRangeMax, data),
 								).Get(data).Series
 							}
-							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
+							Expect(mustCommit(ctx, dw)).
+								To(Equal(10*telem.SecondTS + 1))
 							Expect(dw.Close(ctx)).To(Succeed())
-							Expect(reports).To(Receive(SatisfyAll(
-								MatchError(cesium.ErrSamplesDropped),
-								MatchError(ContainSubstring(
-									"channel <%d>: count 1:",
-									data,
-								)),
-							)))
 							Expect(reports).ToNot(Receive())
-							Expect(stored()).To(BeEmpty())
+							Expect(stored()).To(ConsistOf(MatchSeriesDataV[int64](1)))
 						},
 					)
 
@@ -4264,7 +4258,7 @@ var _ = Describe("Writer Behavior", func() {
 							cesium.WithErrorHandler(func(err error) { reports <- err }),
 						)
 					})
-					// dropped matches the report of a Close that dropped n samples of
+					// dropped matches the error of a Close that dropped n samples of
 					// key that a commit asked to store.
 					dropped := func(key cesium.ChannelKey, n int) types.GomegaMatcher {
 						return SatisfyAll(
@@ -4322,8 +4316,7 @@ var _ = Describe("Writer Behavior", func() {
 						end := 13*telem.SecondTS + 1
 						Expect(mustCommit(ctx, w)).To(Equal(end))
 						Expect(mustCommit(ctx, w)).To(Equal(end))
-						Expect(w.Close(ctx)).To(Succeed())
-						Expect(reports).To(Receive(dropped(disc1, 1)))
+						Expect(w.Close(ctx)).To(dropped(disc1, 1))
 						Expect(reports).ToNot(Receive())
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc1),
@@ -4349,9 +4342,8 @@ var _ = Describe("Writer Behavior", func() {
 						))
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
-						Expect(w.Close(ctx)).To(Succeed())
-						Expect(w.Close(ctx)).To(Succeed())
-						Expect(reports).To(Receive(dropped(disc2, 5)))
+						Expect(w.Close(ctx)).To(dropped(disc2, 5))
+						Expect(w.Close(ctx)).To(dropped(disc2, 5))
 						Expect(reports).ToNot(Receive())
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),
