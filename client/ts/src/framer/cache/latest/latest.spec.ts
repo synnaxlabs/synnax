@@ -857,7 +857,8 @@ describe("Latest", () => {
         core.advance(TimeSpan.milliseconds(100));
         await expect.poll(() => latest.value().series.length, POLL).toBe(110);
         await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
-        expect(core.streams(core.index.key)).toBe(false);
+        // A read of the time streams the clock, for samples that come without stamps.
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
       } finally {
         latest.close();
         await close();
