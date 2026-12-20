@@ -602,8 +602,7 @@ func (v *logView) close(c *logCursor) {
 // the use of each data cursor, so the read holds no count until its next call. When
 // keeps reports true, it keeps the Channels of v for the next call, as the type says,
 // and otherwise the next call loads v anew. A cursor keeps its place while its key
-// loads
-// the same Channel, and finds it again by stamp otherwise.
+// loads the same Channel, and finds it again by stamp otherwise.
 func (v *logView) park() {
 	keep := v.keeps()
 	for _, l := range v.loads {
