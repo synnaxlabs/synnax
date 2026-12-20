@@ -62,8 +62,13 @@ var _ = Describe("Repair of a bad part", func() {
 		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
 		db := MustSucceed(cesium.Open(ctx, "", opts()...))
 		stop := StartRun(db.Run)
-		chs := []cesium.Channel{{Key: idx, IsIndex: true, DataType: telem.TimestampT}}
-		series := []telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)}
+		chs := make([]cesium.Channel, 0, 1+channels)
+		chs = append(
+			chs,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+		)
+		series := make([]telem.Series, 0, 1+channels)
+		series = append(series, telem.NewSeriesSecondsTSV(10, 11, 12))
 		keys = make([]cesium.ChannelKey, channels)
 		for i := range keys {
 			keys[i] = cesium.ChannelKey(i + 2)

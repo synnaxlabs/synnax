@@ -72,35 +72,57 @@ func (c *Cache) Salvage(
 	}
 	records, missed, ok := s.records(keyOf)
 	lost.Unnamed = !ok
+	lost.count(missed, hp.Dead, kills)
+	yieldLive(records, hp.Dead, p.Generation, kills, yield)
+	return lost, nil
+}
+
+// count adds to l each record of missed that hp.Dead does not mark: to Keys when kills
+// accepts its key, and to Unnamed when it has no key.
+func (l *Lost) count(
+	missed []missed,
+	dead []byte,
+	kills func(key uint32) ([]state.Kill, bool),
+) {
 	for _, m := range missed {
-		if marked(hp.Dead, m.index) {
+		if marked(dead, m.index) {
 			continue
 		}
 		if !m.named {
-			lost.Unnamed = true
+			l.Unnamed = true
 		} else if _, ok := kills(m.key); ok {
-			lost.Keys[m.key]++
+			l.Keys[m.key]++
 		}
 	}
+}
+
+// yieldLive calls yield with each live record of records, a part that the switch of
+// generation wrote, in rising order of key and of identity.
+func yieldLive(
+	records []salvaged,
+	dead []byte,
+	generation uint64,
+	kills func(key uint32) ([]state.Kill, bool),
+	yield func(key uint32, record state.Segment),
+) {
 	slices.SortFunc(records, func(a, b salvaged) int {
 		return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.seg.ID, b.seg.ID))
 	})
 	for i := 0; i < len(records); {
-		key, j := records[i].key, i
+		key, j := records[i].key, i+1
 		for j < len(records) && records[j].key == key {
 			j++
 		}
 		if ks, ok := kills(key); ok {
 			marked := latestKills(ks)
 			for _, r := range records[i:j] {
-				if live(hp.Dead, r.index, p.Generation, key, r.seg.ID, marked) {
+				if live(dead, r.index, generation, key, r.seg.ID, marked) {
 					yield(key, r.seg)
 				}
 			}
 		}
 		i = j
 	}
-	return lost, nil
 }
 
 // salvage reads the records of one part that fails its checks.
@@ -168,56 +190,61 @@ func (s *salvage) records(
 	if !ok {
 		return nil, nil, false
 	}
-	ss, ps := secs[sectionSegs], secs[sectionPtrs]
-	sSize := uint64(partFormat.sizes[sectionSegs])
-	pSize := uint64(partFormat.sizes[sectionPtrs])
 	var (
 		out  []salvaged
 		miss []missed
 	)
-	for j := range ss.count {
+	for j := range secs[sectionSegs].count {
 		key, named := keyIn(spans, j)
-		skip := func() { miss = append(miss, missed{key: key, index: int(j), named: named}) }
-		at := ss.off + j*sSize
-		if !s.readable(at, at+sSize) {
-			skip()
-			continue
-		}
-		seg, first, err := partFormat.decodeSegment(s.b[at:])
-		if err != nil {
-			skip()
-			continue
-		}
-		end := ps.count
-		if j+1 < ss.count {
-			if !s.readable(at+sSize, at+2*sSize) {
-				skip()
-				continue
-			}
-			end = uint64(binary.LittleEndian.Uint32(s.b[at+sSize+20:]))
-		}
-		if first > end || end > ps.count ||
-			(end > first && !s.readable(ps.off+first*pSize, ps.off+end*pSize)) {
-			skip()
-			continue
-		}
-		if !named && seg.Version != 0 {
+		seg, ok := s.segment(secs, j)
+		if ok && !named && seg.Version != 0 {
 			key, named = keyOf(seg.ID)
 		}
-		if !named {
-			skip()
+		if !ok || !named {
+			miss = append(miss, missed{key: key, index: int(j), named: named})
 			continue
-		}
-		if end > first {
-			ptrs := make([]state.Pointer, end-first)
-			for i := range ptrs {
-				ptrs[i] = decodePointer(s.b[ps.off+(first+uint64(i))*pSize:])
-			}
-			seg.Pointers = state.NewPointers(ptrs...)
 		}
 		out = append(out, salvaged{key: key, index: int(j), seg: seg})
 	}
 	return out, miss, true
+}
+
+// segment returns segment record j with its pointers, and false when the bytes of the
+// record, of the record after it, or of its pointers do not read.
+func (s *salvage) segment(
+	secs [sectionCount + 1]section,
+	j uint64,
+) (state.Segment, bool) {
+	ss, ps := secs[sectionSegs], secs[sectionPtrs]
+	sSize := uint64(partFormat.sizes[sectionSegs])
+	pSize := uint64(partFormat.sizes[sectionPtrs])
+	at := ss.off + j*sSize
+	if !s.readable(at, at+sSize) {
+		return state.Segment{}, false
+	}
+	seg, first, err := partFormat.decodeSegment(s.b[at:])
+	if err != nil {
+		return state.Segment{}, false
+	}
+	end := ps.count
+	if j+1 < ss.count {
+		if !s.readable(at+sSize, at+2*sSize) {
+			return state.Segment{}, false
+		}
+		end = uint64(binary.LittleEndian.Uint32(s.b[at+sSize+20:]))
+	}
+	if first > end || end > ps.count ||
+		(end > first && !s.readable(ps.off+first*pSize, ps.off+end*pSize)) {
+		return state.Segment{}, false
+	}
+	if end > first {
+		ptrs := make([]state.Pointer, end-first)
+		for i := range ptrs {
+			ptrs[i] = decodePointer(s.b[ps.off+(first+uint64(i))*pSize:])
+		}
+		seg.Pointers = state.NewPointers(ptrs...)
+	}
+	return seg, true
 }
 
 // table reads the header and the chunks of the part, and returns its section table:
@@ -227,21 +254,9 @@ func (s *salvage) records(
 // proven, or the header names another file.
 func (s *salvage) table() ([]byte, bool) {
 	sector := s.b[:sectorSize]
-	sectorRead, sectorOK := s.load(0, sectorSize, func() (err error) {
-		s.h, err = partFormat.decodeSectorOf(sector, s.p.Length, s.p.ID)
-		if err == nil {
-			err = s.p.check(s.h, s.db)
-		}
-		return err
-	})
-	if !sectorOK {
-		if sectorRead && partFormat.checkSector(sector, s.p.ID) == nil {
-			return nil, false
-		}
-		var ok bool
-		if s.h, ok = layoutOf(s.p, s.db); !ok {
-			return nil, false
-		}
+	sectorRead, sectorOK, ok := s.header()
+	if !ok {
+		return nil, false
 	}
 	_, primary := s.load(s.h.chunks, s.h.length, func() error { return nil })
 	_, copied := s.load(sectorSize, bodyStart, func() error { return nil })
@@ -290,6 +305,29 @@ func (s *salvage) table() ([]byte, bool) {
 		return copyOf, true
 	}
 	return nil, false
+}
+
+// header sets the header of the part from its header sector when the sector passes, and
+// else from the record of the part in its head. It reports whether the sector read and
+// whether it passed, and false when the sector passes its checksum but names another
+// file, or no layout fits the length of the part.
+func (s *salvage) header() (sectorRead, sectorOK, ok bool) {
+	sector := s.b[:sectorSize]
+	sectorRead, sectorOK = s.load(0, sectorSize, func() (err error) {
+		s.h, err = partFormat.decodeSectorOf(sector, s.p.Length, s.p.ID)
+		if err == nil {
+			err = s.p.check(s.h, s.db)
+		}
+		return err
+	})
+	if sectorOK {
+		return true, true, true
+	}
+	if sectorRead && partFormat.checkSector(sector, s.p.ID) == nil {
+		return true, false, false
+	}
+	s.h, ok = layoutOf(s.p, s.db)
+	return sectorRead, false, ok
 }
 
 var errChunk = partFormat.corrupt("chunk fails its check")
