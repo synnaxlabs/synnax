@@ -25,6 +25,7 @@ import synnax as sy
 from console.console import Console
 from framework import resources
 from framework.models import STATUS
+from framework.proxy import SeverableProxy
 from framework.test_case import Config, TestCase, param
 
 
@@ -38,12 +39,12 @@ class ConsoleCase(TestCase):
 
     playwright: Playwright | None
     browser: Browser
-    context: BrowserContext
     page: Page
     headed: bool
-    default_timeout: int
-    default_nav_timeout: int
     console: Console
+    proxied: bool = False
+    """Connect each Console to the Core through a proxy of its own, in ``proxies``. The
+    ``round_trip_ms`` parameter sets it too, and delays each proxy by that much."""
 
     @classmethod
     def resources(cls) -> frozenset[str]:
@@ -52,6 +53,10 @@ class ConsoleCase(TestCase):
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self.playwright = None
+        # One context for each open Console, the test's own first.
+        self._contexts: list[BrowserContext] = []
+        # One proxy for each open Console, in the same order, when the case is proxied.
+        self.proxies: list[SeverableProxy] = []
         self._cleanup_pages: list[str] = []
         self._project: sy.Project | None = None
 
@@ -74,8 +79,6 @@ class ConsoleCase(TestCase):
     def _launch_browser(self) -> None:
         headed = param(self.params, "headed", self.options.headed)
         slow_mo = param(self.params, "slow_mo", self.options.slow_mo)
-        default_timeout = param(self.params, "default_timeout", 15000)
-        default_nav_timeout = param(self.params, "default_nav_timeout", 15000)
 
         self.log(f"Opening browser in {'headed' if headed else 'headless'} mode")
         self.playwright = sync_playwright().start()
@@ -91,61 +94,81 @@ class ConsoleCase(TestCase):
         self.browser = browser_engine.launch(
             headless=not headed, slow_mo=slow_mo, args=launch_args
         )
-        self.context = self.browser.new_context(
+        self.page = self._open_page()
+
+    def _open_page(self) -> Page:
+        """Open a page in a context of its own, which shares no login or session state
+        with the other pages, and start its trace."""
+        context = self.browser.new_context(
             permissions=["clipboard-read", "clipboard-write"],
         )
+        self._contexts.append(context)
 
         # Tracing is started immediately so that a partial trace is captured even
         # if setup itself fails. The trace is discarded on pass and persisted to
         # the results directory on FAILED / TIMEOUT / KILLED outcomes.
-        self.context.tracing.start(
+        context.tracing.start(
             name=self.name,
             screenshots=True,
             snapshots=True,
             sources=True,
         )
 
-        self.page = self.context.new_page()
-
-        self.page.set_default_timeout(default_timeout)
-        self.page.set_default_navigation_timeout(default_nav_timeout)
+        page = context.new_page()
+        page.set_default_timeout(param(self.params, "default_timeout", 15000))
+        page.set_default_navigation_timeout(
+            param(self.params, "default_nav_timeout", 15000)
+        )
+        return page
 
     def _goto_console(self, host: str | None = None, port: int | None = None) -> None:
         """Navigate to the Console, falling back to the dev server when the
         Core lacks an embedded Console. ``host`` and ``port`` default to the
         Core's."""
+        self.console = self._load_console(self.page, host=host, port=port)
+
+    def _load_console(
+        self, page: Page, *, host: str | None = None, port: int | None = None
+    ) -> Console:
         host = host or self.synnax_connection.server_address
         port = port or self.synnax_connection.port
+        round_trip_ms = param(self.params, "round_trip_ms", 0)
+        if self.proxied or round_trip_ms > 0:
+            # A browser Console talks only to the address that served it, so the page
+            # loads through the proxy too.
+            proxy = SeverableProxy(target_host=host, target_port=port)
+            self.proxies.append(proxy)
+            proxy.delay(round_trip_ms * sy.TimeSpan.MILLISECOND)
+            host, port = proxy.listen_host, proxy.port
 
         # A plain request finds the Console's port without a page load in the browser.
         with urlopen(f"http://{host}:{port}/", timeout=5) as res:
             if b"core built without embedded console" in res.read().lower():
                 # The dev Console connects to the Core whose port this key holds.
-                self.page.add_init_script(
+                page.add_init_script(
                     f"localStorage.setItem('synnax-dev-connection-port', '{port}')"
                 )
                 port = 5173
-        self.page.goto(f"http://{host}:{port}/", timeout=20000)
+        page.goto(f"http://{host}:{port}/", timeout=20000)
 
         self.log(f"Console found on port {port}")
-        self.console = Console(
-            page=self.page, client=self.client, results_dir=self.results_dir
-        )
+        return Console(page=page, client=self.client, results_dir=self.results_dir)
 
-    def _log_in(self) -> None:
+    def _log_in(self, page: Page | None = None) -> None:
+        page = page or self.page
         username = self.synnax_connection.username
         password = self.synnax_connection.password
 
-        self.page.get_by_label("Username", exact=True).wait_for(
+        page.get_by_label("Username", exact=True).wait_for(
             state="visible", timeout=5000
         )
-        username_input = self.page.get_by_label("Username", exact=True).first
+        username_input = page.get_by_label("Username", exact=True).first
         username_input.fill(username)
 
-        password_input = self.page.get_by_label("Password", exact=True).first
+        password_input = page.get_by_label("Password", exact=True).first
         password_input.fill(password)
 
-        self.page.get_by_role("button", name="Log in").click(timeout=2000)
+        page.get_by_role("button", name="Log in").click(timeout=2000)
 
     def _bootstrap_project(self) -> None:
         # Each test runs in its own project so tests never inherit one another's open
@@ -171,6 +194,22 @@ class ConsoleCase(TestCase):
         self.console.close_all_tabs()
         self.console.notifications.close_connection()
 
+    def open_console(self) -> Console:
+        """Open one more Console on the test's project, as a second person would. It
+        logs in on its own and shows the panel that the first Console shows.
+
+        :returns: The new Console, which closes with the test.
+        """
+        if self._project is None:
+            raise RuntimeError("setup() makes the project that a new Console opens")
+        page = self._open_page()
+        console = self._load_console(page)
+        self._log_in(page)
+        console.access.bootstrap_project = self._project.name
+        console.project.select_bootstrap(self._project.name)
+        console.notifications.close_connection()
+        return console
+
     def teardown(self) -> None:
         if self._cleanup_pages:
             try:
@@ -189,20 +228,24 @@ class ConsoleCase(TestCase):
         # Stopping the driver also closes every browser it launched.
         if self.playwright is not None:
             self.playwright.stop()
+        for proxy in self.proxies:
+            proxy.close()
 
     def _stop_tracing(self) -> None:
-        failed_states = (STATUS.FAILED, STATUS.TIMEOUT, STATUS.KILLED)
-        try:
-            if self._status in failed_states:
-                trace_path = str(self.results_dir / "trace.zip")
-                self.context.tracing.stop(path=trace_path)
-                self.log(f"Trace saved: {trace_path}")
-            else:
-                self.context.tracing.stop()
-        except Exception as e:
-            # Tracing teardown must never break test teardown. The trace is a debugging
-            # aid, not a correctness requirement.
-            self.log(f"Failed to stop trace: {e}")
+        failed = self._status in (STATUS.FAILED, STATUS.TIMEOUT, STATUS.KILLED)
+        for i, context in enumerate(self._contexts, start=1):
+            try:
+                if failed:
+                    name = "trace.zip" if i == 1 else f"trace_console_{i}.zip"
+                    trace_path = str(self.results_dir / name)
+                    context.tracing.stop(path=trace_path)
+                    self.log(f"Trace saved: {trace_path}")
+                else:
+                    context.tracing.stop()
+            except Exception as e:
+                # Tracing teardown must never break test teardown. The trace is a
+                # debugging aid, not a correctness requirement.
+                self.log(f"Failed to stop trace: {e}")
 
     def determine_browser(self, playwright: Playwright) -> BrowserType:
         """

@@ -10,6 +10,7 @@
 import contextlib
 import socket
 import threading
+import time
 from collections.abc import Iterator
 
 import psutil
@@ -151,6 +152,51 @@ class TestSeverableProxy:
             proxy.sever()
             assert target.closed.wait(timeout=5)
             assert target.received == [b"ping"]
+
+    def test_should_add_the_delay_to_a_round_trip(self, proxy: SeverableProxy) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.delay(0.3)
+            start = time.monotonic()
+            assert _round_trip(conn, b"slow") == b"slow"
+            assert time.monotonic() - start >= 0.3
+            proxy.delay(0)
+            start = time.monotonic()
+            assert _round_trip(conn, b"fast") == b"fast"
+            assert time.monotonic() - start < 0.3
+
+    def test_should_keep_the_bandwidth_when_delayed(
+        self, proxy: SeverableProxy
+    ) -> None:
+        """Should hold each chunk for its own delay, not one chunk after another."""
+        with _connect(proxy) as conn:
+            proxy.delay(0.4)
+            start = time.monotonic()
+            for i in range(10):
+                conn.sendall(str(i).encode())
+                # Keep the chunks apart, so that the proxy reads them one by one.
+                time.sleep(0.02)
+            got = b""
+            while len(got) < 10:
+                got += conn.recv(1024)
+            assert got == b"0123456789"
+            # One after another, the ten chunks would take 2 s in each direction.
+            assert time.monotonic() - start < 1.5
+
+    def test_should_keep_the_order_when_a_delay_ends(
+        self, proxy: SeverableProxy
+    ) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.delay(0.4)
+            conn.sendall(b"first")
+            time.sleep(0.05)
+            proxy.delay(0)
+            conn.sendall(b"second")
+            got = b""
+            while len(got) < 11:
+                got += conn.recv(1024)
+            assert got == b"firstsecond"
 
     def test_should_drop_a_link_whose_target_refuses(self) -> None:
         # The proxy takes its port before the target port is freed, so the OS cannot
