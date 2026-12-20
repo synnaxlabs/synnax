@@ -43,7 +43,13 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 			db.hiddenClock(key)
 	})
 	if len(keys) == 0 {
-		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
+		retried := lo.Filter(asked, func(key ChannelKey, _ int) bool {
+			return db.mu.deleting.Contains(key)
+		})
+		for _, key := range retried {
+			delete(db.mu.removeFailed, key)
+		}
+		if len(retried) > 0 {
 			db.engine.askDelete()
 		}
 		return nil
@@ -63,6 +69,13 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 		db.mu.skippedDirs.Remove(key)
 		db.mu.torn.Remove(key)
 		db.mu.deleting.Add(key)
+	}
+	// The delete asks again for the removal of each key of asked that a failed removal
+	// left, as well as of keys.
+	for _, key := range asked {
+		if db.mu.deleting.Contains(key) {
+			delete(db.mu.removeFailed, key)
+		}
 	}
 	db.deletes.Add(1)
 	db.engine.askDelete()
@@ -110,7 +123,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			used, err := db.usedInParts(key, kills)
 			if err != nil {
 				pending.Remove(key)
-				db.errorHandler(removeFailedError(key, err))
+				db.failRemoval(key, err)
 				continue
 			}
 			if used {
@@ -138,25 +151,105 @@ func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 	sequence, err := db.dropKey(key)
 	if dropped = err == nil; dropped {
 		err = db.removeDropped(ctx, key, sequence)
-		db.mu.Lock()
+	}
+	stopped := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err())
+	db.mu.Lock()
+	if dropped {
 		db.mu.deleting.Remove(key)
 		if err != nil && !errors.Is(err, errUnsynced) {
 			db.mu.torn.Add(key)
 		}
-		db.mu.Unlock()
 	}
+	if err == nil {
+		delete(db.mu.removeFailed, key)
+	} else if !stopped {
+		err = removeFailedError(key, err)
+		db.mu.removeFailed[key] = err
+	}
+	db.signalRemoved()
+	db.mu.Unlock()
 	switch {
 	case err == nil:
-	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+	case stopped:
 		db.L.Debug(
 			"removal of a deleted channel stopped with Run; the next Open removes its "+
 				"directory",
 			zap.Uint32("key", key),
 		)
 	default:
-		db.errorHandler(removeFailedError(key, err))
+		db.errorHandler(err)
 	}
 	return dropped
+}
+
+// failRemoval keeps the failed removal err of key for WaitRemoved, and sends it to the
+// error handler.
+func (db *DB) failRemoval(key ChannelKey, err error) {
+	err = removeFailedError(key, err)
+	db.mu.Lock()
+	db.mu.removeFailed[key] = err
+	db.signalRemoved()
+	db.mu.Unlock()
+	db.errorHandler(err)
+}
+
+// signalRemoved wakes each WaitRemoved. The caller holds db.mu.
+func (db *DB) signalRemoved() {
+	close(db.mu.removed)
+	db.mu.removed = make(chan struct{})
+}
+
+// WaitRemoved returns nil once the removal by Run ended for each key of keys. It
+// returns at once for a key with no pending removal, and a key whose directory a
+// removal left after its Drop counts as done. A read that still uses the files of a key
+// keeps its directory until the read ends, and a failure of that later removal goes
+// only to the error handler. It returns the failed removal of a key of keys, marked
+// with ErrRemoveFailed, until a later delete of the key asks for its removal again. A
+// failed removal of another key does not end the wait. It returns an error when Run
+// returns before the removals end, and ctx.Err() when ctx ends. On the old layout it
+// returns nil.
+func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
+	if db.engine == nil {
+		return nil
+	}
+	for {
+		db.mu.RLock()
+		done, err := db.removalsDone(keys)
+		changed := db.mu.removed
+		db.mu.RUnlock()
+		if done {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// removalsDone reports whether the removals of keys ended, and returns the failed
+// removal of a key, or an error when Run returned first. The caller holds db.mu.
+func (db *DB) removalsDone(keys []ChannelKey) (bool, error) {
+	var pending []ChannelKey
+	for _, key := range keys {
+		if err, failed := db.mu.removeFailed[key]; failed {
+			return true, err
+		}
+		if db.mu.deleting.Contains(key) {
+			pending = append(pending, key)
+		}
+	}
+	if len(pending) == 0 {
+		return true, nil
+	}
+	if db.mu.runEnded {
+		return true, errors.Newf(
+			"run returned before the removal of the files of channels %v",
+			pending,
+		)
+	}
+	return false, nil
 }
 
 // usedInParts reports whether a part holds a live record of another key on the deleted
@@ -250,9 +343,9 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 
 // removeLogDir removes the channel directory name from fs, with the files in it, and
 // reports whether it kept the directory. It keeps the files of an undone pointer log
-// layout, as a delete on the old layout does, and then syncs the directory so that the
-// removals of the other files last. A failed sync is marked with errUnsynced. A missing
-// directory counts as removed.
+// layout, as a delete on the old layout does, and the segment files that a repair set
+// aside, and then syncs the directory so that the removals of the other files last. A
+// failed sync is marked with errUnsynced. A missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	entries, err := fs.List(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -261,13 +354,14 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if !slices.ContainsFunc(entries, func(e xfs.FileInfo) bool {
-		return undoneFile(e.Name())
-	}) {
+	keep := func(e xfs.FileInfo) bool {
+		return undoneFile(e.Name()) || unrecoveredFile(e.Name())
+	}
+	if !slices.ContainsFunc(entries, keep) {
 		return false, fs.Remove(name)
 	}
 	for _, e := range entries {
-		if undoneFile(e.Name()) {
+		if keep(e) {
 			continue
 		}
 		if err = fs.Remove(path.Join(name, e.Name())); err != nil {

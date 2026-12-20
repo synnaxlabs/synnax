@@ -235,17 +235,27 @@ func (c *collector) reachPatch(owner resolution.Type, f resolution.Field) error 
 			owner.QualifiedName, f.Name,
 		)
 	}
-	if t, ok := patchable(f.Type, c.table); ok {
-		if !document(t) && len(markedFields(t, c.table)) > 0 {
-			return errors.Newf(
-				"%s.%s: a struct with @patch fields must be a list entry",
-				owner.QualifiedName, f.Name,
-			)
-		}
-		c.queue = append(c.queue, demand{typ: t, patched: true})
-	} else if t, ok := keyedList(f.Type, c.table); ok {
-		c.queue = append(c.queue, demand{typ: t, patched: true, keyed: true})
+	t, held := patchable(f.Type, c.table)
+	var keyed bool
+	if !held {
+		t, keyed = keyedList(f.Type, c.table)
 	}
+	if !held && !keyed {
+		return nil
+	}
+	if len(resolution.NonDefaultedTypeParams(resolution.TypeParams(t.Form))) > 0 {
+		return errors.Newf(
+			"%s.%s: path actions do not support a generic struct",
+			owner.QualifiedName, f.Name,
+		)
+	}
+	if held && !document(t) && len(markedFields(t, c.table)) > 0 {
+		return errors.Newf(
+			"%s.%s: a struct with @patch fields must be a list entry",
+			owner.QualifiedName, f.Name,
+		)
+	}
+	c.queue = append(c.queue, demand{typ: t, patched: true, keyed: keyed})
 	return nil
 }
 
@@ -329,10 +339,8 @@ func patchable(
 	if !ok || omit.IsSkipped(typ, "go") || handJSON(typ) {
 		return resolution.Type{}, false
 	}
-	switch form := typ.Form.(type) {
-	case resolution.StructForm:
-		return typ, !form.IsGeneric()
-	case resolution.UnionForm:
+	switch typ.Form.(type) {
+	case resolution.StructForm, resolution.UnionForm:
 		return typ, true
 	default:
 		return resolution.Type{}, false
@@ -383,8 +391,8 @@ func keyField(
 // keyName names the field that identifies a list entry. HashContent leaves it out.
 const keyName = "key"
 
-// handJSON reports whether t has a hand-written Go JSON decoder. Only a whole set runs
-// the decoder, so a path cannot go into t.
+// handJSON reports whether Go writes t to JSON by hand and not as its fields. Only a
+// whole set runs the decoder, so a path cannot go into t.
 func handJSON(t resolution.Type) bool {
 	return domain.GetStringFromType(t, "go", "json") == "hand"
 }

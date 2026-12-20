@@ -60,6 +60,7 @@ class Harness:
             STATUS_DIR=str(self.status_dir),
             SUDO_LOG=str(self.sudo_log),
             APT_CONF_FILE=str(self.apt_conf),
+            DPKG_UPDATES_DIR=str(path / "updates"),
             APT_SOURCES_DIR=str(self.apt_sources),
             REAL_TIMEOUT=real_timeout,
         )
