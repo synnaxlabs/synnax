@@ -306,14 +306,20 @@ Read State::read_series(const types::ChannelKey key) {
         read.first = it->second.ingested - it->second.series.size();
     read.data = std::move(data);
     if (!ok) return read;
-    std::vector<std::uint32_t> clocks;
-    for (const auto &s: read.data.series)
-        if (s.clock != 0 && std::ranges::find(clocks, s.clock) == clocks.end())
-            clocks.push_back(s.clock);
-    for (const auto clock: clocks) {
-        auto t = this->read_value(clock).first;
-        for (auto &s: t.series)
-            read.time.series.push_back(std::move(s));
+    const auto &series = read.data.series;
+    for (size_t i = 0; i < series.size(); i++) {
+        const auto clock = series[i].clock;
+        if (clock == 0) continue;
+        const auto earlier = series.begin() + static_cast<std::ptrdiff_t>(i);
+        if (std::ranges::any_of(series.begin(), earlier, [clock](const auto &s) {
+                return s.clock == clock;
+            }))
+            continue;
+        const auto it = this->reads.find(clock);
+        if (it == this->reads.end()) continue;
+        read.time.series.reserve(read.time.series.size() + it->second.series.size());
+        for (const auto &t: it->second.series)
+            read.time.series.push_back(t->deep_copy());
     }
     read.ok = true;
     return read;

@@ -89,7 +89,7 @@ type buffer struct {
 
 // first returns the ingest number of the first series in b. Series are numbered from 0
 // in the order they were ingested.
-func (b buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
+func (b *buffer) first() uint64 { return b.ingested - uint64(len(b.Series)) }
 
 // group holds what the state knows of a Group while the program runs.
 type group struct {
@@ -109,7 +109,8 @@ type group struct {
 
 // ProgramState manages channel I/O buffers and the time groups of the outputs.
 type ProgramState struct {
-	reads map[uint32]buffer
+	// reads holds each buffer by pointer, so Ingest and ClearReads change it in place.
+	reads map[uint32]*buffer
 	// writes holds this cycle's samples, except the writes that unstamped holds.
 	writes map[uint32]telem.Series
 	// unstamped holds body writes to grouped channels, and every write to an index,
@@ -133,8 +134,8 @@ type ProgramState struct {
 	// held holds the newest series of each channel that the newest series of its clock
 	// does not hold. ClearReads fills it again on each call.
 	held []heldSeries
-	// timed holds the keys of the time buffers that ClearReads trims after the others.
-	timed []uint32
+	// timed holds the time buffers that ClearReads trims after the others.
+	timed []timedBuffer
 	// names holds the name of each channel that a digest names.
 	names map[uint32]string
 	// dataTypes holds the data type of each channel that a digest names.
@@ -149,7 +150,7 @@ type ProgramState struct {
 // program's outputs. A write to a channel in no group goes out with no time.
 func NewProgramState(digests []Digest, groups []Group) *ProgramState {
 	ps := &ProgramState{
-		reads:     make(map[uint32]buffer),
+		reads:     make(map[uint32]*buffer),
 		writes:    make(map[uint32]telem.Series),
 		unstamped: make(map[uint32]telem.Series),
 		positions: make(map[uint32][]position),
@@ -185,9 +186,12 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			continue
 		}
 		b := ps.reads[key]
+		if b == nil {
+			b = &buffer{}
+			ps.reads[key] = b
+		}
 		b.MultiSeries = b.Append(fr.RawSeriesAt(rawI))
 		b.ingested++
-		ps.reads[key] = b
 	}
 }
 
@@ -542,6 +546,12 @@ type heldSeries struct {
 	bounds telem.AlignmentBounds
 }
 
+// timedBuffer is the buffer of a clock, which ClearReads trims after the others.
+type timedBuffer struct {
+	clock uint32
+	b     *buffer
+}
+
 // ClearReads clears accumulated channel read buffers. It keeps the newest series of
 // each channel, and each time series that holds the newest series of a channel on its
 // clock.
@@ -561,15 +571,16 @@ func (ps *ProgramState) ClearReads() {
 		last := b.Series[n-1]
 		if last.Clock == key {
 			if n > 1 {
-				ps.timed = append(ps.timed, key)
+				ps.timed = append(ps.timed, timedBuffer{clock: key, b: b})
 			}
 			continue
 		}
 		if last.Clock != 0 {
 			if last.Clock != lastClock {
 				lastClock, newest = last.Clock, telem.AlignmentBounds{}
-				if times := ps.reads[last.Clock].Series; len(times) > 0 {
-					newest = times[len(times)-1].AlignmentBounds()
+				if times := ps.reads[last.Clock]; times != nil &&
+					len(times.Series) > 0 {
+					newest = times.Series[len(times.Series)-1].AlignmentBounds()
 				}
 			}
 			if bounds := last.AlignmentBounds(); !within(newest, bounds) {
@@ -577,13 +588,18 @@ func (ps *ProgramState) ClearReads() {
 			}
 		}
 		if n > 1 {
-			ps.reads[key] = keep(b, nil)
+			keep(b, nil)
 		}
 	}
-	for _, key := range ps.timed {
-		ps.reads[key] = keep(ps.reads[key], func(time telem.Series) bool {
+	for _, t := range ps.timed {
+		if len(ps.held) == 0 {
+			keep(t.b, nil)
+			continue
+		}
+		keep(t.b, func(time telem.Series) bool {
+			bounds := time.AlignmentBounds()
 			for _, h := range ps.held {
-				if h.clock == key && within(time.AlignmentBounds(), h.bounds) {
+				if h.clock == t.clock && within(bounds, h.bounds) {
 					return true
 				}
 			}
@@ -592,9 +608,9 @@ func (ps *ProgramState) ClearReads() {
 	}
 }
 
-// keep returns b with its newest series and each older series that kept accepts. A nil
+// keep leaves in b its newest series and each older series that kept accepts. A nil
 // kept accepts none.
-func keep(b buffer, kept func(telem.Series) bool) buffer {
+func keep(b *buffer, kept func(telem.Series) bool) {
 	newest, n := len(b.Series)-1, 0
 	for i, s := range b.Series {
 		if i < newest && (kept == nil || !kept(s)) {
@@ -608,7 +624,6 @@ func keep(b buffer, kept func(telem.Series) bool) buffer {
 	if cap(b.Series) > clearReadsReallocThreshold {
 		b.Series = slices.Clone(b.Series)
 	}
-	return b
 }
 
 // within reports whether outer holds inner.
@@ -616,19 +631,13 @@ func within(outer, inner telem.AlignmentBounds) bool {
 	return outer.Lower <= inner.Lower && inner.Upper <= outer.Upper
 }
 
-// holds reports whether the alignment bounds of time hold bounds.
-func holds(time telem.Series, bounds telem.AlignmentBounds) bool {
-	b := time.AlignmentBounds()
-	return b.Lower <= bounds.Lower && bounds.Upper <= b.Upper
-}
-
 // ReadValue reads a single value from a channel (for WASM runtime bindings).
 func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
-	ms, ok := ps.reads[key]
-	if !ok || len(ms.Series) == 0 {
+	ms := ps.reads[key]
+	if ms == nil || len(ms.Series) == 0 {
 		return telem.Series{}, false
 	}
-	return ms.Series[len(ms.Series)-1], ok
+	return ms.Series[len(ms.Series)-1], true
 }
 
 // writeValue buffers a value that a function body writes to key, converted to the data

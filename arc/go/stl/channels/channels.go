@@ -14,7 +14,6 @@ package channels
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -267,9 +266,13 @@ func (s *source) rebindTo(key uint32) {
 // channel.
 func (s *source) skipBuffered() {
 	b := s.state.reads[s.currKey]
+	if b == nil {
+		s.cursor = 0
+		return
+	}
 	s.cursor = b.ingested
-	if len(b.Series) > 0 {
-		s.raise(b.Series[len(b.Series)-1])
+	if n := len(b.Series); n > 0 {
+		s.raise(b.Series[n-1].Clock, b.Series[n-1].AlignmentBounds().Upper)
 	}
 }
 
@@ -281,21 +284,20 @@ func (s *source) marked(ser telem.Series) bool {
 		lower < s.mark
 }
 
-// raise moves the mark to the end of ser when ser is on another clock, in another
-// stretch, or ends after the mark.
-func (s *source) raise(ser telem.Series) {
-	end := ser.AlignmentBounds().Upper
-	if ser.Clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
+// raise moves the mark to end, the end of a series on clock, when the series is on
+// another clock, in another stretch, or ends after the mark.
+func (s *source) raise(clock uint32, end telem.Alignment) {
+	if clock != s.markClock || end.DomainIndex() != s.mark.DomainIndex() ||
 		end > s.mark {
-		s.mark, s.markClock = end, ser.Clock
+		s.mark, s.markClock = end, clock
 	}
 }
 
-// take moves the cursor past ser, whose ingest number is number, and raises the mark to
-// its end.
-func (s *source) take(number uint64, ser telem.Series) {
+// take moves the cursor past ser, whose ingest number is number and whose alignment
+// bounds are ab, and raises the mark to its end.
+func (s *source) take(number uint64, ser telem.Series, ab telem.AlignmentBounds) {
 	s.cursor = number + 1
-	s.raise(ser)
+	s.raise(ser.Clock, ab.Upper)
 }
 
 // Reset moves the cursor past every buffered series and the entry stamp to the current
@@ -317,14 +319,18 @@ func (s *source) Next(ctx node.Context) {
 		return
 	}
 	data := s.state.reads[s.currKey]
+	if data == nil {
+		return
+	}
 	first := data.first()
 	for i, ser := range data.Series {
 		number := first + uint64(i)
 		if number < s.cursor {
 			continue
 		}
+		ab := ser.AlignmentBounds()
 		if s.marked(ser) {
-			s.take(number, ser)
+			s.take(number, ser, ab)
 			continue
 		}
 		var (
@@ -336,49 +342,58 @@ func (s *source) Next(ctx node.Context) {
 			n := int(ser.Len())
 			timeSeries = telem.Arrange(ctx.ReserveStamps(n), n, 1*telem.NanosecondTS)
 			timeSeries.Alignment = ser.Alignment
-		} else if out, timeSeries, ok = s.alignToClock(number, ser); !ok {
+		} else if out, timeSeries, ok = s.alignToClock(number, ser, ab); !ok {
 			continue
 		}
 		var err error
 		if out, err = telem.Convert(out, s.dataType); err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
-			s.take(number, ser)
+			s.take(number, ser, ab)
 			continue
 		}
 		*s.Output(0) = out
 		*s.OutputTime(0) = timeSeries
-		s.take(number, ser)
+		s.take(number, ser, ab)
 		s.Emit(ctx, 0)
 		return
 	}
 }
 
-// alignToClock returns ser, whose ingest number is number, and its timestamps from the
-// series of its clock that holds it, trimmed to the samples at or after the entry
-// stamp. It returns false when no series of the clock holds ser, and the next series of
-// the channel may fire. It also returns false, and takes ser, when no sample is at or
-// after the entry stamp.
+// alignToClock returns ser, whose ingest number is number and whose alignment bounds
+// are ab, and its timestamps from the series of its clock that holds it, trimmed to the
+// samples at or after the entry stamp. It returns false when no series of the clock
+// holds ser, and the next series of the channel may fire. It also returns false, and
+// takes ser, when no sample is at or after the entry stamp.
 func (s *source) alignToClock(
 	number uint64,
 	ser telem.Series,
+	ab telem.AlignmentBounds,
 ) (telem.Series, telem.Series, bool) {
-	ab := ser.AlignmentBounds()
 	// Match by alignment, not position: a clock also buffers the time of other
 	// channels' series, and a data series can cover only part of the time series that
 	// holds it. A time series with the same bounds wins over one that holds it: an
 	// averaged result is one sample at the first alignment of a wider input.
-	times := s.state.reads[ser.Clock].Series
-	i := slices.IndexFunc(times, func(t telem.Series) bool {
-		return t.AlignmentBounds() == ab
-	})
-	if i == -1 {
-		i = slices.IndexFunc(times, func(t telem.Series) bool { return holds(t, ab) })
-	}
-	if i == -1 {
+	times := s.state.reads[ser.Clock]
+	if times == nil {
 		return telem.Series{}, telem.Series{}, false
 	}
-	timeSeries := times[i]
-	if timeSeries.AlignmentBounds() != ab {
+	same, holder := -1, -1
+	for i, t := range times.Series {
+		bounds := t.AlignmentBounds()
+		if bounds == ab {
+			same = i
+			break
+		}
+		if holder == -1 && within(bounds, ab) {
+			holder = i
+		}
+	}
+	var timeSeries telem.Series
+	switch {
+	case same != -1:
+		timeSeries = times.Series[same]
+	case holder != -1:
+		timeSeries = times.Series[holder]
 		var (
 			density = int64(timeSeries.DataType.Density())
 			start   = int64(ser.Alignment-timeSeries.Alignment) * density
@@ -386,10 +401,12 @@ func (s *source) alignToClock(
 		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
 		timeSeries.Alignment = ser.Alignment
 		timeSeries.TimeRange = ser.TimeRange
+	default:
+		return telem.Series{}, telem.Series{}, false
 	}
 	first := firstAtOrAfter(timeSeries, s.entryStamp)
 	if first == int(ser.Len()) {
-		s.take(number, ser)
+		s.take(number, ser, ab)
 		return telem.Series{}, telem.Series{}, false
 	}
 	out := ser
