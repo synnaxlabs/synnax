@@ -306,11 +306,7 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	snapshot, err := r.pickHead()
 	if errors.Is(err, errHeadsLost) {
-		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
-		if err = rp.listLost(); err != nil {
-			return nil, err
-		}
-		return rp, nil
+		return openLost(o, r)
 	}
 	if err != nil || snapshot == nil {
 		return nil, err
@@ -348,6 +344,16 @@ func openRepair(o *options) (*repairer, error) {
 		return nil, err
 	}
 	if err = rp.unindex(snapshot); err != nil {
+		return nil, err
+	}
+	return rp, nil
+}
+
+// openLost returns the repairer of a root that holds segment or part files and no head
+// or log of its database.
+func openLost(o *options, r *recovery) (*repairer, error) {
+	rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+	if err := rp.listLost(); err != nil {
 		return nil, err
 	}
 	return rp, nil

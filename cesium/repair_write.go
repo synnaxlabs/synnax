@@ -255,9 +255,9 @@ func (rp *repairer) setAsideParts() error {
 // set aside, so only that file leaves its database at an undo.
 func asideStem(name string) string {
 	base := name
-	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
-		if _, err := strconv.ParseUint(name[dot+1:], 10, 64); err == nil {
-			base = name[:dot]
+	if head, tail, ok := strings.CutLast(name, "."); ok {
+		if _, err := strconv.ParseUint(tail, 10, 64); err == nil {
+			base = head
 		}
 	}
 	if stem, ok := strings.CutSuffix(base, unrecoveredSuffix); ok &&
