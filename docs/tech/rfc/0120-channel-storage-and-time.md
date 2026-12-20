@@ -530,8 +530,13 @@ names no clock key.
   the writer of the clock streams the rest later in a frame of its own. The write tap
   and each streamer keep the time series of an owed clock until they reach the end of
   that data series. A reader stops being owed the clock at that end, when the time
-  series of the clock start a later domain, or when the reader changes its keys. The
-  encoder keeps each time series that reaches it.
+  series of the clock start a later domain, or when the reader changes its keys. A
+  writer on stored stamps also streams the stamps of its samples that went ahead, at its
+  first later write that finds them stored, so a reader gets each stamp at least once. A
+  streamer drops from such a repeat the one stretch of stamps that it got because it was
+  owed them. It keeps that stretch past the owed end, until the stamps of the clock
+  start a later domain, it changes its keys, or the relay drops a frame that sent them.
+  The encoder keeps each time series that reaches it.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the

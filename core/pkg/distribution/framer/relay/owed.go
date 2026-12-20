@@ -258,24 +258,24 @@ func trimSent(fr frame.Frame, trims []sentStamps) frame.Frame {
 			out = out.Append(k, s)
 			continue
 		}
-		// The samples of s from index before up to index past fall in the stretch.
+		// The samples of s from index before up to index after fall in the stretch.
 		var (
-			t            = trims[i]
-			first, step  = uint64(s.Alignment), uint64(s.Multiple())
-			n            = s.Len()
-			before, past = int64(0), n
+			t             = trims[i]
+			first, step   = uint64(s.Alignment), uint64(s.Multiple())
+			n             = s.Len()
+			before, after = int64(0), n
 		)
 		if lower := uint64(t.lower); lower > first {
 			before = int64(divCeil(lower-first, step))
 		}
 		if upper := uint64(t.upper); upper < uint64(s.AlignmentBounds().Upper) {
-			past = min(int64(divCeil(upper-first, step)), n)
+			after = min(int64(divCeil(upper-first, step)), n)
 		}
 		if before > 0 {
 			out = out.Append(k, samplesOf(s, 0, before))
 		}
-		if past < n {
-			out = out.Append(k, samplesOf(s, past, n))
+		if after < n {
+			out = out.Append(k, samplesOf(s, after, n))
 		}
 	}
 	return out

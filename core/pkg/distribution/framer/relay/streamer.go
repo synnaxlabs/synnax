@@ -130,12 +130,12 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It sets the owed clocks of r and the stamps that the streamer already got of
-// the clocks that r repeats, and owes the clocks that the kept series of r go past. A
-// change to the streamer's keys clears every owed clock.
-func (s *streamer) accepts(r *Response) bool {
+// owed. It returns r with its owed clocks and the stamps that the streamer already got
+// of the clocks that r repeats, and owes the clocks that the kept series of r go past.
+// A change to the streamer's keys clears every owed clock.
+func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
-		return false
+		return r, false
 	}
 	ks := s.keys.Load()
 	if ks != s.owedFor {
@@ -151,19 +151,19 @@ func (s *streamer) accepts(r *Response) bool {
 	}
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
-		return true
+		return r, true
 	}
 	for k := range r.Frame.Keys() {
 		if ks.keys.Contains(k) {
-			return true
+			return r, true
 		}
 	}
-	return false
+	return r, false
 }
 
 // dropped clears the sent stamps of each clock that the streamer was owed in r, since
 // the relay dropped r before the streamer got it.
-func (s *streamer) dropped(r *Response) { s.owed.unsend(r.owed) }
+func (s *streamer) dropped(r Response) { s.owed.unsend(r.owed) }
 
 func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)

@@ -231,8 +231,8 @@ func (r *Relay) removeDemand(addr address.Address, state *demandState) {
 // returned disconnect once, before or after the responses close.
 func (r *Relay) connectToDelta(
 	ctx context.Context,
-	accepts func(*Response) bool,
-	onDrop func(*Response),
+	accepts func(Response) (Response, bool),
+	onDrop func(Response),
 	missedRequested bool,
 ) (*subscriber, observe.Disconnect, error) {
 	s := &subscriber{

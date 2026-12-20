@@ -745,11 +745,14 @@ func (w *logWriter) writeData(
 	if err != nil {
 		return fr, false, err
 	}
-	keys, whole := fr.RawKeys(), w.cut(fr, skip)
-	count := len(keys)
+	// The unsent stamps go in before cut, since an append can compact a filtered frame
+	// and move the raw indices that split sets. cut skips them, as the writer does not
+	// write its clock.
 	if fr, err = w.sendUnsent(fr); err != nil {
 		return fr, false, err
 	}
+	keys, whole := fr.RawKeys(), w.cut(fr, skip)
+	count := len(keys)
 	split := func(j, i, to int, a telem.Alignment, clock ChannelKey) {
 		s := whole[i]
 		s.Data, s.Alignment = s.Data[w.cuts[i]:to], a
