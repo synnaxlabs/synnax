@@ -649,6 +649,103 @@ var _ = Describe("Delete on the pointer log", func() {
 			})
 	})
 
+	Describe("A first write before the start of its writer", func() {
+		// open opens a writer of idx and data from start.
+		open := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    start * telem.SecondTS,
+			}))
+		}
+
+		It("Should hold its time, so a delete of that time is refused, and commit",
+			func(ctx SpecContext) {
+				w := open(ctx, 10)
+				MustSucceed2(w.Write(ctx, frame(5, 6, 7), nil))
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{data},
+					span(5, 8),
+				)).To(matchHeld(data, span(5, 8)))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(values(ctx, data)).To(Equal([]int64{5, 6, 7}))
+				Expect(changes).To(BeEmpty())
+			})
+
+		It("Should move over a bounded writer there, whose commit then fails and "+
+			"stores nothing", func(ctx SpecContext) {
+			w := open(ctx, 10)
+			b := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    6 * telem.SecondTS,
+				Bounded:  true,
+			}))
+			MustSucceed2(b.Write(ctx, frame(6, 7), nil))
+			MustSucceed2(w.Write(ctx, frame(5), nil))
+			refused := SatisfyAll(
+				matchHeld(idx, (6*telem.SecondTS).Range(7*telem.SecondTS+1)),
+				MatchError(validate.ErrValidation),
+			)
+			Expect(b.Commit(ctx, nil)).Error().To(refused)
+			Expect(b.Close(ctx)).To(refused)
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{5}))
+		})
+
+		It("Should keep the claim of a writer of data alone at its start, so a delete "+
+			"of earlier data goes on", func(ctx SpecContext) {
+			write(ctx, 5, 6, 7)
+			stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx},
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(stamps.Write(
+				ctx,
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11, 12)),
+				nil,
+			))
+			MustSucceed2(stamps.Commit(ctx, nil))
+			Expect(stamps.Close(ctx)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{data},
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11, 12)),
+				nil,
+			))
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				span(5, 8),
+			)).To(Succeed())
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
+		})
+
+		It("Should store the write after a delete of its time that ended before it",
+			func(ctx SpecContext) {
+				write(ctx, 5, 6, 7)
+				Expect(db.DeleteTimeRange(ctx, keys, span(5, 8))).To(Succeed())
+				Expect(values(ctx, data)).To(BeEmpty())
+				w := open(ctx, 10)
+				MustSucceed2(w.Write(ctx, frame(5, 6, 7), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(values(ctx, data)).To(Equal([]int64{5, 6, 7}))
+				Expect(values(ctx, idx)).To(Equal([]int64{5, 6, 7}))
+			})
+	})
+
 	Describe("A delete that waits for its log write", func() {
 		var deleted chan error
 		BeforeEach(func() {
@@ -713,6 +810,27 @@ var _ = Describe("Delete on the pointer log", func() {
 			Eventually(deleted).Should(Receive(BeNil()))
 			Eventually(created).Should(Receive(BeNil()))
 		})
+
+		It(
+			"Should stop a create of a channel on a deleted index from waiting when its "+
+				"ctx ends",
+			func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				created := make(chan error, 1)
+				go func() {
+					created <- db.CreateChannel(ctx, cesium.Channel{
+						Key:      GenerateChannelKey(),
+						Index:    idx,
+						DataType: telem.Int64T,
+					})
+				}()
+				Consistently(created, 50*time.Millisecond).ShouldNot(Receive())
+				cancel()
+				Eventually(created).Should(Receive(MatchError(context.Canceled)))
+				fs.unhold()
+				Eventually(deleted).Should(Receive(BeNil()))
+			},
+		)
 	})
 
 	DescribeTable("Should refuse a delete", func(ctx SpecContext, closed bool) {
@@ -1450,8 +1568,8 @@ var _ = Describe("Delete on the pointer log", func() {
 	})
 
 	It(
-		"Should refuse a backfill that straddles an end of a delete in flight, and "+
-			"stay healthy",
+		"Should hold a backfill that straddles an end of a delete in flight until "+
+			"the delete ends, then store it",
 		func(ctx SpecContext) {
 			write(ctx, 10, 11, 12, 13)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1470,17 +1588,18 @@ var _ = Describe("Delete on the pointer log", func() {
 				deleted <- db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)
 			}()
 			Eventually(fs.waiting).Should(Receive())
-			MustSucceed2(w.Write(ctx, frame(14, 15, 16), nil))
-			Expect(w.Commit(ctx, nil)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("reaches the claim of a delete")),
-				matchHeld(data, span(14, 15)),
-			))
+			written := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, frame(14, 15, 16), nil)
+				written <- err
+			}()
+			Consistently(written, 50*time.Millisecond).ShouldNot(Receive())
 			fs.unhold()
 			Eventually(deleted).Should(Receive(BeNil()))
-			Expect(w.Close(ctx)).To(MatchError(ContainSubstring("claim of a delete")))
-			write(ctx, 31, 32)
-			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 31, 32}))
+			Eventually(written).Should(Receive(BeNil()))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 14, 15, 16}))
 		},
 	)
 

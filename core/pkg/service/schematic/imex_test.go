@@ -140,6 +140,22 @@ var _ = Describe("ImEx", func() {
 			Expect(states.Entries).To(HaveLen(2))
 		})
 
+		It("Should name each node of an old file by its label", func(ctx SpecContext) {
+			res := importAndRetrieve(
+				ctx,
+				"versions/testdata/import_v13_states.json",
+				imex.ImportOptions{Parent: proj.ResourceID()},
+			)
+			names := lo.Map(res.Nodes, func(n schematic.Node, _ int) string {
+				return n.Name
+			})
+			Expect(names).To(Equal([]string{"Mode", "", "Pump"}))
+			Expect(
+				as[schematic.SymbolNodeConfig](res.Nodes[2].Config.Variant).Label.Text,
+			).
+				To(BeEmpty())
+		})
+
 		It(
 			"Should give each light of an old file with an on color an enumeration with "+
 				"On in that color",

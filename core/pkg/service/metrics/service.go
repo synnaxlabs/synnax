@@ -427,6 +427,9 @@ func (s *Service) run(ctx context.Context) error {
 	defer cancel()
 	requests, err := s.openWriter(sCtx)
 	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return nil
+		}
 		return err
 	}
 	c := &collector{

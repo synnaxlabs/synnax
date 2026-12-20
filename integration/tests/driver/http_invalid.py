@@ -110,7 +110,7 @@ class HTTPInvalidConfig(SimulatorCase):
         shared_ch_key = self._float_channel("http_dup_ch_idx", "http_dup_ch")
         task_a = self._read_task("HTTP Dup Channel Task A", shared_ch_key)
         task_b = self._read_task("HTTP Dup Channel Task B", shared_ch_key)
-        assert_duplicate_channel_rejected(self, task_a, task_b)
+        assert_duplicate_channel_rejected(self, task_a, task_b, shared_ch_key)
 
     def _float_channel(self, index_name: str, name: str) -> int:
         """Create a float64 channel on a new index and return its key."""

@@ -71,6 +71,8 @@ const renderTank = async (
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.tankNodeConfigZ.parse({
                 variant: "tank",
@@ -216,6 +218,8 @@ describe("Tank.Symbol named colors", () => {
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.tankNodeConfigZ.parse({ variant: "tank", ...config })}
             />

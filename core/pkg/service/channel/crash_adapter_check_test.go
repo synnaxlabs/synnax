@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -162,8 +163,17 @@ func loseNewest(image *fault.FS) bool {
 		if !MustSucceed(image.Exists(d)) {
 			continue
 		}
-		info, err := image.Stat(d + "/1.domain")
-		if err != nil || info.Size() == 0 || MustSucceed(image.Exists(s)) {
+		// The data file is 1.domain on the old layout, and a .seg file on the pointer
+		// log.
+		stored := slices.ContainsFunc(
+			MustSucceed(image.List(d)),
+			func(info xfs.FileInfo) bool {
+				name := info.Name()
+				return info.Size() > 0 &&
+					(name == "1.domain" || strings.HasSuffix(name, ".seg"))
+			},
+		)
+		if !stored || MustSucceed(image.Exists(s)) {
 			return false
 		}
 		Expect(image.Remove(d)).To(Succeed())
@@ -301,11 +311,11 @@ var _ = Describe("Crash adapter check", func() {
 		},
 	)
 
-	// The plain violations stay when the record delete comes first. A removal that no
-	// sync makes durable keeps the Cesium channel of each deleted record, 3, 5, 7, and
-	// 9, and a crash between the durable Cesium create and the record commit keeps one
-	// with no record, 4, 6, and 8. In the durable mode, a crash between the two deletes
-	// then keeps the Cesium channel instead of losing the samples of d<k>.
+	// The violations stay when the record delete comes first: a crash between the
+	// durable Cesium create and the record commit keeps a Cesium channel with no
+	// record.
+	// A crash between the two deletes keeps the Cesium channel instead of losing the
+	// samples of d<k>.
 	DescribeTable("Should find the violations of a delete whose record goes first",
 		func(ctx SpecContext, dirsDurable bool, want []string) {
 			result, err := crash.Run(ctx, crash.Config{
@@ -325,7 +335,7 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(violations(result)).To(ConsistOf(want))
 		},
-		Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
+		Entry("plain", false, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 		Entry(
 			"with durable Cesium directories",
 			true,

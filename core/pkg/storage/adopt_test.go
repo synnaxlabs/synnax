@@ -103,12 +103,11 @@ var _ = Describe("Telemetry files of another database", func() {
 			Version:           "0.63.0",
 			PointerLogEnabled: new(true),
 		}
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		first = MustSucceed(samplesOf(ctx, l))
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		first = oldSamples(1)
 		l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+		Expect(samplesOf(ctx, l)).To(Equal(first))
 		write(ctx, l, 100, indexCh.Key, dataCh.Key)
 		all = MustSucceed(samplesOf(ctx, l))
 		files = l.TS.Identity().DB
@@ -337,29 +336,8 @@ var _ = Describe("Telemetry files of another database", func() {
 		var older map[cesium.ChannelKey][]byte
 		BeforeEach(func(ctx SpecContext) {
 			record(ctx, 0)
-			// The old layout of this Core refuses a root with files of the pointer log,
-			// which an older Core does not know.
-			root, hidden := filepath.Join(dir, "cesium"), GinkgoT().TempDir()
-			move := func(from, to string) {
-				GinkgoHelper()
-				files := MustSucceed(filepath.Glob(filepath.Join(from, "*.*")))
-				Expect(files).ToNot(BeEmpty())
-				for _, file := range files {
-					Expect(os.Rename(file, filepath.Join(to, filepath.Base(file)))).
-						To(Succeed())
-				}
-			}
-			move(root, hidden)
-			version := filepath.Join(dir, "VERSION")
-			writeFile(version, "0.62.0")
-			l := openLayer(ctx, dir, "0.62.0")
-			write(ctx, l, 50, indexCh.Key, dataCh.Key)
-			older = MustSucceed(samplesOf(ctx, l))
-			Expect(l.Close(ctx)).To(Succeed())
-			Expect(older).ToNot(Equal(first))
-			move(hidden, root)
-			// A start with no backup records its version and starts no update.
-			writeFile(version, "0.63.0")
+			writeOld(dir, 50, indexCh.Key, dataCh.Key)
+			older = oldSamples(1, 50)
 			expectRefused(ctx)
 		})
 
