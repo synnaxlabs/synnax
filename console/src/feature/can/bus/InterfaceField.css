@@ -17,7 +17,7 @@
 }
 
 /* A long USB serial shows in full, because it can be all that tells two adapters apart. */
-.console-can-interface [role="listbox"] {
+.console-can-interface__list {
     width: max-content;
     min-width: 100%;
 }

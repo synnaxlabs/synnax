@@ -100,24 +100,23 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
   });
 };
 
+type Note = Pick<status.Status, "variant" | "message" | "description">;
+
 /**
  * The notes to show with a result. A failure matters to the person only when they want
  * its backend, or when the Driver found no interface at all.
  */
-const notesOf = (result: Result | null, backend: can.bus.Backend): status.Status[] => {
+const notesOf = (result: Result | null, backend: can.bus.Backend): Note[] => {
   if (result?.variant === "note") return [result.status];
   if (result?.variant !== "success") return [];
   const { interfaces, failures } = result;
   return failures
     .filter((f) => interfaces.length === 0 || f.backend === backend)
-    .map((f) =>
-      status.create({
-        key: f.message,
-        variant: "warning",
-        message: `Failed to list all ${BACKEND_NAMES[f.backend]} interfaces`,
-        description: f.message,
-      }),
-    );
+    .map((f) => ({
+      variant: "warning",
+      message: `Failed to list all ${BACKEND_NAMES[f.backend]} interfaces`,
+      description: f.message,
+    }));
 };
 
 /** Names the adapter of the form as the list of interfaces does, once it is known. */
@@ -251,15 +250,26 @@ const InterfaceInput = ({
         </Button.Button>
       </Input.Text>
       {visible && (
-        <Suggestions.List aria-label="CAN interfaces">
-          {notes.map((note) => (
-            <div key={note.key} className={CSS.BE("can-interface", "note")}>
-              <Status.Summary status={note} level="small" center={false} />
+        <Suggestions.List
+          aria-label="CAN interfaces"
+          className={CSS.BE("can-interface", "list")}
+        >
+          {/* Two adapters can have the same text or serial number, so only the index is
+              unique. */}
+          {notes.map(({ variant, message, description }, i) => (
+            <div key={i} className={CSS.BE("can-interface", "note")}>
+              <Status.Summary
+                variant={variant}
+                message={message}
+                description={description}
+                level="small"
+                center={false}
+              />
             </div>
           ))}
           {suggestions.map(({ adapter, name, detail }, index) => (
             <Suggestions.Option
-              key={JSON.stringify(adapter)}
+              key={index}
               active={index === active}
               onChoose={() => choose(adapter)}
             >

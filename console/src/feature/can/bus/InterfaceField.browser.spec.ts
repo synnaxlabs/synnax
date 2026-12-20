@@ -368,6 +368,21 @@ describe("CAN.Bus.useConnectModal interface list", () => {
       await driver.answered;
     });
 
+    it("should show the same reason once for each adapter that has it", async () => {
+      const failure: can.ListFailure = {
+        backend: "gs_usb",
+        message: "CANable2 has no USB serial number, so a bus cannot use it.",
+      };
+      const driver = await createDriver(
+        createListInterfacesReply([], [failure, failure]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const list = await findList();
+      expect(await within(list).findAllByText(failure.message)).toHaveLength(2);
+      await driver.answered;
+    });
+
     it("should list the interfaces of the other backends without the reason", async () => {
       const driver = await createDriver(
         createListInterfacesReply([createGsUSB(0)], [KVASER_FAILURE]),
@@ -445,6 +460,16 @@ describe("CAN.Bus.useConnectModal interface list", () => {
       );
       // The number comes last, so a text that does not fit hides it.
       details.forEach((d) => expect(d.scrollWidth).toBeLessThanOrEqual(d.clientWidth));
+      await driver.answered;
+    });
+
+    it("should list two adapters that have one serial number", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([createGsUSB(0), createGsUSB(0)]),
+      );
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      expect(await findOptions()).toHaveLength(2);
       await driver.answered;
     });
   });
