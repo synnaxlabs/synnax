@@ -202,8 +202,7 @@ const planMessage = (
       .map((key) => live.get(key))
       .map((ch) => (ch == null ? 0 : indexOf(ch)))
       .find(primitive.isNonZero);
-  const storedIndex =
-    heldIndex == null || taken.has(heldIndex) ? undefined : heldIndex;
+  const storedIndex = heldIndex == null || taken.has(heldIndex) ? undefined : heldIndex;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
   const indexed =
