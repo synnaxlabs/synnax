@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { binary, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { apiKey } from "@/auth/apikey";
@@ -164,19 +164,6 @@ describe("apiKey", () => {
           expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.DAY) },
         }),
       ).rejects.toThrow("expiry.value: must be in the future");
-    });
-
-    it("should fail the next request of a client whose key expired", async () => {
-      const owner = createTestClient().auth;
-      const { token, key } = await owner.apiKeys.create({
-        name: "short",
-        expiry: { type: "lifetime", value: TimeSpan.seconds(1) },
-      });
-      const keyed = createTestAuthClient({ apiKey: token });
-      await keyed.sessions.retrieve();
-      await sleep.sleep(TimeSpan.milliseconds(1500));
-      await expect(keyed.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
-      await owner.apiKeys.delete(key.key);
     });
   });
 

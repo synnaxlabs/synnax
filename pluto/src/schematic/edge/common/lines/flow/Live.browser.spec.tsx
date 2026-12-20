@@ -10,11 +10,22 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  access,
+  channel,
+  framer,
+  schematic,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  recordResponses,
+} from "@synnaxlabs/client/testutil";
 import { color, DataType, id, TimeSpan } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -25,6 +36,41 @@ import { createChannelTelem } from "@/schematic/node/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
+const client = createTestClient();
+
+/** The channels that the lines read. Each draws with its value in VALUES at first. */
+const keys = { rate: 0, boolean: 0, uint8: 0, contents: 0 };
+
+const VALUES = { rate: 100, boolean: 1, uint8: 1, contents: 1 };
+
+const createChannel = async (dataType: DataType): Promise<channel.Key> => {
+  const { key } = await client.channels.create({
+    name: `line_${id.create()}`,
+    dataType,
+    virtual: true,
+  });
+  return key;
+};
+
+beforeAll(async () => {
+  keys.rate = await createChannel(DataType.FLOAT64);
+  keys.boolean = await createChannel(DataType.BOOLEAN);
+  keys.uint8 = await createChannel(DataType.UINT8);
+  keys.contents = await createChannel(DataType.UINT8);
+});
+
+/** @returns a binding of the state to the channel. */
+const bound = (
+  state: string,
+  key: channel.Key,
+  bounds?: { lower: number; upper: number },
+): schematic.StateBinding =>
+  schematic.stateBindingZ.parse({
+    key: state,
+    source: { type: "channel", key },
+    bounds,
+  });
+
 const edge = (variant: string, key = "line") =>
   schematic.edgeZ.parse({
     key,
@@ -32,12 +78,7 @@ const edge = (variant: string, key = "line") =>
     target: { node: "b", param: "2" },
     config: {
       variant,
-      states: [
-        {
-          key: variant === "data" ? "messages" : "rate",
-          source: { type: "channel", key: 42 },
-        },
-      ],
+      states: [bound(variant === "data" ? "messages" : "flow", keys.rate)],
     },
   });
 
@@ -64,11 +105,16 @@ const drawOf = (variant: string) => Edge.resolveSpec(variant).draw;
 const draw = async (
   edges: schematic.Edge[],
   lines = edges.map((e) => line(e)),
-  client: Synnax | null = null,
+  synnax: Synnax | null = client,
 ) => {
-  const { sources, factory } = createChannelTelem({ 42: 100, 43: 1, 44: 2 });
+  const { sources, factory } = createChannelTelem({
+    [keys.rate]: VALUES.rate,
+    [keys.boolean]: VALUES.boolean,
+    [keys.uint8]: VALUES.uint8,
+    [keys.contents]: VALUES.contents,
+  });
   const Wrapper = await createAsyncSynnaxWrapper({
-    client,
+    client: synnax,
     additionalRegistry: symbolNode.REGISTRY,
     telemFactories: [factory],
   });
@@ -86,18 +132,16 @@ const draw = async (
   const { container, rerender } = await render(drawing(lines));
   const update = (next: Edge.Lines.Line[]) => rerender(drawing(next));
   const marks = container.querySelector<SVGGElement>('[id$="-flow"]')!;
-  return { container, marks, sources, update };
+  const set = (name: keyof typeof keys, value: number) =>
+    sources.get(keys[name])!.setValue(value);
+  return { container, marks, set, update };
 };
+
 describe("Live lines", () => {
-  it("should follow contents and rate changes from independent channels and stop on missing data", async () => {
+  it("should follow contents and flow changes from independent channels and stop on missing data", async () => {
     const pipe = edge("pipe");
-    pipe.config.states.push(
-      schematic.stateBindingZ.parse({
-        key: "contents",
-        source: { type: "channel", key: 43 },
-      }),
-    );
-    const { marks, sources, container } = await draw([pipe]);
+    pipe.config.states.push(bound("contents", keys.contents));
+    const { marks, set, container } = await draw([pipe]);
     const tint = container.querySelector('[id$="-tints"]')!;
     // The line moves, so each tint takes its moving value once its fade ends.
     const moving = (contents: number) => String(Flow.lineTint(contents, true));
@@ -106,13 +150,13 @@ describe("Live lines", () => {
     const phase = () => marks.getAttribute("stroke-dashoffset");
     const before = phase();
     await vi.waitFor(() => expect(phase()).not.toBe(before));
-    sources.get(43)!.setValue(3);
+    set("contents", 3);
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(3)));
-    sources.get(43)!.setValue(0);
+    set("contents", 0);
     await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
-    sources.get(43)!.setValue(2);
+    set("contents", 2);
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(2)));
-    sources.get(42)!.setValue(NaN);
+    set("rate", NaN);
     await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe("0"));
     expect(marks.getAttribute("visibility")).toBe("hidden");
   });
@@ -136,15 +180,17 @@ describe("Live lines", () => {
     it.each(["pipe", "power"])(
       "should keep the color of a %s with no data, under an unknown badge",
       async (variant) => {
-        const { container, sources } = await draw([picked(variant)]);
+        const { container, set } = await draw([picked(variant)]);
         const screen = page.elementLocator(container);
-        expect(screen.getByRole("img", { name: "Unknown" }).query()).toBeNull();
-        sources.get(42)!.setValue(NaN);
+        await expect
+          .element(screen.getByRole("img", { name: "Unknown" }))
+          .not.toBeInTheDocument();
+        set("rate", NaN);
         await expect
           .element(screen.getByRole("img", { name: "Unknown" }))
           .toBeInTheDocument();
         keepsColor(container);
-        sources.get(42)!.setValue(100);
+        set("rate", 100);
         await expect
           .element(screen.getByRole("img", { name: "Unknown" }))
           .not.toBeInTheDocument();
@@ -152,8 +198,8 @@ describe("Live lines", () => {
     );
 
     it("should keep the color of a line at a rate of zero, with no badge", async () => {
-      const { container, marks, sources } = await draw([picked("power")]);
-      sources.get(42)!.setValue(0);
+      const { container, marks, set } = await draw([picked("power")]);
+      set("rate", 0);
       await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("0"), {
         timeout: 3000,
       });
@@ -163,14 +209,9 @@ describe("Live lines", () => {
 
     it("should keep the color of an empty capillary, with no badge", async () => {
       const capillary = picked("capillary");
-      capillary.config.states = [
-        schematic.stateBindingZ.parse({
-          key: "contents",
-          source: { type: "channel", key: 43 },
-        }),
-      ];
-      const { container, marks, sources } = await draw([capillary]);
-      sources.get(43)!.setValue(0);
+      capillary.config.states = [bound("contents", keys.contents)];
+      const { container, marks, set } = await draw([capillary], undefined, null);
+      set("contents", 0);
       await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
       keepsColor(container);
       expect(container.querySelector(".pluto-lines__lost-data")).toBeNull();
@@ -179,9 +220,9 @@ describe("Live lines", () => {
     it("should keep the color of a stale line, under a stale badge", async () => {
       const stale = picked("pipe");
       stale.config.stalenessTimeout = TimeSpan.milliseconds(50).nanoseconds;
-      const { container, sources } = await draw([stale]);
+      const { container, set } = await draw([stale]);
       // A reading ages from its first sample.
-      sources.get(42)!.setValue(50);
+      set("rate", 50);
       await expect
         .element(page.elementLocator(container).getByRole("img", { name: "Stale" }))
         .toBeInTheDocument();
@@ -189,21 +230,11 @@ describe("Live lines", () => {
     });
 
     it("should keep the color of a line whose channel was deleted, and say so", async () => {
-      const client = createTestClient();
-      const { key } = await client.channels.create({
-        name: `line_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        virtual: true,
-      });
+      const key = await createChannel(DataType.FLOAT64);
       await client.channels.delete(key);
       const gone = picked("pipe");
-      gone.config.states = [
-        schematic.stateBindingZ.parse({
-          key: "rate",
-          source: { type: "channel", key },
-        }),
-      ];
-      const { container } = await draw([gone], [line(gone)], client);
+      gone.config.states = [bound("flow", key)];
+      const { container } = await draw([gone]);
       const screen = page.elementLocator(container);
       await expect.element(screen.getByText("Deleted channel")).toBeInTheDocument();
       expect(screen.getByRole("img", { name: "Unknown" }).query()).toBeNull();
@@ -218,8 +249,8 @@ describe("Live lines", () => {
         { x: 100, y: 10 },
         { x: 100, y: 210 },
       ];
-      const { container, marks, sources } = await draw([bent], [ln]);
-      sources.get(42)!.setValue(NaN);
+      const { container, marks, set } = await draw([bent], [ln]);
+      set("rate", NaN);
       const badge = await vi.waitUntil(() =>
         container.querySelector(".pluto-lines__lost-data"),
       );
@@ -228,62 +259,168 @@ describe("Live lines", () => {
       expect(x - left).toBeCloseTo(100, 0);
       expect(y - top).toBeCloseTo(60, 0);
     });
+
+    it("should show an unknown badge and no flow until it knows the channel's type", async () => {
+      const { container, marks } = await draw([picked("pipe")], undefined, null);
+      await expect
+        .element(page.elementLocator(container).getByRole("img", { name: "Unknown" }))
+        .toBeInTheDocument();
+      expect(marks.getAttribute("visibility")).toBe("hidden");
+      expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
+        "0",
+      );
+      keepsColor(container);
+    });
+
+    it("should show an unknown badge when the user cannot read the channel's type", async () => {
+      const viewer = await createTestClientWithPolicy(client, {
+        name: id.create(),
+        objects: [
+          channel.resourceID(keys.contents),
+          framer.TYPE_RESOURCE_ID,
+          user.TYPE_RESOURCE_ID,
+          access.role.TYPE_RESOURCE_ID,
+          access.policy.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      });
+      const reads = recordResponses(viewer, "/channel/retrieve");
+      const { container, marks } = await draw([picked("pipe")], undefined, viewer);
+      await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+      await expect(Promise.all(reads)).rejects.toThrow("access denied");
+      await expect
+        .element(page.elementLocator(container).getByRole("img", { name: "Unknown" }))
+        .toBeInTheDocument();
+      expect(marks.getAttribute("visibility")).toBe("hidden");
+      expect(
+        page.elementLocator(container).getByText("Deleted channel").query(),
+      ).toBeNull();
+    });
   });
 
-  it.each([false, true])(
-    "should gate pipe motion on State with Rate bound = %s",
-    async (bound) => {
+  describe("flow", () => {
+    const flowing = (binding: schematic.StateBinding): schematic.Edge => {
       const pipe = edge("pipe");
-      if (!bound) pipe.config.states = [];
-      pipe.config.states.push(
-        schematic.stateBindingZ.parse({
-          key: "active",
-          source: { type: "channel", key: 43 },
-        }),
-      );
-      const { marks, sources, container } = await draw([pipe]);
-      const phase = () => marks.getAttribute("stroke-dashoffset");
-      const before = phase();
-      await vi.waitFor(() => expect(phase()).not.toBe(before));
-      sources.get(43)!.setValue(0);
-      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("0"), {
+      pipe.config.states = [binding];
+      return pipe;
+    };
+    const opacity = (marks: Element) => Number(marks.getAttribute("opacity"));
+    const moves = async (marks: Element) =>
+      await vi.waitFor(() => expect(opacity(marks)).toBeGreaterThan(0.9), {
         timeout: 3000,
       });
-      expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
-        String(Flow.TINT.rest),
-      );
-      sources.get(43)!.setValue(1);
-      await vi.waitFor(() =>
-        expect(Number(marks.getAttribute("opacity"))).toBeGreaterThan(0),
-      );
-      sources.get(43)!.setValue(NaN);
-      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
-    },
-  );
-  it.each([0, NaN])(
-    "should stay still if State turned off while Contents was %s",
-    async (contents) => {
-      const pipe = edge("pipe");
-      pipe.config.states.push(
-        schematic.stateBindingZ.parse({
-          key: "active",
-          source: { type: "channel", key: 43 },
-        }),
-        schematic.stateBindingZ.parse({
-          key: "contents",
-          source: { type: "channel", key: 44 },
-        }),
-      );
-      const { marks, sources } = await draw([pipe]);
-      await vi.waitFor(() => expect(marks.getAttribute("opacity")).toBe("1"));
-      sources.get(44)!.setValue(contents);
-      await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
-      sources.get(43)!.setValue(0);
-      sources.get(44)!.setValue(2);
+    const stops = async (marks: Element) =>
+      await vi.waitFor(() => expect(opacity(marks)).toBe(0), { timeout: 3000 });
+    const visible = async (marks: Element) =>
       await vi.waitFor(() => expect(marks.hasAttribute("visibility")).toBe(false));
-      expect(marks.getAttribute("opacity")).toBe("0");
-    },
-  );
+
+    it.each(["boolean", "uint8"] as const)(
+      "should show a %s channel as on or off",
+      async (type) => {
+        const { marks, set, container } = await draw([
+          flowing(bound("flow", keys[type])),
+        ]);
+        await moves(marks);
+        set(type, 0);
+        await stops(marks);
+        expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
+          String(Flow.TINT.rest),
+        );
+        set(type, 1);
+        await moves(marks);
+        set(type, NaN);
+        await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+      },
+    );
+
+    it("should show a state channel on the messages of a data line", async () => {
+      const data = edge("data");
+      data.config.states = [bound("messages", keys.uint8)];
+      const { marks, set } = await draw([data]);
+      await moves(marks);
+      set("uint8", 0);
+      await stops(marks);
+    });
+
+    it("should keep a state channel off at a value that is not on", async () => {
+      const { marks, set } = await draw([flowing(bound("flow", keys.uint8))]);
+      await moves(marks);
+      set("uint8", 50);
+      await stops(marks);
+    });
+
+    it("should move a state channel at the nominal speed whatever its nominal rate", async () => {
+      const { marks } = await draw([
+        flowing(bound("flow", keys.uint8, { lower: -1, upper: 0 })),
+      ]);
+      await moves(marks);
+    });
+
+    it("should show any other channel as a rate", async () => {
+      const { marks, set } = await draw([flowing(bound("flow", keys.rate))]);
+      const dashes = () =>
+        marks.firstElementChild?.getAttribute("stroke-dasharray")?.split(" ");
+      await moves(marks);
+      // A forward band starts with a zero dash, and a reversed band has none.
+      expect(dashes()?.[0]).toBe("0");
+      // One of a nominal 100 is too slow to show.
+      set("rate", 1);
+      await stops(marks);
+      set("rate", -50);
+      await moves(marks);
+      expect(dashes()?.[0]).not.toBe("0");
+    });
+
+    it("should keep a rate still at a nominal rate of zero", async () => {
+      const { marks } = await draw([
+        flowing(bound("flow", keys.rate, { lower: -1, upper: 0 })),
+      ]);
+      await visible(marks);
+      expect(opacity(marks)).toBe(0);
+    });
+
+    it.each([
+      { value: 100, moving: true },
+      { value: 0, moving: false },
+    ])(
+      "should show a local value of $value with no channel to read",
+      async ({ value, moving }) => {
+        const { marks, container } = await draw(
+          [
+            flowing(
+              schematic.stateBindingZ.parse({
+                key: "flow",
+                source: { type: "local", value },
+              }),
+            ),
+          ],
+          undefined,
+          null,
+        );
+        await visible(marks);
+        if (moving) await moves(marks);
+        else expect(opacity(marks)).toBe(0);
+        expect(container.querySelector(".pluto-lines__lost-data")).toBeNull();
+      },
+    );
+
+    it.each([0, NaN])(
+      "should stay still if its flow stopped while Contents was %s",
+      async (contents) => {
+        const pipe = flowing(bound("flow", keys.uint8));
+        pipe.config.states.push(bound("contents", keys.contents));
+        const { marks, set } = await draw([pipe]);
+        await moves(marks);
+        set("contents", contents);
+        await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
+        set("uint8", 0);
+        set("contents", 2);
+        await visible(marks);
+        expect(opacity(marks)).toBe(0);
+      },
+    );
+  });
+
   it("should carry a band across the join of two pipes, in either drawing order", async () => {
     const a = edge("pipe", "left");
     const b = edge("pipe", "right");
@@ -330,30 +467,11 @@ describe("Live lines", () => {
   it("should keep a line static when only its nominal rate is set", async () => {
     const e = edge("pipe");
     e.config.states = [
-      schematic.stateBindingZ.parse({ key: "rate", bounds: { lower: 0, upper: 12 } }),
+      schematic.stateBindingZ.parse({ key: "flow", bounds: { lower: 0, upper: 12 } }),
     ];
-    const { marks } = await draw([e]);
+    const { marks } = await draw([e], undefined, null);
     expect(marks).toBeNull();
   });
-  it.each([0, 100])(
-    "should honor nominal %i with State on and an empty Rate picker",
-    async (upper) => {
-      const pipe = edge("pipe");
-      pipe.config.states = [
-        schematic.stateBindingZ.parse({
-          key: "active",
-          source: { type: "local", value: 1 },
-        }),
-        schematic.stateBindingZ.parse({
-          key: "rate",
-          source: { type: "channel" },
-          bounds: { lower: -1, upper },
-        }),
-      ];
-      const { marks } = await draw([pipe]);
-      expect(marks.getAttribute("opacity")).toBe(upper === 0 ? "0" : "1");
-    },
-  );
   it.each([
     "power",
     "electric",

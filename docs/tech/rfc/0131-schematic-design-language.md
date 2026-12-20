@@ -257,27 +257,29 @@ SegmentedEdgeConfig extends StalenessConfig {   staleness_timeout, 5 s by defaul
 EdgeConfig += vacuum, power
 ```
 
-Each line kind names its states, as a built-in symbol does. Tubes take `active`, `rate`,
-and `contents`. State (`active`) uses the Switch enumeration. With State alone, On moves
-the bands at nominal speed from source to target. With Rate alone, the signed rate
-controls speed and direction. With both, Off stops the bands at any rate. Contents sets
-the tint independently, and Empty hides the bands.
+Each line kind names its states, as a built-in symbol does. Tubes take `flow` and
+`contents`. One channel drives `flow`, and its data type decides what the line shows
+(decision 11). A boolean or uint8 channel is a state: on moves the bands at nominal
+speed from source to target. Any other channel, or a local value, is a signed rate that
+controls speed and direction. Contents sets the tint independently, and Empty hides the
+bands.
 
-Vacuum, power, signal, and connection take `rate`. Data takes `messages`. A capillary
-takes `contents`. Both `rate` and `messages` are number states. The `contents` state is
-an enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
-and two phase, which set the bore tint (guide chapter 3). The Core lists each kind's
-states beside the built-in symbols, checks a line's bindings, and drops orphan bindings
-on import, as it does for a symbol node (`binding.go`, `imex.go`). The rate binding's
-`bounds.upper` is the nominal rate, and r is the value over it, so a negative value
-reverses the motion; `bounds.lower` does not apply to a rate. A binding that sets no
-bounds reads the default {0, 100}, so 100 is nominal, and an upper of zero or less draws
-no motion. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease
-over 250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or
-deleted channel clears the tint and the bands, and the line keeps its color under a
-badge at its middle (decision 10). One loop drives every band, and bands hold still
-under the system's Reduce motion setting, as symbol motion does (`MotionProvider`). A
-liquid tints the bore at 10% at rest and 40% while it moves (decision 9).
+Vacuum, power, signal, and connection take `flow`. Data takes `messages`, which reads
+its channel the same way. A capillary takes `contents`. Both `flow` and `messages` are
+number states. The `contents` state is an enumeration state on a new built-in
+enumeration whose entries are empty, gas, liquid, and two phase, which set the bore tint
+(guide chapter 3). The Core lists each kind's states beside the built-in symbols, checks
+a line's bindings, and drops orphan bindings on import, as it does for a symbol node
+(`binding.go`, `imex.go`). The flow binding's `bounds.upper` is the nominal rate, and r
+is the value over it, so a negative value reverses the motion; `bounds.lower` does not
+apply to a rate. A binding that sets no bounds reads the default {0, 100}, so 100 is
+nominal, and an upper of zero or less draws no motion. A state channel has no nominal
+rate. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease over
+250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or deleted
+channel clears the tint and the bands, and the line keeps its color under a badge at its
+middle (decision 10). One loop drives every band, and bands hold still under the
+system's Reduce motion setting, as symbol motion does (`MotionProvider`). A liquid tints
+the bore at 10% at rest and 40% while it moves (decision 9).
 
 ### 4.9 Operation
 
@@ -423,6 +425,13 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
     rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
     busy schematic, and that trade is real.
+11. **One channel drives a line's flow** (locked 2026-12-17). Its data type alone says
+    whether it is a state or a rate, so the form asks for one channel and no kind. Two
+    bindings, `active` and `rate`, let a state gate a measured rate on one line. They
+    also made every line form ask two questions where most lines have one channel, and
+    that trade is real: a person who wants both writes a calculated channel. A uint8
+    rate reads as a state, so it needs a calculated channel of another type. Pumps keep
+    `active` and `rate` (§4.3).
 
 ## 9 Open questions
 

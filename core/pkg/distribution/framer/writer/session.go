@@ -40,8 +40,9 @@ type session struct {
 	// nil when each handle holds an own writer.
 	w *cesium.Writer
 	// kept is true when the last commit of w refused channels that the session lacks,
-	// so w still holds their samples and a sync does not make them durable.
-	kept bool
+	// so w still holds their samples and a sync does not make them durable. A
+	// background sync reads it.
+	kept atomic.Bool
 	// route maps each key of a handle, and the clock of each handle, to the handle.
 	route map[cesium.ChannelKey]*clockWriter
 	// skipLacked reports from lackedAtRead, bound once so a write does not allocate it.
@@ -484,7 +485,7 @@ func (s *session) maybeSync(ctx context.Context) error {
 		return nil
 	}
 	if s.w != nil {
-		return s.syncShared(ctx, true)
+		return s.syncShared(ctx)
 	}
 	for _, w := range s.ws {
 		if err := w.Sync(ctx); err != nil {
