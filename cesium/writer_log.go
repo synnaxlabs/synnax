@@ -78,6 +78,11 @@ type logWriter struct {
 	wanted []ChannelKey
 	// syncClock is the SyncClock of the writer's group.
 	syncClock func(context.Context) error
+	// takeBacks counts the take backs of w, and takeBackErr is the error of the last
+	// one. A take back takes every commit that no sync made durable, so a sync or a
+	// move that sees the count change while it waits returns that error.
+	takeBacks   uint64
+	takeBackErr error
 	// lock is the lock of the Writer that holds w. The caller of each method holds it,
 	// and a wait for stamps releases it.
 	lock *writerLock
@@ -1889,9 +1894,10 @@ func (w *logWriter) syncIn(ctx context.Context, wait, release bool) error {
 // for a caller that cannot let other calls of w run. The first sync that succeeds after
 // a switch to the clock releases the pin of the clock.
 func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
-	failed, err := w.awaitStamps(ctx, wait)
-	if failed != nil {
-		return failed
+	taken := w.takeBacks
+	err := w.awaitStamps(ctx, wait)
+	if w.takeBacks != taken {
+		return w.takeBackErr
 	}
 	if waitEnded(err) {
 		return err
@@ -1915,33 +1921,29 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 
 // awaitStamps waits until no sync of w is in progress, then for the stamps of its
 // commits as waitStamps does. Both waits release the lock of w, so it waits again when
-// another sync started meanwhile. It returns the error of a sync that it waited for as
-// failed, and then does not wait for the stamps.
-func (w *logWriter) awaitStamps(ctx context.Context, wait bool) (failed, err error) {
+// another sync started meanwhile. It returns once a take back of w runs meanwhile, and
+// then does not wait for the stamps.
+func (w *logWriter) awaitStamps(ctx context.Context, wait bool) error {
+	taken := w.takeBacks
 	for {
-		if failed = w.awaitFlight(); failed != nil {
-			return failed, nil
+		if w.awaitFlight(); w.takeBacks != taken {
+			return nil
 		}
 		// The wait comes first, since a handoff can change the keys and records of w in
 		// it.
-		err = w.waitStamps(ctx, wait)
-		if w.flight == nil {
-			return nil, err
+		err := w.waitStamps(ctx, wait)
+		if w.flight == nil || w.takeBacks != taken {
+			return err
 		}
 	}
 }
 
-// awaitFlight waits with the lock of w released until no sync of w is in progress. It
-// returns the errors of the syncs that it waited for: a failed sync took back each
-// commit of w that it did not make durable, also those made while it ran.
-func (w *logWriter) awaitFlight() error {
-	var err error
+// awaitFlight waits with the lock of w released until no sync of w is in progress.
+func (w *logWriter) awaitFlight() {
 	for w.flight != nil {
 		f := w.flight
 		w.lock.release(func() { <-f.done })
-		err = errors.Join(err, f.err)
 	}
-	return err
 }
 
 // flight is a sync of a logWriter. It owns what the sync makes durable, so its file and
@@ -1956,8 +1958,6 @@ type flight struct {
 	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
-	// err is the error of a land that took back samples, set before done closes.
-	err error
 	// done closes once the flight lands.
 	done chan struct{}
 }
@@ -2029,14 +2029,12 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 		taken, takeErr := w.st.TakeBackUnknown()
 		w.reportTaken(ctx, taken, f.logErr, true)
 		err = errors.Join(f.logErr, takeErr)
+		w.takeBacks, w.takeBackErr = w.takeBacks+1, err
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
 		err = w.takeBackAll(ctx, f.logErr, true)
 	case f.pinned:
 		err = w.st.Unpin()
-	}
-	if f.syncErr != nil || f.logErr != nil {
-		f.err = err
 	}
 	for _, h := range f.sealed {
 		err = errors.Join(err, h.Close())
@@ -2055,7 +2053,9 @@ func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) err
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
-	return errors.Join(cause, err, w.flush())
+	err = errors.Join(cause, err, w.flush())
+	w.takeBacks, w.takeBackErr = w.takeBacks+1, err
+	return err
 }
 
 // reportTaken reports to history each time range that a take back took out of view.

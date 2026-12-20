@@ -535,8 +535,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 					return nil
 				},
 			}},
-			Start:   10 * telem.SecondTS,
-			Bounded: true,
+			Start: 10 * telem.SecondTS,
 		}))
 		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Groups:     []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{data}}},
@@ -563,7 +562,9 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(clock.Sync(ctx)).To(Succeed())
 		faults.segmentSyncs.Store(true)
 		Expect(db.Handoff(ctx, idx, w, next, data)).To(SatisfyAll(
-			MatchError(cesium.ErrHandoffRefused),
+			Satisfy(func(err error) bool {
+				return xerrors.Is(err, cesium.ErrHandoffRefused)
+			}),
 			MatchError(errSyncFault),
 		))
 		faults.segmentSyncs.Store(false)
