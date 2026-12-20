@@ -608,6 +608,23 @@ describe("block", () => {
         expect(block.unheld(later, createStamps(3, 4, 5))).toBe(later);
       });
 
+      it("should skip the samples of each fetched series that the piece reaches", () => {
+        // Sample n is stamped at second n + 1.
+        const createTimed = (offset: number, length: number): Series =>
+          new Series({
+            data: new Float32Array(length),
+            alignment: blockAlignment(0, offset),
+            timeRange: seconds(offset + 1).range(seconds(offset + length + 1)),
+            clock: 5,
+          });
+        const block = new cacheBlock.Raw(1, 0);
+        // A read can return the samples in more than one series.
+        block.fill([createTimed(0, 3), createTimed(3, 2)], seconds(6));
+        const p = block.unheld(createTimed(1, 6), createStamps(1, 2, 3, 4, 5, 6, 7));
+        expect(p.alignment).toBe(blockAlignment(0, 5));
+        expect(p.length).toBe(2);
+      });
+
       it("should give the samples it returns the span of their own stamps", () => {
         const block = new cacheBlock.Raw(1, 0);
         block.fill([createOn(0, 3)], seconds(4));

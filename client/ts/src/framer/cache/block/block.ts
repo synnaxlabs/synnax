@@ -499,8 +499,8 @@ export class Raw implements Block {
 
   /**
    * @returns the samples of the piece that the block does not hold yet: those after
-   * the newest sample of the piece's space that the block holds before it. Their time
-   * range spans their own stamps.
+   * the samples of the piece's space that the block holds with no gap from the piece's
+   * start, across series. Their time range spans their own stamps.
    * @param p - The piece.
    * @param stamps - The stamps of the piece, at its alignment and with its length.
    */
@@ -511,10 +511,11 @@ export class Raw implements Block {
     if (live != null && range != null && live.length > 0 && live.clock === p.clock)
       spans.push({ s: live, span: range });
     let upper = p.alignment;
+    // The series of one space are in alignment order, so the held samples chain.
     for (const { s, span } of spans)
       if (
         domainOf(s.alignment) === domainOf(p.alignment) &&
-        s.alignment <= p.alignment &&
+        s.alignment <= upper &&
         (p.timeRange.isZero || span.isZero || span.end.after(p.timeRange.start))
       ) {
         const { upper: hi } = s.alignmentBounds;
