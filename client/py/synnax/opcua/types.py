@@ -57,7 +57,7 @@ class ReadTask(
     :param channels: The OPC UA nodes to read from and the Synnax channels to write
         their data to.
     :param nan_fill_enabled: Whether to write NaN for a bad value of a float channel.
-        When False, a bad value skips the sample for every channel of the task.
+        When False, a bad value skips the sample for every channel on its index.
     :param time: The node whose value gives the time of each read. When None, the
         Driver times each read by its own clock.
     """

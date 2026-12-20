@@ -97,9 +97,11 @@ var _ = Describe("Fixture", func() {
 		got := MustSucceed(svc.Read.Read(ctx, e.db, old.Key))
 		Expect(got["device"]).To(Equal(device.TypedKey(dev.Key).String()))
 		got["device"] = "DEVICE"
-		channels := got["channels"].([]any)
+		channels, ok := got["channels"].([]any)
+		Expect(ok).To(BeTrue())
 		Expect(channels).To(HaveLen(1))
-		entryOut := channels[0].(map[string]any)
+		entryOut, ok := channels[0].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(entryOut["channel"]).To(BeEquivalentTo(index.Key()))
 		entryOut["channel"] = 0
 		want := MustSucceed(os.ReadFile(indexOnlyFixture))
