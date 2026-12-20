@@ -9,6 +9,7 @@
 
 import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Channel, Schematic, Staleness } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -27,7 +28,7 @@ import { MultiEdit } from "@/platform/multiedit";
 export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boolean =>
   declaresTab(configs, "telemetry");
 
-/** The staleness and number format of several elements. */
+/** The readouts, staleness, and number format of several elements. */
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
   const change = useChange();
@@ -42,6 +43,21 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
     const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
     return rate == null ? [] : [{ key, base, rate }];
   });
+  const symbolKeys = unique.unique(
+    [...configs.values()].map(Category.customSymbolOf).filter((key) => key != null),
+  );
+  const { data: symbols } = Schematic.Symbol.useResultMultiple(
+    symbolKeys.length === 0 ? null : { keys: symbolKeys },
+  );
+  const specs = new Map(symbols?.map(({ key, data }) => [key, data]));
+  const readouts = useSelection(
+    new Map(
+      Array.from(configs).filter(([, c]) =>
+        Category.takesReadout(c, (key) => specs.get(key)),
+      ),
+    ),
+  );
+  const readoutCount = readouts.values("readout").length;
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
@@ -71,6 +87,21 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
             />
           </Form.Section>
         ),
+      )}
+      {readoutCount > 0 && (
+        <Form.Section
+          title="Readout"
+          actions={<Reach count={readoutCount} total={total} />}
+        >
+          <Input.Item label="Show readout" align="start" padHelpText={false}>
+            <Input.Switch
+              value={readouts.first("readout")?.hidden !== true}
+              onChange={(v) =>
+                readouts.update("readout", (r) => ({ ...r, hidden: !v }))
+              }
+            />
+          </Input.Item>
+        </Form.Section>
       )}
       {timeouts.length > 0 && (
         <MultiEdit.StalenessSection

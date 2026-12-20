@@ -46,6 +46,20 @@ class TestReportClient:
         assert stats["skipped"] == 2
         assert stats["total_failed"] == 0
 
+    def test_no_tests_counts_zero(self) -> None:
+        """Should count zero of each kind, in order, when no test ran."""
+        client, _ = report([])
+        assert list(client.get_statistics().items()) == [
+            ("total", 0),
+            ("passed", 0),
+            ("flaky", 0),
+            ("skipped", 0),
+            ("failed", 0),
+            ("killed", 0),
+            ("timeout", 0),
+            ("total_failed", 0),
+        ]
+
     def test_summary_shows_skip(self) -> None:
         """Should print the skip count and the reason of each skipped test."""
         client, lines = report([STATUS.PASSED, STATUS.SKIPPED])

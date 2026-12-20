@@ -92,22 +92,19 @@ var _ = DescribeTableSubtree("Service", func(pointerLog bool) {
 	}
 
 	Describe("Open", func() {
-		It("Should refuse a persist only writer open that a live writer holds in the "+
-			"words of a control region, with no time range", func(ctx SpecContext) {
+		It("Should refuse a persist only writer open that a live writer holds, naming "+
+			"the time range at its start and the live writer", func(ctx SpecContext) {
 			DeferClose(open(ctx, live, 10*telem.SecondTS, writer.ModePersistStream))
+			start := 15 * telem.SecondTS
 			Expect(db.OpenWriter(ctx, storageConfig{
 				ControlSubject: backfill,
 				Channels:       keys,
-				Start:          15 * telem.SecondTS,
+				Start:          start,
 				Mode:           writer.ModePersistOnly,
 			})).Error().To(SatisfyAll(
-				MatchError(control.ErrUnauthorized),
 				MatchError(control.ErrHeld),
-				MatchError(fmt.Sprintf(
-					"channel <%d>: [Backfill]<backfill> has no control authority - "+
-						"it is currently held by [Live]<live>: held: unauthorized: control",
-					idx,
-				)),
+				refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+				Not(MatchError(ContainSubstring("control authority"))),
 				ofChannel(idx),
 			))
 		})

@@ -50,9 +50,9 @@ const Rename = ({
   const [name, setName] = useState(initialValue);
   const [error, setError] = useState<string | undefined>(undefined);
   const handleClick = () => {
-    if (allowEmpty && name.length === 0) return close();
-    if (!allowEmpty && name.length === 0) return setError(`${label} is required`);
-    return close(name);
+    if (name.length > 0) return close(name);
+    if (allowEmpty) return close();
+    setError(`${label} is required`);
   };
   return (
     <Modal.Frame>

@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,6 +38,8 @@ import (
 var channels = map[cesium.ChannelKey]oldlayout.Channel{
 	12: {Key: 12, Index: 12, IsIndex: true, DataType: telem.TimestampT, Version: 3},
 	13: {Key: 13, Index: 12, DataType: telem.Float64T, Version: 3},
+	14: {Key: 14, Index: 14, IsIndex: true, DataType: telem.TimestampT, Version: 3},
+	15: {Key: 15, Index: 14, DataType: telem.Float64T, Version: 3},
 }
 
 // createKept makes a data directory in a new temporary directory that holds channel 12
@@ -280,6 +284,77 @@ var _ = Describe("Purge", func() {
 		for _, key := range []string{"12", "13"} {
 			Expect(filepath.Join(dir, "cesium", key)).ToNot(BeAnExistingFile())
 		}
+	})
+
+	It("Should fail a purge of an index whose deleted data channel storage cannot "+
+		"remove, naming the index and the failure of the data channel, and finish "+
+		"the purge at a rerun", func() {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			Skip("only a user other than root on Unix cannot remove the files of a " +
+				"directory with no write access")
+		}
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
+		// The list converts the root, which writes into the directory of each channel.
+		MustSucceed(run())
+		removeFailed := Satisfy(func(err error) bool {
+			return errors.Is(err, cesium.ErrRemoveFailed)
+		})
+		index := filepath.Join(dir, "cesium", "12")
+		data := filepath.Join(dir, "cesium", "13")
+		Expect(os.Chmod(data, 0o500)).To(Succeed())
+		// A spec that fails before the rerun leaves the directory with no write access.
+		DeferCleanup(func() {
+			Expect(os.Chmod(data, 0o700)).To(Or(Succeed(), MatchError(fs.ErrNotExist)))
+		})
+		Expect(run("13")).Error().To(removeFailed)
+		// The index goes only once its deleted data channel goes.
+		out, err := run("12")
+		Expect(err).To(SatisfyAll(
+			removeFailed,
+			MatchError(ContainSubstring("the data of channel 12 is still on disk")),
+			MatchError(ContainSubstring("channel <13>")),
+		))
+		Expect(out).ToNot(ContainSubstring("Removed"))
+		Expect(index).To(BeADirectory())
+		Expect(os.Chmod(data, 0o700)).To(Succeed())
+		Expect(MustSucceed(run("12"))).To(Equal("Channel 12 holds no data.\n"))
+		Expect(index).ToNot(BeAnExistingFile())
+		Expect(data).ToNot(BeAnExistingFile())
+	})
+
+	It("Should remove the data of a channel while storage fails to remove another "+
+		"deleted channel, and report that failure", func() {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			Skip("only a user other than root on Unix cannot remove the files of a " +
+				"directory with no write access")
+		}
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+			14: telem.NewSeriesSecondsTSV(10, 11, 12),
+			15: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
+		// The list converts the root, which writes into the directory of each channel.
+		MustSucceed(run())
+		failing := filepath.Join(dir, "cesium", "13")
+		Expect(os.Chmod(failing, 0o500)).To(Succeed())
+		DeferCleanup(func() {
+			Expect(os.Chmod(failing, 0o700)).To(Succeed())
+		})
+		Expect(run("13")).Error().To(SatisfyAll(
+			Satisfy(
+				func(err error) bool { return errors.Is(err, cesium.ErrRemoveFailed) },
+			),
+			MatchError(ContainSubstring("the data of channel 13 is still on disk")),
+		))
+		out := MustSucceed(run("15"))
+		Expect(out).To(HavePrefix("Removed the data of channel 15.\n"))
+		Expect(out).To(ContainSubstring("Storage reported:"))
+		Expect(out).To(ContainSubstring("channel <13>"))
+		Expect(filepath.Join(dir, "cesium", "15")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove a channel whose index ends in a torn pointer", func() {

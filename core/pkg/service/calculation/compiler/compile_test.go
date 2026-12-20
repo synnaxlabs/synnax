@@ -10,6 +10,8 @@
 package compiler_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero"
 )
 
 var (
@@ -92,6 +95,34 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
+
+	DescribeTable("Should compile a valid module for a body that returns on some paths",
+		func(ctx SpecContext, name, expression string) {
+			base := channel.Channel{
+				Name:     name + "_base",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name,
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf(expression, base.Name),
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			r := wazero.NewRuntime(ctx)
+			defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
+			Expect(r.CompileModule(ctx, mod.WASM)).Error().ToNot(HaveOccurred())
+		},
+		Entry("a return in an if", "partial_if", "if %s > 0 { return %[1]s }"),
+		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
+	)
 
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,

@@ -86,7 +86,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
   }
   return (
     <List.Item
-      className={CSS.cls(CSS.B("core-list-item"))}
+      className={CSS.B("core-list-item")}
       y
       selected={selected}
       onSelect={onSelect}

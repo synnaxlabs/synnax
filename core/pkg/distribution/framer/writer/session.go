@@ -75,7 +75,12 @@ type session struct {
 	// persistInterval is not positive.
 	persistInterval telem.TimeSpan
 	clock           xtime.Clock
-	lastSync        time.Time
+	// lastSync is the time of the last wake of the background syncs, or of the start.
+	lastSync time.Time
+	// syncTimer wakes the background syncs once persistInterval passes after lastSync,
+	// so an auto commit that no later call follows still syncs. It is nil when no wake
+	// is due.
+	syncTimer xtime.Timer
 	// wakes holds one channel for each background sync of a session that syncs its
 	// auto commits once each persistInterval.
 	wakes []chan struct{}
@@ -462,6 +467,27 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 	return authorized, nil
 }
 
+// scheduleSync wakes the background syncs now when persistInterval has passed since
+// lastSync, or else sets syncTimer to wake them when it passes.
+func (s *session) scheduleSync() {
+	now, interval := s.clock.Now(), s.persistInterval.Duration()
+	next := s.lastSync.Add(interval)
+	if s.syncTimer != nil {
+		if now.Before(next) {
+			return
+		}
+		// The timer woke the syncs at next, or is about to.
+		s.syncTimer = nil
+		s.lastSync, next = next, next.Add(interval)
+	}
+	if now.Before(next) {
+		s.syncTimer = s.clock.RunAt(next, s.wakeSyncs)
+		return
+	}
+	s.lastSync = now
+	s.wakeSyncs()
+}
+
 // fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
 	return s.controls.nameHolder(err)
@@ -469,19 +495,16 @@ func (s *session) fail(err error) error {
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
 // commit or persistInterval is not positive. Otherwise it wakes the background syncs
-// once persistInterval has passed since the last wake, and does not wait for them. It
-// first returns the error of a failed background sync. A sync of a writer of data
-// against stored stamps ends with the error of ctx when ctx ends first.
+// at most once each persistInterval, and does not wait for them: at once when
+// persistInterval has passed since the last wake, else when it passes. It first
+// returns the error of a failed background sync. A sync of a writer of data against
+// stored stamps ends with the error of ctx when ctx ends first.
 func (s *session) maybeSync(ctx context.Context) error {
 	if err := s.takeSyncErr(); err != nil {
 		return err
 	}
 	if s.autoCommit && s.persistInterval > 0 {
-		now := s.clock.Now()
-		if now.Sub(s.lastSync) >= s.persistInterval.Duration() {
-			s.lastSync = now
-			s.wakeSyncs()
-		}
+		s.scheduleSync()
 		return nil
 	}
 	if s.w != nil {

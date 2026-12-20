@@ -957,6 +957,66 @@ var _ = Describe("Writer", func() {
 			)
 		})
 
+		Describe("A dispatch to the readout of a stored symbol", func() {
+			var s schematic.Schematic
+			BeforeEach(func(ctx SpecContext) {
+				s = schematic.Schematic{}
+				Expect(json.Unmarshal([]byte(
+					`{"name":"valves","nodes":[{"key":"v1","config":`+
+						`{"variant":"symbol","spec":{"type":"builtin","name":"valve"}}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+			})
+
+			retrieve := func(ctx SpecContext) schematic.ReadoutConfig {
+				GinkgoHelper()
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				valve, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+				Expect(ok).To(BeTrue())
+				return valve.Readout
+			}
+
+			set := func(field string, value any) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  []string{"nodes", "v1", "config", "readout", field},
+					Value: value,
+				})
+			}
+
+			It("Should show the readout of a symbol that stores none", func(
+				ctx SpecContext,
+			) {
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+
+			It("Should hide the readout", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("hidden", true),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(Equal(schematic.ReadoutConfig{Hidden: true}))
+			})
+
+			It("Should store the side and clear it", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("orientation", "right"),
+				})).To(Succeed())
+				right := spatial.OuterLocationRight
+				Expect(retrieve(ctx)).
+					To(Equal(schematic.ReadoutConfig{Orientation: &right}))
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					set("orientation", nil),
+				})).To(Succeed())
+				Expect(retrieve(ctx)).To(BeZero())
+			})
+		})
+
 		It("Should set one end of the bounds of a stored matcher", func(
 			ctx SpecContext,
 		) {

@@ -182,6 +182,21 @@ NumericTelemConfig = v13.NumericTelemConfig
 
 ControlStateConfig = v9.ControlStateConfig
 
+ReadoutConfig struct {
+    hidden      bool = false {
+        @doc value "hides the readout."
+    }
+    orientation spatial.OuterLocation? {
+        @doc value """
+            is the side of the symbol that the readout sits on. Absent puts it on the
+            side away from the actuator.
+        """
+    }
+
+    @doc value  "is the configuration of the readout that shows a symbol's state."
+    @go marshal
+}
+
 ScaleIndicatorConfig struct extends v13.ScaleIndicatorConfig {
     bounds      spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value "is the numeric range the indicator maps onto its extent."
@@ -208,7 +223,10 @@ Page = v9.Page
 
 FormatConfig struct {
     units     string?            {
-        @doc value "is the unit suffix shown after the value. Absent shows none."
+        @doc value """
+            is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
+        """
     }
     precision uint8?             {
         @doc value    """
@@ -468,6 +486,9 @@ NodeConfig union on variant extends v13.NodeConfig {
         }
         control           ControlStateConfig? {
             @doc value "is the control state display configuration."
+        }
+        readout           ReadoutConfig = {} {
+            @doc value "is the configuration of the symbol's readout."
         }
         mirrored          bool = false {
             @doc value """

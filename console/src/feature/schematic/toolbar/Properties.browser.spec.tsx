@@ -804,6 +804,71 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n3")).control).toBeUndefined();
     });
 
+    it("hides the readout of every selected symbol that can show one", async () => {
+      const createConfig = (key: string): Record<string, unknown> =>
+        PSchematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name: key === "n3" ? "regulator" : "valve" },
+        });
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig,
+      });
+      await openTab("Telemetry");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Show readout"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(
+                async (k) => (await retrieveConfig(key, k)).readout,
+              ),
+            ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: true }, { hidden: false }]);
+    });
+
+    it("counts a custom symbol in the readouts only with the state of a valve", async () => {
+      const create = async (states: schematic.symbol.State[]) => {
+        const payload = createSymbolPayload(uniqueName("custom"));
+        return await client.schematics.symbols.create({
+          ...payload,
+          data: { ...payload.data, states },
+        });
+      };
+      const valve = PSchematic.Node.BUILTINS.get("valve");
+      assertDefined(valve);
+      const symbols: Record<string, schematic.symbol.Symbol> = {
+        n1: await create(valve.states),
+        n2: await create([]),
+      };
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig: (key) =>
+          PSchematic.Node.createConfig({
+            variant: "symbol",
+            spec:
+              key in symbols
+                ? { type: "custom", key: symbols[key].key }
+                : { type: "builtin", name: "valve" },
+          }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Show readout"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(
+                async (k) => (await retrieveConfig(key, k)).readout,
+              ),
+            ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: false }, { hidden: true }]);
+    });
+
     it("hides the Telemetry tab when no selected symbol has staleness", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
       await screen.findByRole("tab", { name: "Style" });
@@ -817,7 +882,8 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Telemetry");
       await screen.findByText("Staleness");
-      expect(screen.getByText("1 of 2")).toBeTruthy();
+      // The readout and the staleness.
+      expect(screen.getAllByText("1 of 2")).toHaveLength(2);
     });
 
     it("shows one coverage control and no accessory menu for a single jacket", async () => {

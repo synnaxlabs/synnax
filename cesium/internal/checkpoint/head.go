@@ -257,7 +257,6 @@ func (l *layout) place() {
 	l.length = l.chunks + 4*((l.chunks-bodyStart+chunkSize-1)/chunkSize)
 }
 
-// putKills puts the records of kills in b.
 func putKills(b []byte, kills []state.Kill) {
 	for i, k := range kills {
 		var flags uint32

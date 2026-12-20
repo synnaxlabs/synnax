@@ -732,20 +732,26 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		disk = steadyDisk(ctx, c.before, true)
 	}
 	var (
-		h    = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
-		im   = &headerImages{disk: disk, armed: h.hasFailed, phase: "first"}
-		out  = headerResult{acked: c.before}
-		opts []cesium.Option
-		wait = func() {}
+		h     = &headerFault{at: c.at, kept: c.kept, kill: c.kill, dir: c.dir}
+		im    = &headerImages{disk: disk, armed: h.hasFailed, phase: "first"}
+		out   = headerResult{acked: c.before}
+		opts  []cesium.Option
+		wait  = func() {}
+		tried = make(chan struct{})
+		armed = &atomic.Bool{}
 	)
 	if c.steady {
 		e := newSteadyExecutor()
 		opts, wait = append(opts, cesium.WithExecutor(e.run)), e.wait
 	}
 	im.acked.Store(c.before)
-	db, err := openHeaderDB(ctx, headerFaultFS{
-		FS: &snapFS{inner: disk, onEvent: im.take},
-		h:  h,
+	db, err := openHeaderDB(ctx, triedNextFS{
+		FS: headerFaultFS{
+			FS: &snapFS{inner: disk, onEvent: im.take},
+			h:  h,
+		},
+		armed: armed,
+		tried: sync.OnceFunc(func() { close(tried) }),
 	}, opts...)
 	if c.switched {
 		// The open refuses on the full disk. When it does not, the images of the next
@@ -759,11 +765,15 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		return out
 	}
 	Expect(err).ToNot(HaveOccurred())
+	armed.Store(true)
 	stop := GoRun(ctx, db.Run)
 	// Log 2 is ready before the first commit, so its header fails while log 1 has
-	// room. A steady process also waits for the step that gave the DB the answer. A
-	// process that prepares log 2 only once log 1 is full is a spec of its own.
+	// room. A steady process also waits for the step that gave the DB the answer:
+	// tried closes in that step, but prepared closes at the open when log 2 is on disk
+	// before it. A process that prepares log 2 only once log 1 is full is a spec of
+	// its own.
 	Eventually(h.prepared()).Should(BeClosed())
+	Eventually(tried).Should(BeClosed())
 	wait()
 	if c.before == 0 {
 		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())

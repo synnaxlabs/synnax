@@ -196,7 +196,9 @@ const lostReason = "from a bad frame, so it may be wrong"
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
-// not repair, such as a missing log, or no head that passes in a root with logs.
+// not repair, such as a missing log, or no head that passes in a root with logs. It
+// returns a zero Report with each error. An error after the commit point says that the
+// repair committed, and names each log with a bad frame that it did not set aside.
 func Repair(
 	ctx context.Context,
 	dirname string,
@@ -218,7 +220,10 @@ func Repair(
 		if !confirm(rp.rep) {
 			return rp.rep, nil
 		}
-		return rp.rep, rp.writeLost(ctx)
+		if err = rp.writeLost(ctx); err != nil {
+			return Report{}, err
+		}
+		return rp.rep, nil
 	}
 	if err = rp.find(ctx); err != nil {
 		return Report{}, err
@@ -233,8 +238,10 @@ func Repair(
 	if !confirm(rp.rep) {
 		return rp.rep, nil
 	}
-	err = rp.write(ctx)
-	return rp.rep, err
+	if err = rp.write(ctx); err != nil {
+		return Report{}, err
+	}
+	return rp.rep, nil
 }
 
 // repairer holds the state of one repair: the recovery of the root, the state that it
@@ -299,8 +306,7 @@ func openRepair(o *options) (*repairer, error) {
 	}
 	snapshot, err := r.pickHead()
 	if errors.Is(err, errHeadsLost) {
-		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
-		return rp, rp.listLost()
+		return openLost(o, r)
 	}
 	if err != nil || snapshot == nil {
 		return nil, err
@@ -337,7 +343,20 @@ func openRepair(o *options) (*repairer, error) {
 	if err = rp.putBack(snapshot, cfg.Parts); err != nil {
 		return nil, err
 	}
-	return rp, rp.unindex(snapshot)
+	if err = rp.unindex(snapshot); err != nil {
+		return nil, err
+	}
+	return rp, nil
+}
+
+// openLost returns the repairer of a root that holds segment or part files and no head
+// or log of its database.
+func openLost(o *options, r *recovery) (*repairer, error) {
+	rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
+	if err := rp.listLost(); err != nil {
+		return nil, err
+	}
+	return rp, nil
 }
 
 // unindex gives the repair an owner with no part when a part of snapshot does not
