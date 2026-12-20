@@ -64,7 +64,7 @@ describe("Select.byKey", () => {
     expect(Select.byKey(record, null)).toBeUndefined();
   });
 
-  it("returns undefined when key is undefined and no default is given", () => {
+  it("returns undefined when key is undefined", () => {
     expect(Select.byKey(record)).toBeUndefined();
   });
 
