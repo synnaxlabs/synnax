@@ -52,6 +52,15 @@ describe("Connection", () => {
     expect(await screen.findByText("Connected")).toBeTruthy();
   });
 
+  it("should put the host of an IPv6 Core in brackets", async () => {
+    const { wrapper } = await createStatusConsoleWrapper({
+      client: null,
+      status: UNLICENSED_STATUS,
+    });
+    render(<Shell.Connection core={{ ...CORE, host: "::1" }} />, { wrapper });
+    expect(await screen.findByText(`[::1]:${CORE.port}`)).toBeTruthy();
+  });
+
   it("should check a Core that shares the host and port but not the TLS mode", async () => {
     const { wrapper } = await createConnectedConsoleWrapper({
       client: null,

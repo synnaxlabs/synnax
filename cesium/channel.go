@@ -278,7 +278,7 @@ func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 			defer func() { <-slots }()
 			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
 			if err == nil && db.engine != nil {
-				err = db.writeChannelFile(fs, ch[i])
+				err = writeChannelFile(fs, db.metaCodec, db.engine.db, ch[i])
 			} else if err == nil {
 				err = meta.Write(fs, ch[i], db.metaCodec)
 			}
@@ -426,7 +426,8 @@ type StoredKey struct {
 	Key ChannelKey
 	// Size is the size of the data of the channel. It is zero for a deleted channel
 	// and for the directory that an older Core wrote for a virtual channel. For a
-	// directory that Open skipped, it is the size of its files.
+	// directory that Open skipped, it is the size of its files. For a torn directory,
+	// it is the size of its files other than the meta.json of an older Core.
 	Size telem.Size
 	// Deleted is true when a delete of the channel has not yet removed its files.
 	Deleted bool
@@ -479,15 +480,23 @@ func (db *DB) Keys() ([]StoredKey, error) {
 			keys = append(keys, StoredKey{Key: key, Deleted: true})
 		}
 	}
-	for _, dirs := range []set.Set[ChannelKey]{db.mu.skippedDirs, db.mu.torn} {
-		for key := range dirs {
+	for _, dirs := range []struct {
+		keys set.Set[ChannelKey]
+		// skip names a file that holds no data: the meta.json that an older Core
+		// wrote in a directory that the conversion left torn, such as that of a
+		// virtual channel.
+		skip string
+	}{{keys: db.mu.skippedDirs}, {keys: db.mu.torn, skip: meta.File}} {
+		for key := range dirs.keys {
 			files, err := db.fs.List(keyToDirName(key))
 			if err != nil {
 				return nil, err
 			}
 			var size telem.Size
 			for _, f := range files {
-				size += telem.Size(f.Size())
+				if f.Name() != dirs.skip {
+					size += telem.Size(f.Size())
+				}
 			}
 			keys = append(keys, StoredKey{Key: key, Size: size})
 		}

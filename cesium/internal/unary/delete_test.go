@@ -73,26 +73,14 @@ var _ = Describe("Delete", func() {
 			BeforeEach(func(ctx SpecContext) {
 				By("Creating channels")
 				fs = openFS()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      index,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    index,
-					},
-					Instrumentation: PanicLogger(),
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
 						Index:    index,
 					},
 					Instrumentation: PanicLogger(),
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 			})
 
 			Describe("Single-domain deletion", func() {

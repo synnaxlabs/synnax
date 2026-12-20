@@ -156,9 +156,6 @@ SegmentedEdgeConfig struct extends StalenessConfig {
     states       StateBinding[] = [] {
         @doc value "binds the states of the line to channels."
     }
-    glow         Glow = GlowChanging {
-        @doc value "sets when the line lights up."
-    }
 
     @doc value  "is the configuration shared by every segmented edge variant."
     @go marshal
@@ -329,6 +326,21 @@ ControlStateConfig struct {
     @doc value  """
         is the control authority and state display configuration for actuated symbols.
     """
+    @go marshal
+}
+
+ReadoutConfig struct {
+    hidden      bool = false {
+        @doc value "hides the readout."
+    }
+    orientation spatial.OuterLocation? {
+        @doc value """
+            is the side of the symbol that the readout sits on. Absent puts it on the
+            side away from the actuator.
+        """
+    }
+
+    @doc value  "is the configuration of the readout that shows a symbol's state."
     @go marshal
 }
 
@@ -982,6 +994,9 @@ NodeConfig union on variant {
         control           ControlStateConfig? {
             @doc value "is the control state display configuration."
         }
+        readout           ReadoutConfig = {} {
+            @doc value "is the configuration of the symbol's readout."
+        }
         mirrored          bool = false {
             @doc value """
                 is true when the symbol draws flipped across its vertical axis, before
@@ -1277,7 +1292,10 @@ ScaledConfig struct {
 
 FormatConfig struct {
     units     string?            {
-        @doc value "is the unit suffix shown after the value. Absent shows none."
+        @doc value """
+            is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
+        """
     }
     precision uint8?             {
         @doc value """
@@ -1548,18 +1566,4 @@ WallKind enum {
     }
 
     @doc value "is what the wall of a container is."
-}
-
-Glow enum {
-    off      = "off" {
-        @doc value "keeps the line unlit."
-    }
-    flowing  = "flowing" {
-        @doc value "lights the line while the medium flows."
-    }
-    changing = "changing" {
-        @doc value "lights the line when its state changes."
-    }
-
-    @doc value "sets when a line lights up."
 }

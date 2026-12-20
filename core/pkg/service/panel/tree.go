@@ -10,6 +10,7 @@
 package panel
 
 import (
+	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -361,11 +362,7 @@ func insertTabAt(root *Node, leafPath int32, tab Tab, index int32) error {
 		if idx < 0 || idx > len(leaf.Tabs) {
 			return LeafNode{}, errIndexOutOfRange
 		}
-		tabs := make([]Tab, 0, len(leaf.Tabs)+1)
-		tabs = append(tabs, leaf.Tabs[:idx]...)
-		tabs = append(tabs, tab)
-		tabs = append(tabs, leaf.Tabs[idx:]...)
-		leaf.Tabs = tabs
+		leaf.Tabs = slices.Concat(leaf.Tabs[:idx], []Tab{tab}, leaf.Tabs[idx:])
 		return leaf, nil
 	})
 }

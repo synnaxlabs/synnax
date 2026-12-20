@@ -939,15 +939,11 @@ func (s *Service) unreadableNames(
 	channels []channel.Channel,
 	paths []channel.Path,
 ) map[string]set.Set[channel.Key] {
-	names := make(map[string]set.Set[channel.Key])
-	for i, p := range paths {
-		if s.readable(channel.PathTexts([]channel.Path{p})[0]) {
-			continue
+	var names map[string]set.Set[channel.Key]
+	for i, text := range channel.PathTexts(paths) {
+		if !s.readable(text) {
+			names = addRebind(names, paths[i].Name, channels[i].Key())
 		}
-		if names[p.Name] == nil {
-			names[p.Name] = make(set.Set[channel.Key])
-		}
-		names[p.Name].Add(channels[i].Key())
 	}
 	return names
 }

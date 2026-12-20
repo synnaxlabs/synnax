@@ -242,7 +242,8 @@ func (s *Service) verify(
 	return p, h, plain, nil
 }
 
-// acquire waits for a free hash slot and returns the function that frees it.
+// acquire waits for a free hash slot and returns the function that frees it. When the
+// context has ended by the time the wait expires, acquire returns the context's error.
 func (s *Service) acquire(ctx context.Context) (func(), error) {
 	release := func() { <-s.slots }
 	select {
@@ -258,6 +259,9 @@ func (s *Service) acquire(ctx context.Context) (func(), error) {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return nil, auth.ErrBusy
 	}
 }

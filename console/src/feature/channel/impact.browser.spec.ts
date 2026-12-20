@@ -1031,7 +1031,7 @@ describe("impact dialog", () => {
       await grant("retrieve");
       fireEvent.click(findLastButton("Try again"));
       expect(screen.queryByText(failed)).toBeNull();
-      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+      expect(screen.queryByText(/Try again/)).toBeNull();
       await waitForDelete();
     });
   });

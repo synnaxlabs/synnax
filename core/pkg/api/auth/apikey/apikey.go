@@ -119,12 +119,8 @@ func (s *Service) Create(
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 		return CreateResponse{}, err
 	}
-	expires, err := s.apiKey.Expires(req.Expiry)
-	if err != nil {
-		return CreateResponse{}, err
-	}
 	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, expires)
+	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, req.Expiry)
 	if err != nil {
 		return CreateResponse{}, err
 	}

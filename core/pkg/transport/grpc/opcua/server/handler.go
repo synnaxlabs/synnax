@@ -23,7 +23,6 @@ import (
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	serverpb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -116,13 +115,9 @@ func (dispatchResponseTranslator) Forward(
 	_ context.Context,
 	res server.DispatchResponse,
 ) (*DispatchResponse, error) {
-	acts := make([][]byte, len(res.Actions))
-	for i, a := range res.Actions {
-		b, err := json.Codec.Encode(a)
-		if err != nil {
-			return nil, err
-		}
-		acts[i] = b
+	acts, err := common.EncodeActions(res.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchResponse{Actions: acts}, nil
 }

@@ -50,6 +50,47 @@ var _ = Describe("Cache", func() {
 		Expect(value("a")).To(Equal(1))
 	})
 
+	It(
+		"Should release the size of a deleted key before storing its next value",
+		func() {
+			c.Put("a", 1, 8)
+			c.Put("b", 2, 2)
+			c.Delete("a")
+			c.Delete("a")
+			Expect(c.Put("a", 3, 7)).To(BeTrue())
+			Expect(evicted(nil)).To(BeEmpty())
+			Expect(value("a")).To(Equal(3))
+			c.Put("c", 4, 2)
+			Expect(evicted(nil)).To(Equal([]int{2}))
+		},
+	)
+
+	It("Should evict to a smaller budget and use the space it gets back", func() {
+		c.Put("a", 1, 4)
+		c.Put("b", 2, 6)
+		keep := func(v int) bool { return v == 2 }
+		c.SetBudget(5, keep)
+		Expect(evicted(nil)).To(Equal([]int{1}))
+		Expect(value("b")).To(Equal(2))
+		c.SetBudget(10, keep)
+		c.Put("c", 3, 4)
+		Expect(evicted(nil)).To(BeEmpty())
+	})
+
+	It("Should drop each oversized optional entry at the front", func() {
+		c.Put("a", 1, 4)
+		c.Put("b", 2, 3)
+		c.Put("c", 3, 3)
+		removed := c.SetBudget(2, func(v int) bool { return v == 1 })
+		Expect(removed).To(Equal([]int{3, 2}))
+		Expect(evicted(nil)).To(BeEmpty())
+		for _, k := range []string{"b", "c"} {
+			_, ok := c.Get(k)
+			Expect(ok).To(BeFalse())
+		}
+		Expect(value("a")).To(Equal(1))
+	})
+
 	It("Should evict nothing while it holds at most its budget", func() {
 		c.Put("a", 1, 4)
 		c.Put("b", 2, 6)

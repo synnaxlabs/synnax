@@ -87,6 +87,7 @@ func entryNames(fs xfs.FS, dir string) []string {
 // backUpMeta copies the metadata files of the database in fs to backup.
 func backUpMeta(fs, backup xfs.FS) {
 	GinkgoHelper()
+	Expect(cesium.HoldsHead(fs)).To(BeFalse())
 	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
 		MustSucceed(backup.Sub(path.Dir(file)))
 		Expect(xfs.CopyFile(fs, backup, file)).To(Succeed())
@@ -95,6 +96,9 @@ func backUpMeta(fs, backup xfs.FS) {
 
 var _ = Describe("Meta backup", func() {
 	var fs, backup xfs.FS
+	BeforeEach(func() {
+		DeferCleanup(func() { fs, backup = nil, nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, backup = nil, nil }) })
 	BeforeEach(func() {
 		root := xfs.NewMem()
@@ -131,6 +135,69 @@ var _ = Describe("Meta backup", func() {
 				Expect(cesium.MetaFiles(fs)).To(ConsistOf("1/meta.json"))
 			},
 		)
+
+		It(
+			"Should return no files for a database on the pointer log, whose undo "+
+				"keeps its files",
+			func(ctx SpecContext) {
+				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				stop := StartRun(db.Run)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+
+				Expect(cesium.MetaFiles(fs)).To(BeEmpty())
+			},
+		)
+
+		It(
+			"Should return the metadata files that a conversion keeps",
+			func(ctx SpecContext) {
+				old := openDBOnFS(ctx, fs)
+				Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, old, 1, metaIndexCh.Key, metaDataCh.Key)
+				Expect(old.Close(ctx)).To(Succeed())
+				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				Expect(db.Close(ctx)).To(Succeed())
+				Expect(cesium.MetaFiles(fs)).To(ConsistOf("1/meta.json", "2/meta.json"))
+			},
+		)
+	})
+
+	Describe("HoldsHead", func() {
+		It("Should report no head for an empty root", func() {
+			Expect(cesium.HoldsHead(fs)).To(BeFalse())
+		})
+
+		It("Should report no head for the old layout", func(ctx SpecContext) {
+			db := openDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			Expect(db.Close(ctx)).To(Succeed())
+			Expect(cesium.HoldsHead(fs)).To(BeFalse())
+		})
+
+		It(
+			"Should report the head of a conversion, and no head once an undo moves "+
+				"the pointer log aside",
+			func(ctx SpecContext) {
+				old := openDBOnFS(ctx, fs)
+				Expect(old.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				Expect(old.Close(ctx)).To(Succeed())
+				db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+				Expect(db.Close(ctx)).To(Succeed())
+				Expect(cesium.HoldsHead(fs)).To(BeTrue())
+				MustSucceed(cesium.UndoPointerLog(fs))
+				Expect(cesium.HoldsHead(fs)).To(BeFalse())
+			},
+		)
+
+		It("Should report an incomplete head", func() {
+			Expect(
+				MustSucceed(fs.Open("0000000000000001.head", os.O_CREATE)).Close(),
+			).To(Succeed())
+			Expect(cesium.HoldsHead(fs)).To(BeTrue())
+		})
 	})
 
 	Describe("RestoreMeta", func() {
@@ -317,7 +384,10 @@ var _ = Describe("Meta backup", func() {
 		var (
 			rootFile    = regexp.MustCompile(`^[0-9a-f]{16}\.[a-z]+$`)
 			channelFile = regexp.MustCompile(`^(channel|[0-9a-f]{16}\.[a-z]+)$`)
+			// id is the identity of the database that the last convert made.
+			id uint64
 		)
+		BeforeEach(func() { id = 0 })
 		// logFiles returns the paths of the files of the pointer log layout in fs.
 		logFiles := func(fs xfs.FS) []string {
 			GinkgoHelper()
@@ -343,8 +413,8 @@ var _ = Describe("Meta backup", func() {
 		}
 		// convert takes the metadata of the old layout out of fs and writes three
 		// samples at start seconds to metaIndexCh and metaDataCh on the pointer log,
-		// with the identity that src draws. It returns the files of the pointer log
-		// layout in fs.
+		// with the identity that src draws, which it keeps in id. It returns the files
+		// of the pointer log layout in fs.
 		convert := func(
 			ctx context.Context,
 			fs xfs.FS,
@@ -352,15 +422,15 @@ var _ = Describe("Meta backup", func() {
 			start telem.TimeStamp,
 		) []string {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			db := openDBOnFS(ctx, fs, cesium.WithPointerLog(), cesium.WithRandom(src))
+			id = db.Identity().DB
 			stop := StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			writeSamples(ctx, db, start, metaIndexCh.Key, metaDataCh.Key)
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 			return logFiles(fs)
 		}
 		// undone returns the names that an undo gives files of the database whose
@@ -559,6 +629,23 @@ var _ = Describe("Meta backup", func() {
 				Expect(xfs.ReadFile(fs, file)).To(Equal(kept[i]), file)
 			}
 			expectOld(ctx, fs)
+		})
+
+		It("Should list the suffix of each undo whose files the root holds, in rising "+
+			"order", func(ctx SpecContext) {
+			writeOld(fs)
+			Expect(cesium.UndoneSuffixes(fs)).To(BeEmpty())
+			convert(ctx, fs, rand.NewPCG(1, 2), 10)
+			first := id
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			convert(ctx, fs, rand.NewPCG(3, 4), 20)
+			second := id
+			Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+			suffixes := []string{
+				fmt.Sprintf(".%016x.undone", min(first, second)),
+				fmt.Sprintf(".%016x.undone", max(first, second)),
+			}
+			Expect(cesium.UndoneSuffixes(fs)).To(Equal(suffixes))
 		})
 
 		It(
@@ -1004,3 +1091,29 @@ var _ = Describe("Meta backup", func() {
 		})
 	})
 })
+
+// takeOldMeta removes each meta.json of the old layout from fs and sets the old data
+// files of its directory aside, since Open skips a directory with old data files and no
+// meta.json. It returns a function that puts the old data files back.
+func takeOldMeta(fs xfs.FS) func() {
+	GinkgoHelper()
+	aside := map[string][]byte{}
+	for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
+		Expect(fs.Remove(file)).To(Succeed())
+		dir := path.Dir(file)
+		for _, name := range entryNames(fs, dir) {
+			if !strings.HasSuffix(name, ".domain") {
+				continue
+			}
+			old := path.Join(dir, name)
+			aside[old] = MustSucceed(xfs.ReadFile(fs, old))
+			Expect(fs.Remove(old)).To(Succeed())
+		}
+	}
+	return func() {
+		GinkgoHelper()
+		for old, b := range aside {
+			Expect(xfs.WriteFile(fs, old, b)).To(Succeed())
+		}
+	}
+}

@@ -273,12 +273,18 @@ func compileBody(
 ) error {
 	switch body := body.(type) {
 	case parser.IBlockContext:
-		if _, err := statement.CompileBlock(ctx.Child(body)); err != nil {
+		diverged, err := statement.CompileBlock(ctx.Child(body))
+		if err != nil {
 			return errors.Wrapf(
 				err,
 				"failed to compile function '%s' body",
 				ctx.Scope.Name,
 			)
+		}
+		// Analysis types a body that returns on only some paths. WASM rejects a
+		// function with a result that can reach its end, so such a path traps.
+		if results.IsValid() && !diverged {
+			ctx.Writer.WriteUnreachable()
 		}
 	case parser.IExpressionContext:
 		t, err := expression.Compile(ctx.Child(body))

@@ -15,7 +15,6 @@ import (
 )
 
 var templateFuncs = template.FuncMap{
-	"join": strings.Join,
 	"needsSemicolon": func(s string) bool {
 		trimmed := strings.TrimSpace(s)
 		if len(trimmed) == 0 {

@@ -134,7 +134,12 @@ func openTestDBOn(
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
+	// The DB takes the identity of the files in fsys, as the Core keeps it.
+	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
+	opts := append(
+		[]cesium.Option{cesium.WithFS(fsys), cesium.WithIdentity(id)},
+		extra...,
+	)
 	if pointerLog {
 		opts = append(
 			opts,

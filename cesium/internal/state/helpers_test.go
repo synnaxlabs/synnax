@@ -115,6 +115,18 @@ func (a *appended) tombstones() [][]log.Tombstone {
 	return out
 }
 
+// all returns the records of each appended entry, in order.
+func (a *appended) all() [][]log.Record {
+	GinkgoHelper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([][]log.Record, len(a.entries))
+	for i, b := range a.entries {
+		out[i] = decode(b)
+	}
+	return out
+}
+
 // seals returns the Seal records of the appended entries, in order.
 func (a *appended) seals() []log.Seal {
 	GinkgoHelper()
@@ -159,18 +171,6 @@ func (a *appended) append(e *log.Entry) {
 	}
 	a.seq++
 	Expect(a.s.Durable(a.seq, records)).To(Succeed())
-}
-
-// all returns the records of each appended entry, in order.
-func (a *appended) all() [][]log.Record {
-	GinkgoHelper()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([][]log.Record, len(a.entries))
-	for i, b := range a.entries {
-		out[i] = decode(b)
-	}
-	return out
 }
 
 // replaceEntries returns the records of each appended entry that holds a Replace, in
@@ -233,7 +233,7 @@ func (a *appended) reserves() []log.Reserve {
 
 func config(a *appended) state.Config {
 	return state.Config{
-		Versions: set.New[uint16](1),
+		Versions: set.New[uint16](0, 1),
 		Version:  1,
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
@@ -346,4 +346,60 @@ func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatche
 		"Key":      Equal(key),
 		"Sequence": Equal(sequence),
 	})
+}
+
+// deleteRange logs t in s through a delete, which puts back the part records that t
+// reaches.
+func deleteRange(s *state.State, t *log.Tombstone) {
+	GinkgoHelper()
+	start, end := telem.TimeStamp(t.Start), telem.TimeStamp(t.End)
+	d := MustSucceed(s.BeginDelete([]uint32{t.Key}, s.Drops(), start, end))
+	Expect(d.Log([]*log.Tombstone{t})).To(Succeed())
+}
+
+// partSix hands s the head of generation, which names parts and tags record, a segment
+// of key 6 of 12 bytes, with the last of them, or with tag when it is not zero.
+func partSix(
+	s *state.State,
+	record *state.Segment,
+	generation, tag uint64,
+	parts ...state.Part,
+) {
+	GinkgoHelper()
+	last := parts[len(parts)-1].ID
+	if tag == 0 {
+		tag = last
+	}
+	record.Part = tag
+	Expect(s.Parted(
+		generation,
+		[]state.Tag{{Part: tag, Segment: *record}},
+		[]state.PartRange{{Key: 6, Oldest: last, Newest: last, Size: 12}},
+		parts,
+		nil,
+		func(uint64) {},
+	)).To(Succeed())
+}
+
+// preloadOf returns a Preload of *s that gives record for key 6, and no record for each
+// other key.
+func preloadOf(
+	s **state.State,
+	record *state.Segment,
+) func([]state.Preload, state.Needs) ([]state.Preload, error) {
+	return func(_ []state.Preload, needs state.Needs) ([]state.Preload, error) {
+		pre := make([]state.Preload, len(needs.Keys))
+		for i, key := range needs.Keys {
+			pre[i] = state.Preload{
+				Key:       key,
+				Parts:     (*s).Parts(),
+				Kills:     (*s).Channel(key).Kills,
+				UserParts: (*s).Parts(),
+			}
+			if key == 6 {
+				pre[i].Segments = []state.Segment{*record}
+			}
+		}
+		return pre, nil
+	}
 }

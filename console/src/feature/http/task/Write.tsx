@@ -495,7 +495,10 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
 
 const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
-  return ICD.useRedeployTooltip(endpoints.filter(sendsICD).map(({ icd }) => icd));
+  return ICD.useRedeployTooltip(
+    endpoints.filter(sendsICD).map(({ icd }) => icd),
+    { deploysDevice: true },
+  );
 };
 
 export const Write = Task.wrapForm({

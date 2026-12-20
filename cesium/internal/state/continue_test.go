@@ -72,7 +72,7 @@ var _ = Describe("Clock continuation", func() {
 
 	pick := func(keys ...uint32) uint32 {
 		GinkgoHelper()
-		return MustSucceed(s.PickClocks(ctx, [][]uint32{keys}, nil, 60, false))[0]
+		return MustSucceed(s.PickClocks(ctx, [][]uint32{keys}, nil, nil, 60, false))[0]
 	}
 	open := func(cfg state.WriterConfig) *state.Writer {
 		GinkgoHelper()
@@ -91,7 +91,14 @@ var _ = Describe("Clock continuation", func() {
 		func(groups [][]uint32, taken []uint32, start int, want []uint32) {
 			Expect(
 				MustSucceed(
-					s.PickClocks(ctx, groups, taken, telem.TimeStamp(start), false),
+					s.PickClocks(
+						ctx,
+						groups,
+						taken,
+						nil,
+						telem.TimeStamp(start),
+						false,
+					),
 				),
 			).To(Equal(want))
 		},
@@ -230,7 +237,7 @@ var _ = Describe("Clock continuation", func() {
 
 	DescribeTable("Choosing clocks for an idle writer",
 		func(groups [][]uint32, want []uint32) {
-			Expect(MustSucceed(s.PickClocks(ctx, groups, nil, 60, true))).
+			Expect(MustSucceed(s.PickClocks(ctx, groups, nil, nil, 60, true))).
 				To(Equal(want))
 		},
 		Entry("Should continue a clock whose last stamp is of a key of the group",
@@ -261,7 +268,9 @@ var _ = Describe("Clock continuation", func() {
 		waiting := MustSucceed(state.Open(config(&appended{}), head(10, 10)))
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		Expect(waiting.PickClocks(canceled, [][]uint32{{1}}, nil, 60, false)).Error().
+		Expect(
+			waiting.PickClocks(canceled, [][]uint32{{1}}, nil, nil, 60, false),
+		).Error().
 			To(MatchError(context.Canceled))
 		Expect(waiting.CheckOpen(canceled, writer(1, 60))).
 			To(MatchError(context.Canceled))
