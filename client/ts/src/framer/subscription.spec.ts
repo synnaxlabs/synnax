@@ -172,7 +172,7 @@ const countedFeed = (core: SyntheticCore) => {
     ...OPTIONS,
     readRemote: async (tr, keys, reduction) => {
       reads.push(keys);
-      return core.read(tr, keys, reduction);
+      return await core.readTimed(tr, keys, reduction);
     },
   });
   // Returns the number of reads of the channel.
@@ -224,7 +224,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (keys.includes(allowed)) reads++;
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const span = TimeSpan.seconds(30);
@@ -299,7 +299,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           await released;
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const span = TimeSpan.seconds(30);
@@ -340,7 +340,7 @@ describe("Feed.subscribe", () => {
         breaker: { baseInterval: interval, maxInterval: interval },
         readRemote: async (tr, keys, reduction) => {
           if (failing) throw new Error("read failed");
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const span = TimeSpan.seconds(30);
@@ -397,7 +397,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (failing && keys.includes(key)) throw new Error("read failed");
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const span = TimeSpan.seconds(30);
@@ -411,9 +411,6 @@ describe("Feed.subscribe", () => {
         const pairs = pairsOf(sub.value(index), sub.value(key));
         expect(pairs.length).toBeGreaterThan(0);
         pairs.forEach(([ys, times]) => {
-          expect(cacheBlock.domainOf(ys.alignment)).toBe(
-            BigInt(cacheBlock.rawTile(ys.timeRange.start)),
-          );
           expect(times[0]).toBe(ys.timeRange.start.valueOf());
         });
         stop();
@@ -493,7 +490,7 @@ describe("Feed.subscribe", () => {
         readRemote: async (tr, keys, reduction) => {
           // Only a catch-up read ends after the Core's clock.
           if (tr.end.after(core.now())) await released;
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const span = TimeSpan.seconds(30);
@@ -561,7 +558,7 @@ describe("Feed.subscribe", () => {
   });
 
   describe("alignment", () => {
-    it("should split streamed series at block edges with block offsets", async () => {
+    it("should split streamed series at block edges and keep their alignments", async () => {
       const core = createCore();
       const feed = core.openFeed(OPTIONS);
       const span = TimeSpan.minutes(2);
@@ -571,16 +568,13 @@ describe("Feed.subscribe", () => {
         await settled(core, sub, core.index.key, span);
         const { series } = sub.value(core.index.key);
         series.series.forEach((s, i) => {
-          const block = Number(cacheBlock.domainOf(s.alignment));
           const first = new TimeStamp(s.at(0, true) as bigint);
           const last = new TimeStamp(s.at(-1, true) as bigint);
-          expect(cacheBlock.rawTile(first)).toBe(block);
-          expect(cacheBlock.rawTile(last)).toBe(block);
+          expect(cacheBlock.rawTile(last)).toBe(cacheBlock.rawTile(first));
           const prev = series.series[i - 1];
-          if (prev == null) return;
-          if (cacheBlock.domainOf(prev.alignment) === cacheBlock.domainOf(s.alignment))
+          // A cut at a block edge keeps the Core's alignment of each sample.
+          if (prev != null)
             expect(s.alignment).toBe(prev.alignment + BigInt(prev.length));
-          else expect(cacheBlock.offsetOf(s.alignment)).toBe(0);
         });
       } finally {
         stop();
@@ -929,7 +923,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const index = core.index.key;
@@ -985,7 +979,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           if (held) await new Promise<void>((resolve) => waiting.push(resolve));
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const index = core.index.key;
@@ -1201,7 +1195,7 @@ describe("Feed.subscribe", () => {
         onRetry: quiet,
         readRemote: async (tr, keys, reduction) => {
           if (reduction == null) raw.push(tr);
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const key = core.data[0].key;
@@ -1249,11 +1243,12 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           // Only a catch-up read ends after the Core's clock.
-          if (!held || !tr.end.after(core.now())) return core.read(tr, keys, reduction);
+          if (!held || !tr.end.after(core.now()))
+            return await core.readTimed(tr, keys, reduction);
           held = false;
           entered = true;
           await released;
-          const frame = core.read(tr, keys, reduction);
+          const frame = await core.readTimed(tr, keys, reduction);
           read = true;
           return frame;
         },
@@ -1358,8 +1353,8 @@ describe("Feed.subscribe", () => {
         expect(after[1].length).toBe(5);
         core.advance(TimeSpan.milliseconds(200));
         await expect.poll(() => sub.value(key).series.series.length, POLL).toBe(1);
-        // The two frames grow one buffer.
-        expect(sub.value(key).series.length).toBe(20);
+        // The stream continues the read's alignments, so its frames grow one buffer.
+        expect(sub.value(key).series.length).toBe(25);
       } finally {
         sub.close();
         await feed.close();
@@ -2015,51 +2010,6 @@ describe("Feed.subscribe", () => {
       }
     });
 
-    it("should read the index again after the stream reconnects", async () => {
-      const core = createCore();
-      const { key: index } = core.index;
-      let short = true;
-      const feed = core.openFeed({
-        ...OPTIONS,
-        // The stream fails to open again while the Core is down.
-        onRetry: () => {},
-        readLatest: async (keys, count, tr) => {
-          const frame = core.readLatest(keys, count, tr);
-          return short && keys.length === 1 && keys[0] === index
-            ? new framer.Frame()
-            : frame;
-        },
-      });
-      const key = core.data[0].key;
-      const sub = feed.subscribe({
-        keys: [key],
-        limit: { variant: "latest", count: 10_000 },
-      });
-      try {
-        await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
-        const [{ alignment }] = sub.value(key).series.series;
-        // The channel pauses, so time passes with no samples that move its window.
-        for (let i = 0; i < 3; i++) {
-          expect(sub.timeAt(key, alignment)).toBeNull();
-          await sleep.sleep(TimeSpan.milliseconds(20));
-          core.pause([key], TimeSpan.seconds(5));
-        }
-        short = false;
-        expect(sub.timeAt(key, alignment)).toBeNull();
-        await sleep.sleep(TimeSpan.milliseconds(20));
-        expect(sub.timeAt(key, alignment)).toBeNull();
-        core.disconnect();
-        await expect
-          .poll(() => sub.value(key).status, POLL)
-          .toMatchObject({ variant: "warning", message: "reconnecting" });
-        core.reconnect();
-        await expect.poll(() => sub.timeAt(key, alignment), POLL).not.toBeNull();
-      } finally {
-        sub.close();
-        await feed.close();
-      }
-    });
-
     it("should return null for a points request", async () => {
       const core = createCore();
       const feed = core.openFeed(OPTIONS);
@@ -2414,7 +2364,7 @@ describe("Feed.subscribe", () => {
       const feed = core.openFeed({
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
-          const frame = core.read(tr, keys, reduction);
+          const frame = await core.readTimed(tr, keys, reduction);
           if (held(tr, keys) && reads++ === 0) await released;
           return frame;
         },
@@ -2471,7 +2421,7 @@ describe("Feed.subscribe", () => {
         ...OPTIONS,
         readRemote: async (tr, keys, reduction) => {
           await sleep.sleep(TimeSpan.milliseconds(20));
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const sub = feed.subscribe({

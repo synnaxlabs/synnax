@@ -33,7 +33,7 @@ export interface JoinerProps {
   breaker?: breaker.Config;
 }
 
-// The catch-up reads of one index channel's join.
+// The catch-up reads of one clock's join.
 interface Driver {
   abort: AbortController;
   running: boolean;
@@ -50,24 +50,24 @@ interface Driver {
 
 /**
  * Catches the joins of {@link Joins} up with their streams. After the stream acks a
- * waiting member and its index, a catch-up read fetches the member's open blocks, and
- * the member lands. A member the Core rejects stops with its error, and the rest of its
- * join keeps going.
+ * waiting member, whose frames carry the stamps of its clock, a catch-up read fetches
+ * the member's open blocks, and the member lands. A member the Core rejects stops with
+ * its error, and the rest of its join keeps going.
  */
 export class Joiner {
-  private readonly drivers = new Map<channel.Key, Driver>();
+  private readonly drivers = new Map<number, Driver>();
   private readonly failures = new Map<channel.Key, status.Status>();
   private readonly notifier = new sync.Notifier();
 
   constructor(private readonly props: JoinerProps) {}
 
   /**
-   * Joins the channel and its index until the returned destructor runs.
+   * Joins the channel by its clock until the returned destructor runs.
    * @param landed - Called after each catch-up read of the join lands.
    */
-  join(ch: channel.Key, index: channel.Key, landed: () => void): destructor.Destructor {
+  join(ch: channel.Key, clock: number, landed: () => void): destructor.Destructor {
     const { joins } = this.props;
-    const driver = map.getOrInsert(this.drivers, index, (): Driver => ({
+    const driver = map.getOrInsert(this.drivers, clock, (): Driver => ({
       abort: new AbortController(),
       running: false,
       handlers: new Set(),
@@ -78,31 +78,30 @@ export class Joiner {
     }));
     driver.handlers.add(landed);
     if (!driver.members.has(ch)) driver.members.set(ch, new AbortController());
-    joins.join(ch, index);
-    this.wake([index]);
+    joins.join(ch, clock);
+    this.wake([clock]);
     let left = false;
     return () => {
       if (left) return;
       left = true;
       driver.handlers.delete(landed);
-      joins.leave(ch, index);
-      [ch, index].forEach((k) => {
-        if (joins.has(k)) return;
-        this.failures.delete(k);
-        driver.landed.delete(k);
-        driver.rejected.delete(k);
-        driver.members.get(k)?.abort();
-        driver.members.delete(k);
-      });
-      if (joins.has(index)) return;
+      joins.leave(ch, clock);
+      if (!joins.has(ch)) {
+        this.failures.delete(ch);
+        driver.landed.delete(ch);
+        driver.rejected.delete(ch);
+        driver.members.get(ch)?.abort();
+        driver.members.delete(ch);
+      }
+      if (driver.members.size > 0) return;
       driver.abort.abort();
-      this.drivers.delete(index);
+      this.drivers.delete(clock);
     };
   }
 
-  /** Runs the catch-up reads of the joins of the index channels. */
-  wake(indexes: Iterable<channel.Key>): void {
-    for (const index of indexes) void this.run(index);
+  /** Runs the catch-up reads of the joins of the clocks. */
+  wake(clocks: Iterable<number>): void {
+    for (const clock of clocks) void this.run(clock);
   }
 
   /** @returns the status of the channel's last failed catch-up read, if any. */
@@ -117,8 +116,8 @@ export class Joiner {
     this.notifier.notify();
   }
 
-  private async run(index: channel.Key): Promise<void> {
-    const driver = this.drivers.get(index);
+  private async run(clock: number): Promise<void> {
+    const driver = this.drivers.get(clock);
     if (driver == null || driver.running) return;
     driver.running = true;
     const { joins, reader, streamer, now } = this.props;
@@ -126,7 +125,7 @@ export class Joiner {
     let failed = false;
     try {
       for (;;) {
-        const waits = joins.waiting(index).filter((w) => !driver.rejected.has(w.key));
+        const waits = joins.waiting(clock).filter((w) => !driver.rejected.has(w.key));
         const keys = waits.map((w) => w.key);
         if (keys.length === 0 || signal.aborted) return;
         // A member that waits again before it placed a sample failed to join. One that
@@ -143,7 +142,7 @@ export class Joiner {
             keys.map(async (k, i) => {
               const stop =
                 left[i] == null ? signal : AbortSignal.any([signal, left[i]]);
-              await streamer.waitAcked(k === index ? [k] : [k, index], stop);
+              await streamer.waitAcked([k], stop);
               const from = joins.catchUpFrom(k, now().sub(cacheReader.COMMIT_MARGIN));
               releases.push(await reader.catchUp(k, from));
             }),
@@ -159,8 +158,8 @@ export class Joiner {
               this.failures.delete(k);
               caught.push(waits[i]);
             } else if (UnsupportedError.matches(r.reason)) {
-              // The Core rejects a read of a calculation over virtual channels, and of
-              // its index, as unsupported. They store no samples, so they join without
+              // The Core rejects a read of a calculation over virtual channels as
+              // unsupported. They store no samples, so they join without
               // history.
               this.failures.set(k, status.create(NO_HISTORY));
               historyless.push(waits[i]);
@@ -170,8 +169,8 @@ export class Joiner {
               else failed = true;
             }
           });
-          joins.landed(index, caught);
-          joins.landed(index, historyless, true);
+          joins.landed(clock, caught);
+          joins.landed(clock, historyless, true);
           [...caught, ...historyless].forEach(({ key }) => driver.landed.add(key));
           driver.handlers.forEach((f) => f());
         } finally {

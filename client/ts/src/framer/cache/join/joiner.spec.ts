@@ -8,7 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { type breaker, Rate, Size, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type breaker,
+  Rate,
+  Size,
+  sleep,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -46,7 +54,8 @@ const createJoiner = (
   core: SyntheticCore,
   {
     breaker = BREAKER,
-    readRemote = async (tr, keys, reduction) => core.read(tr, keys, reduction),
+    readRemote = async (tr, keys, reduction) =>
+      await core.readTimed(tr, keys, reduction),
     budget,
   }: JoinerOptions = {},
 ) => {
@@ -108,15 +117,22 @@ const tick = (core: SyntheticCore): (() => void) => {
 const pinOpen = (store: cacheStore.Store, core: SyntheticCore, ch: channel.Key): void =>
   store.repin(new Set(), new Set([store.raw(ch, block.rawTile(core.now()))]));
 
-// Returns true when the stream writes a data channel and its index into open blocks
-// that count the same stamps of the index's clock.
+// Returns the count of samples the block holds.
+const countOf = (b: block.Raw | null): number =>
+  b == null ? 0 : b.seriesIn(TimeRange.MAX).reduce((n, s) => n + s.length, 0);
+
+// Returns true when the stream writes a data channel into an open block, and the
+// block of its index holds the stamps of each of its series.
 const paired = (
   store: cacheStore.Store,
   data: channel.Key,
   index: channel.Key,
 ): boolean => {
-  const [x, y] = [store.open(data), store.open(index)];
-  return x != null && y != null && x.count(index) === y.count(index);
+  const x = store.open(data);
+  const y = x == null ? null : store.findRaw(index, x.tile);
+  if (x == null || y == null) return false;
+  const series = x.seriesIn(TimeRange.MAX);
+  return series.length > 0 && series.every((s) => y.stampsOf(s)?.length === s.length);
 };
 
 describe("Joiner", () => {
@@ -128,12 +144,10 @@ describe("Joiner", () => {
     join(data, index, () => landings++);
     const stop = tick(core);
     try {
-      await expect
-        .poll(() => store.open(data)?.count(index) ?? 0, POLL)
-        .toBeGreaterThan(0);
+      await expect.poll(() => countOf(store.open(data)), POLL).toBeGreaterThan(0);
       expect(joins.joined(data)).toBe(true);
       expect(landings).toBeGreaterThan(0);
-      expect(store.open(data)?.count(index)).toBe(store.open(index)?.count(index));
+      await expect.poll(() => paired(store, data, index), POLL).toBe(true);
     } finally {
       stop();
       await close();
@@ -149,7 +163,7 @@ describe("Joiner", () => {
       // The store keeps only pinned and open blocks.
       budget: Size.bytes(1),
       readRemote: async (tr, keys, reduction) => {
-        const frame = core.read(tr, keys, reduction);
+        const frame = await core.readTimed(tr, keys, reduction);
         read.resolve();
         // Samples streamed while the read is in flight wait for the join to land.
         await streamed.promise;
@@ -164,7 +178,7 @@ describe("Joiner", () => {
       await sleep.sleep(TimeSpan.milliseconds(50));
       streamed.resolve();
       await expect.poll(() => paired(store, data, index), POLL).toBe(true);
-      expect(store.open(index)?.count(index)).toBeGreaterThan(50);
+      expect(countOf(store.open(data))).toBeGreaterThan(50);
     } finally {
       await close();
     }
@@ -185,7 +199,7 @@ describe("Joiner", () => {
       store.raw(other, block.rawTile(core.now()));
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => paired(store, data, index), POLL).toBe(true);
-      expect(store.open(index)?.count(index)).toBeGreaterThan(10);
+      expect(countOf(store.open(data))).toBeGreaterThan(10);
     } finally {
       await close();
     }
@@ -200,7 +214,7 @@ describe("Joiner", () => {
     const { store, joiner, join, close } = createJoiner(core, {
       readRemote: async (tr, keys, reduction) => {
         read.push(...keys);
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
     join(allowed, index);
@@ -262,20 +276,22 @@ describe("Joiner", () => {
   });
 
   it("should back off a member that each landing fails to join", async () => {
-    const core = createCore({ dataMisaligned: true });
+    const core = createCore();
     const [index, data] = [core.index.key, core.data[0].key];
     let reads = 0;
-    const { join, close } = createJoiner(core, {
+    const { joins, join, close } = createJoiner(core, {
       breaker: {
         baseInterval: TimeSpan.milliseconds(20),
         maxInterval: TimeSpan.seconds(1),
       },
       readRemote: async (tr, keys, reduction) => {
         if (keys.includes(data)) reads++;
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
-    join(data, index);
+    // The stream stops delivering the member after each landing, before it places a
+    // sample.
+    join(data, index, () => joins.flush(data));
     const stop = tick(core);
     try {
       await expect.poll(() => reads, POLL).toBeGreaterThan(1);
@@ -296,7 +312,7 @@ describe("Joiner", () => {
       readRemote: async (tr, keys, reduction) => {
         if (keys.includes(data) && failures-- > 0)
           throw new Unreachable({ message: "core unreachable" });
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
     join(data, index);
@@ -319,7 +335,7 @@ describe("Joiner", () => {
       readRemote: async (tr, keys, reduction) => {
         if (keys.includes(calculated) && failures-- > 0)
           throw new Error("stream closed unexpectedly");
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
     join(calculated, index);
@@ -342,7 +358,7 @@ describe("Joiner", () => {
       readRemote: async (tr, keys, reduction) => {
         if (keys.includes(calculated) || keys.includes(index))
           throw new UnsupportedError("cannot open iterator on virtual channel");
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
     join(stored, core.index.key);
@@ -370,7 +386,7 @@ describe("Joiner", () => {
       readRemote: async (tr, keys, reduction) => {
         if (keys.includes(calculated) || keys.includes(index))
           throw new UnsupportedError("cannot open iterator on virtual channel");
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       },
     });
     join(calculated, index);
@@ -382,9 +398,7 @@ describe("Joiner", () => {
           variant: "warning",
           message: "Failed to read calculated channel history",
         });
-      await expect
-        .poll(() => store.open(calculated)?.count(index) ?? 0, POLL)
-        .toBeGreaterThan(0);
+      await expect.poll(() => countOf(store.open(calculated)), POLL).toBeGreaterThan(0);
       expect(joins.joined(calculated)).toBe(true);
     } finally {
       stop();

@@ -781,7 +781,7 @@ describe("Points", () => {
       const raw: TimeRange[] = [];
       const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
         if (reduction == null) raw.push(tr);
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       });
       const window = dynamicWindow(TimeSpan.days(30));
       const points = subscribe(core.data[0].key, window, TILED);
@@ -807,7 +807,7 @@ describe("Points", () => {
       const reduced: TimeRange[] = [];
       const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
         if (reduction != null) reduced.push(tr);
-        return core.read(tr, keys, reduction);
+        return await core.readTimed(tr, keys, reduction);
       });
       const window = dynamicWindow(TimeSpan.days(30));
       const points = subscribe(core.data[0].key, window, TILED);
@@ -887,7 +887,11 @@ describe("Points", () => {
         await expect
           .poll(() => store.raw(calc.key, left).coveredEnd.equals(leftRange.end), POLL)
           .toBe(true);
-        expect(store.raw(core.calculatedIndex!.key, left).covers(leftRange)).toBe(true);
+        // The read of the calculation keeps the stamps of its clock.
+        const refilled = points.value();
+        expect(refilled.time?.series.map((t) => t.length)).toEqual(
+          refilled.series.series.map((s) => s.length),
+        );
         expect(firstDrawn().before(reach)).toBe(true);
         expect(largestGap(points)).toBeLessThanOrEqual(PERIOD);
       } finally {
@@ -1146,7 +1150,7 @@ describe("Points", () => {
     let failures = 1;
     const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
       if (failures-- > 0) throw new Error("stream closed unexpectedly");
-      return core.read(tr, keys, reduction);
+      return await core.readTimed(tr, keys, reduction);
     });
     const window = dynamicWindow(TimeSpan.minutes(2));
     const points = subscribe(core.data[0].key, window, RAW);
@@ -1682,6 +1686,67 @@ describe("Points", () => {
         );
       } finally {
         release();
+        await close();
+      }
+    });
+  });
+
+  describe("clock that is not an index", () => {
+    const createClockOnly = (): SyntheticCore =>
+      new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        clockOnly: true,
+      });
+
+    it("should draw history and streamed samples with the stamps of their clock", async () => {
+      const core = createClockOnly();
+      const { joins, subscribe, close } = createPoints(core);
+      const { key } = core.data[0];
+      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      try {
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        const read = points.value().series.length;
+        core.advance(TimeSpan.seconds(1));
+        await expect
+          .poll(() => points.value().series.length, POLL)
+          .toBeGreaterThan(read);
+        const { series, time } = points.value();
+        expect(time?.length).toBe(series.length);
+        series.series.forEach((s, i) => {
+          expect(s.clock).toBe(core.index.key);
+          expect(pairs(key, s, time!.series[i])).toBe(true);
+        });
+        expect(Number(time!.series.at(-1)!.at(-1) as bigint)).toBe(
+          Number(core.now().valueOf() - PERIOD),
+        );
+      } finally {
+        await close();
+      }
+    });
+  });
+
+  describe("alignment space", () => {
+    it("should name the space of reduced tiles by their clock and number", async () => {
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start: START,
+        now: START.add(TimeSpan.minutes(10)),
+        clockOnly: true,
+      });
+      const { subscribe, close } = createPoints(core);
+      const range = new TimeRange(START, START.add(TimeSpan.minutes(8)));
+      const points = subscribe(core.data[0].key, staticWindow(range), TILED);
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        const { series, stretches } = points.value();
+        expect(series.series.some((s) => s.alignmentMultiple > 1n)).toBe(true);
+        expect(series.series.map((s) => s.clock)).toEqual(
+          series.series.map(() => core.index.key),
+        );
+        expect(stretches).toEqual(series.series.map(() => 1n));
+      } finally {
         await close();
       }
     });
