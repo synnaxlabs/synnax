@@ -633,10 +633,12 @@ type headerResult struct {
 	acked int64
 }
 
-// triedNextFS calls tried at each create of the file of a next log, whether it fails
-// or not.
+// triedNextFS calls tried at each look at the file of a next log once armed holds
+// true. Each prepare of a next log starts with that look, whether the file exists or
+// not.
 type triedNextFS struct {
 	xfs.FS
+	armed *atomic.Bool
 	tried func()
 }
 
@@ -645,18 +647,17 @@ func (f triedNextFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return triedNextFS{FS: sub, tried: f.tried}, nil
+	return triedNextFS{FS: sub, armed: f.armed, tried: f.tried}, nil
 }
 
-func (f triedNextFS) Open(name string, flag int) (xfs.File, error) {
-	file, err := f.FS.Open(name, flag)
-	if flag&os.O_CREATE != 0 && slices.ContainsFunc(
+func (f triedNextFS) Stat(name string) (xfs.FileInfo, error) {
+	if f.armed.Load() && slices.ContainsFunc(
 		[]uint64{2, 3, 4},
 		func(n uint64) bool { return name == log.Name(n) },
 	) {
 		f.tried()
 	}
-	return file, err
+	return f.FS.Stat(name)
 }
 
 // reopen opens the DB on disk again, with no room for log 2, writes to it, and returns
@@ -672,6 +673,7 @@ func (c headerCase) reopen(
 	im.mu.Unlock()
 	var (
 		tried    = make(chan struct{})
+		armed    = &atomic.Bool{}
 		e        = newSteadyExecutor()
 		next     xfs.FS
 		refusals error
@@ -681,6 +683,7 @@ func (c headerCase) reopen(
 			FS:  &snapFS{inner: disk, onEvent: im.take},
 			end: &atomic.Int64{},
 		},
+		armed: armed,
 		tried: sync.OnceFunc(func() { close(tried) }),
 	}
 	if c.noSync {
@@ -691,6 +694,7 @@ func (c headerCase) reopen(
 	if err == nil {
 		n := MustSucceed(storedSeconds(ctx, db))
 		Expect(n).To(BeNumerically(">=", im.acked.Load()))
+		armed.Store(true)
 		stop = GoRun(ctx, db.Run)
 		// The prepare of the next log ended, and the DB took its answer, before the
 		// first commit, as in each steady process of a headerCase. With no room for log
