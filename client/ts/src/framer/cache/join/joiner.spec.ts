@@ -11,6 +11,7 @@ import { Unreachable } from "@synnaxlabs/freighter";
 import {
   type breaker,
   Rate,
+  Series,
   Size,
   sleep,
   TimeRange,
@@ -180,6 +181,22 @@ describe("Joiner", () => {
     } finally {
       leave();
       demand.close();
+      await close();
+    }
+  });
+
+  it("should leave a join with no clock that a series named before a wake", async () => {
+    const core = createCore({ clockOnly: true });
+    const [clock, data] = [core.index.key, core.data[0].key];
+    const { joins, joiner, close } = createJoiner(core);
+    const leave = joiner.join(data, null, () => {});
+    try {
+      const series = new Series({ data: new Float32Array([1]), clock });
+      joins.write(new Map([[data, [series]]]), () => undefined);
+      expect(joins.clockOf(data)).toBe(clock);
+      leave();
+      expect(joins.has(data)).toBe(false);
+    } finally {
       await close();
     }
   });

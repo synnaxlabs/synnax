@@ -394,6 +394,41 @@ describe("Joins", () => {
     });
   });
 
+  describe("join with no clock", () => {
+    it("should join a channel at the clock of its first streamed series", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const joins = new join.Joins(store);
+      joins.join(DATA, null);
+      expect(joins.has(DATA)).toBe(false);
+      expect([...write(joins, dataAt([1, 2], 0))]).toEqual([INDEX]);
+      expect(joins.clockOf(DATA)).toBe(INDEX);
+      expect(store.clock(DATA)).toBe(INDEX);
+      expect(keysOf(joins)).toEqual([DATA]);
+      expect(joins.held(DATA)).toHaveLength(1);
+    });
+
+    it("should keep the member until each join made before its clock leaves", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const joins = new join.Joins(store);
+      joins.join(DATA, null);
+      joins.join(DATA, null);
+      write(joins, dataAt([1, 2], 0));
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(true);
+      joins.leave(DATA, INDEX);
+      expect(joins.has(DATA)).toBe(false);
+    });
+
+    it("should not join a channel whose joins left before its first series", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const joins = new join.Joins(store);
+      joins.join(DATA, null);
+      joins.leave(DATA, null);
+      expect(write(joins, dataAt([1, 2], 0)).size).toBe(0);
+      expect(joins.has(DATA)).toBe(false);
+    });
+  });
+
   describe("held", () => {
     it("should give held samples their stamps and the number of their alignment", () => {
       const { joins } = createJoins();

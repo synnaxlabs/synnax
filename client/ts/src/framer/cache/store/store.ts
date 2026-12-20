@@ -609,10 +609,15 @@ export class Store {
       this.set(cacheBlock.rawKey(block.channel, block.tile), block);
     if (p.clock === 0) return;
     // The channels of a clock hold the same samples, so the first append of a span
-    // trims for all of them.
+    // trims for all of them. Writers of one clock stream in their own numbers.
     const end = p.alignmentBounds.upper;
     const trimmed = this.trimmed.get(p.clock);
-    if (trimmed != null && end <= trimmed) return;
+    if (
+      trimmed != null &&
+      cacheBlock.domainOf(trimmed) === cacheBlock.domainOf(end) &&
+      end <= trimmed
+    )
+      return;
     this.trimmed.set(p.clock, end);
     this.trim(p.clock, block);
   }

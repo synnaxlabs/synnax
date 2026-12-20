@@ -1080,6 +1080,39 @@ describe("Store", () => {
       );
     });
 
+    it("should move the floor forward for a stream after a write in a newer number", () => {
+      const store = createStore(BLOCK.end);
+      stream(store, 10_000);
+      const floor = store.floor(index.key);
+      const at = BLOCK.start.add(TimeSpan.milliseconds(1));
+      store.append(
+        store.raw(index.key, 100),
+        new Series({
+          clock: index.key,
+          data: new Float32Array(4),
+          alignment: alignmentOf(101, 0),
+          timeRange: at.range(at.add(TimeSpan.milliseconds(4))),
+        }),
+        true,
+      );
+      for (let offset = 0; offset < 400; offset += 4) {
+        const start = BLOCK.start.add(TimeSpan.milliseconds(10_000 + offset));
+        store.append(
+          store.raw(index.key, 100),
+          new Series({
+            clock: index.key,
+            data: new Float32Array(4),
+            alignment: alignmentOf(100, 10_000 + offset),
+            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
+          }),
+          offset === 0,
+        );
+      }
+      expect(store.floor(index.key)?.start.after(floor?.start ?? TimeStamp.MAX)).toBe(
+        true,
+      );
+    });
+
     describe("missed", () => {
       // Streams the count index samples into raw block 100, one millisecond apart, and
       // the same count of data samples when data is set. Closes the blocks of the keys

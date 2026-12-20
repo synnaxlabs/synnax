@@ -48,12 +48,6 @@ interface Driver {
   members: Map<channel.Key, AbortController>;
 }
 
-/**
- * Catches the joins of {@link Joins} up with their streams. After the stream acks a
- * waiting member, whose frames carry the stamps of its clock, a catch-up read fetches
- * the member's open blocks, and the member lands. A member the Core rejects stops with
- * its error, and the rest of its join keeps going.
- */
 // A channel's join, by the clock it joined, or null until a series names its clock.
 interface Entry {
   ch: channel.Key;
@@ -61,6 +55,12 @@ interface Entry {
   landed: () => void;
 }
 
+/**
+ * Catches the joins of {@link Joins} up with their streams. After the stream acks a
+ * waiting member, whose frames carry the stamps of its clock, a catch-up read fetches
+ * the member's open blocks, and the member lands. A member the Core rejects stops with
+ * its error, and the rest of its join keeps going.
+ */
 export class Joiner {
   private readonly drivers = new Map<number, Driver>();
   // unclocked holds the joins that wait for a streamed series to name their clock.
@@ -92,6 +92,8 @@ export class Joiner {
     return () => {
       if (left) return;
       left = true;
+      // A streamed series can name the clock before a wake gives the join its driver.
+      this.adopt();
       this.unclocked.delete(entry);
       if (entry.clock == null) joins.leave(ch, null);
       else this.detach(entry, entry.clock);
