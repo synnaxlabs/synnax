@@ -1096,6 +1096,39 @@ describe("Store", () => {
       expect(block.covers(BLOCK)).toBe(false);
     });
 
+    it("should keep the stamps that the stream adds to a clock's block from its floor", () => {
+      const store = createStore(BLOCK.end);
+      let first: Series | undefined;
+      for (let offset = 0; offset < 10_000; offset += 4) {
+        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
+        const range = start.range(start.add(TimeSpan.milliseconds(4)));
+        const alignment = alignmentOf(100, offset);
+        const piece = new Series({
+          clock: index.key,
+          data: new Float32Array(4),
+          alignment,
+          timeRange: range,
+        });
+        first ??= piece;
+        store.append(store.raw(data.key, 100), piece);
+        store.addStamps(
+          index.key,
+          new Series({
+            data: new BigInt64Array(4).map((_, i) =>
+              start.add(TimeSpan.milliseconds(i)).valueOf(),
+            ),
+            dataType: DataType.TIMESTAMP,
+            alignment,
+            timeRange: range,
+            clock: index.key,
+          }),
+        );
+      }
+      const stamps = store.raw(index.key, 100);
+      expect(stamps.stampsOf(first!)).toBeUndefined();
+      expect(stamps.bytes).toBeLessThanOrEqual(64 * 8);
+    });
+
     // backfill appends count index samples at the next alignment after the stream,
     // stamped from the start of the block, earlier than the floor.
     const backfill = (store: cacheStore.Store, count: number): void => {

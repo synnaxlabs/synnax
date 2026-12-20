@@ -344,6 +344,20 @@ export class Raw implements Block {
   }
 
   /**
+   * Drops the stamps that came with other channels' samples, from the oldest, while
+   * they end before start.
+   */
+  trimStamps(start: TimeStamp): void {
+    const at = start.valueOf();
+    const { stamps } = this;
+    let n = 0;
+    while (n < stamps.length && BigInt(stamps[n].data[stamps[n].length - 1]) < at) n++;
+    if (n === 0) return;
+    this.stampBytes -= sumBytes(stamps.slice(0, n));
+    this.stamps = stamps.slice(n);
+  }
+
+  /**
    * Splits the fetched series of the clock that holds the alignment, in a span that
    * holds at, in two views of its samples, so that the second starts at the alignment.
    * @param clock - The clock whose series the alignment is in.

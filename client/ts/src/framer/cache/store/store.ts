@@ -156,8 +156,7 @@ export class Store {
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
   // trimmed holds the end alignment of the newest append that trimmed each clock.
   private readonly trimmed = new Map<number, bigint>();
-  // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
-  // each clock.
+  // channelsOf holds the channels whose raw blocks hold series or stamps of each clock.
   private readonly channelsOf = new Map<number, Set<channel.Key>>();
   // calculations holds the clocks of calculated channels, once a block holds a series
   // of each.
@@ -496,6 +495,7 @@ export class Store {
    */
   addStamps(clock: number, stamps: Series): void {
     if (clock === 0 || stamps.length === 0) return;
+    map.getOrInsert(this.channelsOf, clock, () => new Set()).add(clock);
     cacheBlock.split([stamps], [stamps]).forEach(({ series }, tile) => {
       // The block keeps its fetched samples past the stale threshold, since other
       // channels' cached samples take their stamps from them.
@@ -754,7 +754,8 @@ export class Store {
   }
 
   // Drops the samples of each clock of the block before the clock's kept floor, and
-  // splits them at both floors, so that every channel on the clock draws from them.
+  // splits them at both floors, so that every channel on the clock draws from them. The
+  // block of a clock's channel also drops the stamps of the clock before it.
   private applyFloor(block: cacheBlock.Raw): void {
     for (const clock of block.clocks) {
       const floor = this.floors.get(clock);
@@ -767,6 +768,9 @@ export class Store {
         block.trim(clock, kept.time);
       }
     }
+    const kept = this.floors.get(block.channel)?.kept;
+    if (kept != null && cacheBlock.rawTile(kept.time) === block.tile)
+      block.trimStamps(kept.time);
   }
 
   // Returns the cached raw block, leaving its recency alone.
