@@ -40,11 +40,11 @@ Adapter union on backend Backend {
     }
     kvaser {
         ean       string {
-            @doc value         """
+            @doc value        """
                 is the product number of the adapter, as its label shows it, such as
                 73-30130-01424-4.
             """
-            @validate pattern  "^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$" "EAN must be in the form 73-30130-01424-4"
+            @validate pattern "^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$" "EAN must be in the form 73-30130-01424-4"
         }
         serial    uint64 {
             @doc value """
@@ -173,7 +173,7 @@ StatusDetails struct {
             bus started. An adapter that reports a loss with no count adds 1.
         """
     }
-    bus_load     uint8?  {
+    bus_load     uint8?   {
         @doc value """
             is the part of the bus time that frames use, in percent, as the adapter last
             measured it. It is unset while the adapter is closed, and when the adapter
