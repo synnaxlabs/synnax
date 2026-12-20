@@ -36,24 +36,13 @@ var _ = Describe("Aggregated Iteration", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      indexKey,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    indexKey,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
 					FS: MustSucceed(fs.Sub("string")),
 					Channel: channel.Channel{
