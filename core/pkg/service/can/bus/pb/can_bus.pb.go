@@ -34,6 +34,68 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// State is the state of a bus, as the Driver that opens it sees it.
+type State int32
+
+const (
+	State_STATE_UNSPECIFIED     State = 0
+	State_STATE_ERROR_ACTIVE    State = 1
+	State_STATE_ERROR_WARNING   State = 2
+	State_STATE_ERROR_PASSIVE   State = 3
+	State_STATE_BUS_OFF         State = 4
+	State_STATE_ADAPTER_MISSING State = 5
+	State_STATE_CLOSED          State = 6
+)
+
+// Enum value maps for State.
+var (
+	State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_ERROR_ACTIVE",
+		2: "STATE_ERROR_WARNING",
+		3: "STATE_ERROR_PASSIVE",
+		4: "STATE_BUS_OFF",
+		5: "STATE_ADAPTER_MISSING",
+		6: "STATE_CLOSED",
+	}
+	State_value = map[string]int32{
+		"STATE_UNSPECIFIED":     0,
+		"STATE_ERROR_ACTIVE":    1,
+		"STATE_ERROR_WARNING":   2,
+		"STATE_ERROR_PASSIVE":   3,
+		"STATE_BUS_OFF":         4,
+		"STATE_ADAPTER_MISSING": 5,
+		"STATE_CLOSED":          6,
+	}
+)
+
+func (x State) Enum() *State {
+	p := new(State)
+	*p = x
+	return p
+}
+
+func (x State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (State) Descriptor() protoreflect.EnumDescriptor {
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[0].Descriptor()
+}
+
+func (State) Type() protoreflect.EnumType {
+	return &file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[0]
+}
+
+func (x State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use State.Descriptor instead.
+func (State) EnumDescriptor() ([]byte, []int) {
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{0}
+}
+
 // Backend is the driver library that the Driver opens a CAN adapter through.
 type Backend int32
 
@@ -65,11 +127,11 @@ func (x Backend) String() string {
 }
 
 func (Backend) Descriptor() protoreflect.EnumDescriptor {
-	return file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[0].Descriptor()
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[1].Descriptor()
 }
 
 func (Backend) Type() protoreflect.EnumType {
-	return &file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[0]
+	return &file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes[1]
 }
 
 func (x Backend) Number() protoreflect.EnumNumber {
@@ -78,7 +140,7 @@ func (x Backend) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Backend.Descriptor instead.
 func (Backend) EnumDescriptor() ([]byte, []int) {
-	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{0}
+	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP(), []int{1}
 }
 
 // FD configures the CAN FD data phase of a bus.
@@ -127,15 +189,36 @@ func (x *FD) GetDataBitrate() uint32 {
 	return 0
 }
 
-// StatusDetails identifies the bus and rack that a status pertains to.
+// StatusDetails identifies the bus and rack of a status, and holds the health of the
+// bus.
 type StatusDetails struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// rack is the key of the rack the bus belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// bus is the key of the bus.
 	Bus string `protobuf:"bytes,2,opt,name=bus,proto3" json:"bus,omitempty"`
-	// connected is true when a task on the bus holds its adapter open.
-	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
+	// connected is true when a task on the bus holds its adapter open, and false while
+	// the controller is bus-off.
+	Connected bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
+	// state is the state of the bus.
+	State State `protobuf:"varint,4,opt,name=state,proto3,enum=service.can_bus.pb.State" json:"state,omitempty"`
+	// tx_errors is the transmit error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	TxErrors *uint32 `protobuf:"varint,5,opt,name=tx_errors,json=txErrors,proto3,oneof" json:"tx_errors,omitempty"`
+	// rx_errors is the receive error counter of the controller. It is unset while the
+	// adapter is closed, and when the adapter does not report it.
+	RxErrors *uint32 `protobuf:"varint,6,opt,name=rx_errors,json=rxErrors,proto3,oneof" json:"rx_errors,omitempty"`
+	// error_frames is the number of error frames on the bus since the first task on the
+	// bus started. Each protocol error, such as a bad checksum or a frame that no node
+	// acknowledged, puts one error frame on the bus. A change of the state of the
+	// controller is not an error frame.
+	ErrorFrames uint64 `protobuf:"varint,7,opt,name=error_frames,json=errorFrames,proto3" json:"error_frames,omitempty"`
+	// dropped is the number of frames that the host lost since the first task on the bus
+	// started.
+	Dropped uint64 `protobuf:"varint,8,opt,name=dropped,proto3" json:"dropped,omitempty"`
+	// overruns is the number of frames that the adapter lost since the first task on the
+	// bus started. An adapter that reports a loss with no count adds 1.
+	Overruns      uint64 `protobuf:"varint,9,opt,name=overruns,proto3" json:"overruns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -189,6 +272,48 @@ func (x *StatusDetails) GetConnected() bool {
 		return x.Connected
 	}
 	return false
+}
+
+func (x *StatusDetails) GetState() State {
+	if x != nil {
+		return x.State
+	}
+	return State_STATE_UNSPECIFIED
+}
+
+func (x *StatusDetails) GetTxErrors() uint32 {
+	if x != nil && x.TxErrors != nil {
+		return *x.TxErrors
+	}
+	return 0
+}
+
+func (x *StatusDetails) GetRxErrors() uint32 {
+	if x != nil && x.RxErrors != nil {
+		return *x.RxErrors
+	}
+	return 0
+}
+
+func (x *StatusDetails) GetErrorFrames() uint64 {
+	if x != nil {
+		return x.ErrorFrames
+	}
+	return 0
+}
+
+func (x *StatusDetails) GetDropped() uint64 {
+	if x != nil {
+		return x.Dropped
+	}
+	return 0
+}
+
+func (x *StatusDetails) GetOverruns() uint64 {
+	if x != nil {
+		return x.Overruns
+	}
+	return 0
 }
 
 // Bus is a CAN bus that a rack's Driver reaches through a CAN adapter.
@@ -754,11 +879,21 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\n" +
 	")core/pkg/service/can/bus/pb/can_bus.proto\x12\x12service.can_bus.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\"'\n" +
 	"\x02FD\x12!\n" +
-	"\fdata_bitrate\x18\x01 \x01(\rR\vdataBitrate\"S\n" +
+	"\fdata_bitrate\x18\x01 \x01(\rR\vdataBitrate\"\xbd\x02\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x10\n" +
 	"\x03bus\x18\x02 \x01(\tR\x03bus\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xb4\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\x12/\n" +
+	"\x05state\x18\x04 \x01(\x0e2\x19.service.can_bus.pb.StateR\x05state\x12 \n" +
+	"\ttx_errors\x18\x05 \x01(\rH\x00R\btxErrors\x88\x01\x01\x12 \n" +
+	"\trx_errors\x18\x06 \x01(\rH\x01R\brxErrors\x88\x01\x01\x12!\n" +
+	"\ferror_frames\x18\a \x01(\x04R\verrorFrames\x12\x18\n" +
+	"\adropped\x18\b \x01(\x04R\adropped\x12\x1a\n" +
+	"\boverruns\x18\t \x01(\x04R\boverrunsB\f\n" +
+	"\n" +
+	"_tx_errorsB\f\n" +
+	"\n" +
+	"_rx_errors\"\xb4\x02\n" +
 	"\x03Bus\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -803,7 +938,15 @@ const file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc = "" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\"a\n" +
 	"\aAdapter\x12K\n" +
 	"\tsocketcan\x18\x01 \x01(\v2+.service.can_bus.pb.AdapterSocketcanPayloadH\x00R\tsocketcanB\t\n" +
-	"\avariant*9\n" +
+	"\avariant*\xa8\x01\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12STATE_ERROR_ACTIVE\x10\x01\x12\x17\n" +
+	"\x13STATE_ERROR_WARNING\x10\x02\x12\x17\n" +
+	"\x13STATE_ERROR_PASSIVE\x10\x03\x12\x11\n" +
+	"\rSTATE_BUS_OFF\x10\x04\x12\x19\n" +
+	"\x15STATE_ADAPTER_MISSING\x10\x05\x12\x10\n" +
+	"\fSTATE_CLOSED\x10\x06*9\n" +
 	"\aBackend\x12\x17\n" +
 	"\x13BACKEND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11BACKEND_SOCKETCAN\x10\x01B\xc0\x01\n" +
@@ -821,43 +964,45 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_can_bus_pb_can_bus_proto_rawDescData
 }
 
-var file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_core_pkg_service_can_bus_pb_can_bus_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
 var file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_core_pkg_service_can_bus_pb_can_bus_proto_goTypes = []any{
-	(Backend)(0),                    // 0: service.can_bus.pb.Backend
-	(*FD)(nil),                      // 1: service.can_bus.pb.FD
-	(*StatusDetails)(nil),           // 2: service.can_bus.pb.StatusDetails
-	(*Bus)(nil),                     // 3: service.can_bus.pb.Bus
-	(*WhereList)(nil),               // 4: service.can_bus.pb.WhereList
-	(*UuidList)(nil),                // 5: service.can_bus.pb.UuidList
-	(*UuidSet)(nil),                 // 6: service.can_bus.pb.UuidSet
-	(*RackKeyList)(nil),             // 7: service.can_bus.pb.RackKeyList
-	(*RackKeySet)(nil),              // 8: service.can_bus.pb.RackKeySet
-	(*Where)(nil),                   // 9: service.can_bus.pb.Where
-	(*AdapterSocketcanPayload)(nil), // 10: service.can_bus.pb.AdapterSocketcanPayload
-	(*Adapter)(nil),                 // 11: service.can_bus.pb.Adapter
-	(*pb.Status)(nil),               // 12: service.status.pb.Status
-	(*pb1.String)(nil),              // 13: x.filter.pb.String
+	(State)(0),                      // 0: service.can_bus.pb.State
+	(Backend)(0),                    // 1: service.can_bus.pb.Backend
+	(*FD)(nil),                      // 2: service.can_bus.pb.FD
+	(*StatusDetails)(nil),           // 3: service.can_bus.pb.StatusDetails
+	(*Bus)(nil),                     // 4: service.can_bus.pb.Bus
+	(*WhereList)(nil),               // 5: service.can_bus.pb.WhereList
+	(*UuidList)(nil),                // 6: service.can_bus.pb.UuidList
+	(*UuidSet)(nil),                 // 7: service.can_bus.pb.UuidSet
+	(*RackKeyList)(nil),             // 8: service.can_bus.pb.RackKeyList
+	(*RackKeySet)(nil),              // 9: service.can_bus.pb.RackKeySet
+	(*Where)(nil),                   // 10: service.can_bus.pb.Where
+	(*AdapterSocketcanPayload)(nil), // 11: service.can_bus.pb.AdapterSocketcanPayload
+	(*Adapter)(nil),                 // 12: service.can_bus.pb.Adapter
+	(*pb.Status)(nil),               // 13: service.status.pb.Status
+	(*pb1.String)(nil),              // 14: x.filter.pb.String
 }
 var file_core_pkg_service_can_bus_pb_can_bus_proto_depIdxs = []int32{
-	11, // 0: service.can_bus.pb.Bus.adapter:type_name -> service.can_bus.pb.Adapter
-	1,  // 1: service.can_bus.pb.Bus.fd:type_name -> service.can_bus.pb.FD
-	12, // 2: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
-	9,  // 3: service.can_bus.pb.WhereList.values:type_name -> service.can_bus.pb.Where
-	5,  // 4: service.can_bus.pb.UuidSet.in:type_name -> service.can_bus.pb.UuidList
-	7,  // 5: service.can_bus.pb.RackKeySet.in:type_name -> service.can_bus.pb.RackKeyList
-	4,  // 6: service.can_bus.pb.Where.and:type_name -> service.can_bus.pb.WhereList
-	4,  // 7: service.can_bus.pb.Where.or:type_name -> service.can_bus.pb.WhereList
-	9,  // 8: service.can_bus.pb.Where.not:type_name -> service.can_bus.pb.Where
-	6,  // 9: service.can_bus.pb.Where.key:type_name -> service.can_bus.pb.UuidSet
-	13, // 10: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
-	8,  // 11: service.can_bus.pb.Where.rack:type_name -> service.can_bus.pb.RackKeySet
-	10, // 12: service.can_bus.pb.Adapter.socketcan:type_name -> service.can_bus.pb.AdapterSocketcanPayload
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	0,  // 0: service.can_bus.pb.StatusDetails.state:type_name -> service.can_bus.pb.State
+	12, // 1: service.can_bus.pb.Bus.adapter:type_name -> service.can_bus.pb.Adapter
+	2,  // 2: service.can_bus.pb.Bus.fd:type_name -> service.can_bus.pb.FD
+	13, // 3: service.can_bus.pb.Bus.status:type_name -> service.status.pb.Status
+	10, // 4: service.can_bus.pb.WhereList.values:type_name -> service.can_bus.pb.Where
+	6,  // 5: service.can_bus.pb.UuidSet.in:type_name -> service.can_bus.pb.UuidList
+	8,  // 6: service.can_bus.pb.RackKeySet.in:type_name -> service.can_bus.pb.RackKeyList
+	5,  // 7: service.can_bus.pb.Where.and:type_name -> service.can_bus.pb.WhereList
+	5,  // 8: service.can_bus.pb.Where.or:type_name -> service.can_bus.pb.WhereList
+	10, // 9: service.can_bus.pb.Where.not:type_name -> service.can_bus.pb.Where
+	7,  // 10: service.can_bus.pb.Where.key:type_name -> service.can_bus.pb.UuidSet
+	14, // 11: service.can_bus.pb.Where.name:type_name -> x.filter.pb.String
+	9,  // 12: service.can_bus.pb.Where.rack:type_name -> service.can_bus.pb.RackKeySet
+	11, // 13: service.can_bus.pb.Adapter.socketcan:type_name -> service.can_bus.pb.AdapterSocketcanPayload
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_can_bus_pb_can_bus_proto_init() }
@@ -865,6 +1010,7 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 	if File_core_pkg_service_can_bus_pb_can_bus_proto != nil {
 		return
 	}
+	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[2].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[5].OneofWrappers = []any{}
 	file_core_pkg_service_can_bus_pb_can_bus_proto_msgTypes[7].OneofWrappers = []any{}
@@ -877,7 +1023,7 @@ func file_core_pkg_service_can_bus_pb_can_bus_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc), len(file_core_pkg_service_can_bus_pb_can_bus_proto_rawDesc)),
-			NumEnums:      1,
+			NumEnums:      2,
 			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,

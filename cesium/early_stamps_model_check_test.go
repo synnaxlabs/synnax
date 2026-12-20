@@ -612,7 +612,7 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(fs),
+					cesium.WithFS(fs), heldIdentity(fs),
 					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),

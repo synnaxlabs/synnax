@@ -1356,6 +1356,29 @@ var _ = Describe("Statement", func() {
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(*ctx.Diagnostics).To(BeEmpty())
 		})
+
+		DescribeTable("should reject a series condition",
+			func(bCtx SpecContext, code, got string) {
+				block := MustSucceed(
+					parser.ParseBlock("{\ns := [1, 2]\n" + code + "\n}"),
+				)
+				ctx := context.NewRoot(bCtx, block, NewRoot(nil))
+				statement.AnalyzeBlock(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.TypeMismatch.Code))
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+					"type mismatch: a condition must be a bool, got " + got,
+				))
+			},
+			Entry("comparison in an if", "if s > 5 { y := 2 }", "series bool"),
+			Entry("variable in an if", "if s { y := 2 }", "series i64"),
+			Entry(
+				"comparison in an else-if",
+				"if false { y := 1 } else if s > 5 { y := 2 }",
+				"series bool",
+			),
+			Entry("comparison in a for", "for s > 5 { break }", "series bool"),
+		)
 	})
 
 	Describe("Block", func() {

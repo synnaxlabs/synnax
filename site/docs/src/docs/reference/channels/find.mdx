@@ -190,10 +190,12 @@ calculated = client.channels.retrieve(calculated=True)
 ```
 
 Filters include `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`calculated`, `builtin`, `path`, `groups`, `within`, `grouped`, `node_key`, and `limit`.
-Results match all the filters. `calculated=True` keeps only the channels that
-calculations write. `virtual=True` keeps all virtual channels, including calculated
-channels. `grouped=False` keeps only channels outside all groups.
+`calculated`, `builtin`, `used`, `path`, `groups`, `within`, `grouped`, `node_key`, and
+`limit`. Results match all the filters. `used=True` keeps the channels that a record
+reads or writes, and `used=False` keeps the channels that no record uses.
+`calculated=True` keeps only the channels that calculations write. `virtual=True` keeps
+all virtual channels, including calculated channels. `grouped=False` keeps only channels
+outside all groups.
 
 To read past the first page, sort with `order` and pass the position of the last channel
 as `after`:
@@ -239,9 +241,9 @@ const calculated = await client.channels.retrieve({ calculated: true });
 | `after`      | Come after this position in the order.     |
 
 A `where` filter can match `key`, `name`, `dataType`, `isIndex`, `virtual`,
-`calculated`, `builtin`, `leaseholder`, `path`, `groups`, `within`, and `grouped`. You
-can also pass these fields at the top level. Use `and`, `or`, and `not` to combine
-filters.
+`calculated`, `builtin`, `used`, `leaseholder`, `path`, `groups`, `within`, and
+`grouped`. You can also pass these fields at the top level. Use `and`, `or`, and `not`
+to combine filters.
 
 Use `calculated: true` for the outputs of calculations. Use `virtual: true` for all
 virtual channels, including those outputs. To include stored channels and calculated

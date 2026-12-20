@@ -102,6 +102,14 @@ const expectFocusKept = (options: ItemOptions): void => {
   expect(document.activeElement).toBe(el);
 };
 
+// sideButtons is a button group with a button for each of two sides.
+const sideButtons = (): ReactElement => (
+  <Select.Buttons<string> value="top" onChange={vi.fn()}>
+    <Select.Item itemKey="top">Top</Select.Item>
+    <Select.Item itemKey="left">Left</Select.Item>
+  </Select.Buttons>
+);
+
 describe("Input.Item", () => {
   describe("with no help text", () => {
     it("should mark its input with an error", () => {
@@ -217,12 +225,7 @@ describe("Input.Item", () => {
         item({
           status: "error",
           helpText: "Pick a side",
-          control: (
-            <Select.Buttons<string> value="top" onChange={vi.fn()}>
-              <Select.Item itemKey="top">Top</Select.Item>
-              <Select.Item itemKey="left">Left</Select.Item>
-            </Select.Buttons>
-          ),
+          control: sideButtons(),
         }),
       );
       for (const name of ["Top", "Left"]) {
@@ -318,12 +321,7 @@ describe("Input.Item", () => {
           showHelpText: true,
           status: "error",
           helpText: "Pick a side",
-          control: (
-            <Select.Buttons<string> value="top" onChange={vi.fn()}>
-              <Select.Item itemKey="top">Top</Select.Item>
-              <Select.Item itemKey="left">Left</Select.Item>
-            </Select.Buttons>
-          ),
+          control: sideButtons(),
         }),
       );
       for (const name of ["Top", "Left"]) {

@@ -107,11 +107,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // From just before pressurization, so both range labels fit.
     await zoomPressures(session, 0.35);
 
-    await session.moveTo(capture.NAV_PARK);
-    // Canvas content draws on wall time, which virtual ticks outrun.
-    await session.settleWall(1500);
-    await session.settle(1200);
-    await session.still("window");
+    await capture.stillWindow(session);
   } finally {
     await client.close();
     await world.stop();

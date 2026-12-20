@@ -163,6 +163,18 @@ describe("Toolbar symbol change", () => {
     });
   });
 
+  it("should not save the symbol of a canceled change to Recent", async () => {
+    const active = await createActiveBinding();
+    const { store } = await renderSelected({
+      n1: createValveNode({ states: [active] }),
+    });
+    await pickSymbol("Cap");
+    await screen.findByText(LOSS);
+    fireEvent.click(findLastButton("Cancel"));
+    await waitFor(() => expect(screen.queryByText(LOSS)).toBeNull());
+    expect(store.getState()[Session.Schematic.SLICE_NAME].recentSymbols).toEqual([]);
+  });
+
   it("should ask before it changes a value node to a valve", async () => {
     const channel = await createChannel();
     const { key } = await renderSelected({

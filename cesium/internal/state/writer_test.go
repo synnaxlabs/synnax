@@ -78,6 +78,77 @@ var _ = Describe("Writer", func() {
 		return MustSucceed(s.OpenWriter(context.Background(), cfg))
 	}
 
+	DescribeTable("Should refuse a writer only between pointers of one stretch",
+		func(leftInPart, rightInPart bool, index, searches int) {
+			h := head(5, 3)
+			left := pointer(1, 0, 10, 10, 0, 4, 1)
+			var right state.Pointer
+			if index >= 0 {
+				right = pointer(1, uint32(index), 30, 30, 0, 4, 1)
+			}
+			var held []state.Segment
+			keep := func(id uint64, p state.Pointer) {
+				held = append(held, state.Segment{
+					ID: id, Clock: 5, Version: 1, DataType: 4, Sealed: true, Length: 4,
+					Pointers: state.NewPointers(p),
+				})
+			}
+			if !leftInPart {
+				keep(1, left)
+			}
+			if !rightInPart {
+				keep(2, right)
+			}
+			ch := state.NewChannel(5, held...)
+			ch.Oldest, ch.Newest, ch.PartedLast = 7, 7, 30
+			h.Channels = []*state.Channel{ch}
+			loads := 0
+			start(h, func(cfg *state.Config) {
+				cfg.Parts = []state.Part{{ID: 7}}
+				cfg.Preload = func(
+					pre []state.Preload,
+					n state.Needs,
+				) ([]state.Preload, error) {
+					loads++
+					Expect(loads).To(BeNumerically("<=", searches))
+					p := state.Preload{Key: 5, Parts: s.Channel(5).Parts}
+					if slices.Contains(n.Neighbors, uint32(5)) {
+						p.Neighbors = true
+						if slices.Contains(n.Previous, uint32(5)) {
+							Expect(leftInPart).To(BeTrue())
+							p.Before = left
+						} else {
+							p.Earlier = leftInPart
+						}
+						if rightInPart {
+							p.After = right
+						}
+					} else {
+						p.Earlier, p.Later = leftInPart, rightInPart
+					}
+					return append(pre[:0], p), nil
+				}
+			})
+			w, err := s.OpenWriter(context.Background(), clockWriter(20, true, 5))
+			Expect(loads).To(Equal(searches))
+			if index != 1 {
+				Expect(err).ToNot(HaveOccurred())
+				Expect(w.Close()).To(Succeed())
+				return
+			}
+			Expect(err).To(SatisfyAll(
+				conflict(),
+				MatchError(ContainSubstring("inside its stored data from 11 to 30")),
+			))
+		},
+		Entry("first pointer in a part", true, false, 1, 3),
+		Entry("second pointer in a part", false, true, 1, 2),
+		Entry("both pointers in parts", true, true, 1, 3),
+		Entry("no later pointer", true, true, -1, 2),
+		Entry("a new stretch", true, true, 0, 2),
+		Entry("a missing sample between the pointers", true, true, 2, 3),
+	)
+
 	It("Should return at the deadline of an open that waits for Run, and never run it",
 		func() {
 			a = &appended{}
@@ -1945,6 +2016,55 @@ var _ = Describe("Writer", func() {
 			}))
 			_, taken = MustSucceed2(data.TakeBack())
 			Expect(taken).To(BeEmpty())
+		})
+
+		It("Should take back the data of a segment that the data writer sealed "+
+			"before its Seal is durable, keep it sealed, and give its Seal at the "+
+			"data's own take back", func() {
+			Expect(
+				data.Commit(nil, commit(1, n, 1, 110, 110, slot(id, 8))),
+			).Error().To(Succeed())
+			durable(create(id, 6, 5))
+			MustSucceed(data.Seal(6))
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(ContainElement(
+				state.Taken{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			))
+			Expect(segments(s.Channel(6))).To(ConsistOf(SatisfyAll(
+				HaveField("ID", id),
+				HaveField("Sealed", true),
+				HaveField("Length", BeZero()),
+				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
+			)))
+			seals, taken := MustSucceed2(data.TakeBack())
+			Expect(taken).To(BeEmpty())
+			Expect(seals).To(ConsistOf(SatisfyAll(
+				HaveField("Segment", id),
+				HaveField("Length", BeZero()),
+			)))
+		})
+
+		It("Should take back the visible data whose stamps lie in a segment that the "+
+			"clock sealed, when the clock also holds an open segment with later "+
+			"stamps", func() {
+			Expect(
+				data.Commit(nil, commit(1, n, 1, 110, 110, slot(id, 8))),
+			).Error().To(Succeed())
+			MustSucceed(clock.Seal(5))
+			later := MustSucceed(clock.NewSegment(5))
+			m := MustSucceed(clock.NewAlignment())
+			Expect(
+				clock.Commit(nil, commit(1, m, 0, 200, 200, slot(later, 8))),
+			).Error().To(Succeed())
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(ConsistOf(
+				state.Taken{Key: 5, TimeRange: telem.TimeStamp(100).Range(121)},
+				state.Taken{Key: 5, TimeRange: telem.TimeStamp(200).Range(201)},
+				state.Taken{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			))
+			Expect(segments(s.Channel(6))).To(ConsistOf(
+				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
+			))
 		})
 
 		Context("When a delete claims stamps of the clock", func() {

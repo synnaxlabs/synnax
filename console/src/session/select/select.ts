@@ -21,9 +21,7 @@ export const byKeys = <K extends record.Key, S extends record.Keyed<K>>(
 export const byKey = <K extends record.Key, S extends record.Keyed<K>>(
   state: Record<string, S>,
   key?: string | null,
-  defaultKey?: string | null,
 ): S | undefined => {
-  key ??= defaultKey;
   if (key == null) return undefined;
   const res = state[key];
   if (res != null) return res;
