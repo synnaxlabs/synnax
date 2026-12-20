@@ -14,7 +14,11 @@ import { unique } from "@synnaxlabs/x";
 import type { Task } from "@/platform/task";
 
 export interface DataTypes {
-  /** The data type of each stored channel that exists, by key. */
+  /**
+   * The data type of each stored data channel that exists, by key. It leaves out index
+   * channels, so a field that the form turns on never takes one. The plan gives the
+   * time field its stored index at deploy.
+   */
   dataTypes: ReadonlyMap<channel.Key, string>;
   /**
    * True while the data types load. Each control that binds waits for them, as the
@@ -34,7 +38,11 @@ export const useDataTypes = (
     keys.length === 0 ? null : query.keysRequest(keys),
   );
   return {
-    dataTypes: new Map(data?.map(({ key, dataType }) => [key, dataType.toString()])),
+    dataTypes: new Map(
+      data
+        ?.filter(({ isIndex }) => !isIndex)
+        .map(({ key, dataType }) => [key, dataType.toString()]),
+    ),
     bindDisabled: keys.length > 0 && variant !== "success",
   };
 };

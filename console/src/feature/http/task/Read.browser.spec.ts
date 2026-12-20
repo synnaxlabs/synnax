@@ -867,6 +867,59 @@ describe("Read", () => {
     expect(ch.name).toBe(`${channel.escapeInvalidName(httpServer.name)}_data_v`);
     expect(await retrieveReads(httpServer.key)).toEqual([storedRead(ch, "/v")]);
   });
+
+  it("should not give the index to the old time field when it reads again", async () => {
+    const createTime = (name: string) =>
+      icd.jsonFieldZ.parse({
+        name,
+        pointer: `/${name}`,
+        type: "timestamp",
+        timeFormat: "unix_ms",
+      });
+    const sent = createTime("sent_at");
+    const logged = createTime("logged_at");
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("temperature"), sent, logged],
+    });
+    const { container, draft, httpServer } = await renderWithServer([ep]);
+    const retrieveMessage = async () =>
+      (await retrieveEndpoints(draft.key))[0].messages[0];
+    const retrieveChannel = async (field: string) => {
+      const { bindings } = await retrieveMessage();
+      const key = bindings.find((b) => b.field === field)?.channel ?? 0;
+      return await client.channels.retrieve(key);
+    };
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
+    await waitFor(async () => expect((await retrieveMessage()).time).toBe(sent.key));
+    await deploy(container, draft.key);
+    const index = await retrieveChannel(sent.key);
+    expect(index.isIndex).toBe(true);
+    fireEvent.click(await findDialogTriggerByText("sent_at"));
+    const dialogs = await screen.findAllByRole("dialog");
+    fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("logged_at"));
+    await waitFor(async () => expect((await retrieveMessage()).time).toBe(logged.key));
+    await deploy(container, draft.key);
+    // The server still stores the index for /sent_at.
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
+    await waitFor(async () =>
+      expect((await retrieveMessage()).bindings).toContainEqual(
+        expect.objectContaining({ field: sent.key }),
+      ),
+    );
+    await deploy(container, draft.key);
+    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+    expect((await retrieveChannel(logged.key)).index).toBe(index.key);
+    const reads = await retrieveReads(httpServer.key);
+    expect(reads.every((r) => r.index === index.key)).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Poll time" }));
+    await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
+    await deploy(container, draft.key);
+    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+  });
+
   it("should name the channels of a later message after the endpoint and store them on the server", async () => {
     const ep = await createEndpoint({
       key: "ep1",
