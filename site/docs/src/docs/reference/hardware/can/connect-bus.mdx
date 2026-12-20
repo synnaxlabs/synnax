@@ -148,6 +148,9 @@ status gives the `ip link` command. So let the Driver or your own tool, such as
 systemd-networkd, set up an interface, not both. The Driver never sets up a virtual
 `vcan` interface.
 
+The Driver does not remember its interfaces after it restarts. If you then change the
+bus, run the command in the status, or unplug the adapter and plug it in again.
+
 The interface stays up after the last task on the bus stops. When the Driver applies a
 change to the bus, it takes the interface down for a moment, so other programs that use
 the interface lose frames.

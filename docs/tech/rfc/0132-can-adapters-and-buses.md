@@ -345,9 +345,10 @@ and has no bitrate), or when it still is as this Driver left it. An interface th
 anyone else set up, changed, or took down keeps the text of `check`. So the Driver never
 overrides an administrator, and a user can still correct a wrong bitrate in the Console
 without root. The backend keeps how it left each interface in memory, so after a Driver
-restart, a changed bitrate gives the text of `check` once. systemd-networkd follows the
-same idea: it brings a link up when it configures it, and leaves it down when an
-administrator takes it down later (`ActivationPolicy=up`).
+restart, an interface that is up counts as set up by someone else until it appears
+again. systemd-networkd follows the same idea: it brings a link up when it configures
+it, and leaves it down when an administrator takes it down later
+(`ActivationPolicy=up`).
 
 The interface comes up only after the kernel gives back each setting. One message with
 the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the
