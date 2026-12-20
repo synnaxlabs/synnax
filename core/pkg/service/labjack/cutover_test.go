@@ -506,7 +506,7 @@ var _ = Describe("Cutover", func() {
 				Expect(ports.DigitalOutput).To(Equal(
 					map[device.T7DigitalPort]channel.CommandStatePair{
 						"DIO0": {Command: keys[1]},
-						"DIO1": {Command: keys[2], State: keys[0]},
+						"DIO1": {Command: keys[2], State: &keys[0]},
 					},
 				))
 				Expect(dropped("DIO0")).To(Equal(1))
@@ -595,7 +595,7 @@ var _ = Describe("Cutover", func() {
 				Expect(ports.DigitalOutput).To(Equal(
 					map[device.T7DigitalPort]channel.CommandStatePair{
 						"DIO0": {Command: keys[1]},
-						"DIO1": {Command: keys[2], State: keys[0]},
+						"DIO1": {Command: keys[2], State: &keys[0]},
 					},
 				))
 				Expect(dropped("DIO0")).To(Equal(1))
