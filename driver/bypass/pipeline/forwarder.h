@@ -3323,10 +3323,13 @@ class Forwarder {
     x::errors::Error replay_live(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
         if (!run.keys.empty()) this->live_claimed = true;
-        if (!run.dropped || run.keys.empty()) return this->replay(writer, run);
+        // The commit confirms the live frames before the replay, so a later Core
+        // error does not spool them again.
         if (const auto c_err = writer.commit();
             c_err && !c_err.matches(x::errors::UNAUTHORIZED))
             return c_err;
+        this->confirm();
+        if (!run.dropped || run.keys.empty()) return this->replay(writer, run);
         this->hold(run.keys, run.end);
         run.keys.clear();
         return SPILL_BACKLOG;

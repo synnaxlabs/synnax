@@ -5332,18 +5332,19 @@ TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNot
     Forwarder forwarder(
         server,
         {.channels = {1, 2}},
-        {.spool = this->spool,
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
          .segment_header = fixed_header(header),
          .read_samples = server->read_samples()}
     );
     ASSERT_NIL(forwarder.write(indexed(4)));
-    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
+    // The Core holds no sample of frames 1 and 2, so they are lost, not held.
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().refused, 2);
+    ASSERT_EVENTUALLY_TRUE(this->spool->segments().empty());
     ASSERT_NIL(forwarder.close());
     auto values = server->written_values();
     std::ranges::sort(values);
     ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
-    ASSERT_TRUE(this->spool->segments().empty());
-    // The Core holds no sample of frames 1 and 2, so they are lost, not held.
     ASSERT_EQ(forwarder.dropped().total(), 2);
 }
 
