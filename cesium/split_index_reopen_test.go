@@ -57,7 +57,7 @@ var _ = Describe("Data written over an index written in two writes", func() {
 			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			db = mustOpenDBOnFS(ctx, memFS)
 			read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			var values []int64
+			values := make([]int64, 0, read.Len())
 			for _, s := range read.Series {
 				values = append(values, s.Unmarshal[int64]()...)
 			}

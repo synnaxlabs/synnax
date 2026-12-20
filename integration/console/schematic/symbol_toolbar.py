@@ -265,12 +265,6 @@ class SymbolToolbar:
 
         return read_json_object(save_path)
 
-    def drag_symbol_to_schematic(self, name: str) -> None:
-        """Drag a symbol onto the schematic canvas."""
-        symbol = self.get_symbol(name)
-        canvas = self.page.locator(".react-flow__pane").first
-        self.layout.drag(symbol, canvas)
-
     def add_symbol(self, symbol_type: str, *, group: str | None = None) -> str:
         """Add any symbol to the schematic and return its ID.
 

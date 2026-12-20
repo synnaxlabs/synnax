@@ -270,7 +270,6 @@ func (f *format) parse(b []byte, h Header) (body, error) {
 	return bd, nil
 }
 
-// parseKills parses the kill records of a head.
 func (f *format) parseKills(b []byte, ks section) ([]state.Kill, error) {
 	if ks.count == 0 {
 		return nil, nil
@@ -582,7 +581,6 @@ func (f *format) decodeSegment(r []byte) (state.Segment, uint64, error) {
 	return seg, uint64(binary.LittleEndian.Uint32(r[20:])), nil
 }
 
-// decodePointer decodes the pointer record at the start of r.
 func decodePointer(r []byte) state.Pointer {
 	return state.Pointer{
 		First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
