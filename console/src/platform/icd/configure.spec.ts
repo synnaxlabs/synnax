@@ -698,6 +698,23 @@ describe("planMessage", () => {
       expect(plan.channels.creates).toEqual([]);
     });
 
+    it("should replace the index channel of a field that takes a constant default", async () => {
+      const prefix = uniqueName("src");
+      const first = await createIndex(`${prefix}_t1`);
+      const second = await createIndex(`${prefix}_t2`);
+      const temp = await createStoredOn(first, prefix)("temp");
+      const bound = createBound(
+        { t1: first.key, t2: second.key, temp: temp.key },
+        "t1",
+        undefined,
+        ["t2"],
+      );
+      bound.fields[1] = ICD.parseDefault(bound.fields[1], "2026-01-02T03:04:05Z");
+      bound.message.payload.fields = bound.fields;
+      const plan = await planMessage(rebind(bound), prefix);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, second.key, 0]);
+    });
+
     it("should give one index when the time field changes from one field to another", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_time`);
