@@ -1620,7 +1620,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(reports).ToNot(Receive())
 			stored := read(ctx, data)
-			var got []int64
+			got := make([]int64, 0, 4)
 			for _, s := range stored {
 				got = append(got, s.Unmarshal[int64]()...)
 			}

@@ -553,7 +553,7 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	defer m.mu.Unlock()
 	Expect(m.reports).To(BeEmpty())
 	if max(lost[0], lost[1]) == 0 {
-		Expect(err).To(Succeed())
+		Expect(err).ToNot(HaveOccurred())
 		return
 	}
 	want := map[cesium.ChannelKey]int{}

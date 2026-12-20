@@ -249,7 +249,7 @@ var _ = Describe("Values written before their stamps", func() {
 					Expect(it.Close()).To(Succeed())
 				}
 			}
-			Expect(indexErr).To(Succeed())
+			Expect(indexErr).ToNot(HaveOccurred())
 			// The data writer can close before the writes of the index reach storage,
 			// so its Close counts each value that it could not store.
 			if dataClosesFirst && n < count {
@@ -260,7 +260,7 @@ var _ = Describe("Values written before their stamps", func() {
 				readsAtStamps(n)
 				return
 			}
-			Expect(dataErr).To(Succeed())
+			Expect(dataErr).ToNot(HaveOccurred())
 			Expect(n).To(Equal(count))
 			readsAtStamps(n)
 		},
