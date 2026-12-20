@@ -145,6 +145,45 @@ TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
     EXPECT_EQ(result.first, nullptr);
 }
 
+/// @brief returns a config that loads a program with no nodes, whose authorities name
+/// the channels of digests.
+Config authority_config(const std::vector<state::ChannelDigest> &digests) {
+    Config cfg{
+        .program = {},
+        .retrieve_channels = [digests](const std::vector<types::ChannelKey> &keys)
+            -> std::pair<std::vector<state::ChannelDigest>, x::errors::Error> {
+            std::vector<state::ChannelDigest> found;
+            for (const auto key: keys)
+                for (const auto &d: digests)
+                    if (d.key == key) found.push_back(d);
+            return {found, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    cfg.program.wasm = testutil::empty_wasm();
+    for (const auto &d: digests)
+        cfg.program.authorities.channels[d.key] = 100;
+    return cfg;
+}
+
+/// @brief it should load a channel that only an authority names as an output, with its
+/// index among the channels it writes.
+TEST(RuntimeTest, LoadWritesAChannelThatOnlyAnAuthorityNames) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6}));
+}
+
+/// @brief it should load an output with no index.
+TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+    })));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
+}
+
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is
 /// full.
 TEST(RuntimeTest, WriteCallsErrorHandlerOnQueueFull) {
@@ -753,10 +792,12 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
         state::State::open(
             state::Config{
                 .ir = prog,
-                .channels = {
-                    {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
-                    {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
-                },
+                .channels =
+                    {
+                        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+                        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                    },
+                .groups = {{.channels = {1}, .clock = 2}},
             }
         )
     );

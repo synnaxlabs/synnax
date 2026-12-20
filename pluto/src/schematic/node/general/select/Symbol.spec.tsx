@@ -42,6 +42,8 @@ const readoutTag = async (size: Component.Size): Promise<string | undefined> => 
             <Select.spec.Node
               nodeKey={NODE_KEY}
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.selectNodeConfigZ.parse({
                 variant: "select",
@@ -87,6 +89,8 @@ describe("Select.Symbol staleness", () => {
             <Select.spec.Node
               nodeKey={NODE_KEY}
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.selectNodeConfigZ.parse({
                 variant: "select",

@@ -53,6 +53,8 @@ struct Readers {
 class ReadTaskSource : public common::Source {
     ReadTaskConfig cfg;
     std::shared_ptr<Processor> processor;
+    device::RequestBuilder builder;
+    /// @brief requests holds what builder returned for the last start.
     std::vector<Request> requests;
     Readers readers;
     /// @brief keys holds each channel that the readers write: their series, then the
@@ -67,14 +69,14 @@ class ReadTaskSource : public common::Source {
 public:
     /// @param cfg the read task configuration.
     /// @param processor the shared HTTP processor for executing requests.
-    /// @param requests pre-built requests (one per endpoint).
+    /// @param builder builds the request of each endpoint on each start.
     /// @param readers the readers of the responses (one per endpoint).
     /// @param stalled_warning_delay how long the time of a group may stay at or before
     /// the last one written before a read warns that it drops its samples.
     ReadTaskSource(
         ReadTaskConfig cfg,
         std::shared_ptr<Processor> processor,
-        std::vector<Request> requests,
+        device::RequestBuilder builder,
         Readers readers,
         x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY
     );
@@ -84,6 +86,11 @@ public:
 
     /// @brief returns the channels used in this task.
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override;
+
+    /// @brief implements common::Source to build the requests with the credentials that
+    /// the server has now.
+    /// @returns the error of the build.
+    x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
 
     /// @brief reads data from the task. A group takes no sample when the field that
     /// gives its time is at or before the last time the task wrote for it.
@@ -131,7 +138,8 @@ public:
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
-/// @param reader reads the secrets and certificates of the server of the task.
+/// @param reader reads the secrets and certificates of the server of the task, here and
+/// on each start.
 /// @returns the configured result paired with an error.
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,

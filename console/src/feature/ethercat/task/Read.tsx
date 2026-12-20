@@ -349,4 +349,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

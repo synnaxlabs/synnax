@@ -617,8 +617,8 @@ export interface SharedIndexSpec {
 /**
  * Runs deploy, which creates the new channels of a form and binds them to the device.
  * deploy calls index for the key of the shared index. When found is 0, the first call
- * creates the index named name. If deploy then fails, the new index is deleted with each
- * channel of names that sits on it, so that a retry can take the name again.
+ * creates the index named name. If deploy then fails, the new index is deleted with
+ * each channel of names that sits on it, so that a retry can take the name again.
  *
  * @throws an error that names the index when a channel holds its name. The form does
  * not take that channel, since it could be the index of another device.

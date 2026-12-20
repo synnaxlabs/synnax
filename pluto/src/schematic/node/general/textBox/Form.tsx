@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Form } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
 
 const path = deep.path<schematic.TextBoxNodeConfig>();
@@ -36,6 +37,7 @@ export const TextBoxForm = (): ReactElement => {
   return (
     <Base.Sections x>
       <Base.Section title="Content">
+        <Label.NameField />
         <Base.TextField path={path.value} label="Text" padHelpText={false} />
         <Base.Field path={path.level} label="Size" padHelpText={false}>
           {({ value, onChange }) => (

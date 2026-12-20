@@ -30,6 +30,8 @@ const renderSymbol = (
           <Box.spec.Node
             nodeKey={NODE_KEY}
             selected={false}
+            name=""
+            onNameChange={vi.fn()}
             onConfigChange={vi.fn()}
             config={CONFIG}
             {...props}

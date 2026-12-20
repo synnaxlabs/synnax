@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/versions"
 	tasklegacy "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/legacy"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v4"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -542,11 +544,15 @@ func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
 			}
 		}
 	}
-	reads, err := storedConfigs[ReadConfig](ctx, tx, snapshots)
+	reads, err := storedConfigs[v3.ReadConfig](
+		ctx, tx, snapshots, v4.MigrateReadConfig,
+	)
 	if err != nil {
 		return nil, err
 	}
-	writes, err := storedConfigs[WriteConfig](ctx, tx, snapshots)
+	writes, err := storedConfigs[v3.WriteConfig](
+		ctx, tx, snapshots, v4.MigrateWriteConfig,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -559,19 +565,35 @@ func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
 	return out, nil
 }
 
-// storedConfigs returns the task configs in the table of C whose tasks are not
-// snapshots.
-func storedConfigs[C any, E interface {
-	*C
+// storedConfigs returns the task configs in the table of O whose tasks are not
+// snapshots, lifted to the current shape. The cutover runs before the config
+// migrations, so the table still holds the shape of the last stable release.
+func storedConfigs[O any, E interface {
+	*O
 	gorp.Entry[uuid.UUID]
-}](ctx context.Context, tx gorp.Tx, snapshots set.Set[uuid.UUID]) ([]C, error) {
-	var configs []C
-	err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, E]().
+}, C any](
+	ctx context.Context,
+	tx gorp.Tx,
+	snapshots set.Set[uuid.UUID],
+	lift func(context.Context, O) (C, error),
+) ([]C, error) {
+	var stored []O
+	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, E]().
 		Where(gorp.Match(func(_ gorp.Context, c E) (bool, error) {
 			return !snapshots.Contains(c.GorpKey()), nil
-		})), &configs).
-		Exec(ctx, tx)
-	return configs, err
+		})), &stored).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	configs := make([]C, 0, len(stored))
+	for _, o := range stored {
+		c, err := lift(ctx, o)
+		if err != nil {
+			return nil, err
+		}
+		configs = append(configs, c)
+	}
+	return configs, nil
 }
 
 func decodeLegacy[E any](

@@ -53,6 +53,10 @@ func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation
 // entry in fs synced. When a write or the sync fails, it removes the file, so a full
 // disk keeps no part of it.
 func Prepare(fs xfs.FS, generation uint64, size int64) error {
+	return errors.Wrap(prepare(fs, generation, size), "log create failed")
+}
+
+func prepare(fs xfs.FS, generation uint64, size int64) error {
 	name := Name(generation)
 	f, err := fs.Open(name, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
 	if err != nil {
@@ -88,9 +92,10 @@ type Config struct {
 	// [REQUIRED]
 	FS xfs.FS
 	// Executor runs each step of the log owner: one batch of entries, or a mark. It
-	// must run every function it gets.
+	// must run every function it gets. When it is nil, the owner runs each step on its
+	// own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// OnDurable gets the sequence and the records of each entry once its frame is
 	// synced, in log order and before the entry's ack, on the step of the owner. It
@@ -187,7 +192,6 @@ func (c Config) withDefaults() Config {
 func (c Config) validate() error {
 	v := validate.New()
 	v.NotNil("fs", c.FS)
-	v.NotNil("executor", c.Executor)
 	v.NotNil("on_durable", c.OnDurable)
 	v.NotNil("on_refused", c.OnRefused)
 	v.NotNil("prepare", c.Prepare)
@@ -470,8 +474,8 @@ func (l *Log) signal() {
 	}
 }
 
-// Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued. Once ctx is done, it goes on until
+// Run asks for the file of the next log, then runs one step of the owner each time
+// entries are queued. Once ctx is done, it goes on until
 // After closes, then refuses new entries, writes the queued ones and a last mark, and
 // closes the file. The mark is clean unless the log refused an entry that holds a Seal:
 // the caller then holds that Seal in memory, so the next start's Restart must seal the
@@ -493,7 +497,11 @@ func (l *Log) Run(ctx context.Context) error {
 			l.mu.Unlock()
 		case <-l.wake:
 		}
-		l.cfg.Executor(l.step)
+		if l.cfg.Executor == nil {
+			l.step()
+		} else {
+			l.cfg.Executor(l.step)
+		}
 		if closing := <-l.stepped; closing {
 			return errors.Join(l.failure(), l.file.Close())
 		}
@@ -683,7 +691,7 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		return err
+		return errors.Wrap(err, "log append failed")
 	}
 	if err := l.file.Sync(); err != nil {
 		l.fail(errors.Join(ErrSyncFailed, err))

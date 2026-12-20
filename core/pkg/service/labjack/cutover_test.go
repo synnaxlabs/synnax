@@ -11,6 +11,9 @@ package labjack_test
 
 import (
 	"context"
+	"embed"
+	"encoding/hex"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	labjackv3 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -34,13 +38,30 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+//go:embed testdata/released/v0.62.1/*.hex
+var released embed.FS
+
+// decodeReleased decodes the record that a core/v0.62.1 Core stored in the named file,
+// and checks that encoding it again gives the same bytes.
+func decodeReleased[T any](name string) T {
+	GinkgoHelper()
+	raw := MustSucceed(released.ReadFile("testdata/released/v0.62.1/" + name))
+	b := MustSucceed(hex.DecodeString(strings.ReplaceAll(string(raw), "\n", "")))
+	var v T
+	Expect(orc.Codec.Decode(b, &v)).To(Succeed())
+	Expect(orc.Codec.Encode(&v)).To(Equal(b))
+	return v
+}
 
 var _ = Describe("Cutover", func() {
 	var (
@@ -462,6 +483,79 @@ var _ = Describe("Cutover", func() {
 			}
 		}
 
+		// putRead and putWrite store configs in the shape a 0.62 Core stored, which the
+		// cutover reads before the config migrations lift them. A 0.62 Core had already
+		// lifted its read configs to v3, so putRead records that migration.
+		putRead := func(ctx context.Context, cfg labjackv3.ReadConfig) {
+			GinkgoHelper()
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         node.DB,
+				Namespace:  types.Name[*labjackv3.ReadConfig](),
+				Migrations: []gorp.Migration{labjackv3.ReadMigration},
+			})).To(Succeed())
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv3.ReadConfig]().Entry(&cfg).
+					Exec(ctx, tx)
+			})
+		}
+
+		putWrite := func(ctx context.Context, cfg labjackv3.WriteConfig) {
+			GinkgoHelper()
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[uuid.UUID, *labjackv3.WriteConfig]().Entry(&cfg).
+					Exec(ctx, tx)
+			})
+		}
+
+		storeRead := func(
+			ctx context.Context,
+			key uuid.UUID,
+			ch channel.Key,
+			port string,
+		) {
+			GinkgoHelper()
+			cfg := labjackv3.ReadConfig{
+				Key:    key,
+				Device: "470010001",
+				Channels: []labjackv3.ReadChannel{{
+					Variant: labjackv3.AnalogReadChannel{
+						BaseReadChannel: labjackv3.BaseReadChannel{
+							Key:     "a",
+							Channel: ch,
+							Port:    port,
+						},
+						Range: 10,
+						Scale: taskv2.Scale{Variant: taskv2.NoneScale{}},
+					},
+				}},
+			}
+			putRead(ctx, cfg)
+		}
+
+		storeWrite := func(
+			ctx context.Context,
+			cmd channel.Key,
+			state channel.Key,
+			port string,
+		) {
+			GinkgoHelper()
+			cfg := labjackv3.WriteConfig{
+				Key:    uuid.New(),
+				Device: "470010001",
+				Channels: []labjackv3.WriteChannel{{
+					Variant: labjackv3.DigitalWriteChannel{
+						BaseWriteChannel: labjackv3.BaseWriteChannel{
+							Key:          "a",
+							CmdChannel:   cmd,
+							StateChannel: state,
+							Port:         port,
+						},
+					},
+				}},
+			}
+			putWrite(ctx, cfg)
+		}
+
 		It(
 			"Should keep the output whose state a write task pairs with the channel",
 			func(
@@ -523,23 +617,7 @@ var _ = Describe("Cutover", func() {
 					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
 				}},
 			})
-			dev := legacy.TypedKey("470010001")
-			cfg := labjack.ReadConfig{
-				Device: &dev,
-				Channels: []labjack.ReadChannel{{Variant: labjack.AnalogReadChannel{
-					BaseReadChannel: labjack.BaseReadChannel{
-						Key:     "a",
-						Channel: keys[0],
-						Port:    "AIN1",
-					},
-					Range: 10,
-				}}},
-			}
-			cfg.Key = uuid.New()
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[uuid.UUID, *labjack.ReadConfig]().Entry(&cfg).
-					Exec(ctx, tx)
-			})
+			storeRead(ctx, uuid.New(), keys[0], "AIN1")
 			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
 				Ports.Variant.(device.T7Ports)
 			Expect(ok).To(BeTrue())
@@ -570,25 +648,7 @@ var _ = Describe("Cutover", func() {
 						},
 					}},
 				})
-				dev := legacy.TypedKey("470010001")
-				cfg := labjack.WriteConfig{
-					Device: &dev,
-					Channels: []labjack.WriteChannel{
-						{Variant: labjack.DigitalWriteChannel{
-							BaseWriteChannel: labjack.BaseWriteChannel{
-								Key:          "a",
-								CmdChannel:   keys[2],
-								StateChannel: keys[0],
-								Port:         "DIO1",
-							},
-						}},
-					},
-				}
-				cfg.Key = uuid.New()
-				inTx(ctx, func(tx gorp.Tx) error {
-					return gorp.NewCreate[uuid.UUID, *labjack.WriteConfig]().Entry(&cfg).
-						Exec(ctx, tx)
-				})
+				storeWrite(ctx, keys[2], keys[0], "DIO1")
 				ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
 					Ports.Variant.(device.T7Ports)
 				Expect(ok).To(BeTrue())
@@ -601,6 +661,58 @@ var _ = Describe("Cutover", func() {
 				Expect(dropped("DIO0")).To(Equal(1))
 			},
 		)
+
+		It("Should keep the ports of the configs that a 0.62.1 Core stored", func(
+			ctx SpecContext,
+		) {
+			read := decodeReleased[labjackv3.ReadConfig]("read_config.hex")
+			write := decodeReleased[labjackv3.WriteConfig]("write_config.hex")
+			in, ok := read.Channels[0].Variant.(labjackv3.AnalogReadChannel)
+			Expect(ok).To(BeTrue())
+			out, ok := write.Channels[0].Variant.(labjackv3.DigitalWriteChannel)
+			Expect(ok).To(BeTrue())
+			// The 0.62.1 Core took these keys from its key counter, so creating enough
+			// channels here gives each of them a channel.
+			other := createChannels(ctx, 16)[0]
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(in.Channel, out.CmdChannel, out.StateChannel)).
+				Count(ctx, node.DB)).To(Equal(3))
+			createLegacy(ctx, legacy.Device{
+				Key: read.Device,
+				Properties: msgpack.EncodedJSON{
+					"AI": map[string]any{"channels": map[string]any{
+						"AIN0": in.Channel,
+						"AIN1": in.Channel,
+					}},
+					"DO": map[string]any{"channels": map[string]any{
+						"DIO0": map[string]any{
+							"command": other,
+							"state":   out.StateChannel,
+						},
+						"DIO1": map[string]any{
+							"command": out.CmdChannel,
+							"state":   out.StateChannel,
+						},
+					}},
+				},
+			})
+			putRead(ctx, read)
+			putWrite(ctx, write)
+			ports, ok := retrieve(ctx, openObserved(ctx), read.Device).
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN1": in.Channel},
+			))
+			Expect(ports.DigitalOutput).To(Equal(
+				map[device.T7DigitalPort]channel.CommandStatePair{
+					"DIO0": {Command: other},
+					"DIO1": {Command: out.CmdChannel, State: &out.StateChannel},
+				},
+			))
+			Expect(dropped("AIN0")).To(Equal(1))
+			Expect(dropped("DIO0")).To(Equal(1))
+		})
 
 		It("Should not keep the port that only a snapshot reads", func(
 			ctx SpecContext,
@@ -625,23 +737,7 @@ var _ = Describe("Cutover", func() {
 					"channels":    []any{readOn("AIN1", keys[0])},
 				},
 			})
-			dev := legacy.TypedKey("470010001")
-			cfg := labjack.ReadConfig{
-				Device: &dev,
-				Channels: []labjack.ReadChannel{{Variant: labjack.AnalogReadChannel{
-					BaseReadChannel: labjack.BaseReadChannel{
-						Key:     "a",
-						Channel: keys[0],
-						Port:    "AIN1",
-					},
-					Range: 10,
-				}}},
-			}
-			cfg.Key = snapshot
-			inTx(ctx, func(tx gorp.Tx) error {
-				return gorp.NewCreate[uuid.UUID, *labjack.ReadConfig]().Entry(&cfg).
-					Exec(ctx, tx)
-			})
+			storeRead(ctx, snapshot, keys[0], "AIN1")
 			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
 				Ports.Variant.(device.T7Ports)
 			Expect(ok).To(BeTrue())

@@ -49,6 +49,11 @@ var _ = Describe("Calculator", Ordered, func() {
 		channelSvc *channel.Service
 		creator    calctestutil.Creator
 	)
+	// clocked returns fr with the clocks that the writer of the service layer sets.
+	clocked := func(fr frame.Frame) frame.Frame {
+		GinkgoHelper()
+		return MustSucceed(Clock(GinkgoT().Context(), db, channelSvc, fr))
+	}
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -133,7 +138,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			cancel()
 			Expect(c.Close(ctx)).To(Succeed())
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1, 2))
-			Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+			Expect(c.Next(ctx, clocked(fr), frame.Frame{})).Error().
 				To(MatchError(ContainSubstring("module closed with exit_code(0)")))
 		})
 	})
@@ -165,10 +170,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			time.Alignment = telem.NewAlignment(1, 0)
 			data := telem.NewSeries(make([]int64, n))
 			data.Alignment = time.Alignment
-			Expect(c.Next(ctx, frame.NewMulti(
+			Expect(c.Next(ctx, clocked(frame.NewMulti(
 				[]channel.Key{indexes[1].Key(), bases[1].Key()},
 				[]telem.Series{time, data},
-			), frame.Frame{})).Error().To(SatisfyAll(
+			)), frame.Frame{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
 					"channel "+bases[1].Name+" would hold more than 65536 samples",
@@ -266,7 +271,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			c, calc := openLive(ctx)
 			of, changed := MustSucceed2(c.Next(
 				ctx,
-				frameAt(5, seconds(1, 5), []telem.TimeStamp{1, 3, 5}),
+				clocked(frameAt(5, seconds(1, 5), []telem.TimeStamp{1, 3, 5})),
 				frame.Frame{},
 			))
 			Expect(changed).To(BeTrue())
@@ -283,7 +288,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			c, calc := openLive(ctx)
 			of, _ := MustSucceed2(c.Next(
 				ctx,
-				frameAt(5, seconds(1, 5), []telem.TimeStamp{3, 5}),
+				clocked(frameAt(5, seconds(1, 5), []telem.TimeStamp{3, 5})),
 				frame.Frame{},
 			))
 			Expect(of.Get(calc.Key()).Series).To(ConsistOf(
@@ -297,7 +302,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			c, calc := openLive(ctx)
 			of, _ := MustSucceed2(c.Next(
 				ctx,
-				frameAt(10, seconds(1, 10), []telem.TimeStamp{1, 2, 3, 8, 9, 10}),
+				clocked(
+					frameAt(10, seconds(1, 10), []telem.TimeStamp{1, 2, 3, 8, 9, 10}),
+				),
 				frame.Frame{},
 			))
 			out := of.Get(calc.Key()).Series
@@ -325,7 +332,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				slowAt = []telem.TimeStamp{at}
 			}
 			var reported []calculator.Status
-			g.Next(ctx, frameAt(at, []telem.TimeStamp{at}, slowAt), func(
+			g.Next(ctx, clocked(frameAt(at, []telem.TimeStamp{at}, slowAt)), func(
 				_ context.Context,
 				key channel.Key,
 				_ string,
@@ -426,7 +433,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			})
 			of, _ := MustSucceed2(c.Next(
 				ctx,
-				frameAt(at, []telem.TimeStamp{at}, nil),
+				clocked(frameAt(at, []telem.TimeStamp{at}, nil)),
 				frame.Frame{},
 			))
 			Expect(loaded).To(Equal([]channel.Key{bases[1].Key()}))
@@ -506,11 +513,11 @@ var _ = Describe("Calculator", Ordered, func() {
 			expected telem.Series,
 		) {
 			c, calc := openStrings(ctx, dataType, expr, history)
-			of, changed := MustSucceed2(c.Next(ctx, frameOf(
+			of, changed := MustSucceed2(c.Next(ctx, clocked(frameOf(
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesSecondsTSV(1, 3, 5),
 				[]string{"a", "bbb", "ccccc"},
-			), frame.Frame{}))
+			)), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			out := of.Get(calc.Key()).Series
 			Expect(out).To(HaveLen(1))
@@ -575,11 +582,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				values[i] = strings.Repeat("a", 512)
 				expected[i] = float32(i + 1 + 512)
 			}
-			of, _ := MustSucceed2(c.Next(ctx, frameOf(
+			of, _ := MustSucceed2(c.Next(ctx, clocked(frameOf(
 				telem.NewSeries(stamps),
 				telem.NewSeries(slices.Clone(stamps)),
 				values,
-			), frame.Frame{}))
+			)), frame.Frame{}))
 			Expect(of.Get(calc.Key()).Series).To(HaveExactElements(
 				MatchSeriesDataV(expected...),
 			))
@@ -610,7 +617,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			"strings limit", func(ctx SpecContext) {
 			literal := strings.Repeat("a", 400)
 			c, calc, fr := literalStep(ctx, literal)
-			of, _ := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			expected := make([]string, 32768)
 			for i := range expected {
 				expected[i] = literal
@@ -623,7 +630,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		It("Should fail a history step whose literal outputs pass the strings limit",
 			func(ctx SpecContext) {
 				c, _, fr := literalStep(ctx, strings.Repeat("a", 600))
-				Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+				Expect(c.Next(ctx, clocked(fr), frame.Frame{})).Error().
 					To(MatchError(stlstrings.ErrLimit))
 			})
 	})
@@ -644,7 +651,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				),
 			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1))
-			Expect(c.Next(ctx, fr, frame.Frame{})).Error().
+			Expect(c.Next(ctx, clocked(fr), frame.Frame{})).Error().
 				To(MatchError(fmt.Sprintf(
 					"The program ran more than %d loop iterations and function calls "+
 						"in one cycle.",
@@ -667,7 +674,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				),
 			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1))
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](1001))
 		})
@@ -688,7 +695,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			d := telem.NewSeriesV[int64](10, 20, 30)
 			d.Alignment = telem.NewAlignment(100, 50)
 			fr := frame.NewUnary(base[0].Key(), d)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
 			Expect(od).To(MatchSeriesDataV[int64](20, 40, 60))
@@ -721,7 +728,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{bases[0].Key(), bases[1].Key()},
 				[]telem.Series{d1, d2},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
 			Expect(od).To(MatchSeriesDataV[int64](4, 6))
@@ -742,7 +749,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			d1 := telem.NewSeriesV[int64](1)
 			d1.Alignment = telem.NewAlignment(15, 2)
 			fr1 := frame.NewUnary(base[0].Key(), d1)
-			of, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
 			Expect(od).To(MatchSeriesDataV[int64](6))
@@ -750,7 +757,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			d2 := telem.NewSeriesV[int64](2)
 			d2.Alignment = telem.NewAlignment(25, 7)
 			fr2 := frame.NewUnary(base[0].Key(), d2)
-			of, changed = MustSucceed2(c.Next(ctx, fr2, frame.Frame{}))
+			of, changed = MustSucceed2(c.Next(ctx, clocked(fr2), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od = of.Get(calc.Key()).Series[0]
 			Expect(od).To(MatchSeriesDataV[int64](7))
@@ -794,7 +801,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{bases[0].Key(), bases[1].Key(), bases[2].Key()},
 				[]telem.Series{d1, d2, d3},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
 			Expect(od).To(MatchSeriesDataV[int64](6))
@@ -828,7 +835,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					telem.NewSeriesV[float32](0.5, 1.5, 2.5),
 				},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -871,7 +878,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					telem.NewSeriesV[int32](1, 2),
 				},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -901,7 +908,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{indexes[0].Key(), bases[0].Key()},
 				[]telem.Series{idxData, valData},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -939,7 +946,7 @@ var _ = Describe("Calculator", Ordered, func() {
 						[]channel.Key{bases[0].Key()},
 						[]telem.Series{virtData},
 					)
-					of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+					of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 					Expect(changed).To(BeTrue())
 					for _, s := range of.Get(calc.Index()).Series {
 						stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
@@ -983,7 +990,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
 				[]telem.Series{idxData, tempData, pressureData},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1017,18 +1024,18 @@ var _ = Describe("Calculator", Ordered, func() {
 			aData.Alignment = telem.NewAlignment(5, 0)
 			bData := telem.NewSeriesV[int64](5, 10, 15)
 			bData.Alignment = telem.NewAlignment(5, 0)
-			MustSucceed2(c.Next(ctx, frame.NewMulti(
+			MustSucceed2(c.Next(ctx, clocked(frame.NewMulti(
 				[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
 				[]telem.Series{idxData, aData, bData},
-			), frame.Frame{}))
+			)), frame.Frame{}))
 			idxData = telem.NewSeriesSecondsTSV(40)
 			idxData.Alignment = telem.NewAlignment(6, 0)
 			aData = telem.NewSeriesV[int64](45)
 			aData.Alignment = telem.NewAlignment(6, 0)
-			of, changed := MustSucceed2(c.Next(ctx, frame.NewMulti(
+			of, changed := MustSucceed2(c.Next(ctx, clocked(frame.NewMulti(
 				[]channel.Key{indexes[0].Key(), bases[0].Key()},
 				[]telem.Series{idxData, aData},
-			), frame.Frame{}))
+			)), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](60))
 			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
@@ -1057,10 +1064,10 @@ var _ = Describe("Calculator", Ordered, func() {
 			idxData.Alignment = telem.NewAlignment(5, 0)
 			aData := telem.NewSeriesV[int64](15)
 			aData.Alignment = telem.NewAlignment(5, 0)
-			of, changed := MustSucceed2(c.Next(ctx, frame.NewMulti(
+			of, changed := MustSucceed2(c.Next(ctx, clocked(frame.NewMulti(
 				[]channel.Key{indexes[0].Key(), bases[0].Key()},
 				[]telem.Series{idxData, aData},
-			), frame.Frame{}))
+			)), frame.Frame{}))
 			Expect(changed).To(BeFalse())
 			Expect(of.Get(calc.Key()).Len()).To(BeZero())
 		})
@@ -1097,10 +1104,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				}
 				of, changed := MustSucceed2(c.Next(
 					ctx,
-					frame.NewMulti(
+					clocked(frame.NewMulti(
 						append([]channel.Key{indexes[0].Key()}, keys...),
 						series,
-					),
+					)),
 					frame.Frame{},
 				))
 				Expect(changed).To(BeTrue())
@@ -1164,7 +1171,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				},
 				[]telem.Series{idx1Data, voltageData, idx2Data, currentData},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1207,7 +1214,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()},
 				[]telem.Series{idxData, persistedData, virtualData},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			// The input with no clock holds its newest sample.
 			Expect(
@@ -1245,7 +1252,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					telem.NewSeriesV[float32](2.0, 4.0, 5.0),
 				},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1284,14 +1291,14 @@ var _ = Describe("Calculator", Ordered, func() {
 			c, in, out := openDoubled(ctx)
 			of, changed := MustSucceed2(c.Next(
 				ctx,
-				frame.NewUnary(in.Key(), telem.NewSeriesV[float32](1.5)),
+				clocked(frame.NewUnary(in.Key(), telem.NewSeriesV[float32](1.5))),
 				frame.Frame{},
 			))
 			Expect(changed).To(BeTrue())
 			Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](3))
 			of, changed = MustSucceed2(c.Next(
 				ctx,
-				frame.NewUnary(in.Key(), at(telem.NewSeriesV[int16](4), 1)),
+				clocked(frame.NewUnary(in.Key(), at(telem.NewSeriesV[int16](4), 1))),
 				frame.Frame{},
 			))
 			Expect(changed).To(BeTrue())
@@ -1303,7 +1310,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				c, in, out := openDoubled(ctx)
 				Expect(c.Next(
 					ctx,
-					frame.NewUnary(in.Key(), telem.NewSeriesV("a")),
+					clocked(frame.NewUnary(in.Key(), telem.NewSeriesV("a"))),
 					frame.Frame{},
 				)).Error().To(MatchError(fmt.Sprintf(
 					"channel %s (%d): cannot convert a string series to float32",
@@ -1312,7 +1319,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				)))
 				of, changed := MustSucceed2(c.Next(
 					ctx,
-					frame.NewUnary(in.Key(), at(telem.NewSeriesV[float32](2), 1)),
+					clocked(
+						frame.NewUnary(in.Key(), at(telem.NewSeriesV[float32](2), 1)),
+					),
 					frame.Frame{},
 				))
 				Expect(changed).To(BeTrue())
@@ -1340,12 +1349,12 @@ var _ = Describe("Calculator", Ordered, func() {
 			dataOnly := telem.NewSeriesV[int64](10, 20, 30)
 			dataOnly.Alignment = telem.NewAlignment(5, 2)
 			fr1 := frame.NewUnary(bases[0].Key(), dataOnly)
-			of, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeFalse())
 			idxData := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idxData.Alignment = telem.NewAlignment(5, 2)
 			fr2 := frame.NewUnary(indexes[0].Key(), idxData)
-			of, changed = MustSucceed2(c.Next(ctx, fr2, of))
+			of, changed = MustSucceed2(c.Next(ctx, clocked(fr2), of))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1376,12 +1385,12 @@ var _ = Describe("Calculator", Ordered, func() {
 			idxData := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idxData.Alignment = telem.NewAlignment(3, 1)
 			fr1 := frame.NewUnary(indexes[0].Key(), idxData)
-			of, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeFalse())
 			dataOnly := telem.NewSeriesV[int64](15, 25, 35)
 			dataOnly.Alignment = telem.NewAlignment(3, 1)
 			fr2 := frame.NewUnary(bases[0].Key(), dataOnly)
-			of, changed = MustSucceed2(c.Next(ctx, fr2, of))
+			of, changed = MustSucceed2(c.Next(ctx, clocked(fr2), of))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1418,19 +1427,19 @@ var _ = Describe("Calculator", Ordered, func() {
 			idx := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idx.Alignment = telem.NewAlignment(5, 1)
 			fr1 := frame.NewUnary(indexes[0].Key(), idx)
-			_, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			_, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeFalse())
 			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
 			ch2Data.Alignment = telem.NewAlignment(5, 1)
 			fr2 := frame.NewUnary(bases[1].Key(), ch2Data)
 			of := frame.Frame{}
-			_, changed = MustSucceed2(c.Next(ctx, fr2, of))
+			_, changed = MustSucceed2(c.Next(ctx, clocked(fr2), of))
 			Expect(changed).To(BeFalse())
 			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
 			ch1Data.Alignment = telem.NewAlignment(5, 1)
 			fr3 := frame.NewUnary(bases[0].Key(), ch1Data)
 			of = frame.Frame{}
-			of, changed = MustSucceed2(c.Next(ctx, fr3, of))
+			of, changed = MustSucceed2(c.Next(ctx, clocked(fr3), of))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1483,7 +1492,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{indexes[1].Key(), bases[1].Key()},
 				[]telem.Series{idx2, ch2Data},
 			)
-			_, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
+			_, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeFalse())
 			idx1 := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idx1.Alignment = telem.NewAlignment(5, 0)
@@ -1493,7 +1502,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{indexes[0].Key(), bases[0].Key()},
 				[]telem.Series{idx1, ch1Data},
 			)
-			of, changed := MustSucceed2(c.Next(ctx, fr2, frame.Frame{}))
+			of, changed := MustSucceed2(c.Next(ctx, clocked(fr2), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
@@ -1530,7 +1539,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			[]channel.Key{idx[0].Key(), base[0].Key()},
 			[]telem.Series{i, d},
 		)
-		o, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+		o, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 		Expect(changed).To(BeTrue())
 		Expect(o.Len()).To(BeEquivalentTo(1))
 		Expect(
@@ -1546,7 +1555,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			[]channel.Key{idx[0].Key(), base[0].Key()},
 			[]telem.Series{i, d},
 		)
-		o, changed = MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+		o, changed = MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 		Expect(changed).To(BeTrue())
 		// The window [0s, 6s) ends at 5s, and the window [6s, 12s) starts at 6s.
 		stamps := make([]telem.TimeStamp, 0, o.Get(calc.Index()).Len())
@@ -1586,7 +1595,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{idx[0].Key(), base[0].Key()},
 				[]telem.Series{stamps, data},
 			)
-			o, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			o, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			values := make([]int64, 0, o.Get(calc.Key()).Len())
 			for _, s := range o.Get(calc.Key()).Series {
@@ -1677,7 +1686,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{idx[0].Key(), base[0].Key()},
 				[]telem.Series{i, d},
 			)
-			o, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			o, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(o.Len()).To(BeEquivalentTo(3))
 			result := o.Get(calc.Key()).Series[0].Unmarshal[float64]()
@@ -1694,7 +1703,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]channel.Key{idx[0].Key(), base[0].Key()},
 				[]telem.Series{i, d},
 			)
-			o, changed = MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+			o, changed = MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			result = o.Get(calc.Key()).Series[0].Unmarshal[float64]()
 			Expect(result).To(HaveLen(1))
@@ -1734,7 +1743,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			[]channel.Key{idx[0].Key(), base[0].Key()},
 			[]telem.Series{i, d},
 		)
-		o, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+		o, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 		Expect(changed).To(BeTrue())
 		// The first avg (3s window) should produce output, and that output
 		// should flow into the second avg (6s window). If the operations
@@ -1811,7 +1820,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					[]channel.Key{idx[0].Key(), b1[0].Key(), b2[0].Key()},
 					[]telem.Series{i, d1, d2},
 				)
-				output, changed := g.Next(ctx, fr, saveReport)
+				output, changed := g.Next(ctx, clocked(fr), saveReport)
 				Expect(changed).To(BeTrue())
 				Expect(output.Len()).To(BeNumerically(">", 0))
 				Expect(output.Get(c1.Key()).Series).ToNot(BeEmpty())
@@ -1857,7 +1866,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				d.Alignment = telem.NewAlignment(0, step)
 				step++
 				var reported []calculator.Status
-				g.Next(ctx, frame.NewUnary(base[0].Key(), d), func(
+				g.Next(ctx, clocked(frame.NewUnary(base[0].Key(), d)), func(
 					_ context.Context,
 					key channel.Key,
 					_ string,
@@ -1934,7 +1943,9 @@ var _ = Describe("Calculator", Ordered, func() {
 					g = append(g, c)
 					output, changed := g.Next(
 						ctx,
-						frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](0)),
+						clocked(
+							frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](0)),
+						),
 						saveReport,
 					)
 					Expect(changed).To(BeTrue())
@@ -1988,7 +1999,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				d1 := telem.NewSeriesV[int64](10, 20)
 				d1.Alignment = telem.NewAlignment(0, uint32(i*2))
 				fr := frame.NewMulti([]channel.Key{b1[0].Key()}, []telem.Series{d1})
-				output, changed := g.Next(ctx, fr, saveReport)
+				output, changed := g.Next(ctx, clocked(fr), saveReport)
 				Expect(changed).To(BeTrue())
 				Expect(output.Len()).To(BeNumerically(">", 0))
 				Expect(output.Get(c1.Key()).Series).ToNot(BeEmpty())
@@ -2016,7 +2027,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: "return 100 / " + base[0].Name,
 			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](0))
-			Expect(c.Next(ctx, fr, frame.NewUnary(
+			Expect(c.Next(ctx, clocked(fr), frame.NewUnary(
 				base[0].Key(),
 				telem.NewSeriesV[int64](1),
 			))).Error().To(MatchError(HavePrefix(
@@ -2027,7 +2038,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			d.Alignment = telem.NewAlignment(0, 1)
 			of, changed := MustSucceed2(c.Next(
 				ctx,
-				frame.NewUnary(base[0].Key(), d),
+				clocked(frame.NewUnary(base[0].Key(), d)),
 				frame.Frame{},
 			))
 			Expect(changed).To(BeTrue())
@@ -2083,7 +2094,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0, 30.0),
 				)
-				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+				of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
 					MatchSeriesDataV[float32](20.0, 40.0, 60.0),
@@ -2108,7 +2119,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0),
 				)
-				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+				of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
 					MatchSeriesDataV[float32](990.0, 980.0),
@@ -2133,7 +2144,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0),
 				)
-				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+				of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
 					MatchSeriesDataV[float32](100.0, 50.0),
@@ -2169,7 +2180,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					base[0].Key(),
 					telem.NewSeriesV[float32](10.0, 20.0, 30.0),
 				)
-				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
+				of, changed := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
 					MatchSeriesDataV[float32](20.0, 40.0, 60.0),
