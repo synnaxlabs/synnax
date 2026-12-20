@@ -64,8 +64,11 @@ const create = (
 const MAX_ID = 0x1fffffff;
 const MAX_MASK = 0xffffffff;
 
-// The Core checks an ID against the smaller bound of a standard frame.
-const parseID = (text: string): Parsed<number> => {
+/**
+ * Parses a CAN ID up to the largest extended one. The Core checks an ID against the
+ * smaller bound of a standard frame.
+ */
+export const parseCANID = (text: string): Parsed<number> => {
   const id = parseUnsigned(text);
   if (id == null) return { error: "ID must be a hex number, such as 0x1F0" };
   if (id > MAX_ID) return { error: `A CAN ID is at most ${formatHex(MAX_ID)}` };
@@ -192,7 +195,7 @@ const CANFields = ({ path }: CANFieldsProps): ReactElement => {
           path={path.id}
           label="ID"
           format={formatHex}
-          parse={parseID}
+          parse={parseCANID}
         />
         <FormattedField<number>
           path={path.mask}

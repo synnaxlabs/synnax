@@ -10,12 +10,13 @@
 import { can } from "@synnaxlabs/client";
 
 import { DEVICE } from "@/feature/can/task/device";
+import { Requests } from "@/feature/can/task/Requests";
 import { READ_SCHEMAS } from "@/feature/can/task/types";
 import { Bus } from "@/platform/bus";
 
 export const Read = Bus.createRead({
   device: DEVICE,
   schemas: READ_SCHEMAS,
-  requests: { schema: can.readEntryZ },
+  requests: { schema: can.readEntryZ, Fields: Requests },
   identifier: "can",
 });

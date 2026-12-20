@@ -31,7 +31,7 @@ export * from "@/platform/icd/picker";
 export * from "@/platform/icd/Plans";
 export * from "@/platform/icd/read";
 export * from "@/platform/icd/redeploy";
-export type { EntryRequests } from "@/platform/icd/Requests";
+export type { EntryRequests, EntryRequestsProps } from "@/platform/icd/Requests";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
 export * from "@/platform/icd/stored";
