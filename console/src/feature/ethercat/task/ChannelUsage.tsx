@@ -44,6 +44,12 @@ interface Creation {
   data: number;
   /** How many index channels the Start creates for it. */
   indexes: number;
+  /**
+   * For the index of a slave: the default names of the channels on it. The Start takes
+   * back the index of an old channel that holds one of them, and creates the index
+   * otherwise, even when a channel holds its name.
+   */
+  joins?: string[];
 }
 
 /**
@@ -66,16 +72,15 @@ const creationsOf = (
     const creations: Creation[] = [];
     // The read or state channels that the Start creates on the index of the slave.
     let onIndex = 0;
+    const joins: string[] = [];
     for (const ch of channels) {
       if (ch.device !== slave.key || ch.disabled || !hasEntry(ch)) continue;
       if (entryAt(slave.pdos[pdoType], ch) == null) continue;
       if ("calibrated" in ch) {
         if (gone(readChannelOf(slave, ch, existing))) {
-          creations.push({
-            name: deployedReadChannelName(slave, ch, existing, takeBack),
-            data: 1,
-            indexes: 0,
-          });
+          const name = deployedReadChannelName(slave, ch, existing, takeBack);
+          creations.push({ name, data: 1, indexes: 0 });
+          if (primitive.isZero(ch.name)) joins.push(name);
           onIndex++;
         }
         continue;
@@ -86,11 +91,17 @@ const creationsOf = (
         creations.push({ name: cmd, data: 1, indexes: 1 });
       if (gone(writeChannelOf(slave, ch, "state"))) {
         creations.push({ name: state, data: 1, indexes: 0 });
+        if (primitive.isZero(ch.stateChannelName)) joins.push(state);
         onIndex++;
       }
     }
     if (onIndex > 0 && !hasIndex(slave, pdoType, indexed))
-      creations.unshift({ name: indexName(slave, pdoType), data: 0, indexes: 1 });
+      creations.unshift({
+        name: indexName(slave, pdoType),
+        data: 0,
+        indexes: 1,
+        joins,
+      });
     return creations;
   });
 
@@ -163,7 +174,9 @@ export const ChannelUsage = ({
   // A count that fails, as for a user who cannot retrieve channels, leaves it out.
   if (inUse == null && count.variant !== "error") return empty;
   const held = new Set((named ?? []).map(({ name }) => name));
-  const created = creations.filter(({ name }) => !held.has(name));
+  const created = creations.filter(({ name, joins }) =>
+    joins == null ? !held.has(name) : !joins.some((n) => held.has(n)),
+  );
   const data = math.sum(created.map((c) => c.data));
   const indexes = math.sum(created.map((c) => c.indexes));
   const cap = license.data?.license?.channels ?? 0;

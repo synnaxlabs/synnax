@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, ethercat } from "@synnaxlabs/client";
+import type { ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive } from "@synnaxlabs/x";
+import { deep, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -232,61 +232,59 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindWriteChannel(slave, ch, "state", key),
     });
+    const createStateNames = stateToCreate.map(
+      (ch) => writeChannelNames(slave, ch).state,
+    );
+    if (createStateNames.length > 0 && stateIndex === 0)
+      checkIndexNameFree(slave, "outputs", createStateNames);
 
-    if (cmdToCreate.length > 0) {
-      const cmdIndexes = await client.channels.create(
-        cmdToCreate.map((ch) => ({
-          name: cmdIndexName(ch),
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-
-      const cmdChannels = await client.channels.create(
-        cmdToCreate.map((ch, i) => ({
-          name: writeChannelNames(slave, ch).cmd,
-          dataType: entryDataType(ch),
-          index: cmdIndexes[i].key,
-        })),
-      );
-
-      cmdToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
-      );
-    }
-
-    if (stateToCreate.length > 0) {
-      const createdIndex = stateIndex === 0;
-      if (createdIndex) {
-        checkIndexNameFree(
-          slave,
-          "outputs",
-          stateToCreate.map((ch) => writeChannelNames(slave, ch).state),
+    await Task.withSharedIndex(
+      client,
+      {
+        found: stateIndex,
+        name: indexName(slave, "outputs"),
+        names: createStateNames,
+      },
+      async (index) => {
+        // The state index comes first: a name that a channel holds stops the deploy
+        // before it writes any channel.
+        const shared = stateToCreate.length > 0 ? await index() : 0;
+        if (cmdToCreate.length > 0) {
+          const cmdIndexes = await client.channels.create(
+            cmdToCreate.map((ch) => ({
+              name: cmdIndexName(ch),
+              dataType: "timestamp",
+              isIndex: true,
+            })),
+          );
+          const cmdChannels = await client.channels.create(
+            cmdToCreate.map((ch, i) => ({
+              name: writeChannelNames(slave, ch).cmd,
+              dataType: entryDataType(ch),
+              index: cmdIndexes[i].key,
+            })),
+          );
+          cmdToCreate.forEach((ch, i) =>
+            bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
+          );
+        }
+        if (stateToCreate.length > 0) {
+          const stateChannels = await client.channels.create(
+            stateToCreate.map((ch, i) => ({
+              name: createStateNames[i],
+              dataType: entryDataType(ch),
+              index: shared,
+            })),
+          );
+          stateToCreate.forEach((ch, i) =>
+            bindWriteChannel(slave, ch, "state", stateChannels[i].key),
+          );
+        }
+        await client.ethercat.slaves.dispatch(
+          slave.key,
+          diff(before, slave, ["writeBindings"]),
         );
-        stateIndex = await Task.createSharedIndex(client, indexName(slave, "outputs"));
-      }
-      let stateChannels: channel.Channel[];
-      try {
-        stateChannels = await client.channels.create(
-          stateToCreate.map((ch) => ({
-            name: writeChannelNames(slave, ch).state,
-            dataType: entryDataType(ch),
-            index: stateIndex,
-          })),
-        );
-      } catch (e) {
-        // Left in place, the new index would block each later deploy by its name.
-        if (createdIndex) await client.channels.delete(stateIndex);
-        throw errors.fromUnknown(e);
-      }
-      stateToCreate.forEach((ch, i) =>
-        bindWriteChannel(slave, ch, "state", stateChannels[i].key),
-      );
-    }
-
-    await client.ethercat.slaves.dispatch(
-      slave.key,
-      diff(before, slave, ["writeBindings"]),
+      },
     );
     setChannels(slave, channels);
   }

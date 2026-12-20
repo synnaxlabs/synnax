@@ -197,7 +197,7 @@ export const hasIndex = (
  * @returns the index that new channels of the slave for the side of pdoType join: the
  * index of the channels that the slave maps for that side, the one with the name of
  * indexName first. 0 when none has an index, and a deploy must create it with
- * Task.createSharedIndex.
+ * Task.withSharedIndex.
  */
 export const retrieveIndex = async (
   client: Synnax,
@@ -326,7 +326,8 @@ export interface BindOrphanedChannelsArgs<C extends EntryChannel> {
   names: string[];
   /**
    * @returns the index the Synnax channel of the channel at i must have, or undefined
-   * when the channel must not reuse a Synnax channel.
+   * or 0 when the channel must not reuse a Synnax channel. 0 means the index does not
+   * exist yet, and a channel with no index is a virtual channel of another device.
    */
   index: (i: number) => number | undefined;
   /** the Synnax channels that the device maps, which no channel may reuse. */
@@ -369,6 +370,7 @@ export const bindOrphanedChannels = async <C extends EntryChannel>({
     const expected = index(i);
     if (
       expected == null ||
+      expected === 0 ||
       orphan.isIndex ||
       orphan.index !== expected ||
       bound.has(orphan.key)

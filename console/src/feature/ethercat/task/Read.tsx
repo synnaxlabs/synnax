@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Channel } from "@synnaxlabs/pluto";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep, primitive, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -286,10 +286,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   ): Promise<void> => {
     const before = deep.copy(slave);
     const names = missing.map((ch) => nameOf(slave, ch));
-    let index = await retrieveIndex(client, slave, "inputs");
-    if (index === 0) {
+    let found = await retrieveIndex(client, slave, "inputs");
+    if (found === 0) {
       const defaults = missing.filter((ch) => primitive.isZero(ch.name));
-      index = await retrieveOrphanIndex(
+      found = await retrieveOrphanIndex(
         client,
         slave,
         defaults.map((ch) => nameOf(slave, ch)),
@@ -299,40 +299,36 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       client,
       channels: missing,
       names,
-      index: () => index,
+      index: () => found,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
       getDataType: readDataType,
     });
-    if (toCreate.length > 0) {
-      const createdIndex = index === 0;
-      if (createdIndex) {
-        checkIndexNameFree(
-          slave,
-          "inputs",
-          toCreate.map((ch) => nameOf(slave, ch)),
+    const createNames = toCreate.map((ch) => nameOf(slave, ch));
+    if (createNames.length > 0 && found === 0)
+      checkIndexNameFree(slave, "inputs", createNames);
+    await Task.withSharedIndex(
+      client,
+      { found, name: indexName(slave, "inputs"), names: createNames },
+      async (index) => {
+        if (toCreate.length > 0) {
+          const shared = await index();
+          const created = await client.channels.create(
+            toCreate.map((ch, i) => ({
+              name: createNames[i],
+              dataType: readDataType(ch),
+              index: shared,
+            })),
+          );
+          created.forEach((c, i) =>
+            bindReadChannel(slave, toCreate[i], c.key, dataTypes),
+          );
+        }
+        await client.ethercat.slaves.dispatch(
+          slave.key,
+          diff(before, slave, ["readBindings"]),
         );
-        index = await Task.createSharedIndex(client, indexName(slave, "inputs"));
-      }
-      let created: channel.Channel[];
-      try {
-        created = await client.channels.create(
-          toCreate.map((ch) => ({
-            name: nameOf(slave, ch),
-            dataType: readDataType(ch),
-            index,
-          })),
-        );
-      } catch (e) {
-        // Left in place, the new index would block each later deploy by its name.
-        if (createdIndex) await client.channels.delete(index);
-        throw errors.fromUnknown(e);
-      }
-      created.forEach((c, i) => bindReadChannel(slave, toCreate[i], c.key, dataTypes));
-    }
-    await client.ethercat.slaves.dispatch(
-      slave.key,
-      diff(before, slave, ["readBindings"]),
+      },
     );
   };
 
