@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -493,6 +494,78 @@ var _ = Describe("Service", func() {
 
 		It("Should be idempotent", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Delete(ctx, uuid.New())).To(Succeed())
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *server.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key server.Key, path []string, value any) {
+			GinkgoHelper()
+			a := server.NewSetAction(server.SetPayload{Path: path, Value: value})
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the server table", func() {
+			Expect(server.HashedTables()).To(ConsistOf("modbus_server"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection or the request policy",
+			func(ctx SpecContext, path []string, value any) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, path, value)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("host", []string{"connection", "address", "host"}, "10.0.0.6"),
+			Entry("unit", []string{"connection", "unit_id"}, 3),
+			Entry("word order", []string{"connection", "words_swapped"}, true),
+			Entry("transport", []string{"connection"}, rtu(19200)),
+			Entry("gap", []string{"request_policy", "max_gap"}, 0),
+		)
+
+		It("Should not change with a rename", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			apply(ctx, s.Key, []string{"name"}, "Renamed")
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should not change with the channels of the server", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			reads := []server.Read{read(1, ch[1], ch[2])}
+			apply(ctx, s.Key, []string{"reads"}, reads)
+			apply(ctx, s.Key, []string{"writes"}, []server.Write{write(1, ch[3])})
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should not change when the server moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, []string{"group"}, g.Key)
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
 		})
 	})
 

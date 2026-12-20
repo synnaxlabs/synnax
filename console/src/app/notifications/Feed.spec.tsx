@@ -150,6 +150,7 @@ describe("Notifications.useForward", () => {
 
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
+    ["CAN", can.SCAN_TYPE, async () => {}],
     [
       "HTTP",
       HTTP.Device.SCAN_TYPE,

@@ -53,6 +53,11 @@ const (
 	flagRightCut      uint32 = 2
 )
 
+// Tombstones returns the most Tombstones of an entry that takes at most limit bytes.
+func Tombstones(limit int64) int {
+	return int((limit - entryHeaderSize) / (recordHeaderSize + tombstoneSize))
+}
+
 // ReplacePointers returns the most pointers of a Replace whose entry, with the Create
 // of its new segment, takes at most limit bytes.
 func ReplacePointers(limit int64) int {
@@ -193,6 +198,11 @@ type Restart struct{}
 type Check struct {
 	// Segment is the identity of the segment.
 	Segment uint64
+	// Key is the key whose samples the segment holds.
+	Key uint32
+	// At is the last stamp that the check read. A replay finds at it the part record of
+	// a segment that only a part holds.
+	At int64
 }
 
 // Kept marks a sealed version 1 clock segment whose stamps a try did not encode as
@@ -445,15 +455,20 @@ func (*Restart) decode(b []byte) error {
 }
 
 func (r *Check) append(dst []byte) []byte {
-	return le64(appendHeader(dst, typeCheck, 8), r.Segment)
+	return le64(
+		le32(le64(appendHeader(dst, typeCheck, 24), r.Segment), r.Key, 0),
+		uint64(r.At),
+	)
 }
 
 func (r *Check) decode(b []byte) error {
-	if len(b) != 8 {
-		return sizeError("check", len(b), 8)
+	if len(b) != 24 {
+		return sizeError("check", len(b), 24)
 	}
 	r.Segment = binary.LittleEndian.Uint64(b)
-	return nil
+	r.Key = binary.LittleEndian.Uint32(b[8:])
+	r.At = int64(binary.LittleEndian.Uint64(b[16:]))
+	return zeros("check", b[12:16])
 }
 
 func (r *Kept) append(dst []byte) []byte {

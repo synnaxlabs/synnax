@@ -100,7 +100,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   private readonly dispatcher: actions.Controller<Key, Project, Action>;
   /** Builds requests that move projects between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {

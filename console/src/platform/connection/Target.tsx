@@ -12,6 +12,7 @@ import "@/platform/connection/Target.css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
+import { url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Indicator } from "@/platform/connection/Indicator";
@@ -50,7 +51,7 @@ export const Target = (): ReactElement => {
           overflow="fade"
           className={CSS.BE("connection-target", "address")}
         >
-          {core.host}:{core.port}
+          {url.formatAddress(core.host, core.port)}
         </Text.Text>
       )}
       <Text.Text status={variant} className={CSS.BE("connection-target", "status")}>

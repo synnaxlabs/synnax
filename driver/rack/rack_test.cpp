@@ -47,6 +47,15 @@ const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
                               ("rack-test-" + x::uuid::create().to_string()))
                                  .string();
 const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+/// @returns the config that opens the rack state file at RACK_STATE_PATH.
+x::kv::JSONFileConfig rack_state_file() {
+    return {
+        .path = RACK_STATE_PATH,
+        .dir_mode = std::filesystem::perms::owner_all,
+        .file_mode = std::filesystem::perms::owner_read |
+                     std::filesystem::perms::owner_write,
+    };
+}
 /// @brief how long a spec waits for the rack to reach a state.
 constexpr auto TIMEOUT = std::chrono::seconds(30);
 /// @brief how often a spec checks the state of the rack while it waits.
@@ -102,14 +111,7 @@ x::args::Parser piped_args(
         "--password",
         conn.password,
     });
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     const auto cluster_key = client.connectivity->check().cluster_key;
     EXPECT_NIL(kv->set(
         "remote_info",
@@ -550,14 +552,7 @@ void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{
@@ -617,14 +612,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{
@@ -669,14 +657,7 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
     const auto cluster_key = client.connectivity->check().cluster_key;
     const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
@@ -899,14 +880,7 @@ TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
 
 /// @brief returns the API key saved in the rack state file, or an empty string.
 std::string saved_api_key() {
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     std::string params;
     if (kv->get("conn_params", params)) return "";
     return x::json::json::parse(params).value("api_key", "");
@@ -977,14 +951,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         "--renew-lead",
         "0.95",
     });
-    const auto kv = ASSERT_NIL_P(
-        x::kv::JSONFile::open_file({
-            .path = RACK_STATE_PATH,
-            .dir_mode = std::filesystem::perms::owner_all,
-            .file_mode = std::filesystem::perms::owner_read |
-                         std::filesystem::perms::owner_write,
-        })
-    );
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
     ASSERT_NIL(kv->set(
         "remote_info",
         x::json::json{

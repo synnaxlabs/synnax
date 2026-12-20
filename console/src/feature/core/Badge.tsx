@@ -120,7 +120,7 @@ const Content = (): ReactElement => {
             className={CSS.BE("core-badge", "address")}
           >
             <Text.Text level="small" color={9} overflow="fade" onClick={copyAddress}>
-              {core.host}:{core.port}
+              {url.formatAddress(core.host, core.port)}
             </Text.Text>
             <Button.Button variant="text" size="tiny" onClick={copyAddress}>
               <Icon.Copy />

@@ -124,13 +124,13 @@ WriteTaskSink::WriteTaskSink(
     std::vector<bool> idempotent,
     RetryConfig retry_cfg
 ):
-    Sink(commands),
-    processor(std::move(processor)),
-    requests(std::move(requests)),
-    writers(std::move(writers)),
-    idempotent(std::move(idempotent)),
-    retry_cfg(retry_cfg),
-    retries(this->writers.size()) {
+    Sink(commands), processor(std::move(processor)), retry_cfg(retry_cfg) {
+    for (std::size_t i = 0; i < writers.size(); i++)
+        this->endpoints.push_back({
+            .request = std::move(requests[i]),
+            .writer = std::move(writers[i]),
+            .idempotent = idempotent.at(i),
+        });
     this->retry_thread = std::thread(&WriteTaskSink::run_retries, this);
 }
 
@@ -144,22 +144,30 @@ WriteTaskSink::~WriteTaskSink() {
 }
 
 x::errors::Error WriteTaskSink::start(const std::string &, x::breaker::Breaker &) {
-    std::lock_guard lock(this->mu);
-    for (auto &r: this->retries) {
-        r.request.reset();
-        r.dropped = x::errors::NIL;
-    }
+    std::unique_lock lock(this->mu);
+    this->drop_retries(lock);
+    for (auto &e: this->endpoints)
+        e.dropped.clear();
     this->held_err = x::errors::NIL;
     return x::errors::NIL;
 }
 
+void WriteTaskSink::Endpoint::drop() {
+    auto &r = this->retry.value();
+    this->dropped.merge(r.message.channels);
+    this->drop_err = r.err;
+    this->retry.reset();
+}
+
 void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
-    for (auto &r: this->retries)
-        r.request.reset();
+    for (auto &e: this->endpoints)
+        e.claimed = true;
     // A retry that is on the wire would land after the task stops.
-    this->cv.wait(lock, [this] {
-        return std::ranges::none_of(this->retries, &Retry::sending);
-    });
+    this->cv.wait(lock, [this] { return this->retrying == nullptr; });
+    for (auto &e: this->endpoints) {
+        e.retry.reset();
+        e.claimed = false;
+    }
 }
 
 x::errors::Error WriteTaskSink::flush() {
@@ -182,19 +190,36 @@ common::Warning WriteTaskSink::held_warning() {
             .description = common::error_sentence(this->held_err),
         };
     std::vector<std::string> dropped;
+    std::set<synnax::channel::Key> channels;
     std::vector<std::string> waiting;
-    for (const auto &r: this->retries)
-        if (r.dropped)
-            dropped.push_back(common::error_sentence(r.dropped));
-        else if (r.request)
-            waiting.push_back(common::error_sentence(r.err));
+    for (const auto &e: this->endpoints)
+        if (!e.dropped.empty()) {
+            dropped.push_back(common::error_sentence(e.drop_err));
+            channels.insert(e.dropped.begin(), e.dropped.end());
+        } else if (e.retry)
+            waiting.push_back(common::error_sentence(e.retry->err));
     std::vector<std::string> description;
-    if (!dropped.empty())
+    std::string message = "Retrying command";
+    if (!dropped.empty()) {
+        std::vector<std::string> names;
+        names.reserve(channels.size());
+        for (const auto channel: channels)
+            names.push_back(this->command_name(channel).value());
+        const bool one = names.size() == 1;
+        const std::string commands = one ? "command" : "commands";
+        message = "Dropped " + commands;
         description.push_back(
-            x::strings::join(dropped, " ") +
-            " The task stopped sending the command. Check the device and whether it ran "
-            "the command, then send the command again if it did not."
+            x::strings::join(dropped, " ") + " The task stopped sending the last " +
+            commands + " on " + x::strings::join(names, ", ") +
+            ". Check the device and whether it ran the " + commands +
+            ", then send the " + commands + " again if it did not. Until you send " +
+            (one ? "it" : "them") + " again, the next request of " +
+            (one ? "the endpoint" : "each endpoint") + " sends the earlier " +
+            commands + " on " + (one ? "this channel." : "these channels.") +
+            " A field with no earlier command sends its default. With no default, the "
+            "request waits for a new command of the field."
         );
+    }
     if (!waiting.empty())
         description.push_back(
             x::strings::join(waiting, " ") +
@@ -202,7 +227,7 @@ common::Warning WriteTaskSink::held_warning() {
         );
     if (description.empty()) return {};
     return {
-        .message = dropped.empty() ? "Retrying command" : "Dropped command",
+        .message = std::move(message),
         .description = x::strings::join(description, " "),
     };
 }
@@ -210,47 +235,48 @@ common::Warning WriteTaskSink::held_warning() {
 void WriteTaskSink::run_retries() {
     std::unique_lock lock(this->mu);
     while (!this->stopping) {
-        Retry *due = nullptr;
-        for (auto &r: this->retries)
-            if (r.request && (due == nullptr || r.next < due->next)) due = &r;
+        Endpoint *due = nullptr;
+        for (auto &e: this->endpoints)
+            if (e.retry && !e.claimed &&
+                (due == nullptr || e.retry->next < due->retry.value().next))
+                due = &e;
         if (due == nullptr) {
             this->cv.wait(lock);
             continue;
         }
-        if (Clock::now() < due->next) {
-            this->cv.wait_until(lock, due->next);
+        if (const auto next = due->retry.value().next; Clock::now() < next) {
+            this->cv.wait_until(lock, next);
             continue;
         }
-        const auto req = due->request.value();
-        const bool idempotent = this->idempotent[due - this->retries.data()];
-        due->sending = true;
+        // Nothing else changes the retry until retrying is null again.
+        auto &retry = due->retry.value();
+        const auto req = retry.message.request;
+        this->retrying = due;
         lock.unlock();
         const auto [resp, req_err] = this->processor->execute(req);
         auto err = send_error(req, resp, req_err);
-        const bool resend = resendable(idempotent, resp);
+        const bool resend = resendable(due->idempotent, resp);
         if (err.matches(errors::TEMPORARY_ERROR) && !resend) err = not_resent(err);
         this->log_command(
             "retried a command; device answered: " + answer_of(req, resp, req_err)
         );
         lock.lock();
-        due->sending = false;
+        this->retrying = nullptr;
         this->cv.notify_all();
-        const bool fatal = err && !err.matches(errors::TEMPORARY_ERROR);
-        // stop() forgets a retry that was sending, but flush() returns its error.
-        if (!due->request && !fatal) continue;
-        const auto now = Clock::now();
-        if (err.matches(errors::TEMPORARY_ERROR) && resend &&
-            now + due->wait.chrono() < due->deadline) {
-            due->err = err;
-            due->next = now + due->wait.chrono();
-            due->wait = std::min(due->wait * 2, this->retry_cfg.max_wait);
-            continue;
+        if (err.matches(errors::TEMPORARY_ERROR)) {
+            const auto now = Clock::now();
+            retry.err = err;
+            retry.next = now + retry.wait.chrono();
+            retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
+            if (resend && retry.next < retry.deadline) continue;
+            due->drop();
+        } else {
+            if (err)
+                this->held_err = err;
+            else
+                due->writer.restore(std::move(retry.message.fields));
+            due->retry.reset();
         }
-        due->request.reset();
-        if (fatal)
-            this->held_err = err;
-        else
-            due->dropped = err;
         if (err) this->log_command("dropped a command: " + err.message());
         lock.unlock();
         this->warning_changed();
@@ -259,131 +285,154 @@ void WriteTaskSink::run_retries() {
 }
 
 x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
-    {
-        std::lock_guard lock(this->mu);
-        if (this->held_err) {
-            this->unsent();
-            return std::exchange(this->held_err, x::errors::NIL);
-        }
+    std::unique_lock lock(this->mu);
+    if (this->held_err) {
+        this->unsent();
+        return std::exchange(this->held_err, x::errors::NIL);
     }
-    // Queue i holds the requests of endpoint i in sample order. Each round sends the
-    // front of each queue, so an endpoint gets its commands in order. A failed request
-    // drops the rest of its queue, so an endpoint never repeats or holds back another.
-    std::vector<std::deque<Request>> queues(this->writers.size());
+    // The messages of an endpoint in sample order. Each round sends the front of each
+    // queue, so an endpoint gets its commands in order. A failed message ends its
+    // queue, so an endpoint never repeats or holds back another.
+    struct Queue {
+        Endpoint *endpoint;
+        std::deque<Message> messages;
+        /// @brief the fields of the writer after the last message that went through.
+        driver::icd::Writer::Fields accepted;
+    };
+    std::deque<Queue> queues;
     std::vector<std::string> refused;
     std::vector<std::string> error_msgs;
     std::string first_error_type;
-    for (std::size_t i = 0; i < this->writers.size(); i++) {
-        const auto &base = this->requests[i];
-        const auto result = this->writers[i].write(
+    const auto build = [&](Endpoint &e) {
+        if (e.retry && Clock::now() >= e.retry->deadline) e.drop();
+        auto &q = queues
+                      .emplace_back(&e, std::deque<Message>(), e.writer.sent_fields());
+        // A newer message also holds the commands that still wait.
+        if (e.retry) e.writer.restore(std::move(e.retry->message.fields));
+        const auto result = e.writer.write(
             frame,
             [&](std::span<const std::uint8_t> payload) {
-                auto &req = queues[i].emplace_back(base);
-                req.body.assign(payload.begin(), payload.end());
+                auto &m = q.messages.emplace_back(
+                    e.request,
+                    e.writer.fields(),
+                    e.writer.commanded()
+                );
+                m.request.body.assign(payload.begin(), payload.end());
+                for (const auto channel: m.channels)
+                    e.dropped.erase(channel);
                 return x::errors::NIL;
             }
         );
+        if (e.retry && q.messages.empty()) {
+            // Nothing replaces the retry, such as after an invalid command.
+            e.retry->message.fields = e.writer.fields();
+            e.writer.restore(std::move(q.accepted));
+        }
         if (result.refused)
             refused.push_back(
-                "Dropped a command for " + base.describe() + ": " +
+                "Dropped a command for " + e.request.describe() + ": " +
                 result.refused.data() + "."
             );
+        for (const auto channel: result.refused_channels)
+            this->refuse(channel);
         if (result.error) {
             if (first_error_type.empty()) first_error_type = result.error.type();
-            error_msgs.push_back(base.describe() + ": " + result.error.data());
+            error_msgs.push_back(e.request.describe() + ": " + result.error.data());
         }
-    }
-
-    {
-        std::lock_guard lock(this->mu);
-        for (std::size_t i = 0; i < queues.size(); i++)
-            if (!queues[i].empty()) this->retries[i].request.reset();
+    };
+    // A retry that is on the wire would land after the newer command, and its end
+    // decides which commands the newer message holds. So its endpoint joins late.
+    Endpoint *late = nullptr;
+    for (auto &e: this->endpoints) {
+        if (!e.writer.binds(frame)) continue;
+        e.claimed = true;
+        if (&e == this->retrying)
+            late = &e;
+        else
+            build(e);
     }
 
     bool sent = false;
-    std::vector<bool> accepted(queues.size(), false);
-    std::vector<std::optional<std::pair<Request, x::errors::Error>>> failed(
-        queues.size()
-    );
-    std::vector<x::errors::Error> dropped(queues.size());
     std::vector<Request> batch;
-    std::vector<std::size_t> owners;
+    std::vector<Queue *> owners;
     while (true) {
+        if (late != nullptr && late != this->retrying)
+            build(*std::exchange(late, nullptr));
         batch.clear();
         owners.clear();
-        {
-            // A retry that is on the wire would land after the newer command, so its
-            // endpoint waits for it, and the other endpoints send.
-            std::unique_lock lock(this->mu);
-            this->cv.wait(lock, [&] {
-                bool waiting = false;
-                for (std::size_t i = 0; i < queues.size(); i++) {
-                    if (queues[i].empty()) continue;
-                    if (!this->retries[i].sending) return true;
-                    waiting = true;
-                }
-                return !waiting;
-            });
-            for (std::size_t i = 0; i < queues.size(); i++)
-                if (!queues[i].empty() && !this->retries[i].sending) {
-                    batch.push_back(queues[i].front());
-                    owners.push_back(i);
-                }
+        for (auto &q: queues)
+            if (!q.messages.empty()) {
+                batch.push_back(q.messages.front().request);
+                owners.push_back(&q);
+            }
+        if (batch.empty()) {
+            if (late == nullptr) break;
+            this->cv.wait(lock, [&] { return late != this->retrying; });
+            continue;
         }
-        if (batch.empty()) break;
-        auto results = this->processor->execute(batch);
+        lock.unlock();
+        const auto results = this->processor->execute(batch);
+        lock.lock();
         for (std::size_t j = 0; j < results.size(); j++) {
-            const auto i = owners[j];
-            auto &queue = queues[i];
-            auto &[resp, req_err] = results[j];
+            auto &[e, messages, accepted] = *owners[j];
+            const auto &[resp, req_err] = results[j];
             if (this->logging_answers())
                 this->answer(answer_of(batch[j], resp, req_err));
             const auto err = send_error(batch[j], resp, req_err);
             if (!err) {
                 sent = true;
-                accepted[i] = true;
-                queue.pop_front();
+                accepted = std::move(messages.front().fields);
+                messages.pop_front();
+                e->retry.reset();
                 continue;
             }
             error_msgs.push_back(err.data());
+            e->writer.restore(std::move(accepted));
             if (!err.matches(errors::TEMPORARY_ERROR)) {
                 if (first_error_type.empty()) first_error_type = err.type();
-                queue.clear();
+                e->retry.reset();
+                messages.clear();
                 continue;
             }
-            if (!resendable(this->idempotent[i], resp)) {
-                dropped[i] = not_resent(err);
-                queue.clear();
+            if (!resendable(e->idempotent, resp)) {
+                // The device may have run the message, and each later message repeats
+                // its commands, so none of them goes out again.
+                for (auto &m: messages)
+                    e->dropped.merge(m.channels);
+                if (e->retry) e->dropped.merge(e->retry->message.channels);
+                e->drop_err = not_resent(err);
+                e->retry.reset();
+                messages.clear();
                 continue;
             }
-            // The last request of the queue holds the latest command of each field.
-            failed[i].emplace(std::move(queue.back()), err);
-            queue.clear();
+            const auto now = Clock::now();
+            // The last message holds the latest command of each field.
+            Retry retry{
+                .message = std::move(messages.back()),
+                .err = err,
+                .next = now + this->retry_cfg.initial_wait.chrono(),
+                .deadline = now + this->retry_cfg.window.chrono(),
+                .wait = this->retry_cfg.initial_wait * 2,
+            };
+            messages.pop_back();
+            auto &channels = retry.message.channels;
+            for (auto &m: messages)
+                channels.merge(m.channels);
+            if (e->retry) {
+                // A command that still waits keeps the end of its window.
+                const auto newer = channels.size();
+                channels.merge(e->retry->message.channels);
+                if (channels.size() > newer) retry.deadline = e->retry->deadline;
+            }
+            e->retry = std::move(retry);
+            messages.clear();
         }
     }
-    if (sent) this->set_state();
-
-    {
-        std::lock_guard lock(this->mu);
-        const auto now = Clock::now();
-        for (std::size_t i = 0; i < queues.size(); i++) {
-            auto &r = this->retries[i];
-            if (accepted[i]) r.dropped = x::errors::NIL;
-            if (dropped[i]) {
-                r.dropped = dropped[i];
-                continue;
-            }
-            auto &f = failed[i];
-            if (!f.has_value()) continue;
-            r.dropped = x::errors::NIL;
-            r.request = std::move(f->first);
-            r.err = f->second;
-            r.next = now + this->retry_cfg.initial_wait.chrono();
-            r.deadline = now + this->retry_cfg.window.chrono();
-            r.wait = this->retry_cfg.initial_wait * 2;
-        }
-    }
+    for (auto &e: this->endpoints)
+        e.claimed = false;
+    lock.unlock();
     this->cv.notify_all();
+    if (sent) this->set_state();
 
     if (!refused.empty())
         this->warn({
@@ -416,19 +465,22 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
     auto requests = build_requests(conn, cfg.endpoints, writers);
+    const RetryConfig retry_cfg;
     auto sink = std::make_unique<WriteTaskSink>(
         built.commands,
         processor,
         std::move(requests),
         std::move(writers),
-        idempotent_endpoints(cfg.endpoints)
+        idempotent_endpoints(cfg.endpoints),
+        retry_cfg
     );
 
     auto write_task = std::make_unique<common::WriteTask>(
         task,
         ctx,
         x::breaker::Config{.name = task.name},
-        std::move(sink)
+        std::move(sink),
+        retry_cfg.window
     );
 
     return {

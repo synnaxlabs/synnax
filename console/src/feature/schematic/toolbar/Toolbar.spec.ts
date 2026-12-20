@@ -52,7 +52,7 @@ describe("Toolbar", () => {
           documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.editable,
         ).toBe(true),
       );
-      expect(await screen.findByPlaceholderText("Search symbols...")).toBeDefined();
+      expect(await screen.findByPlaceholderText("Search symbols")).toBeDefined();
     });
 
     it("flips the editable state from the release-control prompt when control is acquired", async () => {
@@ -219,7 +219,7 @@ describe("Toolbar", () => {
         assertDefined(el);
         return el;
       });
-      fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+      fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
         target: { value: name },
       });
       const named = await within(symbols).findAllByText(name, { selector: "small" });
