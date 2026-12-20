@@ -24,4 +24,9 @@ std::string describe(const synnax::can::bus::Adapter &adapter);
 /// @param opens what the Driver opens on its host, such as SocketCAN interfaces.
 x::errors::Error
 wrong_backend(const synnax::can::bus::Bus &bus, const std::string &opens);
+
+/// @returns the error of a port whose send queue stayed full:
+/// transport::UNREACHABLE_ERROR, which tells the user what to check.
+/// @param name the name of the interface of the port, as describe gives it.
+x::errors::Error queue_full(const std::string &name);
 }

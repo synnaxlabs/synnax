@@ -42,4 +42,12 @@ wrong_backend(const synnax::can::bus::Bus &bus, const std::string &opens) {
             ". Edit the bus, and pick an interface that this Driver finds."
     );
 }
+
+x::errors::Error queue_full(const std::string &name) {
+    return x::errors::Error(
+        transport::UNREACHABLE_ERROR,
+        name + " cannot queue more frames. Check that another node on the bus "
+               "acknowledges frames, and that its bitrate matches the bus."
+    );
+}
 }

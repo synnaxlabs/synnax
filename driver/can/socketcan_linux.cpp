@@ -495,13 +495,7 @@ public:
                 deadline - std::chrono::steady_clock::now()
             );
             if (left <= std::chrono::nanoseconds::zero())
-                return x::errors::Error(
-                    transport::UNREACHABLE_ERROR,
-                    interface_name(this->props) +
-                        " cannot queue more frames. Check that another node on the "
-                        "bus acknowledges frames, and that its bitrate matches the "
-                        "bus."
-                );
+                return queue_full(interface_name(this->props));
             if (code == ENOBUFS) {
                 std::this_thread::sleep_for(
                     std::min<std::chrono::nanoseconds>(
