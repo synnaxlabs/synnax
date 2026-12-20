@@ -43,9 +43,9 @@ const Use = ({ schematic: s, stored, spec }: UseProps): ReactElement => {
       spec,
     );
     if (lost.length === 0) return [];
-    const label = cfg.label.label === "" ? "A node with no label" : cfg.label.label;
+    const name = Schematic.nameOf(n);
     return [
-      { key: n.key, text: `${label} loses ${strings.naturalLanguageJoin(lost)}.` },
+      { key: n.key, text: `${name} loses ${strings.naturalLanguageJoin(lost)}.` },
     ];
   });
   return (

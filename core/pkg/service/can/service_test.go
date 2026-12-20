@@ -17,13 +17,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
@@ -95,7 +98,7 @@ var _ = Describe("Service", func() {
 	createBus := func(ctx context.Context, name string, b canbus.Bus) canbus.Key {
 		GinkgoHelper()
 		b.Name = name
-		b.Rack = rackSvc.EmbeddedKey
+		b.Rack = services.Rack.EmbeddedKey
 		b.Adapter = canbus.Adapter{Variant: canbus.SocketcanAdapter{Interface: "can0"}}
 		b.Bitrate = 500000
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -124,8 +127,7 @@ var _ = Describe("Service", func() {
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
-			Rack:   rackSvc,
-			Device: deviceSvc,
+			Rack:   services.Rack,
 			Stores: svc.Stores(),
 		}))
 		speed = canMessage("Speed", canID(0x100, false))
@@ -477,6 +479,57 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It(
+		"Should hash the config of a task whose bus does not exist",
+		func(ctx SpecContext) {
+			cfg := can.ReadConfig{Device: new(uuid.New())}
+			cfg.SetKey(uuid.New())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[uuid.UUID, *can.ReadConfig](tx).Set(ctx, &cfg)
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Read.Hash(ctx, db, cfg.GorpKey()))).ToNot(BeEmpty())
+		},
+	)
+
+	It(
+		"Should report a task that no longer fits its bus after an edit to the bus",
+		func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(
+				ctx, svc.Write, writeConfig(classic, engine, speed),
+			))
+			setListenOnly := func(on bool) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Buses.NewWriter(tx).Apply(
+						ctx,
+						classic,
+						canbus.NewSetAction(canbus.SetPayload{
+							Path: []string{"listen_only"}, Value: on,
+						}),
+					)
+				})).To(Succeed())
+			}
+			setListenOnly(true)
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring("CAN bus Bus is listen-only"))
+			setListenOnly(false)
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		},
+	)
+
+	It("Should refuse to delete a bus that a task uses", func(ctx SpecContext) {
+		MustSucceed(
+			tasks.Create(ctx, svc.Read, readConfig(classic, entry(engine, speed))),
+		)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Buses.NewWriter(tx).Delete(ctx, classic)
+		})).To(MatchError(ContainSubstring("references it through device")))
+	})
+
 	Describe("Write", func() {
 		It("Should save classic and CAN FD messages on a CAN FD device", func(
 			ctx SpecContext,
@@ -580,3 +633,45 @@ var _ = Describe("Service", func() {
 		)
 	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		svc := MustOpen(can.OpenService(ctx, can.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		return bustestutil.Devices{
+			Services: services,
+			Stores:   []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				d := canbus.Bus{
+					Key:  key,
+					Rack: rack,
+					Name: "Bus",
+					Adapter: canbus.Adapter{
+						Variant: canbus.SocketcanAdapter{Interface: "can0"},
+					},
+					Bitrate: 500000,
+				}
+				return svc.Buses.NewWriter(tx).Create(ctx, &d)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := canbus.NewSetAction(canbus.SetPayload(set))
+				return svc.Buses.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"bitrate"}, Value: 1000000},
+)

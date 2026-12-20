@@ -69,13 +69,20 @@ const renderSymbol = async ({ name, handle, orientation, scale }: RenderProps) =
   const config = Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name },
-    label: { label: "" },
+    label: { text: "" },
     orientation,
     scale,
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
     target: Target,
   };
@@ -308,6 +315,8 @@ describe("Valve symbols", () => {
               nodeKey="v"
               selected={false}
               config={config}
+              name=""
+              onNameChange={NOOP}
               onConfigChange={NOOP}
             />
           </ReactFlowProvider>
@@ -344,7 +353,7 @@ describe("Valve symbols", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
-        label: { label: "XV-101", orientation: side },
+        label: { text: "XV-101", orientation: side },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (
@@ -352,6 +361,8 @@ describe("Valve symbols", () => {
             nodeKey={id}
             selected={selected}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),
@@ -478,6 +489,8 @@ describe("Valve symbols", () => {
             nodeKey={id}
             selected={false}
             config={config}
+            name=""
+            onNameChange={NOOP}
             onConfigChange={NOOP}
           />
         ),

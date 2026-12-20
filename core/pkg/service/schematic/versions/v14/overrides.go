@@ -56,7 +56,7 @@ func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) 
 		if len(states) == 0 && !actuator {
 			continue
 		}
-		cfg, _, err := SymbolNode(n.Config)
+		cfg, _, err := SymbolNode(ctx, n.Config)
 		if err != nil {
 			return err
 		}
@@ -73,6 +73,7 @@ func (o *overrides) apply(ctx context.Context, s *Schematic, old v13.Schematic) 
 					src,
 					states,
 					actuator,
+					s.Nodes[i].Name,
 					s.Name,
 				); err != nil {
 					return errors.Wrapf(err, "node %s", n.Key)
@@ -94,6 +95,7 @@ func (o *overrides) node(
 	src symbol.Symbol,
 	states []symbolv4.State,
 	actuator bool,
+	name string,
 	schematic string,
 ) (SymbolNodeConfig, error) {
 	actuated := actuator && !actuates(src.Data)
@@ -145,8 +147,7 @@ func (o *overrides) node(
 	if recolored == nil {
 		return cfg, nil
 	}
-	name := src.Name + ": " + labelOr(cfg.Label.Label, schematic)
-	e, err := o.intern(ctx, name, recolored)
+	e, err := o.intern(ctx, src.Name+": "+nameOr(name, schematic), recolored)
 	if err != nil {
 		return SymbolNodeConfig{}, err
 	}

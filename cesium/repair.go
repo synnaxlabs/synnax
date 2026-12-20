@@ -218,9 +218,10 @@ const lostReason = "from a bad frame, so it may be wrong"
 // before the first write, every file keeps its bytes and its name.
 //
 // A root that holds a part or a segment file and no head or log of its database gets
-// a new database: Repair lists each segment file, and once confirm returns true, it
-// renames each one aside, then writes head 1 with a new identity, which the store of
-// WithIdentityStore gets first, as an Open that makes a database does.
+// a new database: Repair lists each segment file and each part file, and once confirm
+// returns true, it renames each one aside, then writes head 1 with a new identity,
+// which the store of WithIdentityStore gets first, as an Open that makes a database
+// does.
 //
 // Repair keeps whole files only: it sets aside each file that ends with no sample in
 // the database. The next open, a delete, or a compaction can remove the other bytes
@@ -319,7 +320,8 @@ type repairer struct {
 	// such as one that a crash stopped before its commit point.
 	aside set.Set[uint64]
 	// lost is true for a root that holds segment or part files and no head or log of
-	// its database. The repair makes a new database and sets aside each segment file.
+	// its database. The repair makes a new database and sets aside each segment file
+	// and each part file.
 	lost bool
 	rep  Report
 }

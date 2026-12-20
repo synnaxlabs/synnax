@@ -43,6 +43,8 @@ const renderValue = async (channel: channel.Key) => {
         <Value
           nodeKey={id.create()}
           selected={false}
+          name=""
+          onNameChange={() => {}}
           onConfigChange={() => {}}
           config={Node.createConfig({ variant: "value", channel })}
         />
