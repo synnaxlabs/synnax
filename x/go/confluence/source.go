@@ -82,15 +82,6 @@ func (aas *AbstractAddressableSource[O]) Send(
 	return signal.SendUnderContext(ctx, inlet.Inlet(), v)
 }
 
-func (aas *AbstractAddressableSource[O]) SendToEach(ctx context.Context, v O) error {
-	for _, inlet := range aas.Out {
-		if err := signal.SendUnderContext(ctx, inlet.Inlet(), v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // CloseInlets closes all Inlets provided to AbstractAddressableSource.OutTo.
 func (aas *AbstractAddressableSource[O]) CloseInlets() {
 	for _, inlet := range aas.Out {

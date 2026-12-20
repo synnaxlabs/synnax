@@ -54,6 +54,10 @@ type cutModel struct {
 	channels map[uint32][]cutSeg
 	dropped  []uint32
 	nextKey  uint32
+	// log is the generation of the live log, and kills the kills that the state logs
+	// in it, as the snapshot of the next head carries them.
+	log   uint64
+	kills []state.Kill
 }
 
 func newCutModel(runKey uint64) *cutModel {
@@ -146,8 +150,14 @@ func (m *cutModel) sealedAt() (uint32, int, bool) {
 	return a.key, a.i, true
 }
 
-// remove takes segment i out of key, and the key out when it holds no segment.
+// kill logs a kill of segment id of key, which a part may hold.
+func (m *cutModel) kill(key uint32, id uint64) {
+	m.kills = append(m.kills, state.Kill{Key: key, Segment: id, Generation: m.log})
+}
+
+// remove takes sealed segment i out of key, and the key out when it holds no segment.
 func (m *cutModel) remove(key uint32, i int) {
+	m.kill(key, m.channels[key][i].seg.ID)
 	m.channels[key] = slices.Delete(slices.Clone(m.channels[key]), i, i+1)
 	if len(m.channels[key]) == 0 {
 		delete(m.channels, key)
@@ -186,6 +196,7 @@ func (m *cutModel) cut() {
 		m.remove(key, i)
 		return
 	}
+	m.kill(key, s.seg.ID)
 	segs := slices.Clone(m.channels[key])
 	segs[i].ptrs = ptrs
 	m.channels[key] = segs
@@ -214,6 +225,10 @@ func (m *cutModel) step() {
 				key := keys[m.rng.IntN(len(keys))]
 				delete(m.channels, key)
 				m.dropped = append(m.dropped, key)
+				m.kills = append(
+					m.kills,
+					state.Kill{Key: key, All: true, Generation: m.log},
+				)
 			}
 		case 2:
 			if len(m.dropped) > 0 {
@@ -230,13 +245,15 @@ func (m *cutModel) step() {
 	}
 }
 
-// snapshot returns the state of the model as a switch hands it to the owner, and the
-// view of it that a recovery must give back.
+// snapshot returns the state of the model as a switch hands it to the owner, with the
+// kills since the last snapshot, and the view of it that a recovery must give back.
 func (m *cutModel) snapshot(generation uint64) (*state.Snapshot, cutView) {
 	s := &state.Snapshot{
 		Sequence: generation * 10,
 		Limits:   state.Limits{Segments: m.next, Alignments: m.align},
+		Kills:    m.kills,
 	}
+	m.kills = nil
 	view := cutView{}
 	for _, key := range m.keys() {
 		segs := make([]state.Segment, 0, len(m.channels[key]))
@@ -268,7 +285,9 @@ func cutViewOf(s *state.Snapshot) cutView {
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {
 			v := cutSegView{Segment: *seg}
-			v.Pointers = state.Pointers{}
+			// No file stores the part tag: a load sets it from the part, and the model
+			// writes none, so the view leaves it out.
+			v.Pointers, v.Part = state.Pointers{}, 0
 			for _, p := range seg.Pointers.All() {
 				v.Ptrs = append(v.Ptrs, p)
 			}
@@ -355,6 +374,56 @@ func (f cutFile) Sync() error {
 	return f.File.Sync()
 }
 
+// cutRecord is a live record of a part that a head names.
+type cutRecord struct {
+	key uint32
+	tag state.Tag
+}
+
+// cutRecords reads each part that h names, where s is the state that Read returns with
+// h. It returns the index of the parts and their live records: each one with no dead
+// mark that no kill of kills marks.
+func cutRecords(
+	fs xfs.FS,
+	h checkpoint.Header,
+	s *state.Snapshot,
+	kills []state.Kill,
+) (*checkpoint.Index, []cutRecord, error) {
+	index := checkpoint.NewIndex(h, s)
+	o, err := checkpoint.New(checkpoint.Config{
+		FS:         fs,
+		DB:         cutDB,
+		LogSize:    1 << 20,
+		OnPrepared: func(uint64, error) {},
+		OnFailed:   func(uint64, error) {},
+		Executor:   func(f func()) { f() },
+		Parts:      index,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	var records []cutRecord
+	for _, p := range index.Parts() {
+		if err = o.Cache().Scan(
+			p,
+			func(key uint32) ([]state.Kill, bool) {
+				return slices.DeleteFunc(
+					slices.Clone(kills),
+					func(k state.Kill) bool { return k.Key != key },
+				), true
+			},
+			func(key uint32, seg state.Segment) {
+				records = append(records, cutRecord{
+					key: key, tag: state.Tag{Part: p.ID, Segment: seg},
+				})
+			},
+		); err != nil {
+			return nil, nil, err
+		}
+	}
+	return index, records, nil
+}
+
 // cutNewest returns the generation of the newest head in fs that passes its checks, and
 // the state that it and its parts hold. A head that is missing, not complete, or fails
 // a check gives way to the head before it. A part that fails is an error.
@@ -368,8 +437,16 @@ func cutNewest(fs xfs.FS) (uint64, cutView, error) {
 		if err != nil {
 			return 0, nil, errors.Wrapf(err, "head %d", g)
 		}
-		if _, err = checkpoint.LoadParts(fs, h, s); err != nil {
+		_, records, err := cutRecords(fs, h, s, s.Kills)
+		if err != nil {
 			return 0, nil, errors.Wrapf(err, "parts of head %d", g)
+		}
+		added := map[uint32][]state.Segment{}
+		for _, r := range records {
+			added[r.key] = append(added[r.key], r.tag.Segment)
+		}
+		for key, segs := range added {
+			s.Channels = append(s.Channels, state.NewChannel(key, segs...))
 		}
 		return g, cutViewOf(s), nil
 	}
@@ -421,6 +498,7 @@ var _ = Describe("Check: a crash in a switch over cut, buried, and dropped parte
 		}))
 		stop := start(c)
 		for g := uint64(2); g <= cutGenerations; g++ {
+			m.log = g - 1
 			m.step()
 			s, view = m.snapshot(g)
 			want[g] = view
@@ -437,41 +515,289 @@ var _ = Describe("Check: a crash in a switch over cut, buried, and dropped parte
 		Expect(
 			MustSucceed(cutNewestGeneration(disk)),
 		).To(BeEquivalentTo(cutGenerations))
-		im.mu.Lock()
-		defer im.mu.Unlock()
-		var failures []string
-		for i, image := range im.list {
-			synced, view, err := cutNewest(image.strict)
-			if err != nil {
-				failures = append(failures, fmt.Sprintf("image %d, synced: %v", i, err))
-				continue
-			}
-			if !reflect.DeepEqual(want[synced], view) {
-				failures = append(failures, fmt.Sprintf(
-					"image %d, synced: head %d gives %v, not %v",
-					i, synced, view, want[synced],
-				))
-			}
-			g, view, err := cutNewest(image.lossy)
-			switch {
-			case err != nil:
-				failures = append(failures, fmt.Sprintf("image %d: %v", i, err))
-			case g < synced:
-				failures = append(failures, fmt.Sprintf(
-					"image %d: opens head %d, but head %d is synced", i, g, synced,
-				))
-			case !reflect.DeepEqual(want[g], view):
-				failures = append(failures, fmt.Sprintf(
-					"image %d: head %d gives %v, not %v", i, g, view, want[g],
-				))
-			}
-		}
+		failures := im.check(want)
 		Expect(len(im.list)).To(BeNumerically(">", 50))
 		Expect(failures).To(BeEmpty(), "%d images", len(im.list))
 	}, cutEntries())
 })
 
+// check returns an error for each image that does not open with the view in want of its
+// newest whole head, or opens with a head older than the newest synced one.
+func (im *cutImages) check(want map[uint64]cutView) []string {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	var failures []string
+	for i, image := range im.list {
+		synced, view, err := cutNewest(image.strict)
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("image %d, synced: %v", i, err))
+			continue
+		}
+		if !reflect.DeepEqual(want[synced], view) {
+			failures = append(failures, fmt.Sprintf(
+				"image %d, synced: head %d gives %v, not %v",
+				i, synced, view, want[synced],
+			))
+		}
+		g, view, err := cutNewest(image.lossy)
+		switch {
+		case err != nil:
+			failures = append(failures, fmt.Sprintf("image %d: %v", i, err))
+		case g < synced:
+			failures = append(failures, fmt.Sprintf(
+				"image %d: opens head %d, but head %d is synced", i, g, synced,
+			))
+		case !reflect.DeepEqual(want[g], view):
+			failures = append(failures, fmt.Sprintf(
+				"image %d: head %d gives %v, not %v", i, g, view, want[g],
+			))
+		}
+	}
+	return failures
+}
+
 func cutNewestGeneration(fs xfs.FS) (uint64, error) {
 	g, _, err := cutNewest(fs)
 	return g, err
 }
+
+// cutFailure is a call of OnFailed.
+type cutFailure struct {
+	generation uint64
+	err        error
+}
+
+// cutParted is a call of OnParted.
+type cutParted struct {
+	generation uint64
+	tags       []state.Tag
+	parts      []state.Part
+}
+
+// cutSwitch is an owner whose head 2 holds its sealed segments in parts.
+type cutSwitch struct {
+	disk   *fault.FS
+	owner  *checkpoint.Owner
+	model  *cutModel
+	failed chan cutFailure
+	parted chan cutParted
+	stop   func()
+	// head2 is what head 2 holds.
+	head2 cutView
+}
+
+func openCutSwitch() *cutSwitch {
+	GinkgoHelper()
+	w := &cutSwitch{
+		disk:   MustSucceed(fault.New(fault.Config{})),
+		model:  newCutModel(7),
+		failed: make(chan cutFailure, 8),
+		parted: make(chan cutParted, 8),
+	}
+	for g := uint64(1); g <= 4; g++ {
+		f := MustSucceed(w.disk.Open(log.Name(g), os.O_CREATE|os.O_RDWR))
+		Expect(f.Close()).To(Succeed())
+	}
+	s, _ := w.model.snapshot(1)
+	Expect(checkpoint.Write(w.disk, cutDB, 1, s)).To(Succeed())
+	Expect(w.disk.SyncDir("")).To(Succeed())
+	w.start(checkpoint.Config{PartSize: 1})
+	s, w.head2 = w.model.snapshot(2)
+	Expect(w.head(2, s).tags).ToNot(BeEmpty(), "a part of head 2")
+	w.model.log = 2
+	return w
+}
+
+// start makes an owner from the parts and the part size of cfg.
+func (w *cutSwitch) start(cfg checkpoint.Config) {
+	GinkgoHelper()
+	cfg.FS, cfg.DB, cfg.LogSize = w.disk, cutDB, 1<<20
+	cfg.OnPrepared = func(uint64, error) {}
+	cfg.OnFailed = func(generation uint64, err error) {
+		w.failed <- cutFailure{generation: generation, err: err}
+	}
+	cfg.OnParted = func(
+		generation uint64,
+		tags []state.Tag,
+		_ []state.PartRange,
+		parts []state.Part,
+		_ []state.Kill,
+		_ []uint64,
+	) {
+		w.parted <- cutParted{generation: generation, tags: tags, parts: parts}
+	}
+	cfg.Executor = func(f func()) { f() }
+	w.owner = MustSucceed(checkpoint.New(cfg))
+	w.stop = start(w.owner)
+}
+
+// reopen closes the owner and starts one from head 2 with the default part size. It
+// returns the part that holds each segment.
+func (w *cutSwitch) reopen() map[uint64]uint64 {
+	GinkgoHelper()
+	w.close()
+	h, s := MustSucceed2(checkpoint.Read(w.disk, 2))
+	index, records := MustSucceed2(cutRecords(w.disk, h, s, s.Kills))
+	w.start(checkpoint.Config{Parts: index, Live: 2})
+	held := make(map[uint64]uint64, len(records))
+	for _, r := range records {
+		held[r.tag.Segment.ID] = r.tag.Part
+	}
+	return held
+}
+
+// head switches to head generation of s, waits until it commits, and returns what the
+// state gets of it.
+func (w *cutSwitch) head(generation uint64, s *state.Snapshot) cutParted {
+	GinkgoHelper()
+	w.owner.Head(generation, s)
+	var p cutParted
+	Eventually(w.parted).Should(Receive(&p))
+	Expect(p.generation).To(Equal(generation))
+	return p
+}
+
+func (w *cutSwitch) expectNewest(generation uint64, want cutView) {
+	GinkgoHelper()
+	g, view := MustSucceed2(cutNewest(w.disk))
+	Expect(g).To(Equal(generation))
+	Expect(view).To(Equal(want))
+}
+
+func (w *cutSwitch) close() {
+	GinkgoHelper()
+	w.stop()
+	Expect(w.failed).ToNot(Receive())
+}
+
+// cutWith returns view with seg of key, as from holds it.
+func cutWith(view, from cutView, key uint32, seg uint64) cutView {
+	GinkgoHelper()
+	i := slices.IndexFunc(from[key], func(v cutSegView) bool { return v.ID == seg })
+	Expect(i).To(BeNumerically(">=", 0))
+	out := maps.Clone(view)
+	out[key] = append(slices.Clone(view[key]), from[key][i])
+	slices.SortFunc(
+		out[key],
+		func(a, b cutSegView) int { return cmp.Compare(a.ID, b.ID) },
+	)
+	return out
+}
+
+// takeOut takes a random sealed segment out of the state, and returns its key and
+// identity.
+func (w *cutSwitch) takeOut() (uint32, uint64) {
+	GinkgoHelper()
+	key, i, ok := w.model.sealedAt()
+	Expect(ok).To(BeTrue())
+	seg := w.model.channels[key][i].seg.ID
+	w.model.remove(key, i)
+	return key, seg
+}
+
+var _ = Describe("Check: a switch over a parted segment that the state takes out",
+	func() {
+		It("Should take the record out with a kill of the segment", func() {
+			w := openCutSwitch()
+			w.takeOut()
+			s, want := w.model.snapshot(3)
+			w.head(3, s)
+			w.close()
+			w.expectNewest(3, want)
+		})
+
+		It("Should keep the record live with no kill, and take it out at the switch "+
+			"that has the kill", func() {
+			w := openCutSwitch()
+			key, seg := w.takeOut()
+			s, want := w.model.snapshot(3)
+			kills := s.Kills
+			s.Kills = nil
+			w.head(3, s)
+			w.expectNewest(3, cutWith(want, w.head2, key, seg))
+			s, want = w.model.snapshot(4)
+			s.Kills = kills
+			w.head(4, s)
+			w.close()
+			w.expectNewest(4, want)
+		})
+	})
+
+var _ = Describe(
+	"Check: a switch whose state tags a segment with a part that the last "+
+		"head does not name",
+	func() {
+		const stale = 99
+		DescribeTable(
+			"Should write the segment whole to a new part, name it to the state, "+
+				"and report the tag once",
+			func(forgotten bool) {
+				w := openCutSwitch()
+				held := w.reopen()
+				key := w.model.keys()[0]
+				segs := slices.Clone(w.model.channels[key])
+				last := &segs[len(segs)-1]
+				Expect(last.seg.Sealed).To(BeFalse())
+				last.seg.Sealed = true
+				tagged := last.seg.ID
+				segs = append(segs, w.model.segment(key, true))
+				other := segs[len(segs)-1].seg.ID
+				w.model.channels[key] = append(segs, w.model.segment(key, false))
+
+				// snapshot is the state with the tag of each segment that a part
+				// holds, or with no such segment once the state forgot them.
+				snapshot := func(generation uint64) (*state.Snapshot, cutView) {
+					s, view := w.model.snapshot(generation)
+					s.Parted = generation - 1
+					for i, ch := range s.Channels {
+						kept := make([]state.Segment, 0, ch.Len())
+						for seg := range ch.All() {
+							v := *seg
+							v.Part = held[v.ID]
+							if v.Part == 0 || v.Part == stale || !forgotten {
+								kept = append(kept, v)
+							}
+						}
+						s.Channels[i] = state.NewChannel(ch.Key, kept...)
+					}
+					return s, view
+				}
+				held[tagged] = stale
+				s, want := snapshot(3)
+				p := w.head(3, s)
+				written := make(map[uint64]uint64, len(p.tags))
+				for _, t := range p.tags {
+					written[t.Segment.ID] = t.Part
+				}
+				Expect(written).To(HaveLen(2))
+				Expect(written).To(HaveKey(tagged))
+				Expect(written).To(HaveKeyWithValue(other, written[tagged]))
+				Expect(written[tagged]).ToNot(BeEquivalentTo(stale))
+				Expect(slices.ContainsFunc(p.parts, func(p state.Part) bool {
+					return p.ID == written[tagged]
+				})).To(BeTrue())
+				w.expectNewest(3, want)
+
+				var f cutFailure
+				Eventually(w.failed).Should(Receive(&f))
+				Expect(f.generation).To(BeEquivalentTo(3))
+				Expect(f.err).To(MatchError(ContainSubstring(
+					"segment %d of key %d with part %d, which the last head does not "+
+						"name",
+					tagged,
+					key,
+					stale,
+				)))
+				Expect(errors.Is(f.err, checkpoint.ErrWriteFailed)).To(BeFalse())
+
+				maps.Copy(held, written)
+				s, want = snapshot(4)
+				w.head(4, s)
+				w.close()
+				w.expectNewest(4, want)
+			},
+			Entry("while the state still holds the segments of the parts", false),
+			Entry("once the state forgot the segments of the parts", true),
+		)
+	},
+)

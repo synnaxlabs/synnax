@@ -82,7 +82,15 @@ var _ = Describe("Clean pointer log recovery", func() {
 				),
 			}
 			first := MustSucceed(
-				cesium.Open(ctx, "db", append(opts, cesium.WithFS(root))...),
+				cesium.Open(
+					ctx,
+					"db",
+					append(
+						opts,
+						cesium.WithFS(root),
+						heldIdentity(MustSucceed(root.Sub("db"))),
+					)...,
+				),
 			)
 			Expect(first.Close(ctx)).To(Succeed())
 
@@ -105,7 +113,17 @@ var _ = Describe("Clean pointer log recovery", func() {
 			Expect(before[plainOffset:end]).To(Equal(make([]byte, len(mark))))
 			var synced bool
 			fs := plainMarkFS{FS: root, mark: mark, synced: &synced}
-			MustOpenContext(cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...))
+			MustOpenContext(
+				cesium.Open(
+					ctx,
+					"db",
+					append(
+						opts,
+						cesium.WithFS(fs),
+						heldIdentity(MustSucceed(fs.Sub("db"))),
+					)...,
+				),
+			)
 
 			after := MustSucceed(xfs.ReadFile(dir, log.Name(1)))
 			Expect(after).To(HaveLen(len(before)))

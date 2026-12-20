@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH, write_stubs
+from scripts_common import FakeGH, stub_env, write_stubs
 
 import agent_progress
 from failed_jobs import RERUN, STOPS
@@ -47,14 +46,13 @@ class Harness:
         self.gh = FakeGH(path)
         self.gh.serve("issue list", [])
         write_stubs(self.gh.bin_dir, {"curl": "#!/usr/bin/env bash\njq -r .text\n"})
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "GITHUB_SERVER_URL": "https://github.com",
-            "GITHUB_RUN_ID": "7",
-            "RUN_URL": RUN,
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            GITHUB_SERVER_URL="https://github.com",
+            GITHUB_RUN_ID="7",
+            RUN_URL=RUN,
+        )
 
     def annotate(self, name: str, message: str) -> None:
         self.gh.serve(f"api */check-runs/{name}/annotations", [{"message": message}])

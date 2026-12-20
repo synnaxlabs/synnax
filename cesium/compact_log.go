@@ -239,7 +239,7 @@ func (c *compactor) rewrite(ctx context.Context, cand state.Candidate) error {
 // error handler once until the file opens. Both return a nil file.
 func (c *compactor) open(cand state.Candidate) (io.ReaderAt, func()) {
 	id := cand.Segment.ID
-	hs := c.e.readHandles(cand.Key, id)
+	hs := c.e.readHandles(cand.Key, id, cand.Segment.File)
 	h := hs.take(c.e.budget, c.e.fs)
 	file, err := h.Hold()
 	if err != nil {

@@ -48,6 +48,8 @@ type options struct {
 	restartInterval time.Duration
 	// errorHandler receives each error that no call returns.
 	errorHandler func(error)
+	// clearHandler receives the marker of each kind of fault that cleared.
+	clearHandler func(error)
 	// logFileSize is the size of each new log file of the pointer log layout.
 	logFileSize int64
 	// logDeleteReserve is the delete reserve of each log file of the pointer log
@@ -63,6 +65,10 @@ type options struct {
 	clockKeys func(ctx context.Context, n int) ([]ChannelKey, error)
 	// pointerLog opens the database on the pointer log layout.
 	pointerLog bool
+	// identity is the database identity that the caller holds, or 0 when it holds none.
+	identity uint64
+	// identityStore has the caller store the identity that Open draws.
+	identityStore func(id uint64) error
 	// readsChecked makes each data read of the pointer log check its blocks.
 	readsChecked bool
 }
@@ -111,6 +117,9 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	if o.executor == nil {
 		o.executor = func(f func()) { go f() }
+	}
+	if o.identityStore == nil {
+		o.identityStore = func(uint64) error { return nil }
 	}
 	o.logFileSize = override.Numeric(int64(log.FileSize), o.logFileSize)
 	o.logDeleteReserve = override.Numeric(
@@ -171,6 +180,9 @@ func mergeAndValidateOptions(o *options) error {
 			o.L.Error("cesium background error", zap.Error(err))
 		}
 	}
+	if o.clearHandler == nil {
+		o.clearHandler = func(error) {}
+	}
 	v := validate.New()
 	v.Positive("chunk_size", o.chunkSize)
 	v.GreaterThanEq("part_size", o.partSize, 0)
@@ -199,6 +211,22 @@ func WithExecutor(exec func(f func())) Option {
 // WithPointerLog opens the DB on the pointer log layout, which commits writes through
 // one log and syncs them, in place of the old layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
+
+// WithIdentity sets the database identity that the caller holds, which
+// WithIdentityStore or DB.Identity gave it at an earlier Open, or 0 when it holds none.
+// On the pointer log, Open refuses with ErrIdentity a root whose newest head names
+// another database.
+func WithIdentity(id uint64) Option { return func(o *options) { o.identity = id } }
+
+// WithIdentityStore sets the function that stores the database identity for the caller.
+// On the pointer log, an Open that makes a database or converts the old layout calls it
+// with the identity that it drew, before the first head names that identity. store must
+// make the identity durable before it returns, so that a stop at any point leaves an
+// identity that the next Open accepts. Open fails with the error of store. By default,
+// Open stores nothing, and the caller reads DB.Identity.
+func WithIdentityStore(store func(id uint64) error) Option {
+	return func(o *options) { o.identityStore = store }
+}
 
 // WithClockKeys sets take as the source of new clock keys on the pointer log layout.
 // OpenWriter calls it with the number of groups that need a new clock, and returns its
@@ -243,6 +271,15 @@ func WithFileSizeCap(size telem.Size) Option {
 // error.
 func WithErrorHandler(h func(error)) Option {
 	return func(o *options) { o.errorHandler = h }
+}
+
+// WithClearHandler sets the handler of the faults of the error handler that cleared. It
+// gets the marker of the kind of fault: ErrCheckpointFailed when a log switch writes a
+// checkpoint after one failed, and at the first checkpoint after Open, since one may
+// have failed before it. Background routines call it, so it must not block or call into
+// the DB. Defaults to none.
+func WithClearHandler(h func(error)) Option {
+	return func(o *options) { o.clearHandler = h }
 }
 
 // WithLogFileSize sets the size of each new log file of the pointer log layout, a whole

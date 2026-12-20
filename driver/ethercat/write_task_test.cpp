@@ -88,6 +88,16 @@ protected:
         };
     }
 
+    /// @returns a base config with one channel that writes command_key to the control
+    /// word.
+    x::json::json create_control_word_config(const synnax::channel::Key &command_key) {
+        auto cfg = this->create_base_config();
+        cfg["channels"].push_back(
+            this->create_output_channel_config(command_key, 0x7000, 1, "int16")
+        );
+        return cfg;
+    }
+
     x::json::json create_output_channel_config(
         const synnax::channel::Key &command_key,
         uint16_t index,
@@ -395,10 +405,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
 /// slaves to OP.
 TEST_F(EtherCATWriteTest, SinkStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     engine::Config engine_cfg;
     engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
     this->engine = std::make_shared<engine::Engine>(
@@ -486,10 +493,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
         engine_cfg
     );
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_EQ(
@@ -508,10 +512,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
 /// returns, and end the warning at the next command.
 TEST_F(EtherCATWriteTest, SinkHoldsAWarningWhileItsSlaveIsLost) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_TRUE(sink.held_warning().empty());
@@ -541,10 +542,7 @@ TEST_F(EtherCATWriteTest, SinkWritesASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     x::telem::Frame frame(cmd_ch.key, x::telem::Series(static_cast<int16_t>(0x5678)));
@@ -595,10 +593,7 @@ TEST_F(EtherCATWriteTest, SinkStateReadWakesForCommandSetBeforeWait) {
 TEST_F(EtherCATWriteTest, SinkLastWriteWins) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
@@ -661,10 +656,7 @@ TEST_F(EtherCATWriteTest, SinkWritesMultipleChannels) {
 TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
@@ -680,10 +672,7 @@ TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
 TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto parser = x::json::Parser(cfg);
     WriteTaskConfig task_cfg(this->client, parser);
@@ -714,10 +703,7 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
 /// entry, and skip with a warning only the entry whose data type cannot hold it.
 TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT32_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 2, "int32")
     );

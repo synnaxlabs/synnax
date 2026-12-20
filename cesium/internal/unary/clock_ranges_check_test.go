@@ -107,6 +107,8 @@ func (r *ckRanges) OpenReader(context.Context) (domain.RangeReader, error) {
 	return ckReader(r.in[r.pos].data), nil
 }
 
+func (*ckRanges) Error() error { return nil }
+
 func (*ckRanges) Close() error { return nil }
 
 type ckReader []byte

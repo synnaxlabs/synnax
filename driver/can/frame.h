@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -51,6 +52,9 @@ constexpr std::uint32_t ERROR_FLAG = 0x20000000U;
 constexpr std::uint32_t STANDARD_MASK = 0x7FFU;
 /// @brief EXTENDED_MASK holds the bits of a 29-bit identifier.
 constexpr std::uint32_t EXTENDED_MASK = 0x1FFFFFFFU;
+/// @brief PRIORITY_MASK holds the bits of a J1939 or NMEA 2000 identifier that give
+/// the priority of its frame.
+constexpr std::uint32_t PRIORITY_MASK = 0x1C000000U;
 /// @brief BITRATE_SWITCH_FLAG marks a CAN FD frame that sends its payload at the data
 /// bitrate.
 constexpr std::uint8_t BITRATE_SWITCH_FLAG = 0x01;
@@ -77,6 +81,10 @@ struct Frame {
     /// @brief time is the host time at which the frame arrived. It is zero for a frame
     /// to send.
     x::telem::Timestamp time;
+    /// @brief adapter_time is the time at which the adapter received the frame, or sent
+    /// a frame of this host, on its own clock. It is nothing when the adapter gives
+    /// none.
+    std::optional<x::telem::Timestamp> adapter_time;
 
     /// @returns the payload, valid while the frame is.
     [[nodiscard]] std::span<const std::uint8_t> payload() const {
@@ -114,8 +122,9 @@ x::errors::Error check_fd(
 /// @brief header is the bus::Header of a CAN bus: it puts each payload of message msg
 /// of ic in a frame with the CAN identifier of msg, in the layout that parse reads. A
 /// CAN FD payload pads with zeros to the next length that a CAN FD frame can hold.
-/// @returns CONFIGURATION_ERROR when msg has no CAN identifier. The Encode returns
-/// VALIDATION when a payload does not fit one frame.
+/// @returns CONFIGURATION_ERROR when msg has no CAN identifier, or when it can take
+/// more than one frame. The Encode returns VALIDATION when a payload does not fit one
+/// frame.
 std::pair<bus::Encode, x::errors::Error>
 header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
 
@@ -130,15 +139,44 @@ struct Filter {
     /// @returns true when the filter selects f.
     [[nodiscard]] bool matches(const Frame &f) const;
 
+    /// @returns true when the filter selects a data frame with the extended identifier
+    /// extended_id.
+    [[nodiscard]] bool matches(std::uint32_t extended_id) const;
+
     bool operator==(const Filter &) const = default;
 };
 
-/// @brief returns the filter of the data frames that match can.
+/// @brief returns the filter of the data frames that match can. The filter of a J1939
+/// message ignores the priority, since the J1939-21 transport protocol does not carry
+/// it.
 Filter filter(const synnax::icd::CANIdentifier &can);
 
-/// @brief returns the filter of the data frames of message msg of ic.
+/// @brief Transport is how a message crosses the bus.
+enum class Transport : std::uint8_t {
+    /// @brief FRAME is one frame.
+    FRAME,
+    /// @brief J1939 is one frame, or several that the J1939-21 transport protocol
+    /// joins.
+    J1939,
+    /// @brief FAST_PACKET is an NMEA 2000 fast packet of one or more frames.
+    FAST_PACKET,
+};
+
+/// @brief Selector selects the messages whose identifier filter selects, and that cross
+/// the bus by transport.
+struct Selector {
+    Filter filter;
+    Transport transport = Transport::FRAME;
+
+    bool operator==(const Selector &) const = default;
+};
+
+/// @brief returns the selector of the messages that match can.
+Selector selector(const synnax::icd::CANIdentifier &can);
+
+/// @brief returns the selector of message msg of ic.
 /// @returns CONFIGURATION_ERROR when msg has no CAN identifier, with the text that
 /// header gives.
-std::pair<Filter, x::errors::Error>
-filter(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
+std::pair<Selector, x::errors::Error>
+selector(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
 }

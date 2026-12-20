@@ -11,11 +11,11 @@ import numpy as np
 from examples.modbus import ModbusSim
 
 import synnax as sy
-from framework import resources, wait
+from framework import wait
 from framework.utils import create_time_index
 from tests.driver.outage_case import (
     Fault,
-    OutageCase,
+    ModbusOutageCase,
     at_start,
     check_gap,
     dropped,
@@ -60,22 +60,14 @@ def _running(status: sy.task.Status) -> bool:
     return status.details is not None and status.details.running
 
 
-class _OutageData(OutageCase):
-    _sim: ModbusSim | None = None
-
+class _OutageData(ModbusOutageCase):
     """Data that a Driver acquires through an outage reaches the Core, less one gap at
     the start of the outage. An Arc counts at 10 ms and copies a Modbus read at 100 Hz
     from the bus."""
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.simulator(ModbusSim.device_name)}
-
     def setup(self) -> None:
         self.set_manual_timeout(300)
         super().setup()
-        self._sim = ModbusSim(rate=50 * sy.Rate.HZ)
-        self._sim.start()
         for name, data_type in (
             (COUNTER, sy.DataType.INT64),
             (MODBUS, sy.DataType.UINT8),
@@ -169,14 +161,6 @@ class _OutageData(OutageCase):
         )
         if modbus_dropped > missing[MODBUS] // FRAME_SAMPLES:
             self.fail(f"the Modbus task reports {modbus_dropped} dropped frames")
-
-    def teardown(self) -> None:
-        try:
-            if self._sim is not None:
-                with self._try_to("stop the Modbus simulator"):
-                    self._sim.stop()
-        finally:
-            super().teardown()
 
 
 class OutageDataRestart(_OutageData):

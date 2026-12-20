@@ -33,13 +33,14 @@ type candidacy struct {
 }
 
 // testCandidate adds s to the candidates of a rewrite when its durable view is sealed,
-// it has the format version of new segments, the entry of its Replace fits in the entry
-// limit, and it has a candidacy. It takes s out of them when not. It reads only durable
-// records, so replay and the owner name the same candidates.
+// no part holds its record, it has the format version of new segments, the entry of its
+// Replace fits in the entry limit, and it has a candidacy. It takes s out of them when
+// not. It reads only durable records and the parts of the last head, so replay and the
+// owner name the same candidates.
 func (c *core) testCandidate(s *segEntry) {
 	delete(c.candidates, s.vis.ID)
-	if c.threshold <= 0 || !s.dur.sealed || s.vis.Version != c.version ||
-		s.dur.pointers.Len() > c.pointers {
+	if c.threshold <= 0 || !s.dur.sealed || s.vis.Part != 0 ||
+		s.vis.Version != c.version || s.dur.pointers.Len() > c.pointers {
 		return
 	}
 	n, length := live(s), int64(s.dur.length)
@@ -82,6 +83,8 @@ func (c *core) keep(r *log.Kept) error {
 			"kept of segment %d, which is no raw clock segment without a Kept mark",
 			r.Segment,
 		)
+	case s.vis.Part != 0:
+		return refuse("kept of segment %d, which part %d holds", r.Segment, s.vis.Part)
 	}
 	s.vis.Kept = true
 	c.testCandidate(s)
@@ -135,8 +138,11 @@ func (c *core) replace(r *log.Replace) error {
 	s.vis.Kept = old.vis.Kept
 	c.testCandidate(s)
 	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
+	ch := c.channels[s.key]
+	// A part may hold the record of the old segment.
+	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
 	// Published Channels share the views of the key, so the swap goes in new arrays.
-	c.channels[s.key].split()
+	ch.split()
 	c.bury(old)
 	return nil
 }

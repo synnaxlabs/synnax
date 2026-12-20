@@ -42,7 +42,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			db = MustOpenContext(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithRandom(rand.NewPCG(1, 2)),

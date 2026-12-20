@@ -48,10 +48,10 @@ describe("Segmented form", () => {
   });
 
   it.each([
-    ["vacuum", false, true],
-    ["power", true, true],
-    ["capillary", true, false],
-  ] as const)("shows only the style fields %s draws", (variant, color, glow) => {
+    ["vacuum", false],
+    ["power", true],
+    ["capillary", true],
+  ] as const)("shows only the style fields %s draws", (variant, color) => {
     const spec = Edge.resolveSpec(variant);
     const { queryByText } = renderForm(
       <spec.Form />,
@@ -59,7 +59,7 @@ describe("Segmented form", () => {
       spec.configZ,
     );
     expect(queryByText("Color") != null).toBe(color);
-    expect(queryByText("Glow") != null).toBe(glow);
+    expect(queryByText("Glow")).toBeNull();
   });
 
   it.each([8, 0])(
