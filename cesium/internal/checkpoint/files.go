@@ -119,9 +119,6 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 // place.ErrCorrupt when the part is missing or not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	h, b, err := partFormat.load(fs, PartName(p.ID), p.ID)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, missingPart(p.ID)
-	}
 	var bd body
 	if err == nil {
 		bd, err = partFormat.parse(b, h)
@@ -168,7 +165,8 @@ func missingPart(id uint64) error {
 }
 
 // load reads and checks the file name of the head of generation file, or of the part of
-// identity file, as Read does a head, and returns its header and its bytes.
+// identity file, as Read does a head, and returns its header and its bytes. A part that
+// it cannot open because the file does not exist is missing.
 func (f *format) load(
 	fs xfs.FS,
 	name string,
@@ -176,6 +174,9 @@ func (f *format) load(
 ) (h Header, b []byte, err error) {
 	handle, err := fs.Open(name, os.O_RDONLY)
 	if err != nil {
+		if f.kind == kindPart && errors.Is(err, os.ErrNotExist) {
+			err = missingPart(file)
+		}
 		return Header{}, nil, err
 	}
 	defer func() {
