@@ -40,6 +40,30 @@ describe("CAN.Bus.Select", async () => {
     await waitFor(() => expect(trigger.textContent).toContain(bus.name));
   });
 
+  it.each([
+    {
+      kind: "an adapter",
+      identity: { ean: "73-30130-00965-3", serial: 10042, interface: 1 },
+      name: "Kvaser · SN 10042 · CH 2",
+    },
+    {
+      kind: "a virtual adapter, which has no serial",
+      identity: { ean: "00-00000-00000-0", serial: 0, interface: 0 },
+      name: "Kvaser · CH 1",
+    },
+  ])("should name the Kvaser interface of $kind", async ({ identity, name }) => {
+    const bus = await createBus(client, rack.key, {
+      adapter: { backend: "kvaser", ...identity },
+    });
+    await renderWithDeviceForm(<CAN.Bus.Select />, { deviceKey: "", client });
+    fireEvent.click(await findDialogTrigger());
+    // Every spec file shares the Core, so the list may hold more buses than it shows.
+    fireEvent.change(await screen.findByPlaceholderText("Search devices..."), {
+      target: { value: bus.name },
+    });
+    expect(await screen.findByText(name)).toBeTruthy();
+  });
+
   it("should badge the selected bus with its status", async () => {
     const bus = await createBus(client, rack.key);
     await renderWithDeviceForm(<CAN.Bus.Select />, { deviceKey: bus.key, client });

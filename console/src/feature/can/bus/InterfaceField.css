@@ -20,3 +20,8 @@
 .console-can-interface__note {
     padding: 0.5rem 1.5rem 0.5rem 1rem;
 }
+
+/* An interface that a person picks opens its list with a click. */
+.console-can-interface input:read-only:enabled {
+    cursor: pointer;
+}

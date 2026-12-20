@@ -36,6 +36,24 @@ const CAN0: can.Interface = { adapter: { backend: "socketcan", interface: "can0"
 
 const VCAN0: can.Interface = { adapter: { backend: "socketcan", interface: "vcan0" } };
 
+const LEAF: can.Interface = {
+  adapter: { backend: "kvaser", ean: "73-30130-01424-4", serial: 21728, interface: 0 },
+  product: "Kvaser Leaf v3",
+  serial: "21728",
+};
+
+/** One interface of a Kvaser adapter that has two. */
+const createHybrid = (index: number): can.Interface => ({
+  adapter: {
+    backend: "kvaser",
+    ean: "73-30130-00965-3",
+    serial: 10042,
+    interface: index,
+  },
+  product: "Kvaser Hybrid 2xCAN/LIN",
+  serial: "10042",
+});
+
 interface Driver {
   rack: rack.Rack;
   /** Resolves once the Driver answers. */
@@ -101,6 +119,21 @@ const openForm = async (rack?: rack.Key): Promise<HTMLInputElement> => {
     client,
   });
   return await screen.findByPlaceholderText<HTMLInputElement>("can0");
+};
+
+/** Opens the connect form on a stored bus, and returns the input that shows text. */
+const openStored = async (
+  rack: rack.Key,
+  { adapter }: can.Interface,
+  text: string,
+): Promise<HTMLInputElement> => {
+  const { key } = await client.can.buses.create({
+    rack,
+    name: uniqueName("can_bus"),
+    adapter,
+  });
+  await renderModalOpener(CAN.Bus.useConnectModal, [{ deviceKey: key }], { client });
+  return await screen.findByDisplayValue<HTMLInputElement>(text);
 };
 
 const findButton = (): HTMLElement =>
@@ -260,7 +293,7 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     ).toBeTruthy();
     expect(
       within(list).getByText(
-        `Check that the CAN adapter is plugged in to ${driver.rack.name} and its kernel driver is loaded.`,
+        `Check that the CAN adapter is plugged in to ${driver.rack.name} and its driver is installed.`,
       ),
     ).toBeTruthy();
     await driver.answered;
@@ -318,5 +351,108 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
     await openForm();
     await expectBlocked("Select the Driver to connect from");
+  });
+
+  describe("with a Kvaser adapter", () => {
+    it("should show the product and serial of the picked interface", async () => {
+      const driver = await createDriver(createListInterfacesReply([LEAF]));
+      const input = await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const [leaf] = await findOptions();
+      expect(within(leaf).getByText("Kvaser Leaf v3")).toBeTruthy();
+      expect(within(leaf).getByText("SN 21728")).toBeTruthy();
+      fireEvent.mouseDown(leaf);
+      expect(input.value).toBe("Kvaser Leaf v3 · SN 21728");
+      expect(screen.getByText("Kvaser")).toBeTruthy();
+      await driver.answered;
+    });
+
+    it("should number the interfaces of an adapter that has two, from 1", async () => {
+      const driver = await createDriver(
+        createListInterfacesReply([LEAF, createHybrid(0), createHybrid(1)]),
+      );
+      const input = await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      const options = await findOptions();
+      expect(optionNames(options)).toEqual([
+        "Kvaser Leaf v3SN 21728",
+        "Kvaser Hybrid 2xCAN/LINSN 10042 · CH 1",
+        "Kvaser Hybrid 2xCAN/LINSN 10042 · CH 2",
+      ]);
+      fireEvent.mouseDown(options[2]);
+      expect(input.value).toBe("Kvaser Hybrid 2xCAN/LIN · SN 10042 · CH 2");
+      await driver.answered;
+    });
+
+    it("should tell virtual interfaces apart by their numbers", async () => {
+      const interfaces = [0, 1].map((index): can.Interface => ({
+        adapter: {
+          backend: "kvaser",
+          ean: "00-00000-00000-0",
+          serial: 0,
+          interface: index,
+        },
+        product: "Kvaser Virtual CAN Driver",
+      }));
+      const driver = await createDriver(createListInterfacesReply(interfaces));
+      await openForm(driver.rack.key);
+      fireEvent.click(findButton());
+      expect(optionNames(await findOptions())).toEqual([
+        "Kvaser Virtual CAN DriverCH 1",
+        "Kvaser Virtual CAN DriverCH 2",
+      ]);
+      await driver.answered;
+    });
+
+    it("should refuse typed text, and open the list on a click", async () => {
+      const driver = await createDriver(createListInterfacesReply([LEAF]));
+      const input = await openStored(driver.rack.key, LEAF, "Kvaser · SN 21728 · CH 1");
+      expect(input.readOnly).toBe(true);
+      await waitFor(() => expect(input.disabled).toBe(false));
+      fireEvent.click(input);
+      expect(optionNames(await findOptions())).toEqual(["Kvaser Leaf v3SN 21728"]);
+      await driver.answered;
+    });
+
+    it("should name a stored interface by its product once the Driver lists it", async () => {
+      const driver = await createManualDriver();
+      const stored = "Kvaser · SN 10042 · CH 2";
+      const input = await openStored(driver.rack.key, createHybrid(1), stored);
+      await waitFor(() => expect(input.disabled).toBe(false));
+      fireEvent.click(input);
+      const first = await driver.nextCommand();
+      expect(input.value).toBe(stored);
+      await driver.answer(first, [createHybrid(0), createHybrid(1)]);
+      const named = "Kvaser Hybrid 2xCAN/LIN · SN 10042 · CH 2";
+      expect(input.value).toBe(named);
+      fireEvent.click(findButton());
+      const second = await driver.nextCommand();
+      expect(input.value).toBe(named);
+      await driver.answer(second, [LEAF]);
+      expect(input.value).toBe(stored);
+    });
+
+    it("should let the person type again after a SocketCAN interface is picked", async () => {
+      const driver = await createDriver(createListInterfacesReply([CAN0]));
+      const input = await openStored(driver.rack.key, LEAF, "Kvaser · SN 21728 · CH 1");
+      await waitFor(() => expect(input.disabled).toBe(false));
+      fireEvent.click(input);
+      const [can0] = await findOptions();
+      fireEvent.mouseDown(can0);
+      expect(input.value).toBe("can0");
+      fireEvent.change(input, { target: { value: "can1" } });
+      expect(input.value).toBe("can1");
+      expect(screen.getByText("SocketCAN")).toBeTruthy();
+      await driver.answered;
+    });
+
+    it("should block the field while the Driver of the form is not running", async () => {
+      const r = await client.racks.create({
+        name: uniqueName("rack"),
+        integrations: [CAN.Bus.INTEGRATION_KEY],
+      });
+      const input = await openStored(r.key, LEAF, "Kvaser · SN 21728 · CH 1");
+      await waitFor(() => expect(input.disabled).toBe(true));
+    });
   });
 });

@@ -33,6 +33,7 @@ import {
   useState,
 } from "react";
 
+import { describeInterface, nameAdapter } from "@/feature/can/bus/adapter";
 import { formPath } from "@/feature/can/bus/queries";
 import { CSS } from "@/platform/css";
 import type { Rack } from "@/platform/rack";
@@ -43,6 +44,8 @@ export const INTERFACE_PATH = deep.variant(
   "backend",
   "socketcan",
 ).interface;
+
+const EAN_PATH = deep.variant(formPath.adapter, "backend", "kvaser").ean;
 
 type Result =
   | { variant: "loading" }
@@ -82,16 +85,16 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
   return note({
     variant: "info",
     message: "The Driver found no CAN interfaces",
-    description: `Check that the CAN adapter is plugged in to ${name} and its kernel driver is loaded.`,
+    description: `Check that the CAN adapter is plugged in to ${name} and its driver is installed.`,
   });
 };
 
-const preview = ({ product, serial }: can.Interface): string =>
-  [product, serial == null ? undefined : `SN ${serial}`]
-    .filter((p) => p != null)
-    .join(" · ");
-
-const nameOf = ({ adapter }: can.Interface): string => adapter.interface;
+/** Names the adapter of the form as the list of interfaces does, once it is known. */
+const labelOf = (adapter: can.bus.Adapter, known: can.Interface[]): string => {
+  if (adapter.backend === "kvaser" && adapter.ean === "") return "";
+  const match = known.find((i) => deep.equal(i.adapter, adapter));
+  return match == null ? nameAdapter(adapter) : describeInterface(match, known).label;
+};
 
 interface InterfaceInputProps extends Input.Control<string> {
   blocked: Rack.BlockedReason | null;
@@ -107,8 +110,13 @@ const InterfaceInput = ({
   const client = Synnax.use();
   const { set } = Form.useContext();
   const rack = Form.useFieldValue(formPath.rack);
+  const adapter = Form.useFieldValue(formPath.adapter);
+  // A person cannot type the identity of a vendor's adapter, only pick it.
+  const picks = adapter.backend !== "socketcan";
   const blocked = rackBlocked ?? (rack === 0 ? NO_RACK : null);
   const [state, setState] = useState<State | null>(null);
+  // The last interfaces that a Driver found. They name the picked one during a request.
+  const [known, setKnown] = useState<can.Interface[]>([]);
   const [open, setOpen] = useState(false);
   // The text typed since the list opened. The list shows every interface until then.
   const [typed, setTyped] = useState<string | null>(null);
@@ -117,7 +125,9 @@ const InterfaceInput = ({
   const current = state?.rack === rack ? state.result : null;
   const found = current?.variant === "success" ? current.interfaces : [];
   const prefix = typed?.toLowerCase() ?? "";
-  const suggestions = found.filter((i) => nameOf(i).toLowerCase().startsWith(prefix));
+  const suggestions = found
+    .map((i) => ({ ...describeInterface(i, found), adapter: i.adapter }))
+    .filter(({ name }) => name.toLowerCase().startsWith(prefix));
   const request = async (): Promise<void> => {
     const pending: State = { rack, result: { variant: "loading" } };
     setState(pending);
@@ -130,6 +140,7 @@ const InterfaceInput = ({
         status: status.fromException(e, "Failed to list CAN interfaces"),
       };
     }
+    if (result.variant === "success") setKnown(result.interfaces);
     // A newer request, such as one to another Driver, keeps its own result.
     setState((s) => (s === pending ? { rack, result } : s));
   };
@@ -144,8 +155,8 @@ const InterfaceInput = ({
     setOpen(false);
     setActive(-1);
   };
-  const choose = (i: can.Interface): void => {
-    set(formPath.adapter, i.adapter);
+  const choose = (chosen: can.bus.Adapter): void => {
+    set(formPath.adapter, chosen);
     close();
   };
   const handleChange = (text: string): void => {
@@ -162,7 +173,7 @@ const InterfaceInput = ({
     } else if (e.key === "Enter" && open && suggestions[active] != null) {
       e.preventDefault();
       e.stopPropagation();
-      choose(suggestions[active]);
+      choose(suggestions[active].adapter);
     } else if (e.key === "Escape" && open) {
       // The list closes first, so the dialog stays open.
       e.preventDefault();
@@ -176,11 +187,16 @@ const InterfaceInput = ({
     <div className={CSS.B("can-interface")}>
       <Input.Text
         ref={ref}
-        value={value}
+        value={picks ? labelOf(adapter, known) : value}
         onChange={handleChange}
-        placeholder="can0"
+        placeholder={picks ? "Select an interface" : "can0"}
+        readOnly={picks}
+        disabled={picks && blocked != null}
         spellCheck={false}
         grow
+        onClick={() => {
+          if (picks && !open) show();
+        }}
         onBlur={close}
         onKeyDown={handleKeyDown}
       >
@@ -206,23 +222,20 @@ const InterfaceInput = ({
               <Status.Summary status={noteStatus} level="small" center={false} />
             </div>
           )}
-          {suggestions.map((i, index) => {
-            const p = preview(i);
-            return (
-              <Suggestions.Option
-                key={nameOf(i)}
-                active={index === active}
-                onChoose={() => choose(i)}
-              >
-                <Text.Text el="span">{nameOf(i)}</Text.Text>
-                {p !== "" && (
-                  <Text.Text el="span" level="small" color={9} overflow="fade">
-                    {p}
-                  </Text.Text>
-                )}
-              </Suggestions.Option>
-            );
-          })}
+          {suggestions.map(({ adapter, name, detail }, index) => (
+            <Suggestions.Option
+              key={JSON.stringify(adapter)}
+              active={index === active}
+              onChoose={() => choose(adapter)}
+            >
+              <Text.Text el="span">{name}</Text.Text>
+              {detail !== "" && (
+                <Text.Text el="span" level="small" color={9} overflow="fade">
+                  {detail}
+                </Text.Text>
+              )}
+            </Suggestions.Option>
+          ))}
         </Suggestions.List>
       )}
     </div>
@@ -235,17 +248,21 @@ export interface InterfaceFieldProps {
 }
 
 /**
- * The interface of a SocketCAN adapter. The person types the name, or picks one of the
- * interfaces that the Driver of the form's rack finds.
+ * The interface of the adapter. The person types the name of a SocketCAN interface, or
+ * picks one of the interfaces that the Driver of the form's rack finds. An interface of
+ * a vendor's adapter can only be picked.
  */
-export const InterfaceField = ({ blocked }: InterfaceFieldProps): ReactElement => (
-  <Form.Field<string>
-    path={INTERFACE_PATH}
-    label="Interface"
-    padHelpText={false}
-    emptiable
-    required
-  >
-    {(p) => <InterfaceInput {...p} blocked={blocked} />}
-  </Form.Field>
-);
+export const InterfaceField = ({ blocked }: InterfaceFieldProps): ReactElement => {
+  const { backend } = Form.useFieldValue(formPath.adapter);
+  return (
+    <Form.Field<string>
+      path={backend === "kvaser" ? EAN_PATH : INTERFACE_PATH}
+      label="Interface"
+      padHelpText={false}
+      emptiable
+      required
+    >
+      {(p) => <InterfaceInput {...p} blocked={blocked} />}
+    </Form.Field>
+  );
+};
