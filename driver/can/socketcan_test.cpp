@@ -888,6 +888,7 @@ namespace {
 /// @returns the name of the network interface of each of interfaces.
 std::vector<std::string> names(const std::vector<Interface> &interfaces) {
     std::vector<std::string> out;
+    out.reserve(interfaces.size());
     for (const auto &iface: interfaces)
         out.push_back(
             std::get<synnax::can::bus::SocketcanAdapter>(iface.adapter).interface
