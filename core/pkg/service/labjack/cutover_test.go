@@ -549,6 +549,59 @@ var _ = Describe("Cutover", func() {
 			Expect(dropped("AIN0")).To(Equal(1))
 		})
 
+		It(
+			"Should keep the output of a write config that is already in its table",
+			func(
+				ctx SpecContext,
+			) {
+				keys := createChannels(ctx, 3)
+				createLegacy(ctx, legacy.Device{
+					Key: "470010001",
+					Properties: msgpack.EncodedJSON{"DO": map[string]any{
+						"channels": map[string]any{
+							"DIO0": map[string]any{
+								"command": keys[1],
+								"state":   keys[0],
+							},
+							"DIO1": map[string]any{
+								"command": keys[2],
+								"state":   keys[0],
+							},
+						},
+					}},
+				})
+				dev := legacy.TypedKey("470010001")
+				cfg := labjack.WriteConfig{
+					Device: &dev,
+					Channels: []labjack.WriteChannel{
+						{Variant: labjack.DigitalWriteChannel{
+							BaseWriteChannel: labjack.BaseWriteChannel{
+								Key:          "a",
+								CmdChannel:   keys[2],
+								StateChannel: keys[0],
+								Port:         "DIO1",
+							},
+						}},
+					},
+				}
+				cfg.Key = uuid.New()
+				inTx(ctx, func(tx gorp.Tx) error {
+					return gorp.NewCreate[uuid.UUID, *labjack.WriteConfig]().Entry(&cfg).
+						Exec(ctx, tx)
+				})
+				ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+					Ports.Variant.(device.T7Ports)
+				Expect(ok).To(BeTrue())
+				Expect(ports.DigitalOutput).To(Equal(
+					map[device.T7DigitalPort]channel.CommandStatePair{
+						"DIO0": {Command: keys[1]},
+						"DIO1": {Command: keys[2], State: keys[0]},
+					},
+				))
+				Expect(dropped("DIO0")).To(Equal(1))
+			},
+		)
+
 		It("Should not keep the port that only a snapshot reads", func(
 			ctx SpecContext,
 		) {
