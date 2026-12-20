@@ -37,6 +37,21 @@ const seekAgain = "a read seeks a key again, as the key changed since its last c
 // key loads the same Channel as at its last call.
 const keepPlace = "a read keeps the place of a key from its last call"
 
+// headTaken is the debug log of the engine as the state takes the parts of a head. The
+// publish count has moved by then, so the next call of a parked read loads again.
+const headTaken = "the state takes the parts of a head"
+
+// switchHead moves fake past the switch interval of the DB that logs to logs, and waits
+// until the state takes the parts of the next head. The file of the head reads whole
+// before the state takes its parts, so a wait on the file ends too early.
+func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
+	GinkgoHelper()
+	taken := func() int { return logs.FilterMessage(headTaken).Len() }
+	before := taken()
+	fake.Advance(25 * time.Hour)
+	Eventually(taken).Should(BeNumerically(">", before))
+}
+
 // stamps returns n stamps one second apart from start.
 func stamps(start telem.TimeStamp, n int) telem.Series {
 	out := make([]telem.TimeStamp, n)
@@ -212,15 +227,6 @@ var _ = Describe(
 					),
 				}
 			})
-			// switchHead moves the clock past the switch interval and waits for
-			// the next head.
-			switchHead := func() {
-				GinkgoHelper()
-				before := waitNewest(memFS)
-				fake.Advance(25 * time.Hour)
-				Eventually(func() uint64 { return waitNewest(memFS) }).
-					Should(BeNumerically(">", before))
-			}
 			// seal writes a sample far past the bounds of the read, which starts
 			// a segment and seals the one that holds the samples of the read.
 			seal := func(ctx context.Context) {
@@ -238,7 +244,7 @@ var _ = Describe(
 					next(ctx, counting(5, 5)...)
 					base, kept := seeks(), keeps()
 					// The switch writes the sealed record of the segment to a part.
-					switchHead()
+					switchHead(fake, logs)
 					next(ctx, counting(10, 5)...)
 					Expect(seeks()).To(Equal(base + 1))
 					next(ctx, counting(15, 5)...)
