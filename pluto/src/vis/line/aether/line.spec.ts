@@ -2014,8 +2014,12 @@ describe("line", () => {
           [keys.data]: new Float32Array(count).fill(1),
         });
       await writer.close();
-      await until([live.y], () => live.y.value().data[1].length === 2 * count);
-      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      // The stream can send both writes as one series, which the join holds whole
+      // until its catch-up read lands. Then each raw block holds its own series.
+      await until([live.y], () => {
+        const ys = live.y.value().data[1];
+        return ys.length === 2 * count && ys.series.length > 1;
+      });
       expect(linesOf(live.x, live.y)).toBe(1);
       live.x.cleanup();
       live.y.cleanup();
@@ -2039,8 +2043,11 @@ describe("line", () => {
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
       await writeRun(keys, TimeStamp.now(), count, TimeSpan.milliseconds(10));
-      await until([live.y], () => live.y.value().data[1].length === count);
-      expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
+      // A held series stays whole until its catch-up read lands.
+      await until([live.y], () => {
+        const ys = live.y.value().data[1];
+        return ys.length === count && ys.series.length > 1;
+      });
       expect(linesOf(live.x, live.y)).toBe(1);
       live.x.cleanup();
       live.y.cleanup();

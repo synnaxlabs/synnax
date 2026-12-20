@@ -22,7 +22,11 @@ import {
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
-import type { ChannelRetriever, CrudeSamples } from "@/framer/adapter";
+import {
+  type ChannelRetriever,
+  channelsOfWrite,
+  type CrudeSamples,
+} from "@/framer/adapter";
 import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
@@ -143,12 +147,14 @@ export class Client {
   /**
    * Writes telemetry to the given channels, starting at the given timestamp. It commits
    * and closes before it returns, so the samples land on disk. The data takes the same
-   * forms as in {@link Writer.write}.
+   * forms as in {@link Writer.write}. `time` in the data holds the time of the samples,
+   * never a channel of that name.
    *
    * @param start - The timestamp of the first sample.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {UnauthorizedError} if another writer holds control of a channel.
-   * @throws {ValidationError} if the data type does not match the channel's.
+   * @throws {ValidationError} if the data type does not match the channel's, or if
+   * `time` is the time of no channel in the write.
    */
   async write(
     start: CrudeTimeStamp,
@@ -158,9 +164,11 @@ export class Client {
     const isRecord = data == null;
     const w = await this.openWriter({
       start,
-      channels: isRecord
-        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSamples>)
-        : (channels as channel.Params),
+      channels: channelsOfWrite(
+        isRecord
+          ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSamples>)
+          : (channels as channel.Params),
+      ),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
@@ -225,7 +233,7 @@ export class Client {
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
-   * @throws {ValidationError} if a channel has no index channel.
+   * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
     tr: CrudeTimeRange | CrudeTimeRange[],
@@ -247,7 +255,7 @@ export class Client {
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
    * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
-   * @throws {ValidationError} if a channel has no index channel.
+   * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
     tr: CrudeTimeRange | CrudeTimeRange[],

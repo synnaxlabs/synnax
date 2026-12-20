@@ -2528,19 +2528,29 @@ var _ = Describe("Repair", func() {
 
 	It("Should rebuild the lost commits of two bad frames up to a valid commit after "+
 		"both", func(ctx SpecContext) {
+		// A mark frame between two commits comes only when the log is idle, so two bad
+		// frames side by side can read as one. A valid commit between them keeps two.
 		write(ctx, []telem.TimeStamp{10, 11}, stretch(12, 9000), stretch(9012, 600),
-			stretch(9612, 600))
-		breakCommits(1, 2)
+			stretch(9612, 600), stretch(10212, 600))
+		breakCommits(1, 3)
 		rep := MustSucceed(repair(ctx, yes))
 		Expect(rep.BadFrames).To(HaveLen(2))
+		rebuilt := func(key cesium.ChannelKey, samples int64) OmegaMatcher {
+			return SatisfyAll(HaveField("Key", key), HaveField("Samples", samples))
+		}
 		Expect(rep.Rebuilt).To(ConsistOf(
-			SatisfyAll(HaveField("Key", idx), HaveField("Samples", int64(9600))),
-			SatisfyAll(HaveField("Key", data), HaveField("Samples", int64(9600))),
+			rebuilt(
+				idx,
+				9000,
+			),
+			rebuilt(idx, 600),
+			rebuilt(data, 9000),
+			rebuilt(data, 600),
 		))
 		Expect(rep.Unplaced).To(BeEmpty())
 		Expect(rep.Tails).To(BeEmpty())
 		stamps, values := read(ctx)
-		Expect(stamps).To(HaveLen(10202))
+		Expect(stamps).To(HaveLen(10802))
 		for i := range values {
 			values[i] *= int64(telem.SecondTS)
 		}

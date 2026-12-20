@@ -642,7 +642,7 @@ describe("remote", () => {
       const client = connect(core, {
         readRemote: async (tr, keys, reduction) => {
           reductions.push(reduction);
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       return { client, reductions };
@@ -803,7 +803,7 @@ describe("remote", () => {
         readRemote: async (tr, keys, reduction) => {
           if (reduction?.variant === "limit" && reduction.aggregation === "min_max")
             throw new ValidationError("min_max reads are down");
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const y = create(
@@ -869,7 +869,7 @@ describe("remote", () => {
         readRemote: async (tr, keys, reduction) => {
           if (reduction?.variant === "limit" && reduction.aggregation === "min_max")
             throw new ValidationError("min_max reads are down");
-          return core.read(tr, keys, reduction);
+          return await core.readTimed(tr, keys, reduction);
         },
       });
       const y = create(client, { channel: core.data[0].key, aggregation: "average" });
@@ -962,7 +962,7 @@ describe("remote", () => {
         const client = connect(core, {
           readLatest: async (keys, count, tr) => {
             if (held) await released;
-            return core.readLatest(keys, count, tr);
+            return await core.readLatestTimed(keys, count, tr);
           },
         });
         const props = { channel: core.data[0].key };

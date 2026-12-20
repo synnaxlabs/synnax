@@ -307,7 +307,7 @@ export class Frame {
    * @returns the time of the channel: one time series for each series of the channel,
    * with the same length.
    * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
-   * it untimed, or it has no index.
+   * it untimed, or it has no clock.
    */
   time(channel: channel.Key | channel.Name): MultiSeries;
 
@@ -346,7 +346,7 @@ export class Frame {
     }
     if (series.clock === 0)
       throw new NotFoundError(
-        `The frame holds no time for ${name}, which has no index`,
+        `The frame holds no time for ${name}, which has no clock`,
       );
     throw new NotFoundError(
       `The frame holds no time for ${name}. The read marked it untimed`,
