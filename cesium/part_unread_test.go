@@ -146,6 +146,7 @@ func (r *partRoot) open(ctx context.Context) {
 	GinkgoHelper()
 	r.db = MustSucceed(r.tryOpen(ctx))
 	r.stop = StartRun(r.db.Run)
+	awaitSwitchArmed(r.clock)
 }
 
 // close closes the database of r, unless it is closed.

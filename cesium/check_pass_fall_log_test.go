@@ -643,6 +643,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			),
 		)
 		Eventually(gate.waiting).Should(Receive())
+		awaitSwitchArmed(fake)
 		base := fake.Pending()
 		// The first pointer of the key ends at 2, so the writer opens after it, and its
 		// claim holds 3 only. The cut takes out no time before the stamp after 3.

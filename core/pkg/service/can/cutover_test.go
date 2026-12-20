@@ -139,10 +139,7 @@ var _ = Describe("Cutover", func() {
 			Fd:         &canbus.FD{DataBitrate: 4000000},
 			ListenOnly: true,
 			Reads: map[string]canbus.ReadChannels{
-				"entry#message": {
-					Index:    chs[0],
-					Channels: map[string]channel.Key{"/rpm": chs[1]},
-				},
+				"entry#message": {Channels: map[string]channel.Key{"/rpm": chs[1]}},
 			},
 			Writes: map[string]canbus.WriteChannel{"target#field": {Channel: chs[2]}},
 		}))

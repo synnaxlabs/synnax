@@ -351,6 +351,9 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
+    /// @brief guards cfg.channels, which set_channels replaces while read filters by
+    /// it.
+    std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
 
     /// @brief custom framing codec.
     Codec codec;
@@ -448,6 +451,9 @@ public:
 private:
     /// @brief decodes the frames of the iterator.
     Codec codec;
+
+    /// @brief the channels that the iterator reads.
+    std::vector<channel::Key> channels;
 
     /// @brief the error that stopped the iterator. Once set, every call returns it
     /// and sends nothing, since the stream may still hold responses to an earlier

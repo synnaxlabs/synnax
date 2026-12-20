@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <fstream>
 #include <functional>
 #include <sstream>
@@ -543,12 +544,28 @@ TEST(CodecTests, GoldenFrames) {
             const auto decoded = ASSERT_NIL_P(
                 dec.decode(from_hex(f["encoded"].get<std::string>()))
             );
-            ASSERT_EQ(decoded.size(), f["series"].size()) << name;
-            for (size_t i = 0; i < decoded.size(); i++) {
-                const auto &want = f["series"][i];
-                const auto &got = decoded.series->at(i);
-                ASSERT_EQ(decoded.channels->at(i), want["key"].get<channel::Key>())
-                    << name;
+            // A clock that the read does not name decodes as a time, not a channel.
+            const auto requested = [&keys](const channel::Key k) {
+                return std::ranges::contains(keys, k);
+            };
+            std::vector<const x::telem::Series *> declared;
+            if (decoded.times != nullptr)
+                for (const auto &t: *decoded.times)
+                    if (!requested(t.series.clock)) declared.push_back(&t.series);
+            ASSERT_EQ(decoded.size() + declared.size(), f["series"].size()) << name;
+            size_t channel = 0;
+            size_t time = 0;
+            for (const auto &want: f["series"]) {
+                const auto key = want["key"].get<channel::Key>();
+                const x::telem::Series *ser = nullptr;
+                if (requested(key)) {
+                    ASSERT_EQ(decoded.channels->at(channel), key) << name;
+                    ser = &decoded.series->at(channel++);
+                } else {
+                    ser = declared.at(time++);
+                    ASSERT_EQ(ser->clock, key) << name;
+                }
+                const auto &got = *ser;
                 ASSERT_EQ(
                     got.data_type().name(),
                     want.value(
@@ -864,7 +881,16 @@ TEST(CodecTimes, WritesTimeUnderIndexOfOpen) {
     EXPECT_EQ(encode_one(by_group, {4}, {4, 10}), encode_one(by_key, {}, {4, 10}));
 }
 
-/// @brief it should decode a time sent by group as a series under its clock key.
+/// @returns the time of clock in fr, or null when fr holds none.
+const x::telem::Series *time_of(const x::telem::Frame &fr, const std::uint32_t clock) {
+    if (fr.times == nullptr) return nullptr;
+    for (const auto &t: *fr.times)
+        if (t.series.clock == clock) return &t.series;
+    return nullptr;
+}
+
+/// @brief it should decode a time sent by group as the time of its clock, and not as a
+/// channel the read did not name.
 TEST(CodecTimes, RoundTrip) {
     Codec enc({10}, {x::telem::FLOAT32_T});
     Codec dec({10}, {x::telem::FLOAT32_T});
@@ -874,9 +900,98 @@ TEST(CodecTimes, RoundTrip) {
     std::vector<uint8_t> out;
     ASSERT_NIL(enc.encode(fr, out, {5}));
     const auto got = ASSERT_NIL_P(dec.decode(out));
+    ASSERT_FALSE(got.contains(5));
+    ASSERT_EQ(got.size(), 1);
+    const auto *time = time_of(got, 5);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), 7);
+    EXPECT_EQ(got.times->at(0).group, x::telem::NO_GROUP);
+    EXPECT_EQ(got.at<float>(10, 0), 1);
+}
+
+/// @brief returns what a decoder of a read of requested gets for frame, sent by a
+/// codec that opens on the keys of frame.
+x::telem::Frame read_back(
+    const std::vector<channel::Key> &requested,
+    const std::vector<x::telem::DataType> &types,
+    const x::telem::Frame &frame
+) {
+    Codec enc(requested, types);
+    Codec dec(requested, types);
+    std::vector<uint8_t> out;
+    EXPECT_NIL(enc.encode(frame, out));
+    return ASSERT_NIL_P(dec.decode(out));
+}
+
+/// @brief it should show a requested index as its channel and as the time of the data
+/// on its clock.
+TEST(CodecTimes, RequestedIndexIsChannelAndTime) {
+    x::telem::Frame fr(2);
+    auto index = stamps({7});
+    index.clock = 5;
+    fr.emplace(5, std::move(index));
+    fr.emplace(10, timed(1, 5));
+    const auto got = read_back(
+        {5, 10},
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        fr
+    );
     ASSERT_TRUE(got.contains(5));
     EXPECT_EQ(got.at<int64_t>(5, 0), 7);
-    EXPECT_EQ(got.at<float>(10, 0), 1);
+    const auto *time = time_of(got, 5);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), 7);
+}
+
+/// @brief it should give the index alone its samples and no time.
+TEST(CodecTimes, IndexAloneHasNoTime) {
+    x::telem::Frame fr(1);
+    auto index = stamps({7});
+    index.clock = 5;
+    fr.emplace(5, std::move(index));
+    const auto got = read_back({5}, {x::telem::TIMESTAMP_T}, fr);
+    EXPECT_EQ(got.at<int64_t>(5, 0), 7);
+    EXPECT_EQ(got.times, nullptr);
+}
+
+/// @brief it should add no index entry to a calculation's streamed frame, which holds
+/// the calculation on a clock that the stream did not name.
+TEST(CodecTimes, CalculationStreamAddsNoIndexEntry) {
+    x::telem::Frame fr(1);
+    fr.emplace(20, timed(3, 5));
+    fr.emplace_time(0, stamps({7}));
+    Codec enc({20}, {x::telem::FLOAT32_T});
+    Codec dec;
+    dec.update_decode_only({20});
+    std::vector<uint8_t> out;
+    ASSERT_NIL(enc.encode(fr, out, {5}));
+    const auto got = ASSERT_NIL_P(dec.decode(out));
+    ASSERT_EQ(*got.channels, std::vector<channel::Key>{20});
+    const auto *time = time_of(got, 5);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), 7);
+}
+
+/// @brief it should show a history read of an index and a calculation on its clock as
+/// the index's channel and the calculation's time.
+TEST(CodecTimes, HistoryReadOfIndexAndCalculation) {
+    x::telem::Frame fr(2);
+    auto index = stamps({7, 8});
+    index.clock = 5;
+    fr.emplace(5, std::move(index));
+    auto calc = x::telem::Series(std::vector<float>{1, 2});
+    calc.clock = 5;
+    fr.emplace(20, std::move(calc));
+    const auto got = read_back(
+        {5, 20},
+        {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        fr
+    );
+    ASSERT_EQ(got.size(), 2);
+    EXPECT_EQ(got.at<int64_t>(5, 1), 8);
+    const auto *time = time_of(got, 5);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(1), 8);
 }
 
 /// @brief it should write each time under the clock at the position of its group,
@@ -891,8 +1006,10 @@ TEST(CodecTimes, MapsGroupsByPositionNotKeyOrder) {
     std::vector<uint8_t> out;
     ASSERT_NIL(enc.encode(fr, out, {9, 5}));
     const auto got = ASSERT_NIL_P(dec.decode(out));
-    EXPECT_EQ(got.at<int64_t>(9, 0), 7);
-    EXPECT_EQ(got.at<int64_t>(5, 0), 8);
+    ASSERT_NE(time_of(got, 9), nullptr);
+    ASSERT_NE(time_of(got, 5), nullptr);
+    EXPECT_EQ(time_of(got, 9)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(got, 5)->at<int64_t>(0), 8);
 }
 
 /// @brief it should encode one frame through two writers, each under its own clocks,
@@ -910,10 +1027,12 @@ TEST(CodecTimes, OneFrameThroughTwoWriters) {
     };
     const auto first = ASSERT_NIL_P(decode_with(5));
     const auto second = ASSERT_NIL_P(decode_with(6));
-    EXPECT_EQ(first.at<int64_t>(5, 0), 7);
-    EXPECT_FALSE(first.contains(6));
-    EXPECT_EQ(second.at<int64_t>(6, 0), 7);
-    EXPECT_FALSE(second.contains(5));
+    ASSERT_NE(time_of(first, 5), nullptr);
+    EXPECT_EQ(time_of(first, 5)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(first, 6), nullptr);
+    ASSERT_NE(time_of(second, 6), nullptr);
+    EXPECT_EQ(time_of(second, 6)->at<int64_t>(0), 7);
+    EXPECT_EQ(time_of(second, 5), nullptr);
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
 }

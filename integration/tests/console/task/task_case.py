@@ -240,18 +240,22 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         for server in self.client.opcua.servers.retrieve(name=[name]):
             bindings = [*server.reads, *server.writes, *server.unresolved]
             keys.update(b.channel for b in bindings)
-            keys.update(
-                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
-            )
+            read_keys = [r.channel for r in server.reads] + [
+                u.channel for u in server.unresolved if u.kind == "read"
+            ]
+            keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
         for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
-            keys.update(r.channel for r in modbus_server.reads)
-            keys.update(r.index for r in modbus_server.reads)
+            read_keys = [r.channel for r in modbus_server.reads]
+            keys.update(read_keys)
+            keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
             keys.update(w.channel for w in modbus_server.writes)
         self.delete_test_servers()
         for tcp_server in self.client.tcp.servers.retrieve(name=[name]):
-            for read in tcp_server.reads.values():
-                keys.add(read.index)
-                keys.update(read.channels.values())
+            read_keys = [
+                k for read in tcp_server.reads.values() for k in read.channels.values()
+            ]
+            keys.update(read_keys)
+            keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
             keys.update(w.channel for w in tcp_server.writes.values())
         keys.discard(0)
         delete_channels(self.client, list(keys))

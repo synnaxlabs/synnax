@@ -121,7 +121,6 @@ var _ = Describe("Service", func() {
 				Query:  query,
 			},
 			Pointer: pointer,
-			Index:   key(1),
 			Channel: key(2),
 		}
 	}
@@ -218,10 +217,6 @@ var _ = Describe("Service", func() {
 				Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
 					To(MatchError(validate.ErrValidation))
 			},
-			Entry("a read index", func(s *server.Server) channel.Key {
-				s.Reads = []server.Read{read("/now", "/t")}
-				return key(1)
-			}),
 			Entry("a read channel", func(s *server.Server) channel.Key {
 				s.Reads = []server.Read{read("/now", "/t")}
 				return key(2)
@@ -369,20 +364,6 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
 
-		It("Should refuse a read that duplicates another read", func(ctx SpecContext) {
-			s := newServer()
-			second := read("now", "/t", http.QueryParam{Parameter: "a", Value: "1"})
-			second.Channel = key(6)
-			s.Reads = []server.Read{
-				read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
-				second,
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("duplicates the read")),
-			))
-		})
-
 		DescribeTable("Should reject a malformed header or query parameter",
 			func(
 				ctx SpecContext,
@@ -481,7 +462,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Writes[1].Request.Path).To(Equal("/valve/"))
 		})
 
-		It("Should accept bindings that differ only in method, query, or index", func(
+		It("Should accept bindings that differ only in method, query, or channel", func(
 			ctx SpecContext,
 		) {
 			s := newServer()
@@ -492,8 +473,7 @@ var _ = Describe("Service", func() {
 			}
 			post := read("/now", "/t")
 			post.Request.Method = http.MethodPost
-			reindexed := read("/now", "/t")
-			reindexed.Index = key(5)
+			rebound := read("/now", "/t")
 			s.Reads = []server.Read{
 				read("/now", "/t"),
 				bound(post, 6),
@@ -501,7 +481,7 @@ var _ = Describe("Service", func() {
 					read("/now", "/t", http.QueryParam{Parameter: "a", Value: "1"}),
 					7,
 				),
-				bound(reindexed, 8),
+				bound(rebound, 8),
 			}
 			put := write("/valve", key(9))
 			put.Key = "put"

@@ -48,6 +48,24 @@ var _ = Describe("MigrateReadConfig", func() {
 		}))
 	})
 
+	It("Should make the index field of each message its time field", func(
+		ctx SpecContext,
+	) {
+		field := uuid.New()
+		old := v2.ReadConfig{Entries: []v2.ReadEntry{{Variant: v2.PlainReadEntry{
+			Topic: "plant/a",
+			Messages: []icdv0.ReadMessage{{
+				Message:  uuid.New(),
+				Index:    &field,
+				Bindings: []icdv0.ReadBinding{{Field: field, Channel: 7}},
+			}},
+		}}}}
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, old))
+		plain, ok := cfg.Entries[0].Variant.(v3.PlainReadEntry)
+		Expect(ok).To(BeTrue())
+		Expect(plain.Messages[0].Time).To(HaveValue(Equal(field)))
+	})
+
 	It("Should keep the inline entries", func(ctx SpecContext) {
 		inline := &v2.InlineRead{Entries: []v2.InlineEntry{{Topic: "plant/a"}}}
 		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{Inline: inline}))
@@ -133,6 +151,47 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(plain.Messages).To(HaveLen(1))
 		Expect(plain.Messages[0].Message).To(Equal(ic.Messages[0].Key))
 		Expect(plain.Messages[0].Bindings[0].Channel).To(Equal(channel.Key(7)))
+	})
+
+	It("Should make the index field of an inline entry the time field", func(
+		ctx SpecContext,
+	) {
+		cfg := v3.ReadConfig{Inline: &v3.InlineRead{Entries: []v3.InlineEntry{{
+			At:    0,
+			Topic: "plant/a",
+			Index: "t",
+			Fields: []v3.ReadField{
+				{
+					Key:        "t",
+					Name:       "time",
+					Pointer:    "/time",
+					DataType:   telem.TimestampT,
+					TimeFormat: new(payload.TimeFormatUnixSec),
+				},
+				{
+					Key:      "f1",
+					Name:     "level",
+					Channel:  7,
+					Pointer:  "/level",
+					DataType: telem.Float64T,
+				},
+			},
+		}}}}
+		ic, ok := MustSucceed2(v3.ResolveReadConfig(
+			ctx,
+			nil,
+			channels,
+			"Plant",
+			&cfg,
+			enumeration.NewPendingInterner().Intern,
+			func(_, _ string) {},
+		))
+		Expect(ok).To(BeTrue())
+		plain, isPlain := cfg.Entries[0].Variant.(v3.PlainReadEntry)
+		Expect(isPlain).To(BeTrue())
+		p, isJSON := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		Expect(isJSON).To(BeTrue())
+		Expect(plain.Messages[0].Time).To(HaveValue(Equal(p.Fields[0].Base().Key)))
 	})
 
 	It("Should give a field with enum values states, and note a change to them at "+

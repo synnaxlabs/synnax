@@ -106,22 +106,16 @@ class OPCUAReadArray(OPCUAReadTaskCase):
 
 
 class OPCUAReadTimestamp(OPCUAReadTaskCase):
-    """Test reading server timestamps as the task index (is_index)."""
+    """Test timing a read task by the timestamps that a server node gives."""
 
     task_name = "OPCUA Read Timestamp"
     sampling: sy.opcua.Sampling = sy.opcua.ArraySampling(size=5)
+    time_node: sy.opcua.TimeNode | None = sy.opcua.TimeNode(node_id="NS=2;I=7")
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.opcua.ReadChannel]:
         idx = create_index(client, "opcua_timestamp_index")
         return [
-            sy.opcua.ReadChannel(
-                channel=idx.key,
-                node_id="NS=2;I=7",
-                data_type=sy.DataType.TIMESTAMP,
-                is_index=True,
-            ),
-        ] + [
             sy.opcua.ReadChannel(
                 channel=create_channel(
                     client,
@@ -136,9 +130,9 @@ class OPCUAReadTimestamp(OPCUAReadTaskCase):
         ]
 
     def test_reconfigure_rate(self) -> None:
-        """With server timestamps as index, the array size is controlled by the
+        """With the time from a server node, the array size is controlled by the
         simulator, not the task's sample_rate."""
-        self.log("Skipping: test_reconfigure_rate (server-timestamped index)")
+        self.log("Skipping: test_reconfigure_rate (server-timed task)")
 
 
 class OPCUAReadMixed(OPCUAReadTaskCase):

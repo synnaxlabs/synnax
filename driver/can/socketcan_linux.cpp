@@ -11,12 +11,16 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <future>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -24,6 +28,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <linux/can.h>
@@ -570,6 +575,42 @@ int set_up(const Fd &fd, const int index, const bool up) {
         return -static_cast<const nlmsgerr *>(NLMSG_DATA(h))->error;
     return EBADMSG;
 }
+
+/// @returns the first line of the file at path, or nothing when it is missing or empty.
+std::optional<std::string> first_line(const std::filesystem::path &path) {
+    std::ifstream in(path);
+    std::string line;
+    if (!std::getline(in, line) || line.empty()) return std::nullopt;
+    return line;
+}
+
+/// @returns the number that the file at path holds, or nothing when it holds none.
+std::optional<int> number(const std::filesystem::path &path) {
+    const auto line = first_line(path);
+    if (!line.has_value()) return std::nullopt;
+    int value = 0;
+    const auto *end = line->data() + line->size();
+    const auto [ptr, ec] = std::from_chars(line->data(), end, value);
+    if (ec != std::errc{} || ptr != end) return std::nullopt;
+    return value;
+}
+
+/// @brief sets the product name and the serial number of iface from the USB device
+/// under root that holds device. It leaves them absent when no USB device holds it.
+void describe(
+    const std::filesystem::path &root,
+    std::filesystem::path device,
+    Interface &iface
+) {
+    std::error_code ec;
+    for (; device != root && device.has_relative_path();
+         device = device.parent_path()) {
+        if (!std::filesystem::exists(device / "idVendor", ec)) continue;
+        iface.product = first_line(device / "product");
+        iface.serial = first_line(device / "serial");
+        return;
+    }
+}
 }
 
 std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name) {
@@ -655,7 +696,52 @@ int restart(const int index) {
     return set_up(fd, index, true);
 }
 
+std::pair<std::vector<Interface>, x::errors::Error>
+list(const std::filesystem::path &sys) {
+    namespace fs = std::filesystem;
+    const auto failed = [](const std::error_code &ec) {
+        return transport::error(
+            transport::CRITICAL_ERROR,
+            "failed to read `/sys/class/net`",
+            ec
+        );
+    };
+    std::error_code ec;
+    const auto root = fs::canonical(sys, ec);
+    if (ec) return {{}, failed(ec)};
+    std::vector<std::pair<int, Interface>> found;
+    fs::directory_iterator it(root / "class" / "net", ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto &dir = it->path();
+        if (number(dir / "type") != ARPHRD_CAN) continue;
+        Interface iface{
+            .adapter = synnax::can::bus::SocketcanAdapter{
+                .interface = dir.filename().string(),
+            },
+        };
+        std::error_code device_ec;
+        if (const auto device = fs::canonical(dir / "device", device_ec); !device_ec)
+            describe(root, device, iface);
+        const auto index = number(dir / "ifindex");
+        found.emplace_back(
+            index.value_or(std::numeric_limits<int>::max()),
+            std::move(iface)
+        );
+    }
+    if (ec) return {{}, failed(ec)};
+    std::ranges::stable_sort(found, {}, &std::pair<int, Interface>::first);
+    std::vector<Interface> interfaces;
+    interfaces.reserve(found.size());
+    for (auto &[_, iface]: found)
+        interfaces.push_back(std::move(iface));
+    return {std::move(interfaces), x::errors::NIL};
+}
+
 Backend::Backend(Calls calls): calls(std::move(calls)) {}
+
+std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
+    return socketcan::list("/sys");
+}
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {

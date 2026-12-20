@@ -185,9 +185,9 @@ public:
                     break;
                 }
             if (!read) continue;
-            x::telem::Frame in;
-            for (const auto [key, series]: frame)
-                if (reads.contains(key)) in.emplace(key, series.shallow_copy());
+            const auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
+                return reads.contains(key);
+            });
             for (auto [key, series]: rt->compute(in))
                 frame.emplace(key, std::move(series));
         }

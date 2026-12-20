@@ -450,7 +450,6 @@ var _ = Describe("Service", func() {
 							Path:   "/weather",
 						},
 						Pointer: "/temp",
-						Index:   chs[0],
 						Channel: chs[1],
 					},
 				}

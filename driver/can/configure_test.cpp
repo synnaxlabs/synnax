@@ -36,6 +36,7 @@
 #include "driver/can/can.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
+#include "driver/can/scan_task.h"
 #include "driver/can/testutil.h"
 #include "driver/task/task.h"
 
@@ -410,5 +411,26 @@ TEST_F(CANConfigure, RefusesReadOfFDMessageOnBusWithNoFD) {
         "message m0 of ICD " + ic.name + " is a CAN FD frame, but CAN bus " +
             this->dev.name + " has no CAN FD"
     );
+}
+
+/// @brief it should put one internal scan task on the rack, and no second one when the
+/// Driver starts again.
+TEST_F(CANConfigure, CreatesOneScanTask) {
+    const auto host = ASSERT_NIL_P(this->client->racks.retrieve(this->rack));
+    this->cancel.start();
+    const auto first = this->factory
+                           ->configure_initial_tasks(this->ctx, host, this->cancel);
+    const auto second = this->factory
+                            ->configure_initial_tasks(this->ctx, host, this->cancel);
+    this->cancel.stop();
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_NE(first.front().second, nullptr);
+    EXPECT_TRUE(second.empty());
+    const auto tasks = ASSERT_NIL_P(
+        host.tasks.retrieve(synnax::task::Where{.type = SCAN_TASK_TYPE})
+    );
+    ASSERT_EQ(tasks.size(), 1);
+    EXPECT_EQ(tasks.front().name, SCAN_TASK_NAME);
+    EXPECT_TRUE(tasks.front().internal);
 }
 }
