@@ -14,6 +14,7 @@ import { bindingDataType, converts, defaultDataType } from "@/platform/icd/dataT
 import { kindOf } from "@/platform/icd/inferred";
 import {
   type Field,
+  fillsOnRead,
   givesTime,
   type Messages,
   readFields,
@@ -204,14 +205,19 @@ const planMessage = (
       if (ch != null && converts(f, ch.dataType.toString())) return false;
       return !new DataType(defaultDataType(f)).isVariable;
     });
+  // A field other than the time field keeps an index channel that no other message
+  // writes, and times the channels on that index. The Core refuses one with a constant
+  // default.
+  const timesIndex = (f: Field, ch: channel.Channel): boolean =>
+    ch.isIndex &&
+    !onTaken(ch) &&
+    !("type" in f && f.type === "timestamp" && fillsOnRead(f));
   // An edit of the field's kind or index role since the last deploy, or a streamed
-  // field that the message now stores, needs a new channel. A field other than the
-  // time field keeps an index channel that no other message writes: it times the
-  // channels on that index.
+  // field that the message now stores, needs a new channel.
   const stale = (f: Field, ch?: channel.Channel): ch is channel.Channel =>
     ch != null &&
     (!converts(f, ch.dataType.toString()) ||
-      (ch.isIndex !== (f.key === index) && !(ch.isIndex && !onTaken(ch))) ||
+      (ch.isIndex !== (f.key === index) && !timesIndex(f, ch)) ||
       (indexed && ch.virtual));
   const planned = fields.map((f, i): MessageField => {
     const binding = bindingOf(f);
