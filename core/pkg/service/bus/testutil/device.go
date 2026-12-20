@@ -97,6 +97,20 @@ func (t deviceTasks) hashes(ctx context.Context) map[string]string {
 	return out
 }
 
+// expectChanged applies set to the device and expects it to change the config hash of
+// each task.
+func (t deviceTasks) expectChanged(ctx context.Context, set patch.Set) {
+	ginkgo.GinkgoHelper()
+	before := t.hashes(ctx)
+	gomega.Expect(before).To(gomega.HaveLen(len(t.Stores)))
+	t.edit(ctx, set)
+	after := t.hashes(ctx)
+	for typ, hash := range before {
+		gomega.Expect(after).
+			To(gomega.HaveKeyWithValue(typ, gomega.Not(gomega.Equal(hash))))
+	}
+}
+
 // DescribeDeviceEdits describes what an edit to a device does to the config hash of the
 // tasks on it. connection is an edit to how the Driver connects to the device that
 // Devices.Create creates. open runs before each spec, after the suite setup.
@@ -113,14 +127,19 @@ func DescribeDeviceEdits(
 
 		ginkgo.It("Should change the config hash of each task on a device when the "+
 			"connection of the device changes", func(ctx ginkgo.SpecContext) {
-			before := tasks.hashes(ctx)
-			gomega.Expect(before).To(gomega.HaveLen(len(tasks.Stores)))
-			tasks.edit(ctx, connection)
-			after := tasks.hashes(ctx)
-			for typ, hash := range before {
-				gomega.Expect(after).
-					To(gomega.HaveKeyWithValue(typ, gomega.Not(gomega.Equal(hash))))
-			}
+			tasks.expectChanged(ctx, connection)
+		})
+
+		ginkgo.It("Should change the config hash of each task on a device when the "+
+			"device moves to another rack", func(ctx ginkgo.SpecContext) {
+			other := rack.Rack{Name: "Other"}
+			gomega.Expect(tasks.Services.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return tasks.Services.Rack.NewWriter(tx).Create(ctx, &other)
+			})).To(gomega.Succeed())
+			tasks.expectChanged(
+				ctx,
+				patch.Set{Path: []string{"rack"}, Value: other.Key},
+			)
 		})
 
 		ginkgo.It("Should keep the config hash of each task on a device when the name "+

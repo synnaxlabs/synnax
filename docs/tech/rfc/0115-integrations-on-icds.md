@@ -134,11 +134,11 @@ three times, then reports an error status.
 A serial, TCP, or UDP task also hashes the `framing` of each ICD it uses, because
 framing changes how the task splits its stream.
 
-A bus, HTTP, or Modbus task also hashes how the Driver connects to its device, because
-the Driver reads the device only when it configures the task. A rename of the device
-does not change the hash. A secret adds only the time its value last changed, never the
-value. MQTT and Kafka tasks do not hash the broker or cluster: they read it each time
-they open.
+A bus, HTTP, or Modbus task also hashes which Driver connects to its device, and how,
+because the Driver reads the device only when it configures the task. A rename of the
+device does not change the hash. A secret adds only the time its value last changed,
+never the value. MQTT and Kafka tasks do not hash the broker or cluster: they read it
+each time they open.
 
 ### 3.2 Codecs
 

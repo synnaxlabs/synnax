@@ -19,9 +19,9 @@ import (
 // HashedTables returns the tables of the records that Service.Hash reads.
 func HashedTables() []string { return []string{tableName} }
 
-// Hash writes to h how the Driver connects to the server with key, read through snap,
-// so an edit to the connection changes the hash and any other edit does not. It writes
-// only that the server is absent when key is nil or no server has it.
+// Hash writes to h which Driver connects to the server with key, and how, read through
+// snap, so an edit to the connection changes the hash and any other edit does not. It
+// writes only that the server is absent when key is nil or no server has it.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -29,7 +29,7 @@ func (s *Service) Hash(
 	key *Key,
 ) error {
 	_, err := s.table.HashEntry(ctx, snap, h, key, func(srv *Server) {
-		srv.Rack, srv.Name, srv.Status, srv.Group = 0, "", nil, nil
+		srv.Name, srv.Status, srv.Group = "", nil, nil
 		srv.Reads, srv.Writes = nil, nil
 	})
 	return err

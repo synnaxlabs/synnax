@@ -22,10 +22,10 @@ import (
 // the certificates and secrets that they connect with.
 func HashedTables() []string { return append(certificate.HashedTables(), tableName) }
 
-// Hash writes to h how the Driver connects to the server with key, read through snap,
-// with the certificates and secrets it connects with, so an edit to the connection
-// changes the hash and any other edit does not. It writes only that the server is
-// absent when key is nil or no server has it.
+// Hash writes to h which Driver connects to the server with key, and how, read through
+// snap, with the certificates and secrets it connects with, so an edit to the
+// connection changes the hash and any other edit does not. It writes only that the
+// server is absent when key is nil or no server has it.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -33,7 +33,7 @@ func (s *Service) Hash(
 	key *Key,
 ) error {
 	srv, err := s.table.HashEntry(ctx, snap, h, key, func(srv *Server) {
-		srv.Rack, srv.Name, srv.Status, srv.Group = 0, "", nil, nil
+		srv.Name, srv.Status, srv.Group = "", nil, nil
 		srv.Reads, srv.Writes = nil, nil
 	})
 	if err != nil || srv == nil {
