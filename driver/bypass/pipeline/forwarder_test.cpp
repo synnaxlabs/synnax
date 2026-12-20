@@ -5138,11 +5138,13 @@ SegmentHeader made_header() {
 TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
     const auto server = std::make_shared<GatedFactory>();
     auto closes = std::make_shared<std::atomic<int>>(0);
+    auto opens = std::make_shared<std::atomic<int>>(0);
     constexpr auto skew = 100 * x::telem::MILLISECOND;
     Forwarder forwarder(
         server,
         {.channels = {1, MADE_INDEX}, .auto_index = true},
         {.commit_frames = 1,
+         .on_open = [opens] { ++*opens; },
          .on_close = [closes] { ++*closes; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
@@ -5150,6 +5152,7 @@ TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
          .core_stamped = {MADE_INDEX},
          .skew = [skew](bool) { return std::optional(skew); }}
     );
+    ASSERT_EVENTUALLY_EQ(opens->load(), 1);
     server->allow(1);
     ASSERT_NIL(forwarder.write(made(0, 1'000'000'000)));
     ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
@@ -5173,10 +5176,12 @@ TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
 TEST_F(ForwarderSpoolTest, KeepsAnIndexWhoseTimeTheTaskSupplied) {
     const auto server = std::make_shared<GatedFactory>();
     const auto made_now = std::make_shared<std::vector<std::uint32_t>>();
+    auto opens = std::make_shared<std::atomic<int>>(0);
     Forwarder forwarder(
         server,
         {.channels = {1, MADE_INDEX}, .auto_index = true},
         {.commit_frames = 1,
+         .on_open = [opens] { ++*opens; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = this->spool,
          .segment_header = made_header(),
@@ -5184,6 +5189,7 @@ TEST_F(ForwarderSpoolTest, KeepsAnIndexWhoseTimeTheTaskSupplied) {
          .made = made_now,
          .skew = [](bool) { return std::optional(x::telem::SECOND); }}
     );
+    ASSERT_EVENTUALLY_EQ(opens->load(), 1);
     server->allow(1000);
     *made_now = {};
     ASSERT_NIL(forwarder.write(made(0, 1'000'000'000)));
