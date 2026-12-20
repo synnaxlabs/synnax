@@ -588,41 +588,39 @@ describe("Schematic.Node.BUILTINS", () => {
 
     describe("ISO set", () => {
       const ISO_BODY = ".pluto-iso__body";
-      // The light theme shows the white of the gray fill as black, at 55%.
-      const GRAY = color.construct("#0000008c");
 
       it.each<[string, number, Custom.Paint[]]>([
-        ["iso_valve", 0, [{}]],
-        ["iso_valve", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_pump", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_agitator", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_helical_agitator", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        ["iso_thruster", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        ["iso_valve", 0, [{ stroke: RED }]],
+        ["iso_valve", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
+        ["iso_pump", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
+        ["iso_agitator", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
+        [
+          "iso_helical_agitator",
+          1,
+          [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }],
+        ],
+        [
+          "iso_solenoid_valve",
+          1,
+          [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }],
+        ],
+        ["iso_thruster", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
         [
           "iso_normally_open_solenoid_valve",
           0,
-          [{}, { selectors: [".pluto-body"], fill: GRAY }],
+          [{ stroke: RED }, { selectors: [".pluto-body"], fill: RED }],
         ],
         [
           "iso_normally_open_solenoid_valve",
           1,
-          [{}, { selectors: [".pluto-solenoid-valve__coil"], fill: GRAY }],
+          [{ stroke: RED }, { selectors: [".pluto-solenoid-valve__coil"], fill: RED }],
         ],
       ])(
-        "should show the state of %s at %d in gray, not its entry colors",
+        "should fill %s at %d in the node color, not its entry colors",
         async (name, value, paints) => {
-          await expectPaints(name, value, paints);
+          await expectPaints(name, value, paints, RED);
         },
       );
-
-      it("should stroke an open ISO valve in the node color, body gray", async () => {
-        await expectPaints(
-          "iso_solenoid_valve",
-          1,
-          [{ stroke: RED }, { selectors: [ISO_BODY], fill: GRAY }],
-          RED,
-        );
-      });
 
       it("should draw a shut ISO valve in the node color", async () => {
         await expectPaints("iso_solenoid_valve", 0, [{ stroke: RED }], RED);

@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { color } from "@synnaxlabs/x";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -22,15 +21,8 @@ const DETAIL = "pluto--detail";
 const ACTIVE = "active";
 const VALUE = "value";
 
-/**
- * GRAY fills the body of an ISO symbol while it is active. A built-in shows white as
- * the theme's brightest ink, and at 55% that ink reads as a mid gray on the ground of
- * either theme.
- */
-const GRAY: schematic.symbol.Paint = {
-  type: "color",
-  value: { type: "fixed", value: color.construct("#ffffff8c") },
-};
+/** ON is how strong the body of an active symbol fills: as an open valve does. */
+const ON = 0.4;
 
 const BODY_PART: schematic.symbol.Part = {
   key: "body",
@@ -95,26 +87,34 @@ const encloses = (sub: string): boolean => {
   return Math.hypot(x - sx, y - sy) < 0.05;
 };
 
-// fill puts a shape in the body, filled with the ground, keeping its classes.
-const fill = (tag: string, attrs: string, end: string): string => {
+// fill puts a shape in the body, filled with the ground, keeping its classes. The body
+// of a symbol that shows its state is empty until a look tints it, over a copy of the
+// shape that holds the ground.
+const fill = (tag: string, attrs: string, end: string, shows: boolean): string => {
   const classed = /\sclass="/.test(attrs)
     ? attrs.replace(/\sclass="/, ` class="${BODY} `)
     : `${attrs} class="${BODY}"`;
-  return `<${tag}${classed} fill="${Sketch.GROUND}"${end === "/" ? " /" : ""}>`;
+  const close = end === "/" ? " /" : "";
+  if (!shows) return `<${tag}${classed} fill="${Sketch.GROUND}"${close}>`;
+  const ground = attrs.replace(/\s(class|stroke-width)="[^"]*"/g, "");
+  return (
+    `<${tag}${ground} fill="${Sketch.GROUND}" stroke-width="0" />` +
+    `<${tag}${classed} fill="none" fill-opacity="${ON}"${close}>`
+  );
 };
 
 /**
  * restyle returns one of Pluto's drawings in the look of the ISO set. Each part of a
  * shape that bounds an area, sets no fill of its own, and is not a detail line fills
- * with the ground and joins the body, which fills gray while the symbol is active. A
+ * with the ground and joins the body, which fills while the symbol is active. A
  * path splits into the subpaths that bound an area and the strokes that do not, so a
  * casing fills and the lines on it stay lines. Solid shapes keep the symbol's color.
  */
-const restyle = (svg: string): string =>
+const restyle = (svg: string, shows: boolean): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
     if (/\sfill=/.test(attrs) || attrs.includes(DETAIL) || tag === "polyline")
       return shape;
-    if (tag !== "path") return fill(tag, attrs, end);
+    if (tag !== "path") return fill(tag, attrs, end, shows);
     const subpaths = (/\sd="([^"]*)"/.exec(attrs)?.[1] ?? "")
       .split(/(?=[Mm])/)
       .map((sub) => sub.trim())
@@ -124,11 +124,11 @@ const restyle = (svg: string): string =>
     if (area.length === 0) return shape;
     const withD = (d: string[]): string =>
       attrs.replace(/\sd="[^"]*"/, ` d="${d.join("")}"`);
-    if (strokes.length === 0 || end !== "/") return fill(tag, attrs, end);
-    return `${fill(tag, withD(area), end)}<${tag}${withD(strokes)} />`;
+    if (strokes.length === 0 || end !== "/") return fill(tag, attrs, end, shows);
+    return `${fill(tag, withD(area), end, shows)}<${tag}${withD(strokes)} />`;
   });
 
-/** @returns a look that fills part gray while the active state is value. */
+/** @returns a look that fills part in the symbol's color while active is value. */
 export const createFill = (
   value: number,
   part: string = BODY_PART.key,
@@ -136,7 +136,7 @@ export const createFill = (
   key: part,
   part,
   when: { type: "equals", state: ACTIVE, values: [value] },
-  fill: GRAY,
+  fill: Custom.NODE,
 });
 
 export interface CreateParams extends Pick<
@@ -155,9 +155,9 @@ export interface CreateParams extends Pick<
 /**
  * @returns the spec of an ISO symbol: Pluto's own drawing in the symbol's color, filled
  * with the ground. A symbol with a family takes its states, commands, and click, and
- * shows its state with a gray fill in place of the colors of its entries, so its
- * drawing needs a shape that bounds an area. Its detail lines are a part that a copy of
- * it can paint.
+ * shows its state with a fill in that color in place of the colors of its entries, so
+ * its drawing needs a shape that bounds an area. Its detail lines are a part that a
+ * copy of it can paint.
  */
 export const create = ({
   svg,
@@ -166,9 +166,9 @@ export const create = ({
   fills,
   ...rest
 }: CreateParams): schematic.symbol.Spec => {
-  const markup = restyle(svg);
-  const solid = markup.includes(Custom.SOLID);
   const shows = family != null;
+  const markup = restyle(svg, shows);
+  const solid = markup.includes(Custom.SOLID);
   return Custom.createBuiltin({
     ...rest,
     svg: markup,

@@ -125,15 +125,44 @@ describe("Iso", () => {
   });
 
   describe("look", () => {
+    const STATEFUL = Object.entries(Iso.BUILTINS)
+      .filter(([, spec]) => spec.states.some((s) => s.key === "active"))
+      .map(([name]) => name);
     const shapes = (name: string, selector: string): Element[] => [
       ...parse(specOf(name).drawing.markup).querySelectorAll(selector),
     ];
 
-    it("should fill each shape that sets no fill with the ground", () => {
-      const filled = shapes("iso_needle_valve", "path:not(.pluto--solid)");
-      expect(filled.length).toBeGreaterThan(0);
-      for (const el of filled)
+    it("should fill the body of a symbol with no state with the ground", () => {
+      const body = shapes("iso_flowmeter_general", ".pluto-iso__body");
+      expect(body.length).toBeGreaterThan(0);
+      for (const el of body)
         expect(el.getAttribute("fill")).toBe("var(--pluto-gray-l0)");
+    });
+
+    it.each(STATEFUL)(
+      "should tint the body of %s at 40% over a copy that holds the ground",
+      (name) => {
+        const body = shapes(name, ".pluto-iso__body");
+        expect(body.length).toBeGreaterThan(0);
+        for (const el of body) {
+          expect(el.getAttribute("fill")).toBe("none");
+          expect(el.getAttribute("fill-opacity")).toBe("0.4");
+          const ground = el.previousElementSibling;
+          expect(ground?.tagName).toBe(el.tagName);
+          expect(ground?.getAttribute("d")).toBe(el.getAttribute("d"));
+          expect(ground?.getAttribute("fill")).toBe("var(--pluto-gray-l0)");
+          expect(ground?.getAttribute("stroke-width")).toBe("0");
+          expect(ground?.hasAttribute("class")).toBe(false);
+        }
+      },
+    );
+
+    it.each(STATEFUL)("should fill %s in the symbol color alone", (name) => {
+      const fills = specOf(name).looks.flatMap((l) =>
+        l.when != null && l.fill != null ? [l.fill] : [],
+      );
+      expect(fills.length).toBeGreaterThan(0);
+      for (const fill of fills) expect(fill).toEqual({ type: "node" });
     });
 
     it.each(Object.keys(Iso.BUILTINS))(
@@ -187,16 +216,7 @@ describe("Iso", () => {
       },
     );
 
-    it.each(["iso_agitator", "iso_helical_agitator"])(
-      "should draw the body of %s, an open line, with no stroke of its own",
-      (name) => {
-        const [body, ...rest] = shapes(name, ".pluto-iso__body");
-        expect(rest).toEqual([]);
-        expect(body.getAttribute("stroke-width")).toBe("0");
-      },
-    );
-
-    it("should leave the open blade of an agitator unfilled", () => {
+    it("should leave the shaft of an agitator unfilled", () => {
       const strokes = shapes("iso_agitator", "path").filter(
         (el) => !/[Zz]\s*$/.test(el.getAttribute("d") ?? ""),
       );
@@ -205,7 +225,7 @@ describe("Iso", () => {
     });
 
     it("should put each shape that it fills in the body, keeping its classes", () => {
-      const [body] = shapes("iso_normally_open_solenoid_valve", "path");
+      const [body] = shapes("iso_normally_open_solenoid_valve", "path.pluto-iso__body");
       expect(body.getAttribute("class")).toBe("pluto-iso__body pluto-body");
       expect(shapes("iso_pump", ".pluto-iso__body").map((el) => el.tagName)).toEqual([
         "circle",

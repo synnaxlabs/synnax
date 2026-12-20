@@ -8,15 +8,9 @@
   License, use of this software will be governed by the Apache License, Version 2.0,
   included in the file licenses/APL.txt.
   -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 87 87">
-  <!-- The blades below, closed and with no stroke. They fill while the agitator is on. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 87 87" stroke-linejoin="round">
   <path
-        d="M5.375 36L70.8204 48.7138C74.0584 49.3428 74.0573 53.9765 70.8189 54.6039L14.7952 65.4584C11.5729 66.0827 11.5494 70.6856 14.7651 71.3429L81.5208 84.9873Z"
-        stroke-width="0"
+        d="M7.117 39.514L51.36 48.171A1.2 1.2 0 0 1 51.436 50.508L32.209 55.598A10.4 10.4 0 0 0 32.874 75.858L77.117 84.514A4.6 4.6 0 0 0 78.883 75.486L34.64 66.829A1.2 1.2 0 0 1 34.564 64.492L53.791 59.402A10.4 10.4 0 0 0 53.126 39.142L8.883 30.486A4.6 4.6 0 0 0 7.117 39.514Z"
     />
-  <line x1="43" y1="1" x2="43" y2="60" stroke-linecap="round" />
-  <path
-        d="M5.375 36L70.8204 48.7138C74.0584 49.3428 74.0573 53.9765 70.8189 54.6039L14.7952 65.4584C11.5729 66.0827 11.5494 70.6856 14.7651 71.3429L81.5208 84.9873"
-        stroke-linecap="round"
-    />
+  <path d="M43 1V37.2" stroke-linecap="round" />
 </svg>
