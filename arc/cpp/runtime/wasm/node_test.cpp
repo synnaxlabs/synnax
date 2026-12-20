@@ -36,6 +36,7 @@
 #include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/stateful/stateful.h"
 #include "arc/cpp/stl/strings/strings.h"
+#include "arc/cpp/stl/testutil/testutil.h"
 #include "arc/cpp/stl/time/time.h"
 
 namespace arc::runtime {
@@ -104,16 +105,27 @@ std::pair<synnax::channel::Channel, synnax::channel::Channel> create_indexed_pai
     return {idx, ch};
 }
 
-/// @brief opens the state of mod with the given channels.
+/// @brief returns a channel state over digests, with each channel an output.
+std::shared_ptr<stl::channels::State>
+channel_state_of(const std::vector<state::ChannelDigest> &digests) {
+    return std::make_shared<stl::channels::State>(
+        digests,
+        stl::testutil::groups_of(digests)
+    );
+}
+
+/// @brief opens the state of mod with the given channels, each an output.
 std::shared_ptr<state::State> open_state(
     const arc::program::Program &mod,
     std::vector<state::ChannelDigest> channels = {}
 ) {
+    auto groups = stl::testutil::groups_of(channels);
     return ASSERT_NIL_P(
         state::State::open(
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
-                .channels = std::move(channels)
+                .channels = std::move(channels),
+                .groups = std::move(groups),
             },
             arc::runtime::errors::noop_handler
         )
@@ -948,7 +960,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
                                " + 2\n}\ntrue => main()";
     auto mod = testutil::compile_text(client, source);
     auto str_st = std::make_shared<stl::strings::State>();
-    auto channel_st = std::make_shared<stl::channels::State>(
+    auto channel_st = channel_state_of(
         std::vector<stl::channels::Digest>{
             {count_idx.key, x::telem::TIMESTAMP_T, 0},
             {count_ch.key, x::telem::INT64_T, count_idx.key},
@@ -1361,7 +1373,7 @@ func counter() {trigger i64} i64 {
 
     auto mod = testutil::compile_text(client, source);
 
-    auto channel_st = std::make_shared<stl::channels::State>(
+    auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
             {index_ch.key, x::telem::TIMESTAMP_T, 0},
             {trigger_ch.key, x::telem::INT64_T, index_ch.key},
@@ -1472,7 +1484,7 @@ counter() -> )" + output_name;
 
     auto mod = testutil::compile_text(client, source);
 
-    auto channel_st = std::make_shared<stl::channels::State>(
+    auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
             {output_idx.key, x::telem::TIMESTAMP_T, 0},
             {output_ch.key, x::telem::INT64_T, output_idx.key}
@@ -1572,7 +1584,7 @@ counter() -> )" + output_a_name +
         {output_a_ch.key, x::telem::INT64_T, output_idx.key},
         {output_b_ch.key, x::telem::INT64_T, output_idx.key}
     };
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
@@ -1684,7 +1696,7 @@ func read_chan(ch chan f32){trigger u8} f32 {
         static_cast<int32_t>(data_ch.key)
     ) << "Channel config param value should be the channel ID";
 
-    auto channel_st = std::make_shared<stl::channels::State>(
+    auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
             {trigger_idx.key, x::telem::TIMESTAMP_T, 0},
             {trigger_ch.key, x::telem::UINT8_T, trigger_idx.key},
@@ -2706,7 +2718,7 @@ func loop_state() {trigger i64} i64 {
 )" + trigger_name + " -> loop_state() -> " +
                                output_name;
 
-    auto channel_st = std::make_shared<stl::channels::State>(
+    auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
             {index_ch.key, x::telem::TIMESTAMP_T, 0},
             {trigger_ch.key, x::telem::INT64_T, index_ch.key},
@@ -2903,7 +2915,7 @@ UnaryRun run_unary(
         {input_ch.key, in_type, index_ch.key},
         {output_ch.key, out_type, index_ch.key}
     };
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
@@ -3223,9 +3235,9 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
     const std::vector<state::ChannelDigest> digests{
         {index_ch.key, x::telem::TIMESTAMP_T, 0},
         {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-        {valve_ch.key, x::telem::UINT8_T, index_ch.key, valve_ch.name},
+        {valve_ch.key, x::telem::UINT8_T, index_ch.key, false, valve_ch.name},
     };
-    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();

@@ -67,7 +67,7 @@ var _ = Describe("Repair of a short data segment", func() {
 	// segmentOf returns the path of the one segment file of key.
 	segmentOf := func(key cesium.ChannelKey) string {
 		GinkgoHelper()
-		names := filesEnding(dir, key, ".seg")
+		names := segFiles(dir, key)
 		Expect(names).To(HaveLen(1))
 		return strconv.Itoa(int(key)) + "/" + names[0]
 	}

@@ -257,7 +257,7 @@ type ServiceConfig struct {
 	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
 	// clock then share one writer, and on the old layout each keeps its own.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
 	//
@@ -326,8 +326,7 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 }
 
 // NameHolder returns err with a refusal of a time range that a writer holds rewritten
-// to name that writer and the part of the time range it holds, as the refusal of a
-// writer open does.
+// to name that writer and the part of the time range it holds.
 func (s *Service) NameHolder(err error) error {
 	return s.controls.nameHolder(err)
 }
@@ -340,7 +339,7 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(
-		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(false)},
+		ServiceConfig{Clock: xtime.Real, PointerLogEnabled: new(true)},
 		cfgs...,
 	)
 	if err != nil {

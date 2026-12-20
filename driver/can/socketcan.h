@@ -47,6 +47,19 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 /// interface stays down when the adapter does not start again.
 int restart(int index);
 
+/// @brief gives the network interface with index the bitrate, the data bitrate, CAN FD,
+/// and the listen-only mode of bus, and leaves it down. Other settings keep their
+/// values. The kernel lets only a process with CAP_NET_ADMIN do it.
+/// @param up true when the interface is up, so that it must go down first.
+/// @returns 0, or the errno of the kernel. Some kernels report no error for a mode that
+/// the adapter does not support, and an error can leave some of the settings in place.
+/// Read the interface again to know its settings.
+int configure(int index, bool up, const synnax::can::bus::Bus &bus);
+
+/// @brief brings the network interface with index up.
+/// @returns 0, or the errno of the kernel.
+int start(int index);
+
 /// @brief lists the CAN network interfaces in the sysfs tree at sys, in the order of
 /// their indexes. It gives the product name and the serial number of each interface on
 /// a USB adapter.
@@ -65,6 +78,9 @@ struct Calls {
     std::function<std::pair<std::optional<Link>, x::errors::Error>(const std::string &)>
         link = socketcan::link;
     std::function<int(int)> restart = socketcan::restart;
+    std::function<int(int, bool, const synnax::can::bus::Bus &)>
+        configure = socketcan::configure;
+    std::function<int(int)> start = socketcan::start;
     std::function<ssize_t(int, msghdr *, int)> recvmsg = ::recvmsg;
     transport::Clock now = std::chrono::steady_clock::now;
     std::function<int(int, int, int)> socket = ::socket;
@@ -83,6 +99,13 @@ struct Calls {
 /// rtnetlink each LINK_PERIOD.
 class Backend final : public can::Backend {
     Calls calls;
+    /// @brief setups is shared with the open ports, because a restart takes an
+    /// interface down too.
+    std::shared_ptr<Setups> setups = std::make_shared<Setups>();
+
+    /// @brief reads the interface of bus, and sets it up when the Driver may.
+    /// @returns the interface, or the error that open gives.
+    std::pair<Link, x::errors::Error> prepare(const synnax::can::bus::Bus &bus);
 
 public:
     explicit Backend(Calls calls = {});
@@ -92,9 +115,13 @@ public:
     Listing list() override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
-    /// interface. The socket reads frames of the CAN FD size when bus has CAN FD.
-    /// @returns the errors of check, and transport::CONFIG_ERROR when the kernel has no
-    /// CAN support.
+    /// interface. First gives an interface that Setups allows the settings of bus and
+    /// brings it up, unless it has them. An interface stays up after its port closes.
+    /// The socket reads frames of the CAN FD size when bus has CAN FD.
+    /// @returns the errors of check, the errors of refused,
+    /// transport::UNREACHABLE_ERROR when the adapter does not start, and
+    /// transport::CONFIG_ERROR when the kernel has no CAN support. With no
+    /// CAP_NET_ADMIN, the error of check gives the command that sets up the interface.
     std::pair<std::unique_ptr<Port>, x::errors::Error>
     open(const synnax::can::bus::Bus &bus) override;
 };

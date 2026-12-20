@@ -568,7 +568,6 @@ type pointer struct {
 	final        bool
 }
 
-// timeRange returns the time range of p.
 func (p pointer) timeRange() telem.TimeRange {
 	return telem.TimeRange{Start: p.start, End: p.end}
 }
@@ -856,7 +855,6 @@ func (h *handle) read(key uint32, file uint16, off int64, n int) ([]byte, error)
 	return b, err
 }
 
-// close closes the file that h keeps open.
 func (h *handle) close() error {
 	if h.f == nil {
 		return nil

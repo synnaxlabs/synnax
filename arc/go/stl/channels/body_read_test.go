@@ -30,7 +30,7 @@ var _ = Describe("Body reads across a type change", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		rt = testutil.NewRuntime(ctx)
-		cs = channels.NewProgramState([]channels.Digest{
+		cs = newState([]channels.Digest{
 			{Key: 3, Name: "label", DataType: telem.StringT},
 			{Key: 4, Name: "armed", DataType: telem.BooleanT},
 		})

@@ -236,9 +236,8 @@ describe("value/aether/Value", () => {
       });
       recorder.clear();
       draw();
-      const valueWidth = GLYPH_WIDTH + BASE;
       expect(fillTextAt(recorder, "5")?.x).toBeCloseTo(
-        box.width(BOX) / 2 - valueWidth / 2,
+        box.width(BOX) / 2 - GLYPH_WIDTH / 2,
       );
     });
 

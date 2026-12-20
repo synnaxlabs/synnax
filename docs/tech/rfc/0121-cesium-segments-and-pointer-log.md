@@ -155,11 +155,13 @@ Cesium's lifecycle is two calls: `Delete` and `Keys`. All delete policy is the C
    follows its Drop, as after a cross-clock handoff. On a failing log the wait returns
    the log's error, and the note keeps the keys for the next start. It returns once a
    delete intent for each key is durable in Cesium's own log, and the key is then gone
-   to new writers and iterators. It removes the segments of the key when reader pins
-   drop. A `Delete` of a key that holds no data or has a live intent writes nothing. An
-   error of `Delete` raises a status, and the note keeps the keys for the next start. A
-   removal that fails after `Delete` returns goes to the injected error handler (§7):
-   the Core raises the same status, and the next open removes the files.
+   to new writers and iterators. An iterator already open on the key fails at its next
+   call with `ErrChannelNotFound`, which names the key, and the data that it returned
+   before stays valid. It removes the segments of the key when reader pins drop. A
+   `Delete` of a key that holds no data or has a live intent writes nothing. An error of
+   `Delete` raises a status, and the note keeps the keys for the next start. A removal
+   that fails after `Delete` returns goes to the injected error handler (§7): the Core
+   raises the same status, and the next open removes the files.
 5. At start, before a writer opens, the Core calls `Delete` for each note and clears it
    (`core/pkg/service/channel/storage.go:80`). It then reads `DB.Keys`: each key that
    Cesium holds data for, with its last stamp and whether its intent is live, and the
@@ -520,9 +522,12 @@ quarters. `C` makes the file of the next log right after each switch, so a switc
 three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
 never ends past the commit limit unless it holds only entries of the delete reserve, and
 never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first commit
-entry that does not fit before them is refused, and so is every later commit entry until
-the next log is ready, so the log stays a prefix of queue order for commits; each
+log once its file is ready; until then frames stop at those limits. The first entry that
+does not fit before them waits, with every later entry, until the next log is ready, so
+the log stays a prefix of queue order; the `Sync` that sent them waits for one file
+create, and no `Commit` waits. When the file of the next log fails to be made, the first
+commit entry that does not fit is refused instead, and so is every later commit entry
+until the next log is ready, so the log stays a prefix of queue order for commits; each
 refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
 log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
 doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,

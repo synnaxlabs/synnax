@@ -39,6 +39,7 @@
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -346,8 +347,8 @@ protected:
         if (this->bus >= 0) ::close(this->bus);
     }
 
-    /// @returns the port of can0.
-    std::unique_ptr<Port> open() {
+    /// @returns the calls of the fake kernel.
+    virtual Calls kernel() {
         Calls calls;
         calls.link = [this](const std::string &) {
             std::function<void()> hook;
@@ -409,7 +410,12 @@ protected:
             this->controls.pop_front();
             return n;
         };
-        return ASSERT_NIL_P(Backend(calls).open(props("can0")));
+        return calls;
+    }
+
+    /// @returns the port of can0.
+    std::unique_ptr<Port> open() {
+        return ASSERT_NIL_P(Backend(this->kernel()).open(props("can0")));
     }
 
     /// @brief puts a frame with id and data on the bus.
@@ -763,6 +769,383 @@ TEST_F(KernelTest, LeavesRestartToKernel) {
     const auto port = this->open();
     ASSERT_NIL(port->restart());
     EXPECT_TRUE(this->restarts.empty());
+}
+
+namespace {
+/// @brief SetupTest opens can0 with one backend on a fake kernel that takes settings.
+/// Nobody set up can0 since it appeared.
+class SetupTest : public KernelTest {
+protected:
+    /// @brief changes holds each change to the interface that the kernel got, in order.
+    std::vector<std::string> changes;
+    /// @brief configure_code and start_code are the errors of the kernel for each
+    /// message that sets up the interface or brings it up.
+    int configure_code = 0;
+    int start_code = 0;
+    /// @brief on_configure runs before the kernel gives the interface its settings.
+    std::function<void()> on_configure = [] {};
+    /// @brief on_start runs after the kernel brings the interface up.
+    std::function<void()> on_start = [] {};
+    std::uint32_t max_bitrate = 1000000;
+    bool supports_fd = true;
+    bool supports_listen_only = true;
+    /// @brief modes_first is true for a kernel that checks the modes before it sets the
+    /// bitrate.
+    bool modes_first = false;
+    /// @brief drops_mode_error is true for a kernel that does not give the error of a
+    /// mode that the adapter does not support.
+    bool drops_mode_error = false;
+    std::unique_ptr<Backend> backend;
+
+    void SetUp() override {
+        this->replug(3);
+        this->backend = std::make_unique<Backend>(this->kernel());
+    }
+
+    /// @brief replaces the interface with one that nobody set up, with another index.
+    void replug(const int index) {
+        this->link = {.index = index, .can = true, .kind = "can", .mtu = CLASSIC_SIZE};
+    }
+
+    /// @returns the errno of the kernel for the modes of bus.
+    int set_modes(const synnax::can::bus::Bus &bus) {
+        if ((bus.fd.has_value() && !this->supports_fd) ||
+            (bus.listen_only && !this->supports_listen_only))
+            return this->drops_mode_error ? 0 : EOPNOTSUPP;
+        this->link.mtu = bus.fd.has_value() ? FD_SIZE : CLASSIC_SIZE;
+        this->link.listen_only = bus.listen_only;
+        if (!bus.fd.has_value()) this->link.data_bitrate = std::nullopt;
+        return 0;
+    }
+
+    /// @returns the errno of the kernel for the bitrate of bus.
+    int set_bitrate(const synnax::can::bus::Bus &bus) {
+        if (bus.bitrate > this->max_bitrate) return EINVAL;
+        this->link.bitrate = bus.bitrate;
+        return 0;
+    }
+
+    Calls kernel() override {
+        auto calls = KernelTest::kernel();
+        calls.configure =
+            [this](const int index, const bool up, const synnax::can::bus::Bus &bus) {
+                this->on_configure();
+                if (this->configure_code != 0) return this->configure_code;
+                if (this->link.index != index) return ENODEV;
+                if (up) {
+                    this->changes.emplace_back("down");
+                    this->link.up = false;
+                }
+                if (this->link.up) return EBUSY;
+                this->changes.emplace_back("configure");
+                int code = this->modes_first ? this->set_modes(bus)
+                                             : this->set_bitrate(bus);
+                if (code != 0) return code;
+                code = this->modes_first ? this->set_bitrate(bus)
+                                         : this->set_modes(bus);
+                if (code != 0 || !bus.fd.has_value()) return code;
+                if (!this->supports_fd) return EOPNOTSUPP;
+                this->link.data_bitrate = bus.fd->data_bitrate;
+                return 0;
+            };
+        calls.start = [this](const int index) {
+            if (this->start_code != 0) return this->start_code;
+            EXPECT_EQ(index, this->link.index);
+            this->changes.emplace_back(
+                this->link.listen_only ? "up, listen-only" : "up"
+            );
+            this->link.up = true;
+            this->on_start();
+            return 0;
+        };
+        return calls;
+    }
+
+    /// @returns the error of an open of can0 with the settings of bus.
+    [[nodiscard]] x::errors::Error open_bus(const synnax::can::bus::Bus &bus) const {
+        const auto [port, err] = this->backend->open(bus);
+        EXPECT_EQ(port == nullptr, static_cast<bool>(err));
+        return err;
+    }
+
+    /// @brief expects an open with the settings of bus to fail with the message that
+    /// check gives for the interface, and to change nothing.
+    void assert_left_alone(const synnax::can::bus::Bus &bus) {
+        const auto before = this->changes;
+        const auto expected = check(this->link, bus);
+        const auto err = this->open_bus(bus);
+        ASSERT_OCCURRED_AS(err, expected);
+        EXPECT_EQ(err.data(), expected.data());
+        EXPECT_EQ(this->changes, before);
+    }
+};
+
+/// @returns a bus on can0 at bitrate.
+synnax::can::bus::Bus bus_at(const std::uint32_t bitrate) {
+    auto p = props("can0");
+    p.bitrate = bitrate;
+    return p;
+}
+}
+
+/// @brief it should give an interface that nobody set up the settings of the bus, and
+/// bring it up once.
+TEST_F(SetupTest, SetsUpUntouchedInterface) {
+    ASSERT_NIL(this->open_bus(bus_at(250000)));
+    EXPECT_TRUE(this->link.up);
+    EXPECT_EQ(this->link.bitrate, 250000U);
+    ASSERT_NIL(this->open_bus(bus_at(250000)));
+    EXPECT_EQ(this->changes, (std::vector<std::string>{"configure", "up"}));
+}
+
+/// @brief it should set up an interface with CAN FD and listen-only mode, and bring it
+/// up only when it has both.
+TEST_F(SetupTest, SetsUpModes) {
+    auto p = bus_at(500000);
+    p.fd = synnax::can::bus::FD{.data_bitrate = 4000000};
+    p.listen_only = true;
+    ASSERT_NIL(this->open_bus(p));
+    EXPECT_EQ(this->link.mtu, FD_SIZE);
+    EXPECT_EQ(this->link.data_bitrate, 4000000U);
+    EXPECT_EQ(
+        this->changes,
+        (std::vector<std::string>{"configure", "up, listen-only"})
+    );
+}
+
+/// @brief it should set up an interface again that it set up itself when the bus
+/// changes, and take it down first.
+TEST_F(SetupTest, AppliesChangedBus) {
+    ASSERT_NIL(this->open_bus(bus_at(250000)));
+    this->changes.clear();
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_EQ(this->link.bitrate, 500000U);
+    EXPECT_EQ(this->changes, (std::vector<std::string>{"down", "configure", "up"}));
+}
+
+/// @brief it should also apply a change that check accepts on the old settings: CAN FD
+/// that is now off, and a bitrate close to the old one.
+TEST_F(SetupTest, AppliesChangeThatCheckAccepts) {
+    auto p = bus_at(500000);
+    p.fd = synnax::can::bus::FD{.data_bitrate = 2000000};
+    ASSERT_NIL(this->open_bus(p));
+    for (const std::uint32_t bitrate: {500000, 510000}) {
+        const auto bus = bus_at(bitrate);
+        ASSERT_NIL(check(this->link, bus));
+        this->changes.clear();
+        ASSERT_NIL(this->open_bus(bus));
+        ASSERT_NIL(this->open_bus(bus));
+        EXPECT_EQ(this->changes, (std::vector<std::string>{"down", "configure", "up"}));
+        EXPECT_EQ(this->link.mtu, CLASSIC_SIZE);
+        EXPECT_EQ(this->link.bitrate, bitrate);
+        EXPECT_FALSE(this->link.data_bitrate.has_value());
+    }
+}
+
+/// @brief it should use an interface that someone else set up with CAN FD for a classic
+/// bus, and change nothing.
+TEST_F(SetupTest, UsesFDInterfaceOfSomeoneElse) {
+    this->link.up = true;
+    this->link.mtu = FD_SIZE;
+    this->link.bitrate = 500000;
+    this->link.data_bitrate = 2000000;
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_TRUE(this->changes.empty());
+}
+
+/// @brief it should set up an interface that appears again after an unplug.
+TEST_F(SetupTest, SetsUpInterfaceAfterReplug) {
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    this->replug(4);
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_TRUE(this->link.up);
+}
+
+/// @brief it should leave an interface that someone else set up as it is when its
+/// settings are not those of the bus.
+TEST_F(SetupTest, LeavesInterfaceOfSomeoneElse) {
+    this->link.bitrate = 250000;
+    this->link.up = true;
+    this->assert_left_alone(bus_at(500000));
+    this->link.up = false;
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should leave an interface down that someone took down, also when it set up
+/// the interface itself.
+TEST_F(SetupTest, LeavesInterfaceThatSomeoneTookDown) {
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    this->link.up = false;
+    this->assert_left_alone(bus_at(500000));
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should leave a serial adapter down that someone set up with slcand and
+/// took down, although it gives no bitrate.
+TEST_F(SetupTest, LeavesSerialAdapterThatSomeoneTookDown) {
+    this->link.up = true;
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    this->link.up = false;
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should give the command that sets up the interface when the Driver has no
+/// privilege.
+TEST_F(SetupTest, GivesCommandWithNoPrivilege) {
+    this->configure_code = EPERM;
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should name a setting that the adapter refuses, leave the interface down,
+/// and set it up when the bus has a setting that the adapter takes.
+TEST_F(SetupTest, SetsUpAfterRefusedBitrateIsCorrected) {
+    ASSERT_NIL(this->open_bus(bus_at(250000)));
+    const auto err = this->open_bus(bus_at(2000000));
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "can0 cannot run at 2000000 bit/s. Change the bitrate of the bus."
+    );
+    EXPECT_FALSE(this->link.up);
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_TRUE(this->link.up);
+}
+
+/// @brief it should name a mode that the adapter does not support, whether the kernel
+/// checks the modes or the bitrate first.
+TEST_F(SetupTest, NamesModeThatAdapterDoesNotSupport) {
+    this->supports_fd = false;
+    auto p = bus_at(500000);
+    p.fd = synnax::can::bus::FD{};
+    for (const bool first: {true, false}) {
+        this->modes_first = first;
+        const auto err = this->open_bus(p);
+        ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "can0 does not support CAN FD. Turn off CAN FD on the bus."
+        );
+        EXPECT_FALSE(this->link.up);
+    }
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+}
+
+/// @brief it should never bring up an interface that is not in listen-only mode for a
+/// listen-only bus, also when the kernel gives no error.
+TEST_F(SetupTest, KeepsInterfaceDownWithoutListenOnlyMode) {
+    this->supports_listen_only = false;
+    this->modes_first = true;
+    this->drops_mode_error = true;
+    auto p = bus_at(500000);
+    p.listen_only = true;
+    const auto err = this->open_bus(p);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "can0 does not support listen-only mode. Turn off listen-only on the bus, or "
+        "use another adapter."
+    );
+    EXPECT_FALSE(this->link.up);
+    EXPECT_EQ(this->changes, std::vector<std::string>{"configure"});
+}
+
+/// @brief it should try an adapter again that did not take its settings or did not
+/// start.
+TEST_F(SetupTest, TriesFailedAdapterAgain) {
+    this->configure_code = EIO;
+    const auto bus = bus_at(500000);
+    this->on_configure = [this] { this->link.bitrate = 500000; };
+    auto err = this->open_bus(bus);
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_TRUE(err.data().starts_with("can0: failed to set up: ")) << err;
+    this->configure_code = 0;
+    this->start_code = ETIMEDOUT;
+    err = this->open_bus(bus);
+    ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
+    EXPECT_TRUE(err.data().starts_with("can0 did not start: ")) << err;
+    this->start_code = 0;
+    ASSERT_NIL(this->open_bus(bus));
+}
+
+/// @brief it should give MISSING_ERROR when the adapter is removed during a set-up.
+TEST_F(SetupTest, GivesMissingAdapter) {
+    this->start_code = ENODEV;
+    ASSERT_OCCURRED_AS(this->open_bus(bus_at(500000)), MISSING_ERROR);
+    this->on_configure = [this] { this->replug(5); };
+    ASSERT_OCCURRED_AS(this->open_bus(bus_at(500000)), MISSING_ERROR);
+}
+
+/// @brief it should leave an interface to another program that brings it up during the
+/// set-up.
+TEST_F(SetupTest, LeavesInterfaceThatSomeoneBroughtUpFirst) {
+    this->on_configure = [this] {
+        this->link.bitrate = 250000;
+        this->link.up = true;
+    };
+    const auto err = this->open_bus(bus_at(500000));
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), check(this->link, bus_at(500000)).data());
+    EXPECT_TRUE(this->changes.empty());
+    this->on_configure = [] {};
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should refuse an interface that someone changes right after the set-up,
+/// and leave it alone from then on.
+TEST_F(SetupTest, LeavesInterfaceThatSomeoneChangedAfterSetup) {
+    this->on_start = [this] { this->link.bitrate = 250000; };
+    const auto err = this->open_bus(bus_at(500000));
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), check(this->link, bus_at(500000)).data());
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should still apply a changed bus after it restarted the controller,
+/// because the restart left the interface as it was.
+TEST_F(SetupTest, AppliesChangedBusAfterRestart) {
+    const auto port = ASSERT_NIL_P(this->backend->open(bus_at(250000)));
+    this->link.state = ErrorState::BUS_OFF;
+    ASSERT_NIL(port->restart());
+    this->link.state = ErrorState::ACTIVE;
+    port->close();
+    ::close(std::exchange(this->bus, -1));
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_EQ(this->link.bitrate, 500000U);
+}
+
+/// @brief it should bring an interface up at the next open when a restart left it down,
+/// only when it set up the interface itself.
+TEST_F(SetupTest, BringsInterfaceUpThatRestartLeftDown) {
+    const auto fail_restart = [this] {
+        const auto port = ASSERT_NIL_P(this->backend->open(bus_at(500000)));
+        this->link.state = ErrorState::BUS_OFF;
+        this->restart_code = ETIMEDOUT;
+        ASSERT_OCCURRED_AS(port->restart(), transport::CONFIG_ERROR);
+        this->link.up = false;
+        this->link.state = ErrorState::ACTIVE;
+        port->close();
+        ::close(std::exchange(this->bus, -1));
+    };
+    fail_restart();
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    this->replug(4);
+    this->link.bitrate = 500000;
+    this->link.up = true;
+    fail_restart();
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should return the error of the kernel when it sets up an interface that
+/// the host does not have.
+TEST(SocketCAN, SetupOfMissingInterfaceFails) {
+    auto bus = props();
+    for (const bool fd: {false, true}) {
+        if (fd) bus.fd = synnax::can::bus::FD{};
+        const int code = configure(std::numeric_limits<int>::max(), false, bus);
+        EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
+    }
+    const int code = start(std::numeric_limits<int>::max());
+    EXPECT_TRUE(code == EPERM || code == ENODEV) << std::strerror(code);
 }
 
 namespace {

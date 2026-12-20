@@ -33,8 +33,8 @@ func static(name string) Builtin {
 	return Builtin{Name: name, States: []State{}, Commands: []Command{}}
 }
 
-// BuiltinActive returns the on/off state shared by symbols and lines.
-func BuiltinActive(enum enumeration.Key) State {
+// active returns the on/off state of a built-in.
+func active(enum enumeration.Key) State {
 	return enumerated(BaseState{Key: activeState, Name: "State"}, enum)
 }
 
@@ -51,11 +51,10 @@ func enumerated(base BaseState, enum enumeration.Key) State {
 }
 
 func command(key, name string, value float64) Command {
-	state := activeState
 	return Command{
 		Key:   key,
 		Name:  name,
-		State: &state,
+		State: new(activeState),
 		Value: CommandValue{Variant: FixedCommandValue{Value: value}},
 	}
 }
@@ -65,7 +64,7 @@ func command(key, name string, value float64) Command {
 func indicator(name string, enum enumeration.Key) Builtin {
 	return Builtin{
 		Name:     name,
-		States:   []State{BuiltinActive(enum)},
+		States:   []State{active(enum)},
 		Commands: []Command{},
 	}
 }
@@ -92,7 +91,7 @@ func reading(name string) Builtin {
 func toggle(name string, f family) Builtin {
 	return Builtin{
 		Name:   name,
-		States: []State{BuiltinActive(f.enumeration)},
+		States: []State{active(f.enumeration)},
 		Commands: []Command{
 			command(deactivate, f.deactivate, 0),
 			command(activate, f.activate, 1),

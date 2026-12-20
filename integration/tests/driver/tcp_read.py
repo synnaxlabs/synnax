@@ -28,3 +28,11 @@ class TCPRead(BusReadCase[tcp.ReadTask]):
             device=self.client.tcp.servers.retrieve(name=self.device_name).key,
             entries=entries,
         )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        # Nothing listens on port 1.
+        port = TCPSim.port if simulated else 1
+        self.client.tcp.servers.dispatch(
+            self.client.tcp.servers.retrieve(name=self.device_name).key,
+            tcp.server.set(tcp.server.SetPayload(path=["address", "port"], value=port)),
+        )

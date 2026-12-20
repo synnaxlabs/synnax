@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/compiler/wasm"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
@@ -151,7 +152,7 @@ func bindDefaultModules(
 	GinkgoHelper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
-	channelState := stlchannels.NewProgramState(nil)
+	channelState := stlchannels.NewProgramState(nil, nil)
 	MustSucceed(stateful.NewHost(ctx, r, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, r, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
@@ -476,6 +477,35 @@ var _ = Describe("Compiler", func() {
 				results = MustSucceed(deep.Call(ctx, 0, 2, 3))
 				Expect(results).To(ConsistOf(uint64(0)))
 			},
+		)
+
+		DescribeTable("should trap when a graph body reaches its end without a return",
+			func(ctx SpecContext, body string) {
+				g := graph.Graph{Functions: ir.Functions{
+					{
+						Key:    "partial",
+						Inputs: types.Params{{Name: "a", Type: types.I64()}},
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.I64()},
+						},
+						Body: ir.Body{Raw: body},
+					},
+				}}
+				inter, diag := graph.Analyze(
+					ctx,
+					MustSucceed(graph.Parse(g)),
+					NewGraphRoot(nil),
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				output := MustSucceed(compiler.Compile(ctx, inter))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				partial := mod.ExportedFunction("partial")
+				Expect(MustSucceed(partial.Call(ctx, 7))).To(ConsistOf(uint64(7)))
+				Expect(partial.Call(ctx, 0)).
+					Error().To(MatchError(ContainSubstring("unreachable")))
+			},
+			Entry("a return in an if", "{ if a > 0 { return a } }"),
+			Entry("a return in a loop", "{ for a > 0 { return a } }"),
 		)
 
 		It("Should compile mixed nested returns with variables", func(ctx SpecContext) {
