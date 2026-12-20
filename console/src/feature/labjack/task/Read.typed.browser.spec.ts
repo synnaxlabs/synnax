@@ -82,11 +82,18 @@ describe("Read with typed devices", () => {
       dataType: "timestamp",
       isIndex: true,
     });
-    const refused = await createDraft(key, [createAnalogReadChannel("AIN1")]);
+    // AIN0 is created on the new index before the taken name of AIN1 fails the deploy.
+    const refused = await createDraft(key, [
+      createAnalogReadChannel("AIN0"),
+      createAnalogReadChannel("AIN1"),
+    ]);
     const first = await renderRead(refused.key);
     await clickFailedDeploy(first.container);
     first.unmount();
     expect(await client.channels.retrieve({ name: [`${identifier}_time`] })).toEqual(
+      [],
+    );
+    expect(await client.channels.retrieve({ name: [`${identifier}_AIN0`] })).toEqual(
       [],
     );
 

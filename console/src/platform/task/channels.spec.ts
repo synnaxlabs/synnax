@@ -783,18 +783,103 @@ describe("channels", () => {
     });
   });
 
-  describe("createSharedIndex", () => {
-    it("should create an index with the name", async () => {
+  describe("withSharedIndex", () => {
+    const exists = async (key: channel.Key) =>
+      (await client.channels.retrieve({ where: { key: { in: [key] } } })).length > 0;
+
+    it("should create the index with the name on the first call", async () => {
       const name = uniqueName("index");
-      const key = await Task.createSharedIndex(client, name);
-      const created = await client.channels.retrieve(key);
+      const [first, second] = await Task.withSharedIndex(
+        client,
+        { found: 0, name, names: [] },
+        async (index) => [await index(), await index()],
+      );
+      expect(second).toBe(first);
+      const created = await client.channels.retrieve(first);
       expect(created.name).toBe(name);
       expect(created.isIndex).toBe(true);
     });
 
+    it("should give the found index and create none", async () => {
+      const found = await createIndex(uniqueName("index"));
+      const name = uniqueName("index");
+      const key = await Task.withSharedIndex(
+        client,
+        { found: found.key, name, names: [] },
+        async (index) => await index(),
+      );
+      expect(key).toBe(found.key);
+      expect(await client.channels.retrieve({ name: [name] })).toEqual([]);
+    });
+
+    it("should create no index when the deploy does not ask for one", async () => {
+      const name = uniqueName("index");
+      await Task.withSharedIndex(client, { found: 0, name, names: [] }, async () => {});
+      expect(await client.channels.retrieve({ name: [name] })).toEqual([]);
+    });
+
+    it("should delete the new index with the channels the failed deploy made on it", async () => {
+      const name = uniqueName("index");
+      const made = uniqueName("data");
+      const other = await createIndex(uniqueName("index"));
+      const elsewhere = await client.channels.create({
+        name: uniqueName("data"),
+        dataType: "float32",
+        index: other.key,
+      });
+      let index: channel.Key = 0;
+      let created: channel.Key = 0;
+      await expect(
+        Task.withSharedIndex(
+          client,
+          { found: 0, name, names: [made, elsewhere.name] },
+          async (shared) => {
+            index = await shared();
+            ({ key: created } = await client.channels.create({
+              name: made,
+              dataType: "float32",
+              index,
+            }));
+            throw new Error("the device write was refused");
+          },
+        ),
+      ).rejects.toThrow("the device write was refused");
+      expect(await exists(index)).toBe(false);
+      expect(await exists(created)).toBe(false);
+      expect(await exists(elsewhere.key)).toBe(true);
+      expect(await exists(other.key)).toBe(true);
+    });
+
+    it("should keep the found index when the deploy fails", async () => {
+      const found = await createIndex(uniqueName("index"));
+      const made = await client.channels.create({
+        name: uniqueName("data"),
+        dataType: "float32",
+        index: found.key,
+      });
+      await expect(
+        Task.withSharedIndex(
+          client,
+          { found: found.key, name: uniqueName("index"), names: [made.name] },
+          async (index) => {
+            await index();
+            throw new Error("the device write was refused");
+          },
+        ),
+      ).rejects.toThrow("the device write was refused");
+      expect(await exists(found.key)).toBe(true);
+      expect(await exists(made.key)).toBe(true);
+    });
+
     it("should name the index and keep the channel that holds its name", async () => {
       const taken = await createIndex(uniqueName("index"));
-      await expect(Task.createSharedIndex(client, taken.name)).rejects.toThrow(
+      await expect(
+        Task.withSharedIndex(
+          client,
+          { found: 0, name: taken.name, names: [] },
+          async (index) => await index(),
+        ),
+      ).rejects.toThrow(
         `A channel named ${taken.name} already exists. Rename or delete it`,
       );
       expect(await client.channels.retrieve({ name: [taken.name] })).toEqual([

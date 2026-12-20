@@ -14,7 +14,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -258,32 +258,30 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   );
   const bound = new Map(plan.channels);
   const toCreate = enabled.filter((c) => plan.creates.has(c.key));
-  if (toCreate.length > 0) {
-    let { index } = plan;
-    const createdIndex = index === 0;
-    if (createdIndex) index = await Task.createSharedIndex(client, indexName(server));
-    let channels: channel.Channel[];
-    try {
-      channels = await client.channels.create(
-        toCreate.map((c) => ({
-          name: plan.creates.get(c.key) ?? "",
-          dataType: readDataType(c) ?? DataType.UINT8.toString(),
-          index,
-        })),
-      );
-    } catch (e) {
-      // Left in place, the new index would take its name from a retry.
-      if (createdIndex) await client.channels.delete(index);
-      throw errors.fromUnknown(e);
-    }
-    channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
-  }
-  enabled.forEach((c) => {
-    c.channel = bound.get(c.key) ?? 0;
-  });
-  await bind(client, server, {
-    reads: enabled.map((c) => ({ location: readLocation(c), channel: c.channel })),
-  });
+  const names = toCreate.map((c) => plan.creates.get(c.key) ?? "");
+  await Task.withSharedIndex(
+    client,
+    { found: plan.index, name: indexName(server), names },
+    async (index) => {
+      if (toCreate.length > 0) {
+        const shared = await index();
+        const channels = await client.channels.create(
+          toCreate.map((c, i) => ({
+            name: names[i],
+            dataType: readDataType(c) ?? DataType.UINT8.toString(),
+            index: shared,
+          })),
+        );
+        channels.forEach((ch, i) => bound.set(toCreate[i].key, ch.key));
+      }
+      enabled.forEach((c) => {
+        c.channel = bound.get(c.key) ?? 0;
+      });
+      await bind(client, server, {
+        reads: enabled.map((c) => ({ location: readLocation(c), channel: c.channel })),
+      });
+    },
+  );
   return [config, server.rack];
 };
 
