@@ -117,8 +117,13 @@ projects/stand_3/panels/operations.json
 - **Keys**: No file holds the key of its record. A part inside a record, such as a task
   entry, a schematic node, or an ICD message, keeps its key, as an ICD import does today
   (`core/pkg/service/icd/imex.go:92-94`). So a binding that names an ICD message by key
-  still finds it (`schemas/synnax/mqtt_broker.oracle:93`). The Core gives a key to a
-  part that a person writes with none, and a missing key alone is never a change.
+  still finds it (`schemas/synnax/mqtt_broker.oracle:93`). Two ICDs can hold one message
+  key, as when stand 4 is a copy of stand 3, because the key is unique only in its ICD
+  (`schemas/synnax/icd.oracle:486`). That is safe: a task names the ICD beside the
+  message (`schemas/synnax/mqtt.oracle:144`), and a binding only tells apart the reads
+  and writes of its own device. So no code may look up a part by its key alone. The Core
+  gives a key to a part that a person writes with none, and a missing key alone is never
+  a change.
 - **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
   defaults written out. The same records always give the same bytes, so Git shows only
   real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
@@ -190,8 +195,7 @@ program in the project names a path in the project's path space, with no prefix 
 search order. Arc text and calculations in a project resolve in the same path space, so
 the channel resolver (`core/pkg/service/channel/resolver`) takes the unit of the record
 that it compiles. The path of an Arc module, such as `filters.lowpass`, works the same
-way. Module paths have one root for the whole Core today
-(`core/pkg/service/arc/modules.go:54-78`), so two projects could not each hold one.
+way.
 
 **Two keys gain the owner**: The sibling index and the tombstone index both key a path
 by its folder and name, with the zero key at the top
@@ -204,6 +208,15 @@ project and deletes with it. A heal never crosses two owners, and a move between
 moves the folder's tombstones too. A top-level channel folder of a project has the
 project as its parent, as a view folder does. The sibling index exempts such a folder
 today (`sibling.go:87-117`), and it must take it in.
+
+**Each project gets an Arc root**: Every Arc program and directory sits below one root
+directory today. The name check, the reserved names, and the module paths all start
+there (`core/pkg/service/arc/placement.go:154-196`,
+`core/pkg/service/arc/modules.go:54-78`), so two projects could not each hold a
+`pressure_interlock`. Phase 10 gives each project a root directory of its own, which is
+made and deleted with the project. The name check then compares entries below one root,
+the reserved names apply to every root, and a module path starts at the project's root
+or at the Core-wide root.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
@@ -347,18 +360,22 @@ Driver writes two fields of an OPC UA server:
 `sy apply projects/stand_3` applies one project. `sy apply .` applies the Core-wide
 part.
 
-- **Finding the project**: The `name` in `project.json` finds the project. When no
-  project has that name, as after a rename in the Console or in the file, the plan asks:
-  create a project, or pick the one that the files belong to. A path with no
-  `project.json` is an error, so no apply deletes a project. `project.json` also holds
-  the folder that the project sits in.
-- **Three trees**: An apply reads the unit's files at the commit last applied (the
-  base), the unit's files now (the target), and the Core's records. A record changed
-  only in the files takes the file. A record changed only in the Core keeps the Core's
-  version. A record changed in both is a conflict: the plan shows the Console edit that
-  the file would overwrite, and the default takes the file. A record whose file and Core
-  version are equal is never a conflict. That is the normal case after a person exports
-  or commits a Console edit, a squash merge included.
+- **Finding the project**: The Core finds the project by the folder that its stored
+  commit names (§6.15), then by the `name` in `project.json`. So a project that was
+  renamed in the Console, or in its file, still finds its files. When neither matches,
+  or the two name different projects, the plan asks: create a project, or pick the one
+  that the files belong to. Two folders whose `project.json` holds one name are an
+  error, as when a person copies `stand_3` and forgets to change the name. A path with
+  no `project.json` is an error too, so no apply deletes a project. `project.json` also
+  holds the Console folder of the project.
+- **Three trees**: An apply reads three trees. The base is the unit's files at the
+  commit last applied, read from the folder that held the unit then. The target is the
+  unit's files now. The third is the Core's records. A record changed only in the files
+  takes the file. A record changed only in the Core keeps the Core's version. A record
+  changed in both is a conflict: the plan shows the Console edit that the file would
+  overwrite, and the default takes the file. A record whose file and Core version are
+  equal is never a conflict. That is the normal case after a person exports or commits a
+  Console edit, a squash merge included.
 - **A file with no record**: When the base and the target hold the same file but the
   Core has no record, a person deleted the record in the Console, or left it out of an
   earlier apply (§4.3). The plan lists it and leaves it out by default, and a person can
@@ -386,7 +403,8 @@ part.
   again. If another apply changed it, the apply fails with `PlanChangedError` before any
   write, and the person plans again. So a stored commit always names what was applied.
 - **Matching and renames**: The Core pairs the base files with the target files by
-  folder and name first. A base file and a target file that both have no pair, at one
+  folder and name first. Paths start at the unit's folder, so a project folder that
+  moved changes no pair. A base file and a target file that both have no pair, at one
   path, are a rename. So a suffix that moves is never a rename: when `Mod1` is deleted,
   `mod1 (1).json` becomes `mod1.json`, and `mod1` still pairs with itself. In a
   `channels.json` or a `colors.json`, one entry that is gone and one new entry that
@@ -505,8 +523,9 @@ records and rules, and each is useful alone. Phases 11 to 21 build the tree. Pha
 6, and 7 go in that order for a reason: paths gain an owner, then clients can name a
 project, then a channel can sit in one. So no release between them holds a path that a
 client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark of
-§4.0 and the fold in `Claims`. Phase 12 also writes calculations and `folder.json`, and
-Phase 15 writes `project.json` and `synnax.json`.
+§4.0 and the fold in `Claims`. Phase 10 also gives each project its Arc root. Phase 12
+also writes calculations and `folder.json`, and Phase 15 writes `project.json` and
+`synnax.json`.
 
 Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
 root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
@@ -614,10 +633,12 @@ Phase 20 adds specs that apply a tree from the last stable release.
 15. **One record for each unit's applied commit**: Each unit records the commit it last
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
     by its project, with a fixed key for the Core-wide unit, as built-in records use. It
-    holds the commit hash, the user, and the time, and it deletes with its project. A
-    field on the project was the other option, but the Core-wide unit has no record, so
-    the fact would have two homes. AVEVA System Platform keeps a DeployedVersion on each
-    instance for the same job.
+    holds the commit hash, the unit's path in the repository at that commit, the user,
+    and the time, and it deletes with its project. The path is there because a project
+    rename moves the folder, and the base is in the old one. A field on the project was
+    the other option, but the Core-wide unit has no record, so the fact would have two
+    homes. AVEVA System Platform keeps a DeployedVersion on each instance for the same
+    job.
 16. **A restored record gets a new key**: The files relink it by name. This departs from
     stored-data principle 11.8. Every tracked link to a record refuses, detaches, or
     cascades on delete, so no stored link holds the old key. One loss is known: a panel
