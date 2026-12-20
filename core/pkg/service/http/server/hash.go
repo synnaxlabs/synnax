@@ -11,7 +11,6 @@ package server
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -33,31 +32,16 @@ func (s *Service) Hash(
 	h *content.Hash,
 	key *Key,
 ) error {
-	var stored []Server
-	if key != nil {
-		if err := s.NewRetrieve().
-			Where(MatchKeys(*key)).
-			SkipMissingKeys().
-			Entries(&stored).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-	}
-	h.Bool(len(stored) != 0)
-	if len(stored) == 0 {
-		return nil
-	}
-	srv := stored[0]
-	srv.Rack, srv.Name, srv.Status, srv.Group = 0, "", nil, nil
-	srv.Reads, srv.Writes = nil, nil
-	srv.HealthCheck = HealthCheck{}
-	b, err := json.Marshal(srv, json.Deterministic(true))
-	if err != nil {
+	srv, err := s.table.HashEntry(ctx, snap, h, key, func(srv *Server) {
+		srv.Rack, srv.Name, srv.Status, srv.Group = 0, "", nil, nil
+		srv.Reads, srv.Writes = nil, nil
+		srv.HealthCheck = HealthCheck{}
+	})
+	if err != nil || srv == nil {
 		return err
 	}
-	h.Bytes(b)
 	if err := s.cfg.Secret.Hash(ctx, snap, h, auth.Secrets(srv.Auth)...); err != nil {
 		return err
 	}
-	return s.cfg.Certificate.Hash(ctx, snap, h, certificatesOf(&srv)...)
+	return s.cfg.Certificate.Hash(ctx, snap, h, certificatesOf(srv)...)
 }

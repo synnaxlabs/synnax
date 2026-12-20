@@ -11,7 +11,6 @@ package port
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
@@ -29,27 +28,9 @@ func (s *Service) Hash(
 	h *content.Hash,
 	key *Key,
 ) error {
-	var stored []Port
-	if key != nil {
-		if err := s.NewRetrieve().
-			Where(MatchKeys(*key)).
-			SkipMissingKeys().
-			Entries(&stored).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-	}
-	h.Bool(len(stored) != 0)
-	if len(stored) == 0 {
-		return nil
-	}
-	p := stored[0]
-	p.Rack, p.Name, p.Status, p.Group = 0, "", nil, nil
-	p.Reads, p.Writes = nil, nil
-	b, err := json.Marshal(p, json.Deterministic(true))
-	if err != nil {
-		return err
-	}
-	h.Bytes(b)
-	return nil
+	_, err := s.table.HashEntry(ctx, snap, h, key, func(p *Port) {
+		p.Rack, p.Name, p.Status, p.Group = 0, "", nil, nil
+		p.Reads, p.Writes = nil, nil
+	})
+	return err
 }

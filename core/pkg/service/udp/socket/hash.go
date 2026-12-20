@@ -11,7 +11,6 @@ package socket
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
@@ -29,27 +28,9 @@ func (s *Service) Hash(
 	h *content.Hash,
 	key *Key,
 ) error {
-	var stored []Socket
-	if key != nil {
-		if err := s.NewRetrieve().
-			Where(MatchKeys(*key)).
-			SkipMissingKeys().
-			Entries(&stored).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-	}
-	h.Bool(len(stored) != 0)
-	if len(stored) == 0 {
-		return nil
-	}
-	sock := stored[0]
-	sock.Rack, sock.Name, sock.Status, sock.Group = 0, "", nil, nil
-	sock.Reads, sock.Writes = nil, nil
-	b, err := json.Marshal(sock, json.Deterministic(true))
-	if err != nil {
-		return err
-	}
-	h.Bytes(b)
-	return nil
+	_, err := s.table.HashEntry(ctx, snap, h, key, func(sock *Socket) {
+		sock.Rack, sock.Name, sock.Status, sock.Group = 0, "", nil, nil
+		sock.Reads, sock.Writes = nil, nil
+	})
+	return err
 }

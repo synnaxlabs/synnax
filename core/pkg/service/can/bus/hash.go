@@ -11,7 +11,6 @@ package bus
 
 import (
 	"context"
-	"encoding/json/v2"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
@@ -29,27 +28,9 @@ func (s *Service) Hash(
 	h *content.Hash,
 	key *Key,
 ) error {
-	var stored []Bus
-	if key != nil {
-		if err := s.NewRetrieve().
-			Where(MatchKeys(*key)).
-			SkipMissingKeys().
-			Entries(&stored).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-	}
-	h.Bool(len(stored) != 0)
-	if len(stored) == 0 {
-		return nil
-	}
-	bus := stored[0]
-	bus.Rack, bus.Name, bus.Status = 0, "", nil
-	bus.Reads, bus.Writes = nil, nil
-	b, err := json.Marshal(bus, json.Deterministic(true))
-	if err != nil {
-		return err
-	}
-	h.Bytes(b)
-	return nil
+	_, err := s.table.HashEntry(ctx, snap, h, key, func(bus *Bus) {
+		bus.Rack, bus.Name, bus.Status = 0, "", nil
+		bus.Reads, bus.Writes = nil, nil
+	})
+	return err
 }
