@@ -489,7 +489,7 @@ describe("Symbol form", () => {
       const { findByLabelText, value } = await render({
         spec: { type: "builtin", name: "valve" },
       });
-      const input = await findByLabelText("Readout");
+      const input = await findByLabelText("Show readout");
       fireEvent.click(input);
       expect(value(path.readout.hidden)).toBe(true);
       fireEvent.click(input);
@@ -512,7 +512,7 @@ describe("Symbol form", () => {
         spec: { type: "builtin", name: "agitator" },
       });
       await findByText("Staleness");
-      expect(queryByLabelText("Readout")).toBeNull();
+      expect(queryByLabelText("Show readout")).toBeNull();
     });
   });
 

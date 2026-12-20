@@ -86,7 +86,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
           title="Readout"
           actions={<Reach count={readoutCount} total={total} />}
         >
-          <Input.Item label="Readout" align="start" padHelpText={false}>
+          <Input.Item label="Show readout" align="start" padHelpText={false}>
             <Input.Switch
               value={readouts.first("readout")?.hidden !== true}
               onChange={(v) =>

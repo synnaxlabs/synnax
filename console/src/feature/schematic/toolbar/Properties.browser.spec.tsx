@@ -816,7 +816,7 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Telemetry");
       await screen.findByText("2 of 3");
-      fireEvent.click(getInputByItemLabel(result.container, "Readout"));
+      fireEvent.click(getInputByItemLabel(result.container, "Show readout"));
       await expect
         .poll(
           async () =>

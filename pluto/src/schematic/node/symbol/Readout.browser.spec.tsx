@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/schematic/Schematic.css";
+import "@xyflow/react/dist/base.css";
+
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, type location, scale } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render } from "vitest-browser-react";
 import type { z } from "zod";
 
 import type { aether } from "@/aether/aether";
@@ -123,7 +126,7 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     </Wrapper>
   );
   const el: ReactElement = <Diagram {...initial} />;
-  const { container, rerender } = await render(el);
+  const { container, rerender } = await renderThemed(el);
   const find = (selector: string) => container.querySelector<HTMLElement>(selector);
   return {
     find,
@@ -341,6 +344,29 @@ describe("Readout", () => {
       await expectInside(s);
       expect(s.side()).toBe("left");
     });
+
+    it.each(["left", "top", "right", "bottom"] as const)(
+      "should leave the label and the word clear of the rotate button on a valve that faces %s",
+      async (orientation) => {
+        const s = await setup({
+          ...valve("solenoid_valve", {
+            orientation,
+            label: { label: "Main oxidizer valve", orientation: "top" },
+          }),
+          selected: true,
+        });
+        const rect = (selector: string): box.Box =>
+          box.construct(s.find(selector) ?? box.ZERO);
+        await vi.waitFor(() =>
+          expect(box.areaIsZero(rect(".pluto-grid__rotate"))).toBe(false),
+        );
+        for (const part of [".pluto-symbol__label", ".pluto-symbol__readout"]) {
+          expect(box.areaIsZero(rect(part))).toBe(false);
+          const shared = box.intersection(rect(".pluto-grid__rotate"), rect(part));
+          expect(box.areaIsZero(shared)).toBe(true);
+        }
+      },
+    );
 
     it("should store the side that a person drags it to, and keep the rest", async () => {
       const readout = { orientation: "left", hidden: false } as const;

@@ -404,7 +404,7 @@ const ReadoutSection = ({ state }: ReadoutSectionProps): ReactElement => {
     <Base.Section title="Readout">
       <NodeForm.NegatedSwitchField
         path={path.readout.hidden}
-        label="Readout"
+        label="Show readout"
         padHelpText={false}
       />
       {state.type === "number" && (

@@ -13,6 +13,7 @@ import { box, location, type notation, text, xy } from "@synnaxlabs/x";
 import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
+import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -59,6 +60,7 @@ const Internal = ({
   notation,
   stalenessTimeout,
   layout,
+  className,
   ...rest
 }: InternalProps): ReactElement => {
   const x = useNodesStore(
@@ -90,7 +92,11 @@ const Internal = ({
     stalenessTimeout,
   });
   return (
-    <div ref={ref} {...rest}>
+    <div
+      ref={ref}
+      className={CSS.cls(CSS.BE("symbol", "readout"), className)}
+      {...rest}
+    >
       <Primitive.Box
         units={units}
         unitsLevel={UNITS_LEVEL}
