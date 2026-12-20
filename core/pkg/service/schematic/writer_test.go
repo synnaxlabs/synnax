@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
@@ -954,6 +955,47 @@ var _ = Describe("Writer", func() {
 					).To(Equal(spatial.ClosedBounds{Lower: -1, Upper: 0}))
 				},
 			)
+		})
+
+		It("Should set one end of the bounds of a stored matcher", func(
+			ctx SpecContext,
+		) {
+			var s schematic.Schematic
+			Expect(json.Unmarshal([]byte(
+				`{"name":"pumps","nodes":[{"key":"p1","config":`+
+					`{"variant":"symbol","spec":{"type":"builtin","name":"pump"},`+
+					`"states":[{"key":"active","match":{"type":"within",`+
+					`"bounds":{"lower":1,"upper":2}}}]}}]}`,
+			), &s)).To(Succeed())
+			s.Project = &proj.Key
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &s)
+			})).To(Succeed())
+			Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+				schematic.NewSetAction(schematic.SetPayload{
+					Path: []string{
+						"nodes",
+						"p1",
+						"config",
+						"states",
+						"active",
+						"match",
+						"bounds",
+						"upper",
+					},
+					Value: float64(9),
+				}),
+			})).To(Succeed())
+			var res schematic.Schematic
+			Expect(svc.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			pump, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(pump.States[0].Match.Variant).To(Equal(symbol.WithinMatcher{
+				Bounds: spatial.Bounds{Lower: 1, Upper: 9},
+			}))
 		})
 
 		Describe("A dispatch to a stored group", func() {
