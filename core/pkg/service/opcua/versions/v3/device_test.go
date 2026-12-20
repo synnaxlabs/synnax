@@ -181,6 +181,22 @@ var _ = Describe("Time node", func() {
 		Expect(cfg.Channels[1].Channel).To(Equal(channel.Key(2)))
 	})
 
+	DescribeTable("Should keep the index of a task that reads only its index", func(
+		ctx SpecContext,
+		channels []v2.ReadChannel,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{Channels: channels}))
+		Expect(cfg.Time).To(BeNil())
+		Expect(nodes(cfg)).To(ContainElement("ns=2;s=Clock"))
+		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(1)))
+	},
+		Entry("alone", []v2.ReadChannel{read("ns=2;s=Clock", 1, true, false)}),
+		Entry("beside a disabled channel", []v2.ReadChannel{
+			read("ns=2;s=Clock", 1, true, false),
+			read("ns=2;s=Temp", 2, false, true),
+		}),
+	)
+
 	It("Should give a config with no index entry no time node", func(
 		ctx SpecContext,
 	) {

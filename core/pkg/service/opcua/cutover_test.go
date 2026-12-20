@@ -1006,6 +1006,25 @@ var _ = Describe("Cutover", func() {
 			}),
 		)
 
+		It("Should keep the index channel of an import that reads only its index", func(
+			ctx SpecContext,
+		) {
+			svc := open(ctx)
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
+				msgpack.EncodedJSON{"channels": []any{map[string]any{
+					"key":      "A",
+					"node_id":  node("A"),
+					"channel":  keys["A"],
+					"is_index": true,
+				}}},
+			)).Normalize(ctx, e.db))
+			Expect(out).ToNot(HaveKey("time"))
+			Expect(out["channels"]).To(ConsistOf(SatisfyAll(
+				HaveKeyWithValue("node_id", node("A")),
+				HaveKeyWithValue("channel", BeNumerically("==", keys["A"])),
+			)))
+		})
+
 		DescribeTable("Should give a time node to a config that skips the stored steps",
 			func(
 				ctx SpecContext,
