@@ -60,7 +60,7 @@ type logView struct {
 	loaded bool
 	fresh  bool
 	// kept is true from a park that kept the Channels of the load of cur until the next
-	// load, which takes them back or drops them.
+	// load takes them back or drops them, or new bounds drop them.
 	kept bool
 	// bounds are the bounds of the data cursors, and reach the stamps that the clocks
 	// must hold: the bounds, and from the start of each range of a data key that a load
