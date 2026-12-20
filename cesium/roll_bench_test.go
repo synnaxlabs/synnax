@@ -68,7 +68,7 @@ func benchmarkRollLatency(b *testing.B, shape latencyShape, roll bool) {
 		}
 	})
 	l := (&compactBench{b: b, db: db}).openLive(shape)
-	var took []time.Duration
+	took := make([]time.Duration, 0, b.N)
 	b.ResetTimer()
 	for range b.N {
 		run := l.run()

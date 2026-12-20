@@ -211,12 +211,12 @@ var _ = Describe("Budget", func() {
 					fs.FailSync("1.seg", errInjected)
 					errs := b.SyncEach(hs)
 					Expect(errs).To(HaveLen(3))
-					Expect(errs[0]).To(Succeed())
+					Expect(errs[0]).ToNot(HaveOccurred())
 					Expect(errs[1]).To(SatisfyAll(
 						MatchError(errInjected),
 						MatchError(ContainSubstring("file 1.seg")),
 					))
-					Expect(errs[2]).To(Succeed())
+					Expect(errs[2]).ToNot(HaveOccurred())
 				},
 			)
 
