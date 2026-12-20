@@ -311,14 +311,8 @@ func (s *streamer) forward(
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants.
 			keys := s.keys.Load()
-			filtered := dropRepeats(
-				r.Frame,
-				r.Repeats,
-				r.owed,
-				keys.keys,
-				keys.untimed,
-			).
-				KeepTimed(keys.keys, keys.untimed, r.owed)
+			kept := dropRepeats(r.Frame, r.Repeats, r.owed, keys.keys, keys.untimed)
+			filtered := kept.KeepTimed(keys.keys, keys.untimed, r.owed)
 			if filtered.Empty() {
 				continue
 			}

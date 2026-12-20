@@ -28,8 +28,7 @@ type subscriber struct {
 	responses chan Response
 	// accepts reports whether the streamer wants a response, and may set the fields of
 	// the response that only the streamer reads. It runs on the delta's goroutine, so
-	// it
-	// must be safe to call concurrently with the streamer.
+	// it must be safe to call concurrently with the streamer.
 	accepts func(*Response) bool
 	// missed receives a value for each dropped response when missedRequested is true.
 	// It holds one value, so drops that the streamer has not seen yet share one value.
