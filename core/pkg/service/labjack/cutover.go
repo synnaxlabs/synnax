@@ -481,43 +481,46 @@ func dropRepeats(
 	return dropped
 }
 
+// portPairs holds, by device, the ports that tasks pair with each channel.
+type portPairs map[device.Key]map[channel.Key]set.Set[string]
+
+func (p portPairs) add(dev *device.Key, ch channel.Key, port string) {
+	if dev == nil || ch == 0 {
+		return
+	}
+	if p[*dev] == nil {
+		p[*dev] = make(map[channel.Key]set.Set[string])
+	}
+	if p[*dev][ch] == nil {
+		p[*dev][ch] = make(set.Set[string])
+	}
+	p[*dev][ch].Add(port)
+}
+
+func (p portPairs) addRead(c ReadConfig) {
+	for _, ch := range c.Channels {
+		b := ch.Base()
+		p.add(c.Device, b.Channel, b.Port)
+	}
+}
+
+func (p portPairs) addWrite(c WriteConfig) {
+	for _, ch := range c.Channels {
+		b := ch.Base()
+		p.add(c.Device, b.StateChannel, b.Port)
+	}
+}
+
 // pairedPorts returns, by device, the ports that the LabJack read and write tasks that
 // are not snapshots pair with each channel. Before the task migrations move the configs
 // into their tables, it decodes each inline config as its table decodes a legacy
 // config, and skips one that does not decode.
-func pairedPorts(
-	ctx context.Context,
-	tx gorp.Tx,
-) (map[device.Key]map[channel.Key]set.Set[string], error) {
+func pairedPorts(ctx context.Context, tx gorp.Tx) (portPairs, error) {
 	tasks, err := taskversions.Unmigrated(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key]map[channel.Key]set.Set[string])
-	pair := func(dev *device.Key, ch channel.Key, port string) {
-		if dev == nil || ch == 0 {
-			return
-		}
-		if out[*dev] == nil {
-			out[*dev] = make(map[channel.Key]set.Set[string])
-		}
-		if out[*dev][ch] == nil {
-			out[*dev][ch] = make(set.Set[string])
-		}
-		out[*dev][ch].Add(port)
-	}
-	addRead := func(c ReadConfig) {
-		for _, ch := range c.Channels {
-			b := ch.Base()
-			pair(c.Device, b.Channel, b.Port)
-		}
-	}
-	addWrite := func(c WriteConfig) {
-		for _, ch := range c.Channels {
-			b := ch.Base()
-			pair(c.Device, b.StateChannel, b.Port)
-		}
-	}
+	out := make(portPairs)
 	snapshots := make(set.Set[uuid.UUID])
 	for _, t := range tasks {
 		if t.Snapshot {
@@ -529,41 +532,46 @@ func pairedPorts(
 			if c, ok := decodeLegacy(
 				ctx, tasklegacy.Read, versions.ReadConfigLadder, t.Config,
 			); ok {
-				addRead(c)
+				out.addRead(c)
 			}
 		case "labjack_write":
 			if c, ok := decodeLegacy(
 				ctx, tasklegacy.Write, versions.WriteConfigLadder, t.Config,
 			); ok {
-				addWrite(c)
+				out.addWrite(c)
 			}
 		}
 	}
-	var (
-		reads  []ReadConfig
-		writes []WriteConfig
-	)
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *ReadConfig]().
-		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
-			return !snapshots.Contains(c.Key), nil
-		})), &reads).
-		Exec(ctx, tx); err != nil {
+	reads, err := storedConfigs[ReadConfig](ctx, tx, snapshots)
+	if err != nil {
 		return nil, err
 	}
-	if err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, *WriteConfig]().
-		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
-			return !snapshots.Contains(c.Key), nil
-		})), &writes).
-		Exec(ctx, tx); err != nil {
+	writes, err := storedConfigs[WriteConfig](ctx, tx, snapshots)
+	if err != nil {
 		return nil, err
 	}
 	for _, c := range reads {
-		addRead(c)
+		out.addRead(c)
 	}
 	for _, c := range writes {
-		addWrite(c)
+		out.addWrite(c)
 	}
 	return out, nil
+}
+
+// storedConfigs returns the task configs in the table of C whose tasks are not
+// snapshots.
+func storedConfigs[C any, E interface {
+	*C
+	gorp.Entry[uuid.UUID]
+}](ctx context.Context, tx gorp.Tx, snapshots set.Set[uuid.UUID]) ([]C, error) {
+	var configs []C
+	err := gorp.BindValues(gorp.NewRetrieve[uuid.UUID, E]().
+		Where(gorp.Match(func(_ gorp.Context, c E) (bool, error) {
+			return !snapshots.Contains(c.GorpKey()), nil
+		})), &configs).
+		Exec(ctx, tx)
+	return configs, err
 }
 
 func decodeLegacy[E any](
