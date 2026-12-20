@@ -532,6 +532,26 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(all(ctx, d1)).To(HaveLen(1 + 62 + 1))
 			})
+
+			It("Should count only the pauses in the open segment of a key", func(
+				ctx SpecContext,
+			) {
+				shut(ctx)
+				// A segment rolls at the first commit after it holds 41 samples.
+				start(ctx, cesium.WithFileSizeCap(41*8*telem.Byte))
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				declared := w.Clocks()[0]
+				step(ctx, w, d1, d2)
+				pause(ctx, w, 40, keys(d1), d2)
+				// The segment of d1 rolls at the commit of this pause, so its sample is
+				// the first of the next segment.
+				pause(ctx, w, 1, keys(d1), d2)
+				fr := pause(ctx, w, 24, keys(d1), d2)
+				Expect(clockOf(fr, d1)).To(Equal(declared))
+				Expect(w.Close(ctx)).To(Succeed())
+				Expect(all(ctx, d1)).To(HaveLen(1 + 40 + 1 + 24))
+				Expect(handled.list()).To(BeEmpty())
+			})
 		})
 
 		Describe("The keys that move together", func() {

@@ -52,10 +52,12 @@ type adaptive struct {
 // answers holds the keys that skip was asked for, and the ones it skipped.
 type answers struct{ asked, skipped set.Set[ChannelKey] }
 
-// pauses is the pause count of one key. A key pauses at a frame that holds it when its
-// last sample does not end at the next alignment of its group.
+// pauses is the pause count of one key in its open segment. A key pauses at a frame
+// that holds it when its last sample does not end at the next alignment of its group.
 type pauses struct {
 	n int
+	// segment is the open segment whose pauses n counts, or zero for none.
+	segment uint64
 	// end is the alignment after the last sample of the key, or zero before its first.
 	end telem.Alignment
 	// paused is the frame of the group at which the key paused. The pause counts once
@@ -122,9 +124,35 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 		if err != nil {
 			return err
 		}
+		if held {
+			p.segment = seg.ID
+		}
 		if last, ok := seg.Pointers.Last(); held && ok {
 			p.n, p.end = seg.Pointers.Len()-1, last.Alignment.AddSamples(last.Samples)
 		}
+	}
+	return nil
+}
+
+// recount starts the count of lk again when lk has no open segment, as the checked
+// frame then starts one, or when lk has another open segment than the one that p
+// counts, such as one that a handoff gave it. It then counts the pauses in that
+// segment.
+func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
+	if lk.w == nil {
+		p.n, p.segment = 0, 0
+		return nil
+	}
+	if lk.id == p.segment {
+		return nil
+	}
+	p.n, p.segment = 0, lk.id
+	seg, held, err := w.st.Held(lk.ch.Key)
+	if err != nil {
+		return err
+	}
+	if held && seg.ID == lk.id {
+		p.n = max(seg.Pointers.Len()-1, 0)
 	}
 	return nil
 }
@@ -273,13 +301,17 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 		if g.adapt == nil {
 			continue
 		}
-		sets := g.countPauses()
+		sets, err := g.countPauses()
+		if err != nil {
+			return fr, moved, w.fail(err)
+		}
 		if len(sets) == 0 {
 			continue
 		}
 		opens, errs := w.openPauses(ctx, g, sets)
 		for j, keys := range sets {
-			p, err := w.movePause(ctx, g, keys, opens[j].w, errs[j])
+			var p *logWriter
+			p, err = w.movePause(ctx, g, keys, opens[j].w, errs[j])
 			if p != nil {
 				// Close releases the open segments that g left before the claims of p.
 				w.groups = slices.Insert(w.groups, i+1, p)
@@ -302,16 +334,16 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 	return fr, moved, nil
 }
 
-// countPauses marks a pause of each key of the checked frame that pauses, which counts
-// once the frame lands, and returns the sets of keys that move. A key is ready from its
-// 64th pause on, at a frame that holds it once w committed each of its samples. The
-// ready keys whose last samples end at one alignment move together, with each committed
-// key of the frame that ends there and has at least 48 pauses. No key moves when every
-// key of w would.
-func (w *logWriter) countPauses() [][]*logKey {
+// countPauses marks a pause of each key of the checked frame that pauses in its open
+// segment, which counts once the frame lands, and returns the sets of keys that move. A
+// key is ready from its 64th pause on, at a frame that holds it once w committed each
+// of its samples. The ready keys whose last samples end at one alignment move together,
+// with each committed key of the frame that ends there and has at least 48 pauses. No
+// key moves when every key of w would.
+func (w *logWriter) countPauses() ([][]*logKey, error) {
 	a := w.adapt
 	if w.in.n == 0 || w.in.held {
-		return nil
+		return nil, nil
 	}
 	next := telem.NewAlignment(w.number, w.next)
 	var ready []*logKey
@@ -320,7 +352,11 @@ func (w *logWriter) countPauses() [][]*logKey {
 			continue
 		}
 		p := a.pauses[lk.ch.Key]
-		if w.number != 0 && p.end.DomainIndex() == w.number && p.end != next {
+		if err := a.recount(w, lk, p); err != nil {
+			return nil, err
+		}
+		if lk.w != nil && w.number != 0 && p.end.DomainIndex() == w.number &&
+			p.end != next {
 			p.paused = w.frames
 		}
 		if a.moves && p.count(w.frames) >= pausesToMove && len(lk.ranges) == 0 {
@@ -350,9 +386,9 @@ func (w *logWriter) countPauses() [][]*logKey {
 		sets, moving = append(sets, set), moving+len(set)
 	}
 	if moving == len(w.keys)-1 {
-		return nil
+		return nil, nil
 	}
-	return sets
+	return sets, nil
 }
 
 // movePause moves keys of src to p, the group that openPauses opened for them with the
@@ -551,7 +587,9 @@ func (w *Writer) wrote(fr Frame) Frame {
 		for _, lk := range g.keys {
 			if lk.ch.Key != g.clock && g.lands(lk) {
 				p := a.pauses[lk.ch.Key]
-				if p.paused == g.frames {
+				if lk.id != p.segment {
+					p.n, p.segment = 0, lk.id
+				} else if p.paused == g.frames {
 					p.n++
 				}
 				p.end = end
