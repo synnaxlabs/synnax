@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -47,19 +48,25 @@ func mustWrite(ctx context.Context, w *cesium.Writer, fr cesium.Frame) cesium.Fr
 }
 
 // write writes fr to db from start with one writer for each clock of fr, commits, and
-// closes the writers.
+// closes the writers. chs give the clock and the data type of each key of fr and of
+// each clock, as the specs once gave them to a create.
 func write(
 	ctx context.Context,
 	db *cesium.DB,
 	start telem.TimeStamp,
 	fr cesium.Frame,
+	chs ...testutil.Channel,
 ) error {
+	byKey := make(map[cesium.ChannelKey]testutil.Channel, len(chs))
+	for _, ch := range chs {
+		byKey[ch.Key] = ch
+	}
 	byClock := make(map[cesium.ChannelKey][]cesium.ChannelKey)
 	var clocks []cesium.ChannelKey
 	for _, key := range fr.KeysSlice() {
-		ch, err := db.RetrieveChannel(ctx, key)
-		if err != nil {
-			return err
+		ch, ok := byKey[key]
+		if !ok {
+			return errors.Newf("write has no channel for key %d", key)
 		}
 		clock := ch.Clock()
 		if _, ok := byClock[clock]; !ok {
@@ -67,10 +74,12 @@ func write(
 		}
 		byClock[clock] = append(byClock[clock], key)
 	}
+	types := testutil.Types(chs...)
 	for _, clock := range clocks {
 		keys := byClock[clock]
 		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Types:    types,
 			Clock:    clock,
 			Start:    start,
 		})
@@ -94,18 +103,25 @@ type clockWriters struct {
 	keys    []set.Set[cesium.ChannelKey]
 }
 
-// openClocks opens one writer from start for each clock of keys in db.
+// openClocks opens one writer from start for each clock of keys in db. chs give the
+// clock and the data type of each key and of each clock.
 func openClocks(
 	ctx context.Context,
 	db *cesium.DB,
 	start telem.TimeStamp,
-	keys ...cesium.ChannelKey,
+	keys []cesium.ChannelKey,
+	chs ...testutil.Channel,
 ) *clockWriters {
 	GinkgoHelper()
+	byKey := make(map[cesium.ChannelKey]testutil.Channel, len(chs))
+	for _, ch := range chs {
+		byKey[ch.Key] = ch
+	}
 	byClock := make(map[cesium.ChannelKey][]cesium.ChannelKey)
 	var clocks []cesium.ChannelKey
 	for _, key := range keys {
-		ch := MustSucceed(db.RetrieveChannel(ctx, key))
+		ch, ok := byKey[key]
+		Expect(ok).To(BeTrue(), "openClocks has no channel for key %d", key)
 		clock := ch.Clock()
 		if _, ok := byClock[clock]; !ok {
 			clocks = append(clocks, clock)
@@ -118,6 +134,7 @@ func openClocks(
 			c.writers,
 			MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: byClock[clock],
+				Types:    testutil.Types(chs...),
 				Clock:    clock,
 				Start:    start,
 			})),
@@ -163,15 +180,17 @@ func (c *clockWriters) Close(ctx context.Context) error {
 	return err
 }
 
-// writeSeries writes series to the channel key of db from start.
+// writeSeries writes series to the channel key of db from start. chs give the facts of
+// key and of its clock, as write takes them.
 func writeSeries(
 	ctx context.Context,
 	db *cesium.DB,
 	key cesium.ChannelKey,
 	start telem.TimeStamp,
 	series telem.Series,
+	chs ...testutil.Channel,
 ) error {
-	return write(ctx, db, start, telem.UnaryFrame(key, series))
+	return write(ctx, db, start, telem.UnaryFrame(key, series), chs...)
 }
 
 // mustCommit commits w with no skip and returns the end of the commit.

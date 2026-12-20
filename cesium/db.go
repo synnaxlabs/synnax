@@ -151,9 +151,6 @@ type DB struct {
 	// releasing counts the removals that are releasing their retain on an index, so
 	// that the free of that index starts its removal also after Close starts.
 	releasing atomic.Int32
-	// creates tracks the CreateChannel calls that started before Close, which Close
-	// waits for, since they write files with no lock held.
-	creates sync.WaitGroup
 	*options
 	// intents makes each delete durable until the files of its channels are gone. It is
 	// nil on the pointer log layout, whose log keeps the intents.
@@ -186,8 +183,6 @@ type DB struct {
 	}
 	mu struct {
 		dbs channelDBs
-		// channels is the channel list of the pointer log layout.
-		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
 		// segment that the state names and no channel file that passes its check: a
 		// directory that Open finds with a file other than a segment or check file,
@@ -224,11 +219,6 @@ type DB struct {
 		// skippedDirs holds the keys of the channel directories that Open skipped.
 		// Their files stay until a Delete of their key.
 		skippedDirs set.Set[ChannelKey]
-		// indexDeletes holds a record for each DeleteTimeRange running on an index.
-		indexDeletes []*indexDelete
-		// creating holds the keys of the channels that a CreateChannel writes with no
-		// lock held, so no other call creates them meanwhile.
-		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }
@@ -312,8 +302,10 @@ func (db *DB) Metrics() Metrics {
 	defer db.mu.RUnlock()
 	var size telem.Size
 	if db.engine != nil {
-		for key := range db.mu.channels {
-			size += storedSize(db.engine.state.Channel(key))
+		for key := range db.engine.state.Keys() {
+			if !db.mu.deleting.Contains(key) {
+				size += storedSize(db.engine.state.Channel(key))
+			}
 		}
 		return Metrics{DiskSize: size}
 	}
@@ -391,7 +383,6 @@ func (db *DB) Close(ctx context.Context) error {
 	db.mu.Lock()
 	db.closed.Store(true)
 	db.mu.Unlock()
-	db.creates.Wait()
 	if db.engine != nil {
 		if !first {
 			return nil
