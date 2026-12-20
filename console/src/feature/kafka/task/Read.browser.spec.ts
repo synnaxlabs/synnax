@@ -5295,7 +5295,7 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should keep the index channel when the index moves to another field", async () => {
+    it("should keep the index channel when the time moves to another field", async () => {
       const timeCh = await createTimeChannel();
       const time = createTimeField();
       const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
@@ -5311,7 +5311,7 @@ describe("Kafka read form", () => {
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
-          index: sent.key,
+          time: sent.key,
           bindings: [{ field: sent.key, channel: timeCh.key }],
         }),
       );

@@ -178,6 +178,10 @@ const planMessage = (
     if (ch != null && onTaken(ch)) delete held[at];
   }
   const timeAt = fields.findIndex(({ key }) => key === read.time);
+  // The channel of the time field decides if the message takes a new index of arrival
+  // times, so the plan reads its name before that channel loads.
+  if (timeAt >= 0)
+    planner.readNames([`${prefixOf(Task.ARRIVAL_NAME)}_${Task.ARRIVAL_NAME}`]);
   const timeChannel = timeAt < 0 ? undefined : live.get(reused[timeAt]);
   // A time field keeps a live data channel that fits it, and then plans as any other
   // field: the message takes its index as a message with no time field does.
