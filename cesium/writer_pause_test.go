@@ -1080,6 +1080,37 @@ var _ = Describe("Pause moves", func() {
 			Expect(all(ctx, d7)).To(HaveLen(n))
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(5*time.Minute))
+
+		It("Should refuse a handoff of the clock whose segments a move left to a "+
+			"session on the same keys, since its open picks another clock", func(
+			ctx SpecContext,
+		) {
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			declared := w.Clocks()[0]
+			step(ctx, w, d1, d2)
+			fr := pause(ctx, w, 64, keys(d1), d2)
+			moved := clockOf(fr, d1)
+			Expect(moved).To(Equal(firstLeased + 1))
+			mustCommit(ctx, w)
+			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups:     []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
+				Start:      next * telem.SecondTS,
+				Inheriting: true,
+			}))
+			Expect(to.Clocks()).To(HaveLen(1))
+			Expect(to.Clocks()[0]).ToNot(BeElementOf(declared, moved))
+			Expect(db.Handoff(ctx, declared, w, to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("needs two writers that store samples")),
+			))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(to.Close(ctx)).To(Succeed())
+			shut(ctx)
+			start(ctx)
+			Expect(all(ctx, d1)).To(HaveLen(1 + 64))
+			Expect(all(ctx, d2)).To(HaveLen(1 + 2*64))
+			Expect(handled.list()).To(BeEmpty())
+		})
 	})
 
 	Describe("A crash", func() {
