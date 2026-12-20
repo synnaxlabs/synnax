@@ -26,6 +26,7 @@ import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { alignmentOf } from "@/framer/cache/testutil";
 import { SyntheticCore } from "@/testutil";
 
 const f32 = (data: number[], alignment: bigint): Series =>
@@ -161,8 +162,8 @@ describe("join across stream-only handoffs", () => {
     const joins = new join.Joins(store);
     joins.join(DATA, INDEX);
     joins.landed(INDEX, joins.waiting(INDEX));
-    const stored = block.alignmentOf(2, 0);
-    const streamOnly = block.alignmentOf(3, 0);
+    const stored = alignmentOf(2, 0);
+    const streamOnly = alignmentOf(3, 0);
     const turns: Array<[number[], bigint]> = [
       [[1, 2], stored],
       [[3, 4], streamOnly],

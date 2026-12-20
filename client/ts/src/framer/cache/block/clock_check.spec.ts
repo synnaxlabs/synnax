@@ -15,6 +15,7 @@ import { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
+import { alignmentOf } from "@/framer/cache/testutil";
 import { addTime } from "@/framer/testutil";
 
 const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
@@ -66,7 +67,7 @@ describe("Check: cache blocks on more than one clock", () => {
     block.fill(
       [
         valuesAt(
-          cacheBlock.alignmentOf(0, 0),
+          alignmentOf(0, 0),
           old,
           [1],
           new TimeRange(seconds(1), seconds(1).add(1n)),
@@ -79,11 +80,7 @@ describe("Check: cache blocks on more than one clock", () => {
     // The current clock streams one sample per run until its floor moves twice.
     const stamps = store.raw(current, 0);
     for (let i = 0; i < 16; i++)
-      store.append(
-        stamps,
-        stampsAt(cacheBlock.alignmentOf(0, i), current, 10 + i),
-        true,
-      );
+      store.append(stamps, stampsAt(alignmentOf(0, i), current, 10 + i), true);
     expect(store.floor(current)?.kept).toBeDefined();
     expect(valuesOf(block.fetchedOf(old))).toEqual([1]);
   });
