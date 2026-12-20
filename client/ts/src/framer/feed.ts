@@ -31,7 +31,10 @@ import type { StreamOpener } from "@/framer/streamer";
 import type { SubscribeRequest, Subscription } from "@/framer/subscription";
 import { historyChangeZ } from "@/framer/types.gen";
 
-/** Reads the newest count stored samples of each channel in the time range. */
+/**
+ * Reads the newest count stored samples of each channel in the time range. The frame
+ * holds the time of each clock that its series name, as a client read does.
+ */
 export interface RemoteLatestReader {
   (keys: channel.Key[], count: number, tr: TimeRange): Promise<Frame>;
 }
@@ -61,7 +64,10 @@ export interface FeedProps
     > {
   openStreamer: StreamOpener;
   readLatest: RemoteLatestReader;
-  /** Reads the oldest count stored samples of each channel in the time range. */
+  /**
+   * Reads the oldest count stored samples of each channel in the time range. The frame
+   * holds the time of each clock that its series name, as a client read does.
+   */
   readEarliest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
   /**
    * The key of the Core node the client connects to, once known. History signals keep
