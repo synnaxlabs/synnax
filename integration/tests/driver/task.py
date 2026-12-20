@@ -447,12 +447,12 @@ def assert_duplicate_channel_rejected(
     *,
     reason: str | None = None,
 ) -> None:
-    """Run task A until it writes to channel, then fail the case unless the Driver
-    rejects starting task B, which writes to the same channel. Both tasks are cleaned
-    up.
+    """Start task A, wait until it writes to channel, then fail the case unless the
+    Driver rejects starting task B, which writes to the same channel while task A runs.
+    Both tasks are cleaned up.
 
-    :param reason: Text that the rejection holds. By default, that task A holds the
-        channel.
+    :param reason: Text that the rejection must contain. By default, the text that
+        names task A as the holder of the channel.
     """
     case.client.tasks.configure(task_a)
     case.log("  Task A configured")
