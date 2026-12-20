@@ -25,7 +25,7 @@ on:
         default: ""
       shards:
         description:
-          How many jobs split the test suites and the lint on each OS, from 1 to 4
+          How many jobs split the test suites and the lint on each OS, from 1 to 6
         required: false
         type: number
         default: 1
@@ -151,11 +151,13 @@ jobs:
         goos:
           ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
           "darwin"]' || '["linux"]') }}
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
           - shard: ${{ inputs.shards < 2 && 2 }}
           - shard: ${{ inputs.shards < 3 && 3 }}
           - shard: ${{ inputs.shards < 4 && 4 }}
+          - shard: ${{ inputs.shards < 5 && 5 }}
+          - shard: ${{ inputs.shards < 6 && 6 }}
     steps:
       # Lint reports only issues since the merge base with origin/main, so it needs
       # the history back to that commit.
@@ -504,7 +506,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
@@ -512,6 +514,8 @@ jobs:
           - shard: ${{ (inputs.shards < 2 || inputs.warm) && 2 }}
           - shard: ${{ (inputs.shards < 3 || inputs.warm) && 3 }}
           - shard: ${{ (inputs.shards < 4 || inputs.warm) && 4 }}
+          - shard: ${{ (inputs.shards < 5 || inputs.warm) && 5 }}
+          - shard: ${{ (inputs.shards < 6 || inputs.warm) && 6 }}
         include:
           - os: ubuntu-latest
             shard: 1
@@ -546,11 +550,11 @@ jobs:
     # The build and the specs each have a step timeout, and this holds both.
     timeout-minutes: 240
     steps:
-      # The matrix holds four shards, so a larger count would skip suites.
+      # The matrix holds six shards, so a larger count would skip suites.
       - name: Check the shard count
-        if: inputs.shards < 1 || inputs.shards > 4
+        if: inputs.shards < 1 || inputs.shards > 6
         run: |
-          echo "::error::shards must be from 1 to 4, not ${{ inputs.shards }}."
+          echo "::error::shards must be from 1 to 6, not ${{ inputs.shards }}."
           exit 1
 
       - name: Checkout repository
@@ -755,10 +759,12 @@ jobs:
           name: actiongraph-${{ runner.os }}
           path: ${{ runner.temp }}/actiongraph-*.json
 
-      # A run that restores the warm cache takes a run of suites in path order, so
-      # suites that import the same changed packages share one build of them. The cuts
-      # balance the build and run times that the module's file in go-suite-times
-      # records. Other runs restore the cache that only shard 1 saves, so each shard
+      # A run that restores the warm cache, or a run of a module that is not warmed and
+      # has a file in go-suite-times, takes a run of suites in path order, so suites
+      # that import the same changed packages share one build of them. The cuts balance
+      # the build and run times that the module's file in go-suite-times records, and a
+      # suite longer than a shard's share runs in parts by test file over several
+      # shards. Other runs restore the cache that only shard 1 saves, so each shard
       # takes every nth suite in path order, and shard 1 builds most of the packages the
       # others import. On Linux and Windows, one link per CPU of a --race --cover Core
       # suite runs the runner out of memory. The suites build before Ginkgo runs them,
@@ -775,20 +781,35 @@ jobs:
           FLAGS:
             ${{ runner.os == 'macOS' && '--compilers=1' || '--compilers=2 --cover
             --race' }}
+          DIRECTORY: ${{ inputs.directory }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
+          SUITE_FILES: .github/go-suite-times/${{ inputs.directory }}.files.json
           SUITE_TIMES: .github/go-suite-times/${{ inputs.directory }}.json
           TIMES: ${{ runner.temp }}/suite-times/build-${{ matrix.shard }}.tsv
           WARMED: ${{ inputs.warmed && runner.os == 'Linux' }}
+          WARMED_MODULE: ${{ inputs.warmed }}
+        # A line of runs with a space is one part of a suite: its path and its filter.
         run: |
-          if [[ $WARMED == true ]]; then
-            suites=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
-              --times="$GITHUB_WORKSPACE/$SUITE_TIMES" "$SHARD" "$SHARDS")
+          times=$GITHUB_WORKSPACE/$SUITE_TIMES
+          if [[ $WARMED == true || $WARMED_MODULE != true && -f $times ]]; then
+            args=(--times="$times" --prefix="$DIRECTORY")
+            if [[ -f $GITHUB_WORKSPACE/$SUITE_FILES ]]; then
+              args+=(--files="$GITHUB_WORKSPACE/$SUITE_FILES")
+            fi
+            runs=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
+              "${args[@]}" "$SHARD" "$SHARDS")
           else
-            suites=$(go list -f "$SUITE" ./... |
+            runs=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
           fi
-          echo "suites=${suites//$'\n'/ }" >> "$GITHUB_OUTPUT"
+          suites=$(awk 'NF && !seen[$1]++ { print $1 }' <<< "$runs")
+          {
+            echo "suites=${suites//$'\n'/ }"
+            echo "runs<<RUNS_END"
+            echo "$runs"
+            echo "RUNS_END"
+          } >> "$GITHUB_OUTPUT"
           read -ra flags <<< "$FLAGS"
           read -ra suites <<< "${suites//$'\n'/ }"
           if [[ $RUNNER_OS == Linux ]]; then
@@ -801,56 +822,88 @@ jobs:
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails to build fails the job, and the suites that built still run.
+      # The whole suites run in one Ginkgo call, and each part of a suite in its own,
+      # because a file filter holds for every suite of a call. Each call writes its own
+      # cover profile and report. The part with a --skip-file filter runs the specs
+      # that no other part runs, and it may hold none.
       - name: Test
         if: ${{ !cancelled() && steps.build.outputs.suites != '' }}
         timeout-minutes: 75
         shell: bash
         env:
           FLAGS:
-            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover
-            --coverprofile=cover.out' }} ${{ inputs.ginkgo_flags }}
+            ${{ runner.os == 'macOS' && '--procs=2' || '-p --cover' }} ${{
+            inputs.ginkgo_flags }}
+          COVER: ${{ runner.os != 'macOS' }}
           COUNT: ${{ runner.temp }}/specs/${{ runner.os }}-${{ matrix.shard }}
-          REPORT: ginkgo.json
-          SUITES: ${{ steps.build.outputs.suites }}
+          RUNS: ${{ steps.build.outputs.runs }}
         run: |
-          read -ra flags <<< "$FLAGS"
-          read -ra names <<< "$SUITES"
-          suites=()
-          for suite in "${names[@]}"; do
-            binary=$suite/$(cd "$suite" && basename "$PWD").test
-            if [[ -f $binary ]]; then
-              suites+=("$binary")
+          binary() { echo "$1/$(cd "$1" && basename "$PWD").test"; }
+          whole=()
+          parts=()
+          while IFS= read -r line; do
+            [[ -n $line && -f $(binary "${line%% *}") ]] || continue
+            if [[ $line == *" "* ]]; then
+              parts+=("$line")
+            else
+              whole+=("$(binary "$line")")
             fi
+          done <<< "$RUNS"
+          ((${#whole[@]} + ${#parts[@]} > 0)) || exit 1
+          status=0
+          call=0
+          run_ginkgo() {
+            local empty=$1 extra=()
+            shift
+            call=$((call + 1))
+            read -ra extra <<< "$FLAGS"
+            if [[ $COVER == true ]]; then
+              extra+=("--coverprofile=cover-$call.out")
+            fi
+            if [[ $FILTERED == true || $RECORD == true ]]; then
+              extra+=("--json-report=ginkgo-$call.json")
+            fi
+            if [[ $FILTERED != true && $empty == fail ]]; then
+              extra+=(--fail-on-empty)
+            fi
+            go tool ginkgo "${extra[@]}" --randomize-suites --keep-going --trace \
+              --timeout=1h --github-output "$@" || status=1
+          }
+          if ((${#whole[@]} > 0)); then
+            run_ginkgo fail "${whole[@]}"
+          fi
+          for part in "${parts[@]}"; do
+            filter=${part#* }
+            empty=fail
+            [[ $filter == --skip-file=* ]] && empty=pass
+            run_ginkgo "$empty" "$filter" "$(binary "${part%% *}")"
           done
-          ((${#suites[@]} > 0)) || exit 1
-          if [[ $FILTERED == true || $RECORD == true ]]; then
-            flags+=("--json-report=$REPORT")
+          profiles=$(compgen -G 'cover-*.out' || true)
+          if [[ -n $profiles ]]; then
+            { head -n 1 "${profiles%%$'\n'*}"; tail -q -n +2 cover-*.out; } > cover.out
+            rm cover-*.out
           fi
-          if [[ $FILTERED != true ]]; then
-            flags+=(--fail-on-empty)
+          if [[ $FILTERED == true ]]; then
+            mkdir -p "$(dirname "$COUNT")"
+            # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
+            jq -s '[.[][].PreRunStats.SpecsThatWillRun] | add // 0' ginkgo-*.json |
+              tr -d '\r' > "$COUNT"
           fi
-          go tool ginkgo "${flags[@]}" --randomize-suites \
-            --keep-going --trace --timeout=1h --github-output \
-            "${suites[@]}"
-          [[ $FILTERED == true ]] || exit 0
-          mkdir -p "$(dirname "$COUNT")"
-          # On Windows, jq ends its line with CRLF, and the specs job adds the counts.
-          jq '[.[].PreRunStats.SpecsThatWillRun] | add // 0' "$REPORT" |
-            tr -d '\r' > "$COUNT"
+          exit "$status"
         working-directory: ${{ inputs.directory }}
 
       # A suite that fails records no run time, because a failure can end it early.
       - name: Record the run times
         if: >-
           ${{ !cancelled() && env.RECORD == 'true' && steps.build.outputs.suites != ''
-          && hashFiles(format('{0}/ginkgo.json', inputs.directory)) != '' }}
+          && hashFiles(format('{0}/ginkgo-*.json', inputs.directory)) != '' }}
         shell: bash
         env:
           TIMES: ${{ runner.temp }}/suite-times/run-${{ matrix.shard }}.tsv
         run: |
           mkdir -p "$(dirname "$TIMES")"
           python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_suite_times.py" record \
-            ginkgo.json > "$TIMES"
+            ginkgo-*.json > "$TIMES"
         working-directory: ${{ inputs.directory }}
 
       - name: Upload the suite times

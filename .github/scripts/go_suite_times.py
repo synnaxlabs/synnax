@@ -10,8 +10,18 @@
 """Records the run seconds of each Go test suite in CI, and rebuilds the times file of
 a module in `.github/go-suite-times` from the times that CI recorded.
 
-`record` reads a Ginkgo JSON report and prints one line per suite that passed,
-`<suite>\\t<seconds>`, with the suite path relative to the module directory.
+`record` reads the Ginkgo JSON reports of one shard and prints one line per suite that
+passed, `<suite>\\t<seconds>`, with the suite path relative to the module directory. A
+suite cut into parts adds up the run seconds of its parts.
+
+`files` reads Ginkgo JSON reports of whole runs and writes the run seconds of each test
+file of the named suites into the files file of a module, for go_shard_suites.py. A
+spec counts under the file of its leaf node, or under `*` when that file is in another
+folder. A person runs it now and then, from the module directory, after a run of the
+suites with `--json-report`, and opens a pull request with the new file:
+
+    python3 ../.github/scripts/go_suite_times.py files --module cesium --suite . \\
+        ginkgo.json
 
 `rebuild` downloads the `suite-times-<module>-*` artifacts of the newest successful
 merge group runs of CI that hold them, 30 by default. Most merge groups skip the Go
@@ -26,7 +36,9 @@ file:
     python3 .github/scripts/go_suite_times.py rebuild
 
 Usage:
-    go_suite_times.py record <report> [--root DIR]
+    go_suite_times.py record <report>... [--root DIR]
+    go_suite_times.py files <report>... --module NAME --suite PATH... [--root DIR]
+        [--out FILE]
     go_suite_times.py rebuild [--module NAME] [--runs N] [--out FILE]
 """
 
@@ -55,17 +67,63 @@ SEARCH = 10
 Times = dict[str, tuple[float, float]]
 
 
+def suite_name(path: str, root: str) -> str:
+    rel = os.path.relpath(path, root)
+    return "." if rel == "." else f"./{rel}"
+
+
 def suite_runs(report: Sequence[Mapping[str, Any]], root: str) -> dict[str, float]:
-    """Returns the run seconds of each suite that passed in a Ginkgo JSON report, by
-    the path of the suite relative to root."""
+    """Returns the run seconds of each suite that passed in Ginkgo JSON reports, by
+    the path of the suite relative to root. A suite in several reports adds up their
+    run seconds, and one that failed in any of them drops out."""
     runs: dict[str, float] = {}
+    failed: set[str] = set()
     for suite in report:
+        name = suite_name(suite["SuitePath"], root)
         if not suite.get("SuiteSucceeded"):
+            failed.add(name)
             continue
-        rel = os.path.relpath(suite["SuitePath"], root)
-        name = "." if rel == "." else f"./{rel}"
-        runs[name] = suite["RunTime"] / 1e9
-    return runs
+        runs[name] = runs.get(name, 0.0) + suite["RunTime"] / 1e9
+    return {s: t for s, t in runs.items() if s not in failed}
+
+
+def file_runs(
+    report: Sequence[Mapping[str, Any]], root: str, suites: Sequence[str]
+) -> dict[str, dict[str, float]]:
+    """Returns the run seconds of the specs of each test file of the named suites in
+    Ginkgo JSON reports, by file name. A spec whose leaf node is in another folder
+    counts under `*`."""
+    files: dict[str, dict[str, float]] = {s: {} for s in suites}
+    for suite in report:
+        name = suite_name(suite["SuitePath"], root)
+        if name not in files:
+            continue
+        for spec in suite.get("SpecReports") or []:
+            if spec.get("LeafNodeType") != "It":
+                continue
+            path = spec["LeafNodeLocation"]["FileName"]
+            key = (
+                os.path.basename(path)
+                if os.path.dirname(path) == suite["SuitePath"]
+                else "*"
+            )
+            seconds = files[name].get(key, 0.0) + spec["RunTime"] / 1e9
+            files[name][key] = seconds
+    return files
+
+
+def dump_files(files: Mapping[str, Mapping[str, float]]) -> str:
+    """Formats file times as the files files hold them: one suite per key, sorted."""
+    return (
+        json.dumps(
+            {
+                s: {f: round(t, 1) for f, t in sorted(fs.items())}
+                for s, fs in sorted(files.items())
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 def tsv(times: Mapping[str, float]) -> str:
@@ -83,14 +141,16 @@ def parse_tsv(text: str) -> dict[str, float]:
 
 def read_run(folder: Path) -> tuple[dict[str, float], dict[str, float]]:
     """Returns the build and run seconds of each suite that the artifacts of one CI run
-    in folder hold."""
+    in folder hold. Each shard that runs a part of a suite builds all of it, so the
+    run seconds of a suite add up over the shards, and its build seconds do not."""
     builds: dict[str, float] = {}
     runs: dict[str, float] = {}
     for path in sorted(folder.rglob("*.tsv")):
         if path.name.startswith("build-"):
             builds.update(parse_tsv(path.read_text()))
         elif path.name.startswith("run-"):
-            runs.update(parse_tsv(path.read_text()))
+            for suite, seconds in parse_tsv(path.read_text()).items():
+                runs[suite] = runs.get(suite, 0.0) + seconds
     return builds, runs
 
 
@@ -206,16 +266,30 @@ def main(
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     record = commands.add_parser("record")
-    record.add_argument("report", type=Path)
+    record.add_argument("report", type=Path, nargs="+")
     record.add_argument("--root", default=os.getcwd())
+    files = commands.add_parser("files")
+    files.add_argument("report", type=Path, nargs="+")
+    files.add_argument("--module", required=True)
+    files.add_argument("--suite", action="append", required=True)
+    files.add_argument("--root", default=os.getcwd())
+    files.add_argument("--out", type=Path)
     build = commands.add_parser("rebuild")
     build.add_argument("--module", default="core")
     build.add_argument("--runs", type=int, default=30)
     build.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
-    if args.command == "record":
-        report = json.loads(args.report.read_text())
-        sys.stdout.write(tsv(suite_runs(report, args.root)))
+    if args.command in ("record", "files"):
+        report = [s for path in args.report for s in json.loads(path.read_text())]
+        if args.command == "record":
+            sys.stdout.write(tsv(suite_runs(report, args.root)))
+            return 0
+        out = args.out or TIMES / f"{args.module}.files.json"
+        out.write_text(dump_files(file_runs(report, args.root, args.suite)))
+        print(
+            f"Wrote the file times of {len(args.suite)} suites to {out}.",
+            file=sys.stderr,
+        )
         return 0
     if args.runs < 1:
         parser.error("--runs must be at least 1")

@@ -31,6 +31,44 @@ class TestSuiteRuns:
         report = [suite("/w/core/pkg/a", 2.5, passed=False), suite("/w/core/b", 1.0)]
         assert go_suite_times.suite_runs(report, "/w/core") == {"./b": 1.0}
 
+    def test_adds_up_the_parts_of_a_suite(self) -> None:
+        report = [suite("/w/core", 2.0), suite("/w/core", 3.0)]
+        assert go_suite_times.suite_runs(report, "/w/core") == {".": 5.0}
+
+    def test_drops_a_suite_when_one_of_its_parts_failed(self) -> None:
+        report = [suite("/w/core", 2.0), suite("/w/core", 3.0, passed=False)]
+        assert go_suite_times.suite_runs(report, "/w/core") == {}
+
+
+def spec(path: str, seconds: float, kind: str = "It") -> dict[str, object]:
+    return {
+        "LeafNodeType": kind,
+        "LeafNodeLocation": {"FileName": path, "LineNumber": 1},
+        "RunTime": int(seconds * 1e9),
+    }
+
+
+class TestFileRuns:
+    def test_adds_up_the_specs_of_each_file_of_a_named_suite(self) -> None:
+        root = suite("/w/cesium", 9.0)
+        root["SpecReports"] = [
+            spec("/w/cesium/a_test.go", 1.0),
+            spec("/w/cesium/a_test.go", 2.0),
+            spec("/w/cesium/b_test.go", 4.0),
+            spec("/w/cesium/internal/testutil/c.go", 0.5),
+            spec("/w/cesium/a_test.go", 7.0, kind="BeforeSuite"),
+        ]
+        other = suite("/w/cesium/internal/x", 1.0)
+        other["SpecReports"] = [spec("/w/cesium/internal/x/x_test.go", 1.0)]
+        assert go_suite_times.file_runs([root, other], "/w/cesium", ["."]) == {
+            ".": {"a_test.go": 3.0, "b_test.go": 4.0, "*": 0.5}
+        }
+
+    def test_writes_one_sorted_suite_per_key(self) -> None:
+        out = go_suite_times.dump_files({".": {"b_test.go": 1.26, "a_test.go": 2.0}})
+        assert json.loads(out) == {".": {"a_test.go": 2.0, "b_test.go": 1.3}}
+        assert out.index("a_test.go") < out.index("b_test.go")
+
 
 class TestTsv:
     def test_parses_the_lines_it_writes(self) -> None:
@@ -55,6 +93,14 @@ class TestReadRun:
             {"./a": 10.0, "./b": 20.0},
             {"./a": 1.0, "./b": 2.0},
         )
+
+    def test_adds_up_the_run_of_a_suite_over_its_shards(self, tmp_path: Path) -> None:
+        for shard in (1, 2):
+            folder = tmp_path / f"suite-times-cesium-{shard}"
+            folder.mkdir()
+            (folder / f"build-{shard}.tsv").write_text(".\t60.0\n")
+            (folder / f"run-{shard}.tsv").write_text(f".\t{shard}00.0\n")
+        assert go_suite_times.read_run(tmp_path) == ({".": 60.0}, {".": 300.0})
 
 
 class TestRebuild:
