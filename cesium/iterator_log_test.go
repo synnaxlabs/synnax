@@ -834,9 +834,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		series[0] = telem.NewSeriesSecondsTSV(10, 11)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			types := testutil.Types(cesium.Channel{
-				Key: keys[i], Index: idx, DataType: telem.Int64T,
-			})
+			types[keys[i]] = telem.Int64T
 			series[i+1] = telem.NewSeriesV[int64](1, 2)
 		}
 		all := append([]cesium.ChannelKey{idx}, keys...)
@@ -976,7 +974,6 @@ var _ = Describe("Reads on the pointer log", func() {
 			data: telem.Int64T,
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
 			Channels: keys,
 			Types:    types,
 			Clock:    idx,
@@ -1012,7 +1009,6 @@ var _ = Describe("Reads on the pointer log", func() {
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    types,
 				Channels: keys,
 				Types:    types,
 				Clock:    idx,

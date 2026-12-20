@@ -34,6 +34,15 @@ const (
 	timedOther cesium.ChannelKey = 3
 )
 
+// timedTypes returns the data types of timedIdx and the two data channels it times.
+func timedTypes() map[cesium.ChannelKey]telem.DataType {
+	return testutil.Types(
+		cesium.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
+		cesium.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
+		cesium.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
+	)
+}
+
 // createTimed creates timedIdx and the two data channels it times in db, and writes
 // count samples to each, one second apart, from each start in seconds.
 func createTimed(
@@ -43,11 +52,7 @@ func createTimed(
 	starts ...telem.TimeStamp,
 ) {
 	GinkgoHelper()
-	types := testutil.Types(
-		cesium.Channel{Key: timedIdx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: timedData, Index: timedIdx, DataType: telem.Int64T},
-		cesium.Channel{Key: timedOther, Index: timedIdx, DataType: telem.Float64T},
-	)
+	types := timedTypes()
 	keys := []cesium.ChannelKey{timedIdx, timedData, timedOther}
 	for _, start := range starts {
 		stamps := make([]telem.TimeStamp, count)
@@ -336,7 +341,7 @@ var _ = Describe("Timed read", func() {
 			})
 		}
 		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
+			Types:    timedTypes(),
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -394,7 +399,7 @@ var _ = Describe("Timed read", func() {
 			})
 		}
 		w := MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
+			Types:    timedTypes(),
 			Channels: keys,
 			Clock:    timedIdx,
 			Start:    10 * telem.SecondTS,
@@ -494,7 +499,7 @@ var _ = Describe("Timed read", func() {
 			stamps[i] = (10 * telem.SecondTS).Add(telem.TimeSpan(i) * step)
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    types,
+			Types:    timedTypes(),
 			Channels: []cesium.ChannelKey{timedIdx},
 			Clock:    timedIdx,
 			Start:    stamps[0],
@@ -815,7 +820,7 @@ func openSealed(ctx SpecContext, size telem.Size) *cesium.DB {
 	createTimed(ctx, db, 0)
 	all := []cesium.ChannelKey{timedIdx, timedData, timedOther}
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Types:    types,
+		Types:    timedTypes(),
 		Channels: all,
 		Clock:    timedIdx,
 		Start:    10 * telem.SecondTS,
