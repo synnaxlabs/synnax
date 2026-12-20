@@ -269,15 +269,17 @@ export class Store {
     let stamps: Set<string> | null = null;
     const draws = (k: string, block: cacheBlock.Block): boolean => {
       if (!(block instanceof cacheBlock.Raw)) return false;
-      stamps ??= this.heldStamps();
+      stamps ??= this.heldStamps(kept);
       return stamps.has(k);
     };
     let visits = this.entries.size;
     for (const [k, entry] of this.entries) {
       if (this.bytes <= this.budget || visits-- === 0) break;
       if (k === kept) continue;
-      if (!entry.block.held && !draws(k, entry.block)) this.delete(k);
-      else {
+      if (!entry.block.held && !draws(k, entry.block)) {
+        this.delete(k);
+        if (entry.block instanceof cacheBlock.Raw) this.dropUntimed(entry.block);
+      } else {
         // A held block is in use, so it moves to the back as the most recently used.
         this.entries.delete(k);
         this.entries.set(k, entry);
@@ -285,12 +287,26 @@ export class Store {
     }
   }
 
-  // Returns the keys of the stamp blocks that held raw blocks draw on. It reads each
-  // held block's clocks now, since a block learns a clock before the store sets it.
-  private heldStamps(): Set<string> {
+  // Drops the blocks that are not held, at the tile of the evicted stamp block, whose
+  // fetched series are on its clock. Their coverage would keep a read from fetching
+  // their stamps again. A held block keeps the stamp block cached.
+  private dropUntimed(stamps: cacheBlock.Raw): void {
+    const clock = stamps.channel;
+    this.channelsOf.get(clock)?.forEach((ch) => {
+      if (ch === clock) return;
+      const block = this.peekRaw(ch, stamps.tile);
+      if (block != null && !block.held && block.fetchedOf(clock).length > 0)
+        this.delete(cacheBlock.rawKey(ch, stamps.tile));
+    });
+  }
+
+  // Returns the keys of the stamp blocks that held raw blocks and the kept block draw
+  // on. It reads each block's clocks now, since a block learns a clock before the store
+  // sets it.
+  private heldStamps(kept: string | null): Set<string> {
     const stamps = new Set<string>();
-    for (const { block } of this.entries.values())
-      if (block instanceof cacheBlock.Raw && block.held)
+    for (const [k, { block }] of this.entries)
+      if (block instanceof cacheBlock.Raw && (block.held || k === kept))
         for (const clock of block.clocks)
           if (clock !== 0 && clock !== block.channel)
             stamps.add(cacheBlock.rawKey(clock, block.tile));
@@ -481,7 +497,10 @@ export class Store {
   addStamps(clock: number, stamps: Series): void {
     if (clock === 0 || stamps.length === 0) return;
     cacheBlock.split([stamps], [stamps]).forEach(({ series }, tile) => {
-      const block = this.raw(clock, tile);
+      // The block keeps its fetched samples past the stale threshold, since other
+      // channels' cached samples take their stamps from them.
+      const block =
+        this.findRaw(clock, tile) ?? new cacheBlock.Raw(clock, tile, this.now);
       series.forEach((p) => block.addStamps(p));
       this.set(cacheBlock.rawKey(clock, tile), block);
     });

@@ -431,6 +431,21 @@ describe("Reader", () => {
       expect(timestamps(res)).toEqual(expectedTimestamps(0, 132));
     });
 
+    it("should keep the stamps of each pinned block it fills past the budget", async () => {
+      const { store, read } = createReader({
+        store: new cacheStore.Store({ budget: Size.bytes(1) }),
+      });
+      const tr = new TimeRange(at(60), at(70));
+      const tiles = grid.tiles(tr, cacheBlock.RAW_LEVEL);
+      tiles.forEach((i) => store.raw(2, i).pins++);
+      await read(tr, 2);
+      tiles.forEach((i) => {
+        const [data] = store.findRaw(2, i)?.fetched ?? [];
+        expect(data).toBeDefined();
+        expect(store.findRaw(1, i)?.stampsOf(data)).toBeDefined();
+      });
+    });
+
     it("should evict the blocks of a back-fill past the budget once it lands", async () => {
       const store = new cacheStore.Store({ budget: Size.bytes(1) });
       const { core, reader } = createReader({ elapsed: 600, store });
