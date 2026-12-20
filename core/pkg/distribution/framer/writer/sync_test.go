@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -153,4 +154,91 @@ var _ = Describe("Background sync", func() {
 		Expect(holder.Close()).To(lost)
 		Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
 	})
+
+	It("Should return no loss to a session whose background sync made its samples "+
+		"durable before a handoff moved them to a writer whose sync failed",
+		func(ctx SpecContext) {
+			// Each hold holds one background sync of the holder: first the sync of the
+			// clock, then two syncs of the other clock. A background sync starts only
+			// once the one before it ends.
+			first, next, last := newSyncHold(), newSyncHold(), newSyncHold()
+			for _, h := range []*syncHold{first, next, last} {
+				DeferCleanup(h.free)
+			}
+			// The faults wrap the holds, so a held sync does not see them.
+			fsys := &segmentSyncFaultFS{
+				FS: syncHoldFS{
+					FS: syncHoldFS{
+						FS:   syncHoldFS{FS: xfs.NewMem(), hold: first},
+						hold: next,
+					},
+					hold: last,
+				},
+				failing: &atomic.Bool{},
+			}
+			now := timetestutil.NewClock(time.Now())
+			db := openEndGateDB(ctx, fsys, now)
+			idx, data := db.createIndexed(ctx, telem.Int64T)
+			otherIdx, otherData := db.createIndexed(ctx, telem.Int64T)
+			// A sync of the holder syncs its clocks in rising order, so a write of the
+			// other clock while the sync of the clock holds waits for the next sync.
+			if otherIdx > idx {
+				idx, data, otherIdx, otherData = otherIdx, otherData, idx, data
+			}
+			first.dir = strconv.FormatUint(uint64(idx), 10)
+			next.dir = strconv.FormatUint(uint64(otherIdx), 10)
+			last.dir = next.dir
+			first.armed.Store(true)
+			next.armed.Store(true)
+			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+			others := channel.Keys{channel.Key(otherIdx), channel.Key(otherData)}
+			open := func(
+				key string,
+				authority control.Authority,
+				auto bool,
+				chs channel.Keys,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.svc.Open(ctx, writer.Config{
+					ControlSubject:           control.Subject{Key: key, Name: key},
+					Keys:                     chs,
+					Start:                    10 * telem.SecondTS,
+					Mode:                     writer.ModePersistStream,
+					Authorities:              []control.Authority{authority},
+					EnableAutoCommit:         new(auto),
+					AutoIndexPersistInterval: telem.Second,
+					Sync:                     new(true),
+				}))
+			}
+			frameAt := func(chs channel.Keys, start int) frame.Frame {
+				stamps, values := endGateSeconds(start, 3)
+				return frame.NewMulti(chs, []telem.Series{stamps, values})
+			}
+			holder := open("holder", 100, true, append(keys, others...))
+			Expect(holder.Write(frameAt(keys, 10))).To(BeTrue())
+			now.Advance(2 * time.Second)
+			Expect(holder.Write(frameAt(keys, 13))).To(BeTrue())
+			Eventually(ctx, first.held).Should(BeClosed())
+			first.free()
+			now.Advance(2 * time.Second)
+			Expect(holder.Write(frameAt(others, 10))).To(BeTrue())
+			// The sync of the clock ended before the taker takes the clock.
+			Eventually(ctx, next.held).Should(BeClosed())
+			taker := open("taker", 200, false, keys)
+			Expect(taker.Write(frameAt(keys, 16))).To(BeTrue())
+			fsys.failing.Store(true)
+			Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
+			fsys.failing.Store(false)
+			last.armed.Store(true)
+			next.free()
+			now.Advance(2 * time.Second)
+			Expect(holder.Write(frameAt(others, 13))).To(BeTrue())
+			// The sync that held through the handoff ended, so its error waits for the
+			// next call of the holder.
+			Eventually(ctx, last.held).Should(BeClosed())
+			last.free()
+			MustSucceed2(holder.Commit())
+			Expect(holder.Close()).To(Succeed())
+			Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
+		})
 })

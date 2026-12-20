@@ -74,7 +74,7 @@ func (s *session) syncOn(
 			err = w.Sync(ctx)
 		case <-wake:
 			if s.w != nil {
-				err = s.syncShared(ctx, false)
+				err = s.syncShared(ctx)
 			} else {
 				err = w.Sync(ctx)
 			}
