@@ -117,7 +117,8 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 
 // serveSyncDue syncs each of writers each time its SyncDue channel fires, as the Core
 // does, until the returned function or the end of the benchmark stops it. Without it,
-// the work that only a Sync releases piles up. Stop it before a writer closes.
+// the work that only a Sync releases piles up. A writer that closes ends its sync with
+// no error.
 func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 	b.Helper()
 	ctx, cancel := context.WithCancel(b.Context())
@@ -133,10 +134,14 @@ func serveSyncDue(b *testing.B, writers ...*cesium.Writer) (stop func()) {
 				case <-ctx.Done():
 					return
 				case <-due:
-					if err := w.Sync(ctx); err != nil {
-						b.Error(err)
-						return
+					err := w.Sync(ctx)
+					if err == nil {
+						continue
 					}
+					if ctx.Err() == nil && !errors.Is(err, cesium.ErrWriterClosed) {
+						b.Error(err)
+					}
+					return
 				}
 			}
 		})
