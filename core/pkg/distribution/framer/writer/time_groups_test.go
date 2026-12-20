@@ -1070,7 +1070,7 @@ var _ = Describe("Time groups", func() {
 			declare func(idx, d channel.Key) writer.Config,
 			field string,
 		) {
-			old := mustOpenDBOnFS(ctx, fs.NewMem())
+			old := openTestDB(ctx, fs.NewMem(), false)
 			idx, d := old.createIndexed(ctx, telem.Int64T)
 			cfg := declare(channel.Key(idx), channel.Key(d))
 			cfg.ControlSubject = testSubject
