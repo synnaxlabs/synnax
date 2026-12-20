@@ -113,8 +113,8 @@ var _ = Describe("KeepTimed", func() {
 
 		It("Should keep the time series of many owed clocks", func() {
 			var (
-				keys   []uint32
-				series []telem.Series
+				keys   = make([]uint32, 0, 12)
+				series = make([]telem.Series, 0, 12)
 				owed   []uint32
 			)
 			for i := range uint32(12) {
