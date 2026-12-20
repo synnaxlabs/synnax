@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -313,6 +314,9 @@ func (o *Owner) disarm() {
 // until After closes, then runs the queued work and returns. While it runs, it calls
 // Switch once SwitchInterval passes from its start or from the last Head.
 func (o *Owner) Run(ctx context.Context) {
+	if d, err := time.ParseDuration(os.Getenv("CHK_ARM_SLEEP")); err == nil {
+		time.Sleep(d)
+	}
 	o.mu.Lock()
 	o.armLocked()
 	o.mu.Unlock()
