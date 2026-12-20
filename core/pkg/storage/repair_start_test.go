@@ -368,6 +368,22 @@ var _ = Describe("A start on damaged time-series files", func() {
 		Expect(h.all()).To(BeEmpty())
 	})
 
+	It("Should refuse files whose heads and logs are lost, name the ways on, and "+
+		"change no file", func(ctx SpecContext) {
+		for name := range files() {
+			if ext := path.Ext(name); ext == ".head" || ext == ".log" {
+				Expect(os.Remove(filepath.Join(dir, "cesium", name))).To(Succeed())
+			}
+		}
+		before := files()
+		Expect(start(ctx, false)).Error().To(And(
+			markedBy(cesium.ErrHeadsLost),
+			MatchError(ContainSubstring("run `synnax repair`")),
+		))
+		Expect(files()).To(Equal(before))
+		Expect(h.all()).To(BeEmpty())
+	})
+
 	Describe("inside an update", func() {
 		It("Should repair the files of an update that converts nothing, and leave "+
 			"files that the older version opens after an undo", func(ctx SpecContext) {

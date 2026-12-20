@@ -81,9 +81,9 @@ type Report struct {
 	// of a Commit that break a rule, unless the rule covers the whole Commit. Unplaced
 	// lists the samples that it skips.
 	Skipped []RepairRecord
-	// Repaired is true when the repair committed, and Generation is then the generation
-	// of the log that it wrote.
-	Repaired   bool
+	// Repaired is true when the repair committed.
+	Repaired bool
+	// Generation is the generation of the log that a committed repair wrote, or 0.
 	Generation uint64
 }
 
@@ -339,7 +339,7 @@ func openRepair(o *options) (*repairer, error) {
 		)
 	}
 	snapshot, err := r.pickHead()
-	if errors.Is(err, errHeadsLost) {
+	if errors.Is(err, ErrHeadsLost) {
 		rp := &repairer{o: o, fs: o.fs, r: r, aside: set.New[uint64](), lost: true}
 		return rp, rp.listLost()
 	}

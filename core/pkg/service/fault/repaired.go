@@ -50,8 +50,11 @@ func repairedDescription(rep cesium.Report) string {
 		parts = append(parts, "It found no data that it could not place.")
 	}
 	if len(rep.Removed)+len(rep.Unrecovered) > 0 {
-		parts = append(parts, "A start removes a .seg file that is put back, so keep "+
-			"a copy of each file that you need in another directory.")
+		parts = append(
+			parts,
+			"A start removes a `.seg` file that is put back, so keep "+
+				"a copy of each file that you need in another directory.",
+		)
 	}
 	if revived := revivedOf(rep); len(revived) > 0 {
 		parts = append(parts, fmt.Sprintf(
@@ -100,7 +103,7 @@ func missingOf(rep cesium.Report) []string {
 		))
 	}
 	for _, f := range rep.Unrecovered {
-		out = append(out, fmt.Sprintf("the file %s (%s)", f.Name, f.Reason))
+		out = append(out, fmt.Sprintf("the file `%s` (%s)", f.Name, f.Reason))
 	}
 	return out
 }

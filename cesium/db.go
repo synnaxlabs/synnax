@@ -127,7 +127,7 @@ var (
 	// ErrHeadsLost marks the ErrCorrupt of an Open on the pointer log of a root that
 	// holds a part or a segment file and no head or log of its database. Repair makes a
 	// new database in such a root and sets aside each segment file.
-	ErrHeadsLost = errHeadsLost
+	ErrHeadsLost = errors.New("the heads and logs of the database are lost")
 	// ErrSamplesDropped marks an error of the error handler: a writer of a channel
 	// dropped samples that a commit asked to store, because the index of the channel
 	// has no stamps for them: at a close of the writer, at a handoff of the channel, or

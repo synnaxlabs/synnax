@@ -25,7 +25,7 @@ import (
 )
 
 // keepCopy is the advice of a status of a repair that took a file out of the database.
-const keepCopy = "A start removes a .seg file that is put back, so keep a copy of each " +
+const keepCopy = "A start removes a `.seg` file that is put back, so keep a copy of each " +
 	"file that you need in another directory."
 
 var _ = Describe("The status of a repair", func() {
@@ -97,7 +97,7 @@ var _ = Describe("The status of a repair", func() {
 				"2 samples in segment 5 of channel 8, time range unknown (no stamps); "+
 				"5 samples in segment 2 of channel 8, from %s to %s (no clock); "+
 				"0 samples in segment 3 of channel 8, time range unknown (cut short); "+
-				"the file 9/4.seg.unrecovered (no record names it). "+keepCopy,
+				"the file `9/4.seg.unrecovered` (no record names it). "+keepCopy,
 			tr.Start,
 			tr.End,
 		))

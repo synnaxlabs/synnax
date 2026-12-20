@@ -81,6 +81,12 @@ func (e RepairedError) Error() string {
 const damageRefusal = "the telemetry files are damaged. Run `synnax repair` to repair " +
 	"them, or start the Core, which repairs them"
 
+// headsLostRefusal is the text of an open that found no head or log of the database
+// of the time-series files, which a start does not repair.
+const headsLostRefusal = "the heads and logs of the telemetry files are lost. Put " +
+	"the lost `.head` and `.log` files back in the cesium directory, or run " +
+	"`synnax repair`, which sets aside every segment file and starts an empty database"
+
 // repairAndOpen repairs the time-series data of cfg on fs, which an open refused with
 // damage, an error that wraps cesium.ErrCorrupt, then opens it again, once. held is the
 // database identity that db stores. A read fault can pass, so it opens again also when

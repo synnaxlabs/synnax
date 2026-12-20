@@ -426,8 +426,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	case corrupt:
 		ts, err = repairAndOpen(ctx, cfg, tsFS, l.KV, held, err)
 	}
-	if errors.Is(err, cesium.ErrIdentity) {
+	switch {
+	case errors.Is(err, cesium.ErrIdentity):
 		err = errors.Wrap(err, identityRefusal)
+	case errors.Is(err, cesium.ErrHeadsLost):
+		err = errors.Wrap(err, headsLostRefusal)
 	}
 	if !ok(err, nil) {
 		return nil, err
