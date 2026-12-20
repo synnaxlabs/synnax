@@ -209,17 +209,17 @@ moves the folder's tombstones too. A top-level channel folder of a project has t
 project as its parent, as a view folder does. The sibling index exempts such a folder
 today (`sibling.go:87-117`), and it must take it in.
 
-**Each project gets an Arc root**: Every Arc program and directory sits below one root
-directory today. The name check, the reserved names, and the module paths all start
-there (`core/pkg/service/arc/placement.go:154-196`,
-`core/pkg/service/arc/modules.go:54-78`), so two projects could not each hold a
-`pressure_interlock`. Phase 2 gives each project a root directory of its own, in the
-same PR as the `project` field, so no release stores a project's program below the
-Core-wide root. The Core makes the root with the project's first Arc record and deletes
-it with the project. A move between tiers puts the record below the other root. The name
-check then compares entries below one root, and the top level of a project's root with
-the top level of the Core-wide root. The reserved names apply to every root, and a
-module path starts at the project's root or at the Core-wide root.
+**Arc names gain the owner**: Every Arc program and directory sits below one root
+directory, and the name check and the module lookup start there with no owner
+(`core/pkg/service/arc/placement.go:141-190`,
+`core/pkg/service/arc/modules.go:141-181`). So two projects could not each hold a
+`pressure_interlock`. The one root stays, and the `project` field of each entry tells
+the projects apart. Directly below the root, the name check refuses a name that the same
+project or the other tier holds. The lookup of a module, and of the programs that import
+it (`core/pkg/service/arc/importers.go:77`), takes the unit of the importing program and
+sees only its project and the Core-wide entries. An entry deeper down has the project of
+its directory, and a move between tiers sets the project of all that a directory holds.
+All of this lands in Phase 2 with the field.
 
 **The path walk**: `MatchPaths` (`core/pkg/service/channel/path.go:35`) walks one tree
 from one root today. For a record of a project, it walks from the project's root and
@@ -258,7 +258,7 @@ second `NI 9205` becomes `NI 9205 (1)`.
 **Unique names in a folder**: A file matches its record by folder and name, so every
 type in the tree needs a unique name in its folder. Today channels, channel folders, and
 Arc programs have one (`schemas/synnax/channel.oracle:120-126`,
-`core/pkg/service/arc/placement.go:154-196`). The names of tasks, views, panels,
+`core/pkg/service/arc/placement.go:141-190`). The names of tasks, views, panels,
 enumerations, named colors, custom symbols, and ICDs become unique in their folder, or
 in their unit when the type has no folder. Labels, roles, policies, secrets,
 certificates, and projects become unique by name in the Core. A migration at Core start
@@ -533,9 +533,9 @@ records and rules, and each is useful alone. Phases 11 to 21 build the tree. Pha
 6, and 7 go in that order for a reason: paths gain an owner, then clients can name a
 project, then a channel can sit in one. So no release between them holds a path that a
 client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark of
-§4.0 and the fold in `Claims`. Phase 2 also gives each project its Arc root. Phase 12
-also writes calculations and `folder.json`, and Phase 15 writes `project.json` and
-`synnax.json`.
+§4.0 and the fold in `Claims`. Phase 2 also keys Arc names and module lookups by
+project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
+`project.json` and `synnax.json`.
 
 Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
 root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
