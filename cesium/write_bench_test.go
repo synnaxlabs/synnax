@@ -151,19 +151,22 @@ func benchCommitDataOnly(b *testing.B, ahead int) {
 	db := openBenchDB(b, true)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
-	open := func(key cesium.ChannelKey) *cesium.Writer {
+	open := func(group cesium.Group) *cesium.Writer {
 		b.Helper()
 		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{key},
-			Clock:    keys[0],
-			Start:    telem.SecondTS,
+			Groups: []cesium.Group{group},
+			Start:  telem.SecondTS,
 		})
 		if err != nil {
 			b.Fatal(err)
 		}
 		return w
 	}
-	idx, data := open(keys[0]), open(keys[1])
+	idx := open(cesium.Group{Index: keys[0], Keys: keys[:1]})
+	// The data writer waits for durable stamps when it fills a segment, and this
+	// goroutine also drives the index writer, so the data writer syncs it, as the
+	// Core does.
+	data := open(cesium.Group{Index: keys[0], Keys: keys[1:], SyncClock: idx.Sync})
 	values := telem.NewSeries(make([]float32, benchFrameSamples))
 	stamps := make([]telem.TimeStamp, benchFrameSamples)
 	start := telem.SecondTS
