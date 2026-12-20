@@ -8,12 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import json
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_preview_command.sh"
 
@@ -44,13 +43,12 @@ class Host:
         self.path = path
         bin_dir = write_stubs(path / "bin", {"aws": FAKE_AWS, "sleep": "#!/bin/sh\n"})
         (path / "calls").touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "COMMAND": "/usr/local/bin/preview up 12 image",
-            "INSTANCE": "i-123",
-        }
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            COMMAND="/usr/local/bin/preview up 12 image",
+            INSTANCE="i-123",
+        )
 
     def run(self, *statuses: str) -> subprocess.CompletedProcess[str]:
         (self.path / "statuses").write_text("".join(f"{s}\n" for s in statuses))

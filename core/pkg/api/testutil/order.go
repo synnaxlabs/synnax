@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// OrderNames returns the four names that CreateNameOrder creates, each with prefix.
-func OrderNames(prefix string) []string {
+// orderNames returns the four names that createNameOrder creates, each with prefix.
+func orderNames(prefix string) []string {
 	return []string{
 		prefix + "beta",
 		prefix + "Alpha",
@@ -30,11 +30,11 @@ func OrderNames(prefix string) []string {
 	}
 }
 
-// CreateNameOrder calls create with each of OrderNames(prefix) and returns the keys in
+// createNameOrder calls create with each of orderNames(prefix) and returns the keys in
 // the order a retrieve sorts them by name. The order ignores case, and Gorp orders the
 // two equal names by the trailing bytes of the key.
-func CreateNameOrder[K ~[16]byte](prefix string, create func(name string) K) []K {
-	names := OrderNames(prefix)
+func createNameOrder[K ~[16]byte](prefix string, create func(name string) K) []K {
+	names := orderNames(prefix)
 	beta := create(names[0])
 	upper := create(names[1])
 	gamma := create(names[2])
@@ -91,7 +91,7 @@ func DescribeNameOrder[K ~[16]byte](order func() NameOrder[K]) {
 		ginkgo.BeforeEach(func(ctx ginkgo.SpecContext) {
 			o := order()
 			prefix = uuid.New().String()
-			byName = CreateNameOrder(prefix, func(name string) K {
+			byName = createNameOrder(prefix, func(name string) K {
 				return o.Create(ctx, name)
 			})
 			o.Grant(ctx)
@@ -204,7 +204,7 @@ func DescribeRetrieve[K ~[16]byte](route func() NameOrder[K]) {
 func (o NameOrder[K]) page(ctx ginkgo.SpecContext, prefix string, descending bool) []K {
 	ginkgo.GinkgoHelper()
 	q := OrderQuery[K]{
-		Names:      OrderNames(prefix),
+		Names:      orderNames(prefix),
 		Field:      "name",
 		Descending: descending,
 		Limit:      new(uint32(1)),

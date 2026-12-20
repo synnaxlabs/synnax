@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, schematic } from "@synnaxlabs/client";
+import { type color, DataType, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
 import { border } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -66,17 +66,17 @@ describe("Category", () => {
       });
     });
 
-    it("keeps a rate channel across line kinds and drops unsupported contents", () => {
-      const rate = { key: "rate", source: { type: "channel", key: 9 } };
+    it("keeps a flow channel across line kinds and drops unsupported contents", () => {
+      const flow = { key: "flow", source: { type: "channel", key: 9 } };
       const target = schematic.edgeConfigZ.parse({
         variant: "pipe",
-        states: [rate, { key: "contents", source: { type: "local", value: 1 } }],
+        states: [flow, { key: "contents", source: { type: "local", value: 1 } }],
       });
       const source = schematic.edgeConfigZ.parse({
         variant: "power",
         states: [
           {
-            key: "rate",
+            key: "flow",
             source: { type: "channel", key: 1 },
             bounds: { lower: 0, upper: 8 },
           },
@@ -84,49 +84,102 @@ describe("Category", () => {
       });
       expect(Category.paste(source, target, ["style"])).toMatchObject({
         variant: "power",
-        states: [rate],
+        states: [flow],
       });
-      expect(Category.paste(source, target, ["telemetry", "style"])).toMatchObject({
+      expect(
+        Category.paste(source, target, ["telemetry", "style"], false, {
+          dataTypeOf: () => DataType.FLOAT32,
+          specOf: () => undefined,
+        }),
+      ).toMatchObject({
         variant: "power",
-        states: [{ ...rate, bounds: { lower: 0, upper: 8 } }],
+        states: [{ ...flow, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    describe("nominal rate of a line", () => {
+      const RATE = 1;
+      const TYPES = new Map([
+        [RATE, DataType.FLOAT32],
+        [2, DataType.BOOLEAN],
+        [3, DataType.UINT8],
+      ]);
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => TYPES.get(key),
+        specOf: () => undefined,
+      };
+      const lineOn = (key: number, upper: number) =>
+        schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [
+            {
+              key: "flow",
+              source: { type: "channel", key },
+              bounds: { lower: 0, upper },
+            },
+          ],
+        });
+
+      it.each([
+        ["onto", "a boolean line", lineOn(RATE, 20), lineOn(2, 100)],
+        ["onto", "a uint8 line", lineOn(RATE, 20), lineOn(3, 100)],
+        ["onto", "a line of an unknown type", lineOn(RATE, 20), lineOn(4, 100)],
+        ["from", "a boolean line", lineOn(2, 100), lineOn(RATE, 20)],
+        ["from", "a uint8 line", lineOn(3, 100), lineOn(RATE, 20)],
+        ["from", "a line of an unknown type", lineOn(4, 100), lineOn(RATE, 20)],
+      ])("does not paste %s %s", (_, __, source, target) => {
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          target,
+        );
+      });
+
+      it("pastes between two lines that show a rate", () => {
+        const source = lineOn(RATE, 20);
+        const target = lineOn(RATE, 100);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          source,
+        );
       });
     });
 
     it("pastes a zero nominal rate without replacing the pump source", () => {
       const bounds = { lower: -1, upper: 0 };
-      const pipe = schematic.edgeConfigZ.parse({
-        variant: "pipe",
-        states: [{ key: "rate", bounds }],
-      });
+      const pump = (binding: Record<string, unknown>) =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+          states: [{ key: "rate", ...binding }],
+        });
       const source = { type: "channel", key: 9 };
-      const pump = schematic.symbolNodeConfigZ.parse({
-        variant: "symbol",
-        spec: { type: "builtin", name: "pump" },
-        states: [{ key: "rate", source }],
-      });
-      const pasted = Category.paste(pipe, pump, ["telemetry"]);
+      const pasted = Category.paste(pump({ bounds }), pump({ source }), ["telemetry"]);
       expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
         { key: "rate", bounds, source },
       ]);
     });
 
-    it("does not apply a message rate to a pump or copy its channel", () => {
-      const source = schematic.edgeConfigZ.parse({
-        variant: "data",
-        states: [
-          {
-            key: "messages",
-            source: { type: "channel", key: 1 },
-            bounds: { lower: 0, upper: 8 },
-          },
-        ],
-      });
-      const target = schematic.symbolNodeConfigZ.parse({
-        variant: "symbol",
-        spec: { type: "builtin", name: "pump" },
-      });
-      expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
-    });
+    it.each([
+      ["data", "messages"],
+      ["pipe", "flow"],
+    ])(
+      "does not apply the rate of a %s to a pump or copy its channel",
+      (variant, key) => {
+        const source = schematic.edgeConfigZ.parse({
+          variant,
+          states: [
+            {
+              key,
+              source: { type: "channel", key: 1 },
+              bounds: { lower: 0, upper: 8 },
+            },
+          ],
+        });
+        const target = schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+        });
+        expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
+      },
+    );
 
     it("keeps a vacuum line out of color edits", () => {
       const target = schematic.edgeConfigZ.parse({ variant: "vacuum" });
@@ -345,6 +398,66 @@ describe("Category", () => {
       const target = Schematic.Node.createConfig({ variant: "tank" });
       expect(Category.paste(source, target, ["style"])).toMatchObject({
         supports: "legs",
+      });
+    });
+
+    it("should paste the readout of a valve onto a pump", () => {
+      const source = {
+        ...createValve(),
+        readout: { hidden: true, orientation: "left" as const },
+      };
+      const pump = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+      });
+      expect(Category.paste(source, pump, ["telemetry"])).toMatchObject({
+        readout: { hidden: true, orientation: "left" },
+      });
+    });
+
+    it("should keep a valve's readout hidden on a paste from a symbol with none", () => {
+      const regulator = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "regulator" },
+      });
+      const target = { ...createValve(), readout: { hidden: true } };
+      expect(Category.paste(regulator, target, ["telemetry"])).toMatchObject({
+        readout: { hidden: true },
+      });
+    });
+
+    describe("readout of a custom symbol", () => {
+      const VALVE = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a01";
+      const LAMP = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a02";
+      const lookup: Category.Lookup = {
+        dataTypeOf: () => undefined,
+        specOf: (key) =>
+          key === VALVE
+            ? Schematic.Node.BUILTINS.get("valve")
+            : key === LAMP
+              ? { states: [] }
+              : undefined,
+      };
+      const source = { ...createValve(), readout: { hidden: true } };
+      const custom = (key: string) =>
+        Schematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "custom", key },
+        });
+
+      it("should paste onto one with the state of a valve", () => {
+        expect(
+          Category.paste(source, custom(VALVE), ["telemetry"], false, lookup),
+        ).toMatchObject({ readout: { hidden: true } });
+      });
+
+      it.each([
+        ["with no state", LAMP],
+        ["that is not loaded", "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a03"],
+      ])("should not paste onto one %s", (_, key) => {
+        expect(
+          Category.paste(source, custom(key), ["telemetry"], false, lookup),
+        ).toMatchObject({ readout: { hidden: false } });
       });
     });
 

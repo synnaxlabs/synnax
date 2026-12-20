@@ -448,8 +448,13 @@ minor-version boundary: the Driver's version-mismatch status carries the status
 actions may edit. A path to any other field fails, so a Core-owned field such as `key`
 gets no tag. Go generates a `Patch` method for the document and for every struct that a
 `@patch` field reaches, in the version package that declares the struct. A struct with a
-hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
-no `Patch` method. Only a whole set changes it, and that set runs the decoder.
+type parameter that has no default fails generation there.
+
+A struct that Go does not write to JSON as its fields, such as `color.Color`, declares
+`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
+runs the decoder. Leave the tag off a struct that Go writes as its fields, such as
+`border.Radius`, even when its decoder takes short forms: the client's diff sends a path
+to each field that differs, and the Core would refuse it.
 
 A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
 insert or remove of one value keeps a concurrent edit of another value.

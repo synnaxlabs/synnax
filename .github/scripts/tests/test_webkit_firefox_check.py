@@ -7,13 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from scripts_common import stub_env, write_stubs
 
 WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "test.ts.yaml"
 STEP = "Test in WebKit and Firefox"
@@ -147,11 +147,7 @@ class Harness:
     """Runs the step script with stub pnpm, node, pgrep, ps, free, sleep, and date."""
 
     def __init__(self, path: Path) -> None:
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        for name, body in STUBS.items():
-            (bin_dir / name).write_text(body, encoding="utf-8")
-            (bin_dir / name).chmod(0o755)
+        bin_dir = write_stubs(path / "bin", STUBS)
         (path / "state").mkdir()
         (path / "state" / "WEBKIT.samples").touch()
         (path / "state" / "FIREFOX.samples").touch()
@@ -162,22 +158,21 @@ class Harness:
         self.run_log = path / "runs.log"
         self.call_log = path / "calls.log"
         self.page_log = path / "pages.log"
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "RUNNER_OS": "Linux",
-            "RUNNER_TEMP": str(path),
-            "DIRECTORY": str(path),
-            "PACKAGE": "client",
-            "SHARD": "1",
-            "SHARDS": "1",
-            "SPECS": "",
-            "LIST_FILE": str(self.list_file),
-            "RUN_LOG": str(self.run_log),
-            "CALL_LOG": str(self.call_log),
-            "PAGE_LOG": str(self.page_log),
-            "STATE": str(path / "state"),
-        }
+        self.env = stub_env(
+            bin_dir,
+            RUNNER_OS="Linux",
+            RUNNER_TEMP=str(path),
+            DIRECTORY=str(path),
+            PACKAGE="client",
+            SHARD="1",
+            SHARDS="1",
+            SPECS="",
+            LIST_FILE=str(self.list_file),
+            RUN_LOG=str(self.run_log),
+            CALL_LOG=str(self.call_log),
+            PAGE_LOG=str(self.page_log),
+            STATE=str(path / "state"),
+        )
 
     def run(self, listed: list[str], **env: str) -> subprocess.CompletedProcess[str]:
         self.list_file.write_text("\n".join(listed) + "\n", encoding="utf-8")
