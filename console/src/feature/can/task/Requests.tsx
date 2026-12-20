@@ -35,7 +35,7 @@ const FIELDS = [
   "bitrateSwitched",
 ] as const satisfies (keyof can.FrameRequest)[];
 
-const DATA = FIELDS.indexOf("data");
+const RATE = FIELDS.indexOf("rate");
 
 // Many devices ignore a frame of fewer than 8 bytes.
 const NEW_REQUEST = can.frameRequestZ.omit({ key: true }).parse({
@@ -54,6 +54,10 @@ const parseData = (text: string): ICD.Parsed<string> => {
   return { value: ICD.formatHexBytes(bytes) };
 };
 
+/** @returns the rate that pasted text spells, or null when the Core refuses it. */
+const parseRate = (text: string): number | null =>
+  can.frameRequestZ.shape.rate.safeParse(Number(text)).data ?? null;
+
 /** @returns the value that text spells, or null, as a pasted cell reads it. */
 const orNull =
   <V,>(parse: (text: string) => ICD.Parsed<V>) =>
@@ -66,12 +70,19 @@ const orNull =
 const toCells = (request: can.Request): Input.TableCell[] =>
   FIELDS.map((f) => (f === "data" ? ICD.formatHexBytes(bytesOf(request)) : request[f]));
 
-const fromCells = (cells: Input.TableCell[], prev: can.Request): can.Request => {
-  const next = can.frameRequestZ.parse({
+const fromCells = (
+  [id, extended, data, rate, fd, bitrateSwitched]: Input.TableCell[],
+  prev: can.Request,
+): can.Request => {
+  const next = {
     ...prev,
-    ...Object.fromEntries(FIELDS.map((f, i) => [f, cells[i]])),
-    data: ICD.parseHexBytes(String(cells[DATA])),
-  });
+    id: Number(id),
+    extended: extended === true,
+    data: binary.bytesZ.parse(ICD.parseHexBytes(String(data))),
+    rate: Number(rate),
+    fd: fd === true,
+    bitrateSwitched: bitrateSwitched === true,
+  };
   // Only an extended frame holds the ID, and only a CAN FD frame switches bitrates.
   if (next.id !== prev.id && next.id > MAX_STANDARD_ID) next.extended = true;
   if (next.bitrateSwitched && !prev.bitrateSwitched) next.fd = true;
@@ -149,7 +160,7 @@ const Table = ({ path, bus }: TableProps): ReactElement | null => {
 
   const entries = deep.widen<unknown>(path);
   const rows = requests.map(toCells);
-  const handleChange = (next: Input.TableCell[][]) =>
+  const handleChange = (next: Input.TableCell[][]) => {
     batch(() => {
       requests.forEach((prev, i) => {
         if (next[i].every((cell, j) => cell === rows[i][j])) return;
@@ -157,7 +168,8 @@ const Table = ({ path, bus }: TableProps): ReactElement | null => {
         const cells = toCells(request);
         // One write for each field keeps another user's edit to a different field.
         FIELDS.forEach((f, j) => {
-          if (cells[j] !== rows[i][j]) set(entries[prev.key][f], request[f]);
+          if (j !== RATE && cells[j] !== rows[i][j])
+            set(entries[prev.key][f], request[f]);
         });
       });
       const added = next.slice(requests.length);
@@ -165,6 +177,12 @@ const Table = ({ path, bus }: TableProps): ReactElement | null => {
         added.map((cells) => fromCells(cells, can.frameRequestZ.parse(NEW_REQUEST))),
       );
     });
+    // A batch sends each write, so a rate that the Core refuses would revert. The form
+    // holds a rate written alone, with its error.
+    requests.forEach(({ key }, i) => {
+      if (next[i][RATE] !== rows[i][RATE]) set(entries[key].rate, next[i][RATE]);
+    });
+  };
 
   const error = statusAt();
   const columns = [
@@ -181,7 +199,7 @@ const Table = ({ path, bus }: TableProps): ReactElement | null => {
     >
       {(p) => <FormattedCell {...p} format={(text) => text} parse={parseData} />}
     </Input.TableColumn>,
-    <Input.TableColumn key="rate" name="Rate" width={16}>
+    <Input.TableColumn key="rate" name="Rate" width={16} parse={parseRate}>
       {(p) => <Input.Numeric {...p} endContent="Hz" showDragHandle={false} />}
     </Input.TableColumn>,
   ];

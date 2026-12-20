@@ -158,6 +158,48 @@ describe("CAN read task form", () => {
       expect(data.getAttribute("aria-invalid")).not.toBe("true");
     });
 
+    it("should keep a rate of 0 with its error, and save none of it", async () => {
+      const { key } = await addEntry();
+      await addRequest(key, 1);
+      await expectRefused(
+        await typeText(/^Rate 1$/, "0"),
+        "0",
+        "Rate must be greater than 0",
+      );
+      expect((await retrieveRequests(key))[0].rate).toBe(1);
+      const rate = await typeText(/^Rate 1$/, "5");
+      await waitFor(async () => expect((await retrieveRequests(key))[0].rate).toBe(5));
+      expect(rate.getAttribute("aria-invalid")).not.toBe("true");
+    });
+
+    it("should keep the rest of a paste that holds a rate of 0", async () => {
+      const { key } = await addEntry();
+      await addRequest(key, 1);
+      const id = await screen.findByLabelText(/^ID 1$/);
+      fireEvent.focus(id);
+      const clipboardData = new DataTransfer();
+      clipboardData.setData(
+        "text/plain",
+        "0x7DF\tfalse\t02 01\t0\n0x7E0\tfalse\t02 02\t4",
+      );
+      // fireEvent.paste drops the text of a DataTransfer.
+      fireEvent(
+        id,
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+      await waitFor(async () =>
+        expect(await retrieveRequests(key)).toMatchObject([
+          { id: 0x7df, data: new Uint8Array([2, 1]), rate: 1 },
+          { id: 0x7e0, data: new Uint8Array([2, 2]), rate: 4 },
+        ]),
+      );
+      await expectRefused(
+        await screen.findByLabelText(/^Rate 1$/),
+        "1",
+        '"0" is not a valid value for Rate',
+      );
+    });
+
     it("should turn on Extended ID for an ID that only an extended frame holds", async () => {
       const { key } = await addEntry();
       await addRequest(key, 1);
