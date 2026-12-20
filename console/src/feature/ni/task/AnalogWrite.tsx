@@ -317,4 +317,5 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });
