@@ -221,7 +221,7 @@ describe("Feed", () => {
           if (snap.time == null) return null;
           return {
             values: Array.from(snap.series, Number),
-            times: Array.from(snap.time, BigInt),
+            times: Array.from(snap.time.as("bigint")),
           };
         }, POLL)
         .toEqual({
