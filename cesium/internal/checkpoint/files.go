@@ -89,12 +89,12 @@ func Sync(fs xfs.FS, generation uint64) (err error) {
 }
 
 // Read reads and checks the head of generation in the root fs, and returns the state
-// that the head itself holds, without the records of the parts that it names. A header
-// sector, chunk table, or chunk that fails its check is read a second time, and only a
-// second failure of the same range decides. It checks no byte between the header sector
-// and the body, which no checksum covers. It returns ErrIncomplete for a zero header
-// sector, an error for a format this binary does not know, and an error that wraps
-// place.ErrCorrupt for any other check that fails.
+// that the head itself holds, without the records of the parts that it names. A failed
+// read of the file, and a header sector, chunk table, or chunk that fails its check, is
+// read a second time, and only a second failure of the same range decides. It checks
+// no byte between the header sector and the body, which no checksum covers. It returns
+// ErrIncomplete for a zero header sector, an error for a format this binary does not
+// know, and an error that wraps place.ErrCorrupt for any other check that fails.
 func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 	h, b, err := headFormat.load(fs, Name(generation), generation)
 	if err != nil {
@@ -189,7 +189,8 @@ func (f *format) load(
 	}
 	b = make([]byte, info.Size())
 	if len(b) > 0 {
-		if err = readFullAt(handle, b, 0); err != nil {
+		read := func() error { return readFullAt(handle, b, 0) }
+		if err = again(read(), read); err != nil {
 			return h, b, err
 		}
 	}
@@ -267,12 +268,13 @@ func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
 	return ids, nil
 }
 
-// again returns err, or the result of retry when err is a failed check.
+// again returns nil when err is nil, and else the result of retry. A failed read and a
+// failed check each get one second try, and only the second failure decides.
 func again(err error, retry func() error) error {
-	if errors.Is(err, place.ErrCorrupt) {
+	if err != nil {
 		return retry()
 	}
-	return err
+	return nil
 }
 
 // prepareLog makes the file of the log of generation next in the root fs when it is
