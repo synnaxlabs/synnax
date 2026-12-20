@@ -10,8 +10,10 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 #include "client/cpp/can/bus/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -76,4 +78,37 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props);
 /// @returns the transport::CONFIG_ERROR of a Driver that has no privilege to restart
 /// the interface of props, with the command that restarts it.
 x::errors::Error restart_refused(const synnax::can::bus::Bus &props);
+
+/// @brief finds the setting of props that its interface did not take.
+/// @param link the interface after the Driver gave it the settings of props, still
+/// down.
+/// @param unsupported true when the kernel refused a setting as not supported. Some
+/// kernels set the bitrate first and some set the modes first, so a refused mode can
+/// leave an interface with no bitrate.
+/// @returns transport::CONFIG_ERROR with the change to the bus that fixes it, or nil
+/// when link has every setting.
+x::errors::Error
+refused(const Link &link, const synnax::can::bus::Bus &props, bool unsupported);
+
+/// @brief Setups knows which network interfaces the Driver may set up: those that
+/// nobody set up, and those that are still as the Driver left them. An interface that
+/// anyone else set up, changed, or took down is not the Driver's to change until it
+/// appears again, as after an unplug. Hold lock from the read of an interface to the
+/// last change of it.
+class Setups {
+    std::mutex mu;
+    /// @brief left holds each interface that the Driver may change as it left it, by
+    /// index, and nothing for an interface of someone else.
+    std::unordered_map<int, std::optional<Link>> left;
+
+public:
+    /// @returns a lock on the interfaces of the host.
+    [[nodiscard]] std::unique_lock<std::mutex> lock();
+
+    /// @returns true when the Driver may change link, as the kernel gives it now.
+    bool allows(const Link &link);
+
+    /// @brief keeps link as the Driver left it.
+    void leave(const Link &link);
+};
 }

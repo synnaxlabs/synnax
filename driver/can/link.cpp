@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <tuple>
 #include <variant>
 
 #include "driver/can/frame.h"
@@ -53,6 +56,18 @@ constexpr std::uint64_t CALC_MAX_ERROR = 50;
 bool reaches(const std::uint32_t actual, const std::uint32_t wanted) {
     const std::uint64_t diff = actual > wanted ? actual - wanted : wanted - actual;
     return diff * 1000 / wanted <= CALC_MAX_ERROR;
+}
+
+/// @returns the settings of l that the Driver or an administrator gives an interface.
+auto settings(const Link &l) {
+    return std::tuple(
+        l.up,
+        l.mtu,
+        l.bitrate,
+        l.data_bitrate,
+        l.listen_only,
+        l.restarts
+    );
 }
 }
 
@@ -130,5 +145,70 @@ check(const std::optional<Link> &link, const synnax::can::bus::Bus &props) {
             run(reset(props) + " listen-only off")
         );
     return x::errors::NIL;
+}
+
+x::errors::Error
+refused(const Link &link, const synnax::can::bus::Bus &props, const bool unsupported) {
+    const auto &port = interface_name(props);
+    const bool no_fd = props.fd.has_value() && link.mtu != FD_SIZE;
+    const bool no_listen_only = props.listen_only && !link.listen_only;
+    const bool no_bitrate = !link.bitrate.has_value() ||
+                            !reaches(*link.bitrate, props.bitrate);
+    if (no_bitrate && !(unsupported && (no_fd || no_listen_only)))
+        return refuse(
+            port + " cannot run at " + std::to_string(props.bitrate) +
+            " bit/s. Change the bitrate of the bus."
+        );
+    if (no_fd && no_listen_only)
+        return refuse(
+            port +
+            " does not support CAN FD with listen-only mode. Turn off one of them on "
+            "the bus."
+        );
+    if (no_fd)
+        return refuse(port + " does not support CAN FD. Turn off CAN FD on the bus.");
+    if (no_listen_only)
+        return refuse(
+            port +
+            " does not support listen-only mode. Turn off listen-only on the bus, or "
+            "use another adapter."
+        );
+    if (!props.fd.has_value()) return x::errors::NIL;
+    // The kernel takes this setting, and then does not bring the interface up.
+    if (props.fd->data_bitrate < props.bitrate)
+        return refuse(
+            "The data bitrate of the bus is below its bitrate. Set it to " +
+            std::to_string(props.bitrate) + " bit/s or more."
+        );
+    if (!link.data_bitrate.has_value() ||
+        !reaches(*link.data_bitrate, props.fd->data_bitrate))
+        return refuse(
+            port + " cannot run its CAN FD data phase at " +
+            std::to_string(props.fd->data_bitrate) +
+            " bit/s. Change the data bitrate of the bus."
+        );
+    return x::errors::NIL;
+}
+
+std::unique_lock<std::mutex> Setups::lock() {
+    return std::unique_lock(this->mu);
+}
+
+bool Setups::allows(const Link &link) {
+    // A virtual interface has no bitrate, so it always looks as if nobody set it up.
+    if (link.kind != "can") return false;
+    const bool untouched = !link.up && !link.bitrate.has_value();
+    auto &last = this->left
+                     .try_emplace(
+                         link.index,
+                         untouched ? std::optional(link) : std::nullopt
+                     )
+                     .first->second;
+    if (last.has_value() && settings(*last) != settings(link)) last.reset();
+    return last.has_value();
+}
+
+void Setups::leave(const Link &link) {
+    this->left.insert_or_assign(link.index, link);
 }
 }

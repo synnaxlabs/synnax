@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -289,5 +290,229 @@ TEST(Link, NamesVirtualKinds) {
     ASSERT_TRUE(l.is_virtual());
     l.kind = "vxcan";
     ASSERT_TRUE(l.is_virtual());
+}
+
+namespace {
+/// @returns an interface of kind can that nobody set up since it appeared.
+Link untouched() {
+    return Link{.index = 3, .can = true, .kind = "can", .mtu = 16};
+}
+
+/// @returns a CAN FD bus on can0 at 500 kbit/s and 2 Mbit/s.
+synnax::can::bus::Bus fd_props() {
+    auto p = props();
+    p.fd = synnax::can::bus::FD{.data_bitrate = 2000000};
+    return p;
+}
+
+/// @returns a CAN interface that is down with the settings of fd_props.
+Link fd_link() {
+    auto l = link();
+    l.up = false;
+    l.mtu = 72;
+    l.data_bitrate = 2000000;
+    return l;
+}
+
+/// @brief expects refused to name the setting of p that l did not take with text.
+void assert_refused(
+    const Link &l,
+    const synnax::can::bus::Bus &p,
+    const bool unsupported,
+    const std::string &text
+) {
+    const auto err = refused(l, p, unsupported);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(err.data(), text);
+}
+}
+
+/// @brief it should find nothing when the interface took each setting of the bus.
+TEST(Refused, PassesInterfaceThatTookEachSetting) {
+    ASSERT_NIL(refused(link(), props(), false));
+    auto p = fd_props();
+    p.listen_only = true;
+    auto l = fd_link();
+    l.listen_only = true;
+    ASSERT_NIL(refused(l, p, false));
+}
+
+/// @brief it should take a bitrate that the kernel rounded to what the clock of the
+/// adapter reaches.
+TEST(Refused, PassesRoundedBitrate) {
+    auto p = props();
+    p.bitrate = 83333;
+    auto l = link();
+    l.bitrate = 83332;
+    ASSERT_NIL(refused(l, p, false));
+}
+
+/// @brief it should name the bitrate when the interface has none or another one.
+TEST(Refused, NamesBitrate) {
+    auto p = props();
+    p.bitrate = 3000000;
+    const std::string
+        text = "can0 cannot run at 3000000 bit/s. Change the bitrate of the bus.";
+    assert_refused(untouched(), p, false, text);
+    assert_refused(link(), p, false, text);
+}
+
+/// @brief it should name the bitrate, not the modes, when the kernel refused the
+/// bitrate before it set the modes.
+TEST(Refused, NamesBitrateBeforeModes) {
+    auto p = fd_props();
+    p.bitrate = 3000000;
+    p.listen_only = true;
+    assert_refused(
+        untouched(),
+        p,
+        false,
+        "can0 cannot run at 3000000 bit/s. Change the bitrate of the bus."
+    );
+}
+
+/// @brief it should name the mode that the adapter does not support, also when the
+/// kernel refused it before it set the bitrate.
+TEST(Refused, NamesMode) {
+    auto p = props();
+    p.listen_only = true;
+    const std::string
+        listen_only = "can0 does not support listen-only mode. Turn off listen-only on "
+                      "the bus, or use another adapter.";
+    assert_refused(link(), p, false, listen_only);
+    assert_refused(untouched(), p, true, listen_only);
+    const std::string fd = "can0 does not support CAN FD. Turn off CAN FD on the bus.";
+    assert_refused(link(), fd_props(), true, fd);
+    assert_refused(untouched(), fd_props(), true, fd);
+}
+
+/// @brief it should name both modes when the kernel refused them together, because it
+/// does not say which one the adapter does not support.
+TEST(Refused, NamesBothModes) {
+    auto p = fd_props();
+    p.listen_only = true;
+    assert_refused(
+        link(),
+        p,
+        true,
+        "can0 does not support CAN FD with listen-only mode. Turn off one of them on "
+        "the bus."
+    );
+}
+
+/// @brief it should name the data bitrate when the interface has none or another one.
+TEST(Refused, NamesDataBitrate) {
+    auto p = fd_props();
+    p.fd->data_bitrate = 15000000;
+    const std::string
+        text = "can0 cannot run its CAN FD data phase at 15000000 bit/s. Change the "
+               "data bitrate of the bus.";
+    assert_refused(fd_link(), p, false, text);
+    auto l = fd_link();
+    l.data_bitrate = std::nullopt;
+    assert_refused(l, p, false, text);
+}
+
+/// @brief it should refuse a data bitrate below the bitrate, which the kernel takes but
+/// does not bring the interface up with.
+TEST(Refused, RefusesDataBitrateBelowBitrate) {
+    auto p = fd_props();
+    p.fd->data_bitrate = 250000;
+    auto l = fd_link();
+    l.data_bitrate = 250000;
+    assert_refused(
+        l,
+        p,
+        false,
+        "The data bitrate of the bus is below its bitrate. Set it to 500000 bit/s or "
+        "more."
+    );
+}
+
+/// @brief it should allow an interface that nobody set up, at each look.
+TEST(Setups, AllowsUntouchedInterface) {
+    Setups setups;
+    ASSERT_TRUE(setups.allows(untouched()));
+    ASSERT_TRUE(setups.allows(untouched()));
+}
+
+/// @brief it should allow an interface that is as the Driver left it, up or down, and
+/// ignore its health and traffic.
+TEST(Setups, AllowsInterfaceAsDriverLeftIt) {
+    Setups setups;
+    setups.leave(link());
+    auto l = link();
+    l.state = ErrorState::BUS_OFF;
+    l.errors = ErrorCounters{.tx = 248, .rx = 3};
+    l.bus_errors = 40;
+    l.frames = 9;
+    ASSERT_TRUE(setups.allows(l));
+    l.up = false;
+    setups.leave(l);
+    ASSERT_TRUE(setups.allows(l));
+}
+
+/// @brief it should not allow an interface that someone else set up, up or down.
+TEST(Setups, RefusesInterfaceOfSomeoneElse) {
+    for (const bool up: {true, false}) {
+        Setups setups;
+        auto l = link();
+        l.up = up;
+        ASSERT_FALSE(setups.allows(l));
+    }
+}
+
+/// @brief it should not allow an interface that someone changed after the Driver left
+/// it, and not again when its settings come back, because someone else has it now.
+TEST(Setups, RefusesInterfaceThatSomeoneChanged) {
+    const std::vector<void (*)(Link &)> changes{
+        [](Link &l) { l.up = false; },
+        [](Link &l) { l.mtu = 72; },
+        [](Link &l) { l.bitrate = 250000; },
+        [](Link &l) { l.data_bitrate = 2000000; },
+        [](Link &l) { l.listen_only = true; },
+        [](Link &l) { l.restarts = true; },
+    };
+    for (const auto &change: changes) {
+        Setups setups;
+        setups.leave(link());
+        auto l = link();
+        change(l);
+        ASSERT_FALSE(setups.allows(l));
+        ASSERT_FALSE(setups.allows(link()));
+    }
+}
+
+/// @brief it should not allow an interface with no bitrate that was up before, because
+/// a serial adapter that slcand set up gives none, and someone took it down.
+TEST(Setups, RefusesInterfaceWithNoBitrateThatWasUp) {
+    auto up = untouched();
+    up.up = true;
+    Setups first;
+    ASSERT_FALSE(first.allows(up));
+    ASSERT_FALSE(first.allows(untouched()));
+    Setups second;
+    ASSERT_TRUE(second.allows(untouched()));
+    ASSERT_FALSE(second.allows(up));
+    ASSERT_FALSE(second.allows(untouched()));
+}
+
+/// @brief it should allow an interface that appeared again, which has another index.
+TEST(Setups, AllowsInterfaceThatAppearedAgain) {
+    Setups setups;
+    ASSERT_FALSE(setups.allows(link()));
+    auto l = untouched();
+    l.index = 4;
+    ASSERT_TRUE(setups.allows(l));
+}
+
+/// @brief it should not allow a virtual interface, or one that is not CAN.
+TEST(Setups, RefusesOtherKinds) {
+    Setups setups;
+    for (const auto *kind: {"vcan", "vxcan", ""}) {
+        auto l = untouched();
+        l.kind = kind;
+        ASSERT_FALSE(setups.allows(l));
+    }
 }
 }
