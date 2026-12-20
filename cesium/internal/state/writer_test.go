@@ -2127,6 +2127,55 @@ var _ = Describe("Writer", func() {
 			Expect(taken).To(BeEmpty())
 		})
 
+		It("Should take back the data of a segment that the data writer sealed "+
+			"before its Seal is durable, keep it sealed, and give its Seal at the "+
+			"data's own take back", func() {
+			Expect(
+				data.Commit(nil, commit(1, n, 1, 110, 110, slot(id, 8))),
+			).Error().To(Succeed())
+			durable(create(id, 6, 5))
+			MustSucceed(data.Seal(6))
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(ContainElement(
+				state.Taken{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			))
+			Expect(segments(s.Channel(6))).To(ConsistOf(SatisfyAll(
+				HaveField("ID", id),
+				HaveField("Sealed", true),
+				HaveField("Length", BeZero()),
+				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
+			)))
+			seals, taken := MustSucceed2(data.TakeBack())
+			Expect(taken).To(BeEmpty())
+			Expect(seals).To(ConsistOf(SatisfyAll(
+				HaveField("Segment", id),
+				HaveField("Length", BeZero()),
+			)))
+		})
+
+		It("Should take back the visible data whose stamps lie in a segment that the "+
+			"clock sealed, when the clock also holds an open segment with later "+
+			"stamps", func() {
+			Expect(
+				data.Commit(nil, commit(1, n, 1, 110, 110, slot(id, 8))),
+			).Error().To(Succeed())
+			MustSucceed(clock.Seal(5))
+			later := MustSucceed(clock.NewSegment(5))
+			m := MustSucceed(clock.NewAlignment())
+			Expect(
+				clock.Commit(nil, commit(1, m, 0, 200, 200, slot(later, 8))),
+			).Error().To(Succeed())
+			_, taken := MustSucceed2(clock.TakeBack())
+			Expect(taken).To(ConsistOf(
+				state.Taken{Key: 5, TimeRange: telem.TimeStamp(100).Range(121)},
+				state.Taken{Key: 5, TimeRange: telem.TimeStamp(200).Range(201)},
+				state.Taken{Key: 6, TimeRange: telem.TimeStamp(110).Range(111)},
+			))
+			Expect(segments(s.Channel(6))).To(ConsistOf(
+				HaveField("Pointers", WithTransform(pointerList, BeEmpty())),
+			))
+		})
+
 		Context("When a delete claims stamps of the clock", func() {
 			var d *state.Delete
 			BeforeEach(func() {

@@ -12,6 +12,8 @@ package cesium_test
 import (
 	"math"
 	"path"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -449,12 +451,22 @@ var _ = Describe("Channel root sync", func() {
 	)
 })
 
-// syncHold holds each file sync from its arm until its release.
+// syncHold holds each file sync from its arm until its release. With dirs, it holds
+// only the syncs of the files below a directory named in dirs.
 type syncHold struct {
 	armed   atomic.Bool
 	once    sync.Once
+	dirs    []string
 	held    chan struct{}
 	release chan struct{}
+}
+
+// holds reports whether h holds the syncs of the file at name.
+func (h *syncHold) holds(name string) bool {
+	return len(h.dirs) == 0 || slices.ContainsFunc(
+		strings.Split(name, "/"),
+		func(dir string) bool { return slices.Contains(h.dirs, dir) },
+	)
 }
 
 func (h *syncHold) wait() {
@@ -478,18 +490,22 @@ func (f holdSyncFile) Sync() error {
 // holdSyncFS holds every file sync of the file system that it wraps with h.
 type holdSyncFS struct {
 	fs.FS
-	h *syncHold
+	h   *syncHold
+	dir string
 }
 
 func (f holdSyncFS) Sub(name string) (fs.FS, error) {
 	sub, err := f.FS.Sub(name)
-	return holdSyncFS{FS: sub, h: f.h}, err
+	return holdSyncFS{FS: sub, h: f.h, dir: path.Join(f.dir, name)}, err
 }
 
 func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
+	}
+	if !f.h.holds(path.Join(f.dir, name)) {
+		return file, nil
 	}
 	return holdSyncFile{File: file, h: f.h}, nil
 }

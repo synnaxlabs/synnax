@@ -68,6 +68,46 @@ func (f takeBackFile) Sync() error {
 	return nil
 }
 
+// syncHoldFS holds the first failed Sync of a file until resume closes, and closes
+// failed once it holds it.
+type syncHoldFS struct {
+	xfs.FS
+	once           *sync.Once
+	failed, resume chan struct{}
+}
+
+func (f syncHoldFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return syncHoldFile{File: file, fs: f}, nil
+}
+
+func (f syncHoldFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return syncHoldFS{FS: sub, once: f.once, failed: f.failed, resume: f.resume}, nil
+}
+
+type syncHoldFile struct {
+	xfs.File
+	fs syncHoldFS
+}
+
+func (f syncHoldFile) Sync() error {
+	err := f.File.Sync()
+	if err != nil {
+		f.fs.once.Do(func() {
+			close(f.fs.failed)
+			<-f.fs.resume
+		})
+	}
+	return err
+}
+
 var _ = Describe("Check: a writer that takes back samples after a failed sync", func() {
 	var (
 		failing   *atomic.Bool
@@ -186,6 +226,98 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Entry("when the sync of the log fails", ".log",
 				MatchError(errTakeBackSync)),
 		)
+
+		It("Should take back and report the samples of a write beside a failed sync, "+
+			"refuse the writer once the sync returned, and show none of them after "+
+			"the next Open", func(ctx SpecContext) {
+			fs := syncHoldFS{
+				FS:     takeBackFS{FS: xfs.NewMem(), suffix: ".seg", failing: failing},
+				once:   &sync.Once{},
+				failed: make(chan struct{}),
+				resume: make(chan struct{}),
+			}
+			resume := sync.OnceFunc(func() { close(fs.resume) })
+			DeferCleanup(resume)
+			taken := make(chan error, 8)
+			open(ctx, fs, []cesium.Option{cesium.WithErrorHandler(func(err error) {
+				if errors.Is(err, cesium.ErrSamplesTakenBack) {
+					taken <- err
+				}
+			})})
+			create(ctx, telem.Int64T)
+			var (
+				mu      sync.Mutex
+				changes []cesium.HistoryChange
+			)
+			DeferCleanup(db.OnHistoryChange(
+				func(_ context.Context, c cesium.HistoryChange) {
+					mu.Lock()
+					defer mu.Unlock()
+					changes = append(changes, c)
+				},
+			))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, frame(10), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			MustSucceed2(w.Write(ctx, frame(20), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			failing.Store(true)
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(fs.failed).Should(BeClosed())
+			// The write beside the failed sync may pass or fail.
+			wrote := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, frame(30), nil)
+				if err == nil {
+					_, _, err = w.Commit(ctx, nil)
+				}
+				wrote <- err
+			}()
+			var besideErr error
+			Eventually(wrote).Should(Receive(&besideErr))
+			failing.Store(false)
+			resume()
+			Eventually(synced).Should(Receive(MatchError(errTakeBackSync)))
+			// A later Sync and a later Write get the error of the failed sync, also
+			// with the disk working again.
+			Expect(w.Sync(ctx)).To(MatchError(errTakeBackSync))
+			Expect(w.Write(ctx, frame(40), nil)).Error().
+				To(MatchError(errTakeBackSync))
+			Expect(w.Close(ctx)).To(MatchError(errTakeBackSync))
+			var report error
+			Eventually(taken).Should(Receive(&report))
+			Expect(report).To(MatchError(errTakeBackSync))
+			for _, key := range keys {
+				Expect(report).To(MatchError(ContainSubstring(
+					"channel <" + strconv.Itoa(int(key)) + ">",
+				)))
+			}
+			if besideErr == nil {
+				// The history change of each key covers the samples at 30 s.
+				covers := func(key cesium.ChannelKey) types.GomegaMatcher {
+					return ContainElement(Satisfy(func(c cesium.HistoryChange) bool {
+						return c.Key == key &&
+							c.TimeRange.ContainsStamp(30*telem.SecondTS)
+					}))
+				}
+				Eventually(func() []cesium.HistoryChange {
+					mu.Lock()
+					defer mu.Unlock()
+					return slices.Clone(changes)
+				}).Should(SatisfyAll(covers(idx), covers(data)))
+			}
+			Expect(values(ctx)).To(Equal([]int64{10}))
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			open(ctx, fs, nil)
+			Expect(values(ctx)).To(Equal([]int64{10}))
+		})
 	})
 
 	Describe("A segment that a commit sealed full", func() {
