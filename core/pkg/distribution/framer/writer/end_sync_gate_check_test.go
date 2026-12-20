@@ -70,8 +70,10 @@ func openEndGateDB(
 	opts ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
+	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
 	ts := MustSucceed(cesium.Open(ctx, "", append(
 		opts,
+		cesium.WithIdentity(id),
 		cesium.WithFS(fsys),
 		cesium.WithPointerLog(),
 		cesium.WithLogFileSize(logFileSize),

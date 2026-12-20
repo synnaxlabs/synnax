@@ -8,34 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import threading
-from typing import TypedDict
 
 import synnax as sy
-from framework.config_client import TestDefinition
 from framework.models import STATUS, SYMBOLS, Log, Test
-from framework.test_case import TestCase
-
-
-class ActiveTest(TypedDict):
-    name: str
-    elapsed_time: float
-
-
-class Result(TypedDict):
-    name: str
-    status: int
-    duration: float | None
-    error: str | None
-
-
-class Progress(TypedDict):
-    """The progress of a test run."""
-
-    is_running: bool
-    total_tests: int
-    completed_tests: int
-    active_tests: list[ActiveTest]
-    results: list[Result]
 
 
 class ReportClient:
@@ -46,35 +21,15 @@ class ReportClient:
         *,
         tests: list[Test],
         tests_lock: threading.Lock,
-        test_definitions: list[TestDefinition],
-        active_tests: list[
-            tuple[TestDefinition, TestCase, sy.Range | None, threading.Thread]
-        ],
-        active_tests_lock: threading.Lock,
         log: Log,
     ) -> None:
         self._tests = tests
         self._tests_lock = tests_lock
-        self._test_definitions = test_definitions
-        self._active_tests = active_tests
-        self._active_tests_lock = active_tests_lock
         self._log = log
 
     def get_statistics(self) -> dict[str, int]:
         """Calculate and return test execution statistics."""
         with self._tests_lock:
-            if not self._tests:
-                return {
-                    "total": 0,
-                    "passed": 0,
-                    "flaky": 0,
-                    "skipped": 0,
-                    "failed": 0,
-                    "killed": 0,
-                    "timeout": 0,
-                    "total_failed": 0,
-                }
-
             passed = sum(1 for r in self._tests if r.status == STATUS.PASSED)
             flaky = sum(1 for r in self._tests if r.status == STATUS.FLAKY)
             skipped = sum(1 for r in self._tests if r.status == STATUS.SKIPPED)
@@ -93,48 +48,6 @@ class ReportClient:
                 "timeout": timeout,
                 "total_failed": total_failed,
             }
-
-    def get_current_status(self, *, is_running: bool) -> Progress:
-        """Get the current status of test execution."""
-        with self._active_tests_lock:
-            active_snapshot: list[ActiveTest] = [
-                {
-                    "name": test_instance.__class__.__name__,
-                    "elapsed_time": (
-                        (sy.Timestamp.now() - test_range.time_range.start)
-                        / sy.TimeSpan.SECOND
-                        if test_range is not None
-                        else 0
-                    ),
-                }
-                for _, test_instance, test_range, _ in self._active_tests
-            ]
-
-        with self._tests_lock:
-            completed = len(self._tests)
-            results: list[Result] = [
-                {
-                    "name": result.test_name,
-                    "status": result.status.value,
-                    "duration": (
-                        (result.range.time_range.end - result.range.time_range.start)
-                        / sy.TimeSpan.SECOND
-                        if result.range is not None
-                        and result.range.time_range.end != sy.Timestamp.MAX
-                        else None
-                    ),
-                    "error": result.error_message,
-                }
-                for result in self._tests
-            ]
-
-        return {
-            "is_running": is_running,
-            "total_tests": len(self._test_definitions),
-            "completed_tests": completed,
-            "active_tests": active_snapshot,
-            "results": results,
-        }
 
     def print_summary(self, conductor_range: sy.Range | None) -> None:
         """Print a summary of test execution results."""

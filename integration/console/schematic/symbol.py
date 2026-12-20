@@ -189,11 +189,7 @@ class Symbol(ABC):
         return self.layout.form_section(section).locator(".pluto-channel__trigger")
 
     def set_channel(self, *, section: str, channel_name: str) -> None:
-        if channel_name is not None:
-            click_past(self.channel_trigger(section))
-            self.layout.select_from_dropdown(
-                channel_name, placeholder="Search", exact=True
-            )
+        self._pick_channel(self.layout.form_section(section), channel_name)
 
     def open_form_tab(self, tab: str) -> None:
         """Select the symbol and open a tab of its form.

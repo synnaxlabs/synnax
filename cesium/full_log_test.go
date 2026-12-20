@@ -307,6 +307,7 @@ var _ = Describe("A full log", func() {
 			ctx,
 			"",
 			cesium.WithFS(rootFS{FS: mem, onSync: func() error { return refused }}),
+			heldIdentity(mem),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 		)).Error().To(MatchError(refused))

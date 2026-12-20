@@ -271,7 +271,7 @@ func (p *Plugin) generateFile(
 
 	data := &templateData{
 		Package:    derivePackageName(outputPath, namespace),
-		GoPackage:  deriveGoPackage(outputPath, repoRoot),
+		GoPackage:  gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix),
 		OutputPath: outputPath,
 		Namespace:  namespace,
 		filePath:   filePath,
@@ -354,10 +354,6 @@ func deriveLayerPrefix(outputPath string) string {
 		return parts[0]
 	}
 	return "synnax"
-}
-
-func deriveGoPackage(outputPath, repoRoot string) string {
-	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
 func processEnum(e resolution.Type) (enumData, error) {

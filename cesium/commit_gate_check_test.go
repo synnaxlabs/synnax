@@ -97,7 +97,7 @@ var _ = Describe("Check: writers that fill a segment at each commit", func() {
 			return MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(512<<10),
 				cesium.WithLogDeleteReserve(64<<10),

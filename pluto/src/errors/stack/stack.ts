@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { scheduler } from "@synnaxlabs/x";
+import { binary, scheduler } from "@synnaxlabs/x";
 import ErrorStackParser from "error-stack-parser";
 import type { RawSourceMap, SourceMapConsumer } from "source-map-js";
 
@@ -45,7 +45,8 @@ const readRawMap = async (mapURL: string): Promise<string> => {
   if (!mapURL.startsWith("data:")) return await fetchText(mapURL);
   const comma = mapURL.indexOf(",");
   const payload = mapURL.slice(comma + 1);
-  if (mapURL.slice(0, comma).includes("base64")) return atob(payload);
+  if (mapURL.slice(0, comma).includes("base64"))
+    return new TextDecoder().decode(binary.decodeBase64(payload));
   return decodeURIComponent(payload);
 };
 

@@ -261,6 +261,7 @@ var _ = Describe("Session", func() {
 				"db",
 				cesium.WithFS(image),
 				cesium.WithPointerLog(),
+				cesium.WithIdentity(db.Identity().DB),
 			))
 			stop := StartRun(probe.Run)
 			fr := MustSucceed(probe.Read(ctx, telem.TimeRangeMax, uint32(dataA)))

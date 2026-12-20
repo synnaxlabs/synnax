@@ -10,6 +10,8 @@
 package panel
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -316,11 +318,7 @@ func (p MoveTabPayload) Handle(state Panel) (Panel, error) {
 			if idx < 0 || idx > len(leaf.Tabs) {
 				idx = len(leaf.Tabs)
 			}
-			tabs := make([]Tab, 0, len(leaf.Tabs)+1)
-			tabs = append(tabs, leaf.Tabs[:idx]...)
-			tabs = append(tabs, removed)
-			tabs = append(tabs, leaf.Tabs[idx:]...)
-			leaf.Tabs = tabs
+			leaf.Tabs = slices.Concat(leaf.Tabs[:idx], []Tab{removed}, leaf.Tabs[idx:])
 			return leaf, nil
 		},
 	); err != nil {

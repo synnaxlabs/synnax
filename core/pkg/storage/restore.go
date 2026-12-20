@@ -24,6 +24,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/query"
+	"go.uber.org/zap"
 )
 
 const (
@@ -52,10 +53,12 @@ type Restored struct {
 }
 
 // Restore puts the named backup back in the data directory and records the backup's
-// version, which is the version of the Core to run on the data. It moves the Cesium
-// directory of each channel that the backup has no metadata for to
-// Restored.OrphanedDir, and keeps the telemetry of every other channel. It also ends an
-// update that did not commit.
+// version, which is the version of the Core to run on the data. On the old storage
+// layout, it moves the Cesium directory of each channel that the backup has no metadata
+// for to Restored.OrphanedDir, and keeps the telemetry of every other channel. A backup
+// of the pointer log holds no Cesium files, so its restore keeps every file. It also
+// ends an
+// update that did not commit, and removes the time-series files that it converted.
 //
 // Restore holds the lock on the data directory, so it fails while a Core runs on it. It
 // returns query.ErrNotFound when there is no complete backup with the name, and an
@@ -111,19 +114,28 @@ func (b *Backups) restore(name string) (res Restored, err error) {
 	if err != nil {
 		return Restored{}, err
 	}
-	for _, dir := range []string{kvDir, cesiumDir} {
-		if exists, err := src.Exists(dir); err != nil {
-			return Restored{}, err
-		} else if !exists {
-			return Restored{}, errors.Newf("backup %s has no %s directory", name, dir)
-		}
+	if exists, err := src.Exists(kvDir); err != nil {
+		return Restored{}, err
+	} else if !exists {
+		return Restored{}, errors.Newf("backup %s has no %s directory", name, kvDir)
+	}
+	// A backup of a database on the pointer log holds no Cesium directory, and the
+	// restore leaves the Cesium files as they are.
+	holdsTS, err := src.Exists(cesiumDir)
+	if err != nil {
+		return Restored{}, err
 	}
 	if err = xfs.WriteFile(b.fs, restoreMarkerFile, []byte(name)); err != nil {
 		return Restored{}, err
 	}
-	orphaned, err := b.restoreTS(src)
-	if err != nil {
-		return Restored{}, err
+	var orphaned string
+	if holdsTS {
+		if err = b.removeConversion(name); err != nil {
+			return Restored{}, err
+		}
+		if orphaned, err = b.restoreTS(src); err != nil {
+			return Restored{}, err
+		}
 	}
 	if err = b.replaceKV(src); err != nil {
 		return Restored{}, err
@@ -167,37 +179,120 @@ var ErrUndone = errors.New("update already undone")
 // and that backup in Restored.Backup. With any other error, it returns a zero Restored.
 func (b *Backups) Undo() (Restored, error) {
 	return b.locked(func() (Restored, error) {
-		pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
-		if err == nil {
-			return b.restore(string(pending))
+		next, err := b.nextUndo()
+		if errors.Is(err, ErrUndone) {
+			return Restored{Backup: next}, err
 		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return Restored{}, err
-		}
-		backups, err := b.List()
 		if err != nil {
 			return Restored{}, err
 		}
-		if len(backups) == 0 {
-			return Restored{}, errors.New(
-				"there is no update to undo: the data has no backups",
-			)
-		}
-		newest := backups[len(backups)-1]
-		recorded, err := b.readVersion()
-		if err != nil {
-			return Restored{}, err
-		}
-		if recorded == newest.Version {
-			return Restored{Backup: newest}, errors.Mark(errors.Newf(
-				"The last update is already undone. To restore backup %s again, "+
-					"run `synnax update undo %s`.",
-				newest.Name,
-				newest.Name,
-			), ErrUndone)
-		}
-		return b.restore(newest.Name)
+		return b.restore(next.Name)
 	})
+}
+
+// NextUndo returns the name of the backup that Undo restores: the backup of a Restore
+// that did not finish, or else the newest backup. It returns an error when there is no
+// backup, and ErrUndone when an earlier undo already restored the newest backup.
+func (b *Backups) NextUndo() (string, error) {
+	next, err := b.nextUndo()
+	if err != nil {
+		return "", err
+	}
+	return next.Name, nil
+}
+
+// nextUndo returns the backup that Undo restores, with only its name for a Restore that
+// did not finish. With ErrUndone, it returns the newest backup.
+func (b *Backups) nextUndo() (Backup, error) {
+	pending, err := xfs.ReadFile(b.fs, restoreMarkerFile)
+	if err == nil {
+		return Backup{Name: string(pending)}, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return Backup{}, err
+	}
+	backups, err := b.List()
+	if err != nil {
+		return Backup{}, err
+	}
+	if len(backups) == 0 {
+		return Backup{}, errors.New(
+			"there is no update to undo: the data has no backups",
+		)
+	}
+	newest := backups[len(backups)-1]
+	recorded, err := b.readVersion()
+	if err != nil {
+		return Backup{}, err
+	}
+	if recorded == newest.Version {
+		return newest, errors.Mark(errors.Newf(
+			"The last update is already undone. To restore backup %s again, run "+
+				"`synnax update undo %s`.",
+			newest.Name,
+			newest.Name,
+		), ErrUndone)
+	}
+	return newest, nil
+}
+
+// undoRestoresOldLayout reports whether the next Undo goes back to the old layout. It
+// returns false when no Undo is due. It reads no Cesium file, so a DB may be open.
+func (b *Backups) undoRestoresOldLayout() (bool, error) {
+	backups, err := b.List()
+	if err != nil || len(backups) == 0 {
+		return false, err
+	}
+	name, err := b.NextUndo()
+	if errors.Is(err, ErrUndone) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return b.holdsOldLayout(name)
+}
+
+// holdsOldLayout reports whether the named backup holds the Cesium metadata of the old
+// layout.
+func (b *Backups) holdsOldLayout(name string) (bool, error) {
+	return archiveHolds(b.fs, path.Join(backupsDir, name+archiveExt), cesiumDir)
+}
+
+// LosesTelemetry reports whether a Restore of the named backup loses the telemetry
+// written after the backup: the backup holds the Cesium metadata of the old layout, and
+// the live Cesium files are on the pointer log, which that metadata does not describe.
+// It returns false for a backup that does not exist, and for the backup of an update
+// that did not commit, because no client wrote during that update. It returns true when
+// the update marker does not read.
+func (b *Backups) LosesTelemetry(name string) (bool, error) {
+	held, err := b.holdsOldLayout(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !held {
+		return false, err
+	}
+	if exists, err := b.fs.Exists(cesiumDir); err != nil || !exists {
+		return false, err
+	}
+	ts, err := b.fs.Sub(cesiumDir)
+	if err != nil {
+		return false, err
+	}
+	if held, err := cesium.HoldsHead(ts); err != nil || !held {
+		return false, err
+	}
+	updating, _, pending, err := b.pendingUpdate()
+	if err != nil {
+		b.cfg.L.Warn(
+			"the update marker did not read, so the undo counts as one that loses "+
+				"telemetry",
+			zap.Error(err),
+		)
+		return true, nil
+	}
+	return !pending || updating != name, nil
 }
 
 // extract unpacks the archive of the named backup into an empty directory and returns
@@ -278,6 +373,63 @@ func (b *Backups) checkRestore() error {
 		name,
 		name,
 	), ErrRefused)
+}
+
+// removeConversion removes the Cesium files that the update after the named backup
+// converted, when that update did not commit, so no client wrote to them. A start that
+// fails each time then does not fill the disk with the files of each conversion. When
+// it cannot tell who made the files, it keeps them, and the restore moves them aside.
+// The backup must be extracted.
+func (b *Backups) removeConversion(name string) error {
+	backup, _, pending, err := b.pendingUpdate()
+	if err != nil {
+		b.cfg.L.Warn(
+			"the update marker did not read, so the undo moves aside the time-series "+
+				"files that the update converted",
+			zap.Error(err),
+		)
+		return nil
+	}
+	if !pending || backup != name {
+		return nil
+	}
+	before, err := b.storedIdentity(path.Join(extractedDir(name), kvDir))
+	if err != nil {
+		b.cfg.L.Warn(
+			"the metadata store of the backup did not open, so the undo moves aside "+
+				"the time-series files that the update converted",
+			zap.Error(err),
+		)
+		return nil
+	}
+	// An identity that the live store holds and the backup does not is the one that the
+	// conversion of the update stored.
+	var converted uint64
+	if before == 0 {
+		if converted, err = b.storedIdentity(kvDir); err != nil {
+			b.cfg.L.Warn(
+				"the metadata store did not open, so the undo removes only the files "+
+					"of a conversion that stopped before it stored its identity",
+				zap.Error(err),
+			)
+		}
+	}
+	ts, err := b.fs.Sub(cesiumDir)
+	if err != nil {
+		return err
+	}
+	removed, err := cesium.RemoveConversion(ts, converted)
+	if err == nil && removed {
+		b.cfg.L.Info("removed the time-series files that the update converted")
+	}
+	return err
+}
+
+// storedIdentity returns the Cesium database identity that the metadata store in
+// directory dir of the data directory holds, or 0 when it holds none.
+func (b *Backups) storedIdentity(dir string) (uint64, error) {
+	fs := b.cfg.KVFS
+	return storedIdentity(fs, fs.PathJoin(b.cfg.Dirname, dir), b.cfg.Child("kv"))
 }
 
 // restoreTS puts back the Cesium metadata of the backup src. It returns the path of the

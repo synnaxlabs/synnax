@@ -30,7 +30,7 @@ import {
 import { Haul } from "@/haul";
 import { Select } from "@/select";
 import { Tabs } from "@/tabs";
-import { fireDragEvent } from "@/testutil";
+import { createRect, fireDragEvent } from "@/testutil";
 
 interface BasicTabsProps {
   initialValue?: string;
@@ -781,17 +781,7 @@ describe("Tabs", () => {
     const TAB_TYPE = "tab";
 
     const stubRect = (el: Element, x: number, w: number): void => {
-      vi.spyOn(el, "getBoundingClientRect").mockReturnValue({
-        x,
-        y: 0,
-        width: w,
-        height: 32,
-        top: 0,
-        bottom: 32,
-        left: x,
-        right: x + w,
-        toJSON: () => ({}),
-      });
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(createRect(x, 0, w, 32));
     };
 
     const stubStripRects = (tablist: HTMLElement): void => {

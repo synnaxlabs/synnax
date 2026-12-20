@@ -8,10 +8,13 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -213,7 +216,8 @@ TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
         }
     );
     control.start();
-    ASSERT_EVENTUALLY_NIL(control.set_channels({2}));
+    ASSERT_EVENTUALLY_GE(sink->core_waits.load(), 1);
+    ASSERT_NIL(control.set_channels({2}));
     const auto opens = factory->streamer_opens.load();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), opens + 1);
     control.stop();
@@ -728,5 +732,313 @@ TEST(ControlPipeline, ForwardsWatchedCoreChangesToTheSink) {
     ASSERT_EVENTUALLY_EQ(sink->core_reopens.load(), 1);
     ASSERT_EQ(sink->core_waits.load(), 1);
     control.stop();
+}
+
+namespace {
+/// @brief commands that a spec queues while the pipeline runs.
+struct Backlog {
+    std::mutex mu;
+    std::deque<Arrival> queue;
+    bool closed = false;
+
+    /// @brief queues one frame with a value for each channel, as if it arrived age ago.
+    void push(
+        const std::vector<std::pair<synnax::channel::Key, double>> &values,
+        const x::telem::TimeSpan age = x::telem::TimeSpan::ZERO()
+    ) {
+        auto fr = x::telem::Frame(values.size());
+        for (const auto &[key, value]: values)
+            fr.emplace(key, x::telem::Series(value));
+        std::lock_guard lock(this->mu);
+        this->queue.push_back(
+            {std::move(fr), std::chrono::steady_clock::now() - age.chrono()}
+        );
+    }
+
+    std::optional<Arrival> pop() {
+        std::lock_guard lock(this->mu);
+        if (this->queue.empty()) return std::nullopt;
+        auto next = std::move(this->queue.front());
+        this->queue.pop_front();
+        return next;
+    }
+
+    bool is_closed() {
+        std::lock_guard lock(this->mu);
+        return this->closed;
+    }
+
+    void close() {
+        std::lock_guard lock(this->mu);
+        this->closed = true;
+    }
+};
+
+/// @brief a streamer that holds its frames with their arrival times, as the bypass
+/// streamer does.
+class BacklogStreamer final : public Streamer {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamer(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::optional<Arrival> poll() override { return this->backlog->pop(); }
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        while (!this->backlog->is_closed()) {
+            if (auto next = this->backlog->pop())
+                return {std::move(next->frame), x::errors::NIL};
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return {x::telem::Frame(), freighter::STREAM_CLOSED};
+    }
+
+    x::errors::Error close() override { return x::errors::NIL; }
+
+    void close_send() override { this->backlog->close(); }
+
+    x::errors::Error set_channels(const std::vector<synnax::channel::Key> &) override {
+        return x::errors::NIL;
+    }
+};
+
+class BacklogStreamerFactory final : public StreamerFactory {
+    std::shared_ptr<Backlog> backlog;
+
+public:
+    explicit BacklogStreamerFactory(std::shared_ptr<Backlog> backlog):
+        backlog(std::move(backlog)) {}
+
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        return {std::make_unique<BacklogStreamer>(this->backlog), x::errors::NIL};
+    }
+};
+
+/// @brief a control pipeline on a Backlog whose sink fails its first writes.
+struct OutageTest {
+    std::shared_ptr<Backlog> backlog = std::make_shared<Backlog>();
+    std::shared_ptr<testutil::Sink> sink;
+    Control control;
+
+    /// @param failures how many writes fail with a temporary hardware error.
+    /// @param wait the wait after each failure.
+    OutageTest(
+        const size_t failures,
+        const x::telem::TimeSpan max_command_age,
+        const x::telem::TimeSpan wait = 200 * x::telem::MILLISECOND
+    ):
+        sink(
+            std::make_shared<testutil::Sink>(
+                std::make_shared<x::sync::List<x::telem::Frame>>(),
+                std::make_shared<std::vector<x::errors::Error>>(
+                    failures,
+                    x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)
+                )
+            )
+        ),
+        control(
+            std::make_shared<BacklogStreamerFactory>(this->backlog),
+            synnax::framer::StreamerConfig{.channels = {1, 2}},
+            this->sink,
+            x::breaker::Config{
+                .base_interval = wait,
+                .max_retries = x::breaker::RETRY_INFINITELY,
+                .scale = 1,
+            },
+            "",
+            max_command_age,
+            this->sink->clock.now()
+        ) {}
+
+    /// @returns the first value that write i gave channel key, or nothing.
+    [[nodiscard]] std::optional<double>
+    value(const size_t i, const synnax::channel::Key key) const {
+        const auto &fr = this->sink->writes->at(i);
+        if (!fr.contains(key)) return std::nullopt;
+        return fr.at<double>(key, 0);
+    }
+};
+}
+
+/// @brief it should write only the newest command that waited out an outage.
+TEST(ControlPipeline, WritesNewestCommandAfterOutage) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    for (const double v: {2, 3, 4, 5})
+        t.backlog->push({{1, v}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 5);
+    t.backlog->push({{1, 6}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 3);
+    EXPECT_EQ(t.value(2, 1), 6);
+    EXPECT_EQ(t.sink->drops.size(), 0);
+    ASSERT_EQ(t.sink->skips.size(), 1);
+    EXPECT_EQ(t.sink->skips.at(0), std::vector<synnax::channel::Key>{1});
+}
+
+/// @brief it should report no skipped command when each one had the same value, such as
+/// an abort that an Arc sends again each second.
+TEST(ControlPipeline, ReportsNoSkipOfTheSameCommand) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    for (int i = 0; i < 3; i++)
+        t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 3);
+    EXPECT_EQ(t.sink->skips.size(), 0);
+}
+
+/// @brief it should write the failed command again when no newer one came, such as an
+/// abort that an operator sent once.
+TEST(ControlPipeline, WritesFailedCommandAgain) {
+    OutageTest t(3, x::telem::MINUTE, x::telem::MILLISECOND);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 7}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 4);
+    EXPECT_EQ(t.value(3, 1), 7);
+    EXPECT_EQ(t.sink->drops.size(), 0);
+}
+
+/// @brief it should keep the newest command of each channel when a later command is on
+/// another channel.
+TEST(ControlPipeline, KeepsNewestCommandOfEachChannel) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    t.backlog->push({{2, 10}});
+    t.backlog->push({{2, 11}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 1);
+    EXPECT_EQ(t.value(1, 2), 11);
+}
+
+/// @brief it should keep the newest command of a channel when an older one comes out of
+/// the streamer after it, as when an Arc and a client both command the channel.
+TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
+    OutageTest t(1, x::telem::MINUTE);
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}}, 2 * x::telem::SECOND);
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    t.backlog->push({{1, 3}});
+    t.backlog->push({{1, 2}}, x::telem::SECOND);
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 3);
+    ASSERT_EQ(t.sink->skips.size(), 1);
+}
+
+/// @brief it should drop and report a command that the sink did not take in time, and
+/// write the next command.
+TEST(ControlPipeline, DropsCommandPastMaxAge) {
+    OutageTest t(1, x::telem::MINUTE, x::telem::MILLISECOND);
+    t.sink->failure_time = 2 * x::telem::MINUTE;
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->drops.size(), 1);
+    EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(t.sink->writes->size(), 1);
+    t.sink->clock.reset();
+    t.backlog->push({{1, 2}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 2);
+    EXPECT_EQ(t.value(1, 1), 2);
+}
+
+namespace {
+/// @brief a sink whose report of a drop takes time on its clock, as one that waits on
+/// the Core does.
+class SlowReportSink final : public testutil::Sink {
+public:
+    const x::telem::TimeSpan wait;
+
+    explicit SlowReportSink(const x::telem::TimeSpan wait): wait(wait) {}
+
+    void dropped(const std::vector<synnax::channel::Key> &channels) override {
+        Sink::dropped(channels);
+        this->clock.advance(this->wait);
+    }
+};
+}
+
+/// @brief it should drop a command that gets too old while the sink reports another
+/// drop, and never write it.
+TEST(ControlPipeline, ChecksAgesAgainAfterADropReport) {
+    const auto max_age = x::telem::MINUTE;
+    const auto backlog = std::make_shared<Backlog>();
+    const auto sink = std::make_shared<SlowReportSink>(max_age * 2);
+    Control control(
+        std::make_shared<BacklogStreamerFactory>(backlog),
+        synnax::framer::StreamerConfig{.channels = {1, 2}},
+        sink,
+        x::breaker::Config{},
+        "",
+        max_age,
+        sink->clock.now()
+    );
+    backlog->push({{1, 1}}, max_age * 2);
+    backlog->push({{2, 2}});
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_EQ(sink->drops.size(), 2);
+    EXPECT_EQ(sink->drops.at(0), std::vector<synnax::channel::Key>{1});
+    EXPECT_EQ(sink->drops.at(1), std::vector<synnax::channel::Key>{2});
+    EXPECT_EQ(sink->writes->size(), 0);
+}
+
+/// @brief it should skip to the newest command when commands waited too long behind a
+/// slow write, with no error from the sink.
+TEST(ControlPipeline, SkipsToNewestCommandBehindASlowWrite) {
+    OutageTest t(0, x::telem::MINUTE);
+    t.backlog->push({{1, 1}}, 2 * x::telem::MINUTE);
+    t.backlog->push({{2, 2}}, 2 * x::telem::MINUTE);
+    t.backlog->push({{1, 3}});
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    EXPECT_EQ(t.value(0, 1), 3);
+    EXPECT_EQ(t.value(0, 2), std::nullopt);
+    ASSERT_EQ(t.sink->drops.size(), 1);
+    EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{2});
+}
+
+/// @brief it should write each queued command in order while the sink takes them, so a
+/// short pulse is never cut.
+TEST(ControlPipeline, WritesEachCommandInOrderWithNoOutage) {
+    OutageTest t(0, x::telem::MINUTE);
+    for (const double v: {1, 0, 1, 0})
+        t.backlog->push({{1, v}});
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 4);
+    for (size_t i = 0; i < 4; i++)
+        EXPECT_EQ(t.value(i, 1), i % 2 == 0 ? 1 : 0);
+}
+
+/// @brief it should write every later frame, however late, with no max command age.
+TEST(ControlPipeline, WritesEveryFrameWithNoMaxAge) {
+    OutageTest t(1, x::telem::TimeSpan::ZERO());
+    ASSERT_TRUE(t.control.start());
+    x::defer::defer stop([&] { t.control.stop(); });
+    t.backlog->push({{1, 1}});
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
+    for (const double v: {2, 3})
+        t.backlog->push({{1, v}}, x::telem::HOUR);
+    ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 3);
+    EXPECT_EQ(t.value(1, 1), 2);
+    EXPECT_EQ(t.value(2, 1), 3);
 }
 }
