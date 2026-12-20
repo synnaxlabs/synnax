@@ -200,6 +200,25 @@ describe("Joins", () => {
       expect(store.open(DATA)).toBe(store.raw(DATA, BLOCK + 1));
     });
 
+    it("should open a newer block whose held samples the read holds, and seal the older one", () => {
+      const { store, joins } = createJoins();
+      // A read covered the block before the stream sent anything.
+      store.raw(DATA, BLOCK).fill([], RANGE.end, [INDEX]);
+      store.set(block.rawKey(DATA, BLOCK), store.raw(DATA, BLOCK));
+      write(joins, dataAt([1, 2], 0));
+      write(joins, dataAt([70, 71], 2));
+      // The catch-up read ran after the second series, so it holds those samples.
+      const next = store.raw(DATA, BLOCK + 1);
+      next.fill([createData([700, 710], coreAlignment(2))], at(72), [INDEX]);
+      store.set(block.rawKey(DATA, BLOCK + 1), next);
+      store.addStamps(INDEX, createStamps([70, 71], coreAlignment(2)));
+      joins.landed(INDEX, joins.waiting(INDEX));
+      const first = store.raw(DATA, BLOCK);
+      expect(first.joined).toBe(false);
+      expect(first.coveredEnd).toEqual(RANGE.end);
+      expect(store.open(DATA)).toBe(next);
+    });
+
     it("should mark a member historyless when its join lands with no history", () => {
       const { store, joins } = createJoins();
       joins.landed(INDEX, joins.waiting(INDEX), true);

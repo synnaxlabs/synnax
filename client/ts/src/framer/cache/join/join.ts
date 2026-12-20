@@ -355,7 +355,12 @@ export class Joins {
       const block = this.store.raw(m.key, tile);
       const stamps = part.timestamps[0];
       const p = block.unheld(withStamps(part.series[0], stamps), stamps);
-      if (p.length === 0) return;
+      if (p.length === 0) {
+        // The stream moved past the open block even when a read holds every sample.
+        const open = this.store.open(m.key);
+        if (open != null && open.tile < tile) this.store.join(block);
+        return;
+      }
       const skipped = part.series[0].length - p.length;
       const t = stamps.sub(skipped);
       this.store.append(block, p, i === 0 && skipped === 0 && startsRun(s));
