@@ -30,8 +30,8 @@ import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
 import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
-  findChannelsToCreate,
   checkIndexNameFree,
+  findChannelsToCreate,
   indexName,
   retrieveByName,
   retrieveIndex,
