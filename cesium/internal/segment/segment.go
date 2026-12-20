@@ -512,7 +512,7 @@ func (w *Writer) PointAt(length int64) (Point, error) {
 		s := Committed{Config: w.cfg, Length: length}
 		tail := length - length%BlockSize
 		buf := w.scratch(length - tail)
-		if err := s.ReadStored(w.handle, buf, tail); err != nil {
+		if err := s.readStored(nil, w.handle, buf, tail); err != nil {
 			return Point{}, err
 		}
 		s.TailCRC = place.Update(w.cfg.place(w.cfg.FileOffset(tail)).Start(), buf)
@@ -539,7 +539,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 	for range n {
 		if from+lengthSize > end {
 			k := max(min(int64(len(buf)), w.at.length-from), lengthSize)
-			if err := s.ReadStored(w.handle, buf[:k], from); err != nil {
+			if err := s.readStored(nil, w.handle, buf[:k], from); err != nil {
 				return 0, err
 			}
 			start, end = from, from+k
@@ -560,7 +560,7 @@ func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 		buf = buf[:n]
 	}
 	s := Committed{Config: w.cfg, Length: w.at.length}
-	if err := s.ReadStored(w.handle, buf, from); err != nil {
+	if err := s.readStored(nil, w.handle, buf, from); err != nil {
 		return buf[:0], err
 	}
 	return buf, nil
