@@ -299,6 +299,7 @@ export class Reader {
     }
     if (this.closed) return refetch;
     const stale = (k: number): boolean => rewritten.has(null) || rewritten.has(k);
+    const stamps: Array<[number, Series]> = [];
     requested.forEach((reqs, key) => {
       const series = frame.get(key).series;
       const times = series.map((s) =>
@@ -348,13 +349,15 @@ export class Reader {
         });
         store.set(cacheBlock.rawKey(key, block.tile), block);
       });
-      // The stamps come after the blocks know their clocks, so that a held block
-      // keeps the stamp blocks of its clocks past the budget.
       if (!rewrote)
         series.forEach((s, i) => {
-          if (s.clock !== key) store.addStamps(s.clock, times[i]);
+          if (s.clock !== key) stamps.push([s.clock, times[i]]);
         });
     });
+    // The stamps come after every block of the read knows its clocks, so that a held
+    // block keeps the stamp blocks of its clocks past the budget, and a clock's channel
+    // read with them holds them once.
+    stamps.forEach(([clock, t]) => store.addStamps(clock, t));
     return refetch;
   }
 

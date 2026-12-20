@@ -246,6 +246,19 @@ describe("Joins", () => {
       );
     });
 
+    it("should keep the stamps of a joined clock channel once, in any frame order", () => {
+      const bytesOf = (...entries: Entry[]): number => {
+        const { store, joins } = createJoins();
+        joins.join(INDEX, INDEX);
+        joins.landed(INDEX, joins.waiting(INDEX));
+        write(joins, ...entries);
+        return store.raw(INDEX, BLOCK).bytes;
+      };
+      const own: Entry = [INDEX, createStamps([1, 2], coreAlignment(0))];
+      expect(bytesOf(own, dataAt([1, 2], 0))).toBe(bytesOf(own));
+      expect(bytesOf(dataAt([1, 2], 0), own)).toBe(bytesOf(own));
+    });
+
     it("should split a series at a block edge and keep its alignments", () => {
       const { store, joins } = createJoined();
       const end = RANGE.end.sub(RANGE.start).seconds;

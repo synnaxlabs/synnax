@@ -337,6 +337,16 @@ describe("Reader", () => {
       const stamps = new MultiSeries([store.raw(1, 100).stampsOf(data)!]);
       expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
     });
+
+    it("should keep the stamps of a clock read with its own channel once", async () => {
+      const tr = new TimeRange(at(10), at(20));
+      const alone = createReader();
+      await alone.read(tr, 1);
+      const { fetches, store, read } = createReader();
+      await Promise.all([read(tr, 2), read(tr, 1)]);
+      expect(fetches.map((f) => f.keys)).toEqual([[2, 1]]);
+      expect(store.raw(1, 100).bytes).toBe(alone.store.raw(1, 100).bytes);
+    });
   });
 
   describe("back-fill", () => {

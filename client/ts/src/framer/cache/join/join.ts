@@ -234,6 +234,11 @@ export class Joins {
    */
   write(frame: Map<channel.Key, Series[]>, timeOf: TimeOf): Set<number> {
     const stamped = new Stamped();
+    // A joined clock channel places its own stamps, in any frame order.
+    frame.forEach((series, ch) => {
+      if (this.members.get(ch)?.joined !== true) return;
+      for (const s of series) if (s.clock === ch) stamped.add(ch, s);
+    });
     frame.forEach((series, ch) => {
       const m = this.members.get(ch) ?? this.joinFirst(ch, series);
       if (m == null) return;
@@ -351,7 +356,7 @@ export class Joins {
   }
 }
 
-// Stamped records the stamps that one frame added to the blocks of each clock, so that
+// Stamped records the stamps that one frame puts in the blocks of each clock, so that
 // the channels on one clock add them once.
 class Stamped {
   private readonly added = new Map<number, Series[]>();
