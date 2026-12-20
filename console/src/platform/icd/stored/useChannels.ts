@@ -15,7 +15,10 @@ import type { Channel } from "@/platform/icd/stored/channels";
 import type { Task } from "@/platform/task";
 
 export interface Channels {
-  /** Each stored channel that exists, by key. */
+  /**
+   * Each stored channel that exists, by key. It holds index channels too, so the time
+   * field's index is found; {@link bindingsOf} never binds a field to one.
+   */
   channels: ReadonlyMap<channel.Key, Channel>;
   /**
    * True while the channels load. Each control that binds waits for them, as the Core

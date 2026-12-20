@@ -5378,6 +5378,52 @@ describe("Kafka read form", () => {
         }),
       );
     });
+
+    it("should not give the index to the old time field when it reads again", async () => {
+      const sent = { ...createTimeField(), name: "sent_at", pointer: "/sent_at" };
+      const logged = { ...createTimeField(), name: "logged_at", pointer: "/logged_at" };
+      const { container, dev, draft } = await renderRead({
+        fields: [createField("temperature", "float"), sent, logged],
+      });
+      const retrieveChannel = async (field: string) => {
+        const bindings = await retrieveBindings(draft.key);
+        const key = bindings.find((b) => b.field === field)?.channel ?? 0;
+        return await client.channels.retrieve(key);
+      };
+      fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages[0].time).toBe(sent.key),
+      );
+      await deploy(container, draft.key);
+      const index = await retrieveChannel(sent.key);
+      expect(index.isIndex).toBe(true);
+      fireEvent.click(await findDialogTriggerByText("sent_at"));
+      const dialogs = await screen.findAllByRole("dialog");
+      fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("logged_at"));
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages[0].time).toBe(logged.key),
+      );
+      await deploy(container, draft.key);
+      // The device still stores the index for /sent_at.
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
+      await waitFor(async () =>
+        expect(await retrieveBindings(draft.key)).toContainEqual(
+          expect.objectContaining({ field: sent.key }),
+        ),
+      );
+      await deploy(container, draft.key);
+      expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+      const [rec] = await retrieveRecords(draft.key);
+      expect((await retrieveStored(dev.key, rec)).index).toBe(index.key);
+      expect((await retrieveChannel(logged.key)).index).toBe(index.key);
+      fireEvent.click(await screen.findByRole("button", { name: "Kafka timestamp" }));
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages[0].time).toBeUndefined(),
+      );
+      await deploy(container, draft.key);
+      expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+    });
   });
 
   describe("messages", () => {

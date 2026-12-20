@@ -41,8 +41,9 @@ export const indexOf = (
 /**
  * @returns the bindings of fields, each to the channel stored for it. A field gets no
  * channel when its stored channel is in written, as the Core refuses a channel that two
- * bindings write, when it does not convert to the data type of the channel in channels,
- * or when the channel is on another index than index. The first field that binds a
+ * bindings write, when it is an index channel, which the plan gives the time field at
+ * deploy, when it does not convert to the data type of the channel in channels, or when
+ * the channel is on another index than index. The first field that binds a
  * channel on an index sets index, when it is 0. Adds the channels it binds to written.
  */
 export const bindingsOf = (
@@ -59,6 +60,7 @@ export const bindingsOf = (
     if (
       written.has(ch) ||
       held == null ||
+      held.index === ch ||
       !converts(f, held.dataType) ||
       (held.index !== 0 && at !== 0 && held.index !== at)
     )
