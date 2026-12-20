@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -78,4 +79,32 @@ func Delete(
 		return err
 	}
 	return svc.NewWriter(tx).DeletePlanned(ctx, removed, effects)
+}
+
+// Clock returns fr with the clock of each series set to the index of its channel in
+// db, as the writer of the service layer sets it. A frame written through the writer
+// of the distribution layer keeps the clocks it has.
+func Clock(
+	ctx context.Context,
+	db *gorp.DB,
+	svc *channel.Service,
+	fr frame.Frame,
+) (frame.Frame, error) {
+	var channels []channel.Channel
+	if err := svc.NewRetrieve().
+		Where(channel.MatchKeys(fr.KeysSlice()...)).
+		Entries(&channels).
+		Exec(ctx, db); err != nil {
+		return fr, err
+	}
+	clocks := make(map[channel.Key]uint32, len(channels))
+	for _, ch := range channels {
+		clocks[ch.Key()] = uint32(ch.Index())
+	}
+	out := frame.Frame{}
+	for k, s := range fr.Entries() {
+		s.Clock = clocks[k]
+		out = out.Append(k, s)
+	}
+	return out, nil
 }

@@ -602,9 +602,12 @@ func (rp *repairer) groupOf(c span, data []span) (group, error) {
 		g.samples = min(g.samples, d.samples)
 	}
 	first, last, rising, err := rp.clockStamps(c, g.samples)
-	if err != nil || !rising {
+	if err != nil {
+		return group{}, err
+	}
+	if !rising {
 		g.samples, g.reason = 0, riseReason
-		return g, err
+		return g, nil
 	}
 	g.timeRange = telem.TimeRange{Start: first, End: last + 1}
 	for _, s := range g.spans() {
@@ -836,8 +839,10 @@ func (s span) measure(
 	} else {
 		s.tail = length - checked
 	}
-	s.samples, s.end, err = r.count(s.start, min(end, checked))
-	return s, err
+	if s.samples, s.end, err = r.count(s.start, min(end, checked)); err != nil {
+		return span{}, err
+	}
+	return s, nil
 }
 
 // end returns the length and the tail checksum of segment at the first later Commit
@@ -938,7 +943,7 @@ func (s span) checkStamps(
 			return 0, 0, false, errors.Wrapf(io.ErrUnexpectedEOF,
 				"read of %d bytes at %d, past %d", len(b), off, com.Length)
 		default:
-			err = com.ReadStored(f, b, off)
+			err = rd.ReadStored(f, com, b, off)
 		}
 		if err != nil {
 			return 0, 0, false, err
@@ -988,6 +993,7 @@ func density(cfg segment.Config) int64 {
 type streamReader struct {
 	c   segment.Committed
 	f   io.ReaderAt
+	rd  *segment.Reader
 	buf []byte
 	// off is the stream offset of buf.
 	off int64
@@ -1000,8 +1006,9 @@ func newStreamReader(
 	length int64,
 ) *streamReader {
 	return &streamReader{
-		c: segment.Committed{Config: cfg, Key: key, Length: length},
-		f: f,
+		c:  segment.Committed{Config: cfg, Key: key, Length: length},
+		f:  f,
+		rd: segment.NewReader(nil),
 	}
 }
 
@@ -1020,7 +1027,7 @@ func (r *streamReader) at(off int64, n int) ([]byte, error) {
 	if off < r.off || off+int64(n) > r.off+int64(len(r.buf)) {
 		size := max(int64(n), min(segment.BlockSize, r.c.Length-off))
 		r.buf = slices.Grow(r.buf[:0], int(size))[:size]
-		if err := r.c.ReadStored(r.f, r.buf, off); err != nil {
+		if err := r.rd.ReadStored(r.f, r.c, r.buf, off); err != nil {
 			r.buf = r.buf[:0]
 			return nil, err
 		}
@@ -1052,8 +1059,11 @@ func (r *streamReader) count(start, end int64) (int64, int64, error) {
 	var n int64
 	for at := start; at < end; n++ {
 		next, err := r.next(at)
-		if err != nil || next > end {
-			return n, at, err
+		if err != nil {
+			return 0, 0, err
+		}
+		if next > end {
+			return n, at, nil
 		}
 		at = next
 	}

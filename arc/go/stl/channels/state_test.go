@@ -200,19 +200,20 @@ func aligned(s telem.Series, a telem.Alignment) telem.Series {
 }
 
 var _ = Describe("ProgramState", func() {
-	var s *channels.ProgramState
-
-	BeforeEach(func() {
-		s = channels.NewProgramState([]channels.Digest{
+	var (
+		s       *channels.ProgramState
+		digests = []channels.Digest{
 			{Key: 1, DataType: telem.Float32T, Index: 2},
-			{Key: 3, DataType: telem.Int32T},
+			{Key: 3, DataType: telem.Int32T, Virtual: true},
 			{Key: 5, DataType: telem.Float64T, Index: 6},
-		})
-	})
+		}
+	)
+
+	BeforeEach(func() { s = newState(digests) })
 
 	Describe("NewProgramState", func() {
 		It("Should initialize index mappings from digests", func() {
-			cs := channels.NewProgramState([]channels.Digest{
+			cs := newState([]channels.Digest{
 				{Key: 10, DataType: telem.Float32T, Index: 11},
 				{Key: 20, DataType: telem.Float32T, Index: 21},
 			})
@@ -228,21 +229,21 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should handle nil digests", func() {
-			cs := channels.NewProgramState(nil)
+			cs := newState(nil)
 			Expect(cs).ToNot(BeNil())
 			_, ok := cs.ReadValue(1)
 			Expect(ok).To(BeFalse())
 		})
 
 		It("Should handle empty digests", func() {
-			cs := channels.NewProgramState([]channels.Digest{})
+			cs := newState([]channels.Digest{})
 			Expect(cs).ToNot(BeNil())
 			_, ok := cs.ReadValue(1)
 			Expect(ok).To(BeFalse())
 		})
 
 		It("Should ignore zero-value index in digests", func() {
-			cs := channels.NewProgramState([]channels.Digest{
+			cs := newState([]channels.Digest{
 				{Key: 10, DataType: telem.Int32T, Index: 0},
 			})
 			writeValue(cs, 10, telem.NewSeriesV[int32](42))
@@ -349,7 +350,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should return false for a channel with no data", func() {
-			s = channels.NewProgramState([]channels.Digest{{Key: 10}})
+			s = newState([]channels.Digest{{Key: 10}})
 			_, ok := s.ReadValue(10)
 			Expect(ok).To(BeFalse())
 		})
@@ -444,7 +445,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should start every member of a group at the same stamp", func() {
-			grouped := channels.NewProgramState([]channels.Digest{
+			grouped := newState([]channels.Digest{
 				{Key: 1, DataType: telem.Float32T, Index: 2},
 				{Key: 3, DataType: telem.Float32T, Index: 2},
 			})
@@ -459,7 +460,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should start a group after the index's last stamp", func() {
-			grouped := channels.NewProgramState([]channels.Digest{
+			grouped := newState([]channels.Digest{
 				{Key: 1, DataType: telem.Float32T, Index: 2},
 				{Key: 3, DataType: telem.Float32T, Index: 2},
 			})
@@ -486,7 +487,7 @@ var _ = Describe("ProgramState", func() {
 				later   telem.TimeStamp
 			)
 			BeforeEach(func() {
-				grouped = channels.NewProgramState([]channels.Digest{
+				grouped = newState([]channels.Digest{
 					{Key: 1, DataType: telem.Float32T, Index: 2},
 					{Key: 3, DataType: telem.Float32T, Index: 2},
 				})
@@ -672,7 +673,7 @@ var _ = Describe("ProgramState", func() {
 		})
 
 		It("Should order a string channel by time, then write order", func() {
-			str := channels.NewProgramState([]channels.Digest{
+			str := newState([]channels.Digest{
 				{Key: 7, DataType: telem.StringT, Index: 8},
 			})
 			writeChannel(
@@ -932,7 +933,7 @@ var _ = Describe("ProgramState", func() {
 		Context("On an index that two channels share", func() {
 			var grouped *channels.ProgramState
 			BeforeEach(func() {
-				grouped = channels.NewProgramState([]channels.Digest{
+				grouped = newState([]channels.Digest{
 					{Key: 1, DataType: telem.Float32T, Index: 2},
 					{Key: 3, DataType: telem.Float32T, Index: 2},
 				})
@@ -1122,15 +1123,20 @@ var _ = Describe("ProgramState", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](1.0, 2.0))
 			fr = fr.Append(2, telem.NewSeriesSecondsTSV(10, 20))
-			s.Ingest(fr)
+			s.Ingest(clocked(digests, fr))
 			data, time := readSeries(s, 1, types.F32())
 			Expect(data).To(HaveLen(1))
 			Expect(time).To(HaveLen(1))
-			Expect(time[0]).To(MatchSeries(telem.NewSeriesSecondsTSV(10, 20)))
+			Expect(
+				time[0],
+			).To(MatchSeries(onClock(telem.NewSeriesSecondsTSV(10, 20), 2)))
 		})
 
 		It("Should read nothing when index data is missing", func() {
-			s.Ingest(telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)))
+			s.Ingest(clocked(
+				digests,
+				telem.UnaryFrame[uint32](1, telem.NewSeriesV[float32](1.0)),
+			))
 			Expect(readSeries(s, 1, types.F32())).To(BeEmpty())
 		})
 
@@ -1346,8 +1352,8 @@ var _ = Describe("A function that writes the index", func() {
 		later    = flushNow + 5*telem.SecondTS
 		supplied = flushNow - 5*telem.SecondTS
 	)
-	newState := func(dt telem.DataType) *channels.ProgramState {
-		return channels.NewProgramState([]channels.Digest{
+	indexState := func(dt telem.DataType) *channels.ProgramState {
+		return newState([]channels.Digest{
 			{Key: data, DataType: dt, Index: idx},
 			{Key: idx, DataType: telem.TimestampT, Index: idx},
 		})
@@ -1372,7 +1378,7 @@ var _ = Describe("A function that writes the index", func() {
 	DescribeTable(
 		"Should stamp every type's sample with the timestamp written to the index",
 		func(dt telem.DataType, fn string, arg uint64, want telem.Series) {
-			s := newState(dt)
+			s := indexState(dt)
 			writeIndex(s, later)
 			if dt == telem.StringT {
 				writeValue(s, data, want)
@@ -1415,7 +1421,7 @@ var _ = Describe("A function that writes the index", func() {
 	It(
 		"Should put samples in the order of the timestamps written to the index",
 		func() {
-			s := newState(telem.Float64T)
+			s := indexState(telem.Float64T)
 			writeIndex(s, later)
 			writeIndex(s, supplied)
 			writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
@@ -1429,7 +1435,7 @@ var _ = Describe("A function that writes the index", func() {
 	)
 
 	It("Should keep the counts apart when the index gets fewer timestamps", func() {
-		s := newState(telem.Float64T)
+		s := indexState(telem.Float64T)
 		writeIndex(s, later)
 		writeValue(s, data, telem.NewSeriesV(1.0, 2.0))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -1438,7 +1444,7 @@ var _ = Describe("A function that writes the index", func() {
 	})
 
 	It("Should write the index alone when no channel is written", func() {
-		s := newState(telem.Float64T)
+		s := indexState(telem.Float64T)
 		writeIndex(s, later)
 		fr, _, changed := s.Flush(telem.Frame[uint32]{}, flushNow)
 		Expect(changed).To(BeTrue())
@@ -1447,7 +1453,7 @@ var _ = Describe("A function that writes the index", func() {
 	})
 
 	It("Should leave two channels on one index with different counts", func() {
-		s := channels.NewProgramState([]channels.Digest{
+		s := newState([]channels.Digest{
 			{Key: data, DataType: telem.Float64T, Index: idx},
 			{Key: 3, DataType: telem.Float64T, Index: idx},
 			{Key: idx, DataType: telem.TimestampT, Index: idx},
@@ -1462,7 +1468,7 @@ var _ = Describe("A function that writes the index", func() {
 	})
 
 	It("Should still sort a frame whose counts match", func() {
-		s := newState(telem.Float64T)
+		s := indexState(telem.Float64T)
 		writeChannel(s, data, telem.NewSeriesV(1.0), telem.NewSeriesV(later))
 		writeValue(s, data, telem.NewSeriesV(2.0))
 		fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
@@ -1476,7 +1482,7 @@ var _ = Describe("A function that writes the index", func() {
 		"Should store the written samples when a flow write and a named write share "+
 			"a cycle",
 		func(steps func(s *channels.ProgramState), samples, stamps telem.Series) {
-			s := newState(telem.Float64T)
+			s := indexState(telem.Float64T)
 			steps(s)
 			fr, _, _ := s.Flush(telem.Frame[uint32]{}, flushNow)
 			Expect(fr.Get(data).Series[0]).To(MatchSeries(samples))
@@ -1505,7 +1511,7 @@ var _ = Describe("A function that writes the index", func() {
 
 	It("Should keep the counts apart when body and flow writes mix with a "+
 		"named write", func() {
-		s := newState(telem.Float64T)
+		s := indexState(telem.Float64T)
 		writeValue(s, data, telem.NewSeriesV(1.0))
 		writeChannel(
 			s,
@@ -1527,7 +1533,7 @@ var _ = Describe("A function that writes the index", func() {
 var _ = Describe("A write node on an index channel", func() {
 	It("Should write each timestamp once", func() {
 		const idx uint32 = 2
-		s := channels.NewProgramState([]channels.Digest{
+		s := newState([]channels.Digest{
 			{Key: idx, DataType: telem.TimestampT, Index: idx},
 		})
 		stamps := telem.NewSeriesSecondsTSV(100, 200)
@@ -1551,7 +1557,7 @@ var _ = Describe("Flows into channels that share an index", func() {
 		late  = flushNow + 5*telem.SecondTS
 	)
 	BeforeEach(func() {
-		s = channels.NewProgramState([]channels.Digest{
+		s = newState([]channels.Digest{
 			{Key: a, DataType: telem.Float64T, Index: idx},
 			{Key: b, DataType: telem.Float64T, Index: idx},
 			{Key: idx, DataType: telem.TimestampT, Index: idx},

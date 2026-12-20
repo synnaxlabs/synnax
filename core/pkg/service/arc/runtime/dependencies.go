@@ -36,6 +36,8 @@ type Dependencies struct {
 	// ChannelDigests holds the key, data type, and index for every channel the program
 	// touches.
 	ChannelDigests []stlchannels.Digest
+	// Groups holds the channels the program writes, grouped by the time they share.
+	Groups []stlchannels.Group
 	// Names holds the name of every channel the program touches.
 	Names map[channel.Key]string
 	// Shared holds each channel the program touches whose writers share control: every
@@ -60,7 +62,7 @@ func retrieveChannels(
 		ch channel.Channel,
 		_ int,
 	) (channel.Key, bool) {
-		return ch.Index(), !ch.Virtual
+		return ch.Index(), !ch.Virtual && ch.Index() != 0
 	})
 	indexChannels := make([]channel.Channel, 0, len(indexes))
 	if err := channelSvc.NewRetrieve().
@@ -118,6 +120,7 @@ func NewDependencies(
 			Name:     ch.Name,
 			DataType: ch.DataType,
 			Index:    uint32(ch.Index()),
+			Virtual:  ch.Virtual,
 		})
 		if reads.Contains(ch.Key()) && ch.Index() != 0 {
 			reads.Add(ch.Index())
@@ -126,10 +129,16 @@ func NewDependencies(
 			writes.Add(ch.Index())
 		}
 	}
+	channelDigests = lo.Uniq(channelDigests)
+	outputs := make(set.Set[uint32], len(writes))
+	for key := range writes {
+		outputs.Add(uint32(key))
+	}
 	return Dependencies{
 		Reads:          reads,
 		Writes:         writes,
-		ChannelDigests: lo.Uniq(channelDigests),
+		ChannelDigests: channelDigests,
+		Groups:         stlchannels.NewGroups(channelDigests, outputs),
 		Names:          names,
 		Shared:         shared,
 	}, nil

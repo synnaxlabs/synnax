@@ -106,6 +106,18 @@ inline ExitStatus exit_status(const program::Exit &e) {
     return s;
 }
 
+/// @brief returns the digest of ch that an Arc runtime loads.
+inline ::arc::runtime::state::ChannelDigest
+digest_of(const synnax::channel::Channel &ch) {
+    return {
+        .key = ch.key,
+        .data_type = ch.data_type,
+        .index = ch.index,
+        .is_virtual = ch.is_virtual,
+        .name = ch.name,
+    };
+}
+
 /// @brief the compiled program of an automation and the calculations it reads.
 struct Compiled {
     ::arc::program::Program program;
@@ -959,7 +971,7 @@ public:
                 if (err) return {{}, err};
                 std::vector<::arc::runtime::state::ChannelDigest> digests;
                 for (const auto &ch: channels)
-                    digests.push_back({ch.key, ch.data_type, ch.index, ch.name});
+                    digests.push_back(digest_of(ch));
                 return {digests, x::errors::NIL};
             },
             .loop = cfg.loop,

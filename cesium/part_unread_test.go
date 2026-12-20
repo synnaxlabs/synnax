@@ -13,7 +13,6 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -257,26 +256,14 @@ func (r *partRoot) read(ctx context.Context) ([]int64, error) {
 	return values, nil
 }
 
-// newest returns the generation of the newest head of r.
-func (r *partRoot) newest() string {
-	GinkgoHelper()
-	var newest string
-	for _, info := range MustSucceed(r.List("")) {
-		if strings.HasSuffix(info.Name(), ".head") {
-			newest = max(newest, info.Name())
-		}
-	}
-	return newest
-}
-
-// switchLog moves the clock past the age of a log until a new head is in the root. An
+// switchLog moves the clock past the age of a log until a new head reads whole. An
 // empty log does not switch, so switchLog first writes a sample to channel 100. A
 // switch that the open or an earlier call asked for waits for that sample, so switchLog
 // waits for two.
 func (r *partRoot) switchLog(ctx context.Context) {
 	GinkgoHelper()
 	for range 2 {
-		last := r.newest()
+		last := waitNewest(r.FS)
 		r.filled++
 		Expect(write(
 			ctx,
@@ -288,10 +275,10 @@ func (r *partRoot) switchLog(ctx context.Context) {
 			),
 		)).To(Succeed())
 		// The log can start its age after the head is in the root.
-		Eventually(func() string {
+		Eventually(func() uint64 {
 			r.clock.Advance(25 * time.Hour)
-			return r.newest()
-		}).ShouldNot(Equal(last))
+			return waitNewest(r.FS)
+		}).Should(BeNumerically(">", last))
 	}
 }
 
@@ -715,12 +702,10 @@ var _ = Describe("Unread parts", func() {
 			"with a part that no switch could read, and fail its reads until the part "+
 			"reads",
 		func(ctx SpecContext) {
-			// inHead returns the channel of key in the newest head.
+			// inHead returns the channel of key in the newest head that reads whole.
 			inHead := func(key uint32) *state.Channel {
 				GinkgoHelper()
-				name := strings.TrimSuffix(r.newest(), ".head")
-				generation := MustSucceed(strconv.ParseUint(name, 16, 64))
-				_, s := MustSucceed2(checkpoint.Read(r.FS, generation))
+				_, s := MustSucceed2(checkpoint.Read(r.FS, waitNewest(r.FS)))
 				i := slices.IndexFunc(
 					s.Channels,
 					func(ch *state.Channel) bool { return ch.Key == key },

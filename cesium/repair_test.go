@@ -6536,8 +6536,13 @@ var _ = Describe("Repair", func() {
 						},
 						Counter:  1,
 						Pointers: []oldlayout.Pointer{ptr},
+						// The old file holds bytes past the segment, as of another
+						// segment that shares it.
 						Files: map[uint16][]byte{
-							1: telem.NewSeries([]int64{10, 11, 12, 13}).Data,
+							1: append(
+								telem.NewSeries([]int64{10, 11, 12, 13}).Data,
+								make([]byte, 8)...,
+							),
 						},
 					},
 				)).To(Succeed())
