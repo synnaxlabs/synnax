@@ -228,12 +228,15 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 }
 
 // arrive marks the channels of a whose values in a only storage can send, by the
-// positions of r, and holds each mark until storage reaches its values.
+// positions of r, and holds each mark until storage reaches its values that it can
+// hold.
 func (r *reader) arrive(a arrivals) {
 	m := a.unsent(r.sent, r.values)
 	for index, keys := range m {
 		for key := range keys {
-			r.holds[key] = max(r.holds[key], a[index][key].end)
+			if end := a[index][key].end; end != 0 {
+				r.holds[key] = max(r.holds[key], end)
+			}
 		}
 	}
 	r.mark(m)

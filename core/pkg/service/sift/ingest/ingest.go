@@ -764,7 +764,8 @@ type arrivals map[channel.Key]map[channel.Key]arrival
 type arrival struct {
 	// first and last are the earliest and latest stamps of the values.
 	first, last telem.TimeStamp
-	// end is the alignment after the last value.
+	// end is the alignment after the last value that storage can hold, or zero when
+	// every value streamed in the leading domain, which storage never holds.
 	end telem.Alignment
 	// unstamped is set when a frame held a value with no stamp of its index.
 	unstamped bool
@@ -781,9 +782,13 @@ func (a arrivals) add(flows []flow, fr keyed) {
 				if s.Len() == 0 {
 					continue
 				}
-				end := s.AlignmentBounds().Upper
+				upper := s.AlignmentBounds().Upper
 				first, ok := stampAt(stamps, s.Alignment)
-				last, lastOK := stampAt(stamps, end-1)
+				last, lastOK := stampAt(stamps, upper-1)
+				var end telem.Alignment
+				if s.Alignment.DomainIndex() < telem.LeadingDomain {
+					end = upper
+				}
 				a.record(f.index.Key(), ch.Key(), arrival{
 					first:     first,
 					last:      last,
