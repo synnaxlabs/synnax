@@ -15,6 +15,7 @@ import { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
+import { addTime } from "@/framer/testutil";
 
 const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
 
@@ -43,11 +44,11 @@ describe("Check: cache blocks on more than one clock", () => {
   it("should put each series of a read in the raw block of its own run", () => {
     const core = 5n << 32n;
     const parts = cacheBlock.split(
-      [stampsAt(core, 1, 1, 2, 3), stampsAt(core, 1, 70, 71, 72)],
       [
         valuesAt(core, 1, [1, 2, 3], new TimeRange(seconds(1), seconds(3).add(1n))),
         valuesAt(core, 1, [7, 8, 9], new TimeRange(seconds(70), seconds(72).add(1n))),
       ],
+      [stampsAt(core, 1, 1, 2, 3), stampsAt(core, 1, 70, 71, 72)],
     );
     expect(valuesOf(parts.get(0)?.series)).toEqual([1, 2, 3]);
     expect(valuesOf(parts.get(1)?.series)).toEqual([7, 8, 9]);
@@ -87,7 +88,7 @@ describe("Check: cache blocks on more than one clock", () => {
     expect(valuesOf(block.fetchedOf(old))).toEqual([1]);
   });
 
-  it("should number a later series by the count of its own clock", async () => {
+  it("should keep the Core alignment of a later series on its own clock", async () => {
     const old = 1;
     const current = 2;
     const data = 3;
@@ -110,8 +111,8 @@ describe("Check: cache blocks on more than one clock", () => {
           );
     const oldCore = 9n << 32n;
     const currentCore = 4n << 32n;
-    // old has a stamp at 20 s for another channel on it, so its count in the block
-    // differs from the count of current.
+    // old has a stamp at 20 s for another channel on it, so the sample of data at 35 s
+    // has Core alignment 4 on old, not its position 3 in data.
     const core = new Map<number, Series[]>([
       [old, [1, 2, 3, 20, 35].map((at, n) => sample(old, oldCore, n, at))],
       [current, [1, 2].map((at, n) => sample(current, currentCore, n, at))],
@@ -138,17 +139,17 @@ describe("Check: cache blocks on more than one clock", () => {
       batchDebounce: TimeSpan.milliseconds(1),
       retrieveChannels: async (lookups) =>
         payloads.filter((p) => lookups.includes(p.key)),
-      readRemote: async (tr, keys) =>
-        new framer.Frame(
-          new Map(
-            keys.map((k) => [
-              k,
-              (core.get(k) ?? []).filter(
-                (s) => tr.contains(s.timeRange.start) && s.timeRange.start.before(now),
-              ),
-            ]),
-          ),
-        ),
+      readRemote: async (tr, keys) => {
+        const read = (k: number): Series[] =>
+          (core.get(k) ?? []).filter(
+            (s) => tr.contains(s.timeRange.start) && s.timeRange.start.before(now),
+          );
+        const frame = new framer.Frame(new Map(keys.map((k) => [k, read(k)])));
+        // The Core brings the stamps of the clock of each series it returns.
+        const clocks = new Set(frame.series.map((s) => s.clock));
+        clocks.forEach((c) => read(c).forEach((s) => addTime(frame, s)));
+        return frame;
+      },
     });
     // A read must bring the clock of each series it returns, so each read also reads
     // the old clock. Both blocks start at the same time, so they share one Core read.
@@ -161,6 +162,6 @@ describe("Check: cache blocks on more than one clock", () => {
     await fill(new TimeRange(seconds(0), seconds(40)));
     const block = store.findRaw(data, 0);
     expect(valuesOf(block?.fetchedOf(old))).toEqual([1, 2, 3, 4]);
-    expect(block?.fetchedOf(old).at(-1)?.alignment).toBe(cacheBlock.alignmentOf(0, 4));
+    expect(block?.fetchedOf(old).at(-1)?.alignment).toBe(oldCore + 4n);
   });
 });

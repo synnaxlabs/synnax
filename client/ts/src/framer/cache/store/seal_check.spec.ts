@@ -16,7 +16,7 @@ import { store as cacheStore } from "@/framer/cache/store";
 const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
 
 describe("Check: the seal of a streamed block", () => {
-  it("should not seal a data block whose clock's stamps cover part of its tile", () => {
+  it("should seal a passed data block as complete when its clock's stamps cover part of its tile", () => {
     const now = (): TimeStamp => seconds(1000);
     const index = 1;
     const data = 2;
@@ -50,6 +50,12 @@ describe("Check: the seal of a streamed block", () => {
     store.append(first, piece(0, 10, 1), true);
     store.append(store.raw(data, 1), piece(1, 70, 2), true);
     expect(first.joined).toBe(false);
-    expect(first.covers(first.range)).toBe(false);
+    // Each sample keeps its Core alignment, so the seal needs no stamp of the clock.
+    expect(first.covers(first.range)).toBe(true);
+    expect(first.fetchedOf(index).map((s) => s.alignment)).toEqual([
+      cacheBlock.alignmentOf(0, 0),
+    ]);
+    // The stamps stay short of the tile's end, so a read fetches the rest of them.
+    expect(stamps.covers(stamps.range)).toBe(false);
   });
 });
