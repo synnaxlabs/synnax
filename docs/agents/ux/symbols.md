@@ -198,9 +198,9 @@
   theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
-- No symbol or line turns gray for its state, because gray would replace the color its
-  user picked. Filled and empty show open and shut, running and stopped, or on and off.
-  The stale and unknown badges show lost data.
+- Outside the ISO set, no symbol or line turns gray for its state, because gray would
+  replace the color its user picked. Filled and empty show open and shut, running and
+  stopped, or on and off. The stale and unknown badges show lost data.
 
 ## Sensors
 
@@ -294,7 +294,7 @@
 - A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
   dilution unit read the switch enumeration and click to turn on and off. While on, a
   heater draws in the brightest ink, the analyzer's filament glows and its spectrum
-  lights, and helium fills a heat switch's gap and its capillary.
+  lights, and helium fills a heat switch's gap. Its capillary keeps the node's color.
 - A superconducting magnet reads the switch enumeration with no command. While it
   carries current, its field shows and its persistent switch's heater is lit.
 - A vacuum gauge holds its reading in a number state. Its display lights from the left
@@ -447,8 +447,8 @@
 - A device reads the switch enumeration, on while energized, and takes no command. The
   marks and words in its window take the color of its state, on or off. While on, the
   window, or a power meter's face, tints at 22% of that color, and a fan's blades draw
-  in the theme's brightest ink. While off, the window is empty. Fans stay still until a
-  rate state can turn them.
+  in the theme's brightest ink. While off, the window has no tint. Fans stay still until
+  a rate state can turn them.
 - A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
   does, and are on while closed. A disconnect switch is worked by hand and only reports.
   Closed, a blade lies on its axis. Open, the blade swings up 32°. Both sides keep the
