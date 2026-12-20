@@ -15,6 +15,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -632,7 +633,8 @@ type headerResult struct {
 	acked int64
 }
 
-// triedNextFS closes tried at the first failed create of the file of log 2.
+// triedNextFS calls tried at each create of the file of a next log, whether it fails
+// or not.
 type triedNextFS struct {
 	xfs.FS
 	tried func()
@@ -648,7 +650,10 @@ func (f triedNextFS) Sub(name string) (xfs.FS, error) {
 
 func (f triedNextFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil && name == log.Name(2) && flag&os.O_CREATE != 0 {
+	if flag&os.O_CREATE != 0 && slices.ContainsFunc(
+		[]uint64{2, 3, 4},
+		func(n uint64) bool { return name == log.Name(n) },
+	) {
 		f.tried()
 	}
 	return file, err
@@ -687,8 +692,9 @@ func (c headerCase) reopen(
 		n := MustSucceed(storedSeconds(ctx, db))
 		Expect(n).To(BeNumerically(">=", im.acked.Load()))
 		stop = GoRun(ctx, db.Run)
-		// The prepare of log 2 failed, and the DB took its answer, before the first
-		// commit, as in each steady process of a headerCase.
+		// The prepare of the next log ended, and the DB took its answer, before the
+		// first commit, as in each steady process of a headerCase. With no room for log
+		// 2, it fails when log 1 is live.
 		Eventually(tried).Should(BeClosed())
 		e.wait()
 		more := 0
