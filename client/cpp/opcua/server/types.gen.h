@@ -99,8 +99,6 @@ struct Read {
     /// @brief field is the path to a member of the node's structure value. Names join
     /// with '.', and '&' escapes the next character. Empty binds the whole value.
     std::string field = "";
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the node.
     ::synnax::channel::Key channel = 0;
 

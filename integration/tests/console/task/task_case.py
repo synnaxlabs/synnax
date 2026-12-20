@@ -240,9 +240,10 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
         for server in self.client.opcua.servers.retrieve(name=[name]):
             bindings = [*server.reads, *server.writes, *server.unresolved]
             keys.update(b.channel for b in bindings)
-            keys.update(
-                b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
-            )
+            read_keys = [r.channel for r in server.reads] + [
+                u.channel for u in server.unresolved if u.kind == "read"
+            ]
+            keys.update(ch.index for ch in self.client.channels.retrieve(read_keys))
         for modbus_server in self.client.modbus.servers.retrieve(name=[name]):
             read_keys = [r.channel for r in modbus_server.reads]
             keys.update(read_keys)

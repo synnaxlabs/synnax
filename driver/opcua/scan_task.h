@@ -149,14 +149,14 @@ private:
     /// @returns the connection that a browse command names, with its password: the
     /// stored connection of its server, or the connection in its arguments, whose
     /// password only a grant may give.
-    std::pair<connection::Config, x::errors::Error> connection_of(
+    [[nodiscard]] std::pair<connection::Config, x::errors::Error> connection_of(
         const ScanCommandArgs &args,
         const std::optional<synnax::secret::Grant> &grant
     ) const;
 
     /// @brief runs cmd with the grant that it carried, if any.
     /// @returns false when the scanner does not handle the type of cmd.
-    bool
+    [[nodiscard]] bool
     run(const synnax::task::Command &cmd,
         const std::optional<synnax::secret::Grant> &grant) const;
 
