@@ -1510,9 +1510,9 @@ var _ = Describe("Repair", func() {
 			[]telem.TimeStamp{14})
 		breakCommits(1)
 		disk := fs
-		fs = logAsideFS{FS: disk}
+		fs = asideFS{FS: disk, ext: ".log"}
 		Expect(repair(ctx, yes)).Error().To(And(
-			MatchError(errLogAside),
+			MatchError(errAside),
 			MatchError(ContainSubstring("the repair committed")),
 			MatchError(ContainSubstring("copy "+log.Name(1))),
 		))
@@ -5846,6 +5846,49 @@ var _ = Describe("Repair", func() {
 			expectAll(ctx)
 		})
 
+		It("Should set a part that fails its checks aside before its commit point, so "+
+			"a failed set aside of the heads after it keeps the part", func(
+			ctx SpecContext,
+		) {
+			h, s := writeSealed(ctx)
+			part := writePart(h.DB, 7, 3, s)
+			f := MustSucceed(fs.Open(part, os.O_RDWR))
+			MustSucceed(f.WriteAt([]byte{0xFF}, 40))
+			Expect(f.Close()).To(Succeed())
+			b := MustSucceed(xfs.ReadFile(fs, part))
+			heads := breakHeads()
+			disk := fs
+			fs = asideFS{FS: disk, ext: ".head"}
+			Expect(repair(ctx, yes)).Error().To(And(
+				MatchError(errAside),
+				MatchError(ContainSubstring("the repair committed")),
+				MatchError(ContainSubstring("copy "+heads[len(heads)-1])),
+				Not(MatchError(ContainSubstring(part))),
+			))
+			fs = disk
+			Expect(MustSucceed(fs.Exists(part))).To(BeFalse())
+			Expect(xfs.ReadFile(fs, part+".damaged")).To(Equal(b))
+			expectAll(ctx)
+			Expect(MustSucceed(fs.Exists(part))).To(BeFalse())
+			Expect(xfs.ReadFile(fs, part+".damaged")).To(Equal(b))
+		})
+
+		It("Should refuse a root whose part names the last switch", func(
+			ctx SpecContext,
+		) {
+			h, s := writeSealed(ctx)
+			writePart(h.DB, 7, math.MaxUint64, s)
+			breakHeads()
+			Expect(repair(ctx, yes)).Error().To(And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(
+					"the root holds a part of generation %d, which leaves no "+
+						"generation for the repair to write",
+					uint64(math.MaxUint64),
+				)),
+			))
+		})
+
 		It("Should rebuild a lost commit, and set its damaged log aside", func(
 			ctx SpecContext,
 		) {
@@ -7788,14 +7831,17 @@ func readBytes(
 	return data
 }
 
-// errLogAside is the error of logAsideFS.
-var errLogAside = errors.New("failed to rename a log aside")
+// errAside is the error of asideFS.
+var errAside = errors.New("failed to rename a file aside")
 
-// logAsideFS fails each rename of a log to a name that ends with .damaged, as a disk
-// that fails after the commit point of a repair.
-type logAsideFS struct{ xfs.FS }
+// asideFS fails each rename of a file whose name ends with ext to a name that ends with
+// .damaged, as a disk that fails after the commit point of a repair.
+type asideFS struct {
+	xfs.FS
+	ext string
+}
 
-func (f logAsideFS) Sub(name string) (xfs.FS, error) {
+func (f asideFS) Sub(name string) (xfs.FS, error) {
 	if name == "" {
 		return f, nil
 	}
@@ -7803,12 +7849,12 @@ func (f logAsideFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return logAsideFS{FS: sub}, nil
+	return asideFS{FS: sub, ext: f.ext}, nil
 }
 
-func (f logAsideFS) Rename(from, to string) error {
-	if strings.HasSuffix(from, ".log") && strings.HasSuffix(to, ".damaged") {
-		return errLogAside
+func (f asideFS) Rename(from, to string) error {
+	if strings.HasSuffix(from, f.ext) && strings.HasSuffix(to, ".damaged") {
+		return errAside
 	}
 	return f.FS.Rename(from, to)
 }
