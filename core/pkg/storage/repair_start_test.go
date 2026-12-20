@@ -438,19 +438,16 @@ var _ = Describe("A start on damaged time-series files", func() {
 		It("Should convert again over the damaged files of an earlier conversion, and "+
 			"move them aside with no repair", func(ctx SpecContext) {
 			dir = newDataDir()
-			l := openLayer(ctx, dir, "0.62.0")
-			stop := GoRun(ctx, l.Run)
-			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			before := MustSucceed(samplesOf(ctx, l))
-			Expect(stop()).To(Succeed())
-			Expect(l.Close(ctx)).To(Succeed())
-			// The undo of an older Core restores a metadata store with no identity and
-			// leaves the files of the pointer log.
+			createOld(ctx, dir, "0.62.0")
+			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 			l, closeLayer := MustSucceed2(openOnLog(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
 			))
+			Expect(l.TS.Identity().Converted).To(BeTrue())
+			before := MustSucceed(samplesOf(ctx, l))
+			// The undo of an older Core restores a metadata store with no identity and
+			// leaves the files of the pointer log.
 			Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
 			Expect(closeLayer()).To(Succeed())
 			writeFile(filepath.Join(dir, "VERSION"), "0.62.1")
