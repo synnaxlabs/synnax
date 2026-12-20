@@ -638,7 +638,7 @@ class Schematic(ConsolePage):
         click_past(self.page.get_by_label("Change symbol", exact=True))
         symbols = self.page.locator(".console-schematic__symbols")
         self.layout.wait_for_visible(symbols)
-        symbols.locator("input[role='textbox']").first.fill(name)
+        self.page.get_by_placeholder("Search symbols", exact=True).fill(name)
         item = symbols.locator(".console-schematic-symbols__button").filter(
             has=self.page.locator("small").get_by_text(name, exact=True)
         )

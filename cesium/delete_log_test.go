@@ -697,6 +697,41 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(values(ctx, data)).To(Equal([]int64{5}))
 		})
 
+		It("Should keep the claim of a writer of data alone at its start, so a delete "+
+			"of earlier data goes on", func(ctx SpecContext) {
+			write(ctx, 5, 6, 7)
+			stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx},
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(stamps.Write(
+				ctx,
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11, 12)),
+				nil,
+			))
+			MustSucceed2(stamps.Commit(ctx, nil))
+			Expect(stamps.Close(ctx)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{data},
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(data, telem.NewSeriesV[int64](10, 11, 12)),
+				nil,
+			))
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				span(5, 8),
+			)).To(Succeed())
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
+		})
+
 		It("Should store the write after a delete of its time that ended before it",
 			func(ctx SpecContext) {
 				write(ctx, 5, 6, 7)

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <set>
 #include <string>
 #include <thread>
 
@@ -622,6 +623,8 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
         testutil::simple_read(client, "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(result.at<uint32_t>(0), 4321);
+    EXPECT_EQ(sink->take_refused(), std::set<synnax::channel::Key>{bad_cmd.key});
+    EXPECT_EQ(sink->command_name(bad_cmd.key), bad_cmd.name);
     ASSERT_NIL(sink->stop());
 }
 
@@ -951,6 +954,38 @@ TEST_F(TestWriteTask, testStartsWhileServerOff) {
         testutil::simple_read(client, "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(result.at<uint32_t>(0), 777);
+    ASSERT_NIL(sink->stop());
+}
+
+/// @brief it should send nothing after a slow connect, so that the pipeline checks the
+/// age of the command again, and send the command at the next write.
+TEST_F(TestWriteTask, testSlowConnectSendsNothing) {
+    const auto sink = std::make_unique<WriteTaskSink>(
+        ctx->client,
+        conn_pool,
+        reader,
+        std::move(*cfg)
+    );
+    ASSERT_NIL(sink->start("start_cmd", this->cancel));
+    server->stop();
+    auto fr = x::telem::Frame(1);
+    fr.emplace(
+        this->uint32_cmd_channel.key,
+        x::telem::Series(static_cast<uint32_t>(778), x::telem::UINT32_T)
+    );
+    ASSERT_OCCURRED_AS(sink->write(fr), errors::NOT_OPENED);
+    ASSERT_TRUE(server->start_and_wait());
+    auto client = ASSERT_NIL_P(connection::connect(conn_cfg, {}, "[test.slow] "));
+    server->stall(1300 * x::telem::MILLISECOND);
+    const auto err = sink->write(fr);
+    ASSERT_OCCURRED_AS(err, errors::UNREACHABLE);
+    EXPECT_EQ(err.data(), "The server took too long to connect.");
+    const auto read = [&] {
+        return testutil::simple_read(client, "NS=1;S=TestUInt32");
+    };
+    EXPECT_NE(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
+    ASSERT_NIL(sink->write(fr));
+    EXPECT_EQ(ASSERT_NIL_P(read()).at<uint32_t>(0), 778);
     ASSERT_NIL(sink->stop());
 }
 

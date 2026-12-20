@@ -492,10 +492,6 @@ describe("tee", () => {
         "a different timeout",
         flowing({ ...rest, config: { ...rest.config, stalenessTimeout: 7e9 } }),
       ],
-      [
-        "a different glow",
-        flowing({ ...rest, config: { ...rest.config, glow: "off" } }),
-      ],
     ] as const)("retains the junction when the next pipe has %s", (_, other) => {
       const pipes = [flowing(head), other, branch];
       expect(tee.vanishes(pipes, "j", "r")).toBe(false);

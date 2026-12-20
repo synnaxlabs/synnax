@@ -570,7 +570,7 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
-	// A refused commit stays a validation error, and a refused open or delete an
+	// A refused write or commit stays a validation error, and a refused delete an
 	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
 	// type, and keep the storage refusal as a secondary cause.
 	refusal := errors.Wrapf(

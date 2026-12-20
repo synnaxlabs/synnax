@@ -257,7 +257,7 @@ type ServiceConfig struct {
 	// PointerLogEnabled is true when TS is on its pointer log layout. The sessions on a
 	// clock then share one writer, and on the old layout each keeps its own.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
 	//

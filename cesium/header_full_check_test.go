@@ -48,6 +48,40 @@ type headerFault struct {
 	// change the disk after it.
 	failed, dead bool
 	calls        int
+	// opened is true once the process opened log 2, and ready closes at the next sync
+	// of a directory, which ends each prepare of log 2.
+	opened bool
+	ready  chan struct{}
+}
+
+// prepared returns a channel that closes once the process prepared log 2.
+func (h *headerFault) prepared() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ready == nil {
+		h.ready = make(chan struct{})
+	}
+	return h.ready
+}
+
+// synced closes ready at the first sync of a directory after an open of log 2.
+func (h *headerFault) synced(name string, dir bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !dir {
+		h.opened = h.opened || name == log.Name(2)
+		return
+	}
+	if h.ready == nil {
+		h.ready = make(chan struct{})
+	}
+	if h.opened {
+		select {
+		case <-h.ready:
+		default:
+			close(h.ready)
+		}
+	}
 }
 
 // enter returns the error of a call to a disk whose process is dead.
@@ -116,6 +150,7 @@ func (f headerFaultFS) Open(name string, flag int) (xfs.File, error) {
 	if flag&os.O_CREATE != 0 {
 		f.h.leave()
 	}
+	f.h.synced(name, false)
 	return headerFaultFile{File: file, name: name, h: f.h}, nil
 }
 
@@ -146,7 +181,11 @@ func (f headerFaultFS) SyncDir(name string) error {
 	if f.h.failDir() {
 		return syscall.EIO
 	}
-	return f.FS.SyncDir(name)
+	if err := f.FS.SyncDir(name); err != nil {
+		return err
+	}
+	f.h.synced(name, true)
+	return nil
 }
 
 type headerFaultFile struct {
@@ -346,18 +385,24 @@ var headerChannel = cesium.Channel{
 // a time lets a write that waits for a durable entry go on only after the step of the
 // log ends, and a caller that waits after each entry gives the same number to each
 // process.
+// A step that calls park leaves the order and goes on alone.
 type steadyExecutor struct {
-	mu    sync.Mutex
-	ended *sync.Cond
-	queue []func()
-	busy  bool
+	mu     sync.Mutex
+	ended  *sync.Cond
+	queue  []func()
+	busy   bool
+	parked chan struct{}
 }
 
 func newSteadyExecutor() *steadyExecutor {
-	e := &steadyExecutor{}
+	e := &steadyExecutor{parked: make(chan struct{})}
 	e.ended = sync.NewCond(&e.mu)
 	return e
 }
+
+// park lets the steps after the calling step run while it waits. Only a step of e may
+// call it.
+func (e *steadyExecutor) park() { e.parked <- struct{}{} }
 
 func (e *steadyExecutor) run(f func()) {
 	e.mu.Lock()
@@ -381,7 +426,15 @@ func (e *steadyExecutor) drain() {
 		f := e.queue[0]
 		e.queue = e.queue[1:]
 		e.mu.Unlock()
-		f()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f()
+		}()
+		select {
+		case <-done:
+		case <-e.parked:
+		}
 	}
 }
 
@@ -644,6 +697,9 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	}
 	Expect(err).ToNot(HaveOccurred())
 	stop := GoRun(ctx, db.Run)
+	// Log 2 is ready before the first commit, so its header fails while log 1 has
+	// room. A process that prepares log 2 only once log 1 is full is a spec of its own.
+	Eventually(h.prepared()).Should(BeClosed())
 	if c.before == 0 {
 		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	}
@@ -690,6 +746,34 @@ func (c headerCase) failures(ctx context.Context, list []headerImage) []string {
 		}
 	}
 	return out
+}
+
+// heldNextFS holds each open of log 2 until release closes, while the step that opens
+// it parks, as a checkpointer that starts late does.
+type heldNextFS struct {
+	xfs.FS
+	park    func()
+	release <-chan struct{}
+}
+
+func (f heldNextFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return heldNextFS{FS: sub, park: f.park, release: f.release}, nil
+}
+
+func (f heldNextFS) Open(name string, flag int) (xfs.File, error) {
+	if name == log.Name(2) {
+		select {
+		case <-f.release:
+		default:
+			f.park()
+			<-f.release
+		}
+	}
+	return f.FS.Open(name, flag)
 }
 
 var _ = Describe("Check: a full disk at the header of the next log", func() {
@@ -906,5 +990,71 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 		Entry("with the first log live after a power loss", false, false),
 		Entry("with the next log live after a clean stop", true, true),
 		Entry("with the next log live after a power loss", false, true),
+	)
+	DescribeTable(
+		"Should refuse the Sync that does not fit in a full log 1 when log 2 "+
+			"comes only then and its header fails, and keep every acked sample",
+		func(ctx SpecContext, at int64) {
+			full := MatchError(
+				ContainSubstring("does not fit in log 1: log file is full"),
+			)
+			// fits is the count of Syncs that log 1 takes when log 2 never comes.
+			var fits int64
+			e := newSteadyExecutor()
+			db := MustSucceed(openHeaderDB(ctx, noNextLogFS{
+				FS:  MustSucceed(fault.New(fault.Config{})),
+				end: &atomic.Int64{},
+			}, cesium.WithExecutor(e.run)))
+			stop := GoRun(ctx, db.Run)
+			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
+			Expect(commitHeaderClock(ctx, db, 1, func() bool { return fits > 1_000 },
+				func(n int64) {
+					fits = n
+					e.wait()
+				},
+			)).To(full)
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+
+			disk := MustSucceed(fault.New(fault.Config{}))
+			h := &headerFault{at: at, kill: math.MaxInt}
+			e = newSteadyExecutor()
+			release := make(chan struct{})
+			free := sync.OnceFunc(func() { close(release) })
+			DeferCleanup(free)
+			db = MustSucceed(openHeaderDB(ctx, heldNextFS{
+				FS:      headerFaultFS{FS: disk, h: h},
+				park:    e.park,
+				release: release,
+			}, cesium.WithExecutor(e.run)))
+			stop = GoRun(ctx, db.Run)
+			Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
+			var acked int64
+			Expect(commitHeaderClock(ctx, db, 1, func() bool { return acked > fits },
+				func(n int64) {
+					acked = n
+					e.wait()
+					Expect(
+						h.hasFailed(),
+					).To(BeFalse(), "an ack after the failed header")
+					if n == fits {
+						// Log 1 has no room for the next Sync, and log 2 comes now.
+						free()
+						Eventually(h.prepared()).Should(BeClosed())
+						e.wait()
+					}
+				},
+			)).To(full)
+			Expect(acked).To(Equal(fits))
+			Expect(h.hasFailed()).To(BeTrue(), "the header write of log 2 fails")
+			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+			Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+			for _, d := range []xfs.FS{image, disk} {
+				db = MustSucceed(openHeaderDB(ctx, d))
+				Expect(storedSeconds(ctx, db)).To(Equal(fits))
+				Expect(db.Close(ctx)).To(Succeed())
+			}
+		},
+		Entry("before the first copy", int64(0)),
+		Entry("before the second copy", int64(log.HeaderCopy)),
 	)
 })

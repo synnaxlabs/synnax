@@ -44,9 +44,16 @@ func (w Writer) setStatus(ctx context.Context, s Bus) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = status.Pending(s.ResourceID(), StatusDetails{Bus: s.Key})
+		st = status.Pending(
+			s.ResourceID(),
+			StatusDetails{Bus: s.Key, State: StateClosed},
+		)
 	} else if err != nil {
 		return err
+	}
+	if !st.Details.State.IsValid() {
+		// A client can set a status with no details.
+		st.Details = StatusDetails{Bus: s.Key, State: StateClosed}
 	}
 	st.Name = s.Name
 	st.Details.Rack = s.Rack

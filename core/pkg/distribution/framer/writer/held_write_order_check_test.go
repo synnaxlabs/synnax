@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"bytes"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -203,6 +204,9 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			Eventually(ctx, highs).Should(Receive(&high))
 			Expect(high.err).ToNot(HaveOccurred())
 			Expect(low.Close()).To(Succeed())
+			// A commit asks to store the write of high, so its drop reports.
+			_, authorized = MustSucceed2(high.w.Commit())
+			Expect(authorized).To(BeTrue())
 			Expect(high.w.Close()).To(Succeed())
 			By("Storing no sample of high, and reporting its write once")
 			stored := MustSucceed(db.Read(
@@ -213,9 +217,16 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 			for _, s := range stored.Series {
 				Expect(s.Unmarshal[int64]()).ToNot(ContainElement(int64(2)))
 			}
-			Eventually(ctx, reports).WithTimeout(5 * time.Second).Should(
-				Receive(MatchError(ContainSubstring("discontinuous"))),
-			)
+			Eventually(
+				ctx,
+				reports,
+			).WithTimeout(5 * time.Second).
+				Should(Receive(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring(
+						fmt.Sprintf("channel <%d>: count 1:", cesium.ChannelKey(data)),
+					)),
+				)))
 			Consistently(reports, 250*time.Millisecond).ShouldNot(Receive())
 			var order []string
 			for len(writes.Outlet()) > 0 {

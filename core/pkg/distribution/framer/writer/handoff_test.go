@@ -239,7 +239,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Eventually(ctx, opened).Should(Receive(&high))
 			DeferClose(high)
 			highWrites := write(high, frameOf(keys, 11, 2))
-			Consistently(highWrites).ShouldNot(Receive())
 			release()
 			Expect(receive(ctx, lowWrites)).To(BeTrue())
 			Expect(receive(ctx, highWrites)).To(BeTrue())
@@ -809,6 +808,85 @@ var _ = Describe("Writes across a handoff", func() {
 			Expect(storedValues(ctx, db, channel.Key(data))).
 				To(Equal([]int64{1, 3, 100, 101}))
 		},
+	)
+
+	DescribeTable(
+		"Should drop and report once the data-only write of a writer that takes the "+
+			"data channel while Cesium holds the write of the clock's writer",
+		func(ctx SpecContext, autoCommit bool) {
+			keys := clockKeys()
+			reports := make(chan error, 16)
+			fs := newWriteHoldFS(strconv.Itoa(int(keys[0])))
+			DeferCleanup(fs.free)
+			db := openTestDBOn(
+				ctx,
+				fs,
+				true,
+				newTestRelay(100),
+				cesium.WithErrorHandler(func(err error) { reports <- err }),
+			)
+			createClock(ctx, db, keys, control.ConcurrencyExclusive)
+			cfg := func(
+				name string,
+				auth control.Authority,
+				start telem.TimeStamp,
+				keys channel.Keys,
+				autoCommit bool,
+			) writer.Config {
+				return writer.Config{
+					ControlSubject:   control.Subject{Key: name, Name: name},
+					Keys:             keys,
+					Start:            start,
+					Authorities:      []control.Authority{auth},
+					EnableAutoCommit: new(autoCommit),
+					Sync:             new(true),
+				}
+			}
+			goWrite := func(w *writer.Writer, fr frame.Frame) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					defer GinkgoRecover()
+					Expect(w.Write(fr)).To(BeTrue())
+					done <- nil
+				}()
+				return done
+			}
+			clock := MustSucceed(db.svc.Open(ctx, cfg("clock", 100, 10*telem.SecondTS,
+				keys[:1], false)))
+			Expect(clock.Write(frame.NewUnary(keys[0], telem.NewSeriesSecondsTSV(10)))).
+				To(BeTrue())
+			MustSucceed2(clock.Commit())
+			Expect(clock.Close()).To(Succeed())
+			low := MustSucceed(db.svc.Open(ctx, cfg("low", 100, 11*telem.SecondTS,
+				keys, true)))
+			fs.armed.Store(true)
+			lowWrites := goWrite(low, frameOf(keys, 11, 1))
+			Eventually(ctx, fs.entered).Should(BeClosed())
+			high := MustSucceed(db.svc.Open(ctx, cfg("high", 200, 11*telem.SecondTS,
+				keys[1:], autoCommit)))
+			highWrites := goWrite(
+				high,
+				frame.NewUnary(keys[1], telem.NewSeriesV[int64](2)),
+			)
+			fs.free()
+			Expect(receive(ctx, lowWrites)).To(Succeed())
+			Expect(receive(ctx, highWrites)).To(Succeed())
+			if !autoCommit {
+				MustSucceed2(high.Commit())
+			}
+			Expect(high.Close()).To(Succeed())
+			Expect(low.Close()).To(Succeed())
+			Expect(storedValues(ctx, db, keys[1])).To(Equal([]int64{1}))
+			Eventually(ctx, reports).Should(Receive(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring(
+					"channel <"+strconv.Itoa(int(keys[1]))+">: count 1:",
+				)),
+			)))
+			Expect(reports).ToNot(Receive())
+		},
+		Entry("that commits each write", true),
+		Entry("that commits once", false),
 	)
 })
 

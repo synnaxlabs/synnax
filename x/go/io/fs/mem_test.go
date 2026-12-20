@@ -11,7 +11,9 @@ package fs_test
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
@@ -180,6 +182,39 @@ var _ = Describe("Mem", func() {
 			})
 		}
 		Expect(growAllocs(1 << 16)).To(Equal(growAllocs(1 << 10)))
+	})
+
+	It("Should hold no memory for zeros written past the bytes of a file", func() {
+		const size = 64 << 20
+		f := MustOpen(fs.NewMem().Open("f.log", os.O_CREATE|os.O_RDWR))
+		zeros := make([]byte, 1<<20)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for off := int64(0); off < size; off += int64(len(zeros)) {
+			MustSucceed(f.WriteAt(zeros, off))
+		}
+		runtime.ReadMemStats(&after)
+		Expect(after.TotalAlloc - before.TotalAlloc).To(BeNumerically("<", 1<<20))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(size))
+	})
+
+	It("Should read zeros past the bytes of a file that zeros grew", func() {
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		MustSucceed(f.WriteAt(bytes.Repeat([]byte{0xff}, 8), 0))
+		Expect(f.Truncate(2)).To(Succeed())
+		MustSucceed(f.WriteAt(make([]byte, 14), 2))
+		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(16))
+		read := make([]byte, 16)
+		Expect(f.ReadAt(read, 0)).To(Equal(16))
+		Expect(read).To(Equal(append([]byte{0xff, 0xff}, make([]byte, 14)...)))
+		MustSucceed(f.WriteAt([]byte{1}, 7))
+		Expect(f.ReadAt(read, 0)).To(Equal(16))
+		Expect(
+			read,
+		).To(Equal([]byte{0xff, 0xff, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}))
+		Expect(f.ReadAt(read[:4], 12)).To(Equal(4))
+		Expect(read[:4]).To(Equal(make([]byte, 4)))
+		Expect(f.ReadAt(read, 16)).Error().To(MatchError(io.EOF))
 	})
 
 	It("Should advance the modification time on every write", func() {

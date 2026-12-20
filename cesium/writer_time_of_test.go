@@ -11,12 +11,15 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -280,6 +283,139 @@ var _ = Describe("Writers timed by a source", func() {
 		Entry("to a picked clock, with no samples stored", false, true),
 		Entry("to a picked clock and back, with no samples stored", true, true),
 	)
+
+	It("Should write a frame that moves to another clock once a Sync of the writer "+
+		"lands, and refuse a Handoff that waits beside them", func(ctx SpecContext) {
+		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(hold.release) })
+		DeferCleanup(release)
+		openDB(ctx, holdSyncFS{FS: xfs.NewMem(), h: hold})
+		writeSource(ctx, 10, 11)
+		moved := writePicked(ctx, 12, 13)
+		Expect(moved).ToNot(Equal(idx))
+		sources := read(ctx, src)
+		Expect(sources).To(HaveLen(2))
+		w := openTimeOf(ctx, 10, a)
+		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels:   []cesium.ChannelKey{a},
+			Clock:      idx,
+			Start:      sec(20),
+			Inheriting: true,
+		}))
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		hold.armed.Store(true)
+		synced := make(chan error, 1)
+		go func() { synced <- w.Sync(ctx) }()
+		Eventually(hold.held).Should(BeClosed())
+		written := make(chan error, 1)
+		go func() {
+			_, _, err := w.Write(ctx, values([]cesium.ChannelKey{a}, 3, 4), nil)
+			written <- err
+		}()
+		handed := make(chan error, 1)
+		go func() { handed <- db.Handoff(ctx, idx, w, next) }()
+		Consistently(written).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+		Expect(handed).ToNot(Receive())
+		release()
+		Eventually(synced).Should(Receive(Succeed()))
+		Eventually(written).Should(Receive(Succeed()))
+		Eventually(handed).Should(Receive(MatchError(cesium.ErrTimeOfHandoff)))
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sources[1].TimeRange.End))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(next.Close(ctx)).To(Succeed())
+		stored := read(ctx, a)
+		Expect(stored).To(HaveLen(2))
+		Expect(stored[0]).To(matchPlaced(sources[0], 1, 2))
+		Expect(stored[1]).To(matchPlaced(sources[1], 3, 4))
+		Expect(reports).ToNot(Receive())
+	})
+
+	It("Should refuse a frame, and store none of it, when a Handoff takes the keys of "+
+		"another group while the frame waits for a Sync to move to another clock",
+		func(ctx SpecContext) {
+			hold := &syncHold{
+				dirs:    []string{strconv.FormatUint(uint64(a), 10)},
+				held:    make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			release := sync.OnceFunc(func() { close(hold.release) })
+			DeferCleanup(release)
+			openDB(ctx, holdSyncFS{FS: xfs.NewMem(), h: hold})
+			idx2, d := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx2, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: d, Index: idx2, DataType: telem.Int64T},
+			)).To(Succeed())
+			writeSource(ctx, 10, 11)
+			moved := writePicked(ctx, 12, 13)
+			Expect(moved).ToNot(Equal(idx))
+			sources := read(ctx, src)
+			Expect(sources).To(HaveLen(2))
+			plain := cesium.Group{Index: idx2, Keys: []cesium.ChannelKey{idx2, d}}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups: []cesium.Group{
+					{TimeOf: src, Keys: []cesium.ChannelKey{a}},
+					plain,
+				},
+				Start: sec(10),
+			}))
+			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Groups:     []cesium.Group{plain},
+				Start:      sec(20),
+				Inheriting: true,
+				Holder:     "next",
+			}))
+			frame := func(v []int64, stamps ...telem.TimeStamp) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{a, idx2, d},
+					[]telem.Series{
+						telem.NewSeriesV(v...),
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeriesV(v...),
+					},
+				)
+			}
+			MustSucceed2(w.Write(ctx, frame([]int64{1, 2}, 10, 11), nil))
+			hold.armed.Store(true)
+			synced := make(chan error, 1)
+			go func() { synced <- w.Sync(ctx) }()
+			Eventually(hold.held).Should(BeClosed())
+			written := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, frame([]int64{3, 4}, 12, 13), nil)
+				written <- err
+			}()
+			// The plan of the move commits the samples of a before it waits.
+			Eventually(func() int { return len(read(ctx, a)) }).Should(Equal(1))
+			handed := make(chan error, 1)
+			go func() { handed <- db.Handoff(ctx, idx2, w, next) }()
+			Eventually(handed).Should(Receive(Succeed()))
+			Expect(written).ToNot(Receive())
+			release()
+			Eventually(synced).Should(Receive(Succeed()))
+			Eventually(written).Should(Receive(SatisfyAll(
+				MatchError(ContainSubstring("held by another writer")),
+				WithTransform(func(err error) []any {
+					h, _ := errors.AsType[cesium.HeldError](err)
+					return h.Holders
+				}, ConsistOf("next")),
+			)))
+			MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 3, 4), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sources[1].TimeRange.End))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(next.Close(ctx)).To(Succeed())
+			stored := read(ctx, a)
+			Expect(stored).To(HaveLen(2))
+			Expect(stored[0]).To(matchPlaced(sources[0], 1, 2))
+			Expect(stored[1]).To(matchPlaced(sources[1], 3, 4))
+			plainData := read(ctx, d)
+			Expect(plainData).To(HaveLen(1))
+			Expect(plainData[0]).To(MatchSeriesDataV[int64](1, 2))
+			Expect(plainData[0].TimeRange).To(Equal(sec(10).Range(sec(11) + 1)))
+			Expect(reports).ToNot(Receive())
+		})
 
 	// pending opens a bounded writer of src from the second s[0], on idx or else on the
 	// clock that the open picks, and commits the stamps s with no sync.

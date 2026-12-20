@@ -44,6 +44,10 @@ func historyChange(
 	return cesium.HistoryChange{Key: key, TimeRange: start.Range(end)}
 }
 
+// historyTag is the key of a context value that a spec reads back in a history
+// handler.
+type historyTag struct{}
+
 var _ = Describe("History", func() {
 	for fsName, openFS := range FileSystems {
 		Context("FS:"+fsName, Ordered, func() {
@@ -147,6 +151,39 @@ var _ = Describe("History", func() {
 						historyChange(key, 10*telem.SecondTS, 11*telem.SecondTS+1),
 					)))
 					Expect(changes).ToNot(Receive())
+				},
+			)
+
+			It(
+				"Should pass the context of the commit and the delete to the handler",
+				func(ctx SpecContext) {
+					key := createIndex(ctx)
+					for _, start := range []telem.TimeStamp{20, 30} {
+						Expect(writeSeries(
+							ctx, db,
+							key,
+							start*telem.SecondTS,
+							telem.NewSeriesSecondsTSV(start, start+1),
+						)).To(Succeed())
+					}
+					tags := make(chan any, 10)
+					DeferCleanup(db.OnHistoryChange(
+						func(hctx context.Context, _ cesium.HistoryChange) {
+							tags <- hctx.Value(historyTag{})
+						},
+					))
+					Expect(db.DeleteTimeRange(
+						context.WithValue(ctx, historyTag{}, "delete"),
+						[]cesium.ChannelKey{key},
+						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
+					)).To(Succeed())
+					Expect(tags).To(Receive(Equal("delete")))
+					w := openWriter(ctx, key, 10*telem.SecondTS)
+					writeAndCommit(
+						context.WithValue(ctx, historyTag{}, "commit"),
+						w, key, 10, 11,
+					)
+					Expect(tags).To(Receive(Equal("commit")))
 				},
 			)
 
