@@ -150,7 +150,15 @@ func (sb *StateBinding) Patch(c patch.Cursor) error {
 		sb.Match = &next
 		return nil
 	case "bounds":
-		return patch.OptionalValue(&sb.Bounds, c.Next())
+		if c = c.Next(); c.Done() || sb.Bounds == nil {
+			return patch.OptionalValue(&sb.Bounds, c)
+		}
+		next := *sb.Bounds
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		sb.Bounds = &next
+		return nil
 	case "default":
 		return patch.OptionalValue(&sb.Default, c.Next())
 	default:
@@ -1923,7 +1931,15 @@ func (cnc *CylinderNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return cnc.Dimensions.Patch(c)
 	case "border_radius":
-		return patch.OptionalValue(&cnc.BorderRadius, c.Next())
+		if c = c.Next(); c.Done() || cnc.BorderRadius == nil {
+			return patch.OptionalValue(&cnc.BorderRadius, c)
+		}
+		next := *cnc.BorderRadius
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cnc.BorderRadius = &next
+		return nil
 	case "stroke_color":
 		if c = c.Next(); c.Done() || cnc.StrokeColor == nil {
 			return patch.OptionalValue(&cnc.StrokeColor, c)
@@ -2063,7 +2079,15 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return tnc.Dimensions.Patch(c)
 	case "border_radius":
-		return patch.OptionalValue(&tnc.BorderRadius, c.Next())
+		if c = c.Next(); c.Done() || tnc.BorderRadius == nil {
+			return patch.OptionalValue(&tnc.BorderRadius, c)
+		}
+		next := *tnc.BorderRadius
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		tnc.BorderRadius = &next
+		return nil
 	case "shape":
 		return patch.OptionalValue(&tnc.Shape, c.Next())
 	case "heads":
