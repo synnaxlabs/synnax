@@ -58,10 +58,6 @@ export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${ti
 
 const OFFSET_MASK = (1n << 32n) - 1n;
 
-/** @returns the alignment of the sample at the index of the number. */
-export const alignmentOf = (number: number | bigint, index: number): bigint =>
-  (BigInt(number) << 32n) | BigInt(index);
-
 /** @returns the number of the alignment: the stretch of its sample on its clock. */
 export const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
