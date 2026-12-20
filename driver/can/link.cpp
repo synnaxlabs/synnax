@@ -69,6 +69,13 @@ auto settings(const Link &l) {
         l.restarts
     );
 }
+
+/// @returns the settings of props that the Driver gives an interface.
+auto settings(const synnax::can::bus::Bus &props) {
+    std::optional<std::uint32_t> data_bitrate;
+    if (props.fd.has_value()) data_bitrate = props.fd->data_bitrate;
+    return std::tuple(props.bitrate, data_bitrate, props.listen_only);
+}
 }
 
 const std::string &interface_name(const synnax::can::bus::Bus &props) {
@@ -201,14 +208,22 @@ bool Setups::allows(const Link &link) {
     auto &last = this->left
                      .try_emplace(
                          link.index,
-                         untouched ? std::optional(link) : std::nullopt
+                         untouched ? std::optional(Left{.link = link}) : std::nullopt
                      )
                      .first->second;
-    if (last.has_value() && settings(*last) != settings(link)) last.reset();
+    if (last.has_value() && settings(last->link) != settings(link)) last.reset();
     return last.has_value();
 }
 
-void Setups::leave(const Link &link) {
-    this->left.insert_or_assign(link.index, link);
+bool Setups::gave(const Link &link, const synnax::can::bus::Bus &props) const {
+    const auto it = this->left.find(link.index);
+    if (it == this->left.end()) return false;
+    const auto &last = it->second;
+    if (!last.has_value() || !last->bus.has_value()) return false;
+    return settings(*last->bus) == settings(props);
+}
+
+void Setups::leave(const Link &link, const synnax::can::bus::Bus &props) {
+    this->left.insert_or_assign(link.index, Left{.link = link, .bus = props});
 }
 }

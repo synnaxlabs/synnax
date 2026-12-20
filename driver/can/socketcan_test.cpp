@@ -1042,6 +1042,36 @@ TEST_F(SetupTest, AppliesChangedBus) {
     EXPECT_EQ(this->changes, (std::vector<std::string>{"down", "configure", "up"}));
 }
 
+/// @brief it should also apply a change that check accepts on the old settings: CAN FD
+/// that is now off, and a bitrate close to the old one.
+TEST_F(SetupTest, AppliesChangeThatCheckAccepts) {
+    auto p = bus_at(500000);
+    p.fd = synnax::can::bus::FD{.data_bitrate = 2000000};
+    ASSERT_NIL(this->open_bus(p));
+    for (const std::uint32_t bitrate: {500000, 510000}) {
+        const auto bus = bus_at(bitrate);
+        ASSERT_NIL(check(this->link, bus));
+        this->changes.clear();
+        ASSERT_NIL(this->open_bus(bus));
+        ASSERT_NIL(this->open_bus(bus));
+        EXPECT_EQ(this->changes, (std::vector<std::string>{"down", "configure", "up"}));
+        EXPECT_EQ(this->link.mtu, CLASSIC_SIZE);
+        EXPECT_EQ(this->link.bitrate, bitrate);
+        EXPECT_FALSE(this->link.data_bitrate.has_value());
+    }
+}
+
+/// @brief it should use an interface that someone else set up with CAN FD for a classic
+/// bus, and change nothing.
+TEST_F(SetupTest, UsesFDInterfaceOfSomeoneElse) {
+    this->link.up = true;
+    this->link.mtu = FD_SIZE;
+    this->link.bitrate = 500000;
+    this->link.data_bitrate = 2000000;
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_TRUE(this->changes.empty());
+}
+
 /// @brief it should set up an interface that appears again after an unplug.
 TEST_F(SetupTest, SetsUpInterfaceAfterReplug) {
     ASSERT_NIL(this->open_bus(bus_at(500000)));

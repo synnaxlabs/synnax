@@ -439,7 +439,7 @@ TEST(Setups, AllowsUntouchedInterface) {
 /// ignore its health and traffic.
 TEST(Setups, AllowsInterfaceAsDriverLeftIt) {
     Setups setups;
-    setups.leave(link());
+    setups.leave(link(), props());
     auto l = link();
     l.state = ErrorState::BUS_OFF;
     l.errors = ErrorCounters{.tx = 248, .rx = 3};
@@ -447,7 +447,7 @@ TEST(Setups, AllowsInterfaceAsDriverLeftIt) {
     l.frames = 9;
     ASSERT_TRUE(setups.allows(l));
     l.up = false;
-    setups.leave(l);
+    setups.leave(l, props());
     ASSERT_TRUE(setups.allows(l));
 }
 
@@ -474,7 +474,7 @@ TEST(Setups, RefusesInterfaceThatSomeoneChanged) {
     };
     for (const auto &change: changes) {
         Setups setups;
-        setups.leave(link());
+        setups.leave(link(), props());
         auto l = link();
         change(l);
         ASSERT_FALSE(setups.allows(l));
@@ -503,6 +503,26 @@ TEST(Setups, AllowsInterfaceThatAppearedAgain) {
     auto l = untouched();
     l.index = 4;
     ASSERT_TRUE(setups.allows(l));
+}
+
+/// @brief it should find each setting of a bus that is not the one the Driver gave,
+/// also when check accepts the interface.
+TEST(Setups, ComparesSettingsItGave) {
+    Setups setups;
+    ASSERT_FALSE(setups.gave(link(), props()));
+    ASSERT_TRUE(setups.allows(untouched()));
+    ASSERT_FALSE(setups.gave(untouched(), props()));
+    setups.leave(fd_link(), fd_props(2000000));
+    auto p = fd_props(2000000);
+    p.name = "Another name";
+    ASSERT_TRUE(setups.gave(fd_link(), p));
+    ASSERT_FALSE(setups.gave(fd_link(), props()));
+    ASSERT_FALSE(setups.gave(fd_link(), fd_props(2010000)));
+    p.bitrate = 510000;
+    ASSERT_FALSE(setups.gave(fd_link(), p));
+    p = fd_props(2000000);
+    p.listen_only = true;
+    ASSERT_FALSE(setups.gave(fd_link(), p));
 }
 
 /// @brief it should not allow a virtual interface, or one that is not CAN.

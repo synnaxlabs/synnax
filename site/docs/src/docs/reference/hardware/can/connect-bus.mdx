@@ -148,10 +148,13 @@ A Driver or a Core that runs as root needs nothing.
 <Edition.Enterprise>
 
 To start the Driver by hand without root, give the capability to its binary. The command
-replaces the capabilities of the binary, so it also names the one for EtherCAT:
+replaces the capabilities of the binary, so it also names the ones for EtherCAT
+(`cap_net_raw`), real-time priority (`cap_sys_nice`), and locked memory
+(`cap_ipc_lock`):
 
 ```bash
-sudo setcap cap_net_raw,cap_net_admin+ep /usr/local/bin/synnax-driver
+sudo setcap cap_net_admin,cap_net_raw,cap_sys_nice,cap_ipc_lock+ep \
+  /usr/local/bin/synnax-driver
 ```
 
 </Edition.Enterprise>

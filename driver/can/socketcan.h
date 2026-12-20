@@ -115,8 +115,8 @@ public:
     std::pair<std::vector<Interface>, x::errors::Error> list() override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
-    /// interface. When it does not pass, and Setups allows it, gives the interface the
-    /// settings of bus and brings it up. An interface stays up after its port closes.
+    /// interface. First gives an interface that Setups allows the settings of bus and
+    /// brings it up, unless it has them. An interface stays up after its port closes.
     /// The socket reads frames of the CAN FD size when bus has CAN FD.
     /// @returns the errors of check, the errors of refused,
     /// transport::UNREACHABLE_ERROR when the adapter does not start, and

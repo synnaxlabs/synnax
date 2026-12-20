@@ -481,7 +481,7 @@ public:
         if (allowed) {
             auto left = *l;
             left.up = code == 0;
-            this->setups->leave(left);
+            this->setups->leave(left, this->props);
         }
         // Takes the ENETDOWN of the restart, so that the next read does not fail.
         int down = 0;
@@ -859,7 +859,7 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
     const auto err = check(found, props);
     if (!found.has_value()) return {{}, err};
     const bool allowed = this->setups->allows(*found);
-    if (!err || !allowed) return {*found, err};
+    if (!allowed || (!err && this->setups->gave(*found, props))) return {*found, err};
     auto l = found;
     const int index = found->index;
     // Reads the interface again. One with another index is a new one, which appeared
@@ -876,7 +876,7 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
     if (const auto read_err = reread()) return {{}, read_err};
     // An interface that is up now is one that another program brought up first.
     if (!l->up) {
-        this->setups->leave(*l);
+        this->setups->leave(*l, props);
         if (const auto refusal = refused(*l, props, code == EOPNOTSUPP))
             return {*l, refusal};
         if (code != 0)
@@ -894,7 +894,7 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
                 os(transport::UNREACHABLE_ERROR, port + " did not start", start_code),
             };
         l->up = true;
-        this->setups->leave(*l);
+        this->setups->leave(*l, props);
         LOG(INFO) << "[can] set up " << port << " at " << props.bitrate << " bit/s"
                   << (props.fd.has_value() ? ", CAN FD" : "")
                   << (props.listen_only ? ", listen-only" : "");
