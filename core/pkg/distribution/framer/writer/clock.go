@@ -106,8 +106,14 @@ func (m *clockMember) coverWrites(n uint64) {
 	}
 }
 
+// errLost marks each loss that lose records.
+var errLost = errors.New("lost the samples of a writer")
+
 // lose records err as the loss of the samples that m wrote.
-func (m *clockMember) lose(err error) { m.lost.Store(&err) }
+func (m *clockMember) lose(err error) {
+	err = errors.Mark(err, errLost)
+	m.lost.Store(&err)
+}
 
 // takeLost returns the loss of m and clears it, or nil when m lost no samples.
 func (m *clockMember) takeLost() error {

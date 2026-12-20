@@ -11,7 +11,9 @@ package writer_test
 
 import (
 	"context"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -28,6 +30,25 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
+
+// stoppingSyncs reports whether the flow of a session waits for its background syncs
+// to end, after it ended their context.
+func stoppingSyncs() bool {
+	stacks := make([]byte, 1<<20)
+	stacks = stacks[:runtime.Stack(stacks, true)]
+	for g := range strings.SplitSeq(string(stacks), "\n\n") {
+		_, after, waits := strings.Cut(g, "(*WaitGroup).Wait(")
+		if !waits {
+			continue
+		}
+		// The frame of the caller of Wait follows the file line of Wait.
+		lines := strings.SplitN(after, "\n", 4)
+		if len(lines) > 2 && strings.Contains(lines[2], ").serveSyncs.") {
+			return true
+		}
+	}
+	return false
+}
 
 var _ = Describe("Background sync", func() {
 	It("Should make a segment that an auto commit seals durable before the persist "+
@@ -241,4 +262,67 @@ var _ = Describe("Background sync", func() {
 			Expect(holder.Close()).To(Succeed())
 			Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
 		})
+
+	It("Should return at the close of a session the loss that its background sync "+
+		"finds after the context of the session ended", func(ctx SpecContext) {
+		hold := newSyncHold()
+		DeferCleanup(hold.free)
+		fsys := &segmentSyncFaultFS{
+			FS:      syncHoldFS{FS: xfs.NewMem(), hold: hold},
+			failing: &atomic.Bool{},
+		}
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, fsys, now)
+		idx, data := db.createIndexed(ctx, telem.Int64T)
+		otherIdx, otherData := db.createIndexed(ctx, telem.Int64T)
+		hold.dir = strconv.FormatUint(uint64(otherIdx), 10)
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		others := channel.Keys{channel.Key(otherIdx), channel.Key(otherData)}
+		open := func(
+			key string,
+			authority control.Authority,
+			auto bool,
+			chs channel.Keys,
+		) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:           control.Subject{Key: key, Name: key},
+				Keys:                     chs,
+				Start:                    10 * telem.SecondTS,
+				Mode:                     writer.ModePersistStream,
+				Authorities:              []control.Authority{authority},
+				EnableAutoCommit:         new(auto),
+				AutoIndexPersistInterval: telem.Second,
+				Sync:                     new(true),
+			}))
+		}
+		frameAt := func(chs channel.Keys, start int) frame.Frame {
+			stamps, values := endGateSeconds(start, 3)
+			return frame.NewMulti(chs, []telem.Series{stamps, values})
+		}
+		holder := open("holder", 100, true, append(keys, others...))
+		Expect(holder.Write(frameAt(keys, 10))).To(BeTrue())
+		taker := open("taker", 200, false, keys)
+		Expect(taker.Write(frameAt(keys, 13))).To(BeTrue())
+		fsys.failing.Store(true)
+		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
+		fsys.failing.Store(false)
+		hold.armed.Store(true)
+		now.Advance(2 * time.Second)
+		Expect(holder.Write(frameAt(others, 10))).To(BeTrue())
+		Eventually(ctx, hold.held).Should(BeClosed())
+		closed := make(chan error, 1)
+		go func() { closed <- holder.Close() }()
+		// The close ends the context of the held background sync, and then waits for
+		// it.
+		Eventually(stoppingSyncs).Should(BeTrue())
+		hold.free()
+		var closeErr error
+		Eventually(ctx, closed).Should(Receive(&closeErr))
+		Expect(closeErr).To(SatisfyAll(
+			MatchError(errSegmentSyncFault),
+			MatchError(ContainSubstring("durable after its transfer")),
+		))
+		Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
+	})
 })
