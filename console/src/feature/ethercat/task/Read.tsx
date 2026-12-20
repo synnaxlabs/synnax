@@ -61,7 +61,6 @@ import {
   type TakeBack,
   takenBackChannel,
 } from "@/feature/ethercat/task/types";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -337,5 +336,5 @@ export const Read = Task.wrapForm({
   deployConfigZ: deployReadConfigZ,
   type: "ethercat_read",
   onConfigure,
-  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

@@ -37,7 +37,6 @@ import {
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<AnalogWriteSchemas>>();
@@ -318,5 +317,5 @@ export const AnalogWrite = Task.wrapForm({
   deployConfigZ: deployAnalogWriteConfigZ,
   type: "ni_analog_write",
   onConfigure,
-  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

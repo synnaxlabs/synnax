@@ -100,8 +100,7 @@ var _ = Describe("Service", func() {
 			))).To(Succeed())
 		}
 		// settings returns the settings of a slave with one input, whose one entry has
-		// a
-		// calibration with divisor, and whose one setting holds value.
+		// a calibration with divisor, and whose one setting holds value.
 		settings := func(divisor, value float64) slave.Settings {
 			return slave.Settings{Channels: []slave.CatalogInput{{
 				Entries: []slave.CatalogEntry{{

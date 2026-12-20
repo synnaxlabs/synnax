@@ -33,7 +33,6 @@ import {
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalWriteSchemas>>();
@@ -254,5 +253,5 @@ export const DigitalWrite = Task.wrapForm({
   deployConfigZ: deployDigitalWriteConfigZ,
   onConfigure,
   type: "ni_digital_write",
-  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

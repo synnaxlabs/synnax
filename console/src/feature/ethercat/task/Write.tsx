@@ -52,7 +52,6 @@ import {
   writeChannelOf,
   type WriteSchemas,
 } from "@/feature/ethercat/task/types";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
@@ -271,5 +270,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "ethercat_write",
   onConfigure,
-  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

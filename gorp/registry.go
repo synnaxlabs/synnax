@@ -358,8 +358,7 @@ func (r *registry) dependents(
 // only on the tables and their references.
 type watchPlan struct {
 	// refs maps the name of a table to the references to it that lie on a chain from
-	// the
-	// written table to a table that watches it.
+	// the written table to a table that watches it.
 	refs map[string][]registeredReference
 	// watching maps the name of each table that watches the written table to the table.
 	watching map[string]registeredTable

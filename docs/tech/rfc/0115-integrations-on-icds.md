@@ -142,8 +142,8 @@ each time they open.
 
 An NI or EtherCAT task hashes what the Driver reads from each device that its enabled
 channels use when it configures the task. For NI, that is the NI MAX alias. For
-EtherCAT, it is the identity, PDO entries, and calibration addresses of the module, and
-the network interface of its master. The bus position counts only for a module with no
+EtherCAT, it is the identity, PDO entries, and calibrations of the module, and the
+network interface of its master. The bus position counts only for a module with no
 serial number, because the Driver finds any other module by its serial number.
 
 ### 3.2 Codecs

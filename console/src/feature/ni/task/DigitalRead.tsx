@@ -32,7 +32,6 @@ import {
   type DigitalReadSchemas,
 } from "@/feature/ni/task/types";
 import { useChannelDevice } from "@/feature/ni/task/usePort";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalReadSchemas>>();
@@ -131,5 +130,5 @@ export const DigitalRead = Task.wrapForm({
   deployConfigZ: deployDigitalReadConfigZ,
   onConfigure,
   type: "ni_digital_read",
-  useRedeployTooltip: ICD.useDeviceRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });

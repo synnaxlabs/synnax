@@ -78,15 +78,3 @@ describe("useRedeployTooltip", () => {
     },
   );
 });
-
-describe("useDeviceRedeployTooltip", () => {
-  it("should name the device", async () => {
-    const { result } = await renderHookWithConsole(
-      () => ICD.useDeviceRedeployTooltip(),
-      { client: null },
-    );
-    expect(result.current).toBe(
-      "This task or its device changed since deploy. Redeploy to apply.",
-    );
-  });
-});

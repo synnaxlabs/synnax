@@ -22,8 +22,7 @@ func HashedTables() []string { return []string{tableName} }
 
 // Hash writes to h the alias of each device with keys, read through snap, so a rename
 // in NI MAX changes the hash and any other edit does not. It writes a repeated key
-// once.
-// For a key that no device has, it writes only that the device is absent.
+// once. For a key that no device has, it writes only that the device is absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
