@@ -33,7 +33,7 @@ import (
 // logWriter writes one clock and the channels it times to the segments of the pointer
 // log layout, or only channels of a clock whose stamps another writer stored. Write
 // appends with no sync, Commit makes the written samples visible, and Sync makes the
-// commits durable with one log entry.
+// commits durable with one or more log entries.
 type logWriter struct {
 	e  *engine
 	st *state.Writer
