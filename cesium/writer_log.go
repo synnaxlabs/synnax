@@ -1026,18 +1026,31 @@ func (w *logWriter) commit(
 		return w.lastCommit, held, nil
 	}
 	rolled, err := w.roll(ctx)
-	if err == nil && int64(len(w.entry.Bytes())) > w.e.entryLimit {
-		w.queued = append(w.queued, w.entry)
-		w.entry = log.Entry{}
+	if err == nil && w.queueFull() {
 		rolled = true
 	}
 	if rolled {
-		select {
-		case w.due <- struct{}{}:
-		default:
-		}
+		w.signalDue()
 	}
 	return w.lastCommit, held, err
+}
+
+// queueFull queues the entry of w when it fills, and returns true when it does.
+func (w *logWriter) queueFull() bool {
+	if int64(len(w.entry.Bytes())) <= w.e.entryLimit {
+		return false
+	}
+	w.queued = append(w.queued, w.entry)
+	w.entry = log.Entry{}
+	return true
+}
+
+// signalDue sends on the channel of SyncDue, unless it holds a value.
+func (w *logWriter) signalDue() {
+	select {
+	case w.due <- struct{}{}:
+	default:
+	}
 }
 
 // commitVisible commits as commit does, and neither seals nor syncs. It leaves batch
@@ -1565,7 +1578,8 @@ func (w *logWriter) handTo(
 
 // giveClock gives to the records of w, a writer of the clock, that the log does not
 // hold yet, and makes to a writer of the clock. The stamps of each commit of to against
-// the stored stamps are durable.
+// the stored stamps are durable. When to then holds a sealed segment or a full entry,
+// it sends on the channel of SyncDue of to, as a commit does.
 func (w *logWriter) giveClock(to *logWriter) {
 	if lk := to.clockKey; lk != nil {
 		to.dropHeld()
@@ -1590,6 +1604,9 @@ func (w *logWriter) giveClock(to *logWriter) {
 	to.against, w.against = w.against, 0
 	clear(w.logged)
 	w.logged = w.logged[:0]
+	if to.queueFull() || len(to.sealed) > 0 || len(to.queued) > 0 {
+		to.signalDue()
+	}
 }
 
 // syncStored syncs w as sync does, without a wait. It returns an error that wraps
