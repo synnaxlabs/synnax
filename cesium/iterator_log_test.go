@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"context"
 	"path"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -239,6 +241,30 @@ func (f *refuseFS) Remove(name string) error {
 	return f.FS.Remove(name)
 }
 
+// awaitWriter waits until db opens a writer of keys on clock, which it refuses while a
+// delete of a key runs, and closes the writer.
+func awaitWriter(
+	ctx context.Context,
+	db *cesium.DB,
+	keys []cesium.ChannelKey,
+	clock cesium.ChannelKey,
+	types map[cesium.ChannelKey]telem.DataType,
+) {
+	GinkgoHelper()
+	Eventually(func() error {
+		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Types:    types,
+			Clock:    clock,
+			Start:    telem.SecondTS,
+		})
+		if err != nil {
+			return err
+		}
+		return w.Close(ctx)
+	}).WithTimeout(10 * time.Second).Should(Succeed())
+}
+
 var _ = Describe("Reads on the pointer log", func() {
 	// keptRead opens a DB on a refuseFS whose error handler sends to errs, writes two
 	// segments to data, and opens a read of data that loads both.
@@ -262,15 +288,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		)
 		r.idx, r.data = GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{r.idx, r.data}
-		Expect(r.db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: r.idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: r.idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T})
 		for _, start := range []telem.TimeStamp{10, 20} {
 			w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    r.idx,
 				Start:    start * telem.SecondTS,
@@ -322,21 +346,23 @@ var _ = Describe("Reads on the pointer log", func() {
 			MatchError(ContainSubstring(prefix)),
 		)))
 		Expect(r.iter.Close()).To(Succeed())
-		Expect(r.db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
-		)).To(MatchError(ContainSubstring("its delete has not finished")))
+		keys := []cesium.ChannelKey{r.idx, r.data}
+		types := map[cesium.ChannelKey]telem.DataType{
+			r.idx:  telem.TimestampT,
+			r.data: telem.Int64T,
+		}
+		Expect(r.db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Types:    types,
+			Clock:    r.idx,
+			Start:    30 * telem.SecondTS,
+		})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		Eventually(r.db.Keys).Should(ContainElement(HaveField("Key", r.data)))
 		r.fs.prefix.Store(nil)
 		deleteKeys(r.db, r.data)
 		Eventually(func() bool { return MustSucceed(r.fs.Exists(prefix)) }).
 			Should(BeFalse())
-		Eventually(func(ctx SpecContext) error {
-			return r.db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
-			)
-		}).WithContext(ctx).Should(Succeed())
+		awaitWriter(ctx, r.db, keys, r.idx, types)
 	})
 
 	It("Should give a read of a segment its own open of the file while another read "+
@@ -348,14 +374,12 @@ var _ = Describe("Reads on the pointer log", func() {
 		fs := newReadGateFS(open)
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
@@ -387,14 +411,12 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, rec, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -451,8 +473,9 @@ var _ = Describe("Reads on the pointer log", func() {
 			keys = append(keys, k)
 			series = append(series, telem.NewSeries([]int64{1}))
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		types := testutil.Types(channels...)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -474,14 +497,12 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -510,15 +531,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		for _, s := range []telem.TimeStamp{10, 20, 30} {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    s * telem.SecondTS,
@@ -545,7 +564,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			To(ConsistOf(MatchSeriesDataV[int64](20, 21)))
 	})
 
-	It("Should fail the next call of an iterator open at a Delete, take a create of "+
+	It("Should fail the next call of an iterator open at a Delete, take a writer of "+
 		"the key once its files go, and fail each call after it", func(
 		ctx SpecContext,
 	) {
@@ -553,14 +572,10 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		dataCh := cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			dataCh,
-		)).To(Succeed())
+		types := testutil.Types(
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
 		write := func(seconds ...telem.TimeStamp) {
 			GinkgoHelper()
 			values := make([]int64, len(seconds))
@@ -568,6 +583,7 @@ var _ = Describe("Reads on the pointer log", func() {
 				values[i] = int64(s)
 			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    seconds[0] * telem.SecondTS,
@@ -588,10 +604,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		deleteKeys(db, data)
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
-		Eventually(db.CreateChannel).
-			WithArguments(ctx, dataCh).
-			WithTimeout(10 * time.Second).
-			Should(Succeed())
+		awaitWriter(ctx, db, keys, idx, types)
 		write(20, 21)
 		Expect(iter.SeekFirst(ctx)).To(BeFalse())
 		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
@@ -600,7 +613,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(series[0]).To(MatchSeriesDataV[int64](20, 21))
 	})
 
-	It("Should read the strings of a key that a Delete took and a create made again "+
+	It("Should read the strings of a key that a Delete took and a writer made again "+
 		"over the same time range", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
@@ -610,10 +623,11 @@ var _ = Describe("Reads on the pointer log", func() {
 			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			{Key: data, Index: idx, DataType: telem.StringT},
 		}
-		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		types := testutil.Types(channels...)
 		write := func(values ...string) {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
@@ -637,11 +651,8 @@ var _ = Describe("Reads on the pointer log", func() {
 		write("alpha", "be", "gamma")
 		Expect(read()).To(MatchSeriesDataV("be", "gamma"))
 		Expect(db.Delete(keys)).To(Succeed())
-		// A create fails until the removal of each directory ends.
-		Eventually(db.CreateChannel).
-			WithArguments(ctx, channels[0], channels[1]).
-			WithTimeout(10 * time.Second).
-			Should(Succeed())
+		// A writer open fails until the removal of each directory ends.
+		awaitWriter(ctx, db, keys, idx, types)
 		write("a much longer first string", "b", "a much longer third string")
 		Expect(read()).To(MatchSeriesDataV("b", "a much longer third string"))
 	})
@@ -651,17 +662,17 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
+		types := testutil.Types(
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
-		)).To(Succeed())
+		)
 		value := func(s telem.TimeStamp) string {
 			n := int(s / telem.SecondTS)
 			return strings.Repeat("x", n%7) + strconv.Itoa(n)
 		}
 		const commits = 1000
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Clock:    idx,
 			Start:    telem.SecondTS,
@@ -724,12 +735,12 @@ var _ = Describe("Reads on the pointer log", func() {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, data}
-			Expect(db.CreateChannel(
-				ctx,
+			types := testutil.Types(
 				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
@@ -772,10 +783,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		keys := make([]cesium.ChannelKey, 20)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			types := testutil.Types(cesium.Channel{
 				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
+			})
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys[i : i+1],
 				Clock:    keys[i],
 				Start:    10 * telem.SecondTS,
@@ -814,22 +826,22 @@ var _ = Describe("Reads on the pointer log", func() {
 		}
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx := GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
+		types := testutil.Types(
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-		)).To(Succeed())
+		)
 		keys := make([]cesium.ChannelKey, 64)
 		series := make([]telem.Series, len(keys)+1)
 		series[0] = telem.NewSeriesSecondsTSV(10, 11)
 		for i := range keys {
 			keys[i] = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
+			types := testutil.Types(cesium.Channel{
 				Key: keys[i], Index: idx, DataType: telem.Int64T,
-			})).To(Succeed())
+			})
 			series[i+1] = telem.NewSeriesV[int64](1, 2)
 		}
 		all := append([]cesium.ChannelKey{idx}, keys...)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: all,
 			Clock:    idx,
 			Start:    10 * telem.SecondTS,
@@ -861,17 +873,17 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, other := GenerateChannelKey(), GenerateChannelKey()
 		a, b := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
+		types := testutil.Types(
 			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: other, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
 			cesium.Channel{Key: b, Index: other, DataType: telem.Int64T},
-		)).To(Succeed())
+		)
 		write := func(clock, key cesium.ChannelKey, values ...int64) {
 			GinkgoHelper()
 			keys := []cesium.ChannelKey{clock, key}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    clock,
 				Start:    10 * telem.SecondTS,
@@ -917,13 +929,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		for i := range clocks {
 			clocks[i], data[i] = GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{clocks[i], data[i]}
-			Expect(db.CreateChannel(
-				ctx,
+			types := testutil.Types(
 				cesium.Channel{Key: keys[0], IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: keys[1], Index: keys[0], DataType: telem.Int64T},
-			)).To(Succeed())
+			)
 			start := telem.TimeStamp(10 + 2*i)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    keys[0],
 				Start:    start * telem.SecondTS,
@@ -964,6 +976,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			data: telem.Int64T,
 		}
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:    types,
 			Channels: keys,
 			Types:    types,
 			Clock:    idx,
@@ -999,6 +1012,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Types:    types,
 				Clock:    idx,
@@ -1029,15 +1043,13 @@ var _ = Describe("Reads on the pointer log", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		types := testutil.Types(cesium.Channel{
+			Key: idx, IsIndex: true, DataType: telem.TimestampT,
+		},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T})
 		for _, start := range []telem.TimeStamp{10 * telem.SecondTS, 20 * telem.SecondTS} {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
 				Channels: keys,
 				Clock:    idx,
 				Start:    start,
