@@ -72,12 +72,13 @@ payloads(const std::vector<Frame> &frames) {
     return out;
 }
 
-/// @brief the behavior that every Backend shares. Two ports on one interface are two
-/// nodes of its bus. Rig wraps one backend and provides:
+/// @brief the behavior that every Backend shares. Rig wraps one backend and provides:
 /// - `can::Backend &backend()`.
 /// - `std::optional<std::string> skip()`: why the host cannot run the specs, or
 ///   nothing.
 /// - `synnax::can::bus::Bus bus()`: a classic bus on an interface of the host.
+/// - `synnax::can::bus::Bus peer()`: the same bus, whose port is another node beside a
+///   port of `bus()`. It has the interface of `bus()` when two ports can share one.
 /// - `synnax::can::bus::Bus missing()`: a bus on an interface that the host does not
 ///   have.
 /// - `synnax::can::bus::Bus foreign()`: a bus whose adapter another backend opens.
@@ -103,13 +104,16 @@ protected:
     std::unique_ptr<Port> open(const std::vector<Filter> &filters) {
         return this->open(this->rig.bus(), filters);
     }
+
+    /// @returns a port that is another node of the bus, and that reads no frames.
+    std::unique_ptr<Port> open_peer() { return this->open(this->rig.peer(), {}); }
 };
 
 TYPED_TEST_SUITE_P(Contract);
 
 /// @brief it should list the interface of the bus.
 TYPED_TEST_P(Contract, ListsInterface) {
-    const auto found = ASSERT_NIL_P(this->rig.backend().list());
+    const auto found = this->rig.backend().list().interfaces;
     const auto name = describe(this->rig.bus().adapter);
     EXPECT_TRUE(std::ranges::any_of(found, [&name](const Interface &i) {
         return describe(i.adapter) == name;
@@ -137,7 +141,7 @@ TYPED_TEST_P(Contract, OpenRefusesAdapterOfAnotherBackend) {
 /// host time at which it arrived.
 TYPED_TEST_P(Contract, ReadsFramesOfAnotherNode) {
     const auto reader = this->open({filter_of(0x123)});
-    const auto writer = this->open({});
+    const auto writer = this->open_peer();
     std::vector<std::vector<std::uint8_t>> sent;
     const auto before = x::telem::Timestamp::now();
     for (std::uint8_t i = 0; i < 5; i++) {
@@ -178,7 +182,7 @@ TYPED_TEST_P(Contract, ReadsOnlyFramesOfItsFilters) {
         filter_of(0x12F),
         filter_of(0x18FEF100, true),
     });
-    const auto writer = this->open({});
+    const auto writer = this->open_peer();
     const auto send = [&writer](const std::uint32_t id, const bool extended) {
         ASSERT_NIL(writer->write(testutil::data_frame(id, {1}, {}, extended), TIMEOUT));
     };
@@ -203,7 +207,7 @@ TYPED_TEST_P(Contract, ReadsOnlyFramesOfItsFilters) {
 /// it carries no data.
 TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
     const auto reader = this->open({filter_of(0x123)});
-    const auto writer = this->open({});
+    const auto writer = this->open_peer();
     auto remote = testutil::data_frame(0x123, {});
     remote.remote = true;
     ASSERT_NIL(writer->write(remote, TIMEOUT));
@@ -217,19 +221,23 @@ TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
 /// @brief it should read no frames before its filters are set, or with no filters, as
 /// for a bus with only write tasks.
 TYPED_TEST_P(Contract, ReadsNoFramesWithNoFilters) {
-    const auto unset = ASSERT_NIL_P(this->rig.backend().open(this->rig.bus()));
-    const auto silent = this->open({});
-    const auto writer = this->open({});
-    for (const std::uint32_t id: {0x0, 0x123, 0x7FF})
-        ASSERT_NIL(writer->write(testutil::data_frame(id, {1}), TIMEOUT));
-    EXPECT_TRUE(read(*unset, 1, QUIET).empty());
-    EXPECT_TRUE(read(*silent, 1, QUIET).empty());
+    const auto reader = ASSERT_NIL_P(this->rig.backend().open(this->rig.bus()));
+    const auto writer = this->open_peer();
+    const auto send = [&writer] {
+        for (const std::uint32_t id: {0x0, 0x123, 0x7FF})
+            ASSERT_NIL(writer->write(testutil::data_frame(id, {1}), TIMEOUT));
+    };
+    send();
+    EXPECT_TRUE(read(*reader, 1, QUIET).empty());
+    ASSERT_NIL(reader->set_filters({}));
+    send();
+    EXPECT_TRUE(read(*reader, 1, QUIET).empty());
 }
 
 /// @brief it should read the frames of the filters that it sets on an open port.
 TYPED_TEST_P(Contract, ReadsFramesOfFiltersSetOnOpenPort) {
     const auto reader = this->open({filter_of(0x123)});
-    const auto writer = this->open({});
+    const auto writer = this->open_peer();
     ASSERT_NIL(reader->set_filters({filter_of(0x124)}));
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
     ASSERT_NIL(writer->write(testutil::data_frame(0x124, {2}), TIMEOUT));
@@ -243,10 +251,12 @@ TYPED_TEST_P(Contract, ReadsFramesOfFiltersSetOnOpenPort) {
 /// bitrate.
 TYPED_TEST_P(Contract, CarriesFDFrames) {
     if (!this->rig.fd()) GTEST_SKIP() << "the interface carries no CAN FD frames";
-    auto bus = this->rig.bus();
-    bus.fd = synnax::can::bus::FD{};
-    const auto reader = this->open(bus, {filter_of(0x200)});
-    const auto writer = this->open(bus, {});
+    const auto fd = [](synnax::can::bus::Bus bus) {
+        bus.fd = synnax::can::bus::FD{};
+        return bus;
+    };
+    const auto reader = this->open(fd(this->rig.bus()), {filter_of(0x200)});
+    const auto writer = this->open(fd(this->rig.peer()), {});
     auto sent = testutil::data_frame(0x200, testutil::bytes(MAX_FD_LENGTH));
     sent.fd = true;
     ASSERT_NIL(writer->write(sent, TIMEOUT));
@@ -282,8 +292,8 @@ TYPED_TEST_P(Contract, WaitsForTimeoutOnQuietBus) {
 /// @brief it should open an interface again after its port closes.
 TYPED_TEST_P(Contract, OpensAgainAfterClose) {
     const auto reader = this->open({filter_of(0x123)});
-    this->open({})->close();
-    const auto writer = this->open({});
+    this->open_peer()->close();
+    const auto writer = this->open_peer();
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
     EXPECT_EQ(read(*reader).size(), 1U);
 }

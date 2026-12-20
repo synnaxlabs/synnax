@@ -98,7 +98,7 @@ public:
     /// timeout, and then the frames that the port holds, up to BATCH_SIZE. Each frame
     /// holds the host time at which it arrived, and the time on the clock of the
     /// adapter when the adapter gives one. The frames include the ones that write sent,
-    /// after the adapter sends them, so read tasks record the frames of write tasks on
+    /// once the adapter has them, so read tasks record the frames of write tasks on
     /// the same bus. A controller that is bus-off gives no error: the health of batch
     /// reports it.
     /// @returns MISSING_ERROR when the adapter is removed, and
@@ -139,16 +139,31 @@ struct Interface {
     std::optional<std::string> serial;
 };
 
+/// @brief ListFailure is why a backend could not list one or more of its interfaces.
+struct ListFailure {
+    /// @brief backend is the key of the backend, as the adapter of a bus names it.
+    std::string backend;
+    x::errors::Error error;
+};
+
+/// @brief Listing is the interfaces that the host has now.
+struct Listing {
+    /// @brief interfaces is the interfaces found, in the order that the host gives
+    /// them.
+    std::vector<Interface> interfaces;
+    /// @brief failures is what interfaces can lack, and why.
+    std::vector<ListFailure> failures;
+};
+
 /// @brief Backend finds and opens the interfaces of one kind of CAN adapter, such as
 /// SocketCAN. It is safe for concurrent use.
 class Backend {
 public:
     virtual ~Backend() = default;
 
-    /// @brief lists the interfaces that the host has now, in the order that the host
-    /// gives them. It opens and changes no interface.
-    /// @returns transport::CRITICAL_ERROR when the host cannot list them.
-    virtual std::pair<std::vector<Interface>, x::errors::Error> list() = 0;
+    /// @brief lists the interfaces that the host has now. It puts no interface on its
+    /// bus, and changes none that is open.
+    virtual Listing list() = 0;
 
     /// @brief opens the interface of the adapter of bus. The port reads no frames until
     /// its filters are set.

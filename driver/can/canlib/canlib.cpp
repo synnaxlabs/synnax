@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -36,6 +35,7 @@
 #include "driver/can/canlib/canlib.h"
 #include "driver/can/frame.h"
 #include "driver/can/port.h"
+#include "driver/can/timing.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 
@@ -65,30 +65,16 @@ const std::map<std::uint32_t, std::int32_t> FD_BITRATES{
     {8'000'000, -1005},
 };
 
-/// @brief Timing is the bit timing of the data phase of a CAN FD frame, in time quanta.
-struct Timing {
-    std::uint32_t before = 0;
-    std::uint32_t after = 0;
+/// @brief DATA_LIMITS gives 8 to 40 quanta to a bit of the data phase, on the clock of
+/// the Kvaser adapters with CAN FD.
+constexpr TimingLimits DATA_LIMITS{
+    .clock = 80'000'000,
+    .before_min = 6,
+    .before_max = 31,
+    .after_max = 8,
+    .jump_max = 8,
+    .prescaler_max = 1'024,
 };
-
-/// @returns the timing of bitrate with the sample point near 80%, or nothing when the
-/// 80 MHz clock of the Kvaser adapters with CAN FD cannot reach bitrate.
-std::optional<Timing> data_timing(const std::uint32_t bitrate) {
-    constexpr std::uint32_t CLOCK = 80'000'000;
-    constexpr std::uint32_t LEAST = 8;
-    constexpr std::uint32_t MOST = 40;
-    for (std::uint32_t quanta = MOST; quanta >= LEAST; quanta--) {
-        if (CLOCK % (std::uint64_t{bitrate} * quanta) != 0) continue;
-        const auto after = quanta / 5;
-        return Timing{.before = quanta - 1 - after, .after = after};
-    }
-    return std::nullopt;
-}
-
-/// @returns true when a controller at actual can talk to nodes at wanted, in bits/s.
-bool reaches(const std::int32_t actual, const std::uint32_t wanted) {
-    return std::abs(std::int64_t{actual} - wanted) * 200 <= wanted;
-}
 
 /// @returns true when status says that an adapter does not have a function.
 bool unsupported(const Status status) {
@@ -237,26 +223,8 @@ public:
             return c.adapter.ean != adapter.ean || c.adapter.serial != adapter.serial ||
                    c.adapter.interface != adapter.interface;
         });
-        if (found.empty())
-            return {
-                {},
-                x::errors::Error(
-                    MISSING_ERROR,
-                    "The host has no CAN interface " + describe(adapter) +
-                        ". Check that the adapter is plugged in."
-                ),
-            };
-        if (found.size() > 1)
-            return {
-                {},
-                x::errors::Error(
-                    transport::CONFIG_ERROR,
-                    "The host has " + std::to_string(found.size()) +
-                        " CAN interfaces that are " + describe(adapter) +
-                        ", and the Driver cannot tell them apart. Unplug the other "
-                        "adapters of this kind."
-                ),
-            };
+        if (const auto count_err = check_found(found.size(), adapter))
+            return {{}, count_err};
         return {std::move(found.front()), x::errors::NIL};
     }
 };
@@ -336,21 +304,19 @@ class ChannelPort final : public can::Port {
             const auto bitrate = bus.fd->data_bitrate;
             if (const auto data = FD_BITRATES.find(bitrate); data != FD_BITRATES.end())
                 status = this->api.set_bus_params_fd(this->rx, data->second, 0, 0, 0);
-            else if (const auto t = data_timing(bitrate); t.has_value())
+            else if (
+                const auto t = bit_timing(DATA_LIMITS, bitrate, FD_SAMPLE_POINT);
+                t.has_value()
+            )
                 status = this->api.set_bus_params_fd(
                     this->rx,
                     static_cast<std::int32_t>(bitrate),
                     t->before,
                     t->after,
-                    t->after
+                    t->jump
                 );
             else
-                return x::errors::Error(
-                    transport::CONFIG_ERROR,
-                    this->name + " cannot run its CAN FD data phase at " +
-                        std::to_string(bitrate) +
-                        " bit/s. Change the data bitrate of the bus."
-                );
+                return unreachable_data_bitrate(this->name, bitrate);
             if (status < 0) return refused(bitrate, status);
         }
         status = this->api.set_mode(
@@ -451,10 +417,7 @@ class ChannelPort final : public can::Port {
         const auto longest = f.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
         f.length = static_cast<std::uint8_t>(std::min<std::size_t>(length, longest));
         std::copy_n(data.begin(), f.length, f.data.begin());
-        if (std::ranges::any_of(this->filters, [&f](const Filter &filter) {
-                return filter.matches(f);
-            }))
-            batch.frames.push_back(f);
+        if (selects(this->filters, f)) batch.frames.push_back(f);
     }
 
     /// @brief reads the messages of rx into batch.
@@ -724,20 +687,25 @@ Backend::Backend(x::lib::Lazy<API>::Loader load, transport::Clock now):
 
 Backend::~Backend() = default;
 
-std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
+Listing Backend::list() {
+    const auto failed = [](const x::errors::Error &err) {
+        return Listing{
+            .failures = {{.backend = synnax::can::bus::BACKEND_KVASER, .error = err}},
+        };
+    };
     const auto [host, err] = this->host.get();
-    if (err) return {{}, err};
+    if (err) return failed(err);
     std::lock_guard lock(host->mu);
     const auto [channels, list_err] = host->channels();
-    if (list_err) return {{}, list_err};
-    std::vector<Interface> interfaces;
+    if (list_err) return failed(list_err);
+    Listing found;
     for (const auto &c: channels) {
         Interface iface{.adapter = c.adapter};
         if (!c.product.empty()) iface.product = c.product;
         if (c.adapter.serial != 0) iface.serial = std::to_string(c.adapter.serial);
-        interfaces.push_back(std::move(iface));
+        found.interfaces.push_back(std::move(iface));
     }
-    return {std::move(interfaces), x::errors::NIL};
+    return found;
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
@@ -752,39 +720,19 @@ Backend::open(const synnax::can::bus::Bus &bus) {
         std::lock_guard lock(host->mu);
         const auto [channel, find_err] = host->find(*adapter);
         if (find_err) return {nullptr, find_err};
-        const auto refuse = [&channel](const std::string &text) {
-            return x::errors::Error(
-                transport::CONFIG_ERROR,
-                describe(channel.adapter) + text
-            );
-        };
-        if (bus.fd.has_value() && (channel.capabilities & CAP_CAN_FD) == 0)
-            return {
-                nullptr,
-                refuse(
-                    " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the "
-                    "bus."
-                ),
-            };
-        if (bus.listen_only && (channel.capabilities & CAP_SILENT) == 0)
-            return {
-                nullptr,
-                refuse(
-                    " has no listen-only mode, but the bus is listen-only. Turn off "
-                    "listen-only on the bus."
-                ),
-            };
+        if (const auto mode_err = check_modes(
+                bus,
+                (channel.capabilities & CAP_CAN_FD) != 0,
+                (channel.capabilities & CAP_SILENT) != 0
+            ))
+            return {nullptr, mode_err};
         port = std::make_unique<ChannelPort>(host, channel, this->now);
         status = port->open(channel.number, bus.fd.has_value());
     }
     if (status < 0) {
         auto open_err = port->failed("open", status);
         if (status == STATUS_NO_CHANNELS && !open_err.matches(MISSING_ERROR))
-            open_err = x::errors::Error(
-                transport::UNREACHABLE_ERROR,
-                "Another program keeps " + describe(*adapter) +
-                    " for itself. Close the other program."
-            );
+            open_err = held(describe(*adapter));
         return {nullptr, open_err};
     }
     if (const auto start_err = port->start(bus)) return {nullptr, start_err};

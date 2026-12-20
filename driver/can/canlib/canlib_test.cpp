@@ -68,6 +68,16 @@ synnax::can::bus::Bus fd_props(const std::uint32_t data_bitrate = 2'000'000) {
     return bus;
 }
 
+/// @returns why backend could not list its interfaces, the one failure of a list.
+x::errors::Error list_error(Backend &backend) {
+    const auto [found, failures] = backend.list();
+    EXPECT_TRUE(found.empty());
+    EXPECT_EQ(failures.size(), 1U);
+    if (failures.empty()) return x::errors::NIL;
+    EXPECT_EQ(failures.front().backend, synnax::can::bus::BACKEND_KVASER);
+    return failures.front().error;
+}
+
 /// @brief CanlibTest has one Kvaser Leaf v3, whose state the spec sets, and a clock
 /// that moves only when the spec advances it.
 class CanlibTest : public ::testing::Test {
@@ -153,7 +163,8 @@ TEST_F(CanlibTest, ListsChannelsByIdentity) {
         .serial = 0,
         .product = "Kvaser Virtual CAN Driver",
     });
-    const auto found = ASSERT_NIL_P(this->backend.list());
+    const auto [found, failures] = this->backend.list();
+    EXPECT_TRUE(failures.empty());
     ASSERT_EQ(found.size(), 3U);
     EXPECT_EQ(describe(found[0].adapter), NAME);
     EXPECT_EQ(found[0].product, "Kvaser Leaf v3");
@@ -168,13 +179,15 @@ TEST_F(CanlibTest, ListsChannelsByIdentity) {
 /// @brief it should list nothing on a host with the library and no adapter.
 TEST_F(CanlibTest, ListsNothingWithNoAdapter) {
     this->fake.remove(this->leaf);
-    EXPECT_TRUE(ASSERT_NIL_P(this->backend.list()).empty());
+    const auto [found, failures] = this->backend.list();
+    EXPECT_TRUE(found.empty());
+    EXPECT_TRUE(failures.empty());
 }
 
 /// @brief it should give the text of CANlib when it cannot list the channels.
 TEST_F(CanlibTest, GivesTextOfFailedList) {
     this->fake.fail_enumerate(testutil::STATUS_PARAM);
-    const auto err = this->backend.list().second;
+    const auto err = list_error(this->backend);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), "Kvaser CANlib failed to list its channels: CANlib text -1");
     ASSERT_OCCURRED_AS_P(this->backend.open(props()), transport::CRITICAL_ERROR);
@@ -190,14 +203,14 @@ TEST(CanlibLoadTest, LoadsLibraryInstalledLater) {
         if (installed) return {fake.api(), x::errors::NIL};
         return {nullptr, errors::missing_lib(LIBRARY_INFO)};
     });
-    const auto err = backend.list().second;
+    const auto err = list_error(backend);
     ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
     EXPECT_EQ(err.data(), errors::missing_lib(LIBRARY_INFO).data());
     const auto open_err = backend.open(props()).second;
     ASSERT_OCCURRED_AS(open_err, transport::CRITICAL_ERROR);
     EXPECT_EQ(open_err.data(), err.data());
     installed = true;
-    EXPECT_EQ(ASSERT_NIL_P(backend.list()).size(), 1U);
+    EXPECT_EQ(backend.list().interfaces.size(), 1U);
     ASSERT_NIL_P(backend.open(props()));
 }
 
@@ -748,6 +761,7 @@ public:
     can::Backend &backend() { return this->canlib; }
     static std::optional<std::string> skip() { return std::nullopt; }
     static synnax::can::bus::Bus bus() { return props(); }
+    static synnax::can::bus::Bus peer() { return bus(); }
     static synnax::can::bus::Bus missing() { return props(7); }
     static synnax::can::bus::Bus foreign() {
         auto bus = props();
@@ -765,8 +779,8 @@ class VirtualRig {
 public:
     can::Backend &backend() { return this->canlib; }
     std::optional<std::string> skip() {
-        const auto [found, err] = this->canlib.list();
-        if (err) return err.data();
+        const auto [found, failures] = this->canlib.list();
+        if (!failures.empty()) return failures.front().error.data();
         const auto name = describe(this->bus().adapter);
         if (std::ranges::none_of(found, [&name](const Interface &i) {
                 return describe(i.adapter) == name;
@@ -779,6 +793,7 @@ public:
         bus.adapter = synnax::can::bus::KvaserAdapter{.ean = "00-00000-00000-0"};
         return bus;
     }
+    static synnax::can::bus::Bus peer() { return bus(); }
     static synnax::can::bus::Bus missing() { return props(1); }
     static synnax::can::bus::Bus foreign() { return FakeRig::foreign(); }
     static bool fd() { return true; }

@@ -734,8 +734,16 @@ list(const std::filesystem::path &sys) {
 
 Backend::Backend(Calls calls): calls(std::move(calls)) {}
 
-std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
-    return socketcan::list("/sys");
+Listing Backend::list() {
+    auto [interfaces, err] = socketcan::list("/sys");
+    if (err)
+        return {
+            .failures = {{
+                .backend = synnax::can::bus::BACKEND_SOCKETCAN,
+                .error = err,
+            }},
+        };
+    return {.interfaces = std::move(interfaces)};
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>

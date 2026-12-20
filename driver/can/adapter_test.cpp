@@ -48,6 +48,25 @@ TEST(DescribeTest, LeavesOutMissingSerialNumber) {
 }
 
 /// @brief it should name what the Driver opens and the adapter of the bus.
+TEST(DescribeTest, NamesGsUSBAdapterByItsSerialNumber) {
+    EXPECT_EQ(
+        describe(
+            synnax::can::bus::GsUSBAdapter{
+                .serial = "0042002F3033510D35323839",
+                .interface = 1,
+            }
+        ),
+        "gs_usb SN 0042002F3033510D35323839 CH 2"
+    );
+}
+
+/// @brief it should give the key of the backend that opens each kind of adapter.
+TEST(BackendOfTest, GivesKeyOfEachBackend) {
+    EXPECT_EQ(backend_of(synnax::can::bus::SocketcanAdapter{}), "socketcan");
+    EXPECT_EQ(backend_of(synnax::can::bus::KvaserAdapter{}), "kvaser");
+    EXPECT_EQ(backend_of(synnax::can::bus::GsUSBAdapter{}), "gs_usb");
+}
+
 TEST(WrongBackendTest, NamesBothAdapters) {
     synnax::can::bus::Bus bus;
     bus.adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"};

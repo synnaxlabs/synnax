@@ -628,9 +628,11 @@ TEST_F(SessionsTest, DropsReportOfReleasedSessionAfterNextOpens) {
 /// connected once the adapter is back.
 TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     this->backend->fail(x::errors::Error(MISSING_ERROR, "There is no can0."));
-    this->backend->set_interfaces({{
-        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "vcan0"},
-    }});
+    this->backend->set_listing({
+        .interfaces = {{
+            .adapter = synnax::can::bus::SocketcanAdapter{.interface = "vcan0"},
+        }},
+    });
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
     ASSERT_EQ(
