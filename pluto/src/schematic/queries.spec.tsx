@@ -15,6 +15,7 @@ import {
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { color, deep, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -433,6 +434,7 @@ describe("schematic queries", () => {
       const { result } = renderHook(
         () => ({
           node: Schematic.useElementName({ key: schem.key, elKey: "n1" }),
+          line: Schematic.useElementName({ key: schem.key, elKey: "e1" }),
           gone: Schematic.useElementName({ key: schem.key, elKey: "nope" }),
           dispatch: Schematic.useDispatch(),
         }),
@@ -442,10 +444,46 @@ describe("schematic queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: schem.key,
+          actions: [
+            Schematic.renameElement("nodes", "n1", "TK-1"),
+            Schematic.renameElement("edges", "e1", "FUEL-1"),
+          ],
+        });
+      });
+      await waitFor(() => {
+        const { node, line } = result.current;
+        expect({ node, line }).toEqual({ node: "TK-1", line: "FUEL-1" });
+      });
+    });
+
+    it("should render only the element that a rename changes", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const Name = ({ elKey }: { elKey: string }): ReactElement => (
+        <span>{Schematic.useElementName({ key: schem.key, elKey })}</span>
+      );
+      const { Counted, counts } = createRenderCounter();
+      const names = render(
+        <>
+          {["n1", "n2", "e1"].map((k) => (
+            <Counted key={k} id={k}>
+              <Name elKey={k} />
+            </Counted>
+          ))}
+        </>,
+        { wrapper: Wrapper },
+      );
+      const { result } = renderHook(() => Schematic.useDispatch(), {
+        wrapper: Wrapper,
+      });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key: schem.key,
           actions: [Schematic.renameElement("nodes", "n1", "TK-1")],
         });
       });
-      await waitFor(() => expect(result.current.node).toBe("TK-1"));
+      await within(names.container).findByText("TK-1");
+      expect([...counts.keys()]).toEqual(["n1"]);
     });
   });
 
