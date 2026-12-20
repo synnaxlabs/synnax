@@ -216,7 +216,7 @@ var _ = Describe("A start on damaged time-series files", func() {
 			cesium.WithFS(alone),
 			cesium.WithIdentity(id),
 			cesium.WithPointerLog(),
-		)).Close()).To(Succeed())
+		)).Close(ctx)).To(Succeed())
 		cfg.TSFS = opened
 		Expect(MustSucceed(storage.OpenLayer(ctx, cfg)).Close(ctx)).To(Succeed())
 		Expect(alone.count).To(HaveKey(firstLog))
