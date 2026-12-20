@@ -513,12 +513,12 @@ hardware suite (`integration/tests/hitl`). The station already holds a Kvaser Le
 and a CANable 2 with candleLight firmware on one bus. Phase 6 tests the Kvaser and
 gs_usb backends against each other in both directions, plus bus-off from a wrong
 bitrate. The CANable refuses CAN FD, so CAN FD between two adapters waits for another
-CAN FD adapter. Until then, the two virtual interfaces of the Kvaser driver test CAN FD
-through the real CANlib. Each later backend adds its adapter to that bus. The bar for
-each backend: no lost frames at 1 Mbit/s with 8-byte frames (9,009 frames/s) for 60 s
-where the adapter is rated for it, and a status change within 1 s of bus-off. Each
-protocol phase tests against an open-source peer on the station's second adapter: the
-iso14229 server for UDS, and CANopenNode for CANopen.
+CAN FD adapter. Until then, two ports on one virtual interface of the Kvaser driver test
+CAN FD through the real CANlib, on a host that has that driver. Each later backend adds
+its adapter to that bus. The bar for each backend: no lost frames at 1 Mbit/s with
+8-byte frames (9,009 frames/s) for 60 s where the adapter is rated for it, and a status
+change within 1 s of bus-off. Each protocol phase tests against an open-source peer on
+the station's second adapter: the iso14229 server for UDS, and CANopenNode for CANopen.
 
 ## 5 Implementation phases
 
