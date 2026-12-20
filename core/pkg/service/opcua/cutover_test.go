@@ -971,32 +971,39 @@ var _ = Describe("Cutover", func() {
 			},
 		)
 
-		DescribeTable("Should keep the time source of an imported v0.62 task",
-			func(ctx SpecContext, in []entry, want []string) {
-				channels := make([]any, len(in))
-				for i, en := range in {
-					channels[i] = map[string]any{
-						"key": en.name, "node_id": node(en.name),
-						"channel": keys[en.name], "is_index": en.isIndex,
-					}
-				}
+		DescribeTable("Should keep the time node of an import from another Core",
+			func(ctx SpecContext, version imex.Version, in msgpack.EncodedJSON) {
 				svc := open(ctx)
-				out := MustSucceed(MustSucceed(svc.Read.Decode(
-					ctx, v2.Version, msgpack.EncodedJSON{"channels": channels},
-				)).Normalize(ctx, e.db))
-				Expect(out).ToNot(HaveKey("time"))
-				nodes := make([]any, len(want))
-				for i, name := range want {
-					nodes[i] = HaveKeyWithValue("node_id", node(name))
-				}
-				Expect(out["channels"]).To(ConsistOf(nodes...))
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version, in)).
+					Normalize(ctx, e.db))
+				Expect(out["time"]).To(HaveKeyWithValue("node_id", node("A")))
+				Expect(out["channels"]).To(ConsistOf(
+					HaveKeyWithValue("node_id", node("a")),
+				))
 			},
-			Entry("with only its index",
-				[]entry{{name: "A", isIndex: true}}, []string{"A"},
-			),
-			Entry("with its index beside data of another index",
-				[]entry{{name: "A", isIndex: true}, {name: "b"}}, []string{"A", "b"},
-			),
+			Entry("from v0.62", v2.Version, msgpack.EncodedJSON{"channels": []any{
+				map[string]any{
+					"key":      "A",
+					"node_id":  node("A"),
+					"channel":  999998,
+					"is_index": true,
+				},
+				map[string]any{"key": "a", "node_id": node("a"), "channel": 999997},
+			}}),
+			Entry("held by a task", imex.Version(0), msgpack.EncodedJSON{
+				"sampleRate": 10,
+				"streamRate": 5,
+				"channels": []any{
+					map[string]any{
+						"key": "A", "enabled": true, "nodeId": node("A"),
+						"channel": 999998, "useAsIndex": true,
+					},
+					map[string]any{
+						"key": "a", "enabled": true, "nodeId": node("a"),
+						"channel": 999997,
+					},
+				},
+			}),
 		)
 
 		DescribeTable("Should give a time node to a config that skips the stored steps",

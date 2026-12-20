@@ -21,10 +21,9 @@ import (
 )
 
 // MigrateReadConfig lifts a v2 read config to v3. It keys the server by the key that
-// the device cutover gives it. The first enabled entry flagged as an index with no
-// channel becomes the time node and leaves the channels. A flagged entry with a channel
-// stays a channel, because only its channel record can tell whether it times the task.
-// A disabled flagged entry stays, with no Synnax channel, so its node is kept.
+// the device cutover gives it. The first enabled channel marked as the index becomes
+// the time node of the task and leaves the channels. A disabled channel marked as the
+// index stays, with no Synnax channel, so its node is kept.
 func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
 	cfg, err := autoMigrateReadConfig(ctx, old)
 	if err != nil {
@@ -38,7 +37,6 @@ func MigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, erro
 		case !ch.IsIndex:
 		case ch.Disabled:
 			next.Channel = 0
-		case ch.Channel != 0:
 		case cfg.Time == nil:
 			cfg.Time = &TimeNode{
 				NodeID:   ch.NodeID,
