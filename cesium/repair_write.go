@@ -34,10 +34,10 @@ const (
 // write commits the repair. First it renames each unrecovered segment file, the file
 // of each bad part, and each part file of the bad files aside and syncs their
 // directories, so no orphan pass after a crash removes a file that the repair keeps.
-// Then it writes the log of the next generation
-// with one Restart frame, then the head of that generation with the repaired state.
-// The header sector of the head is the commit point. Last it renames each log with a
-// bad frame and each bad file of the report aside, and syncs the root. ctx ends the
+// Then it writes the log of the next generation with one Restart frame, then the head
+// of that generation with the repaired state. The header sector of the head is the
+// commit point. Last it renames each log with a bad frame and each other bad file of
+// the report aside, and syncs the root. ctx ends the
 // repair only before the first write.
 func (rp *repairer) write(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
