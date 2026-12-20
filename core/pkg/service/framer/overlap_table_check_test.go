@@ -211,7 +211,7 @@ var _ = Describe("Overlap table check", func() {
 				schematicFirst, lag, stored[false], got[false], stored[true],
 				got[true], schematic, arc,
 			)
-			Expect(schematic.closeErr).To(Succeed())
+			Expect(schematic.closeErr).ToNot(HaveOccurred())
 			Expect(stored[false]).To(Equal(schematic.written))
 		},
 		Entry(
