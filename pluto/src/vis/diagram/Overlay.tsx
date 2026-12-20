@@ -10,15 +10,21 @@
 import type { PropsWithChildren, ReactPortal } from "react";
 import { createPortal } from "react-dom";
 
+import { CSS } from "@/css";
 import { useContext } from "@/vis/diagram/Context";
 
 /**
- * Draws its children over the diagram and the text of its nodes. React Flow keeps its
- * children in a layer of their own, under the canvas that draws the text. Place each
- * child with its own position and z-index.
+ * A layer for panels and controls over the diagram and the text of its nodes, and under
+ * a legend. React Flow keeps its other children under the canvas that draws the text.
+ * Give each child its own position. The gaps between the children pass presses to the
+ * diagram.
  */
 export const Overlay = ({ children }: PropsWithChildren): ReactPortal | null => {
   const { container } = useContext();
-  return container == null ? null : createPortal(children, container);
+  if (container == null) return null;
+  return createPortal(
+    <div className={CSS.BE("diagram", "overlay")}>{children}</div>,
+    container,
+  );
 };
 Overlay.displayName = "Diagram.Overlay";

@@ -445,7 +445,6 @@ describe("Layers.Panel", () => {
     });
   });
 
-  // A panel that re-renders on each drag frame redraws every thumbnail on each frame.
   it("should cover the text that the canvas draws under it", async () => {
     await renderLayers();
     const text = mountCanvasText();
@@ -458,6 +457,7 @@ describe("Layers.Panel", () => {
     expect(document.elementFromPoint(right + 5, y)).toBe(text);
   });
 
+  // A panel that re-renders on each drag frame redraws every thumbnail on each frame.
   it("should not re-render when a symbol moves", async () => {
     const { Counted, counts, reset } = createRenderCounter();
     const Bench = (): ReactElement => (

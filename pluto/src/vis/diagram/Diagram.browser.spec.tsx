@@ -15,8 +15,14 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { TimeSpan } from "@synnaxlabs/x";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { location, TimeSpan } from "@synnaxlabs/x";
+import {
+  act,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -27,6 +33,7 @@ import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { Legend } from "@/vis/legend";
 
 // The nodrag child stands in for a connection handle: React Flow's drag filter rejects
 // it, so its mousedown reaches the window like a click on the canvas would.
@@ -754,12 +761,11 @@ describe("Diagram", () => {
     };
 
     it("should draw its children over the text of the canvas", async () => {
-      const style = { ...PLACE, zIndex: 20 };
       await renderDiagram(
         <>
-          <button style={style}>In the diagram</button>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the diagram</button>
           <Diagram.Overlay>
-            <button style={{ ...style, left: 300 }}>In the overlay</button>
+            <button style={{ ...PLACE, left: 300 }}>In the overlay</button>
           </Diagram.Overlay>
         </>,
       );
@@ -768,6 +774,46 @@ describe("Diagram", () => {
       const inOverlay = screen.getByText("In the overlay");
       expect(topAt(inDiagram)).not.toBe(inDiagram);
       expect(topAt(inOverlay)).toBe(inOverlay);
+    });
+
+    it("should keep its children under a legend", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={{ ...PLACE, zIndex: 20 }}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width, height } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      renderBare(
+        <Legend.Container
+          value={{
+            x: left,
+            y: top,
+            root: location.TOP_LEFT,
+            units: { x: "px", y: "px" },
+          }}
+          style={{ width, height }}
+        >
+          Legend
+        </Legend.Container>,
+      );
+      expect(topAt(screen.getByText("In the overlay"))).toBe(
+        screen.getByText("Legend"),
+      );
+    });
+
+    it("should pass a press beside its children to the diagram", async () => {
+      await renderDiagram(
+        <Diagram.Overlay>
+          <button style={PLACE}>In the overlay</button>
+        </Diagram.Overlay>,
+      );
+      const { left, top, width } = screen
+        .getByText("In the overlay")
+        .getBoundingClientRect();
+      const beside = document.elementFromPoint(left + width + 5, top);
+      expect(beside?.closest(".react-flow")).toBe(flowRoot());
     });
 
     it("should give its children the context of the diagram", async () => {
