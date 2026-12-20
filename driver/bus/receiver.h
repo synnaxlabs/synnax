@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -26,6 +25,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/poller.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/codec/json.h"
 #include "driver/common/common.h"
@@ -41,10 +41,6 @@ constexpr std::size_t BATCH = 1024;
 /// @brief READ_TIMEOUT is the longest that one read waits for bytes, and the quiet time
 /// after which the framer drops a partial frame.
 const x::telem::TimeSpan READ_TIMEOUT = 50 * x::telem::MILLISECOND;
-
-/// @brief REPLY_TIMEOUT is the longest that the next poll query waits for the reply to
-/// the last one.
-const x::telem::TimeSpan REPLY_TIMEOUT = 100 * x::telem::MILLISECOND;
 
 /// @brief Receiver reads the messages that the entries of a task receive on one
 /// transport into their channels. One decoder matches each frame against the messages
@@ -64,23 +60,11 @@ class Receiver {
         transport::FrameKind kind = transport::FrameKind::TEXT;
     };
 
-    /// @brief Poll sends the query of one entry at its rate.
+    /// @brief Poll is the query of one entry.
     struct Poll {
         /// @brief entry is the index in the entries of create of the entry.
         std::size_t entry = 0;
         Request query;
-        x::telem::TimeSpan period;
-        /// @brief next is the time at which the receiver sends the next query.
-        std::chrono::steady_clock::time_point next;
-    };
-
-    /// @brief Reply is the reply that the last poll query waits for.
-    struct Reply {
-        /// @brief entry is the index in the entries of create of the entry that sent
-        /// the query.
-        std::size_t entry;
-        /// @brief deadline is the time after which the next query stops waiting.
-        std::chrono::steady_clock::time_point deadline;
     };
 
     /// @brief framer splits the bytes into frames, and is null for datagrams with no
@@ -92,14 +76,14 @@ class Receiver {
     /// each message of reader.
     std::vector<std::size_t> owners;
     std::vector<Poll> polls;
+    /// @brief poller is the schedule of polls.
+    Poller poller;
     /// @brief starts holds the start request of each entry that has one, in task
     /// order.
     std::vector<Request> starts;
     /// @brief started is the number of start requests that went out since the receiver
     /// was created or the transport reopened.
     std::size_t started = 0;
-    /// @brief reply holds back the next poll query, and is empty when no reply is due.
-    std::optional<Reply> reply;
     /// @brief received is the time at which the bytes in the framer arrived.
     x::telem::Timestamp received;
     /// @brief stamp is the arrival time given to the last frame.

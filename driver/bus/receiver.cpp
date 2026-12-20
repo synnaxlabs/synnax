@@ -8,11 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <map>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -27,6 +25,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/bus/frame.h"
+#include "driver/bus/poller.h"
 #include "driver/bus/receiver.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
@@ -185,6 +184,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             };
         r.starts.push_back(std::move(start));
     }
+    std::vector<x::telem::TimeSpan> periods;
     for (std::size_t i = 0; i < entries.size(); i++) {
         const auto &entry_poll = entries[i].poll;
         if (!entry_poll.has_value()) continue;
@@ -192,14 +192,15 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         Poll p{
             .entry = i,
             .query = {.kind = kind_of(sources[i].ic, entries[i])},
-            .period = poll.rate.period(),
         };
         if (r.framer == nullptr)
             p.query.bytes = poll.query;
         else if (const auto err = r.framer->encode(poll.query, p.query.bytes))
             return {Receiver{}, unframed(sources[i].ic, entries[i], "poll query", err)};
         r.polls.push_back(std::move(p));
+        periods.push_back(poll.rate.period());
     }
+    r.poller = Poller(periods);
     return {std::move(r), x::errors::NIL};
 }
 
@@ -210,9 +211,10 @@ void Receiver::parse(
 ) {
     this->stamp = std::max(this->received, this->stamp + x::telem::NANOSECOND);
     auto [message, err] = this->reader.read(payload, this->stamp, fr, BATCH);
-    if (message.has_value() && this->reply.has_value() &&
-        this->reply->entry == this->owners[*message])
-        this->reply.reset();
+    if (const auto poll = this->poller.waiting();
+        message.has_value() && poll.has_value() &&
+        this->polls[*poll].entry == this->owners[*message])
+        this->poller.replied();
     if (!err && !this->reader.failures().empty())
         err = this->reader.failures().front().error;
     if (err && warning.empty())
@@ -273,21 +275,13 @@ std::pair<x::telem::TimeSpan, x::errors::Error>
 Receiver::send(transport::Transport &t) {
     if (this->polls.empty()) return {READ_TIMEOUT, x::errors::NIL};
     const auto now = this->now();
-    if (this->reply.has_value() && now >= this->reply->deadline) this->reply.reset();
-    if (const auto p = std::ranges::min_element(this->polls, {}, &Poll::next);
-        !this->reply.has_value() && now >= p->next) {
-        if (auto err = t.write(p->query.bytes, p->query.kind, transport::WRITE_TIMEOUT))
+    if (const auto due = this->poller.due(now); due.has_value()) {
+        const auto &[bytes, kind] = this->polls[*due].query;
+        if (auto err = t.write(bytes, kind, transport::WRITE_TIMEOUT))
             return {READ_TIMEOUT, err};
-        this->reply = Reply{
-            .entry = p->entry,
-            .deadline = now + REPLY_TIMEOUT.chrono()
-        };
-        p->next += p->period.chrono();
-        if (p->next <= now) p->next = now + p->period.chrono();
+        this->poller.sent(*due, now);
     }
-    auto ready = std::ranges::min_element(this->polls, {}, &Poll::next)->next;
-    if (this->reply.has_value()) ready = std::max(ready, this->reply->deadline);
-    return {std::min(READ_TIMEOUT, x::telem::TimeSpan(ready - now)), x::errors::NIL};
+    return {std::min(READ_TIMEOUT, this->poller.wait(now)), x::errors::NIL};
 }
 
 std::vector<synnax::channel::Key> Receiver::channels() const {
