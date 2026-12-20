@@ -155,6 +155,55 @@ describe("Joiner", () => {
     }
   });
 
+  it("should hold every sample of a channel written apart from its index after its catch-up read", async () => {
+    const core = createCore({ dataFramedApart: true });
+    const [index, data] = [core.index.key, core.data[0].key];
+    const { store, joins, join, close } = createJoiner(core);
+    join(data, index);
+    try {
+      await expect.poll(() => joins.joined(data), POLL).toBe(true);
+      // The stream sends the data series with no stamps, since its frame holds no
+      // series of the index.
+      core.advance(TimeSpan.milliseconds(500));
+      const b = store.raw(data, block.rawTile(core.now()));
+      const written = core.read(b.range, [data]).get(data).length;
+      await expect.poll(() => countOf(store.raw(data, b.tile)), POLL).toBe(written);
+    } finally {
+      await close();
+    }
+  });
+
+  it("should back off the reads of a channel always written apart from its index", async () => {
+    const core = createCore({ dataFramedApart: true });
+    const [index, data] = [core.index.key, core.data[0].key];
+    let reads = 0;
+    const { store, joins, join, close } = createJoiner(core, {
+      readRemote: async (tr, keys, reduction) => {
+        if (keys.includes(data)) reads++;
+        return await core.readTimed(tr, keys, reduction);
+      },
+    });
+    join(data, index);
+    try {
+      await expect.poll(() => joins.joined(data), POLL).toBe(true);
+      const first = reads;
+      const start = performance.now();
+      for (let i = 0; i < 100; i++) {
+        core.advance(TimeSpan.milliseconds(50));
+        await sleep.sleep(TimeSpan.milliseconds(5));
+      }
+      // Each frame sends the member back to wait, and each landing bounces, so reads
+      // come at most once per back-off: three steps to the 50ms cap, then one per cap.
+      const elapsed = performance.now() - start;
+      expect(reads - first).toBeLessThanOrEqual(Math.ceil(elapsed / 50) + 4);
+      const b = store.raw(data, block.rawTile(core.now()));
+      const written = core.read(b.range, [data]).get(data).length;
+      await expect.poll(() => countOf(store.raw(data, b.tile)), POLL).toBe(written);
+    } finally {
+      await close();
+    }
+  });
+
   it("should join a channel with no known clock at its first streamed frame", async () => {
     const core = createCore({ now: START, clockOnly: true });
     const [clock, data] = [core.index.key, core.data[0].key];

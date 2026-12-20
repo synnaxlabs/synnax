@@ -379,10 +379,11 @@ export class SyntheticCore {
       );
     }
     const frames = data === index ? [index] : [index, data];
-    // The Core sends the time of each clock beside the series that name it.
+    // The Core sends the time of each clock beside the series that name it, but only
+    // in a frame that holds the clock's own series.
     const times = index.series.filter((s, i) => s.clock === index.columns[i]);
     this.streamers.forEach((s) => {
-      if (streamed) frames.forEach((f) => s.push(f, times));
+      if (streamed) frames.forEach((f) => s.push(f, f === index ? times : []));
       else s.miss(frames);
     });
   }

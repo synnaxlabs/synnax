@@ -216,19 +216,24 @@ export class Joins {
       m.joined = true;
       this.store.setHistoryless(key, historyless);
       m.fresh = true;
-      m.take().forEach((t) => this.place(m, t));
+      const held = m.take();
+      held.forEach((t) => this.place(m, t));
       // The stream owns the newest block the catch-up read filled, and closes it as
       // complete once it moves past.
       const newest = this.store.newestBlock(key);
       if (this.store.open(key) == null && Number.isFinite(newest))
         this.store.join(this.store.raw(key, newest));
+      // The read can miss a series the stream sent with no stamps while it was in
+      // flight.
+      if (held.some(isUnstamped)) this.waitMember(m);
     });
     return this.drain();
   }
 
   /**
    * Writes the series of joined channels in a streamed frame, holding those of members
-   * that wait. Other channels' series stay out of the store.
+   * that wait. A joined member with a series the frame holds no stamps for waits
+   * again. Other channels' series stay out of the store.
    * @param timeOf - Returns the stamps the frame holds for a series.
    * @returns the clocks of the joins that wait.
    */
@@ -244,7 +249,9 @@ export class Joins {
       if (m == null) return;
       for (const s of series) {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
-        if (m.joined) this.place(m, t, stamped);
+        // The member's open block claims none of the span of a series with no stamps.
+        if (m.joined && isUnstamped(t)) this.waitMember(m);
+        else if (m.joined) this.place(m, t, stamped);
         else m.hold(t);
       }
     });
@@ -337,7 +344,6 @@ export class Joins {
 
   // Writes the samples of a streamed series into the raw blocks of their stamps, and
   // the stamps into the blocks of the series' clock. Samples a block holds stay out.
-  // A series the stream sent with no stamps has no place.
   private place(m: Member, { series: s, time }: Timed, stamped = new Stamped()): void {
     if (time == null || s.length === 0) return;
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
@@ -355,6 +361,11 @@ export class Joins {
     });
   }
 }
+
+// Returns true when the stream sent the samples of the series with no stamps, as for
+// data written apart from its clock.
+const isUnstamped = ({ series, time }: Timed): boolean =>
+  time == null && series.length > 0;
 
 // Stamped records the stamps that one frame puts in the blocks of each clock, so that
 // the channels on one clock add them once.

@@ -229,10 +229,36 @@ describe("Joins", () => {
       );
     });
 
-    it("should leave out a series the stream sent with no stamps", () => {
+    it("should send a member back to wait for a series the stream sent with no stamps", () => {
       const { store, joins } = createJoined();
+      // Another writer wrote the clock, so the frame holds no stamps for second 3.
+      expect(write(joins, [DATA, createData([30], coreAlignment(2))])).toEqual(
+        new Set([INDEX]),
+      );
+      write(joins, dataAt([4], 3));
+      expect(keysOf(joins)).toEqual([DATA]);
+      const b = store.raw(DATA, BLOCK);
+      expect(b.covers(new TimeRange(at(3), at(4)))).toBe(false);
+      expect(
+        b.seriesIn(TimeRange.MAX).flatMap((x) => Array.from(x).map(Number)),
+      ).toEqual([10, 20]);
+    });
+
+    it("should land a member whose read began after a series with no stamps", () => {
+      const { joins } = createJoined();
       write(joins, [DATA, createData([30], coreAlignment(2))]);
-      expect(streamed(store, DATA)).toEqual([10, 20]);
+      joins.landed(INDEX, joins.waiting(INDEX));
+      expect(joins.joined(DATA)).toBe(true);
+    });
+
+    it("should wait again after a landing that held a series with no stamps", () => {
+      const { joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      // The read can begin before the stream sends the series.
+      write(joins, [DATA, createData([30], coreAlignment(2))]);
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      expect(joins.bounced(DATA)).toBe(true);
     });
 
     it("should place the samples of the clock's own channel by themselves", () => {
