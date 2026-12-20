@@ -1398,13 +1398,18 @@ since a lost record can be all that named it.
    only then does it know which segment files no record names. With a bad part, it takes
    every part out of the index and puts the live records of each part that reads back in
    the state as sealed segments that no part holds. The head of step 5 then holds them,
-   or a new part does, as at a switch (§5.3). Repair uses no record of a bad part: it
-   writes the error of the part into the report, renames the part `<P>.part.damaged`,
-   and renames each segment file that only that part names `<S>.seg.unrecovered`. A
-   repair never adopts a set-aside file back. The table copy and the salvage of the
-   records of a bad part are SY-8115. The Core starts with a bad part (§6, row 5c), so a
-   person runs this, unless a Tombstone needs the part (§5.5 step 5) or the log is bad
-   too.
+   or a new part does, as at a switch (§5.3). Repair also keeps each live record of a
+   bad part that reads: its bytes, the record after it, and its pointers lie in chunks
+   that match the chunk table or the copy of the table in the first 4 KiB of the part.
+   It writes the error of the part into the report, and lists each channel whose live
+   records of the part do not read, unless a kill, a later Drop, or a later delete of
+   the whole time range of the part covers them. Before the commit point, it renames the
+   part `<P>.part.damaged`, and renames each segment file that no kept record names
+   `<S>.seg.unrecovered`. When a crash stops a repair before its commit point, the old
+   head stays, and the next repair reads the part from its `.damaged` name. After its
+   commit point, a repair never adopts a set-aside file back. The Core starts with a bad
+   part (§6, row 5c), so a person runs this, unless a Tombstone needs the part (§5.5
+   step 5) or the log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
@@ -1552,13 +1557,13 @@ since a lost record can be all that named it.
    a Restart. Sync each file and the root. An unused log of zeros can have that name,
    and repair makes it again: above it, a repaired log would make it look lost (§5.5
    step 4). The header sector of the new head is the commit point. Only after it, rename
-   each damaged log, head, and part with the suffix `.damaged`, and sync the root. When
-   such a rename fails, or a crash comes before it, the file keeps its name, and a later
-   switch or orphan pass removes it. That costs no sample: a log, a head, and a part
-   hold none, and each segment file that repair sets aside has its new name before the
-   commit point. The list, which the Core's log already holds, has each record of a bad
-   frame that decodes. A copy of the file before the commit point would close this, but
-   it needs the size of each bad log again on a disk that can be full, and a failed copy
+   each damaged log and head with the suffix `.damaged`, and sync the root. When such a
+   rename fails, or a crash comes before it, the file keeps its name, and a later switch
+   or orphan pass removes it. That costs no sample: a log, a head, and a part hold none,
+   and each segment file that repair sets aside has its new name before the commit
+   point. The list, which the Core's log already holds, has each record of a bad frame
+   that decodes. A copy of the file before the commit point would close this, but it
+   needs the size of each bad log again on a disk that can be full, and a failed copy
    would then stop the start. A rename never replaces a file: when the name is in use,
    as after an undo that started the generations again, it adds the next free `.<k>`. A
    crash before the commit point leaves the old heads and logs, and repair runs again
