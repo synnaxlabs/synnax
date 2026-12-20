@@ -87,13 +87,10 @@ describe("Category", () => {
         states: [flow],
       });
       expect(
-        Category.paste(
-          source,
-          target,
-          ["telemetry", "style"],
-          false,
-          () => DataType.FLOAT32,
-        ),
+        Category.paste(source, target, ["telemetry", "style"], false, {
+          dataTypeOf: () => DataType.FLOAT32,
+          specOf: () => undefined,
+        }),
       ).toMatchObject({
         variant: "power",
         states: [{ ...flow, bounds: { lower: 0, upper: 8 } }],
@@ -107,7 +104,10 @@ describe("Category", () => {
         [2, DataType.BOOLEAN],
         [3, DataType.UINT8],
       ]);
-      const dataTypeOf: Category.DataTypeOf = (key) => TYPES.get(key);
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => TYPES.get(key),
+        specOf: () => undefined,
+      };
       const lineOn = (key: number, upper: number) =>
         schematic.edgeConfigZ.parse({
           variant: "pipe",
@@ -128,17 +128,17 @@ describe("Category", () => {
         ["from", "a uint8 line", lineOn(3, 100), lineOn(RATE, 20)],
         ["from", "a line of an unknown type", lineOn(4, 100), lineOn(RATE, 20)],
       ])("does not paste %s %s", (_, __, source, target) => {
-        expect(
-          Category.paste(source, target, ["telemetry"], false, dataTypeOf),
-        ).toEqual(target);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          target,
+        );
       });
 
       it("pastes between two lines that show a rate", () => {
         const source = lineOn(RATE, 20);
         const target = lineOn(RATE, 100);
-        expect(
-          Category.paste(source, target, ["telemetry"], false, dataTypeOf),
-        ).toEqual(source);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          source,
+        );
       });
     });
 
@@ -423,6 +423,41 @@ describe("Category", () => {
       const target = { ...createValve(), readout: { hidden: true } };
       expect(Category.paste(regulator, target, ["telemetry"])).toMatchObject({
         readout: { hidden: true },
+      });
+    });
+
+    describe("readout of a custom symbol", () => {
+      const VALVE = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a01";
+      const LAMP = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a02";
+      const lookup: Category.Lookup = {
+        dataTypeOf: () => undefined,
+        specOf: (key) =>
+          key === VALVE
+            ? Schematic.Node.BUILTINS.get("valve")
+            : key === LAMP
+              ? { states: [] }
+              : undefined,
+      };
+      const source = { ...createValve(), readout: { hidden: true } };
+      const custom = (key: string) =>
+        Schematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "custom", key },
+        });
+
+      it("should paste onto one with the state of a valve", () => {
+        expect(
+          Category.paste(source, custom(VALVE), ["telemetry"], false, lookup),
+        ).toMatchObject({ readout: { hidden: true } });
+      });
+
+      it.each([
+        ["with no state", LAMP],
+        ["that is not loaded", "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a03"],
+      ])("should not paste onto one %s", (_, key) => {
+        expect(
+          Category.paste(source, custom(key), ["telemetry"], false, lookup),
+        ).toMatchObject({ readout: { hidden: false } });
       });
     });
 

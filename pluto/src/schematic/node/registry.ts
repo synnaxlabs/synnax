@@ -309,15 +309,30 @@ export const takesEnds = (config: Config, port?: string): boolean =>
   (config.variant === SYMBOL_VARIANT &&
     !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
 
+/** Reads the spec of a custom symbol. Returns undefined when it is not known. */
+export type SpecOf = (
+  key: schematic.symbol.Key,
+) => Pick<schematic.symbol.Spec, "states"> | undefined;
+
 /**
  * @returns whether the symbol that the config draws can show a readout. A custom symbol
- * can, because its config does not tell its states.
+ * cannot while its spec is not known.
  */
-export const takesReadout = (config: Config): config is schematic.SymbolNodeConfig =>
-  config.variant === SYMBOL_VARIANT &&
-  (config.spec.type === "builtin"
-    ? readoutState(BUILTINS.get(config.spec.name), true) != null
-    : config.spec.type === "custom");
+export const takesReadout = (
+  config: Config,
+  specOf: SpecOf,
+): config is schematic.SymbolNodeConfig => {
+  if (config.variant !== SYMBOL_VARIANT) return false;
+  const { spec } = config;
+  switch (spec.type) {
+    case "builtin":
+      return readoutState(BUILTINS.get(spec.name), true) != null;
+    case "custom":
+      return readoutState(specOf(spec.key), false) != null;
+    case "missing":
+      return false;
+  }
+};
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */

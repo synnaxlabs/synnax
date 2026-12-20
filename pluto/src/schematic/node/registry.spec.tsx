@@ -91,6 +91,16 @@ describe("Schematic.Node.teeLookOf", () => {
 });
 
 describe("Schematic.Node.takesReadout", () => {
+  const VALVE = uuid.create();
+  const PUMP = uuid.create();
+  const SPECS = new Map([
+    [VALVE, Node.BUILTINS.get("valve")],
+    [PUMP, Node.BUILTINS.get("pump")],
+  ]);
+  const specOf: Node.SpecOf = (key) => SPECS.get(key);
+  const createCustom = (key: string) =>
+    schematic.nodeConfigZ.parse({ variant: "symbol", spec: { type: "custom", key } });
+
   it.each([
     "valve",
     "solenoid_valve",
@@ -102,7 +112,7 @@ describe("Schematic.Node.takesReadout", () => {
     "pump",
     "compressor",
   ])("should take a readout on %s", (name) => {
-    expect(Node.takesReadout(createBuiltin(name))).toBe(true);
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(true);
   });
 
   it.each([
@@ -114,15 +124,19 @@ describe("Schematic.Node.takesReadout", () => {
     "agitator",
     "instrument_bubble",
   ])("should take no readout on %s, which has no state to name", (name) => {
-    expect(Node.takesReadout(createBuiltin(name))).toBe(false);
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(false);
   });
 
-  it("should take a readout on a custom symbol, whose states its config lacks", () => {
-    const config = schematic.nodeConfigZ.parse({
-      variant: "symbol",
-      spec: { type: "custom", key: uuid.create() },
-    });
-    expect(Node.takesReadout(config)).toBe(true);
+  it("should take a readout on a custom symbol with the state of a valve", () => {
+    expect(Node.takesReadout(createCustom(VALVE), specOf)).toBe(true);
+  });
+
+  it("should take no readout on a custom symbol with the states of a pump", () => {
+    expect(Node.takesReadout(createCustom(PUMP), specOf)).toBe(false);
+  });
+
+  it("should take no readout on a custom symbol that is not loaded", () => {
+    expect(Node.takesReadout(createCustom(uuid.create()), specOf)).toBe(false);
   });
 
   it("should take no readout on a symbol that was deleted", () => {
@@ -130,11 +144,13 @@ describe("Schematic.Node.takesReadout", () => {
       variant: "symbol",
       spec: { type: "missing", key: uuid.create() },
     });
-    expect(Node.takesReadout(config)).toBe(false);
+    expect(Node.takesReadout(config, specOf)).toBe(false);
   });
 
   it("should take no readout on another variant", () => {
-    expect(Node.takesReadout(Node.createConfig({ variant: "tank" }))).toBe(false);
+    expect(Node.takesReadout(Node.createConfig({ variant: "tank" }), specOf)).toBe(
+      false,
+    );
   });
 });
 

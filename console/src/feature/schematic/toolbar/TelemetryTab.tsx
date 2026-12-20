@@ -43,10 +43,17 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
     const rate = Category.rateOf(base, (channel) => dataTypes.get(channel));
     return rate == null ? [] : [{ key, base, rate }];
   });
+  const symbolKeys = unique.unique(
+    [...configs.values()].map(Category.customSymbolOf).filter((key) => key != null),
+  );
+  const { data: symbols } = Schematic.Symbol.useResultMultiple(
+    symbolKeys.length === 0 ? null : { keys: symbolKeys },
+  );
+  const specs = new Map(symbols?.map(({ key, data }) => [key, data]));
   const readouts = useSelection(
     new Map(
-      Array.from(configs).filter(
-        ([, c]) => !Schematic.Edge.isConfig(c) && Schematic.Node.takesReadout(c),
+      Array.from(configs).filter(([, c]) =>
+        Category.takesReadout(c, (key) => specs.get(key)),
       ),
     ),
   );
