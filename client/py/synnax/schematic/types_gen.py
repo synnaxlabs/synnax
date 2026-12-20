@@ -179,21 +179,24 @@ class LabelConfig(BaseModel):
     """Is the text label configuration shared by schematic symbols.
 
     Attributes:
-        label: Is the text content of the label.
         level: Is the typography level of the label text.
         orientation: Is the placement of the label relative to the symbol.
         direction: Is the axis along which the label text flows.
         max_inline_size: Is the maximum inline size of the label in pixels before
             wrapping.
         align: Is the alignment of the label text within its box.
+        text: Is the text that the label draws in place of the node's name. Empty draws
+            the name.
+        hidden: Hides the label.
     """
 
-    label: str = ""
     level: text_.Level = "h5"
     orientation: spatial.Location = "top"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
+    text: str = ""
+    hidden: bool = False
 
 
 class ControlStateConfig(BaseModel):
@@ -214,6 +217,19 @@ class ControlStateConfig(BaseModel):
     chip_hidden: bool = False
     indicator_hidden: bool = False
     orientation: spatial.Location = "bottom"
+
+
+class ReadoutConfig(BaseModel):
+    """Is the configuration of the readout that shows a symbol's state.
+
+    Attributes:
+        hidden: Hides the readout.
+        orientation: Is the side of the symbol that the readout sits on. Absent puts it
+            on the side away from the actuator.
+    """
+
+    hidden: bool = False
+    orientation: spatial.OuterLocation | None = None
 
 
 class Page(BaseModel):
@@ -272,7 +288,8 @@ class FormatConfig(BaseModel):
     """Is how a node shows a number.
 
     Attributes:
-        units: Is the unit suffix shown after the value. Absent shows none.
+        units: Is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
         precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
         notation: Is the notation of the value. Absent shows standard notation.
     """
@@ -484,13 +501,16 @@ class EdgeLabel(BaseModel):
     """Is the text written along an edge.
 
     Attributes:
-        text: Is the text of the label. Empty shows no label.
+        text: Is the text that the label draws in place of the edge's name. Empty draws
+            the name.
+        hidden: Hides the label.
         level: Is the typography level, and so the size, of the label text.
         positions: Are the copies of the label that a person placed. Empty places one
             copy automatically.
     """
 
     text: str = ""
+    hidden: bool = False
     level: text_.Level = "small"
     positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
@@ -826,7 +846,6 @@ class GroupBoxNodeConfig(BaseModel):
 
     variant: Literal["group_box"] = "group_box"
     assembly: bool | None = None
-    name: str = ""
     wall: Wall | None = None
 
 
@@ -877,6 +896,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    readout: ReadoutConfig = Field(default_factory=lambda: ReadoutConfig())
     mirrored: bool = False
 
 
@@ -1008,6 +1028,8 @@ class Node(BaseModel):
             node is at the top level.
         locked: Is true when the node stays in place. A locked group box also holds its
             members in place.
+        name: Is the name of the node. Its label draws the name unless the label has its
+            own text.
     """
 
     key: str
@@ -1016,6 +1038,7 @@ class Node(BaseModel):
     config: NodeConfig
     parent: str | None = None
     locked: bool = False
+    name: str = ""
 
 
 class Edge(BaseModel):
@@ -1028,6 +1051,8 @@ class Edge(BaseModel):
         z_index: Is the stacking rank of the edge among the other edges. Where two edges
             cross, the edge of higher rank passes over. Between edges of equal rank, the
             wider edge passes over, then the flatter one.
+        name: Is the name of the edge. Its label draws the name unless the label has its
+            own text.
         config: Is the style of the connection and the path it traces.
     """
 
@@ -1035,6 +1060,7 @@ class Edge(BaseModel):
     source: Handle
     target: Handle
     z_index: int = Field(default=0, ge=-32768, le=32767)
+    name: str = ""
     config: EdgeConfig
 
 

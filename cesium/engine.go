@@ -70,10 +70,13 @@ type engine struct {
 	clock    xtime.Clock
 	db       uint64
 	exec     func(f func())
-	state    *state.State
-	log      *log.Log
-	ckpt     *checkpoint.Owner
-	budget   *segment.Budget
+	// steps runs each step of the owners, or is nil to run them on their own
+	// goroutines.
+	steps  func(f func())
+	state  *state.State
+	log    *log.Log
+	ckpt   *checkpoint.Owner
+	budget *segment.Budget
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
@@ -84,7 +87,8 @@ type engine struct {
 	// reserve is the delete reserve of the log.
 	reserve int64
 	// entryLimit is the size of the records since the last sync at which a commit
-	// syncs, so that the entry of a sync always fits in one log frame and one log file.
+	// queues its entry and signals SyncDue, so that each entry fits in one log frame
+	// and one log file.
 	entryLimit int64
 	// partSize is the size of the sealed segment records in a head at which a switch
 	// moves them to a part, or zero for the default of the checkpoint owner.
@@ -230,6 +234,7 @@ func newEngine(o *options) *engine {
 		clock:           o.clock,
 		partSize:        int(o.partSize),
 		exec:            o.executor,
+		steps:           o.steps,
 		ready:           make(chan struct{}),
 		deletes:         make(chan struct{}, 1),
 		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
@@ -264,7 +269,7 @@ func (e *engine) openState(
 		Block:      segment.BlockSize,
 		EntryLimit: e.entryLimit,
 		Append:     e.append,
-		Executor:   e.exec,
+		Executor:   e.steps,
 		OnHead:     e.onHead,
 		OnDead:     e.pushDead,
 		Preload:    e.preload,
@@ -345,7 +350,7 @@ func (e *engine) recover(r *recovery) (err error) {
 			e.log.Prepared(next, failed)
 		},
 		OnFailed:       e.checkpointFault,
-		Executor:       e.exec,
+		Executor:       e.steps,
 		SwitchInterval: logSwitchInterval,
 		Clock:          e.clock,
 		Switch:         func() { e.log.Switch() },
@@ -402,7 +407,7 @@ func (e *engine) recover(r *recovery) (err error) {
 func (e *engine) resume(r *recovery) (err error) {
 	cfg := log.Config{
 		FS:            e.fs,
-		Executor:      e.exec,
+		Executor:      e.steps,
 		OnDurable:     e.durable,
 		OnRefused:     e.refused,
 		OnCovered:     e.covered,
@@ -1312,8 +1317,9 @@ func (e *engine) segmentReader() *segment.Reader {
 }
 
 // decoder returns a reader of the pool whether or not reads are checked, for the stamps
-// of a version 2 segment, which only a reader decodes. Its reads check each block. The
-// caller gives it back with giveSegmentReader.
+// of a version 2 segment, which only a reader decodes, and for the reads of a range
+// reader that reads without checks. Its reads check each block. The caller gives it
+// back with giveSegmentReader.
 func (e *engine) decoder() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {

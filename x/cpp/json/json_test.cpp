@@ -196,56 +196,46 @@ TEST(testConfig, testParserChildFieldInvalidType) {
     EXPECT_EQ(err["message"], "expected a number, got 'cat'");
 }
 
+namespace {
+/// @brief a config that the iter specs parse from each element of an array.
+struct ChildConfig {
+    std::string name;
+    float dog{};
+};
+
+/// @returns a config of each element of the array field children of parser.
+std::vector<ChildConfig> parse_children(const Parser &parser) {
+    std::vector<ChildConfig> children;
+    parser.iter("children", [&](Parser &child) {
+        children.push_back({
+            .name = child.field<std::string>("name"),
+            .dog = child.field<float>("dog", 12.0f),
+        });
+    });
+    return children;
+}
+}
+
 /// @brief it should iterate over array fields successfully.
 TEST(testConfig, testIterHappyPath) {
-    struct MyChildConfig {
-        std::string name;
-        float dog{};
-    };
-
-    struct MyConfig {
-        std::vector<MyChildConfig> children;
-    };
-
     const json j = {
         {"children",
          {{{"name", "test1"}, {"dog", 1.0}}, {{"name", "test2"}, {"dog", 2.0}}}}
     };
 
-    MyConfig v;
     const Parser parser(j);
-    parser.iter("children", [&](Parser &child_parser) {
-        MyChildConfig child;
-        child.name = child_parser.field<std::string>("name");
-        child.dog = child_parser.field<float>("dog", 12.0f);
-        v.children.push_back(child);
-    });
+    const auto children = parse_children(parser);
     EXPECT_TRUE(parser.ok());
-    ASSERT_EQ(v.children.size(), 2);
-    ASSERT_EQ(v.children[0].name, "test1");
-    ASSERT_EQ(v.children[0].dog, 1.0);
+    ASSERT_EQ(children.size(), 2);
+    ASSERT_EQ(children[0].name, "test1");
+    ASSERT_EQ(children[0].dog, 1.0);
 }
 
 /// @brief it should report error when iterable field does not exist.
 TEST(testConfig, testIterFieldDoesNotExist) {
-    struct MyChildConfig {
-        std::string name;
-        float dog{};
-    };
-
-    struct MyConfig {
-        std::vector<MyChildConfig> children;
-    };
-
     const json j = {};
-    MyConfig v;
     const Parser parser(j);
-    parser.iter("children", [&](Parser &child_parser) {
-        MyChildConfig child;
-        child.name = child_parser.field<std::string>("name");
-        child.dog = child_parser.field<float>("dog", 12.0f);
-        v.children.push_back(child);
-    });
+    parse_children(parser);
     EXPECT_FALSE(parser.ok());
     EXPECT_EQ(parser.errors->size(), 1);
     auto err = parser.errors->at(0);
@@ -255,24 +245,9 @@ TEST(testConfig, testIterFieldDoesNotExist) {
 
 /// @brief it should report error when iterable field is not an array.
 TEST(testConfig, testIterFieldIsNotArray) {
-    struct MyChildConfig {
-        std::string name;
-        float dog{};
-    };
-
-    struct MyConfig {
-        std::vector<MyChildConfig> children;
-    };
-
     const json j = {{"children", {{"name", "test1"}, {"dog", 1.0}}}};
-    MyConfig v;
     const Parser parser(j);
-    parser.iter("children", [&](Parser &child_parser) {
-        MyChildConfig child;
-        child.name = child_parser.field<std::string>("name");
-        child.dog = child_parser.field<float>("dog", 12.0f);
-        v.children.push_back(child);
-    });
+    parse_children(parser);
     EXPECT_FALSE(parser.ok());
     EXPECT_EQ(parser.errors->size(), 1);
     auto err = parser.errors->at(0);
@@ -282,28 +257,13 @@ TEST(testConfig, testIterFieldIsNotArray) {
 
 /// @brief it should report error when array element has invalid field type.
 TEST(testConfig, testIterFieldChildFieldInvalidType) {
-    struct MyChildConfig {
-        std::string name;
-        float dog{};
-    };
-
-    struct MyConfig {
-        std::vector<MyChildConfig> children;
-    };
-
     const json j = {
         {"children",
          {{{"name", "test1"}, {"dog", "1.0"}}, {{"name", "test2"}, {"dog", "red"}}}}
     };
 
-    MyConfig v;
     const Parser parser(j);
-    parser.iter("children", [&](Parser &child_parser) {
-        MyChildConfig child;
-        child.name = child_parser.field<std::string>("name");
-        child.dog = child_parser.field<float>("dog", 12.0f);
-        v.children.push_back(child);
-    });
+    parse_children(parser);
     EXPECT_FALSE(parser.ok());
     EXPECT_EQ(parser.errors->size(), 1);
     auto err = parser.errors->at(0);

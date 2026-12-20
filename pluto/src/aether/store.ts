@@ -97,7 +97,8 @@ type Listener = () => void;
 
 /** How far a component has progressed toward existing on the worker. `staged` means the
  * caller holds it but the worker has never heard of it; `queued` means it is attached
- * and waiting for the next flush; `live` means its create message has been sent. */
+ * and waiting for a flush to send its create, which waits for the create of its parent;
+ * `live` means its create message has been sent. */
 type Phase = "staged" | "queued" | "live";
 
 /** Worker component tracked by the store. Generic over its schema so

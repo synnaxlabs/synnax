@@ -244,6 +244,40 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Expect(reported()).To(BeEmpty())
 	})
 
+	It("Should rewrite a segment under a read that is idle between its calls, and "+
+		"give the read the rewritten segment at its next call", func(ctx SpecContext) {
+		old := sealed(ctx, data, telem.NewSeries(count(blocks)), last)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels:      []cesium.ChannelKey{data},
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 1 << 12,
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		var got []int64
+		next := func() bool {
+			GinkgoHelper()
+			if !iter.Next(ctx, cesium.AutoSpan) {
+				return false
+			}
+			for _, s := range iter.Value().Get(data).Series {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			return true
+		}
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(next()).To(BeTrue())
+		Expect(got).To(Equal(count(2 << 12)))
+		done := replaced(data, old)
+		deleteRange(ctx, data, 2<<12, blocks)
+		Eventually(done).Should(BeTrue())
+		for next() {
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(got).To(Equal(kept([2]int{2 << 12, blocks})))
+		Expect(reported()).To(BeEmpty())
+	})
+
 	It("Should keep a segment whose dead share is under the threshold", func(
 		ctx SpecContext,
 	) {

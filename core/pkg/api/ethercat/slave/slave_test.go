@@ -268,7 +268,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		testutil.DescribeNameOrder(func() testutil.NameOrder[slave.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[slave.Key] {
 			return testutil.NameOrder[slave.Key]{
 				Create: func(ctx SpecContext, name string) slave.Key {
 					return createSlave(ctx, func(s *slave.Slave) { s.Name = name }).Key
@@ -349,19 +349,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Slaves[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the slaves the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			createSlave(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Master: &filter.Set[master.Key]{Eq: &m.Key}},
-				},
-			))
-			Expect(res.Slaves).To(BeEmpty())
-		})
-
 		It("Should find a slave by its name", func(ctx SpecContext) {
 			s := createSlave(ctx, func(s *slave.Slave) { s.Name = "Pump module" })
 			grantRetrieve(ctx)
@@ -374,54 +361,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(s.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					Where: &slave.Where{Key: &filter.Set[slave.Key]{
-						In: []slave.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Slaves).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createSlave(ctx)
-			b := createSlave(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apislave.RetrieveRequest{
-				Where: &slave.Where{Key: &filter.Set[slave.Key]{
-					In: []slave.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Slaves).To(HaveLen(1))
-			req.After = &apislave.Cursor{Key: first.Slaves[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Slaves).To(HaveLen(1))
-			Expect(second.Slaves[0].Key).
-				ToNot(Equal(first.Slaves[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createSlave(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apislave.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apislave.RetrieveRequest{
@@ -431,16 +370,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no slaves for a zero limit", func(ctx SpecContext) {
-			createSlave(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apislave.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Slaves).To(BeEmpty())
 		})
 
 		It("Should return no slaves for a missing key", func(ctx SpecContext) {

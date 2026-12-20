@@ -243,9 +243,9 @@ func (i *Iterator) place(ctx context.Context, ts telem.TimeStamp) {
 // Continue replaces the frame with the data between the end of the view and end, and
 // extends the view to end. It splits one read into consecutive chunks.
 func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
-	// The end of a chunk can come from a later load than the last seek of a cursor that
-	// steps in its load, so the cursor finds its place again in the newest load.
-	if i.internal.stepsInLoad() {
+	// The end of a chunk can come from a later state than the one the cursor steps in,
+	// so the cursor finds its place again in the newest state.
+	if i.internal.stale() {
 		i.place(ctx, i.view.End)
 	}
 	start := i.view.Start

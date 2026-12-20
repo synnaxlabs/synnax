@@ -56,6 +56,9 @@ type Node struct {
 	// Locked is true when the node stays in place. A locked group box also holds its
 	// members in place.
 	Locked bool `json:"locked" msgpack:"locked"`
+	// Name is the name of the node. Its label draws the name unless the label has its
+	// own text.
+	Name string `json:"name" msgpack:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -82,6 +85,9 @@ type Edge struct {
 	// cross, the edge of higher rank passes over. Between edges of equal rank, the
 	// wider edge passes over, then the flatter one.
 	ZIndex int16 `json:"z_index" msgpack:"z_index"`
+	// Name is the name of the edge. Its label draws the name unless the label has its
+	// own text.
+	Name string `json:"name" msgpack:"name"`
 	// Config is the style of the connection and the path it traces.
 	Config EdgeConfig `json:"config" msgpack:"config"`
 }
@@ -146,8 +152,11 @@ func (s SegmentedEdgeConfig) Validate() error {
 
 // EdgeLabel is the text written along an edge.
 type EdgeLabel struct {
-	// Text is the text of the label. Empty shows no label.
+	// Text is the text that the label draws in place of the edge's name. Empty draws
+	// the name.
 	Text string `json:"text" msgpack:"text"`
+	// Hidden hides the label.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
 	// Level is the typography level, and so the size, of the label text.
 	Level text.Level `json:"level" msgpack:"level"`
 	// Positions are the copies of the label that a person placed. Empty places one copy
@@ -754,10 +763,86 @@ const (
 )
 
 // LabelConfig is the text label configuration shared by schematic symbols.
-type LabelConfig = v13.LabelConfig
+type LabelConfig struct {
+	// Level is the typography level of the label text.
+	Level text.Level `json:"level" msgpack:"level"`
+	// Orientation is the placement of the label relative to the symbol.
+	Orientation spatial.Location `json:"orientation" msgpack:"orientation"`
+	// Direction is the axis along which the label text flows.
+	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	// MaxInlineSize is the maximum inline size of the label in pixels before wrapping.
+	MaxInlineSize uint16 `json:"max_inline_size" msgpack:"max_inline_size"`
+	// Align is the alignment of the label text within its box.
+	Align FlexAlignment `json:"align" msgpack:"align"`
+	// Text is the text that the label draws in place of the node's name. Empty draws
+	// the name.
+	Text string `json:"text" msgpack:"text"`
+	// Hidden hides the label.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (l *LabelConfig) SetDefaults() {
+	l.Level = text.LevelH5
+	l.Orientation = spatial.LocationTop
+	l.Direction = spatial.DirectionX
+	l.MaxInlineSize = 150
+	l.Align = FlexAlignmentCenter
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (l *LabelConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain LabelConfig
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(l))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (l *LabelConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain LabelConfig
+	if reflect.ValueOf(*l).IsZero() {
+		l.SetDefaults()
+	}
+	return dec.Decode((*plain)(l))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l LabelConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
+	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
+	v.Ternaryf("direction", !l.Direction.IsValid(), "invalid direction: %v", l.Direction)
+	v.Ternaryf("align", !l.Align.IsValid(), "invalid align: %v", l.Align)
+	v.GreaterThanEq("max_inline_size", l.MaxInlineSize, 1)
+	return v.Error()
+}
 
 // LabeledConfig is the base configuration for any symbol that carries a label.
-type LabeledConfig = v13.LabeledConfig
+type LabeledConfig struct {
+	// Label is the symbol's label configuration.
+	Label LabelConfig `json:"label" msgpack:"label"`
+	// Orientation is the orientation of the symbol's primitive within the diagram.
+	Orientation spatial.OuterLocation `json:"orientation" msgpack:"orientation"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (l *LabeledConfig) SetDefaults() {
+	l.Label.SetDefaults()
+	l.Orientation = spatial.OuterLocationLeft
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (l LabeledConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
+	v.Exec(func() error { return validate.PathedError(l.Label.Validate(), "label") })
+	return v.Error()
+}
 
 // ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
 type ScaledConfig = v13.ScaledConfig
@@ -790,6 +875,25 @@ type NumericTelemConfig = v13.NumericTelemConfig
 // ControlStateConfig is the control authority and state display configuration for
 // actuated symbols.
 type ControlStateConfig = v13.ControlStateConfig
+
+// ReadoutConfig is the configuration of the readout that shows a symbol's state.
+type ReadoutConfig struct {
+	// Hidden hides the readout.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+	// Orientation is the side of the symbol that the readout sits on. Absent puts it on
+	// the side away from the actuator.
+	Orientation *spatial.OuterLocation `json:"orientation,omitzero" msgpack:"orientation,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadoutConfig) Validate() error {
+	v := validate.New()
+	if r.Orientation != nil {
+		v.Ternaryf("orientation", !r.Orientation.IsValid(), "invalid orientation: %v", *r.Orientation)
+	}
+	return v.Error()
+}
 
 // ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
 // symbols that show a level against a numeric range.
@@ -871,7 +975,8 @@ type Page = v13.Page
 
 // FormatConfig is how a node shows a number.
 type FormatConfig struct {
-	// Units is the unit suffix shown after the value. Absent shows none.
+	// Units is the unit suffix shown after the value. Absent shows none, or a percent
+	// sign in the readout of a rate from 0 to 100.
 	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
 	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
@@ -1970,8 +2075,6 @@ func (t TankNodeConfig) Validate() error {
 type GroupBoxNodeConfig struct {
 	// Assembly is true for a tank grouped with its accessories.
 	Assembly *bool `json:"assembly,omitzero" msgpack:"assembly,omitempty"`
-	// Name is the name of the group. Empty shows the default name.
-	Name string `json:"name" msgpack:"name"`
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
 	// box fits its members.
 	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
@@ -2038,6 +2141,8 @@ type SymbolNodeConfig struct {
 	Commands []CommandBinding `json:"commands" msgpack:"commands"`
 	// Control is the control state display configuration.
 	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	// Readout is the configuration of the symbol's readout.
+	Readout ReadoutConfig `json:"readout" msgpack:"readout"`
 	// Mirrored is true when the symbol draws flipped across its vertical axis, before
 	// its orientation turns it.
 	Mirrored bool `json:"mirrored" msgpack:"mirrored"`
@@ -2122,6 +2227,7 @@ func (s SymbolNodeConfig) Validate() error {
 	if s.Control != nil {
 		v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
 	}
+	v.Exec(func() error { return validate.PathedError(s.Readout.Validate(), "readout") })
 	return v.Error()
 }
 

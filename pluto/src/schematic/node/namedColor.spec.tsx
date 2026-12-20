@@ -77,7 +77,13 @@ const REGISTRY = {
   }),
 };
 
-const NODE = { nodeKey: "n1", selected: false, onConfigChange: () => {} };
+const NODE = {
+  nodeKey: "n1",
+  name: "",
+  selected: false,
+  onNameChange: () => {},
+  onConfigChange: () => {},
+};
 
 /** Reads the color the primitive paints, from the DOM or the drawn Aether state. */
 type Painted = (root: HTMLElement) => unknown;

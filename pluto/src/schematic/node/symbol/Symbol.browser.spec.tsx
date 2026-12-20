@@ -27,10 +27,17 @@ import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip.
-const REGISTRY = { ...symbolNode.REGISTRY, ...controlTest.createRegistry() };
+// A node with a command channel mounts the control chip, and a valve with a state
+// channel mounts its readout.
+const REGISTRY = {
+  ...symbolNode.REGISTRY,
+  ...value.REGISTRY,
+  ...controlTest.createRegistry(),
+};
 
 const MARKUP =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -69,12 +76,21 @@ const renderNode = async (
     <Wrapper>
       <Node.Custom.MotionProvider>
         <ReactFlowProvider>
-          <Node.REGISTRY.symbol.Node
-            nodeKey="s1"
-            selected={false}
-            onConfigChange={onConfigChange}
-            config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
-          />
+          {/* The diagram's node holds each symbol, and a readout measures itself in
+            it. */}
+          <div className="react-flow__node">
+            <Node.REGISTRY.symbol.Node
+              nodeKey="s1"
+              selected={false}
+              name=""
+              onNameChange={() => {}}
+              onConfigChange={onConfigChange}
+              config={schematic.symbolNodeConfigZ.parse({
+                variant: "symbol",
+                ...config,
+              })}
+            />
+          </div>
         </ReactFlowProvider>
       </Node.Custom.MotionProvider>
     </Wrapper>,
@@ -89,6 +105,7 @@ const renderLamp = async (config: Pick<Config, "motionDisabled"> = {}) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
   });
   const { container } = await renderNode(Wrapper, {
     spec: { type: "custom", key: symbol.key },
@@ -115,6 +132,8 @@ const renderBuiltin = async (
         <Node.REGISTRY.symbol.Node
           nodeKey="s1"
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.symbolNodeConfigZ.parse({
             variant: "symbol",
@@ -136,6 +155,7 @@ const renderValve = async (
   const Wrapper = createSynnaxWrapper({
     client: null,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
     telemFactories: [factory],
   });
   const { container } = await renderNode(Wrapper, {
@@ -163,6 +183,7 @@ const renderAsk = async (client: Synnax, symbol: schematic.symbol.Symbol) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: REGISTRY,
+    renderContext: canvasTest.record(),
   });
   const onConfigChange = vi.fn();
   const { container } = await renderNode(
@@ -211,6 +232,7 @@ describe("Symbol node", () => {
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const widthOf = async (spec: Config["spec"]) => {
       const { container } = await renderNode(Wrapper, { spec });
@@ -245,6 +267,8 @@ describe("Symbol node", () => {
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={schematic.symbolNodeConfigZ.parse({
           variant: "symbol",
@@ -333,6 +357,7 @@ describe("Symbol node", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       additionalRegistry: REGISTRY,
+      renderContext: canvasTest.record(),
     });
     const { container } = await renderNode(
       Wrapper,
@@ -562,12 +587,14 @@ describe("Symbol label inside its drawing", () => {
     const config = schematic.symbolNodeConfigZ.parse({
       variant: "symbol",
       spec: { type: "builtin", name },
-      label: { label: "PT 101", orientation: "center" },
+      label: { text: "PT 101", orientation: "center" },
     });
     const Labeled = ({ id }: NodeProps) => (
       <Node.REGISTRY.symbol.Node
         nodeKey={id}
         selected={false}
+        name=""
+        onNameChange={vi.fn()}
         onConfigChange={vi.fn()}
         config={config}
       />

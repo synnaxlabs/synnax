@@ -31,6 +31,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren, ReactElement } from "react";
+import { onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -189,6 +190,19 @@ const mountCanvas = (): void => {
   const canvas = document.createElement("div");
   canvas.className = "pluto-canvas--lower2d";
   document.body.appendChild(canvas);
+};
+
+/**
+ * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
+ * passes presses through, but the stand-in takes them, so the element at a point is the
+ * one that paints on top.
+ */
+export const mountCanvasText = (): HTMLElement => {
+  const text = document.createElement("div");
+  Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+  document.body.appendChild(text);
+  onTestFinished(() => text.remove());
+  return text;
 };
 
 export interface RenderSchematicOptions {
@@ -514,14 +528,19 @@ export const symbolNames = async (key: group.Key): Promise<string[]> =>
 
 /**
  * Renders the toolbar of a new schematic that holds the nodes, keyed by node key, with
- * every node selected and the properties tab open.
+ * every node selected and the properties tab open. A node with no entry in names has no
+ * name.
  */
-export const renderSelected = async (configs: Record<string, schematic.NodeConfig>) => {
+export const renderSelected = async (
+  configs: Record<string, schematic.NodeConfig>,
+  names: Record<string, string> = {},
+) => {
   const keys = Object.keys(configs);
   return await renderSchematic(TabToolbar, {
     schematic: {
       nodes: keys.map((key) => ({
         key,
+        name: names[key],
         position: { x: 0, y: 0 },
         config: configs[key],
       })),
@@ -584,20 +603,23 @@ export const createActiveBinding = async (): Promise<schematic.StateBinding> => 
   return { key: "active", source: { type: "channel", key, command } };
 };
 
-/** Creates the config of a node that draws the built-in valve, labeled "Valve". */
+/** Creates the config of a node that draws the built-in valve. */
 export const createValveNode = (
   input: Partial<PSchematic.Node.Input<"symbol">> = {},
 ): schematic.NodeConfig =>
   PSchematic.Node.createConfig({
     variant: "symbol",
     spec: { type: "builtin", name: "valve" },
-    label: { label: "Valve" },
     ...input,
   });
 
 /** Returns the node configs of the schematic on the test Core, by node key. */
 export const retrieveConfigs = async (key: string) =>
   client.schematics.configsOf(await client.schematics.retrieve(key));
+
+/** Returns the node and line names of the schematic on the test Core, by key. */
+export const retrieveNames = async (key: string): Promise<Record<string, string>> =>
+  Object.fromEntries(client.schematics.namesOf(await client.schematics.retrieve(key)));
 
 /** Returns the layers panel of the rendered schematic, open or closed. */
 export const getLayers = (): HTMLElement => {

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -99,6 +101,80 @@ wasmtime::Trap index_overflow(const std::string &index) {
 wasmtime::Trap length_mismatch(const std::string &op) {
     return wasmtime::Trap("arc panic: series length mismatch in " + op);
 }
+
+/// @brief registers the host functions that apply an operator to two series of one
+/// length, or to a series and a value of type T that wasm passes as W. Each name ends
+/// in suffix. A missing series gives handle 0.
+template<typename T, typename W>
+void bind_arithmetic(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    const auto series_op = [&](const std::string &name, std::string what, auto op) {
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name + suffix,
+                [ss, what = std::move(what), op](uint32_t a, uint32_t b)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                    auto *sa = ss->get(a);
+                    auto *sb = ss->get(b);
+                    if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                    if (sa->size() != sb->size()) return length_mismatch(what);
+                    return ss->store(op(*sa, *sb));
+                }
+            )
+            .unwrap();
+    };
+    const auto scalar_op = [&](const std::string &name, auto op) {
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name + suffix,
+                [ss, op](uint32_t handle, W v) -> uint32_t {
+                    auto *s = ss->get(handle);
+                    if (s == nullptr) return 0;
+                    return ss->store(op(*s, static_cast<T>(v)));
+                }
+            )
+            .unwrap();
+    };
+    const auto reversed_op = [&](const std::string &name, auto op) {
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                name + suffix,
+                [ss, op](W v, uint32_t handle) -> uint32_t {
+                    auto *s = ss->get(handle);
+                    if (s == nullptr) return 0;
+                    return ss->store(op(static_cast<T>(v), *s));
+                }
+            )
+            .unwrap();
+    };
+    scalar_op("element_add_", std::plus<>());
+    scalar_op("element_mul_", std::multiplies<>());
+    scalar_op("element_sub_", std::minus<>());
+    scalar_op("compare_gt_scalar_", std::greater<>());
+    scalar_op("compare_lt_scalar_", std::less<>());
+    scalar_op("compare_ge_scalar_", std::greater_equal<>());
+    scalar_op("compare_le_scalar_", std::less_equal<>());
+    scalar_op("compare_eq_scalar_", std::equal_to<>());
+    scalar_op("compare_ne_scalar_", std::not_equal_to<>());
+    reversed_op("element_rsub_", std::minus<>());
+    reversed_op("element_radd_", std::plus<>());
+    reversed_op("element_rmul_", std::multiplies<>());
+    series_op("series_add_", "addition", std::plus<>());
+    series_op("series_mul_", "multiplication", std::multiplies<>());
+    series_op("series_sub_", "subtraction", std::minus<>());
+    series_op("compare_gt_", "comparison", std::greater<>());
+    series_op("compare_lt_", "comparison", std::less<>());
+    series_op("compare_ge_", "comparison", std::greater_equal<>());
+    series_op("compare_le_", "comparison", std::less_equal<>());
+    series_op("compare_eq_", "comparison", std::equal_to<>());
+    series_op("compare_ne_", "comparison", std::not_equal_to<>());
+}
 }
 
 // NOLINTNEXTLINE(readability-function-size): one binding macro per host function.
@@ -156,42 +232,7 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 }                                                                      \
             )                                                                          \
             .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "element_add_" #suffix,                                                \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s + static_cast<cpptype>(v);                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "element_mul_" #suffix,                                                \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s * static_cast<cpptype>(v);                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "element_sub_" #suffix,                                                \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s - static_cast<cpptype>(v);                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
+        bind_arithmetic<cpptype, W>(linker, ss, #suffix);                              \
         linker                                                                         \
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
@@ -225,18 +266,6 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         linker                                                                         \
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
-                "element_rsub_" #suffix,                                               \
-                [ss](W v, uint32_t handle) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = static_cast<cpptype>(v) - *s;                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
                 "element_rdiv_" #suffix,                                               \
                 [ss](W v, uint32_t handle)                                             \
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
@@ -252,30 +281,6 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
         linker                                                                         \
             .func_wrap(                                                                \
                 MODULE_NAME,                                                           \
-                "element_radd_" #suffix,                                               \
-                [ss](W v, uint32_t handle) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = static_cast<cpptype>(v) + *s;                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "element_rmul_" #suffix,                                               \
-                [ss](W v, uint32_t handle) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = static_cast<cpptype>(v) * *s;                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
                 "element_rmod_" #suffix,                                               \
                 [ss](W v, uint32_t handle)                                             \
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
@@ -284,53 +289,6 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                     if (auto trap = check_divisor<cpptype>(*s))                        \
                         return std::move(*trap);                                       \
                     auto result = static_cast<cpptype>(v) % *s;                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "series_add_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size()) return length_mismatch("addition");  \
-                    auto result = *sa + *sb;                                           \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "series_mul_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("multiplication");                      \
-                    auto result = *sa * *sb;                                           \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "series_sub_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("subtraction");                         \
-                    auto result = *sa - *sb;                                           \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \
@@ -365,174 +323,6 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                     if (auto trap = check_divisor<cpptype>(*sb))                       \
                         return std::move(*trap);                                       \
                     auto result = *sa % *sb;                                           \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_gt_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa > *sb;                                           \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_lt_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa < *sb;                                           \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_ge_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa >= *sb;                                          \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_le_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa <= *sb;                                          \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_eq_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa == *sb;                                          \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_ne_" #suffix,                                                 \
-                [ss](uint32_t a, uint32_t b)                                           \
-                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {                    \
-                    auto *sa = ss->get(a);                                             \
-                    auto *sb = ss->get(b);                                             \
-                    if (sa == nullptr || sb == nullptr) return uint32_t{0};            \
-                    if (sa->size() != sb->size())                                      \
-                        return length_mismatch("comparison");                          \
-                    auto result = *sa != *sb;                                          \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_gt_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s > static_cast<cpptype>(v);                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_lt_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s < static_cast<cpptype>(v);                        \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_ge_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s >= static_cast<cpptype>(v);                       \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_le_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s <= static_cast<cpptype>(v);                       \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_eq_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s == static_cast<cpptype>(v);                       \
-                    return ss->store(std::move(result));                               \
-                }                                                                      \
-            )                                                                          \
-            .unwrap();                                                                 \
-        linker                                                                         \
-            .func_wrap(                                                                \
-                MODULE_NAME,                                                           \
-                "compare_ne_scalar_" #suffix,                                          \
-                [ss](uint32_t handle, W v) -> uint32_t {                               \
-                    auto *s = ss->get(handle);                                         \
-                    if (s == nullptr) return 0;                                        \
-                    auto result = *s != static_cast<cpptype>(v);                       \
                     return ss->store(std::move(result));                               \
                 }                                                                      \
             )                                                                          \

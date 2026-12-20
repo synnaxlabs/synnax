@@ -85,7 +85,7 @@ export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
 };
 
 const selectSelected = (params: KeyedSelectorParams): string[] =>
-  selectState(params)?.selected;
+  selectState(params).selected;
 
 export const useSelectSelected = createSelector(selectSelected);
 

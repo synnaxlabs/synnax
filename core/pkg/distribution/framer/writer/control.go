@@ -519,9 +519,9 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
-// the refused time range that the call reached, and that part. An open reaches the
-// nanosecond at its start when it persists only, and otherwise its start to the end of
-// time. It names the holder that controls the channel, or else the only holder, and
+// the refused time range that the call reached, and that part, or the held time range
+// when the call reached none of it. A refused open reaches the nanosecond at its
+// start. It names the holder that controls the channel, or else the only holder, and
 // otherwise "a writer". The refusal matches control.ErrHeld and keeps the storage
 // refusal as its cause. A refused write or commit stays a validation error, and a
 // refused open or delete wraps control.ErrUnauthorized. It returns any other error
@@ -531,7 +531,11 @@ func (cs *controls) nameHolder(err error) error {
 	if !ok {
 		return err
 	}
-	return cs.name(err, held, held.Reached)
+	reached := held.Reached
+	if reached.IsZero() {
+		reached = held.TimeRange
+	}
+	return cs.name(err, held, reached)
 }
 
 // name names the holder of held, the refusal in err, as the holder of tr.
@@ -544,7 +548,7 @@ func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) e
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
-	// A refused commit stays a validation error, and a refused open or delete an
+	// A refused write or commit stays a validation error, and a refused delete an
 	// unauthorized one. Both carry control.ErrHeld, which the codec sends as their
 	// type, and keep the storage refusal as a secondary cause.
 	refusal := errors.Wrapf(

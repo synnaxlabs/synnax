@@ -458,7 +458,7 @@ var _ = Describe("A store from core/v0.61.4", func() {
 			for _, n := range retrieveSchematic(ctx, db, stored.Key).Nodes {
 				cfg, ok := n.Config.Variant.(schematic.SymbolNodeConfig)
 				Expect(ok).To(BeTrue())
-				nodes[cfg.Label.Label] = cfg
+				nodes[n.Name] = cfg
 			}
 			fixedRef := func(c color.Color) *servicecolor.Ref {
 				return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
@@ -543,7 +543,8 @@ var _ = Describe("A store from core/v0.62.0", func() {
 			symbol.Builtins(),
 			func(b symbol.Builtin, _ int) string { return b.Name },
 		)...)
-		var symbols []schematic.SymbolNodeConfig
+		light := symbol.RefVariant(symbol.BuiltinRef{Name: "light"})
+		var symbols, unlabeled []schematic.SymbolNodeConfig
 		nodes := map[string]schematic.SymbolNodeConfig{}
 		for _, n := range sc.Nodes {
 			cfg, ok := n.Config.Variant.(schematic.SymbolNodeConfig)
@@ -553,8 +554,14 @@ var _ = Describe("A store from core/v0.62.0", func() {
 			if ref, ok := cfg.Spec.Variant.(symbol.BuiltinRef); ok {
 				Expect(names.Contains(ref.Name)).To(BeTrue(), ref.Name)
 			}
+			// The label draws the name of its node.
+			Expect(cfg.Label.Text).To(BeEmpty())
+			Expect(cfg.Label.Hidden).To(BeFalse())
 			symbols = append(symbols, cfg)
-			nodes[cfg.Label.Label] = cfg
+			nodes[n.Name] = cfg
+			if n.Name == "" && cfg.Spec.Variant == light {
+				unlabeled = append(unlabeled, cfg)
+			}
 		}
 		Expect(symbols).To(HaveLen(len(stored.Nodes)))
 		match := func(label string) *symbol.Matcher {
@@ -603,13 +610,6 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(source("Manual enabled=True clickable=False")).
 			To(Equal(schematic.LocalSource{Value: 1}))
 		Expect(nodes["Manual enabled=False clickable=True"].Disabled).To(BeFalse())
-		light := symbol.RefVariant(symbol.BuiltinRef{Name: "light"})
-		unlabeled := lo.Filter(
-			symbols,
-			func(cfg schematic.SymbolNodeConfig, _ int) bool {
-				return cfg.Label.Label == "" && cfg.Spec.Variant == light
-			},
-		)
 		Expect(unlabeled).To(HaveLen(1))
 		onColor := func(key *enumeration.Key) (string, *servicecolor.Ref) {
 			GinkgoHelper()
@@ -681,6 +681,30 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(parents).To(Equal([]*string{
 			nil, new("locked"), new("locked"), nil, new("open"),
 		}))
+	})
+
+	It("Should name each node after its label and each line nothing", func(
+		ctx SpecContext,
+	) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("shared_points.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		Expect(lo.Map(sc.Nodes, func(n schematic.Node, _ int) string {
+			return n.Name
+		})).To(Equal([]string{
+			"Tank", "Vent A", "Vent B", "Vent C", "Drain A", "Drain B",
+		}))
+		tank, ok := sc.Nodes[0].Config.Variant.(schematic.TankNodeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(tank.Label.Text).To(BeEmpty())
+		Expect(tank.Label.Hidden).To(BeFalse())
+		for _, e := range sc.Edges {
+			Expect(e.Name).To(BeEmpty())
+		}
 	})
 
 	It("Should keep each line on the handle that it shares", func(ctx SpecContext) {

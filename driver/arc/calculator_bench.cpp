@@ -19,6 +19,7 @@
 #include "x/cpp/bench/bench.h"
 
 #include "driver/arc/calculator.h"
+#include "driver/arc/task.h"
 
 namespace driver::arc { namespace {
 /// @brief the first key of the channels in a frame that no calculation reads. No
@@ -67,7 +68,7 @@ Chain create_chain(const std::int64_t depth) {
             if (err) return {{}, err};
             std::vector<::arc::runtime::state::ChannelDigest> digests;
             for (const auto &c: channels)
-                digests.push_back({c.key, c.data_type, c.index, c.name});
+                digests.push_back(digest_of(c));
             return {digests, x::errors::NIL};
         },
         .report = [](const std::string &, const std::string &) {},

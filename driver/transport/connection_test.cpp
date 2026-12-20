@@ -198,6 +198,20 @@ TEST(Connections, RefuseOtherSettings) {
     ASSERT_NIL_P(acquire(connections, "dev", {{"baud_rate", 115200}}, device));
 }
 
+/// @brief it should open a live connection again with the opener of the last acquire.
+TEST(Connections, ReopenWithOpenerOfLastAcquire) {
+    const auto first = std::make_shared<Device>();
+    const auto last = std::make_shared<Device>();
+    Connections connections;
+    const auto conn = ASSERT_NIL_P(acquire(connections, "dev", {}, first));
+    ASSERT_EQ(ASSERT_NIL_P(acquire(connections, "dev", {}, last)), conn);
+    EXPECT_EQ(last->count(&Device::opens), 0);
+    conn->lock().fail(GONE);
+    ASSERT_EVENTUALLY_NIL(conn->lock().transport().second);
+    EXPECT_EQ(first->count(&Device::opens), 1);
+    EXPECT_EQ(last->count(&Device::opens), 1);
+}
+
 /// @brief it should report a device that an open fails to reach, with the error.
 TEST(Connections, ReportFailedOpen) {
     const auto device = std::make_shared<Device>();
@@ -409,6 +423,32 @@ TEST(Connection, ReportRetryTime) {
     Connection conn({.open = opener(device), .now = clock.func()});
     ASSERT_OCCURRED_AS_P(conn.lock().transport(), UNREACHABLE_ERROR);
     EXPECT_EQ(conn.retry_at(), clock.time + (250 * x::telem::MILLISECOND).chrono());
+}
+
+/// @brief it should keep an opener alive while it opens, and use the one that replaced
+/// it for the next open.
+TEST(Connection, ReplaceOpenerDuringOpen) {
+    const auto last = std::make_shared<Device>();
+    ManualClock clock;
+    Connection *live = nullptr;
+    auto held = std::make_shared<int>(0);
+    const std::weak_ptr<int> watch = held;
+    Connection conn(
+        {.open = [&, held = std::move(held)]()
+             -> std::pair<std::unique_ptr<Transport>, x::errors::Error> {
+             live->set_opener(opener(last));
+             EXPECT_FALSE(watch.expired());
+             return {nullptr, GONE};
+         },
+         .now = clock.func()}
+    );
+    live = &conn;
+    ASSERT_OCCURRED_AS_P(conn.lock().transport(), UNREACHABLE_ERROR);
+    EXPECT_TRUE(watch.expired());
+    EXPECT_EQ(last->count(&Device::opens), 0);
+    clock.advance(250 * x::telem::MILLISECOND);
+    ASSERT_NIL_P(conn.lock().transport());
+    EXPECT_EQ(last->count(&Device::opens), 1);
 }
 
 /// @brief it should make every task on a device wait out one shared backoff.

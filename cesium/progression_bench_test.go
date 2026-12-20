@@ -151,6 +151,7 @@ func writeClock(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	for s := range slices.Chunk(stamps, per) {
 		series := make([]telem.Series, len(keys))
 		series[0] = telem.NewSeries(s)
