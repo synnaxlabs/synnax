@@ -16,11 +16,11 @@ A Core's configuration becomes a tree of JSON files that a team keeps in Git. Th
 stays the truth: the Console and the files are two ways to edit it, and Git records
 history. A person applies files with `sy apply` or with Pull in the Console, after a
 plan that shows every change. Each project, and the Core-wide part, applies and records
-its commit alone, so teams that share one Core work apart. Files hold no keys: the Core
-matches a record by its folder and its name. Milestone 1 makes the whole configuration
-go through files and back. Milestone 2 puts a Git repository in the Core, so the Console
-can pull, commit, and push, and a range can record the commits in force while it was
-recorded.
+its commit alone, so teams that share one Core work apart. No file holds the key of its
+record: the Core matches a record by its folder and its name. Milestone 1 makes the
+whole configuration go through files and back. Milestone 2 puts a Git repository in the
+Core, so the Console can pull, commit, and push, and a range can record the commits in
+force while it was recorded.
 
 ## 1 Motivation
 
@@ -39,10 +39,11 @@ stand must not reach the others.
 
 ## 2 Vocabulary
 
-- **Configuration**: The records a person sets up for a Core: channels, devices, tasks,
-  Arc programs, views, enumerations, named colors, custom symbols, ICDs, labels, roles,
-  policies, and secret names. Not ranges, statuses, recorded data, users, API keys,
-  secret values, or hardware facts that the Driver finds.
+- **Configuration**: The records a person sets up for a Core: channels, calculations,
+  devices, tasks, Arc programs, views, shared panels, enumerations, named colors, custom
+  symbols, ICDs, labels, roles, policies, certificates, and secret names. Not ranges,
+  statuses, recorded data, users, API keys, secret values, or hardware facts that the
+  Driver finds.
 - **Tier**: Whether a record belongs to one project or to the whole Core (Core-wide).
 - **Unit**: One project, or the Core-wide part. The unit of apply and of commit.
 - **Tree**: The folder of files that holds a Core's configuration.
@@ -63,7 +64,8 @@ stand must not reach the others.
    by a person's action after a plan. Nothing pulls, applies, commits, or deploys on its
    own.
 3. **Names in files, keys in the Core**: A file names each record by its folder and
-   name, and each link by path or name (stored-data principle 11.3).
+   name, and each link by path or name (stored-data principle 11.3). Only the parts
+   inside a record keep their keys (§4.0).
 4. **Links go one way**: A project record points at its own project or at Core-wide
    records. A Core-wide record points only at Core-wide records (architecture principle
    1, applied to data).
@@ -92,37 +94,68 @@ projects/stand_3/tasks/daq_analog_read.json
 projects/stand_3/arc/pressure_interlock.json
 projects/stand_3/arc/pressure_interlock.arc
 projects/stand_3/schematics/overview.json
+projects/stand_3/panels/operations.json
 ```
 
-- **One file per record**: Folders in the tree are the record's folders in the Core. A
-  channel folder is one `channels.json`, since a folder can hold thousands of channels.
-  An Arc program keeps its source in its own `.arc` file.
+- **One file per record**: Folders in the tree are the record's folders in the Core.
+  Some types differ. A channel folder is one `channels.json`, since a folder can hold
+  thousands of channels, and a palette is one `colors.json`. A calculation sits in the
+  entry of its output channel, since it has no name or folder of its own
+  (`schemas/synnax/calculation.oracle:141-144`). An Arc program in text mode keeps its
+  source in its own `.arc` file. An ICD file names its enumerations by path and carries
+  none, although an ICD export carries them today.
 - **File names**: The record's `name`, folded to lowercase (`filename.Fold`), then made
   safe for a disk (`filename.Sanitize`). Two names that give one file name get a suffix
   from `imex.Claims` (`core/pkg/service/imex/bundle.go:52`). `Claims` keeps the case of
   a name today, so the fold is NEW. It adds no clash, since `Claims` already folds names
   to compare them. The two files of an Arc program share one claimed name. The file name
   is for the disk. The `name` inside the file is the identity.
-- **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and every
-  field written. The same records always give the same bytes, so Git shows only real
-  changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the format
-  version.
+- **Folder names**: A folder's name takes the same form on disk. When that changes the
+  name, the folder holds a `folder.json` with its true `name`. So a folder `Pressure`
+  does not come back as `pressure`, which would break the paths in Arc text. A folder
+  with no records is not in the tree, and an apply that empties a folder deletes it.
+- **Keys**: No file holds the key of its record. A part inside a record, such as a task
+  entry, a schematic node, or an ICD message, keeps its key, as an ICD import does today
+  (`core/pkg/service/icd/imex.go:92-94`). So a binding that names an ICD message by key
+  still finds it (`schemas/synnax/mqtt_broker.oracle:93`). The Core gives a key to a
+  part that a person writes with none, and a missing key alone is never a change.
+- **Format**: JSON in one fixed form: snake_case fields, a fixed field order, and
+  defaults written out. The same records always give the same bytes, so Git shows only
+  real changes. Oracle generates a JSON Schema for editors. `synnax.json` holds the
+  format version.
 - **Type**: Each file carries the `type` of its record, as an export does today
   (`core/pkg/service/imex/imex.go:119`). A device file needs it most, since `devices/`
   holds every device type.
-- **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, and the
-  hardware facts of §4.3.
+- **Fields that people set**: A file holds only these. The schema marks each field that
+  stays in the Core. These are a rack, a field that the Driver or the Core writes, such
+  as a task's `config_hash` (`schemas/synnax/task.oracle:97`), and a link to a record
+  outside the tree, such as the ranges of a line plot
+  (`schemas/synnax/lineplot.oracle:254`) or the status of a PagerDuty alert
+  (`schemas/synnax/pagerduty.oracle:23`). Export leaves a marked field out, and apply
+  keeps the record's value, so it never shows as a change or a conflict. The plan lists
+  each marked link that a new record starts without. Wiring is never marked, even where
+  a deploy wrote it, as on a CAN bus (`schemas/synnax/can_bus.oracle:184-195`). The mark
+  is NEW. Its nearest analog is `@go wire omit`, which keeps a secret's value off the
+  wire.
+- **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
+  person can edit one (stored-data principle 10.14). Its file holds its shipped name in
+  `builtin` and matches by it, so a renamed one is not created twice. A built-in color
+  stays Core-wide. Built-in roles and policies are not in the tree, since the Core
+  refuses a change to them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
+- **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
+  panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
+  built-in channels, built-in roles and policies, and the hardware facts of §4.3.
 
 ### 4.1 Projects and tiers
 
-| Type                                             | Tier                      |
-| ------------------------------------------------ | ------------------------- |
-| Views (schematic, line plot, log, table)         | One project, or Core-wide |
-| Tasks and Arc programs                           | One project, or Core-wide |
-| Channels and channel folders                     | One project, or Core-wide |
-| Devices                                          | One project, or Core-wide |
-| Enumerations, named colors, custom symbols, ICDs | One project, or Core-wide |
-| Racks, ranges, labels, secrets, access records   | Always Core-wide          |
+| Type                                                         | Tier                      |
+| ------------------------------------------------------------ | ------------------------- |
+| Views (schematic, line plot, log, table), shared panels      | One project, or Core-wide |
+| Tasks; Arc programs, modules, and directories                | One project, or Core-wide |
+| Channels and channel folders                                 | One project, or Core-wide |
+| Devices                                                      | One project, or Core-wide |
+| Enumerations, named colors, custom symbols, ICDs             | One project, or Core-wide |
+| Racks, ranges, labels, secrets, certificates, access records | Always Core-wide          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
 field, apart from the record's `group` placement (stored-data principle 10.9). Views
@@ -144,8 +177,9 @@ with it.
 
 A record with no project is Core-wide, so every existing task, Arc program, channel,
 device, and shared item starts Core-wide. A device that the Driver finds starts
-Core-wide, and a person moves it into a project. A project filters lists in the Console,
-but never hides a running task.
+Core-wide, and a person moves it into a project. A move between tiers needs write access
+to both the project and the Core-wide part. A project filters lists in the Console, but
+never hides a running task.
 
 ### 4.2 Paths, names, and links
 
@@ -155,7 +189,9 @@ path of a project channel starts at its project's channel tree. `pressure.pt_01`
 program in the project names a path in the project's path space, with no prefix and no
 search order. Arc text and calculations in a project resolve in the same path space, so
 the channel resolver (`core/pkg/service/channel/resolver`) takes the unit of the record
-that it compiles.
+that it compiles. The path of an Arc module, such as `filters.lowpass`, works the same
+way. Module paths have one root for the whole Core today
+(`core/pkg/service/arc/modules.go:54-78`), so two projects could not each hold one.
 
 **Two keys gain the owner**: The sibling index and the tombstone index both key a path
 by its folder and name, with the zero key at the top
@@ -181,62 +217,85 @@ units hold fails and names both, as RFC 0120 §4.9 item 4 does for a channel pat
 device path. A client names a project to get one match (Phase 6).
 
 **One owner for each top-level name**: The Core refuses a create, rename, or move that
-would give a project and the Core-wide tier the same top-level channel folder or channel
-name. The error names the project. So in one project's path space, the first segment of
-a path names one tier, and a path names at most one channel. Two projects may hold the
-same path.
+would give a project and the Core-wide tier the same top-level name for two folders of
+one tree, or for two records of one type. The error names the project. So in one
+project's path space, the first segment of a path names one tier, and a path names at
+most one record of a type. Two projects may hold the same path. The rule covers every
+two-tier type, since a file names channels, modules, shared items, and views by path.
 
 **The tier check**: A Gorp unique index maps one value to one entry
 (`gorp/unique.go:79`), so it cannot say "a Core-wide name clashes with every project,
 and projects never clash with each other". The tier check is NEW: the scoped unique
 check that RFC 0120 §4.9 item 4 asks for. It keeps the owners of each name, and refuses
 a write when the same owner or the other tier holds the name. Its nearest analog is the
-unique index. Top-level channel names and device names use the same check.
+unique index. Top-level names and device names use the same check.
 
 **Device names**: A device name is unique in its project's path space: two projects may
 each hold `mod1`, but `mod1` cannot be both a project device and a Core-wide device. RFC
 0120 §4.9 item 4 says the same, and no built code enforces it yet (only `serial` has a
 unique index). The tier check enforces it. A search across the Core shows the project
-beside each device.
+beside each device. An NI scan names a device after its model
+(`driver/ni/scan_task.cpp:112`), and one refused record stops the whole batch of a scan
+(`driver/common/sync.h:339-349`). So a scan asks the Core for the first free name, and a
+second `NI 9205` becomes `NI 9205 (1)`.
 
 **Unique names in a folder**: A file matches its record by folder and name, so every
-type in the tree needs a unique name in its folder. Today only channels and channel
-folders have one (`@group namespaced`, `schemas/synnax/channel.oracle:120-126`). The
-names of tasks, Arc programs, views, enumerations, named colors, custom symbols, and
-ICDs become unique in their folder, or in their unit when the type has no folder.
-Labels, roles, policies, secret names, and projects become unique in the Core. A
-migration at Core start renames each duplicate with a numbered suffix and reports the
-renames in one status.
+type in the tree needs a unique name in its folder. Today channels, channel folders, and
+Arc programs have one (`schemas/synnax/channel.oracle:120-126`,
+`core/pkg/service/arc/placement.go:154-196`). The names of tasks, views, panels,
+enumerations, named colors, custom symbols, and ICDs become unique in their folder, or
+in their unit when the type has no folder. Labels, roles, policies, secrets,
+certificates, and projects become unique by name in the Core. A migration at Core start
+renames each duplicate, devices included, with a numbered suffix and reports the renames
+in one status.
 
 **Links go one way**: A project record points at its own project's records or at
 Core-wide records. A Core-wide record points only at Core-wide records. Nothing points
-from one project into another. Access policies and ranges are not configuration, and
-they may point anywhere. Gorp checks this rule in the write, beside the unique and
-acyclic checks (`gorp/reference.go:116-129`). The schema marks each record's owner field
-and each link that the rule covers, so Gorp knows owners, not projects. A move between
-tiers that would break the rule is refused, and the plan lists the links in the way.
+from one project into another. Two types may point anywhere: a range, which is not
+configuration, and an access policy, which controls access to the records that it names.
+A policy's file names each record by type, project, and path. On a rebuilt Core, the
+Core-wide part applies before the projects exist. So its plan leaves out each policy
+that names a missing record and lists it, and the next Core-wide apply creates it. Gorp
+checks this rule in the write, beside the unique and acyclic checks
+(`gorp/reference.go:116-129`). The schema marks each record's owner field and each link
+that the rule covers, so Gorp knows owners, not projects. A move between tiers that
+would break the rule is refused, and the plan lists the links in the way.
 
 ### 4.3 Devices and wiring
 
-A device file holds every field that people set, and no field that the Driver writes.
-Devices come in two kinds:
+A device file holds the fields that people set (§4.0). Devices come in two kinds:
 
-| Kind                | Types                                                                              | In the file                                                                                        | Only in the Core                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                          | Name, identifier, folder, wiring, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, ports, and all else that a scan reads |
-| Set up by a person  | CAN bus, HTTP, Kafka, Modbus, MQTT, OPC UA, serial port, Sift, TCP, UDP, WebSocket | Name, folder, wiring, and the connection, with each secret by name                                 | Rack                                                                                      |
+| Kind                | Types                                                                              | In the file                                                                                                            | Only in the Core                                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Found by the Driver | NI chassis and device, LabJack, EtherCAT master and slave                          | Name, identifier, folder if the type has one, wiring, and settings such as the startup parameters of an EtherCAT slave | Rack, serial, model, resource name, alias, chassis, the port list of a scan, and all else that a scan reads |
+| Set up by a person  | CAN bus, HTTP, Kafka, Modbus, MQTT, OPC UA, serial port, Sift, TCP, UDP, WebSocket | Name, folder if the type has one, wiring, and the connection, with each secret and certificate by name                 | Rack, and the server trust of an OPC UA server                                                              |
 
 The Driver keeps the first kind in step with its scans, and writes only the fields in
-the last column (`driver/common/sync.h:86-91`). No scan finds the second kind.
+the last column (`driver/common/sync.h:86-91`). No scan finds the second kind, but the
+Driver writes two fields of an OPC UA server:
+
+- **Server trust**: With `first_use`, the Driver pins the first certificate that the
+  server shows (`schemas/synnax/opcua_server.oracle:82-96`). The pin is this Core's own
+  record of the server, as `known_hosts` is for SSH. So the whole `server_trust` field
+  stays in the Core. A server created from a file starts at `first_use`. An apply that
+  changes the address keeps the pin, so the Driver refuses another server until a person
+  resets the trust.
+- **Unresolved bindings**: A binding that names its namespace by index waits in
+  `unresolved` until the Driver moves it into `reads` or `writes`. A person made it, so
+  the file holds it. When the file has a channel's binding in `unresolved` and the Core
+  has that channel's binding resolved, the two are equal, and the next export writes the
+  resolved one.
 
 ```json
 // projects/stand_3/devices/mod1.json
 { "type": "ni_device", "name": "Mod1", "identifier": "S3M1",
-  "analog_input": { "0": "pressure.pt_01", "1": "pressure.pt_02" } }
+  "analog_input": { "index": "pressure.time",
+    "channels": { "0": "pressure.pt_01", "1": "pressure.pt_02" } } }
 
 // projects/stand_3/tasks/daq_analog_read.json, one entry
-{ "type": "ai_voltage", "device": "Mod1", "port": 0,
-  "range": { "lower": 0, "upper": 10 }, "scale": { "type": "linear", "slope": 50 } }
+{ "type": "ai_voltage", "key": "ai_0", "device": "Mod1", "port": 0,
+  "range": { "lower": 0, "upper": 10 },
+  "custom_scale": { "type": "linear", "slope": 50 } }
 ```
 
 - **Wiring lives on the device**: The device maps each port, or each Modbus location, to
@@ -249,16 +308,36 @@ the last column (`driver/common/sync.h:86-91`). No scan finds the second kind.
   folder that the step proposes. A task entry for a port with no wiring gets a channel
   from the same step, in a folder at the root of the device's owner (RFC 0120 §4.9 item
   3). The next export writes each one into its folder file and into the device's wiring.
+  The plan lists each new channel, so a typing mistake shows before the apply.
+  Stored-data principle 11.3 fails on an unknown path instead. This is a departure, so
+  that a person can wire new hardware in one file. When the device is Core-wide, its new
+  channel and wiring are Core-wide changes, so a project apply names them and stops
+  (§4.4).
 - **A found device with no record**: The Core never creates one from a file. An NI
   device, for example, requires a rack, a model, and a resource name
   (`schemas/synnax/ni_device.oracle:31`), and only a scan knows them. On a rebuilt Core
   or after a copy, the plan lists each such file, and a person matches it once to a
   Core-wide device that the Driver found. The apply writes the file's fields to that
-  record and moves it into the unit. The Console may suggest a match by device type and
-  port count.
+  record and moves it into the unit. That move needs access to both tiers (§4.1). A
+  person without it leaves the device out, or asks someone who has it to move the device
+  first. The plan then matches the file to that project device. The Console may suggest
+  a match by device type and port count.
 - **A set-up device with no record**: The apply creates it from the file. Its rack is
   required too (`schemas/synnax/modbus_server.oracle:425`), so a person picks the rack
   in the plan. A Core with one rack needs no pick.
+- **Secrets and certificates**: Each has two sources, the Core or a file on a rack. The
+  file of a stored secret holds its name and no value. When the Core lacks that secret,
+  the plan names it, and a person creates it before the apply. The file of a stored
+  certificate holds its public chain, and its private key as the name of a secret. For a
+  secret or a certificate in a file on a rack, the tree holds the name of that file,
+  never its contents, and a person picks the rack in the plan, as for a set-up device. A
+  certificate that only a pin uses is not in the tree.
+- **The rack of a task**: No file names a rack, because a rack has no stable name: the
+  Driver names a new one after its computer (`driver/rack/remote.cpp:71-72`). A task
+  stays on the rack that it has. A new task goes to the rack of its device. A new task
+  with no device, such as the task of an Arc automation, goes to the Core's only rack,
+  or a person picks one in the plan. That task has no file of its own: the Arc file
+  holds its settings, such as auto start and performance.
 - **Left out**: A person may leave a device out, such as a module that is not connected
   yet. The apply then skips the device and the tasks that use it, and stores nothing for
   them. Each later plan lists them again (§4.4).
@@ -268,6 +347,11 @@ the last column (`driver/common/sync.h:86-91`). No scan finds the second kind.
 `sy apply projects/stand_3` applies one project. `sy apply .` applies the Core-wide
 part.
 
+- **Finding the project**: The `name` in `project.json` finds the project. When no
+  project has that name, as after a rename in the Console or in the file, the plan asks:
+  create a project, or pick the one that the files belong to. A path with no
+  `project.json` is an error, so no apply deletes a project. `project.json` also holds
+  the folder that the project sits in.
 - **Three trees**: An apply reads the unit's files at the commit last applied (the
   base), the unit's files now (the target), and the Core's records. A record changed
   only in the files takes the file. A record changed only in the Core keeps the Core's
@@ -278,7 +362,12 @@ part.
 - **A file with no record**: When the base and the target hold the same file but the
   Core has no record, a person deleted the record in the Console, or left it out of an
   earlier apply (§4.3). The plan lists it and leaves it out by default, and a person can
-  create or match it there.
+  create or match it there. It does the same when the file changed since the base, and
+  marks a conflict. A person can also pair the file with a record that has no file,
+  which is how a file finds a record that was renamed in the Console.
+- **Export with a missing record**: Export and the commit dialog list each file with no
+  record, and keep it. They delete it only when a person says so, since the record may
+  be one that the Console deleted or one that an apply left out.
 - **Base files**: In milestone 1 the Core holds no repository. `sy apply` reads the base
   from the checkout's Git at the unit's stored commit, sends the base and the target,
   and the Core makes the plan. In milestone 2 the Core reads both from its own
@@ -300,8 +389,10 @@ part.
   folder and name first. A base file and a target file that both have no pair, at one
   path, are a rename. So a suffix that moves is never a rename: when `Mod1` is deleted,
   `mod1 (1).json` becomes `mod1.json`, and `mod1` still pairs with itself. In a
-  `channels.json`, one entry that is gone and one new entry that differ only in the name
-  are a rename. When more than one pair fits, or when a file also moves, the plan shows
+  `channels.json` or a `colors.json`, one entry that is gone and one new entry that
+  differ only in the name are a rename. When one folder is gone and one new folder holds
+  the same names, or when the `name` in a `folder.json` changes, the plan shows one
+  folder rename. When more than one pair fits, or when a file also moves, the plan shows
   a delete and a create with a "Pair as rename" choice.
 - **Deletes**: Apply deletes a record only when its file was in the base and is gone
   now. A record with no file is kept. A delete of a record changed in the Core since the
@@ -309,7 +400,8 @@ part.
   removes recorded data needs its own yes.
 - **Units**: Each unit records the commit it last applied. A project apply that needs a
   Core-wide change names it and stops, and a person with Core-wide access applies the
-  Core-wide part first.
+  Core-wide part first. The one exception is a match that moves a found device into the
+  project (§4.3), for a person with access to both tiers.
 - **One transaction**: A unit applies in one Gorp transaction, so one bad record stops
   the whole unit. The channel writer takes a `gorp.Tx` today
   (`core/pkg/service/channel/service.go:369`).
@@ -328,19 +420,22 @@ plan lists each copied device, and a person matches it to found hardware on the 
 once (§4.3). A device that a person set up travels with its connection, which still
 points at the source's equipment. So the plan shows each copied connection, and a person
 confirms or changes it before the copy applies. Racks, hardware facts, and secret values
-never travel. The copy binds secrets by name, and the plan lists each one with no match.
-An Arc program names its rack by hostname.
+never travel. The copy binds secrets and certificates by name. The plan lists each link
+with no match on the target, such as a secret or a Core-wide channel.
 
-A copy carries each custom symbol, named color, and enumeration that its views use. On
-the target, a missing one is created. One at the same path with other contents keeps the
-target's version by default, and the plan offers the copied one with its uses. This
-departs from RFC 0114's rule that a schematic import carries no symbols, because a
-copied view with missing symbols is broken.
+A copy carries each custom symbol, named color, and enumeration that its views use. A
+copy of a whole tree keeps the tier of each one. A copy of one project makes each one a
+record of the new project, so it needs no Core-wide access. On the target, a missing one
+is created. One at the same path with other contents keeps the target's version by
+default, and the plan offers the copied one with its uses. This departs from RFC 0114's
+rule that a schematic import carries no symbols, because a copied view with missing
+symbols is broken.
 
 ### 4.6 Ranges and old versions
 
 A person attaches the commit of every unit to a range. At attach, the Core warns when a
-deployed task or Arc program differs from its commit.
+deployed task or Arc program differs from its commit. It also warns for each unit that
+has no stored commit, or whose records differ from it, as they do before a push.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -351,10 +446,11 @@ A restore applies the old files as a new target through the plan, so it can conf
 refuse, or be canceled like any apply. Only a restore that applies makes a commit,
 "Restored X from Y", after its transaction commits. A restore that fails makes none, so
 no later push carries it. If the Core stops between the two, the restored records show
-as changes that a person can commit. The stored commit then moves as after any commit
-from the Console (§4.7). A restored record other than a channel gets a new key (§6.16),
-and the key of a restored channel is open (§7). Running tasks change only on a deploy.
-Old files lift through every later format migration.
+as changes that a person can commit. A restore leaves the unit's stored commit as it
+was, and only a push moves it (§4.7). So the next pull sees the restored records as
+Console edits and keeps them. A restored record other than a channel gets a new key
+(§6.16), and the key of a restored channel is open (§7). Running tasks change only on a
+deploy. Old files lift through every later format migration.
 
 At attach, the Core fetches each commit that it does not hold and keeps a Git ref to it,
 so a later squash merge or a deleted branch does not lose it. The attach warns when it
@@ -378,7 +474,8 @@ Milestone 2 adds a Git repository to the Core.
   commit at the same moment make two commits in order.
 - **Fetch**: The Core fetches about every 60 s to show new commits for each unit. A
   fetch changes no records and no running tasks.
-- **Pull**: A person pulls one unit. The Core shows the plan of §4.4, then applies.
+- **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
+  follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
   check box. A commit names the signed-in Synnax user as its author. A push is a
   separate action. When the branch is protected, the commit goes to a new branch, and
@@ -389,8 +486,9 @@ Milestone 2 adds a Git repository to the Core.
   of the remote's.
 - **The stored commit after a push**: When a push reaches the branch that the Core
   follows, the pushed commit becomes the unit's stored commit, if the branch held no
-  other change to the unit since the stored one. A range attached next then holds it. In
-  every other case the stored commit stays: before the push, while a pull request is
+  other change to the unit since the stored one. For a unit with no stored commit, this
+  holds when the branch had no files of the unit. A range attached next then holds it.
+  In every other case the stored commit stays: before the push, while a pull request is
   open, and when the branch held another change. The next pull then keeps the Console
   edits that are not on the branch, since only the Core changed them. It finds the
   merged ones equal, so they do not conflict. If the stored commit moved before the
@@ -402,51 +500,54 @@ Milestone 2 adds a Git repository to the Core.
 
 ## 5 Implementation phases
 
-27 PRs: 20 for milestone 1 and 7 for milestone 2. Phases 1 to 10 change the Core's
-records and rules, and each is useful alone. Phases 11 to 20 build the tree. Phases 5,
+28 PRs: 21 for milestone 1 and 7 for milestone 2. Phases 1 to 10 change the Core's
+records and rules, and each is useful alone. Phases 11 to 21 build the tree. Phases 5,
 6, and 7 go in that order for a reason: paths gain an owner, then clients can name a
 project, then a channel can sit in one. So no release between them holds a path that a
-client cannot name. Phase 16 adds the record of §6.15.
+client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark of
+§4.0 and the fold in `Claims`. Phase 12 also writes calculations and `folder.json`, and
+Phase 15 writes `project.json` and `synnax.json`.
 
 Phase 13 also needs RFC 0120 Phase 54, which makes a task's channels in a folder at the
 root of the device's owner (RFC 0120 §4.9 item 3). If Phase 54 lands first, Phase 7 here
 passes the device's project to it. If Phase 7 lands first, Phase 54 does.
 
 Compatibility: the new `project` fields are optional, so stored records upgrade as
-Core-wide records. Phase 10 migrates duplicate names at Core start. Bundles from v0.62
-hold keys, and they still import as copies through the legacy path. The path format of
-SY-6540 (#10874) shipped in no stable release, so Phase 12 may change it. Phase 19 adds
-specs that apply a tree from the last stable release.
+Core-wide records. Phases 8 and 10 migrate duplicate names at Core start. Bundles from
+v0.62 hold keys, and they still import as copies through the legacy path. The path
+format of SY-6540 (#10874) shipped in no stable release, so Phase 12 may change it.
+Phase 20 adds specs that apply a tree from the last stable release.
 
-| Phase | Scope                                                    | Touches                                                                                                                                      | Depends on               |
-| ----- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 1     | Write the same bytes on every export                     | `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                 | -                        |
-| 2     | Add a project to tasks and Arc, and plan project deletes | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact`        | -                        |
-| 3     | Add an optional project to every typed device            | `schemas/synnax`, `core/pkg/service`                                                                                                         | -                        |
-| 4     | Add an optional project to shared items                  | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`              | -                        |
-| 5     | Key channel paths and tombstones by their owner          | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                | -                        |
-| 6     | Name a project in a channel lookup from every client     | `core/pkg/api`, `client/ts/src`, `client/py/synnax`, `client/cpp`, `console/src`                                                             | 5                        |
-| 7     | Put channels in projects                                 | `schemas/synnax/channel.oracle`, `core/pkg/service/channel`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `client/ts/src/channel` | 2, 5, 6                  |
-| 8     | Keep device names unique in a project's path space       | `schemas/synnax`, `core/pkg/service`                                                                                                         | 3, 5                     |
-| 9     | Refuse links from one project into another               | `gorp`, `oracle`, `schemas/synnax`                                                                                                           | 2, 3, 4, 7               |
-| 10    | Keep record names unique in their folder or unit         | `schemas/synnax`, `core/pkg/service`                                                                                                         | 2, 4                     |
-| 11    | Match files by folder and name in the import plan        | `core/pkg/service/imex`                                                                                                                      | 1                        |
-| 12    | Export and import channel folder files                   | `core/pkg/service/channel`, `core/pkg/service/imex`                                                                                          | 7, 11                    |
-| 13    | Export and import device files with wiring               | `core/pkg/service`, `core/pkg/service/imex`                                                                                                  | 3, 7, 8, 11              |
-| 14    | Write files for labels, shared items, access, secrets    | `core/pkg/service`, `core/pkg/service/imex`                                                                                                  | 4, 11                    |
-| 15    | Carry shared records in a copy                           | `core/pkg/service/imex`, `console/src`                                                                                                       | 14                       |
-| 16    | Store the commit that each unit last applied             | `schemas/synnax`, `core/pkg/service`                                                                                                         | 2                        |
-| 17    | Plan and apply one unit with renames and deletes         | `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                 | 7, 9, 10, 12, 13, 14, 16 |
-| 18    | Apply and export a tree from `sy` and the clients        | `client/py/synnax/cli`, `client/py/synnax/imex`, `client/ts/src/imex`                                                                        | 17                       |
-| 19    | Lift tree files through every format migration           | `core/pkg/service/imex`                                                                                                                      | 17                       |
-| 20    | Generate a JSON Schema for each tree file                | `oracle/plugin`, `schemas/synnax`                                                                                                            | 12, 13, 14               |
-| 21    | Keep a Git repository in the Core                        | `core/pkg/service/git`, `schemas/synnax`                                                                                                     | 17                       |
-| 22    | Connect the Core to a Git host with a scoped credential  | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                             | 21                       |
-| 23    | Show how far each unit is behind Git                     | `core/pkg/service/git`, `console/src`                                                                                                        | 22                       |
-| 24    | Pull a unit through the plan in the Console              | `console/src`, `core/pkg/api/imex`                                                                                                           | 23                       |
-| 25    | Commit and push changed records from the Console         | `core/pkg/service/git`, `console/src`                                                                                                        | 22                       |
-| 26    | Attach the commit of every unit to a range               | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                     | 16, 21                   |
-| 27    | Open and restore an old version                          | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                               | 24, 25, 26               |
+| Phase | Scope                                                     | Touches                                                                                                                                                                      | Depends on                   |
+| ----- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 1     | Write the same bytes on every export                      | `oracle`, `schemas/synnax`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                     | -                            |
+| 2     | Add a project to tasks and Arc, and plan project deletes  | `schemas/synnax/task.oracle`, `schemas/synnax/arc.oracle`, `schemas/synnax/arc_directory.oracle`, `core/pkg/service/task`, `core/pkg/service/arc`, `core/pkg/service/impact` | -                            |
+| 3     | Add an optional project to every typed device             | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | -                            |
+| 4     | Add an optional project to shared items                   | `schemas/synnax/enumeration.oracle`, `schemas/synnax/color.oracle`, `schemas/synnax/symbol.oracle`, `schemas/synnax/icd.oracle`                                              | -                            |
+| 5     | Key channel paths and tombstones by their owner           | `gorp`, `schemas/synnax/channel.oracle`, `core/pkg/service/group`, `core/pkg/service/channel`                                                                                | -                            |
+| 6     | Name a project in a channel lookup from every client      | `core/pkg/api`, `client/ts/src`, `client/py/synnax`, `client/cpp`, `console/src`                                                                                             | 5                            |
+| 7     | Put channels in projects                                  | `schemas/synnax/channel.oracle`, `core/pkg/service/channel`, `core/pkg/service/arc`, `core/pkg/service/calculation`, `client/ts/src/channel`                                 | 2, 5, 6                      |
+| 8     | Keep device names unique in a project's path space        | `schemas/synnax`, `core/pkg/service`, `driver/common`, `driver/ni`                                                                                                           | 3, 5                         |
+| 9     | Refuse links from one project into another                | `gorp`, `oracle`, `schemas/synnax`                                                                                                                                           | 2, 3, 4, 7                   |
+| 10    | Keep record names unique in their folder or unit          | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | 2, 4, 5                      |
+| 11    | Match files by folder and name in the import plan         | `core/pkg/service/imex`                                                                                                                                                      | 1                            |
+| 12    | Export and import channel folder files                    | `core/pkg/service/channel`, `core/pkg/service/calculation`, `core/pkg/service/imex`                                                                                          | 7, 11                        |
+| 13    | Export and import device files with wiring                | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                  | 3, 7, 8, 10, 11              |
+| 14    | Write files for labels, shared items, access, credentials | `core/pkg/service`, `core/pkg/service/imex`                                                                                                                                  | 4, 10, 11                    |
+| 15    | Write files for tasks, Arc, views, panels, and projects   | `core/pkg/service`, `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                             | 2, 7, 10, 11, 13, 14         |
+| 16    | Carry shared records in a copy                            | `core/pkg/service/imex`, `console/src`                                                                                                                                       | 14, 15                       |
+| 17    | Store the commit that each unit last applied              | `schemas/synnax`, `core/pkg/service`                                                                                                                                         | 2                            |
+| 18    | Plan and apply one unit with renames and deletes          | `core/pkg/service/imex`, `core/pkg/api/imex`                                                                                                                                 | 7, 9, 10, 12, 13, 14, 15, 17 |
+| 19    | Apply and export a tree from `sy` and the clients         | `client/py/synnax/cli`, `client/py/synnax/imex`, `client/ts/src/imex`                                                                                                        | 18                           |
+| 20    | Lift tree files through every format migration            | `core/pkg/service/imex`                                                                                                                                                      | 18                           |
+| 21    | Generate a JSON Schema for each tree file                 | `oracle/plugin`, `schemas/synnax`                                                                                                                                            | 12, 13, 14, 15               |
+| 22    | Keep a Git repository in the Core                         | `core/pkg/service/git`, `schemas/synnax`                                                                                                                                     | 18                           |
+| 23    | Connect the Core to a Git host with a scoped credential   | `core/pkg/service/git`, `core/pkg/service/secret`, `console/src`                                                                                                             | 22                           |
+| 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `console/src`                                                                                                                                        | 23                           |
+| 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                           | 24                           |
+| 26    | Commit and push changed records from the Console          | `core/pkg/service/git`, `console/src`                                                                                                                                        | 23                           |
+| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                     | 17, 23                       |
+| 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `console/src`                                                                                                               | 25, 26, 27                   |
 
 ## 6 Resolved decisions
 
@@ -456,17 +557,17 @@ specs that apply a tree from the last stable release.
    two-way, as this design is: "Each repository resource creates bidirectional
    synchronization". The cost is real: the Core and Git can differ, so the Console shows
    the distance.
-2. **No keys in files**: Keys in files (an earlier lock, replaced) let an apply update
-   by key, but a hand-written file cannot know a key, and a copy to a second Core must
-   strip them. RFC 0052 already exports channels by path (#10874). Names unique in their
-   folder make the name enough. The cost: a rename in a file needs the base commit to
-   find the record (§4.4). The Git prototype (PR #5350, closed unmerged) kept keys in
+2. **No record keys in files**: Keys in files (an earlier lock, replaced) let an apply
+   update by key, but a hand-written file cannot know a key, and a copy to a second Core
+   must strip them. RFC 0052 already exports channels by path (#10874). Names unique in
+   their folder make the name enough. The cost: a rename in a file needs the base commit
+   to find the record (§4.4). The Git prototype (PR #5350, closed unmerged) kept keys in
    files.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Core-wide-only records let one team's change reach every stand. Two tiers
-   serve both, at the cost of an optional `project` field on tasks, Arc programs,
-   channels, enumerations, named colors, custom symbols, ICDs, and every typed device.
-   Views have the field today.
+   serve both, at the cost of an optional `project` field on tasks, Arc programs and
+   directories, channels, enumerations, named colors, custom symbols, ICDs, and every
+   typed device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A Core-wide view of Core-wide channels serves a site overview.
@@ -527,7 +628,7 @@ specs that apply a tree from the last stable release.
 
 ## 7 Open questions
 
-1. **The Git library**: The Core has no Git library today (`core/go.mod`). Phase 21
+1. **The Git library**: The Core has no Git library today (`core/go.mod`). Phase 22
    picks one by measuring a fetch and a commit on a tree of 10,000 channels. The Git
    prototype used go-git, with no Git binary, so go-git is measured first.
 2. **Branches**: A Core follows one branch at a time, and branches are changes, not
@@ -544,7 +645,7 @@ specs that apply a tree from the last stable release.
   change to each stand's files. A later design decides how templates work.
 - **Console screens for tiers and history**: How the Console shows a record's tier,
   moves a record between tiers, and shows history gets its own UI design before Phases 2
-  to 7 reach the Console and before Phase 27.
+  to 7 reach the Console and before Phase 28.
 - **The shape of client project scoping**: How a client, a script, and the Console name
   a project for a lookup, a writer, or a streamer gets its own design with the Console
   screens. Phase 6 builds it, before a channel can sit in a project (Phase 7).
