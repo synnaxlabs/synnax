@@ -264,9 +264,14 @@ describe("StreamMultiChannelLog", () => {
     const core = createCore();
     const [a] = core.data.map((c) => c.key);
     const statuses: cstatus.Crude[] = [];
-    // The reads bring no time.
+    // The reads bring no time, and a read of the clock brings no samples.
     const client = connect(core, {
-      readLatest: async (keys, count, tr) => core.readLatest(keys, count, tr),
+      readLatest: async (keys, count, tr) =>
+        core.readLatest(
+          keys.filter((key) => key !== core.index.key),
+          count,
+          tr,
+        ),
     });
     const log = open(
       core,
@@ -1187,11 +1192,16 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const statuses: cstatus.Crude[] = [];
       let calls = 0;
-      // The reads bring no time, so the samples wait for one until the log drops them.
+      // The reads bring no time, and a read of the clock brings no samples, so the
+      // samples wait for one until the log drops them.
       const client = connect(core, {
         readLatest: async (keys, count, tr) => {
           calls++;
-          return core.readLatest(keys, count, tr);
+          return core.readLatest(
+            keys.filter((key) => key !== core.index.key),
+            count,
+            tr,
+          );
         },
       });
       const log = open(
@@ -1201,7 +1211,7 @@ describe("StreamMultiChannelLog", () => {
         { onStatusChange: (s) => statuses.push(s) },
       );
       log.value();
-      await expect.poll(() => calls, POLL).toBe(1);
+      await expect.poll(() => calls, POLL).toBeGreaterThan(0);
       expect(log.exhausted).toBe(false);
       core.pause([a], PAST_WAIT_LIMIT);
       await expect.poll(() => statuses.length, POLL).toBe(1);

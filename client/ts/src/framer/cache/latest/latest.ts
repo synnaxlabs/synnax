@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import {
+  array,
   bounds,
   type breaker,
+  DataType,
   deep,
   MultiSeries,
   resolveWindow,
-  type Series,
+  Series,
   sync,
   TimeRange,
+  TimeSpan,
   TimeStamp,
   type Window,
 } from "@synnaxlabs/x";
@@ -35,6 +38,15 @@ import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
 
+// Returns the read's stamps as one series at alignment, since a read's alignments
+// differ from those of the streamed series it stamps.
+const realign = (times: MultiSeries, alignment: bigint, tr: TimeRange): Series => {
+  const data = new BigInt64Array(times.length);
+  let i = 0;
+  for (const t of times) data[i++] = t as bigint;
+  return new Series({ data, dataType: DataType.TIMESTAMP, alignment, timeRange: tr });
+};
+
 export interface Props {
   /** Reports the history changes that make the samples read go out of date. */
   store: store.Store;
@@ -52,6 +64,19 @@ const UNSERVED_CAP = 100_000;
 // Bounds on the samples of a buffer that streamed series grow into.
 const MIN_BUFFER = 1_024;
 const MAX_BUFFER = 65_536;
+// How long a series waits to read its clock again after a read that did not stamp it.
+const CLOCK_RETRY = TimeSpan.seconds(5);
+// The most reads of the clock that one series gets.
+const CLOCK_TRIES = 3;
+
+// The reads of the clock for the held series over span. A read that does not stamp the
+// series counts a try and waits until retryAt, which is unset while a read runs.
+interface ClockRead {
+  span: bounds.Bounds<bigint>;
+  tries: number;
+  retryAt?: TimeStamp;
+}
+
 // A running read of the newest stored samples.
 interface Load {
   // abort ends the load's wait for the stream's ack.
@@ -93,9 +118,20 @@ export class Latest {
   private readonly stopInvalidations: () => void;
   // found is true once the channel is found.
   private found = false;
-  // clockStamps holds the stamps that came with each series held on a clock, from the
-  // stream and from reads.
+  // clockStamps holds the stamps of each series held on a clock: those that came with
+  // it from the stream or a read, those its clock's stream carried in the same frame,
+  // and those a read of its clock returned. Each add replaces the stamps held over its
+  // alignments, so a stamp that two paths deliver counts once.
   private clockStamps = new cacheStamps.Index();
+  // clock is the clock whose stream the latest demands, from the first time read of a
+  // series on it.
+  private clock: channel.Key | null = null;
+  private clockDemand: cacheStreamer.Demand | null = null;
+  // clockReads holds the clock reads in flight and the ones that wait to run again.
+  private clockReads: ClockRead[] = [];
+  // clockRefused is true once the Core refuses a read of the clock, which it then
+  // refuses every time.
+  private clockRefused = false;
   // stamps records each write until the channel turns out to have a clock, since
   // streamed series can arrive before it is found. A live channel with no clock keeps
   // them.
@@ -186,12 +222,19 @@ export class Latest {
       return value == null ? null : new TimeStamp(value as bigint);
     }
     if (s.clock === 0) return this.stamps?.at(alignment) ?? null;
-    return this.clockStamps.at(alignment);
+    this.streamClock(s.clock);
+    const stamp = this.clockStamps.at(alignment);
+    if (stamp == null) void this.readClock(s.clock, alignment);
+    return stamp;
   }
 
   /** Releases the channel's stream. */
   close(): void {
+    this.clockDemand?.close();
+    this.clockDemand = null;
+    this.clock = null;
     this.clockStamps = new cacheStamps.Index();
+    this.clockReads = [];
     this.found = false;
     this.restart(null);
     this.stopInvalidations();
@@ -210,14 +253,18 @@ export class Latest {
     );
   }
 
-  // Demands the stream of the channel while the window streams. It ends it when the
-  // window stops streaming.
+  // Demands the stream of the channel, and of its clock once time is read, while the
+  // window streams. It ends both when the window stops streaming.
   private stream(): void {
     if (!this.streaming) {
       this.demand?.close();
       this.demand = null;
+      this.clockDemand?.close();
+      this.clockDemand = null;
       return;
     }
+    if (this.clock != null && this.clockDemand == null)
+      this.clockDemand = this.demandClock(this.clock);
     if (this.demand != null) return;
     const { key, props } = this;
     this.demand = props.streamer.demand([key], (frame, timeOf) => {
@@ -231,7 +278,12 @@ export class Latest {
       this.push(series, true);
       this.notify();
     });
-    this.demand.onStatusChange(() => this.notify());
+    this.demand.onStatusChange((_, s) => {
+      // A reconnect resets the tries of the series still missing stamps.
+      if (s.variant === "success")
+        this.clockReads = this.clockReads.filter((r) => r.retryAt == null);
+      this.notify();
+    });
     this.demand.onDrop(() => this.reload());
   }
 
@@ -284,7 +336,11 @@ export class Latest {
       let time: Series | undefined;
       if (s.clock === this.key) time = s;
       else if (s.clock === 0) time = this.stamps?.timeOf(s.alignmentBounds);
-      else time = this.clockStamps.timeOf(s.alignmentBounds);
+      else {
+        this.streamClock(s.clock);
+        time = this.clockStamps.timeOf(s.alignmentBounds);
+        if (time == null) void this.readClock(s.clock, s.alignment);
+      }
       if (time == null) return undefined;
       times.push(time);
     }
@@ -307,7 +363,11 @@ export class Latest {
     this.trim();
     this.unserved = 0;
     const series = this.held();
-    this.clockStamps.retain(series.map((s) => s.alignmentBounds));
+    const spans = series.map((s) => s.alignmentBounds);
+    this.clockStamps.retain(spans);
+    this.clockReads = this.clockReads.filter((r) =>
+      spans.some((s) => bounds.overlapsWith(s, r.span)),
+    );
     this.snapshot = this.create(
       new MultiSeries(series),
       this.status(),
@@ -398,6 +458,67 @@ export class Latest {
   private held(): Series[] {
     const leading = this.buffer.leadingBuffer;
     return leading == null ? [...this.series] : [...this.series, leading];
+  }
+
+  // Streams the clock while the window streams. A series on another clock moves the
+  // stream to its clock.
+  private streamClock(clock: channel.Key): void {
+    if (this.clock === clock) return;
+    this.clockDemand?.close();
+    this.clockDemand = null;
+    this.clock = clock;
+    if (this.demand != null) this.clockDemand = this.demandClock(clock);
+  }
+
+  // Streams the clock, keeping the clock series written with this channel's samples.
+  private demandClock(clock: channel.Key): cacheStreamer.Demand {
+    return this.props.streamer.demand([clock], (frame) => {
+      const data = frame.get(this.key);
+      const written = frame.get(clock);
+      if (data == null || written == null) return;
+      this.clockStamps.add(
+        written,
+        data.filter((s) => s.clock === clock).map((s) => s.alignmentBounds),
+      );
+      this.notify();
+    });
+  }
+
+  // Reads the clock over the held series with the sample at alignment. The read pairs
+  // by position, since a streamed series' alignments differ from its read's.
+  private async readClock(clock: channel.Key, alignment: bigint): Promise<void> {
+    const series = this.held().find((s) =>
+      bounds.contains(s.alignmentBounds, alignment),
+    );
+    const stamps = this.clockStamps;
+    if (series == null || this.clockRefused) return;
+    const prev = this.clockReads.find((r) => bounds.contains(r.span, alignment));
+    const running = prev != null && prev.retryAt == null;
+    const waiting = prev?.retryAt?.after(this.props.now()) ?? false;
+    if (running || waiting || (prev?.tries ?? 0) >= CLOCK_TRIES) return;
+    const tr =
+      series === this.buffer.leadingBuffer
+        ? this.buffer.dataTimeRange
+        : series.timeRange;
+    if (tr == null || tr.isZero) return;
+    // The leading buffer can grow while the read waits.
+    const { length } = series;
+    const read: ClockRead = { span: series.alignmentBounds, tries: prev?.tries ?? 0 };
+    this.clockReads = [...this.clockReads.filter((r) => r !== prev), read];
+    try {
+      const times = (await this.props.readLatest([clock], length, tr)).get(clock);
+      if (this.clockStamps !== stamps) return;
+      if (times.length === length) {
+        stamps.add([realign(times, read.span.lower, tr)], [read.span]);
+        this.clockReads = array.remove(this.clockReads, read);
+        return this.notify();
+      }
+      read.tries++;
+    } catch (e) {
+      this.clockRefused = isDefinitive(e) || UnsupportedError.matches(e);
+      read.tries++;
+    }
+    read.retryAt = this.props.now().add(CLOCK_RETRY);
   }
 
   private createBuffer(): dynamic.Dynamic {
