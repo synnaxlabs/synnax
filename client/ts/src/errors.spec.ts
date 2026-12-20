@@ -107,12 +107,12 @@ describe("decode", () => {
   test("decodes dropped samples as a SamplesDroppedError and a ValidationError", () => {
     const decoded = errors.decode({
       type: "sy.validation.unstamped",
-      data: "channel 5: dropped 40 samples that the index has no stamps for",
+      data: "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
     });
     expect(SamplesDroppedError.matchExact(decoded)).toBe(true);
     expect(ValidationError.matches(decoded)).toBe(true);
     expect(decoded?.message).toBe(
-      "channel 5: dropped 40 samples that the index has no stamps for",
+      "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous",
     );
   });
 

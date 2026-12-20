@@ -727,7 +727,8 @@ class TestWriter:
         _, data_ch = indexed_pair
         with (
             pytest.raises(
-                sy.SamplesDroppedError, match=f"channel {data_ch.key}: dropped 40"
+                sy.SamplesDroppedError,
+                match=f"channel {data_ch.key}: count 40: dropped samples",
             ),
             client.open_writer(start=sy.TimeSpan.SECOND, channels=[data_ch.key]) as w,
         ):

@@ -63,7 +63,9 @@ describe("Writer", () => {
       const close = writer.close();
       await expect(close).rejects.toThrow(SamplesDroppedError);
       await expect(close).rejects.toThrow(ValidationError);
-      await expect(close).rejects.toThrow(`channel ${data.key}: dropped 40 samples`);
+      await expect(close).rejects.toThrow(
+        `channel ${data.key}: count 40: dropped samples`,
+      );
     });
   });
 

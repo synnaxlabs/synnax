@@ -92,14 +92,16 @@ TEST(TestXErrors, testConstructorFromProtobuf) {
 TEST(TestXErrors, testDecodeSamplesDropped) {
     ::errors::PBPayload pb_err;
     pb_err.set_type("sy.validation.unstamped");
-    pb_err.set_data("channel 5: dropped 40 samples that the index has no stamps for");
+    pb_err.set_data(
+        "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous"
+    );
     const auto err = Error(pb_err);
     ASSERT_TRUE(err.matches(SAMPLES_DROPPED));
     ASSERT_TRUE(err.matches(VALIDATION));
     ASSERT_FALSE(err.matches(OVERLAP));
     ASSERT_EQ(
         err.data(),
-        "channel 5: dropped 40 samples that the index has no stamps for"
+        "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous"
     );
 }
 

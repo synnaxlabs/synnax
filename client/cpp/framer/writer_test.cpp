@@ -727,7 +727,9 @@ TEST(WriterTests, testCloseReturnsSamplesDropped) {
     ASSERT_TRUE(err.matches(x::errors::SAMPLES_DROPPED));
     ASSERT_TRUE(err.matches(x::errors::VALIDATION));
     ASSERT_NE(
-        err.data().find("channel " + std::to_string(data.key) + ": dropped 40 samples"),
+        err.data().find(
+            "channel " + std::to_string(data.key) + ": count 40: dropped samples"
+        ),
         std::string::npos
     );
 }
