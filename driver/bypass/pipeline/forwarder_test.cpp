@@ -5201,6 +5201,33 @@ TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should log and count as dropped the backlog frames that it skips because
+/// their times fall inside data that the Core stores, when the Core holds no sample at
+/// those times. The Core refuses an open anywhere in a stored domain as an overlap, so
+/// the overlap alone does not show that the Core holds the frame.
+TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNotHold) {
+    const auto header = task_header();
+    write_segment(*this->spool, header, 4);
+    const auto server = std::make_shared<GatedFactory>();
+    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
+    server->hold({0, 3}, stamp(3));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.spool = this->spool, .segment_header = fixed_header(header)}
+    );
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    auto values = server->written_values();
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
+    ASSERT_TRUE(this->spool->segments().empty());
+    // The Core holds no sample of frames 1 and 2, so they are lost, not held.
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+}
+
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open
 /// does not overlap.
