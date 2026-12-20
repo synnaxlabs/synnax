@@ -795,6 +795,11 @@ var _ = Describe("Repair of a part that does not read", func() {
 			))
 			rep = MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
 			Expect(rep.Repaired).To(BeTrue())
+			name := ""
+			if len(damaged) > 0 {
+				name = damaged[0] + ".damaged"
+			}
+			Expect(rep.BadParts).To(ConsistOf(HaveField("Name", name)))
 			Expect(rep.Unrecovered).To(HaveLen(len(listed.Unrecovered)))
 			for _, f := range rep.Unrecovered {
 				Expect(f.Name).To(HaveSuffix(".unrecovered"))

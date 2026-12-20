@@ -204,12 +204,13 @@ func (rp *repairer) setAsideFiles() error {
 }
 
 // setAsideParts renames the file of each bad part of the report with the suffix
-// .damaged, then syncs the root. A missing file stays missing.
+// .damaged, then syncs the root, and sets the name that it used in the report. A
+// missing file stays missing.
 func (rp *repairer) setAsideParts() error {
 	if len(rp.rep.BadParts) == 0 {
 		return nil
 	}
-	for _, bp := range rp.rep.BadParts {
+	for i, bp := range rp.rep.BadParts {
 		name := checkpoint.PartName(bp.ID)
 		exists, err := rp.fs.Exists(name)
 		if err != nil {
@@ -218,7 +219,11 @@ func (rp *repairer) setAsideParts() error {
 		if !exists {
 			continue
 		}
-		if _, err = renameAside(rp.fs, name, damagedSuffix); err != nil {
+		if rp.rep.BadParts[i].Name, err = renameAside(
+			rp.fs,
+			name,
+			damagedSuffix,
+		); err != nil {
 			return err
 		}
 	}

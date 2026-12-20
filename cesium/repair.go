@@ -101,6 +101,8 @@ type BadPart struct {
 	TimeRange telem.TimeRange
 	// Reason says why the part does not read.
 	Reason string
+	// Name is the name that a committed repair gave the file of the part, or empty.
+	Name string
 }
 
 // Range is a range of samples of a segment that a repair lists.
