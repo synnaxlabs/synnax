@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -101,5 +102,55 @@ var _ = Describe("Background sync", func() {
 		Eventually(ctx, hold.held).Should(BeClosed())
 		write(16)
 		hold.free()
+	})
+
+	It("Should return at the next call of a session the loss that its background "+
+		"sync finds, of samples that a handoff moved to a writer whose sync "+
+		"failed", func(ctx SpecContext) {
+		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
+		now := timetestutil.NewClock(time.Now())
+		db := openEndGateDB(ctx, fsys, now)
+		idx, data := db.createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		open := func(key string, authority control.Authority, auto bool) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.svc.Open(ctx, writer.Config{
+				ControlSubject:           control.Subject{Key: key, Name: key},
+				Keys:                     keys,
+				Start:                    10 * telem.SecondTS,
+				Mode:                     writer.ModePersistStream,
+				Authorities:              []control.Authority{authority},
+				EnableAutoCommit:         new(auto),
+				AutoIndexPersistInterval: telem.Second,
+				Sync:                     new(true),
+			}))
+		}
+		frameAt := func(first int) frame.Frame {
+			stamps, values := endGateSeconds(first, 3)
+			return frame.NewMulti(keys, []telem.Series{stamps, values})
+		}
+		// The persist interval has not passed, so no sync covers the holder's samples
+		// before the taker takes the clock.
+		holder := open("holder", 100, true)
+		Expect(holder.Write(frameAt(10))).To(BeTrue())
+		taker := open("taker", 200, false)
+		Expect(taker.Write(frameAt(13))).To(BeTrue())
+		fsys.failing.Store(true)
+		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
+		fsys.failing.Store(false)
+		now.Advance(2 * time.Second)
+		lost := SatisfyAll(
+			MatchError(errSegmentSyncFault),
+			MatchError(ContainSubstring("durable after its transfer")),
+		)
+		// Each write of the holder wakes its background sync, which finds the loss.
+		next := 16
+		Eventually(ctx, func() error {
+			_, err := holder.Write(frameAt(next))
+			next += 3
+			return err
+		}).Should(lost)
+		Expect(holder.Close()).To(lost)
+		Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
 	})
 })

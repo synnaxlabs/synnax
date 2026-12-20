@@ -145,7 +145,10 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		// A panic in run that the caller recovers still closes the writer.
 		defer func() {
 			stop()
-			err = s.close(context.WithoutCancel(ctx), err)
+			err = s.close(
+				context.WithoutCancel(ctx),
+				errors.Combine(err, s.takeSyncErr()),
+			)
 		}()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
