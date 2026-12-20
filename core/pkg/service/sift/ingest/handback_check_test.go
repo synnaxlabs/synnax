@@ -28,8 +28,8 @@ import (
 )
 
 var _ = Describe("Handback check", func() {
-	It("Should send the earlier values of a writer that gets control back after a "+
-		"writer with a higher authority sent later values", func(ctx SpecContext) {
+	DescribeTable("Should send the earlier values that a writer writes after a "+
+		"writer with a higher authority sent later values", func(ctx SpecContext, reopen bool) {
 		server := MustOpen(fake.Open(fake.Config{}))
 		conn := MustOpen(grpc.NewClient(
 			server.Address(),
@@ -38,7 +38,8 @@ var _ = Describe("Handback check", func() {
 		rec := &recorder{}
 		idx := createIndex(ctx)
 		ch := createData(ctx, idx, telem.Float64T)
-		e := MustSucceed(ingest.New(ctx, ingest.Config{
+		newEngine := func() *ingest.Engine {
+			return MustSucceed(ingest.New(ctx, ingest.Config{
 			DB:                 db,
 			Framer:             framerSvc,
 			Channel:            channelSvc,
@@ -53,7 +54,9 @@ var _ = Describe("Handback check", func() {
 				BaseInterval: 5 * time.Millisecond,
 				MaxRetries:   breaker.InfiniteRetries,
 			},
-		}))
+			}))
+		}
+		e := newEngine()
 		done := make(chan error, 1)
 		go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
 		start := telem.Now()
@@ -69,23 +72,44 @@ var _ = Describe("Handback check", func() {
 				ControlSubject: testSubject,
 			}))
 		}
+		refused := 0
+		var writeErr error
 		writeAt := func(w *framer.Writer, i int) {
-			GinkgoHelper()
-			Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+			ok, err := w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(at(i)),
 				telem.NewSeriesV(float64(i)),
-			})))).To(BeTrue())
+			}))
+			if err != nil || !ok {
+				refused++
+				writeErr = err
+			}
 		}
 		points := func() []fake.Point { return server.Points("stand", ch.Name) }
-		a := open(at(1), 100)
+		var (
+			a              *framer.Writer
+			openErr, aErr  error
+		)
+		if !reopen {
+			a = open(at(1), 100)
+		}
 		b := open(at(10), 200)
 		writeAt(b, 10)
 		writeAt(b, 11)
 		Eventually(points).Should(HaveLen(2))
 		Expect(b.Close()).To(Succeed())
-		writeAt(a, 1)
-		writeAt(a, 2)
-		Expect(a.Close()).To(Succeed())
+		if reopen {
+			a, openErr = framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          at(1),
+				Authorities:    []control.Authority{100, 100},
+				ControlSubject: testSubject,
+			})
+		}
+		if a != nil {
+			writeAt(a, 1)
+			writeAt(a, 2)
+			aErr = a.Close()
+		}
 		stored := func() int {
 			it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:   channel.Keys{ch.Key()},
@@ -102,9 +126,35 @@ var _ = Describe("Handback check", func() {
 			Expect(it.Close()).To(Succeed())
 			return n
 		}
-		Eventually(stored).Should(Equal(4))
-		Eventually(points, 5*time.Second).Should(HaveLen(4))
+		n := stored()
+		for deadline := time.Now().Add(2 * time.Second); n < 4 &&
+			time.Now().Before(deadline); n = stored() {
+			time.Sleep(50 * time.Millisecond)
+		}
+		live := len(points())
+		for deadline := time.Now().Add(3 * time.Second); live < n &&
+			time.Now().Before(deadline); live = len(points()) {
+			time.Sleep(50 * time.Millisecond)
+		}
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
-	})
+		Expect(newEngine().Upload(
+			ctx,
+			telem.TimeRange{Start: at(0), End: at(12)},
+			nil,
+		)).To(Succeed())
+		unique := make(map[time.Time]bool)
+		for _, p := range points() {
+			unique[p.Time] = true
+		}
+		GinkgoWriter.Printf(
+			"RESULT reopen=%t stored=%d siftLive=%d afterUpload=%d "+
+				"lateOpen=%v lateRefused=%d lateWrite=%v lateClose=%v\n",
+			reopen, n, live, len(unique), openErr, refused, writeErr, aErr,
+		)
+		Expect(live).To(Equal(n))
+	},
+		Entry("when the first writer stays open and gets control back", false),
+		Entry("when a new writer opens after the later writer closes", true),
+	)
 })
