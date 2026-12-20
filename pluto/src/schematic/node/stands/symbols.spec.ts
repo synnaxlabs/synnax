@@ -12,18 +12,17 @@ import { describe, expect, it } from "vitest";
 import { Node } from "@/schematic/node";
 import { Stands } from "@/schematic/node/stands";
 import {
-  expectHandlesInBox,
+  describeSteelParts,
   expectMediaInNodeColor,
   lookOf,
   OFF,
   ON,
   PUMP_ENUMERATION,
+  type Sides,
   specOf,
   switchCommands,
   switchState,
 } from "@/schematic/testutil";
-
-type Sides = Array<[key: string, side: string]>;
 
 /** ON_LINE are the parts that sit on a pipe, with a handle where it enters and one
  * where it leaves. */
@@ -154,14 +153,51 @@ const REPORTS = ["quick_disconnect", "flare_stack"];
 const STILL = ["injector", "composite_bottle", "steel_bottle", "vent_stack"];
 
 describe("Test stands", () => {
-  it("should list each part in the test stands group of the symbols toolbar", () => {
-    expect([...Stands.GROUP.symbols].sort()).toEqual(HANDLES.map(([n]) => n).sort());
-    expect(Object.keys(Stands.BUILTINS).sort()).toEqual(
-      [...Stands.GROUP.symbols].sort(),
-    );
+  it("should draw each part of the board", () => {
+    const names = Object.keys(Stands.BUILTINS).sort();
+    expect(names).toEqual(HANDLES.map(([n]) => n).sort());
     expect(
       [...FIRES, ...MACHINES, ...REPORTS, ...STILL, "linear_actuator"].sort(),
-    ).toEqual([...Stands.GROUP.symbols].sort());
+    ).toEqual(names);
+  });
+
+  it.each([
+    [
+      "propulsion",
+      [
+        "thruster",
+        "injector",
+        "igniter",
+        "gas_generator",
+        "turbopump",
+        "solid_rocket_motor",
+        "hybrid_rocket_motor",
+      ],
+    ],
+    [
+      "test_equipment",
+      [
+        "environmental_chamber",
+        "temperature_bath",
+        "chiller",
+        "dynamometer",
+        "linear_actuator",
+      ],
+    ],
+  ])("should list only the parts of its field in the %s group", (key, names) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toEqual(names);
+  });
+
+  it.each([
+    ["composite_bottle", "vessels"],
+    ["steel_bottle", "vessels"],
+    ["quick_disconnect", "fittings"],
+    ["vent_stack", "safety"],
+    ["flare_stack", "safety"],
+    ["axial_fan", "pumps"],
+    ["electric_machine", "power"],
+  ])("should list %s in the %s group, by what it is", (name, key) => {
+    expect(Node.GROUPS.find((g) => g.key === key)?.symbols).toContain(name);
   });
 
   it("should move the thruster out of the fittings", () => {
@@ -169,27 +205,7 @@ describe("Test stands", () => {
     expect(fittings).not.toContain("thruster");
   });
 
-  describe.each(HANDLES)("%s", (name, sides) => {
-    it("should keep its handle keys on their sides", () => {
-      expect(
-        specOf(name).handles.map(({ key, orientation }) => [key, orientation]),
-      ).toEqual(sides);
-    });
-
-    it("should keep each handle on the edge of its box or inside it", () => {
-      expectHandlesInBox(specOf(name));
-    });
-
-    it("should draw in pixels, with strokes that keep their width", () => {
-      const spec = specOf(name);
-      expect(spec.scale).toBe(1);
-      expect(spec.strokeScaled).toBe(false);
-    });
-
-    it("should change no whole drawing, so its steel keeps its grays", () => {
-      expect(specOf(name).looks.filter((l) => l.part == null)).toEqual([]);
-    });
-  });
+  describeSteelParts(HANDLES);
 
   describe.each(ON_LINE)("%s", (name) => {
     it("should sit on its pipe as a line part, sized to the pipe", () => {
@@ -418,6 +434,6 @@ describe("Test stands", () => {
   });
 
   it("should fill each medium in the node color, and draw its walls in it", () => {
-    expectMediaInNodeColor(Stands.GROUP.symbols);
+    expectMediaInNodeColor(Object.keys(Stands.BUILTINS));
   });
 });

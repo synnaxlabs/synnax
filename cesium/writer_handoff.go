@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -37,10 +38,12 @@ import (
 // nothing and returns nil.
 //
 // to claims each moved key from its start, from the end of the last commit of the key
-// when that is later, or from its first write when it opened with no start. A write of
-// a moved key on from fails as a write of a key that another writer claims. Handoff
-// waits for a time range delete of a moved key, and fails as an open of to does when
-// its start lies in other stored data of the key.
+// when that is later, or from its first write when it opened with no start. A to that
+// writes data without its clock places its next sample after the last stored sample of
+// a moved key when it would place it at or before that sample. A write of a moved key
+// on from fails as a write of a key that another writer claims. Handoff waits for a
+// time range delete of a moved key, and fails as an open of to does when its start lies
+// in other stored data of the key.
 //
 // An error that is marked with ErrHandoffRefused is one of from, which then gives no
 // key, or of a from that is to. The caller closes from, and the next write of to claims
@@ -80,6 +83,14 @@ func (db *DB) Handoff(
 	}
 	for {
 		err := handoff(ctx, from, to, old, next, keys)
+		if f, ok := errors.AsType[flightError](err); ok {
+			select {
+			case <-f.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
+		}
 		if !errors.Is(err, state.ErrStampsNotDurable) {
 			return err
 		}
@@ -92,9 +103,15 @@ func (db *DB) Handoff(
 	}
 }
 
+// flightError is the error of a handoff that has to wait for a sync of one of its
+// groups, which needs both locks free.
+type flightError struct{ done <-chan struct{} }
+
+func (flightError) Error() string { return "a sync of the writer is in progress" }
+
 // handoff moves keys from old, a group of from, to next, a group of to, with the locks
-// of both writers held. It returns an error that wraps state.ErrStampsNotDurable, and
-// moves nothing, while the move has to wait for stamps, which needs both locks free.
+// of both writers held. It returns an error that wraps state.ErrStampsNotDurable, or a
+// flightError, and moves nothing, while the move has to wait for stamps or a sync.
 func handoff(
 	ctx context.Context,
 	from, to *Writer,
@@ -122,6 +139,11 @@ func handoff(
 	if len(moved) == 0 {
 		return nil
 	}
+	for _, g := range []*logWriter{old, next} {
+		if g.flight != nil {
+			return flightError{done: g.flight.done}
+		}
+	}
 	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
 		return err
 	}
@@ -135,8 +157,12 @@ func handoff(
 		old.dropUnstamped(moved)
 	}
 	ok, err := old.handTo(ctx, next, moved, whole)
-	if err != nil || ok {
+	if err != nil {
 		return err
+	}
+	if ok {
+		next.placeAfter(moved)
+		return nil
 	}
 	return refuse(errors.Wrapf(
 		errors.ErrUnsupported,
@@ -179,6 +205,54 @@ func syncMove(
 		return err
 	}
 	return to.fail(err)
+}
+
+// placeAfter makes the next sample of w, a writer of data against the stored stamps of
+// its clock, go on after the newest stored sample of moved, the keys that a handoff or
+// a claim of free keys gave it, when w would place that sample at or before it. The
+// claims of moved start after that sample, so a place at or before it overlaps it at
+// the commit.
+func (w *logWriter) placeAfter(moved []*logKey) {
+	p := w.stamps
+	if p == nil || p.stopped {
+		return
+	}
+	var (
+		last  state.Pointer
+		found bool
+	)
+	for _, lk := range moved {
+		ch := w.e.state.Channel(lk.ch.Key)
+		if ch == nil {
+			continue
+		}
+		r, ok := ch.At(ch.SearchLE(telem.TimeStampMax))
+		if ok && r.Segment.Clock == w.clock && (!found || r.Pointer.Last > last.Last) {
+			last, found = r.Pointer, true
+		}
+	}
+	if !found || !p.placesBy(last) {
+		return
+	}
+	// rejoin finds the pointer of the clock that holds the stamp of the last sample at
+	// the next place call, as for samples that went ahead of the visible stamps.
+	p.started, p.ahead = true, true
+	p.next, p.from = last.Alignment.AddSamples(last.Samples), last.First
+}
+
+// placesBy reports whether p places its next sample at or before the last sample of
+// last, a stored pointer of a key on the clock of p. The stretches of a clock do not
+// overlap in time, so a next sample in another stretch than last comes before it when
+// the first stamp of the pointer of the clock that holds it does.
+func (p *placer) placesBy(last state.Pointer) bool {
+	switch {
+	case !p.started:
+		return p.start <= last.Last
+	case p.next.DomainIndex() == last.Alignment.DomainIndex():
+		return p.next < last.Alignment.AddSamples(last.Samples)
+	default:
+		return p.from <= last.Last
+	}
 }
 
 // waitStamps waits until the stamps that the commits of g need are durable, with the

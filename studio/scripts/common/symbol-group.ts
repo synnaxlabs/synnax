@@ -11,8 +11,8 @@ import { capture } from "@/index";
 
 /**
  * setup logs in, opens a schematic, and creates and opens a symbol group named "Test
- * stand", off camera. The create symbol action stays disabled while a built-in group is
- * selected, so a shot that creates a symbol starts here.
+ * stand", off camera. Only a custom group ends in a New symbol cell, so a shot that
+ * creates a symbol starts here.
  */
 export const setup = async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -22,19 +22,22 @@ export const setup = async (session: capture.CaptureSession): Promise<void> => {
   await session.waitFor(page.locator(".pluto-diagram").first());
   await capture.selectToolbarTab(session, "Symbols");
 
-  await session.click(capture.toolbarButton(page, "group-create"), { zoom: false });
+  await session.click(
+    page.getByRole("button", { name: "New group", exact: true }).first(),
+    { zoom: false },
+  );
   const groupName = page.locator(capture.MODAL).getByPlaceholder("Name").first();
   await session.waitFor(groupName);
   await groupName.fill("Test stand");
   await session.settle(300);
-  await capture.clickButton(session, "Save");
+  await capture.clickButton(session, "Create");
   await session.waitForHidden(groupName);
   const group = page
-    .locator(".console-schematic__symbols-group-list [role='tab']")
+    .locator(".console-schematic__symbols-groups-item")
     .filter({ hasText: "Test stand" })
     .first();
   await session.waitFor(group);
-  // The strip clips tabs past its end under the group actions.
+  // Custom groups come last in the group list, which scrolls.
   await group.scrollIntoViewIfNeeded();
   await session.click(group, { text: true, zoom: false });
   await session.settle(600);

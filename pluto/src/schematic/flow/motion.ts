@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import type { xy } from "@synnaxlabs/x";
 
 import { speed } from "@/schematic/flow/states";
@@ -17,7 +16,6 @@ const PACKET = 12;
 const SPACING = 34;
 const EASE = 0.25;
 const FROZEN = 0.4;
-const GLOW = 0.16;
 
 export interface Pattern {
   length: number;
@@ -103,12 +101,10 @@ const chevrons = (
 export interface Sample {
   fraction: number;
   stale: boolean;
-  glow: schematic.Glow;
 }
 
 export interface Track {
   marks: SVGGElement;
-  glow: SVGPathElement;
   pattern: Pattern;
   width: number;
   vacuum?: xy.XY[];
@@ -122,7 +118,6 @@ export class Motion {
   private last?: number;
   private velocity = 0;
   private alpha = 0;
-  private light = 0;
   private target = 0;
   private forward?: boolean;
   private packets?: Packets;
@@ -133,19 +128,17 @@ export class Motion {
   reset(): void {
     this.track = undefined;
     this.sample = undefined;
-    this.light = 0;
   }
 
   update(track: Track, sample: Sample, reduced: boolean): boolean {
-    const { fraction, stale, glow } = sample;
+    const { fraction, stale } = sample;
     const target = speed(fraction, track.vacuum == null ? 66 : 24);
     if (this.track?.pattern !== track.pattern) {
       this.packets = track.pattern === DATA ? new Packets() : undefined;
       this.velocity = target;
       this.alpha = target === 0 ? 0 : 1;
       this.last = undefined;
-    } else if (target !== this.target && glow === "changing" && !stale && !reduced)
-      this.light = GLOW;
+    }
     this.target = target;
     this.sample = sample;
     if (
@@ -155,8 +148,6 @@ export class Motion {
     )
       this.forward = undefined;
     this.track = track;
-    if (stale || glow === "off" || reduced) this.light = 0;
-    else if (glow === "flowing") this.light = target === 0 ? 0 : GLOW;
     if (stale || reduced) {
       this.last = undefined;
       if (reduced) {
@@ -184,10 +175,6 @@ export class Motion {
     if (Math.abs(this.velocity - this.target) < 0.01) this.velocity = this.target;
     this.phase =
       (this.phase + this.velocity * dt) % (track.vacuum == null ? PERIOD : SPACING);
-    if (sample.glow === "changing") {
-      this.light *= 1 - k;
-      if (this.light < 0.001) this.light = 0;
-    }
     if (this.packets != null)
       this.alpha = this.packets.advance(dt, speed(sample.fraction, 1), track.total)
         ? 1
@@ -197,13 +184,13 @@ export class Motion {
       if (this.alpha < 0.001) this.alpha = 0;
     }
     this.paint();
-    return this.target !== 0 || this.alpha > 0 || this.light > 0;
+    return this.target !== 0 || this.alpha > 0;
   }
 
   private paint(): void {
     const { track, sample } = this;
     if (track == null || sample == null) return;
-    const { marks, glow, width, vacuum, pattern, total, offset } = track;
+    const { marks, width, vacuum, pattern, total, offset } = track;
     const alpha =
       this.packets == null
         ? this.alpha * Math.min(1, Math.abs(this.velocity) / 6)
@@ -211,8 +198,6 @@ export class Motion {
     const opacity = String(alpha * (sample.stale ? FROZEN : 1));
     if (marks.getAttribute("opacity") !== opacity)
       marks.setAttribute("opacity", opacity);
-    if (glow.getAttribute("opacity") !== String(this.light))
-      glow.setAttribute("opacity", String(this.light));
     if (alpha === 0) return;
     const phase = this.phase - offset;
     if (vacuum != null) {
@@ -238,5 +223,62 @@ export class Motion {
         (forward ? `0 ${gap} ${length} 0` : `${length} ${gap}`);
       marks.children[i].setAttribute("stroke-dasharray", dashes);
     }
+  }
+}
+
+/** FADE is how long a fade takes to reach its target opacity, in milliseconds. */
+const FADE = 250;
+
+/**
+ * Fade eases the opacity of one element to a target on the motion loop, with a cubic
+ * ease out.
+ */
+export class Fade {
+  private el?: Element;
+  private value?: number;
+  private from = 0;
+  private target = 0;
+  private start?: number;
+
+  /**
+   * Sets the opacity that el eases to. A new element and reduced motion take the target
+   * at once, so a line does not fade in when it first draws.
+   * @returns whether the fade needs frames from the loop.
+   */
+  update(el: Element, target: number, reduced: boolean): boolean {
+    if (this.el !== el || this.value == null || reduced) {
+      this.el = el;
+      this.value = target;
+      this.target = target;
+      this.start = undefined;
+      this.paint();
+      return false;
+    }
+    if (target !== this.target) {
+      this.from = this.value;
+      this.target = target;
+      this.start = undefined;
+    }
+    return this.value !== this.target;
+  }
+
+  step(now: number): boolean {
+    if (this.value == null) return false;
+    if (this.start == null) this.start = now;
+    const t = Math.min(1, (now - this.start) / FADE);
+    this.value =
+      t === 1
+        ? this.target
+        : this.from + (this.target - this.from) * (1 - (1 - t) ** 3);
+    this.paint();
+    if (t < 1) return true;
+    this.start = undefined;
+    return false;
+  }
+
+  private paint(): void {
+    const opacity = String(this.value);
+    if (this.el?.getAttribute("opacity") !== opacity)
+      this.el?.setAttribute("opacity", opacity);
   }
 }

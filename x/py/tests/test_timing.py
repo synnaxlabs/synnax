@@ -165,6 +165,18 @@ class TestTiming:
         assert call_count == 5
         assert clock.time == TimeSpan.MILLISECOND * 50
 
+    def test_poll_returns_at_the_timeout_when_the_interval_is_longer(self) -> None:
+        """Should not block past the timeout when the interval is longer."""
+        clock = FakeClock()
+        result = poll(
+            lambda: None,
+            timeout=100 * TimeSpan.MILLISECOND,
+            interval=TimeSpan.SECOND,
+            clock=clock,
+        )
+        assert result is None
+        assert clock.time == TimeSpan.MILLISECOND * 100
+
     def test_poll_reads_numbers_as_seconds(self) -> None:
         """Should read a numeric timeout and interval as seconds, like sleep"""
         call_count = 0

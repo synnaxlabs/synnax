@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -97,6 +99,7 @@ func (w *waitDB) open(ctx context.Context) {
 		"",
 		cesium.WithFS(w.fs),
 		cesium.WithPointerLog(),
+		heldIdentity(w.fs),
 		cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 		cesium.WithLogFileSize(8*log.MinDeleteReserve),
 		cesium.WithFileSizeCap(1),
@@ -109,6 +112,7 @@ func (w *waitDB) open(ctx context.Context) {
 		}),
 	))
 	w.stop = StartRun(w.db.Run)
+	awaitSwitchArmed(w.clock)
 }
 
 func (w *waitDB) close(ctx context.Context) {
@@ -181,9 +185,10 @@ func (w *waitDB) nudge(ctx context.Context) {
 // new head. A rewrite that waits on its rate across it does not go on.
 func (w *waitDB) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	w.nudge(ctx)
+	// A switch that a clock move asked for while the log held no entry goes on at the
+	// nudge, so the head that it writes counts as new.
 	before := waitNewest(w.disk)
-	Eventually(w.clock.Pending).Should(BeNumerically(">", 0))
+	w.nudge(ctx)
 	w.clock.Advance(25 * time.Hour)
 	Eventually(func() uint64 { return waitNewest(w.disk) }).
 		Should(BeNumerically(">", before))
@@ -210,7 +215,8 @@ func (w *waitDB) drain(ctx context.Context) {
 	settle()
 }
 
-// files returns the size of each file in a channel directory.
+// files returns the size of each file in a channel directory. A directory that the DB
+// removes between the two lists counts as empty.
 func (w *waitDB) files() map[string]int64 {
 	GinkgoHelper()
 	out := map[string]int64{}
@@ -218,7 +224,12 @@ func (w *waitDB) files() map[string]int64 {
 		if _, err := strconv.ParseUint(dir.Name(), 10, 32); err != nil || !dir.IsDir() {
 			continue
 		}
-		for _, f := range MustSucceed(w.disk.List(dir.Name())) {
+		entries, err := w.disk.List(dir.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		Expect(err).ToNot(HaveOccurred())
+		for _, f := range entries {
 			out[dir.Name()+"/"+f.Name()] = f.Size()
 		}
 	}

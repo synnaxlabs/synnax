@@ -32,6 +32,18 @@ type Ranges interface {
 	Prev() bool
 	// Valid returns true when the cursor is at a range in its bounds.
 	Valid() bool
+	// Current returns true when the cursor is valid and steps in the newest state of
+	// its channel, so a Next or Prev misses no range that a commit added or grew.
+	Current() bool
+	currentRange
+	// Error returns the error that stopped a move, until SetBounds clears it.
+	Error() error
+	// Close closes the cursor.
+	Close() error
+}
+
+// currentRange describes the range that a cursor is at.
+type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
 	// Alignment returns the alignment of the first sample of the current range.
@@ -47,8 +59,6 @@ type Ranges interface {
 	// OpenReader returns a reader of the bytes of the current range, which the caller
 	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
-	// Close closes the cursor.
-	Close() error
 }
 
 // Location is the place of the first byte of a committed range: a stream offset in a
@@ -187,6 +197,15 @@ func (c *Cursor) Valid() bool {
 	return c.ranges.Valid()
 }
 
+// Current returns true when the cursor is valid and steps in the newest state of its
+// channel. A cursor of the old layout steps in the live index.
+func (c *Cursor) Current() bool {
+	if c.ranges == nil {
+		return c.it.Valid()
+	}
+	return c.ranges.Current()
+}
+
 // TimeRange returns the time range of the current range.
 func (c *Cursor) TimeRange() telem.TimeRange {
 	if c.ranges == nil {
@@ -249,6 +268,14 @@ func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	return c.ranges.OpenReader(ctx)
 }
 
+// Error returns the error that stopped a move, until SetBounds clears it.
+func (c *Cursor) Error() error {
+	if c.ranges == nil {
+		return c.it.Error()
+	}
+	return c.ranges.Error()
+}
+
 // Close closes the cursor.
 func (c *Cursor) Close() error {
 	if c.ranges == nil {
@@ -256,6 +283,9 @@ func (c *Cursor) Close() error {
 	}
 	return c.ranges.Close()
 }
+
+// Error implements Ranges. A move on the old layout does no I/O.
+func (*Iterator) Error() error { return nil }
 
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.

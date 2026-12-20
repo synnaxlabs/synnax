@@ -1,0 +1,220 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage
+
+import (
+	"context"
+	"io"
+	"path"
+
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/kv/pebblekv"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Adopt makes the metadata store of the data directory of cfgs record the database
+// that the time-series files belong to, so the next open takes the files of the pointer
+// log as they are. Samples that an older Core wrote to the old files after an undo of
+// the conversion are not in the database after that. It is one of the two ways on after
+// an open refuses with cesium.ErrIdentity, and MoveAside is the other. It calls confirm
+// before it writes, and writes nothing when confirm returns false. It holds the lock of
+// the directory and refuses data that this Core version did not commit, but it accepts
+// data whose update to that version failed, since the refusal fails an update. It
+// returns an error that wraps validate.ErrValidation, and changes nothing, when the
+// metadata store records the database of the files already, when the files name no
+// database, or when a MoveAside stopped before its end.
+func Adopt(
+	ctx context.Context,
+	confirm func() bool,
+	cfgs ...LayerConfig,
+) (err error) {
+	d, err := lockStopped(cfgs)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, d.lock.Close()) }()
+	m, err := d.mismatch()
+	if err != nil {
+		return err
+	}
+	if m.cut {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"a `synnax repair --convert` stopped before it moved every file aside. "+
+				"Run it again to finish it",
+		)
+	}
+	if !confirm() {
+		return nil
+	}
+	logger := pebblekv.NewLogger(d.cfg.Child("kv"))
+	db, err := pebble.Open(d.kvDir(), &pebble.Options{
+		FS:               d.kvFS,
+		Logger:           logger,
+		ErrorIfNotExists: true,
+	})
+	if err != nil {
+		return errors.Wrapf(err, "failed to open the metadata store in %s", d.kvDir())
+	}
+	store := pebblekv.Wrap(db, pebblekv.Config{Logger: logger})
+	return errors.Join(writeIdentity(ctx, store, m.id), store.Close())
+}
+
+// MoveAside moves aside the files of the pointer log in the data directory of cfgs, as
+// cesium.UndoPointerLog does, so the next open converts the old time-series files
+// again, and returns the suffix that it gave the files. Samples that only the moved
+// files hold are not in the database after that. It is one of the two ways on after an
+// open refuses with cesium.ErrIdentity, and Adopt is the other. It calls confirm and
+// refuses data as Adopt does, but it finishes a MoveAside that stopped before its end,
+// and it also refuses a directory with no old files to convert.
+func MoveAside(
+	confirm func() bool,
+	cfgs ...LayerConfig,
+) (suffix string, err error) {
+	d, err := lockStopped(cfgs)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, d.lock.Close()) }()
+	m, err := d.mismatch()
+	if err != nil {
+		return "", err
+	}
+	old, err := cesium.MetaFiles(m.fs)
+	if err != nil {
+		return "", err
+	}
+	if len(old) == 0 {
+		return "", errors.Wrap(
+			validate.ErrValidation,
+			"the directory holds no telemetry files of the old storage layout to "+
+				"convert",
+		)
+	}
+	if !confirm() {
+		return "", nil
+	}
+	return cesium.UndoPointerLog(m.fs)
+}
+
+// stoppedData is the data directory of a stopped Core, whose lock it holds.
+type stoppedData struct {
+	cfg  LayerConfig
+	kvFS vfs.FS
+	tsFS xfs.FS
+	lock io.Closer
+}
+
+// lockStopped locks the data directory of cfgs. It refuses a Core that keeps its data
+// in memory, and a directory that no Core started on.
+func lockStopped(cfgs []LayerConfig) (stoppedData, error) {
+	cfg, err := config.New(defaultLayerConfig(), cfgs...)
+	if err != nil {
+		return stoppedData{}, err
+	}
+	if *cfg.InMemory {
+		return stoppedData{}, errors.Wrap(
+			validate.ErrValidation,
+			"nothing to repair: the storage is in memory",
+		)
+	}
+	d := stoppedData{cfg: cfg}
+	d.kvFS, d.tsFS = openFileSystems(cfg)
+	if err = checkHoldsData(d.kvFS, cfg.Dirname); err != nil {
+		return stoppedData{}, err
+	}
+	if d.lock, err = acquireLock(cfg.Dirname, d.kvFS); err != nil {
+		return stoppedData{}, err
+	}
+	return d, nil
+}
+
+// tsDir returns the path of the Cesium directory.
+func (d stoppedData) tsDir() string { return path.Join(d.cfg.Dirname, cesiumDir) }
+
+// kvDir returns the path of the metadata store.
+func (d stoppedData) kvDir() string { return d.kvFS.PathJoin(d.cfg.Dirname, kvDir) }
+
+// mismatch is a Cesium directory whose files belong to a database other than the one
+// that the metadata store records.
+type mismatch struct {
+	// fs is the directory, and id the identity of the database of its files.
+	fs xfs.FS
+	id uint64
+	// cut is true when a MoveAside stopped before it renamed each file.
+	cut bool
+}
+
+// mismatch returns the mismatch of d, and refuses d when it has none. It changes
+// nothing.
+func (d stoppedData) mismatch() (mismatch, error) {
+	if err := d.checkUpdate(); err != nil {
+		return mismatch{}, err
+	}
+	held, err := storedIdentity(d.kvFS, d.kvDir(), d.cfg.Child("kv"))
+	if err != nil {
+		return mismatch{}, err
+	}
+	var m mismatch
+	exists, err := d.tsFS.Exists(d.tsDir())
+	if err != nil {
+		return mismatch{}, err
+	}
+	if exists {
+		if m.fs, err = d.tsFS.Sub(d.tsDir()); err != nil {
+			return mismatch{}, err
+		}
+		if m.id, m.cut, err = cesium.RootIdentity(m.fs); err != nil {
+			return mismatch{}, err
+		}
+	}
+	switch m.id {
+	case 0:
+		return mismatch{}, errors.Wrap(
+			validate.ErrValidation,
+			"the telemetry files name no database, so the metadata store and the "+
+				"files do not disagree",
+		)
+	case held:
+		return mismatch{}, errors.Wrap(
+			validate.ErrValidation,
+			"the metadata store records the database of the telemetry files already",
+		)
+	}
+	return m, nil
+}
+
+// checkUpdate refuses data that a Restore did not finish, or that the version of d did
+// not commit. It accepts data that is back at an older version after the update to the
+// version of d failed.
+func (d stoppedData) checkUpdate() error {
+	backups, err := NewBackups(BackupsConfig{
+		Instrumentation: d.cfg.Child("backups"),
+		Dirname:         d.cfg.Dirname,
+		FS:              d.tsFS,
+		KVFS:            d.kvFS,
+	})
+	if err != nil {
+		return err
+	}
+	if err = backups.checkRestore(); err != nil {
+		return err
+	}
+	state, err := backups.UpdateState(d.cfg.Version)
+	if err != nil || state == UpdateUndone {
+		return err
+	}
+	return backups.checkCommitted(d.cfg.Version)
+}

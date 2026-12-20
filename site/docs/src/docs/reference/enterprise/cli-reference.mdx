@@ -749,8 +749,11 @@ back. Without a name, when an earlier undo stopped before it finished, the comma
 finishes that undo instead, so it can put back an older backup and print an older Core
 version. Without a name, when the last update is already undone, the command only puts
 back the `.old` binary, and refuses when that binary is not the version before the
-update. For the Linux service, run it with `sudo`. The command restores the data as the
-owner of the data folder, so that user owns the restored files.
+update. An undo to before the update that converted the telemetry files to the pointer
+log loses the telemetry written after that update, so the command asks first. `--yes`
+skips the question. With no terminal, the command stops unless you pass `--yes`. For the
+Linux service, run it with `sudo`. The command restores the data as the owner of the
+data folder, so that user owns the restored files.
 
 ### update history
 
@@ -781,7 +784,8 @@ from an older backup. Stop the Core first. Without `--data`, the command uses th
 folder of the [Core service](#service), or `synnax-data` when there is no service.
 
 Without arguments, the command lists each channel that has data but no channel record,
-with the bytes of its data. It skips a channel that has a delete in progress:
+with the bytes of its data. It skips a channel that has a delete in progress, and each
+clock that holds the timestamps of other channels:
 
 ```bash
 synnax purge
@@ -793,14 +797,53 @@ With channel keys, the command removes the data of those channels:
 synnax purge 12 13
 ```
 
-The command removes nothing when a key has a channel record or a delete in progress, or
-when a key is the index of a channel that keeps its data. Purge an index channel
-together with the channels that use it. A key with no data stays as it is, and the
-command names it.
+The command removes nothing when a key has a channel record or a delete in progress,
+when a key is the index of a channel that keeps its data, or when a key is a clock that
+holds the timestamps of other channels. Purge an index channel together with the
+channels that use it. A key with no data stays as it is, and the command names it.
 
 For the Linux service, run it with `sudo`. The command works as the owner of the data
 folder, so that user owns the files that it writes.
 
+- `--data` -> the folder where the Core keeps its data.
+
+<Divider.Divider x />
+
+## Repair
+
+The `repair` command settles a Core that refuses its data because the telemetry files
+belong to a database other than the one that the metadata store records. Stop the Core
+first. Without `--data`, the command uses the data folder of the
+[Core service](#service), or `synnax-data` when there is no service. Give one of two
+flags. The command says what it keeps and asks before it writes. It changes nothing when
+the metadata store and the telemetry files agree.
+
+After an undo of an update, use `--convert`. It moves the files of the new storage
+layout aside, with names that end in `.undone`, and the next start converts the old
+files again. The data then lacks the telemetry written between the update and the undo,
+which stays in the `.undone` files:
+
+```bash
+synnax repair --convert
+```
+
+After a lost or restored metadata store, or after a start on another telemetry folder,
+use `--adopt`. It keeps every telemetry file, and records their database in the metadata
+store. Do not use it after an undo of an update: the data then lacks the telemetry that
+the older Core wrote after the undo:
+
+```bash
+synnax repair --adopt
+```
+
+For the Linux service, run it with `sudo`. The command works as the owner of the data
+folder, so that user owns the files that it writes.
+
+- `--adopt` -> keep the telemetry files, and record their database in the metadata
+  store.
+- `--convert` -> move the files of the new storage layout aside, so the next start
+  converts the old files again.
+- `--yes` -> repair without asking. Without a terminal, the command needs it.
 - `--data` -> the folder where the Core keeps its data.
 
 <Divider.Divider x />

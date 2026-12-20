@@ -21,12 +21,16 @@ export const track = (selector: string): void => {
     for (const link of document.querySelectorAll<HTMLAnchorElement>(selector))
       follow(link);
   });
-  // The tab sync changes the query with no page load, so a link updates on use too.
+  // The tab sync changes the query with no page load, so a link updates on use too,
+  // including the context menu that opens or copies it.
   const use = ({ target }: Event): void => {
-    const link =
-      target instanceof Element ? target.closest<HTMLAnchorElement>(selector) : null;
+    if (!(target instanceof Element)) return;
+    const link = target.closest<HTMLAnchorElement>(selector);
     if (link != null) follow(link);
   };
   document.addEventListener("click", use, true);
   document.addEventListener("auxclick", use, true);
+  document.addEventListener("contextmenu", use, true);
+  // A browser builds the drag data from the URL when the drag starts, after the press.
+  document.addEventListener("pointerdown", use, true);
 };

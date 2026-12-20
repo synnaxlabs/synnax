@@ -81,6 +81,8 @@ cc_test(
     deps = [
         ":testutil",
         "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
         "//driver/common",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",

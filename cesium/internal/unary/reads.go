@@ -42,5 +42,7 @@ func (r *Reads) OpenIterator(
 	if err != nil {
 		return nil, err
 	}
-	return newIterator(r.ins, r.ch, src, idx, r.resolver, cfg), nil
+	i := newIterator(r.ins, r.ch, src, idx, r.resolver, cfg)
+	i.reads = r
+	return i, nil
 }

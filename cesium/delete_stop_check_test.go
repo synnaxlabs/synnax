@@ -49,7 +49,10 @@ var _ = Describe(
 					db = MustSucceed(cesium.Open(
 						ctx,
 						"",
-						cesium.WithFS(syncFaultFS{FS: base, faults: &faults}),
+						cesium.WithFS(
+							syncFaultFS{FS: base, faults: &faults},
+						),
+						heldIdentity(base),
 						cesium.WithPointerLog(),
 					))
 					var runCtx context.Context
