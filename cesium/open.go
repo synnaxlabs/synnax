@@ -129,6 +129,8 @@ func openLog(ctx context.Context, o *options) (*DB, error) {
 	}
 	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
+	db.mu.removeFailed = make(map[channel.Key]error)
+	db.mu.removed = make(chan struct{})
 	if err = db.loadChannels(recovered); err != nil {
 		return nil, errors.Join(err, db.Close(ctx))
 	}

@@ -261,25 +261,28 @@ func (e *engine) openState(
 	snapshot *state.Snapshot,
 	bounds state.Bounds,
 ) error {
+	cfg := stateConfig(o)
+	cfg.Append, cfg.OnHead, cfg.OnDead = e.append, e.onHead, e.pushDead
+	cfg.Preload, cfg.Bounds, cfg.After = e.preload, bounds, e.drained
+	cfg.Generation, cfg.Parts = r.head.Generation, r.parts.Parts()
 	var err error
-	e.state, err = state.Open(state.Config{
+	e.state, err = state.Open(cfg, snapshot)
+	return err
+}
+
+// stateConfig returns the config of the state of the root of o, without the hooks of
+// its owner.
+func stateConfig(o *options) state.Config {
+	return state.Config{
 		Versions:   set.New[uint16](0, segmentVersion, segment.ProgressionVersion),
 		Version:    segmentVersion,
 		Threshold:  o.gcCfg.Threshold,
 		Block:      segment.BlockSize,
-		EntryLimit: e.entryLimit,
-		Append:     e.append,
-		Executor:   e.steps,
-		OnHead:     e.onHead,
-		OnDead:     e.pushDead,
-		Preload:    e.preload,
-		Bounds:     bounds,
+		EntryLimit: log.EntryLimitAt(o.logDeleteReserve),
+		Executor:   o.steps,
+		Bounds:     state.Bounds{Length: int64(o.fileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
-		After:      e.drained,
-		Generation: r.head.Generation,
-		Parts:      r.parts.Parts(),
-	}, snapshot)
-	return err
+	}
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -293,18 +296,30 @@ func (e *engine) create(
 	old bool,
 	pointers int,
 ) (*state.Snapshot, []UnreadFile, error) {
+	if err := r.create(o); err != nil {
+		return nil, nil, err
+	}
+	if old {
+		return convertRoot(o, r.db, pointers)
+	}
+	return &state.Snapshot{}, nil, nil
+}
+
+// create removes the head and log files that a cut-short create left in the root of r,
+// and draws the identity of a new database.
+func (r *recovery) create(o *options) error {
 	for _, g := range r.heads {
 		if err := o.fs.Remove(checkpoint.Name(g)); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	for _, g := range r.logs {
 		if err := o.fs.Remove(log.Name(g)); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 	if err := o.fs.SyncDir(""); err != nil {
-		return nil, nil, err
+		return err
 	}
 	db := o.random.Uint64()
 	for db == 0 {
@@ -312,10 +327,7 @@ func (e *engine) create(
 	}
 	r.db, r.head = db, checkpoint.Header{DB: db, Generation: 1}
 	r.parts = &checkpoint.Index{}
-	if old {
-		return convertRoot(o, db, pointers)
-	}
-	return &state.Snapshot{}, nil, nil
+	return nil
 }
 
 // commit has the caller store the identity that create drew, then writes snapshot, the
@@ -1137,18 +1149,9 @@ func (e *engine) scanSegments(
 			parts = ch.Parts
 		}
 	}
-	holds := func(ch *state.Channel, part uint64) bool {
-		return ch != nil && ch.Oldest != 0 && ch.Oldest <= part && part <= ch.Newest
-	}
 	unread := set.New[ChannelKey]()
 	for _, p := range parts {
-		err := e.ckpt.Cache().Scan(p, func(key ChannelKey) ([]state.Kill, bool) {
-			i, ok := slices.BinarySearch(keys, key)
-			if !ok || !holds(chs[i], p.ID) {
-				return nil, false
-			}
-			return chs[i].Kills, true
-		}, f)
+		err := scanPart(e.ckpt.Cache(), p, keys, chs, f)
 		if err == nil {
 			continue
 		}
@@ -1157,12 +1160,35 @@ func (e *engine) scanSegments(
 		}
 		e.errorHandler(err)
 		for i, ch := range chs {
-			if holds(ch, p.ID) {
+			if mayHold(p, ch) {
 				unread.Add(keys[i])
 			}
 		}
 	}
 	return unread, nil
+}
+
+// scanPart calls f with each live record of p, a part, of keys, in rising order, whose
+// loaded Channels chs hold.
+func scanPart(
+	c *checkpoint.Cache,
+	p state.Part,
+	keys []ChannelKey,
+	chs []*state.Channel,
+	f func(key ChannelKey, record state.Segment),
+) error {
+	return c.Scan(p, func(key ChannelKey) ([]state.Kill, bool) {
+		i, ok := slices.BinarySearch(keys, key)
+		if !ok || !mayHold(p, chs[i]) {
+			return nil, false
+		}
+		return chs[i].Kills, true
+	}, f)
+}
+
+// mayHold reports whether p can hold a live record of the key of ch.
+func mayHold(p state.Part, ch *state.Channel) bool {
+	return ch != nil && ch.Oldest != 0 && ch.Oldest <= p.ID && p.ID <= ch.Newest
 }
 
 // orphansOf runs the orphan pass in the directory of key. It removes each segment file
@@ -1340,8 +1366,14 @@ func (e *engine) giveSegmentReader(rd *segment.Reader) {
 // committed returns the identity, block layout, and committed part of seg, a segment of
 // key.
 func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed {
+	return committedOf(e.db, key, seg)
+}
+
+// committedOf returns the identity, block layout, and committed part of seg, a segment
+// of key in database db.
+func committedOf(db uint64, key ChannelKey, seg state.Segment) segment.Committed {
 	return segment.Committed{
-		DB:       e.db,
+		DB:       db,
 		ID:       seg.ID,
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
