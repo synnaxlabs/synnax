@@ -27,7 +27,10 @@
 
         /* Lets a preview fade its text instead of widening the box. */
         min-width: 0;
-        border-radius: inherit;
+
+        /* Names the box's radius, because "inherit" here would restyle the whole readout on
+           each frame of the box's color transition. */
+        border-radius: var(--pluto-border-radius);
         background: var(--pluto-readout-fill, transparent);
 
         & > * {
