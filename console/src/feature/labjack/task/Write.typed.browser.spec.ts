@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -164,8 +165,14 @@ describe("Write with typed devices", () => {
   it("should name the state index when every state on it is deleted", async () => {
     const key = await createTypedLabJackDevice(client);
     const { identifier } = await client.labjack.devices.retrieve({ key });
-    await deployWrite(key, [createDigitalWriteChannel("DIO0")]);
+    const owned = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
+    await deploy(LabJack.Task.WRITE_TYPE, owned.key);
     const dio0 = await client.channels.retrieve(await stateOf(key));
+    await client.tasks.delete(owned.key);
+    await client.labjack.devices.dispatch(
+      key,
+      labjack.device.set({ path: ["ports", "digital_output"], value: {} }),
+    );
     await client.channels.delete(dio0.key);
     const draft = await createWriteDraft(key, [createDigitalWriteChannel("DIO0")]);
     const { container, unmount } = await render(LabJack.Task.WRITE_TYPE, draft.key);
