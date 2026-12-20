@@ -170,6 +170,23 @@ var _ = Describe("Declared clocks", func() {
 		).To(Equal(MustSucceed(without.Encode(ctx, multi(keyed{6, data})))))
 	})
 
+	It("Should keep a time series that a streamer owes with no data beside it", func(
+		ctx SpecContext,
+	) {
+		enc := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		dec := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		ahead := keyed{6, clocked(telem.NewSeriesV[float32](1, 2), 9)}
+		expectSeries(MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+			ctx,
+			multi(ahead),
+		)))), ahead)
+		owed := keyed{9, timestamps(9, 1, 2)}
+		expectSeries(MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+			ctx,
+			multi(owed),
+		)))), owed)
+	})
+
 	Describe("Many clocks", func() {
 		// onClocks returns the series of keys 1 to n, each on its own clock 100 + key,
 		// and the time series of each clock in clocks.
