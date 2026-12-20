@@ -82,8 +82,7 @@ interface Memo {
 // The stream and join of a window that reaches past the commit point.
 interface Live {
   demand: cacheStreamer.Demand;
-  // leave is null until the channel's clock is known and the channel joins it.
-  leave: destructor.Destructor | null;
+  leave: destructor.Destructor;
   keys: channel.Key[];
 }
 
@@ -125,8 +124,7 @@ const slideKey = ({ view, bound, ...rest }: PointsLimit): Partial<PointsLimit> =
  */
 export class Points {
   private resolved = false;
-  // clock is the clock of the newest series of the channel that a read or the stream
-  // brought.
+  // clock is the clock of the channel's newest stored series, once its read lands.
   private clock: number | null = null;
   // parked holds the failure that stops the channel for good.
   private parked: status.Status | null = null;
@@ -463,7 +461,7 @@ export class Points {
     this.held.clear();
     this.raw = [];
     this.live?.demand.close();
-    this.live?.leave?.();
+    this.live?.leave();
     this.live = null;
   }
 
@@ -574,10 +572,8 @@ export class Points {
       }
   }
 
-  // Streams the channel while the window streams, and releases the stream once it does
-  // not. The channel joins the join of its clock once a read or a streamed frame brings
-  // a series of it. Until then, reads alone serve it, and the stream's samples stay out
-  // of the store.
+  // Streams and joins the channel while the window streams, and releases both once it
+  // does not.
   private stream(): void {
     if (this.streaming === (this.live != null)) {
       this.joinClock();
@@ -585,7 +581,7 @@ export class Points {
     }
     if (this.live != null) {
       this.live.demand.close();
-      this.live.leave?.();
+      this.live.leave();
       this.live = null;
       this.abort.abort();
       this.abort = new AbortController();
@@ -593,31 +589,30 @@ export class Points {
     }
     const keys = [this.key];
     const demand = this.props.streamer.demand(keys, (frame) => {
-      const series = frame.get(this.key);
-      if (series == null) return;
-      if (this.live?.leave == null) {
-        const streamed = series.find((s) => s.clock !== 0)?.clock;
-        if (streamed != null) this.clock = streamed;
-        this.joinClock();
-      }
+      if (!frame.has(this.key)) return;
       // A waiting join holds the frame, which adds to the held samples drawn.
       if (this.props.joins.joined(this.key)) this.grown = true;
       else this.memo = null;
       this.notify();
     });
     demand.onStatusChange(() => this.notify());
-    this.live = { demand, leave: null, keys };
-    this.joinClock();
+    this.live = { demand, leave: this.join(), keys };
   }
 
-  // Joins the stream to the channel's clock once it is known.
+  // Joins the channel to its clock, or with no known clock, to the clock of its first
+  // streamed series.
+  private join(): destructor.Destructor {
+    const clock = this.props.store.clock(this.key) ?? this.clock;
+    return this.props.joiner.join(this.key, clock ?? null, () => this.changed());
+  }
+
+  // Moves a join that waits for its first streamed series to the clock a read named.
   private joinClock(): void {
     const { live } = this;
-    if (live == null || live.leave != null) return;
-    const clock = this.props.store.clock(this.key) ?? this.clock;
-    if (clock == null) return;
-    this.clock = clock;
-    live.leave = this.props.joiner.join(this.key, clock, () => this.changed());
+    if (live == null || this.props.joins.has(this.key)) return;
+    if ((this.props.store.clock(this.key) ?? this.clock) == null) return;
+    live.leave();
+    live.leave = this.join();
   }
 
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
@@ -975,11 +970,10 @@ export class Points {
       if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
     // A channel with no known clock waits for the read of its newest stored sample,
     // which names the clock to join. Once that read finds none, its edge blocks wait
-    // for nothing until the stream brings a series.
-    const { live } = this;
+    // for nothing until a streamed series names the clock.
     const waiting =
-      live != null &&
-      (live.leave != null
+      this.live != null &&
+      (this.props.joins.has(this.key)
         ? !this.props.joins.joined(this.key)
         : this.stored === undefined);
     const filling = new Set(

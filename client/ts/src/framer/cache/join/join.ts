@@ -97,6 +97,9 @@ export interface Held {
 export class Joins {
   private readonly joins = new Map<number, Join>();
   private readonly members = new Map<channel.Key, Member>();
+  // unclocked holds the count of joins of each channel that joins the clock of its
+  // first streamed series.
+  private readonly unclocked = new Map<channel.Key, number>();
   private readonly waits = new Set<number>();
   private lastWait = 0;
 
@@ -104,18 +107,30 @@ export class Joins {
 
   /**
    * Adds the channel to the join of its clock, which must be the clock of a series of
-   * the channel. A new member waits for a catch-up.
+   * the channel. A channel with no known clock passes null, and joins the clock of its
+   * first streamed series. A new member waits for a catch-up.
    */
-  join(ch: channel.Key, clock: number): void {
-    this.store.setClock(ch, clock);
-    const j = map.getOrInsert(this.joins, clock, () => new Join(clock));
-    const m = map.getOrInsert(j.members, ch, () => new Member(ch, j, ++this.lastWait));
-    this.members.set(ch, m);
-    m.refs++;
+  join(ch: channel.Key, clock: number | null): void {
+    if (clock != null) {
+      this.enlist(ch, clock).refs++;
+      return;
+    }
+    const m = this.members.get(ch);
+    if (m != null) m.refs++;
+    else this.unclocked.set(ch, (this.unclocked.get(ch) ?? 0) + 1);
   }
 
-  /** Removes the channel from the join of its clock, undoing one call to join. */
-  leave(ch: channel.Key, clock: number): void {
+  /**
+   * Removes the channel from the join of its clock, undoing one call to join. A channel
+   * that joined with no clock passes null until a series names its clock.
+   */
+  leave(ch: channel.Key, clock: number | null): void {
+    if (clock == null) {
+      const refs = this.unclocked.get(ch) ?? 0;
+      if (refs > 1) this.unclocked.set(ch, refs - 1);
+      else this.unclocked.delete(ch);
+      return;
+    }
     const j = this.joins.get(clock);
     const m = j?.members.get(ch);
     if (j == null || m == null || --m.refs > 0) return;
@@ -128,6 +143,11 @@ export class Joins {
   /** @returns true when the channel is in a join. */
   has(ch: channel.Key): boolean {
     return this.members.has(ch);
+  }
+
+  /** @returns the clock of the channel's join, or undefined when it is in none. */
+  clockOf(ch: channel.Key): number | undefined {
+    return this.members.get(ch)?.join.clock;
   }
 
   /** @returns the members of the clock's join that wait for a catch-up read. */
@@ -217,7 +237,7 @@ export class Joins {
   write(frame: Map<channel.Key, Series[]>, timeOf: TimeOf): Set<number> {
     const stamped = new Stamped();
     frame.forEach((series, ch) => {
-      const m = this.members.get(ch);
+      const m = this.members.get(ch) ?? this.joinFirst(ch, series);
       if (m == null) return;
       for (const s of series) {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
@@ -271,7 +291,31 @@ export class Joins {
   close(): void {
     this.joins.clear();
     this.members.clear();
+    this.unclocked.clear();
     this.waits.clear();
+  }
+
+  // Adds the channel to the join of the clock, with the joins it made before its clock
+  // was known.
+  private enlist(ch: channel.Key, clock: number): Member {
+    this.store.setClock(ch, clock);
+    const j = map.getOrInsert(this.joins, clock, () => new Join(clock));
+    const m = map.getOrInsert(j.members, ch, () => new Member(ch, j, ++this.lastWait));
+    this.members.set(ch, m);
+    m.refs += this.unclocked.get(ch) ?? 0;
+    this.unclocked.delete(ch);
+    return m;
+  }
+
+  // Joins a channel with no known clock to the clock of its first streamed series. Its
+  // catch-up read starts from the block of that series, which the member holds.
+  private joinFirst(ch: channel.Key, series: Series[]): Member | undefined {
+    if (!this.unclocked.has(ch)) return undefined;
+    const clock = series.find((s) => s.clock !== 0)?.clock;
+    if (clock == null) return undefined;
+    const m = this.enlist(ch, clock);
+    this.waits.add(clock);
+    return m;
   }
 
   private drain(): Set<number> {

@@ -54,19 +54,69 @@ interface Driver {
  * the member's open blocks, and the member lands. A member the Core rejects stops with
  * its error, and the rest of its join keeps going.
  */
+// A channel's join, by the clock it joined, or null until a series names its clock.
+interface Entry {
+  ch: channel.Key;
+  clock: number | null;
+  landed: () => void;
+}
+
 export class Joiner {
   private readonly drivers = new Map<number, Driver>();
+  // unclocked holds the joins that wait for a streamed series to name their clock.
+  private readonly unclocked = new Set<Entry>();
   private readonly failures = new Map<channel.Key, status.Status>();
   private readonly notifier = new sync.Notifier();
 
   constructor(private readonly props: JoinerProps) {}
 
   /**
-   * Joins the channel by its clock until the returned destructor runs.
+   * Joins the channel by its clock until the returned destructor runs. A channel with
+   * no known clock passes null, and joins the clock of its first streamed series.
    * @param landed - Called after each catch-up read of the join lands.
    */
-  join(ch: channel.Key, clock: number, landed: () => void): destructor.Destructor {
+  join(
+    ch: channel.Key,
+    clock: number | null,
+    landed: () => void,
+  ): destructor.Destructor {
     const { joins } = this.props;
+    const entry: Entry = { ch, clock, landed };
+    joins.join(ch, clock);
+    if (clock == null) {
+      this.unclocked.add(entry);
+      this.adopt();
+    } else this.attach(entry, clock);
+    if (entry.clock != null) this.wake([entry.clock]);
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      this.unclocked.delete(entry);
+      if (entry.clock == null) joins.leave(ch, null);
+      else this.detach(entry, entry.clock);
+    };
+  }
+
+  /** Runs the catch-up reads of the joins of the clocks. */
+  wake(clocks: Iterable<number>): void {
+    this.adopt();
+    for (const clock of clocks) void this.run(clock);
+  }
+
+  // Gives each join that waited for its clock the driver of the clock a streamed series
+  // named.
+  private adopt(): void {
+    this.unclocked.forEach((entry) => {
+      const clock = this.props.joins.clockOf(entry.ch);
+      if (clock == null) return;
+      this.unclocked.delete(entry);
+      this.attach(entry, clock);
+    });
+  }
+
+  private attach(entry: Entry, clock: number): void {
+    entry.clock = clock;
     const driver = map.getOrInsert(this.drivers, clock, (): Driver => ({
       abort: new AbortController(),
       running: false,
@@ -76,32 +126,27 @@ export class Joiner {
       rejected: new Set(),
       members: new Map(),
     }));
-    driver.handlers.add(landed);
-    if (!driver.members.has(ch)) driver.members.set(ch, new AbortController());
-    joins.join(ch, clock);
-    this.wake([clock]);
-    let left = false;
-    return () => {
-      if (left) return;
-      left = true;
-      driver.handlers.delete(landed);
-      joins.leave(ch, clock);
-      if (!joins.has(ch)) {
-        this.failures.delete(ch);
-        driver.landed.delete(ch);
-        driver.rejected.delete(ch);
-        driver.members.get(ch)?.abort();
-        driver.members.delete(ch);
-      }
-      if (driver.members.size > 0) return;
-      driver.abort.abort();
-      this.drivers.delete(clock);
-    };
+    driver.handlers.add(entry.landed);
+    if (!driver.members.has(entry.ch))
+      driver.members.set(entry.ch, new AbortController());
   }
 
-  /** Runs the catch-up reads of the joins of the clocks. */
-  wake(clocks: Iterable<number>): void {
-    for (const clock of clocks) void this.run(clock);
+  private detach({ ch, landed }: Entry, clock: number): void {
+    const { joins } = this.props;
+    joins.leave(ch, clock);
+    const driver = this.drivers.get(clock);
+    if (driver == null) return;
+    driver.handlers.delete(landed);
+    if (!joins.has(ch)) {
+      this.failures.delete(ch);
+      driver.landed.delete(ch);
+      driver.rejected.delete(ch);
+      driver.members.get(ch)?.abort();
+      driver.members.delete(ch);
+    }
+    if (driver.members.size > 0) return;
+    driver.abort.abort();
+    this.drivers.delete(clock);
   }
 
   /** @returns the status of the channel's last failed catch-up read, if any. */
@@ -113,6 +158,7 @@ export class Joiner {
   close(): void {
     this.drivers.forEach((d) => d.abort.abort());
     this.drivers.clear();
+    this.unclocked.clear();
     this.notifier.notify();
   }
 

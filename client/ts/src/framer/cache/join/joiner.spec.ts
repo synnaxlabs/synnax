@@ -103,7 +103,7 @@ const createJoiner = (
     joins.close();
     store.close();
   };
-  return { store, joins, joiner, join, close };
+  return { store, joins, joiner, streamer, join, close };
 };
 
 // Advances the Core's clock by 50ms on each tick of the real clock. Returns a function
@@ -150,6 +150,36 @@ describe("Joiner", () => {
       await expect.poll(() => paired(store, data, index), POLL).toBe(true);
     } finally {
       stop();
+      await close();
+    }
+  });
+
+  it("should join a channel with no known clock at its first streamed frame", async () => {
+    const core = createCore({ now: START, clockOnly: true });
+    const [clock, data] = [core.index.key, core.data[0].key];
+    const { store, joins, joiner, streamer, close } = createJoiner(core, {
+      // History holds none of the streamed samples, so the frame is their only copy.
+      readRemote: async (tr, keys, reduction) =>
+        await core.readTimed(
+          new TimeRange(tr.start, TimeStamp.min(tr.end, START)),
+          keys,
+          reduction,
+        ),
+    });
+    const demand = streamer.demand([data], () => {});
+    const leave = joiner.join(data, null, () => {});
+    try {
+      await streamer.waitAcked([data], new AbortController().signal);
+      expect(joins.has(data)).toBe(false);
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => joins.joined(data), POLL).toBe(true);
+      expect(joins.clockOf(data)).toBe(clock);
+      expect(store.clock(data)).toBe(clock);
+      expect(countOf(store.open(data))).toBe(100);
+      expect(paired(store, data, clock)).toBe(true);
+    } finally {
+      leave();
+      demand.close();
       await close();
     }
   });
