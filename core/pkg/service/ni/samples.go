@@ -64,7 +64,7 @@ func aiField[F any](ch AIChannel, name string) F {
 		return zero
 	}
 	if field := v.FieldByName(name); field.IsValid() {
-		if f, ok := field.Interface().(F); ok {
+		if f, ok := reflect.TypeAssert[F](field); ok {
 			return f
 		}
 	}

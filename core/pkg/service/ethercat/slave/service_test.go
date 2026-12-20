@@ -104,7 +104,7 @@ var _ = Describe("Service", func() {
 		settings := func(divisor, value float64) slave.Settings {
 			return slave.Settings{Channels: []slave.CatalogInput{{
 				Entries: []slave.CatalogEntry{{
-					Address: slave.Address{Index: 0x6000, SubIndex: 0x11},
+					Index: 0x6000, SubIndex: 0x11,
 					Calibration: &slave.Calibration{
 						DataType:       telem.Float32T,
 						Index:          0x8000,
@@ -114,7 +114,7 @@ var _ = Describe("Service", func() {
 					},
 				}},
 				Settings: []slave.Setting{{
-					Address:  slave.Address{Index: 0x8000, SubIndex: 0x15},
+					Index: 0x8000, SubIndex: 0x15,
 					Name:     "Filter",
 					DataType: telem.Uint16T,
 					Value:    &value,
@@ -149,14 +149,12 @@ var _ = Describe("Service", func() {
 			Entry("product code", "product_code", 1),
 			Entry("revision", "revision", 7),
 			Entry("PDO entries", "pdos", slave.PDOs{Inputs: []slave.InputEntry{{
-				PDOEntry: slave.PDOEntry{
-					Name:      "Value",
-					Index:     0x6000,
-					SubIndex:  0x11,
-					BitLength: 16,
-					DataType:  telem.Int16T,
-				},
-				PDOIndex: 0x1A00,
+				Name:      "Value",
+				Index:     0x6000,
+				SubIndex:  0x11,
+				BitLength: 16,
+				DataType:  telem.Int16T,
+				PDOIndex:  0x1A00,
 			}}}),
 			Entry("calibration", "settings", settings(2, 5)),
 		)
