@@ -276,6 +276,20 @@ export class Raw implements Block {
     return this._fetched.get(clock) ?? NO_SERIES;
   }
 
+  /** The clock of the block's newest series, or undefined when it holds none. */
+  get newestClock(): number | undefined {
+    const live = this.buffer?.leadingBuffer?.clock;
+    if (live != null && live !== 0) return live;
+    let newest: Series | undefined;
+    this._fetched.forEach((list) => {
+      const last = list.at(-1);
+      if (last == null || last.clock === 0) return;
+      if (newest == null || last.timeRange.end.after(newest.timeRange.end))
+        newest = last;
+    });
+    return newest?.clock;
+  }
+
   /** The clocks the block holds a series of or covered a span of. */
   get clocks(): IterableIterator<number> {
     const live = this.buffer?.leadingBuffer?.clock;

@@ -82,7 +82,8 @@ interface Memo {
 // The stream and join of a window that reaches past the commit point.
 interface Live {
   demand: cacheStreamer.Demand;
-  leave: destructor.Destructor;
+  // leave is null until the channel's clock is known and the channel joins it.
+  leave: destructor.Destructor | null;
   keys: channel.Key[];
 }
 
@@ -123,7 +124,9 @@ const slideKey = ({ view, bound, ...rest }: PointsLimit): Partial<PointsLimit> =
  * stored sample nearest each side of the tiles joins them to the samples past them.
  */
 export class Points {
-  // clock is the clock the channel joins by, once the channel resolves.
+  private resolved = false;
+  // clock is the clock of the newest series of the channel that a read or the stream
+  // brought.
   private clock: number | null = null;
   // parked holds the failure that stops the channel for good.
   private parked: status.Status | null = null;
@@ -217,7 +220,7 @@ export class Points {
       });
       this.before.invalidate(tr);
       this.after.invalidate(tr);
-      if (this.streaming && this.clock != null) void this.readStored();
+      if (this.streaming && this.resolved) void this.readStored();
       this.changed();
     });
     void this.resolve();
@@ -261,8 +264,8 @@ export class Points {
       this.before.reset();
       this.after.reset();
     }
-    if (this.clock == null) return;
-    this.stream(this.clock);
+    if (!this.resolved) return;
+    this.stream();
     if (moved) this.moveBoundary();
     // A dynamic window reads the newest sample of any time, which a new span keeps.
     if (moved && this.streaming && !(wasDynamic && this.dynamic)) {
@@ -309,7 +312,7 @@ export class Points {
     this.grown = false;
     this.tileKeys = null;
     const epoch = this.props.store.epoch(this.key);
-    if (this.clock == null) {
+    if (!this.resolved) {
       const snapshot = {
         series: new MultiSeries([]),
         status: this.status(),
@@ -324,7 +327,7 @@ export class Points {
       };
       return snapshot;
     }
-    this.stream(this.clock);
+    this.stream();
     const home = this.home();
     this.cutoff(home);
     const view = this.view(home);
@@ -460,7 +463,7 @@ export class Points {
     this.held.clear();
     this.raw = [];
     this.live?.demand.close();
-    this.live?.leave();
+    this.live?.leave?.();
     this.live = null;
   }
 
@@ -513,10 +516,9 @@ export class Points {
             `virtual channel ${payload.name} has no samples to draw`,
           );
         this.props.store.setChannel(payload);
-        const clock = this.props.store.clock(this.key) ?? this.key;
-        this.clock = clock;
+        this.resolved = true;
         this.moveBoundary();
-        this.stream(clock);
+        this.stream();
         if (this.streaming) void this.readStored();
         this.breaker.reset();
         this.readFailure = null;
@@ -547,6 +549,10 @@ export class Points {
         if (!current()) return;
         const newest = frame.get(this.key).series.findLast((s) => !s.timeRange.isZero);
         this.stored = newest?.timeRange.end ?? null;
+        if (newest != null && newest.clock !== 0) {
+          this.clock = newest.clock;
+          this.joinClock();
+        }
         this.storedFailure = null;
         this.changed();
         return;
@@ -568,13 +574,18 @@ export class Points {
       }
   }
 
-  // Streams and joins the channel while the window streams, and releases both once it
-  // does not.
-  private stream(clock: number): void {
-    if (this.streaming === (this.live != null)) return;
+  // Streams the channel while the window streams, and releases the stream once it does
+  // not. The channel joins the join of its clock once a read or a streamed frame brings
+  // a series of it. Until then, reads alone serve it, and the stream's samples stay out
+  // of the store.
+  private stream(): void {
+    if (this.streaming === (this.live != null)) {
+      this.joinClock();
+      return;
+    }
     if (this.live != null) {
       this.live.demand.close();
-      this.live.leave();
+      this.live.leave?.();
       this.live = null;
       this.abort.abort();
       this.abort = new AbortController();
@@ -582,15 +593,31 @@ export class Points {
     }
     const keys = [this.key];
     const demand = this.props.streamer.demand(keys, (frame) => {
-      if (!frame.has(this.key)) return;
+      const series = frame.get(this.key);
+      if (series == null) return;
+      if (this.live?.leave == null) {
+        const streamed = series.find((s) => s.clock !== 0)?.clock;
+        if (streamed != null) this.clock = streamed;
+        this.joinClock();
+      }
       // A waiting join holds the frame, which adds to the held samples drawn.
       if (this.props.joins.joined(this.key)) this.grown = true;
       else this.memo = null;
       this.notify();
     });
     demand.onStatusChange(() => this.notify());
-    const leave = this.props.joiner.join(this.key, clock, () => this.changed());
-    this.live = { demand, leave, keys };
+    this.live = { demand, leave: null, keys };
+    this.joinClock();
+  }
+
+  // Joins the stream to the channel's clock once it is known.
+  private joinClock(): void {
+    const { live } = this;
+    if (live == null || live.leave != null) return;
+    const clock = this.props.store.clock(this.key) ?? this.clock;
+    if (clock == null) return;
+    this.clock = clock;
+    live.leave = this.props.joiner.join(this.key, clock, () => this.changed());
   }
 
   // rawFrom is where raw samples start. A dynamic window no wider than two raw blocks
@@ -616,8 +643,8 @@ export class Points {
   }
 
   private floor(): cacheStore.Floor | undefined {
-    if (this.clock == null) return undefined;
-    return this.props.store.floor(this.props.store.clock(this.key) ?? this.clock);
+    const clock = this.props.store.clock(this.key) ?? this.clock;
+    return clock == null ? undefined : this.props.store.floor(clock);
   }
 
   private moveBoundary(): void {
@@ -946,10 +973,12 @@ export class Points {
     // point passes it. Its samples stay drawn until the read lands.
     for (const b of blocks)
       if (b.tile < joinFrom) store.yieldToHistory(this.key, b.tile);
-    const joined = this.props.joins.joined(this.key);
+    // A channel with no known clock has not joined yet, so the stream has placed none
+    // of its samples, and its edge blocks wait for nothing.
+    const waiting = this.live?.leave != null && !this.props.joins.joined(this.key);
     const filling = new Set(
       blocks
-        .filter((b) => (b.tile < joinFrom ? !b.covers(stored) : !joined))
+        .filter((b) => (b.tile < joinFrom ? !b.covers(stored) : waiting))
         .map((b) => b.tile),
     );
     const unread = blocks.filter((b) => b.tile < joinFrom && !b.covers(stored));

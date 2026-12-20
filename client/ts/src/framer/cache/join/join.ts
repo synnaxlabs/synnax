@@ -102,8 +102,12 @@ export class Joins {
 
   constructor(private readonly store: cacheStore.Store) {}
 
-  /** Adds the channel to the join of its clock. A new member waits for a catch-up. */
+  /**
+   * Adds the channel to the join of its clock, which must be the clock of a series of
+   * the channel. A new member waits for a catch-up.
+   */
   join(ch: channel.Key, clock: number): void {
+    this.store.setClock(ch, clock);
     const j = map.getOrInsert(this.joins, clock, () => new Join(clock));
     const m = map.getOrInsert(j.members, ch, () => new Member(ch, j, ++this.lastWait));
     this.members.set(ch, m);

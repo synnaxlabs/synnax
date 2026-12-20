@@ -369,12 +369,15 @@ describe("Store", () => {
     const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
       new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
 
-    it("should return the index that the channel names", () => {
+    it("should return the clock of the channel's series, not the index it names", () => {
       const store = new cacheStore.Store();
       store.setChannel(createData(1, 7));
-      expect(store.clock(1)).toBe(7);
-      expect(store.clock(7)).toBe(7);
-      expect(store.clock(2)).toBeUndefined();
+      expect(store.clock(1)).toBeUndefined();
+      expect(store.clock(7)).toBeUndefined();
+      const block = store.raw(1, 100);
+      block.fill([createPiece(0, [1, 2], 9)], BLOCK.end);
+      store.set(cacheBlock.rawKey(1, 100), block);
+      expect(store.clock(1)).toBe(9);
     });
 
     it("should return the clock of the samples the stream writes", () => {
@@ -747,6 +750,25 @@ describe("Store", () => {
         block.fill([createAt(k, 100, 0, secondsOf(100, seconds), seconds)], BLOCK.end);
         store.set(cacheBlock.rawKey(k, 100), block);
       });
+
+    it("should key a calculation by the clock of its series, not its index", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      store.setChannel(
+        new channel.Channel({
+          key: calc.key,
+          name: "calc",
+          dataType: DataType.FLOAT32,
+          index: 7,
+          virtual: true,
+          calculated: true,
+        }).payload,
+      );
+      store.setChannel(index);
+      stream(store, 100, 0, [1, 2]);
+      stream(store, 101, 0, [1]);
+      store.yieldToHistory(calc.key, 100);
+      for (const key of [index.key, calc.key]) expect(held(store, key)).toBe(0);
+    });
 
     it("should keep a calculation's blocks that the stream left until they yield", () => {
       const store = createStore();
