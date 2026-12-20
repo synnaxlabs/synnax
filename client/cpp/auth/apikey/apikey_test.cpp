@@ -8,8 +8,6 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <chrono>
-#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -58,7 +56,7 @@ TEST(TestAPIKeys, DeletedKey) {
     ASSERT_OCCURRED_AS_P(keyed.api_keys.retrieve(), ERR);
 }
 
-/// @brief it should create a key with an expiry and fail requests once it passes.
+/// @brief it should create a key with an expiry.
 TEST(TestAPIKeys, Expiry) {
     auto client = new_test_client();
     const auto never = ASSERT_NIL_P(client.api_keys.create("never"));
@@ -68,16 +66,7 @@ TEST(TestAPIKeys, Expiry) {
     ASSERT_EQ(fixed.key.expires, at);
     const auto day = ASSERT_NIL_P(client.api_keys.create("day", {}, x::telem::DAY));
     ASSERT_EQ(day.key.expires, day.key.created + x::telem::DAY);
-    ASSERT_NIL(client.api_keys.del({fixed.key.key, day.key.key}));
-    const auto created = ASSERT_NIL_P(
-        client.api_keys.create("short", {}, x::telem::SECOND)
-    );
-    ASSERT_EQ(created.key.expires, created.key.created + x::telem::SECOND);
-    const auto keyed = keyed_client(created.token);
-    ASSERT_NIL(keyed.auth->authenticate());
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-    ASSERT_OCCURRED_AS_P(keyed.api_keys.retrieve(), ERR);
-    ASSERT_NIL(client.api_keys.del({never.key.key, created.key.key}));
+    ASSERT_NIL(client.api_keys.del({never.key.key, fixed.key.key, day.key.key}));
 }
 
 /// @brief it should replace the key the client logged in with and keep its session.

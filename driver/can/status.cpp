@@ -10,6 +10,8 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 #include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/types.gen.h"
@@ -24,6 +26,32 @@
 
 namespace driver::can {
 namespace {
+/// @returns the name that the user gives the adapter of a bus that opens iface.
+std::string name_of(const Interface &iface) {
+    return std::visit(
+        [](const synnax::can::bus::SocketcanAdapter &a) { return a.interface; },
+        iface.adapter
+    );
+}
+
+/// @returns the sentence that names the interfaces of found, the result of a list of
+/// the backend.
+std::string
+found_text(const std::pair<std::vector<Interface>, x::errors::Error> &found) {
+    const auto &[interfaces, err] = found;
+    if (err)
+        return "The Driver cannot list the CAN interfaces of its host: " + err.data() +
+               ".";
+    if (interfaces.empty()) return "The Driver found no CAN interfaces.";
+    std::string names;
+    for (const auto &iface: interfaces) {
+        if (!names.empty()) names += ", ";
+        names += name_of(iface);
+        if (iface.product.has_value()) names += " (" + *iface.product + ")";
+    }
+    return "The Driver found these CAN interfaces: " + names + ".";
+}
+
 /// @returns a status of bus that says it is closed.
 synnax::can::bus::Status status_of(const synnax::can::bus::Bus &bus) {
     return {
@@ -112,8 +140,11 @@ synnax::can::bus::Status open_status(
     return status;
 }
 
-synnax::can::bus::Status
-failed_status(const synnax::can::bus::Bus &bus, const x::errors::Error &err) {
+synnax::can::bus::Status failed_status(
+    const synnax::can::bus::Bus &bus,
+    const x::errors::Error &err,
+    const std::pair<std::vector<Interface>, x::errors::Error> &found
+) {
     auto status = status_of(bus);
     status.variant = synnax::status::VARIANT_WARNING;
     status.message = "Adapter not ready";
@@ -121,6 +152,7 @@ failed_status(const synnax::can::bus::Bus &bus, const x::errors::Error &err) {
     if (err.matches(MISSING_ERROR)) {
         status.details.state = synnax::can::bus::STATE_ADAPTER_MISSING;
         status.message = "Adapter not found";
+        status.description += " " + found_text(found);
     }
     return status;
 }

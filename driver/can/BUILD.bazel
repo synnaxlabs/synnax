@@ -276,6 +276,7 @@ cc_test(
         "//driver/transport",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )
@@ -285,10 +286,12 @@ cc_library(
     srcs = [
         "factory.cpp",
         "read_task.cpp",
+        "scan_task.cpp",
         "write_task.cpp",
     ],
     hdrs = [
         "can.h",
+        "scan_task.h",
         "tasks.h",
     ],
     visibility = ["//visibility:public"],
@@ -318,6 +321,7 @@ cc_library(
         "//driver/transport",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/json",
         "//x/cpp/telem",
     ],
 )
@@ -334,6 +338,26 @@ cc_library(
         "//client/cpp/can/bus",
         "//x/cpp/errors",
         "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "scan_task_test",
+    size = "small",
+    srcs = ["scan_task_test.cpp"],
+    deps = [
+        ":port",
+        ":tasks",
+        ":testutil",
+        "//client/cpp/can/bus",
+        "//client/cpp/task",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )
 
