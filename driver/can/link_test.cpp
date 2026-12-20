@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -298,10 +299,10 @@ Link untouched() {
     return Link{.index = 3, .can = true, .kind = "can", .mtu = 16};
 }
 
-/// @returns a CAN FD bus on can0 at 500 kbit/s and 2 Mbit/s.
-synnax::can::bus::Bus fd_props() {
+/// @returns a CAN FD bus on can0 at 500 kbit/s and data_bitrate.
+synnax::can::bus::Bus fd_props(const std::uint32_t data_bitrate = 2000000) {
     auto p = props();
-    p.fd = synnax::can::bus::FD{.data_bitrate = 2000000};
+    p.fd = synnax::can::bus::FD{.data_bitrate = data_bitrate};
     return p;
 }
 
@@ -402,8 +403,7 @@ TEST(Refused, NamesBothModes) {
 
 /// @brief it should name the data bitrate when the interface has none or another one.
 TEST(Refused, NamesDataBitrate) {
-    auto p = fd_props();
-    p.fd->data_bitrate = 15000000;
+    const auto p = fd_props(15000000);
     const std::string
         text = "can0 cannot run its CAN FD data phase at 15000000 bit/s. Change the "
                "data bitrate of the bus.";
@@ -416,8 +416,7 @@ TEST(Refused, NamesDataBitrate) {
 /// @brief it should refuse a data bitrate below the bitrate, which the kernel takes but
 /// does not bring the interface up with.
 TEST(Refused, RefusesDataBitrateBelowBitrate) {
-    auto p = fd_props();
-    p.fd->data_bitrate = 250000;
+    const auto p = fd_props(250000);
     auto l = fd_link();
     l.data_bitrate = 250000;
     assert_refused(

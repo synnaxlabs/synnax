@@ -787,7 +787,9 @@ int configure(const int index, const bool up, const synnax::can::bus::Bus &bus) 
                          (bus.listen_only ? CAN_CTRLMODE_LISTENONLY : 0U),
             },
         .data_bittiming = attribute(IFLA_CAN_DATA_BITTIMING, sizeof(can_bittiming)),
-        .data_bittiming_value = {.bitrate = fd_mode ? bus.fd->data_bitrate : 0},
+        .data_bittiming_value = {
+            .bitrate = bus.fd.has_value() ? bus.fd->data_bitrate : 0
+        },
     };
     const auto fd = open_netlink();
     if (fd.get() < 0) return errno;
