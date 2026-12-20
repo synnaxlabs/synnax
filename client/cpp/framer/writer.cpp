@@ -118,7 +118,6 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     f->set_enable_auto_commit(this->enable_auto_commit);
     f->set_auto_index_persist_interval(this->auto_index_persist_interval.nanoseconds());
     f->set_err_on_unauthorized(this->err_on_unauthorized);
-    f->set_auto_index(this->auto_index);
     f->set_arrival_timed(this->arrival_timed);
     f->set_time_of(this->time_of);
     for (const auto &group: this->time_groups)
