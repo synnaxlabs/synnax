@@ -184,6 +184,24 @@ TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
     EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
 }
 
+/// @brief it should declare a time group for a stored output with no index, and none
+/// for outputs on an index.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+    })));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
+}
+
+/// @brief it should declare no time group when every output has an index.
+TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
+    const auto rt = ASSERT_NIL_P(load(authority_config({
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
+    })));
+    EXPECT_TRUE(rt->time_groups.empty());
+}
+
 /// @brief Test that write() calls error handler with QUEUE_FULL_INPUT when queue is
 /// full.
 TEST(RuntimeTest, WriteCallsErrorHandlerOnQueueFull) {
