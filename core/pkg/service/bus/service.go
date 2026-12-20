@@ -86,29 +86,21 @@ type ServiceConfig[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	//
 	// [REQUIRED]
 	Targets func(cfg PW) []WriteTarget
-	// HashReadDevice writes to h how the Driver connects to the device of cfg, read
-	// through snap, so an edit to the connection changes the config hash of the task.
-	// The Driver reads the device only when it configures the task.
+	// HashDevice writes to h how the Driver connects to the device with key, read
+	// through snap, so an edit to the connection changes the config hash of each task
+	// on the device. The Driver reads the device only when it configures the task. The
+	// device of a task is the record in DeviceTables that a reference of its config
+	// points at.
 	//
 	// [REQUIRED]
-	HashReadDevice func(
+	HashDevice func(
 		ctx context.Context,
 		snap gorp.Snapshot,
-		cfg PR,
 		h *content.Hash,
+		key *uuid.UUID,
 	) error
-	// HashWriteDevice is HashReadDevice for write task configs.
-	//
-	// [REQUIRED]
-	HashWriteDevice func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		cfg PW,
-		h *content.Hash,
-	) error
-	// DeviceTables are the tables of the records that HashReadDevice and
-	// HashWriteDevice read. A write to one of them updates the hash of each task that
-	// it reaches.
+	// DeviceTables are the tables of the records that HashDevice reads. A write to one
+	// of them updates the hash of each task that it reaches.
 	//
 	// [REQUIRED]
 	DeviceTables []string
@@ -174,8 +166,7 @@ func (c ServiceConfig[R, W, PR, PW]) Override(
 	c.WriteReferences = override.Slice(c.WriteReferences, other.WriteReferences)
 	c.Entries = override.Nil(c.Entries, other.Entries)
 	c.Targets = override.Nil(c.Targets, other.Targets)
-	c.HashReadDevice = override.Nil(c.HashReadDevice, other.HashReadDevice)
-	c.HashWriteDevice = override.Nil(c.HashWriteDevice, other.HashWriteDevice)
+	c.HashDevice = override.Nil(c.HashDevice, other.HashDevice)
 	c.DeviceTables = override.Slice(c.DeviceTables, other.DeviceTables)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
 	c.CheckWrite = override.Nil(c.CheckWrite, other.CheckWrite)
@@ -199,8 +190,7 @@ func (c ServiceConfig[R, W, PR, PW]) Validate() error {
 	v.NotEmptySlice("write_references", c.WriteReferences)
 	v.NotNil("entries", c.Entries)
 	v.NotNil("targets", c.Targets)
-	v.NotNil("hash_read_device", c.HashReadDevice)
-	v.NotNil("hash_write_device", c.HashWriteDevice)
+	v.NotNil("hash_device", c.HashDevice)
 	v.NotEmptySlice("device_tables", c.DeviceTables)
 	return v.Error()
 }
@@ -211,19 +201,19 @@ type Service[R, W any, PR TaskConfig[R], PW TaskConfig[W]] struct {
 	// Read stores <make>_read task configs.
 	Read *config.Service[R, PR]
 	// Write stores <make>_write task configs.
-	Write      *config.Service[W, PW]
-	reads      read.Resolver
-	writes     write.Resolver
-	entries    func(cfg PR) []ReadEntry
-	targets    func(cfg PW) []WriteTarget
-	readHash   func(context.Context, gorp.Snapshot, PR, *content.Hash) error
-	writeHash  func(context.Context, gorp.Snapshot, PW, *content.Hash) error
-	readCheck  func(context.Context, gorp.Snapshot, PR, config.Keep) error
-	writeCheck func(context.Context, gorp.Snapshot, PW, config.Keep) error
-	readStart  func(context.Context, gorp.Snapshot, PR) error
-	writeStart func(context.Context, gorp.Snapshot, PW) error
-	framed     bool
-	closer     xio.MultiCloser
+	Write        *config.Service[W, PW]
+	reads        read.Resolver
+	writes       write.Resolver
+	entries      func(cfg PR) []ReadEntry
+	targets      func(cfg PW) []WriteTarget
+	hashDevice   func(context.Context, gorp.Snapshot, *content.Hash, *uuid.UUID) error
+	deviceTables []string
+	readCheck    func(context.Context, gorp.Snapshot, PR, config.Keep) error
+	writeCheck   func(context.Context, gorp.Snapshot, PW, config.Keep) error
+	readStart    func(context.Context, gorp.Snapshot, PR) error
+	writeStart   func(context.Context, gorp.Snapshot, PW) error
+	framed       bool
+	closer       xio.MultiCloser
 }
 
 // OpenService opens a Service with the provided configuration. If error is nil, the
@@ -242,17 +232,17 @@ func OpenService[
 		return nil, err
 	}
 	s = &Service[R, W, PR, PW]{
-		reads:      read.NewResolver(cfg.ICD, cfg.Channels),
-		writes:     write.NewResolver(cfg.ICD, cfg.Channels),
-		entries:    cfg.Entries,
-		targets:    cfg.Targets,
-		readHash:   cfg.HashReadDevice,
-		writeHash:  cfg.HashWriteDevice,
-		readCheck:  cfg.CheckRead,
-		writeCheck: cfg.CheckWrite,
-		readStart:  cfg.CheckReadStart,
-		writeStart: cfg.CheckWriteStart,
-		framed:     !cfg.Unframed,
+		reads:        read.NewResolver(cfg.ICD, cfg.Channels),
+		writes:       write.NewResolver(cfg.ICD, cfg.Channels),
+		entries:      cfg.Entries,
+		targets:      cfg.Targets,
+		hashDevice:   cfg.HashDevice,
+		deviceTables: cfg.DeviceTables,
+		readCheck:    cfg.CheckRead,
+		writeCheck:   cfg.CheckWrite,
+		readStart:    cfg.CheckReadStart,
+		writeStart:   cfg.CheckWriteStart,
+		framed:       !cfg.Unframed,
 	}
 	hashedTables := slices.Concat(icd.HashedTables(), cfg.DeviceTables)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
@@ -363,7 +353,7 @@ func (s *Service[R, W, PR, PW]) hashRead(
 	cfg PR,
 	h *content.Hash,
 ) error {
-	if err := s.readHash(ctx, snap, cfg, h); err != nil {
+	if err := s.hashDevices(ctx, snap, s.Read.Targets(cfg), h); err != nil {
 		return err
 	}
 	return s.reads.Hash(ctx, snap, h, s.readsOf(cfg))
@@ -434,10 +424,33 @@ func (s *Service[R, W, PR, PW]) hashWrite(
 	cfg PW,
 	h *content.Hash,
 ) error {
-	if err := s.writeHash(ctx, snap, cfg, h); err != nil {
+	if err := s.hashDevices(ctx, snap, s.Write.Targets(cfg), h); err != nil {
 		return err
 	}
 	return s.writes.Hash(ctx, snap, h, s.writesOf(cfg))
+}
+
+// hashDevices writes to h how the Driver connects to each device among targets, the
+// records that a config points at.
+func (s *Service[R, W, PR, PW]) hashDevices(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	targets []gorp.Target,
+	h *content.Hash,
+) error {
+	for _, t := range targets {
+		if !slices.Contains(s.deviceTables, t.Table) {
+			continue
+		}
+		key, err := uuid.Parse(t.Key)
+		if err != nil {
+			return err
+		}
+		if err := s.hashDevice(ctx, snap, h, &key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe to

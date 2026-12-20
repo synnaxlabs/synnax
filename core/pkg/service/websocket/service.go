@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/versions"
 	xconfig "github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/content"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -137,22 +136,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			WriteReferences: writeConfigReferences(),
 			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
 			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-			HashReadDevice: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				c *ReadConfig,
-				h *content.Hash,
-			) error {
-				return s.Servers.Hash(ctx, snap, h, c.Device)
-			},
-			HashWriteDevice: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				c *WriteConfig,
-				h *content.Hash,
-			) error {
-				return s.Servers.Hash(ctx, snap, h, c.Device)
-			},
+			HashDevice:      s.Servers.Hash,
 			DeviceTables:    server.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
 		},

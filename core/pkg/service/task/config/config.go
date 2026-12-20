@@ -590,6 +590,9 @@ func (s *Service[T, E]) Export(
 	return *e, nil
 }
 
+// Targets returns each record that the references of e point at, its task included.
+func (s *Service[T, E]) Targets(e E) []gorp.Target { return s.table.Targets(e) }
+
 // Hash implements Store.
 func (s *Service[T, E]) Hash(
 	ctx context.Context,

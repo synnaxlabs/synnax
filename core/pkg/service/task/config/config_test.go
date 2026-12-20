@@ -1463,6 +1463,14 @@ var _ = Describe("With a detach reference", func() {
 			}))
 		})
 
+		It(
+			"Should return the records that the references of a config point at",
+			func() {
+				Expect(svc.Targets(&arctask.Config{ArcKey: t.Key})).
+					To(ContainElement(gorp.NewTarget(targetTable, t.Key)))
+			},
+		)
+
 		It("Should cover the content of a used record in the hash", func(
 			ctx SpecContext,
 		) {

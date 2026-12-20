@@ -32,6 +32,7 @@ import (
 	tcpversions "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -104,8 +105,51 @@ func icdReference[C gorp.Entry[uuid.UUID]](
 	})
 }
 
+// device is a record that a task of the make test connects to.
+type device struct {
+	Key  uuid.UUID
+	Port uint16
+}
+
+func (d device) GorpKey() uuid.UUID { return d.Key }
+
+func (d device) EncodeOrc(w *orc.Writer) error {
+	w.Write(d.Key[:])
+	w.Uint16(d.Port)
+	return nil
+}
+
+func (d *device) DecodeOrc(r *orc.Reader) (err error) {
+	if _, err = r.Read(d.Key[:]); err != nil {
+		return err
+	}
+	d.Port, err = r.Uint16()
+	return err
+}
+
+// deviceReference returns a reference from a config of type C to the device with the
+// key that keyOf returns, as the generated references of a make do.
+func deviceReference[C gorp.Entry[uuid.UUID]](
+	keyOf func(c C) *uuid.UUID,
+) gorp.Reference[uuid.UUID, C] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, C, uuid.UUID]{
+		Name:     "device",
+		Table:    "test_device",
+		OnDelete: gorp.Restrict,
+		Kind:     gorp.Use,
+		Targets: func(c C) []uuid.UUID {
+			if key := keyOf(c); key != nil {
+				return []uuid.UUID{*key}
+			}
+			return nil
+		},
+	})
+}
+
 // testConfig configures a service with the stored config types of TCP tasks.
 type testConfig = bus.ServiceConfig[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
+
+type testService = bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig]
 
 // newTestConfig returns a config that opens a service of the tasks of the make test,
 // which binds the channels of chs.
@@ -135,19 +179,11 @@ func newTestConfig(chs channels) testConfig {
 		)},
 		Entries: func(c *tcp.ReadConfig) []bus.ReadEntry { return c.Entries },
 		Targets: func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
-		HashReadDevice: func(
+		HashDevice: func(
 			context.Context,
 			gorp.Snapshot,
-			*tcp.ReadConfig,
 			*content.Hash,
-		) error {
-			return nil
-		},
-		HashWriteDevice: func(
-			context.Context,
-			gorp.Snapshot,
-			*tcp.WriteConfig,
-			*content.Hash,
+			*uuid.UUID,
 		) error {
 			return nil
 		},
@@ -199,12 +235,9 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("targets", func(c *testConfig) {
 			c.Targets = nil
 		}, "targets: must be non-nil"),
-		Entry("hash read device", func(c *testConfig) {
-			c.HashReadDevice = nil
-		}, "hash_read_device: must be non-nil"),
-		Entry("hash write device", func(c *testConfig) {
-			c.HashWriteDevice = nil
-		}, "hash_write_device: must be non-nil"),
+		Entry("hash device", func(c *testConfig) {
+			c.HashDevice = nil
+		}, "hash_device: must be non-nil"),
 		Entry("device tables", func(c *testConfig) {
 			c.DeviceTables = nil
 		}, "device_tables: must be non-empty"),
@@ -1015,7 +1048,7 @@ var _ = Describe("Hooks", func() {
 	open := func(
 		ctx context.Context,
 		edit func(*testConfig),
-	) (*bus.Service[tcp.ReadConfig, tcp.WriteConfig, *tcp.ReadConfig, *tcp.WriteConfig], *tasktestutil.Tasks) {
+	) (*testService, *tasktestutil.Tasks) {
 		GinkgoHelper()
 		cfg := newTestConfig(chs)
 		edit(&cfg)
@@ -1223,47 +1256,53 @@ var _ = Describe("Hooks", func() {
 		))
 	})
 
-	Describe("Device hash", func() {
-		It("Should put what HashReadDevice writes in the hash of a read task",
-			func(ctx SpecContext) {
-				var port uint64
-				svc, tasks := open(ctx, func(c *testConfig) {
-					c.HashReadDevice = func(
-						_ context.Context,
-						_ gorp.Snapshot,
-						_ *tcp.ReadConfig,
-						h *content.Hash,
-					) error {
-						h.Uint(port)
-						return nil
-					}
-				})
-				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(nil)))
-				before := MustSucceed(svc.Read.Hash(ctx, db, key))
-				port = 503
-				Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
+	DescribeTable(
+		"Should put what HashDevice writes for the device of a task in its config hash",
+		func(ctx SpecContext, storeOf func(svc *testService) config.Store) {
+			devices := MustOpen(
+				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, *device]{
+					DB:   db,
+					Name: "test_device",
+				}),
+			)
+			dev := device{Key: uuid.New(), Port: 502}
+			set := func() {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return devices.NewCreate().Entry(&dev).Exec(ctx, tx)
+				})).To(Succeed())
+			}
+			set()
+			svc, tasks := open(ctx, func(c *testConfig) {
+				c.ReadReferences = append(c.ReadReferences, deviceReference(
+					func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
+				))
+				c.WriteReferences = append(c.WriteReferences, deviceReference(
+					func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
+				))
+				c.HashDevice = func(
+					ctx context.Context,
+					snap gorp.Snapshot,
+					h *content.Hash,
+					key *uuid.UUID,
+				) error {
+					_, err := devices.HashEntry(ctx, snap, h, key, func(*device) {})
+					return err
+				}
+				c.DeviceTables = []string{"test_device"}
 			})
-
-		It("Should put what HashWriteDevice writes in the hash of a write task",
-			func(ctx SpecContext) {
-				var port uint64
-				svc, tasks := open(ctx, func(c *testConfig) {
-					c.HashWriteDevice = func(
-						_ context.Context,
-						_ gorp.Snapshot,
-						_ *tcp.WriteConfig,
-						h *content.Hash,
-					) error {
-						h.Uint(port)
-						return nil
-					}
-				})
-				key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfig()))
-				before := MustSucceed(svc.Write.Hash(ctx, db, key))
-				port = 503
-				Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
-			})
-	})
+			store := storeOf(svc)
+			key := MustSucceed(
+				tasks.Create(ctx, store, msgpack.EncodedJSON{"device": dev.Key}),
+			)
+			before := MustSucceed(store.Hash(ctx, db, key))
+			dev.Port = 503
+			set()
+			Expect(store.Hash(ctx, db, key)).ToNot(Equal(before))
+		},
+		Entry("read", func(svc *testService) config.Store { return svc.Read }),
+		Entry("write", func(svc *testService) config.Store { return svc.Write }),
+	)
 
 	Describe("Unframed", func() {
 		setFraming := func(ctx context.Context) {
