@@ -31,6 +31,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -966,6 +967,54 @@ var _ = Describe("Service", func() {
 				Where(status.MatchOwners[device.StatusDetails](d.ResourceID())).
 				Entry(&s).
 				Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, keys ...device.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, keys...)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key device.Key, path string, value any) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, device.NewSetAction(
+				device.SetPayload{Path: []string{path}, Value: value},
+			))).To(Succeed())
+		}
+
+		It("Should read the device table", func() {
+			Expect(device.HashedTables()).To(ConsistOf("ni_device"))
+		})
+
+		It("Should change with the alias of any of the devices", func(ctx SpecContext) {
+			a, b := create(ctx), create(ctx)
+			before := hash(ctx, a.Key, b.Key)
+			apply(ctx, a.Key, "alias", "Dev7")
+			after := hash(ctx, a.Key, b.Key)
+			Expect(after).ToNot(Equal(before))
+			apply(ctx, b.Key, "alias", "Dev8")
+			Expect(hash(ctx, a.Key, b.Key)).ToNot(Equal(after))
+		})
+
+		It("Should not change with a rename", func(ctx SpecContext) {
+			d := create(ctx)
+			before := hash(ctx, d.Key)
+			apply(ctx, d.Key, "name", "Renamed")
+			Expect(hash(ctx, d.Key)).To(Equal(before))
+		})
+
+		It("Should write a repeated key once", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(hash(ctx, d.Key, d.Key)).To(Equal(hash(ctx, d.Key)))
+		})
+
+		It("Should hash every missing device alike", func(ctx SpecContext) {
+			d := create(ctx)
+			missing := hash(ctx, uuid.New())
+			Expect(missing).To(Equal(hash(ctx, uuid.New())))
+			Expect(missing).ToNot(Equal(hash(ctx, d.Key)))
 		})
 	})
 

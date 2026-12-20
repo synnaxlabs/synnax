@@ -135,8 +135,6 @@ export interface SegmentZ extends SegmentZSchema {}
 export const segmentZ: SegmentZ = segmentZSchema;
 export interface Segment extends z.infer<typeof segmentZ> {}
 const labelConfigZSchema = z.object({
-  /** label is the text content of the label. */
-  label: z.string().default(""),
   /** level is the typography level of the label text. */
   level: text.levelZ.default("h5"),
   /** orientation is the placement of the label relative to the symbol. */
@@ -149,6 +147,13 @@ const labelConfigZSchema = z.object({
   maxInlineSize: zod.uint16.min(1).default(150),
   /** align is the alignment of the label text within its box. */
   align: flexAlignmentZ.default("center"),
+  /**
+   * text is the text that the label draws in place of the node's name. Empty draws the
+   * name.
+   */
+  text: z.string().default(""),
+  /** hidden hides the label. */
+  hidden: z.boolean().default(false),
 });
 type LabelConfigZSchema = typeof labelConfigZSchema;
 export interface LabelConfigZ extends LabelConfigZSchema {}
@@ -414,8 +419,13 @@ export interface ScaleIndicatorConfigZ extends ScaleIndicatorConfigZSchema {}
 export const scaleIndicatorConfigZ: ScaleIndicatorConfigZ = scaleIndicatorConfigZSchema;
 export interface ScaleIndicatorConfig extends z.infer<typeof scaleIndicatorConfigZ> {}
 const edgeLabelZSchema = z.object({
-  /** text is the text of the label. Empty shows no label. */
+  /**
+   * text is the text that the label draws in place of the edge's name. Empty draws the
+   * name.
+   */
   text: z.string().default(""),
+  /** hidden hides the label. */
+  hidden: z.boolean().default(false),
   /** level is the typography level, and so the size, of the label text. */
   level: text.levelZ.default("small"),
   /**
@@ -1003,8 +1013,6 @@ const groupBoxNodeConfigZSchema = z.object({
   variant: z.literal("group_box"),
   /** assembly is true for a tank grouped with its accessories. */
   assembly: zod.nullToUndefined(z.boolean()),
-  /** name is the name of the group. Empty shows the default name. */
-  name: z.string().default(""),
   /**
    * wall is the wall that makes the group a container of a fixed size. Absent, the box
    * fits its members.
@@ -1385,6 +1393,11 @@ const nodeZSchema = z.object({
    * members in place.
    */
   locked: z.boolean().default(false),
+  /**
+   * name is the name of the node. Its label draws the name unless the label has its own
+   * text.
+   */
+  name: z.string().default(""),
 });
 type NodeZSchema = typeof nodeZSchema;
 export interface NodeZ extends NodeZSchema {}
@@ -1404,6 +1417,11 @@ const edgeZSchema = z.object({
    * edge passes over, then the flatter one.
    */
   zIndex: zod.int16.default(0),
+  /**
+   * name is the name of the edge. Its label draws the name unless the label has its own
+   * text.
+   */
+  name: z.string().default(""),
   /** config is the style of the connection and the path it traces. */
   config: edgeConfigZ,
 });

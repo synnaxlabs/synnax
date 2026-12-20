@@ -148,8 +148,13 @@ var _ = Describe("Session", func() {
 				clock.Advance(199 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at the interval, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(200 * time.Millisecond)
 				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
 					Should(Equal(int64(3)))
 				write(w, 13)
@@ -185,8 +190,13 @@ var _ = Describe("Session", func() {
 				clock.Advance(999 * time.Millisecond)
 				write(w, 11)
 				Expect(durable(ctx, dataA)).To(BeZero())
+				// The idle sync wakes at one second, with no write to race it.
 				clock.Advance(time.Millisecond)
+				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
+					Should(Equal(int64(2)))
 				write(w, 12)
+				Expect(durable(ctx, dataA)).To(Equal(int64(2)))
+				clock.Advance(time.Second)
 				Eventually(ctx, func() int64 { return durable(ctx, dataA) }).
 					Should(Equal(int64(3)))
 				Expect(w.Close()).To(Succeed())

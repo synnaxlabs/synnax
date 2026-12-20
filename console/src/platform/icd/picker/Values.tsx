@@ -116,6 +116,8 @@ const [DefaultContext, useDefaultContext] = context.create<DefaultContextValue |
 });
 
 export interface ValueGroup {
+  /** Identifies the group in the pane, whatever its title shows. */
+  key: string;
   title?: string;
   /** Shows at the end of the title, such as what a pick uses the group for. */
   note?: string;
@@ -386,8 +388,8 @@ export const Values = ({
     >
       <Head noun={noun} defaults={defaults} />
       <DefaultContext value={defaults ? { onChange: onDefaultChange, focus } : null}>
-        {groups.map(({ title, note, control, dimmed, values }) => (
-          <Fragment key={title ?? ""}>
+        {groups.map(({ key, title, note, control, dimmed, values }) => (
+          <Fragment key={key}>
             {title != null && (
               <Text.Text
                 el="div"

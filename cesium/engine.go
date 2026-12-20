@@ -1317,8 +1317,9 @@ func (e *engine) segmentReader() *segment.Reader {
 }
 
 // decoder returns a reader of the pool whether or not reads are checked, for the stamps
-// of a version 2 segment, which only a reader decodes. Its reads check each block. The
-// caller gives it back with giveSegmentReader.
+// of a version 2 segment, which only a reader decodes, and for the reads of a range
+// reader that reads without checks. Its reads check each block. The caller gives it
+// back with giveSegmentReader.
 func (e *engine) decoder() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {

@@ -7,11 +7,17 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from examples.modbus import ModbusSim
 from examples.modbus.server import STRING_START
 
 import synnax as sy
 from tests.driver.modbus_task import ModbusReadTaskCase
-from tests.driver.task import assert_streamed_values, create_channel, create_index
+from tests.driver.task import (
+    ConnectionEditCase,
+    assert_streamed_values,
+    create_channel,
+    create_index,
+)
 
 
 def _register_channels(
@@ -65,7 +71,9 @@ class ModbusReadInputRegister(ModbusReadTaskCase):
         )
 
 
-class ModbusReadHoldingRegister(ModbusReadTaskCase):
+class ModbusReadHoldingRegister(
+    ModbusReadTaskCase, ConnectionEditCase[sy.modbus.ReadTask]
+):
     task_name = "Modbus Read Holding Register"
 
     @staticmethod
@@ -73,6 +81,18 @@ class ModbusReadHoldingRegister(ModbusReadTaskCase):
         idx = create_index(client, "holding_register_index")
         return _register_channels(
             client, idx, sy.modbus.HoldingRegisterReadChannel, "holding_register"
+        )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        # Nothing listens on port 1.
+        port = ModbusSim.port if simulated else 1
+        self.client.modbus.servers.dispatch(
+            self.client.modbus.servers.retrieve(name=self.device_name).key,
+            sy.modbus.server.set(
+                sy.modbus.server.SetPayload(
+                    path=["connection", "address", "port"], value=port
+                )
+            ),
         )
 
 
