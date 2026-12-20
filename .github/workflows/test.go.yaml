@@ -797,8 +797,9 @@ jobs:
             if [[ -f $GITHUB_WORKSPACE/$SUITE_FILES ]]; then
               args+=(--files="$GITHUB_WORKSPACE/$SUITE_FILES")
             fi
+            # On Windows, Python ends each line with CRLF.
             runs=$(python3 -I "$GITHUB_WORKSPACE/.github/scripts/go_shard_suites.py" \
-              "${args[@]}" "$SHARD" "$SHARDS")
+              "${args[@]}" "$SHARD" "$SHARDS" | tr -d '\r')
           else
             runs=$(go list -f "$SUITE" ./... |
               awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
