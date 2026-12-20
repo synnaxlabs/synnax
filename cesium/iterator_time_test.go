@@ -275,19 +275,6 @@ var _ = Describe("Timed read", func() {
 						timedOther,
 					),
 				),
-				Entry("of an index", cesium.IteratorConfig{
-					Channels: []cesium.ChannelKey{timedIdx},
-					Timed:    []cesium.ChannelKey{timedIdx},
-				}, fmt.Sprintf("channel <%d>: timed channel is an index", timedIdx)),
-				Entry("of a channel whose index the read reads", cesium.IteratorConfig{
-					Channels: []cesium.ChannelKey{timedIdx, timedData},
-					Timed:    []cesium.ChannelKey{timedData},
-				}, fmt.Sprintf(
-					"channel <%d>: index <%d> of the timed channel is a channel of "+
-						"the read",
-					timedData,
-					timedIdx,
-				)),
 			)
 		})
 	}
