@@ -56,7 +56,21 @@ func canMessage(name string, id *icd.Identifier) icd.Message {
 // canID returns a CAN identifier of a standard frame with id, a CAN FD frame when fd
 // is true.
 func canID(id uint32, fd bool) *icd.Identifier {
-	return &icd.Identifier{Variant: icd.CANIdentifier{ID: id, Fd: fd}}
+	return &icd.Identifier{Variant: icd.CANIdentifier{
+		ID:        id,
+		Fd:        fd,
+		Transport: icd.Transport{Variant: icd.FrameTransport{}},
+	}}
+}
+
+// multiFrameID returns a CAN identifier of an extended frame with id, whose message
+// crosses the bus by transport.
+func multiFrameID(id uint32, transport icd.TransportVariant) *icd.Identifier {
+	return &icd.Identifier{Variant: icd.CANIdentifier{
+		ID:        id,
+		Extended:  true,
+		Transport: icd.Transport{Variant: transport},
+	}}
 }
 
 var _ = Describe("Service", func() {
@@ -64,10 +78,12 @@ var _ = Describe("Service", func() {
 		svc   *can.Service
 		tasks *tasktestutil.Tasks
 		// engine holds Speed (0x100), Torque (a CAN FD frame, 0x101), and Plain (no
-		// CAN identifier). body holds Door (0x100) and Window (0x200).
-		engine, body          icd.ICD
+		// CAN identifier). body holds Door (0x100) and Window (0x200). vessel holds
+		// Faults (a J1939 message) and Position (an NMEA 2000 fast packet).
+		engine, body, vessel  icd.ICD
 		speed, torque, plain  icd.Message
 		door, window          icd.Message
+		faults, position      icd.Message
 		classic, fd, listener canbus.Key
 		// commands are the command channels that the targets of a write config bind,
 		// in order.
@@ -117,8 +133,14 @@ var _ = Describe("Service", func() {
 		plain = canMessage("Plain", nil)
 		door = canMessage("Door", canID(0x100, false))
 		window = canMessage("Window", canID(0x200, false))
+		faults = canMessage("Faults", multiFrameID(0x18FECA00, icd.J1939Transport{}))
+		position = canMessage(
+			"Position",
+			multiFrameID(0x0DF80500, icd.FastPacketTransport{}),
+		)
 		engine = createICD(ctx, "Engine", speed, torque, plain)
 		body = createICD(ctx, "Body", door, window)
+		vessel = createICD(ctx, "Vessel", faults, position)
 		classic = createBus(ctx, "Bus", canbus.Bus{})
 		fd = createBus(ctx, "FD bus", canbus.Bus{Fd: &canbus.FD{DataBitrate: 2000000}})
 		listener = createBus(ctx, "Listener", canbus.Bus{ListenOnly: true})
@@ -212,10 +234,11 @@ var _ = Describe("Service", func() {
 		})).To(Succeed())
 	}
 
-	It("Should store the configs of CAN read and write tasks", func() {
+	It("Should store the configs of CAN read, write, and scan tasks", func() {
 		Expect(svc.Read.Type()).To(Equal("can_read"))
 		Expect(svc.Write.Type()).To(Equal("can_write"))
-		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
+		Expect(svc.Scan.Type()).To(Equal("can_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
 	})
 
 	It("Should reference the bus and the ICDs of each config", func() {
@@ -243,6 +266,12 @@ var _ = Describe("Service", func() {
 				fd, entry(engine, speed, torque), entry(body, window),
 			)))
 			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(HaveLen(2))
+		})
+
+		It("Should save J1939 messages and fast packets", func(ctx SpecContext) {
+			MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+				classic, entry(vessel, faults, position),
+			)))
 		})
 
 		It("Should skip a disabled entry", func(ctx SpecContext) {
@@ -539,6 +568,15 @@ var _ = Describe("Service", func() {
 					return writeConfig(classic, engine, torque)
 				}, "targets.0.message.message: message Torque of ICD Engine is a "+
 					"CAN FD frame, but CAN bus Bus has no CAN FD"),
+			Entry("that sends a J1939 message", func() msgpack.EncodedJSON {
+				return writeConfig(classic, vessel, faults)
+			}, "targets.0.message.message: message Faults of ICD Vessel is a J1939 "+
+				"message, but a CAN write task sends only messages of one frame"),
+			Entry("that sends a fast packet", func() msgpack.EncodedJSON {
+				return writeConfig(classic, vessel, position)
+			}, "targets.0.message.message: message Position of ICD Vessel is an NMEA "+
+				"2000 fast packet, but a CAN write task sends only messages of one "+
+				"frame"),
 		)
 	})
 })

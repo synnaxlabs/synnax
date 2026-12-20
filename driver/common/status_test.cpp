@@ -1062,25 +1062,37 @@ public:
     [[nodiscard]] bool disabled() const override { return this->is_disabled; }
 };
 
+namespace {
+/// @brief passes res to handle_config_err with a running cancel token.
+std::pair<std::unique_ptr<task::Task>, bool> configure(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task,
+    std::pair<ConfigureResult, x::errors::Error> res,
+    const std::string &cmd_key
+) {
+    x::breaker::Breaker cancel;
+    cancel.start();
+    auto out = handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
+    cancel.stop();
+    return out;
+}
+}
+
 /// @brief a config error during a start-triggered deploy should write an error
 /// status with no config hash.
 TEST(TestHandleConfigErr, testErrorWithPendingStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{
         .name = "task1",
         .type = "ni_analog_read",
         .config_hash = "hash1"
     };
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "start_cmd",
-        cancel
+        "start_cmd"
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     ASSERT_EQ(ctx->snapshot().size(), 1);
@@ -1094,7 +1106,6 @@ TEST(TestHandleConfigErr, testErrorWithPendingStart) {
 /// @brief it should keep the running state and config hash of a running instance that a
 /// failed deploy replaces.
 TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{
         .name = "task1",
@@ -1113,12 +1124,11 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
             },
         .owner = synnax::task::resource_id(task.key),
     });
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "start_2",
-        cancel
+        "start_2"
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
@@ -1139,18 +1149,11 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
 
 /// @brief it should send the field errors of a config error in the status details.
 TEST(TestHandleConfigErr, testSendsFieldErrors) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
-    handle_config_err(
-        ctx,
-        task,
-        {ConfigureResult{}, parser.error()},
-        "start_cmd",
-        cancel
-    );
+    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 1);
     ASSERT_TRUE(ctx->snapshot()[0].details.data.has_value());
     EXPECT_EQ(
@@ -1161,15 +1164,13 @@ TEST(TestHandleConfigErr, testSendsFieldErrors) {
 
 /// @brief it should send no status data for a config error with no field errors.
 TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    handle_config_err(
+    configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "start_cmd",
-        cancel
+        "start_cmd"
     );
     ASSERT_EQ(ctx->snapshot().size(), 1);
     EXPECT_FALSE(ctx->snapshot()[0].details.data.has_value());
@@ -1178,7 +1179,6 @@ TEST(TestHandleConfigErr, testSendsNoDataForPlainError) {
 /// @brief it should replace the data of a task that still runs with the field errors of
 /// its failed deploy.
 TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ctx->statuses.push_back({
@@ -1187,13 +1187,7 @@ TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
     });
     x::json::Parser parser(x::json::json::object());
     parser.field_err("channels.0.port", "must be positive");
-    handle_config_err(
-        ctx,
-        task,
-        {ConfigureResult{}, parser.error()},
-        "start_cmd",
-        cancel
-    );
+    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 2);
     const auto s = ctx->snapshot()[1];
     EXPECT_EQ(s.message, "Failed to deploy changes");
@@ -1205,19 +1199,17 @@ TEST(TestHandleConfigErr, testFailedDeployOfARunningTaskSendsFieldErrors) {
 /// @brief it should answer no command for a failed redeploy, so the status shows as the
 /// state of the task and not as a reply.
 TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ctx->statuses.push_back({
         .details = {.running = true},
         .owner = synnax::task::resource_id(task.key),
     });
-    handle_config_err(
+    configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        task::REDEPLOY,
-        cancel
+        task::REDEPLOY
     );
     ASSERT_EQ(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[1].message, "Failed to deploy changes");
@@ -1227,7 +1219,6 @@ TEST(TestHandleConfigErr, testFailedRedeployAnswersNoCommand) {
 /// @brief it should report a task whose instance stopped before its deploy failed as
 /// not configured, even when the instance ran when the deploy began.
 TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     const auto owner = synnax::task::resource_id(task.key);
@@ -1238,12 +1229,11 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
         .details = {.running = false},
         .owner = owner,
     });
-    handle_config_err(
+    configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "start_2",
-        cancel
+        "start_2"
     );
     ASSERT_EQ(ctx->snapshot().size(), 3);
     EXPECT_EQ(ctx->snapshot()[2].message, "Failed to configure task");
@@ -1252,7 +1242,6 @@ TEST(TestHandleConfigErr, testErrorAfterTheInstanceStoppedReportsItStopped) {
 
 /// @brief it should not start a redeploy on its own, since the task manager starts it.
 TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
@@ -1261,12 +1250,11 @@ TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
     raw->ctx = ctx;
     res.task = std::move(recording);
     res.auto_start = true;
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {std::move(res), x::errors::NIL},
-        task::REDEPLOY,
-        cancel
+        task::REDEPLOY
     );
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
@@ -1277,15 +1265,13 @@ TEST(TestHandleConfigErr, testRedeployDoesNotAutoStart) {
 /// @brief it should write no status for a configure that its cancel ended, so the
 /// start is answered as stopped.
 TEST(TestHandleConfigErr, testCancelledConfigureWritesNothing) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::CANCELLED, "bus start")},
-        "start_cmd",
-        cancel
+        "start_cmd"
     );
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
@@ -1294,21 +1280,12 @@ TEST(TestHandleConfigErr, testCancelledConfigureWritesNothing) {
 
 /// @brief a config error should list each field error on its own line.
 TEST(TestHandleConfigErr, ListsFieldErrors) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     x::json::Parser parser(x::json::json::object());
     parser.field_err("device", "this field is required");
     parser.field_err("channels.0.port", "must be positive");
-    cancel.start();
-    handle_config_err(
-        ctx,
-        task,
-        {ConfigureResult{}, parser.error()},
-        "start_cmd",
-        cancel
-    );
-    cancel.stop();
+    configure(ctx, task, {ConfigureResult{}, parser.error()}, "start_cmd");
     ASSERT_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to configure task");
     EXPECT_EQ(
@@ -1320,21 +1297,17 @@ TEST(TestHandleConfigErr, ListsFieldErrors) {
 /// @brief a config error at boot with no auto-start should write an error status, so
 /// the status of the last run does not stay.
 TEST(TestHandleConfigErr, testErrorAtBootWritesError) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     synnax::task::Task task{.rack = 1, .name = "task1", .type = "ni_analog_read"};
     // A stopped status of another rack, such as one an old Driver left.
     task.status = synnax::task::Status{};
     task.status->details.rack = 2;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "",
-        cancel
+        ""
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     ASSERT_EQ(ctx->snapshot().size(), 1);
@@ -1346,21 +1319,17 @@ TEST(TestHandleConfigErr, testErrorAtBootWritesError) {
 /// @brief a config error at boot should write no status for a task moved here, since
 /// its old rack runs it until a start arrives.
 TEST(TestHandleConfigErr, testErrorAtBootOfAMovedTaskSilent) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     synnax::task::Task task{.rack = 1, .name = "task1", .type = "ni_analog_read"};
     task.status = synnax::task::Status{};
     task.status->details.rack = 2;
     task.status->details.running = true;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {ConfigureResult{}, x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "",
-        cancel
+        ""
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -1369,20 +1338,16 @@ TEST(TestHandleConfigErr, testErrorAtBootOfAMovedTaskSilent) {
 /// @brief a config error at boot with auto-start requested should write an error
 /// status.
 TEST(TestHandleConfigErr, testErrorAtBootWithAutoStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.auto_start = true;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {std::move(res), x::errors::Error(x::errors::VALIDATION, "bad config")},
-        "",
-        cancel
+        ""
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     ASSERT_EQ(ctx->snapshot().size(), 1);
@@ -1393,20 +1358,16 @@ TEST(TestHandleConfigErr, testErrorAtBootWithAutoStart) {
 /// @brief a successful configure during a deploy should write no status. The start
 /// that follows it is what answers the command.
 TEST(TestHandleConfigErr, testSuccessWithPendingStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.task = std::make_unique<RecordingTask>();
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {std::move(res), x::errors::NIL},
-        "start_cmd",
-        cancel
+        "start_cmd"
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -1414,20 +1375,11 @@ TEST(TestHandleConfigErr, testSuccessWithPendingStart) {
 
 /// @brief a successful configure at boot should not write a status.
 TEST(TestHandleConfigErr, testSuccessAtBootSilent) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
     res.task = std::make_unique<RecordingTask>();
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
-        ctx,
-        task,
-        {std::move(res), x::errors::NIL},
-        "",
-        cancel
-    );
-    cancel.stop();
+    auto [tsk, handled] = configure(ctx, task, {std::move(res), x::errors::NIL}, "");
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -1436,7 +1388,6 @@ TEST(TestHandleConfigErr, testSuccessAtBootSilent) {
 /// @brief it should not auto-start a task that a start command deploys, so the start
 /// command starts it with its own key.
 TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
     ConfigureResult res;
@@ -1444,15 +1395,12 @@ TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
     auto *raw = recording.get();
     res.task = std::move(recording);
     res.auto_start = true;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
+    auto [tsk, handled] = configure(
         ctx,
         task,
         {std::move(res), x::errors::NIL},
-        "start_cmd",
-        cancel
+        "start_cmd"
     );
-    cancel.stop();
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
@@ -1462,7 +1410,6 @@ TEST(TestHandleConfigErr, testAutoStartLeavesThePendingStart) {
 /// @brief auto-start at boot should show the task as starting, and then exec the start
 /// command.
 TEST(TestHandleConfigErr, testAutoStartAtBootExecsStart) {
-    x::breaker::Breaker cancel;
     const auto ctx = create_context();
     const synnax::task::Task task{
         .name = "task1",
@@ -1475,15 +1422,7 @@ TEST(TestHandleConfigErr, testAutoStartAtBootExecsStart) {
     raw->ctx = ctx;
     res.task = std::move(recording);
     res.auto_start = true;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
-        ctx,
-        task,
-        {std::move(res), x::errors::NIL},
-        "",
-        cancel
-    );
-    cancel.stop();
+    auto [tsk, handled] = configure(ctx, task, {std::move(res), x::errors::NIL}, "");
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     ASSERT_EQ(ctx->snapshot().size(), 1);
@@ -1501,7 +1440,6 @@ TEST(TestHandleConfigErr, testAutoStartAtBootExecsStart) {
 /// @brief it should auto-start a disabled task at boot with no loading status, so the
 /// task never shows as starting.
 TEST(TestHandleConfigErr, testAutoStartOfADisabledTaskWritesNoLoadingStatus) {
-    x::breaker::Breaker cancel;
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "http_scan"};
     ConfigureResult res;
@@ -1510,15 +1448,7 @@ TEST(TestHandleConfigErr, testAutoStartOfADisabledTaskWritesNoLoadingStatus) {
     raw->is_disabled = true;
     res.task = std::move(recording);
     res.auto_start = true;
-    cancel.start();
-    auto [tsk, handled] = handle_config_err(
-        ctx,
-        task,
-        {std::move(res), x::errors::NIL},
-        "",
-        cancel
-    );
-    cancel.stop();
+    auto [tsk, handled] = configure(ctx, task, {std::move(res), x::errors::NIL}, "");
     EXPECT_TRUE(handled);
     EXPECT_NE(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());

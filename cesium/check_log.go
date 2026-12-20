@@ -38,14 +38,10 @@ import (
 const jobBlocks = 16
 
 const (
-	// staleCheck is the log of a check that a change of its segment dropped.
 	staleCheck = "dropped the check of a segment that changed during its pass"
-	// failedRead is the log of a segment whose block reads never agree.
 	failedRead = "segment failed its block reads and stays unchecked"
-	// unreadPart is the log of a segment whose part the check pass cannot read.
 	unreadPart = "segment in a part that cannot be read stays unchecked until the " +
 		"next open"
-	// riseCut is the log of the cuts of the rise check in one clock.
 	riseCut = "cut the samples of a converted segment whose stamps do not rise"
 )
 

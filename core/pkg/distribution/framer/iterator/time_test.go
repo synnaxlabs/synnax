@@ -83,9 +83,12 @@ func openStored(ctx SpecContext, opts ...cesium.Option) testutil.Node {
 	GinkgoHelper()
 	kv := DeferClose(memkv.New())
 	store := &storage.Layer{
-		KV:   kv,
-		Gorp: gorp.Wrap(kv),
-		TS:   DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...))),
+		PointerLogEnabled: true,
+		KV:                kv,
+		Gorp:              gorp.Wrap(kv),
+		TS: DeferCloseContext(
+			MustSucceed(cesium.Open(ctx, "", opts...)),
+		),
 	}
 	StartRun(store.Run)
 	return testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})

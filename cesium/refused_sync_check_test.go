@@ -14,6 +14,7 @@ import (
 	"path"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,8 +27,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// nextLogFS blocks each open of the file of log 2, in any directory, until next closes,
-// and keeps in end the furthest end of a synced write to the file of log 1.
+var errNoNextLog = errors.Wrap(syscall.ENOSPC, "no room for log 2")
+
+// nextLogFS fails each open of the file of log 2, in any directory, as a full disk
+// does, until next closes, and keeps in end the furthest end of a synced write to the
+// file of log 1.
 type nextLogFS struct {
 	xfs.FS
 	next <-chan struct{}
@@ -45,7 +49,11 @@ func (f nextLogFS) Sub(name string) (xfs.FS, error) {
 func (f nextLogFS) Open(name string, flag int) (xfs.File, error) {
 	switch path.Base(name) {
 	case log.Name(2):
-		<-f.next
+		select {
+		case <-f.next:
+		default:
+			return nil, errNoNextLog
+		}
 	case log.Name(1):
 		file, err := f.FS.Open(name, flag)
 		if err != nil {
@@ -166,7 +174,6 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
 			})
-			// The checkpointer of a DB that closes must get past the open of log 2.
 			DeferCleanup(prepare)
 			Expect(db.CreateChannel(
 				ctx,
@@ -205,9 +212,9 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			}))
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
-			// Log 2 is not ready, so the log takes commits past three quarters, up to
-			// the delete reserve, then deletes into the reserve, where a Commit does
-			// not fit.
+			// The disk has no room for log 2, so the log takes commits past three
+			// quarters, up to the delete reserve, then deletes into the reserve, where
+			// a Commit does not fit.
 			const fence = minLogFileSize - log.DeleteReserve
 			Expect(
 				fillLog(ctx, db, filler, endsPast(end, fence-4*log.BlockSize)),

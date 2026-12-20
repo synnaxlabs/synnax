@@ -9,13 +9,12 @@
 
 import base64
 import json
-import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 DEPLOY = Path(__file__).resolve().parents[3] / "deploy" / "preview"
 SCRIPT = DEPLOY / "install.sh"
@@ -68,11 +67,7 @@ def install(tmp_path: Path, host_env: str) -> subprocess.CompletedProcess[str]:
     (tmp_path / "host_env").write_text(host_env)
     stubs = {"terraform": FAKE_TERRAFORM, "aws": FAKE_AWS, "sleep": "#!/bin/sh\n"}
     bin_dir = write_stubs(tmp_path / "bin", stubs)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "FAKE_DIR": str(tmp_path),
-    }
+    env = stub_env(bin_dir, FAKE_DIR=str(tmp_path))
     return subprocess.run([str(SCRIPT)], env=env, capture_output=True, text=True)
 
 

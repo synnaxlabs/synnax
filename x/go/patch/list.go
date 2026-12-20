@@ -242,7 +242,6 @@ func Values[T any](dst *[]T, c Cursor) error {
 	return replaceValue(dst, i, key, c)
 }
 
-// removeValue removes the entry with key from the list.
 func removeValue[T any](dst *[]T, keys []string, key string) {
 	entries := make([]T, 0, len(keys)-1)
 	for j, k := range keys {

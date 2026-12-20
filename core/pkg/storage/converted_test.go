@@ -38,7 +38,8 @@ var logFile = regexp.MustCompile(
 // undoneSuffix matches the suffix that a move aside gives a file.
 var undoneSuffix = regexp.MustCompile(`\.[0-9a-f]{16}\.undone$`)
 
-// treeOf returns the bytes of each file under dir by its path from dir.
+// treeOf returns the bytes of each file under dir by its path from dir, with "/" as the
+// separator on every OS, as Cesium names its files.
 func treeOf(dir string) map[string]string {
 	GinkgoHelper()
 	files := make(map[string]string)
@@ -48,7 +49,7 @@ func treeOf(dir string) map[string]string {
 			return err
 		}
 		b, err := fs.ReadFile(root, p)
-		files[filepath.FromSlash(p)] = string(b)
+		files[p] = string(b)
 		return err
 	})).To(Succeed())
 	return files
@@ -117,11 +118,9 @@ var _ = Describe("Undo of an update that converted", func() {
 			Version:           "0.63.0",
 			PointerLogEnabled: new(true),
 		}
-		l := openLayer(ctx, dir, "0.62.0")
-		Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
-		write(ctx, l, 1, indexCh.Key, dataCh.Key)
-		before = MustSucceed(samplesOf(ctx, l))
-		Expect(l.Close(ctx)).To(Succeed())
+		createOld(ctx, dir, "0.62.0")
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		before = oldSamples(1)
 	})
 
 	DescribeTable(
@@ -269,8 +268,17 @@ var _ = Describe("Undo of an update that converted", func() {
 
 	It("Should move the files aside when the user restores the backup of an earlier "+
 		"update", func(ctx SpecContext) {
+		// The update to 0.62.1 converts, so its backup holds the old layout, as the
+		// backup of a 0.62.1 Core does. The restore, the rewrite, and the version then
+		// leave the old layout of a 0.62.1 Core for the next update to convert.
 		Expect(openLayer(ctx, dir, "0.62.1").Close(ctx)).To(Succeed())
 		earlier := onlyBackup(dir)
+		MustSucceed(newBackups(dir).Restore(earlier))
+		root := filepath.Join(dir, "cesium")
+		Expect(os.RemoveAll(root)).To(Succeed())
+		Expect(os.Mkdir(root, 0o700)).To(Succeed())
+		writeOld(dir, 1, indexCh.Key, dataCh.Key)
+		writeFile(filepath.Join(dir, "VERSION"), "0.62.1")
 		start(ctx)
 		made, _ := files()
 		MustSucceed(newBackups(dir).Restore(earlier))

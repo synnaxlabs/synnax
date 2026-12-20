@@ -120,7 +120,16 @@ func createOld(ctx context.Context, dir, version string) {
 // pointer for each channel.
 func writeOld(dir string, start int, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
-	fs := MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium")))
+	writeOldOn(
+		MustSucceed(xfs.Default.Sub(filepath.Join(dir, "cesium"))),
+		start,
+		keys...,
+	)
+}
+
+// writeOldOn does what writeOld does, in the Cesium directory fs.
+func writeOldOn(fs xfs.FS, start int, keys ...cesium.ChannelKey) {
+	GinkgoHelper()
 	held := make(map[cesium.ChannelKey]oldlayout.Key)
 	for _, k := range MustSucceed(oldlayout.Read(fs)) {
 		held[k.Channel.Key] = k

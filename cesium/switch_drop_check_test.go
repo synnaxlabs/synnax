@@ -107,6 +107,7 @@ var _ = Describe("Check: a Drop logged ahead of the Seals of a switch", func() {
 				return errors.Join(stop(), db.Close(ctx))
 			})
 			DeferCleanup(func() { Expect(shut()).To(Succeed()) })
+			awaitSwitchArmed(clock)
 			return db, shut
 		}
 		db, shut := open(

@@ -1699,10 +1699,11 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(mustCommit(ctx, dw)).To(Equal(10 * telem.SecondTS))
 							Expect(dw.Close(ctx)).To(Succeed())
 							Expect(reports).To(Receive(SatisfyAll(
-								MatchError(index.ErrDiscontinuous),
-								MatchError(
-									ContainSubstring("dropped 1 of the samples"),
-								),
+								MatchError(cesium.ErrSamplesDropped),
+								MatchError(ContainSubstring(
+									"channel <%d>: count 1:",
+									data,
+								)),
 							)))
 							Expect(reports).ToNot(Receive())
 							Expect(stored()).To(BeEmpty())
@@ -4263,15 +4264,14 @@ var _ = Describe("Writer Behavior", func() {
 							cesium.WithErrorHandler(func(err error) { reports <- err }),
 						)
 					})
-					// dropped matches the report of a Close that dropped n samples that
-					// a commit asked to store.
-					dropped := func(n int) types.GomegaMatcher {
+					// dropped matches the report of a Close that dropped n samples of
+					// key that a commit asked to store.
+					dropped := func(key cesium.ChannelKey, n int) types.GomegaMatcher {
 						return SatisfyAll(
-							MatchError(index.ErrDiscontinuous),
-							MatchError(ContainSubstring(
-								"dropped %d of the samples that a commit",
-								n,
-							)),
+							MatchError(cesium.ErrSamplesDropped),
+							MatchError(
+								ContainSubstring("channel <%d>: count %d:", key, n),
+							),
 						)
 					}
 					var (
@@ -4323,7 +4323,7 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(mustCommit(ctx, w)).To(Equal(end))
 						Expect(mustCommit(ctx, w)).To(Equal(end))
 						Expect(w.Close(ctx)).To(Succeed())
-						Expect(reports).To(Receive(dropped(1)))
+						Expect(reports).To(Receive(dropped(disc1, 1)))
 						Expect(reports).ToNot(Receive())
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc1),
@@ -4351,7 +4351,7 @@ var _ = Describe("Writer Behavior", func() {
 						Expect(mustCommit(ctx, w)).To(Equal(10 * telem.SecondTS))
 						Expect(w.Close(ctx)).To(Succeed())
 						Expect(w.Close(ctx)).To(Succeed())
-						Expect(reports).To(Receive(dropped(5)))
+						Expect(reports).To(Receive(dropped(disc2, 5)))
 						Expect(reports).ToNot(Receive())
 						Expect(MustSucceed(
 							db.Read(ctx, telem.TimeRangeMax, disc2),

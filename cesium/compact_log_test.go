@@ -81,6 +81,9 @@ var _ = Describe("Compaction on the pointer log", func() {
 			Expect(run()).To(ended)
 		})
 		DeferCleanup(stop)
+		if fake != nil {
+			awaitSwitchArmed(fake)
+		}
 	}
 	closeDB := func(ctx context.Context) {
 		GinkgoHelper()

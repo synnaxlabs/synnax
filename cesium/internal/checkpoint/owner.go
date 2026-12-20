@@ -99,9 +99,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)
-	// Executor runs each step of the owner. It must run every function it gets.
+	// Executor runs each step of the owner. It must run every function it gets. When it
+	// is nil, the owner runs each step on its own goroutine.
 	//
-	// [REQUIRED]
+	// [OPTIONAL]
 	Executor func(f func())
 	// SwitchInterval is how old the last head may get before the owner calls Switch, so
 	// that a log that fills slowly still switches. Zero turns it off.
@@ -160,6 +161,10 @@ type Config struct {
 		carried []state.Kill,
 		dropped []uint64,
 	)
+	// CleanDisabled keeps the heads, logs, and parts that a new head no longer needs.
+	//
+	// [OPTIONAL]
+	CleanDisabled bool
 }
 
 // validate returns an error that wraps validate.ErrValidation when a field of c is not
@@ -170,7 +175,6 @@ func (c Config) validate() error {
 	v.Positive("log_size", c.LogSize)
 	v.NotNil("on_prepared", c.OnPrepared)
 	v.NotNil("on_failed", c.OnFailed)
-	v.NotNil("executor", c.Executor)
 	v.Ternary("switch_interval", c.SwitchInterval < 0, "must not be negative")
 	v.GreaterThanEq("cache_size", c.CacheSize, 0)
 	if c.SwitchInterval > 0 {
@@ -183,7 +187,8 @@ func (c Config) validate() error {
 // Owner owns the heads and log files. It makes the file of the next log when the log
 // asks, and writes the head of a log when the state hands it the snapshot of the
 // switch, then removes what the switch no longer needs. Each step runs on its executor,
-// and its calls return at once. An Owner is safe for concurrent use.
+// or on the goroutine of Run without one, and its calls return at once. An Owner is
+// safe for concurrent use.
 type Owner struct {
 	cfg  Config
 	wake chan struct{}
@@ -330,7 +335,11 @@ func (o *Owner) Run(ctx context.Context) {
 			o.mu.Unlock()
 		case <-o.wake:
 		}
-		o.cfg.Executor(o.run)
+		if o.cfg.Executor == nil {
+			o.run()
+		} else {
+			o.cfg.Executor(o.run)
+		}
 		if <-o.stepped {
 			return
 		}
@@ -451,7 +460,13 @@ func (o *Owner) write(h head) error {
 		}
 		return writeError(err, h.generation)
 	}
-	parts, kept, cleanErr := cleanHeads(o.cfg.FS, h.generation)
+	var (
+		parts, kept set.Set[uint64]
+		cleanErr    error
+	)
+	if !o.cfg.CleanDisabled {
+		parts, kept, cleanErr = cleanHeads(o.cfg.FS, h.generation)
+	}
 	if kept == nil {
 		kept = o.older
 	} else if len(o.orphans) > 0 {

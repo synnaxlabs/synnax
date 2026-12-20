@@ -148,13 +148,13 @@ exists. A valve's ports take the tube width of its pipe, through the handle cont
 someone scaled keeps its ratio.
 
 Under the brightness model (locked 2026-12-04), an open valve fills 1.35 times brighter
-than its pipe's tint, a shut valve is Line gray, and a valve with no position sensor
-keeps a hollow body in its medium's color. Centrifugal pumps draw a volute, and every
-rotor is white while running. A pump needs a State reading (`active`) that matches
-Running to turn. State alone turns the rotor at nominal speed. An optional signed `rate`
-controls speed and direction while State is on. The nominal rate comes from
-`bounds.upper`, as for a line (§4.8). Until the decision in §9 is made, actuators draw
-from the state alone.
+than its pipe's tint, a shut valve keeps its color with a hollow body (decision 10), and
+a valve with no position sensor keeps a hollow body in its medium's color. Centrifugal
+pumps draw a volute, and every rotor is white while running. A pump needs a State
+reading (`active`) that matches Running to turn. State alone turns the rotor at nominal
+speed. An optional signed `rate` controls speed and direction while State is on. The
+nominal rate comes from `bounds.upper`, as for a line (§4.8). Until the decision in §9
+is made, actuators draw from the state alone.
 
 ### 4.4 Vessels
 
@@ -231,21 +231,22 @@ vehicle) ship as schematics a customer copies.
 
 The value box takes the locked size (D11). Name type by kind sets each kind's weight,
 tracking, and color, and the default `level` of a new part; a stored `level` keeps its
-size. A valve or pump that reads a state channel shows its state word in a box under it,
-beside it when lines hold its top and bottom. One indicator, a 21 px square in the
-theme's warning color, marks stale data, no data, no channel, and a deleted channel. A
-control square of the same size replaces `Control.Chip` and `Control.Indicator`, keeps
-the chip's click to take or release control, fades over about 10 s on a change of
-holder, and blinks when taken from you until a click acknowledges it. That click only
-acknowledges: it never takes control back, so another operator keeps a valve they took
-in the middle of a sequence. The stored flags keep their jobs: `hidden` hides the
-square, `orientation` places it, `chip_hidden` turns off the click, `indicator_hidden`
-turns off the holder color, and with both of those set no square draws. A square with no
-click never blinks, since nothing could stop it; its holder color still fades to the new
-holder. The value element of RFC 0130 phase 12 (`pluto/src/vis/value`) draws the state
-word. A controller's readout adds a setpoint cell and a mode cell behind 1 px dividers
-(guide chapter 05). They read their own channels, so phase 30 stores more bindings on
-`value`; §9 holds the shape.
+size. A valve that reads a state channel shows its state word in a box beside it, and a
+pump that reads a rate channel shows the rate (decision 12). `readout` on a symbol node
+stores whether the box shows and the side a person drags it to. One indicator, a 21 px
+square in the theme's warning color, marks stale data, no data, no channel, and a
+deleted channel. A control square of the same size replaces `Control.Chip` and
+`Control.Indicator`, keeps the chip's click to take or release control, fades over about
+10 s on a change of holder, and blinks when taken from you until a click acknowledges
+it. That click only acknowledges: it never takes control back, so another operator keeps
+a valve they took in the middle of a sequence. The stored flags keep their jobs:
+`hidden` hides the square, `orientation` places it, `chip_hidden` turns off the click,
+`indicator_hidden` turns off the holder color, and with both of those set no square
+draws. A square with no click never blinks, since nothing could stop it; its holder
+color still fades to the new holder. The value element of RFC 0130 phase 12
+(`pluto/src/vis/value`) draws the state word. A controller's readout adds a setpoint
+cell and a mode cell behind 1 px dividers (guide chapter 05). They read their own
+channels, so phase 30 stores more bindings on `value`; §9 holds the shape.
 
 ### 4.8 Live lines
 
@@ -253,31 +254,33 @@ word. A controller's readout adds a setpoint cell and a mode cell behind 1 px di
 SegmentedEdgeConfig extends StalenessConfig {   staleness_timeout, 5 s by default
   ...today's fields
   states StateBinding[] = []
-  glow   off | flowing | changing = changing
 }
 EdgeConfig += vacuum, power
 ```
 
-Each line kind names its states, as a built-in symbol does. Tubes take `active`, `rate`,
-and `contents`. State (`active`) uses the Switch enumeration. With State alone, On moves
-the bands at nominal speed from source to target. With Rate alone, the signed rate
-controls speed and direction. With both, Off stops the bands at any rate. Contents sets
-the tint independently, and Empty hides the bands.
+Each line kind names its states, as a built-in symbol does. Tubes take `flow` and
+`contents`. One channel drives `flow`, and its data type decides what the line shows
+(decision 11). A boolean or uint8 channel is a state: on moves the bands at nominal
+speed from source to target. Any other channel, or a local value, is a signed rate that
+controls speed and direction. Contents sets the tint independently, and Empty hides the
+bands.
 
-Vacuum, power, signal, and connection take `rate`. Data takes `messages`. A capillary
-takes `contents`. Both `rate` and `messages` are number states. The `contents` state is
-an enumeration state on a new built-in enumeration whose entries are empty, gas, liquid,
-and two phase, which set the bore tint (guide chapter 3). The Core lists each kind's
-states beside the built-in symbols, checks a line's bindings, and drops orphan bindings
-on import, as it does for a symbol node (`binding.go`, `imex.go`). The rate binding's
-`bounds.upper` is the nominal rate, and r is the value over it, so a negative value
-reverses the motion; `bounds.lower` does not apply to a rate. A binding that sets no
-bounds reads the default {0, 100}, so 100 is nominal, and an upper of zero or less draws
-no motion. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease
-over 250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or
-deleted channel draws the line gray. One loop drives every band, and bands hold still
-under the system's Reduce motion setting, as symbol motion does (`MotionProvider`). Glow
-is a wide stroke in the medium's light tone, with no blur filter.
+Vacuum, power, signal, and connection take `flow`. Data takes `messages`, which reads
+its channel the same way. A capillary takes `contents`. Both `flow` and `messages` are
+number states. The `contents` state is an enumeration state on a new built-in
+enumeration whose entries are empty, gas, liquid, and two phase, which set the bore tint
+(guide chapter 3). The Core lists each kind's states beside the built-in symbols, checks
+a line's bindings, and drops orphan bindings on import, as it does for a symbol node
+(`binding.go`, `imex.go`). The flow binding's `bounds.upper` is the nominal rate, and r
+is the value over it, so a negative value reverses the motion; `bounds.lower` does not
+apply to a rate. A binding that sets no bounds reads the default {0, 100}, so 100 is
+nominal, and an upper of zero or less draws no motion. A state channel has no nominal
+rate. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease over
+250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or deleted
+channel clears the tint and the bands, and the line keeps its color under a badge at its
+middle (decision 10). One loop drives every band, and bands hold still under the
+system's Reduce motion setting, as symbol motion does (`MotionProvider`). A liquid tints
+the bore at 10% at rest and 40% while it moves (decision 9).
 
 ### 4.9 Operation
 
@@ -368,7 +371,7 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
 | 28    | Ship the refrigerator, engine stand, and vehicle       | `console/src/feature/schematic`                                                                                                                                                                                                                                                                                                                 | 14, 18, 19, 27 |
 | 29    | Restyle the value box and set name type by kind        | `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `pluto/src/schematic/node/common/label`                                                                                                                                                                                                                                        | -              |
 | 30    | Add setpoint and mode cells to readouts                | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/vis/value`, `pluto/src/schematic/node/general/value`, `console/src/feature/schematic`                                                                                                                                                                        | 29             |
-| 31    | Show the state word under valves and pumps             | `pluto/src/schematic/node/symbol`, `pluto/src/vis/symbolNode`                                                                                                                                                                                                                                                                                   | 11, 29         |
+| 31    | Show a readout beside valves and pumps                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/node/symbol`, `console/src/feature/schematic`                                                                                                                                                                                                      | 11, 29         |
 | 32    | Restyle problem indicators and the control square      | `pluto/src/schematic/node/common/indicator`, `pluto/src/schematic/node/common/control`, `pluto/src/telem/control`                                                                                                                                                                                                                               | 29             |
 | 33    | Store line states, glow, and staleness                 | `schemas/synnax/schematic.oracle`, `schemas/synnax/versions/schematic`, `pluto/src/schematic/edge`, `core/pkg/service/schematic`, `core/pkg/service/enumeration`, `console/src/feature/schematic`                                                                                                                                               | 1              |
 | 34    | Draw flow bands at the measured rate                   | `pluto/src/schematic/edge/common/lines`                                                                                                                                                                                                                                                                                                         | 33             |
@@ -409,6 +412,33 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
    to the nodes through the handle context, as it passes occupancy today, because `edge`
    already imports `node`. A node that reads `Edge.Lines.useLine` is shorter, but it
    makes the two modules depend on each other.
+9. **Lines and vessels show the medium, with no glow** (locked 2026-12-17). A liquid
+   tints a line at rest and a vessel's empty part at 10% of the wall color, a moving
+   line at 40%, and a tank's level at 65%. The tint alone tells moving from still, so
+   the `glow` field and its three modes were removed from schematic v14 before any
+   release shipped them. A glow made a change easy to see, but it added a setting to
+   every line and a second meaning for the same light tone.
+10. **No state turns a picked color gray** (locked 2026-12-19). A shut valve, a stopped
+    pump, a power device that is off, and a line with no flow keep the color their user
+    picked. Filled and empty show the state. Lost data draws at rest, and a stale,
+    unknown, or deleted badge shows it, at the middle of a line. Line gray replaced the
+    user's color and gave gray two meanings, at rest and lost. A part that never takes
+    the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
+    rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
+    busy schematic, and that trade is real.
+11. **One channel drives a line's flow** (locked 2026-12-17). Its data type alone says
+    whether it is a state or a rate, so the form asks for one channel and no kind. Two
+    bindings, `active` and `rate`, let a state gate a measured rate on one line. They
+    also made every line form ask two questions where most lines have one channel, and
+    that trade is real: a person who wants both writes a calculated channel. A uint8
+    rate reads as a state, so it needs a calculated channel of another type. Pumps keep
+    `active` and `rate` (§4.3).
+12. **A readout starts away from the actuator, and a person drags it** (locked
+    2026-12-19). It turns with the symbol until a person drags it to another side, as a
+    label. A box that moves by itself to the side with no line needs no drag, but it
+    jumps when a person adds a line. A box at the bottom port of an angle, three way, or
+    four way valve covers the start of the pipe there until a person moves it, and that
+    trade is real. An on/off pump shows no word, because its motion shows its state.
 
 ## 9 Open questions
 

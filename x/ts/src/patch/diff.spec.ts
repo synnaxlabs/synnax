@@ -199,6 +199,10 @@ describe("diff", () => {
         { type: "set", set: { path: ["ports"], value: ports, guards: GUARDS } },
       ]);
     });
+
+    it("should turn base into a list with an entry that has an empty key", () => {
+      expectRoundTrip(at([...base.ports, port("")]));
+    });
   });
 
   describe("record", () => {

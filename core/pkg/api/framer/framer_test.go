@@ -926,7 +926,7 @@ var _ = Describe("Framer", func() {
 			var key apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				key, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, root.ResourceID(), "Test stand", 0)
+					Create(ctx, root.ResourceID(), "Test stand", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
@@ -943,7 +943,7 @@ var _ = Describe("Framer", func() {
 					return err
 				}
 				key, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, r.ResourceID(), "Driver", 0)
+					Create(ctx, r.ResourceID(), "Driver", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			session := auth.Session{Subject: r.ResourceID(), Credential: key.Key}

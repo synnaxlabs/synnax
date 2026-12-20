@@ -72,6 +72,7 @@ func benchmarkReadDomains(b *testing.B, count int, open, mem bool) {
 		if err != nil {
 			b.Fatal(err)
 		}
+		serveSyncDue(b, w)
 		defer func() {
 			if err := w.Close(ctx); err != nil {
 				b.Error(err)
@@ -258,6 +259,7 @@ func writeBenchData(
 	if err != nil {
 		b.Fatal(err)
 	}
+	serveSyncDue(b, w)
 	series := []telem.Series{telem.NewSeriesV(stamps[late:]...)}
 	data := telem.NewSeriesV(make([]float32, n-late)...)
 	for range keys[1:] {

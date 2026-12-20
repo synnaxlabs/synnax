@@ -807,6 +807,55 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(allocs).To(BeNumerically("<=", 42))
 	})
 
+	It("Should open a read of many keys on one clock with few allocations for each "+
+		"key", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx := GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+		keys := make([]cesium.ChannelKey, 64)
+		series := make([]telem.Series, len(keys)+1)
+		series[0] = telem.NewSeriesSecondsTSV(10, 11)
+		for i := range keys {
+			keys[i] = GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: keys[i], Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			series[i+1] = telem.NewSeriesV[int64](1, 2)
+		}
+		all := append([]cesium.ChannelKey{idx}, keys...)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: all,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(all, series), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		cfg := cesium.IteratorConfig{Channels: keys, Bounds: telem.TimeRangeMax}
+		var (
+			found         bool
+			openErr, cErr error
+		)
+		allocs := testing.AllocsPerRun(20, func() {
+			var i *cesium.Iterator
+			if i, openErr = db.OpenIterator(cfg); openErr == nil {
+				found = i.SeekFirst(ctx)
+				cErr = i.Close()
+			}
+		})
+		Expect(openErr).ToNot(HaveOccurred())
+		Expect(cErr).ToNot(HaveOccurred())
+		Expect(found).To(BeTrue())
+		// Each key costs its iterator, and the rest is a fixed cost of the read.
+		Expect(allocs).To(BeNumerically("<=", len(keys)+12))
+	})
+
 	It("Should read through iterators that reuse the clocks of a read that closed "+
 		"twice, and keep the data of the closed read", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())

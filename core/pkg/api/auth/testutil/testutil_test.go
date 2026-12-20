@@ -128,7 +128,7 @@ var _ = Describe("Testutil", func() {
 				_ struct{},
 			) (apikey.APIKey, error) {
 				key, _, err := services.APIKey.NewWriter(tx).
-					Create(ctx, apiauth.GetSubject(ctx), "spec", 0)
+					Create(ctx, apiauth.GetSubject(ctx), "spec", apikey.Expiry{})
 				return key, err
 			})
 			key := MustSucceed(create(authed, struct{}{}))

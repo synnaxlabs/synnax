@@ -154,7 +154,7 @@ type LayerConfig struct {
 	PartSize telem.Size
 	// PointerLogEnabled opens the time-series engine on its pointer log layout.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// ReadsChecked makes each data read of the time-series engine check the checksum of
 	// each block that it reads. It needs PointerLogEnabled.
@@ -694,13 +694,26 @@ func openTS(
 	if err != nil {
 		return nil, err
 	}
+	opts := tsOptions(cfg, fs, held, func(id uint64) error {
+		return writeIdentity(ctx, db, id)
+	})
+	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+}
+
+// tsOptions returns the options of the time-series engine of cfg on fs, for the
+// database identity held. The engine calls store with the identity of a database that
+// it makes.
+func tsOptions(
+	cfg LayerConfig,
+	fs xfs.FS,
+	held uint64,
+	store func(id uint64) error,
+) []cesium.Option {
 	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
 		cesium.WithIdentity(held),
-		cesium.WithIdentityStore(func(id uint64) error {
-			return writeIdentity(ctx, db, id)
-		}),
+		cesium.WithIdentityStore(store),
 	}
 	if cfg.ErrorHandler != nil {
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
@@ -735,7 +748,7 @@ func openTS(
 	if cfg.PartSize != 0 {
 		opts = append(opts, cesium.WithPartSize(cfg.PartSize))
 	}
-	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+	return opts
 }
 
 // checkHoldsData returns an error that wraps validate.ErrValidation when dir holds no
