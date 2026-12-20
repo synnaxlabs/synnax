@@ -571,6 +571,18 @@ describe("block", () => {
         expect(block.fetched).toEqual([]);
       });
 
+      it("should drop the stamps that a later fill of the block's own samples holds", () => {
+        const alone = new cacheBlock.Raw(5, 0);
+        alone.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
+        const block = new cacheBlock.Raw(5, 0);
+        block.addStamps(createStamps(1, 2, 3));
+        block.fill([createStamps(0, 1, 2, 3, 4)], seconds(5));
+        expect(block.bytes).toBe(alone.bytes);
+        expect(Array.from(block.stampsOf(createOn(1, 2))!)).toEqual(
+          [seconds(2), seconds(3)].map((t) => t.valueOf()),
+        );
+      });
+
       it("should keep the stamps when the block's samples expire", () => {
         const block = new cacheBlock.Raw(5, 0);
         block.fill([createStamps(0, 1)], seconds(2));

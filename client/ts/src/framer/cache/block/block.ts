@@ -165,6 +165,12 @@ const meets = (a: TimeRange, b: TimeRange): boolean =>
 const sameSpace = (a: Series, b: Series): boolean =>
   domainOf(a.alignment) === domainOf(b.alignment) && meets(a.timeRange, b.timeRange);
 
+// Returns true when s holds a sample at each alignment of t, in the space of t.
+const holds = (s: Series, t: Series): boolean =>
+  sameSpace(s, t) &&
+  s.alignment <= t.alignment &&
+  t.alignmentBounds.upper <= s.alignmentBounds.upper;
+
 // Returns true when the series goes at the end of the list: it starts after the last
 // series of the list, in its number, at a later alignment.
 const follows = (list: Series[], series: Series): boolean => {
@@ -453,6 +459,8 @@ export class Raw implements Block {
 
   /**
    * Adds the series of a fetch from coveredEnd. Samples the block already holds win.
+   * The fetch's series of the block's own channel replace the stamps that came with
+   * other channels' samples and that they hold.
    * @param series - The fetch's series, in Core alignment.
    * @param coveredEnd - The end of the span the fetch answers for.
    * @param clocks - The clocks the fetch covered, with samples or without.
@@ -462,6 +470,12 @@ export class Raw implements Block {
     series.forEach((s) => this.insert(s));
     for (const clock of clocks) this.known.add(clock);
     this.coveredEnd = coveredEnd;
+    const own = series.filter((s) => s.clock === this.channel);
+    if (own.length === 0 || this.stamps.length === 0) return;
+    const kept = this.stamps.filter((t) => !own.some((s) => holds(s, t)));
+    if (kept.length === this.stamps.length) return;
+    this.stamps = kept;
+    this.stampBytes = sumBytes(kept);
   }
 
   /**
@@ -472,10 +486,7 @@ export class Raw implements Block {
     if (stamps.length === 0) return;
     const own = this.fetchedOf(this.channel);
     const live = this.buffer?.leadingBuffer;
-    const held = (s: Series): boolean =>
-      sameSpace(s, stamps) &&
-      s.alignment <= stamps.alignment &&
-      stamps.alignmentBounds.upper <= s.alignmentBounds.upper;
+    const held = (s: Series): boolean => holds(s, stamps);
     if (own.some(held) || (live != null && held(live))) return;
     if (follows(this.stamps, stamps)) {
       this.stamps.push(stamps);
