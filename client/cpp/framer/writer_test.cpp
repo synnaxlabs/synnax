@@ -10,6 +10,7 @@
 #include <chrono>
 #include <future>
 #include <memory>
+#include <string>
 
 #include "gtest/gtest.h"
 
@@ -708,6 +709,27 @@ TEST(WriterTests, testErrorCommunication) {
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.write(frame), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should return SAMPLES_DROPPED on close when nothing stamps the index of
+/// the written samples.
+TEST(WriterTests, testCloseReturnsSamplesDropped) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config({data.key}, x::telem::Timestamp::now())
+    ));
+    auto frame = x::telem::Frame(1);
+    frame.emplace(data.key, x::telem::Series(std::vector<float>(40, 1.0F)));
+    ASSERT_NIL(writer.write(frame));
+    ASSERT_NIL_P(writer.commit());
+    const auto err = writer.close();
+    ASSERT_TRUE(err.matches(x::errors::SAMPLES_DROPPED));
+    ASSERT_TRUE(err.matches(x::errors::VALIDATION));
+    ASSERT_NE(
+        err.data().find("channel " + std::to_string(data.key) + ": dropped 40 samples"),
+        std::string::npos
+    );
 }
 
 /// @brief it should fail the commit of an open writer with CANCELLED once its canceler

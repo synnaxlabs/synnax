@@ -717,6 +717,23 @@ class TestWriter:
         ):
             ...
 
+    def test_close_raises_dropped_samples(
+        self,
+        client: sy.Synnax,
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+    ) -> None:
+        """Should raise a SamplesDroppedError on close when nothing stamps the index of
+        the written samples."""
+        _, data_ch = indexed_pair
+        with (
+            pytest.raises(
+                sy.SamplesDroppedError, match=f"channel {data_ch.key}: dropped 40"
+            ),
+            client.open_writer(start=sy.TimeSpan.SECOND, channels=[data_ch.key]) as w,
+        ):
+            w.write(data_ch.key, np.random.rand(40).astype(np.float64))
+            w.commit()
+
     def test_set_authority_on_all_channels(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:

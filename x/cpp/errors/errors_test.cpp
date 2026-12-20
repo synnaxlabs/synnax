@@ -87,6 +87,22 @@ TEST(TestXErrors, testConstructorFromProtobuf) {
     ASSERT_EQ(err.data(), "protobuf data");
 }
 
+/// @brief it should decode samples that the Core dropped as SAMPLES_DROPPED, which is
+/// also a VALIDATION error.
+TEST(TestXErrors, testDecodeSamplesDropped) {
+    ::errors::PBPayload pb_err;
+    pb_err.set_type("sy.validation.unstamped");
+    pb_err.set_data("channel 5: dropped 40 samples that the index has no stamps for");
+    const auto err = Error(pb_err);
+    ASSERT_TRUE(err.matches(SAMPLES_DROPPED));
+    ASSERT_TRUE(err.matches(VALIDATION));
+    ASSERT_FALSE(err.matches(OVERLAP));
+    ASSERT_EQ(
+        err.data(),
+        "channel 5: dropped 40 samples that the index has no stamps for"
+    );
+}
+
 /// @brief it should create a sub-error with appended type.
 TEST(TestXErrors, testSubMethod) {
     const auto base_err = Error("base", "");
@@ -295,6 +311,7 @@ TEST(TestXErrors, testPredefinedErrors) {
     ASSERT_EQ(UNKNOWN.type(), TYPE_UNKNOWN);
     ASSERT_EQ(SY.type(), "sy");
     ASSERT_EQ(VALIDATION.type(), "sy.validation");
+    ASSERT_EQ(SAMPLES_DROPPED.type(), "sy.validation.unstamped");
     ASSERT_EQ(QUERY.type(), "sy.query");
     ASSERT_EQ(MULTIPLE_RESULTS.type(), "sy.query.multiple_results");
     ASSERT_EQ(NOT_FOUND.type(), "sy.query.not_found");

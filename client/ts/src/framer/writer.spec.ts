@@ -22,7 +22,12 @@ import { describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
-import { NotFoundError, UnauthorizedError, ValidationError } from "@/index";
+import {
+  NotFoundError,
+  SamplesDroppedError,
+  UnauthorizedError,
+  ValidationError,
+} from "@/index";
 import {
   createTestClient,
   newIndexedPair,
@@ -46,6 +51,22 @@ const writeAndCommit = async (
 };
 
 describe("Writer", () => {
+  describe("dropped samples", () => {
+    test("should throw a SamplesDroppedError on close when nothing stamps the index", async () => {
+      const [, data] = await newIndexedPair(client);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [data.key],
+      });
+      await writer.write(data.key, randomSeries(40, data.dataType));
+      await writer.commit();
+      const close = writer.close();
+      await expect(close).rejects.toThrow(SamplesDroppedError);
+      await expect(close).rejects.toThrow(ValidationError);
+      await expect(close).rejects.toThrow(`channel ${data.key}: dropped 40 samples`);
+    });
+  });
+
   describe("dispose", () => {
     test("should close the writer once at the end of an await using block", async () => {
       const channels = await newIndexedPair(client);
