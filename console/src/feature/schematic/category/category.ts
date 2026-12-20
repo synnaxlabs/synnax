@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { schematic } from "@synnaxlabs/client";
+import { type channel, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
-import type { closedBounds } from "@synnaxlabs/x";
+import { type closedBounds, type DataType, primitive } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -67,8 +67,12 @@ const labelOf = (config: Config): Record<string, unknown> | undefined => {
     : undefined;
 };
 
-/** @returns the editable rate of a line or a built-in pump, if it has one. */
-export const rateOf = (config: Config) => {
+/** Reads the data type of a channel. Returns undefined when it is not known. */
+export type DataTypeOf = (key: channel.Key) => DataType | undefined;
+
+const UNKNOWN_TYPES: DataTypeOf = () => undefined;
+
+const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
     ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
     : config.variant === "symbol" && config.spec.type === "builtin"
@@ -80,12 +84,36 @@ export const rateOf = (config: Config) => {
   const binding: schematic.StateBinding = config.states.find(
     (b) => b.key === state.key,
   ) ?? { key: state.key };
+  return { state, binding, states: config.states };
+};
+
+/** @returns the channel that drives the flow of a line, if one does. */
+export const flowChannelOf = (config: Config): channel.Key | undefined => {
+  if (!Schematic.Edge.isConfig(config)) return;
+  const source = rateStateOf(config)?.binding.source;
+  if (source?.type !== "channel" || primitive.isZero(source.key)) return;
+  return source.key;
+};
+
+/**
+ * @returns the editable rate of a line or a built-in pump, if it has one. A line has
+ * none while its channel shows as on or off, or has a type that is not known.
+ */
+export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
+  const rate = rateStateOf(config);
+  if (rate == null) return;
+  const channel = flowChannelOf(config);
+  if (channel != null) {
+    const dataType = dataTypeOf(channel);
+    if (dataType == null || Schematic.Edge.Segmented.showsState(dataType)) return;
+  }
+  const { state, binding, states } = rate;
   return {
     key: state.key,
     name: state.name,
     bounds: binding.bounds ?? state.bounds,
     withBounds: (bounds: closedBounds.ClosedBounds) =>
-      Schematic.Node.Form.upsert(config.states, { ...binding, bounds }),
+      Schematic.Node.Form.upsert(states, { ...binding, bounds }),
   };
 };
 
@@ -95,6 +123,7 @@ const writes = (
   target: Config,
   category: Key,
   fitted = false,
+  dataTypeOf: DataTypeOf = UNKNOWN_TYPES,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
   // The main colors pair up, so neither pastes by name onto a second color.
@@ -138,8 +167,8 @@ const writes = (
       out.push(["variant", source.variant]);
   }
   if (category === "telemetry") {
-    const src = rateOf(source);
-    const dst = rateOf(target);
+    const src = rateOf(source, dataTypeOf);
+    const dst = rateOf(target, dataTypeOf);
     if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
       out.push(["states", dst.withBounds(src.bounds)]);
   }
@@ -170,13 +199,15 @@ export const applies = (source: Config, target: Config, category: Key): boolean 
 /**
  * @returns the target with the properties of the source in the given categories. A
  * paste never sets channels, label text, a position, or a field that the target does
- * not have. A color pastes onto the main color of the target.
+ * not have. A color pastes onto the main color of the target. A nominal rate pastes
+ * only between two elements that show a rate, as dataTypeOf says.
  */
 export const paste = (
   source: Config,
   target: Config,
   categories: Key[],
   fitted = false,
+  dataTypeOf: DataTypeOf = UNKNOWN_TYPES,
 ): Config => {
   // Style can change which channels and overrides a line understands.
   if (
@@ -187,7 +218,7 @@ export const paste = (
     target = Schematic.Edge.Segmented.changeVariant(target, source.variant);
   const next: Record<string, unknown> = { ...target };
   for (const c of categories)
-    for (const [field, value] of writes(source, target, c, fitted))
+    for (const [field, value] of writes(source, target, c, fitted, dataTypeOf))
       if (value === undefined) delete next[field];
       else next[field] = value;
   return schematic.elementConfigZ.parse(next);

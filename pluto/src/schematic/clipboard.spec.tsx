@@ -142,7 +142,7 @@ describe("schematic clipboard", () => {
     it("writes the selected nodes and edges with their configs on copy", async () => {
       const e = pipe("e1", "n1", "n2");
       const live = {
-        states: [{ key: "rate", source: { type: "local" as const, value: -40 } }],
+        states: [{ key: "flow", source: { type: "local" as const, value: -40 } }],
         stalenessTimeout: 8000000000,
       };
       const schem = await createSchematic({

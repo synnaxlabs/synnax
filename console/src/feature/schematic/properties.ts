@@ -77,12 +77,16 @@ export const useClipboard = (): Clipboard => {
     paste: (keys, categories) => {
       const copied = getCopied();
       const targets = targetsFor(keys);
-      if (copied == null || targets == null) return;
+      if (client == null || copied == null || targets == null) return;
+      const dataTypeOf: Category.DataTypeOf = (key) => {
+        const ch = client.channels.watch(key).getCached();
+        return query.isLive(ch) ? ch.dataType : undefined;
+      };
       const actions = [...targets].flatMap(([k, base]) =>
         schematic.setChanged({
           key: k,
           base,
-          next: Category.paste(copied, base, categories, fitted.has(k)),
+          next: Category.paste(copied, base, categories, fitted.has(k), dataTypeOf),
         }),
       );
       if (actions.length > 0) dispatch(actions);
