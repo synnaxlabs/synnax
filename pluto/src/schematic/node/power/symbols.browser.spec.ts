@@ -27,8 +27,7 @@ const shown = (el: Element): boolean => {
   return showing[0];
 };
 
-const QUIET = (): string => resolve("var(--pluto-gray-l7)", "stroke");
-const DEAD = (): string => resolve("var(--pluto-gray-l6)", "stroke");
+const COLORED = (): string => resolve(color.hex(MEDIUM), "stroke");
 
 describe("Power", () => {
   describe.each(["circuit_breaker", "contactor", "disconnect_switch"])("%s", (name) => {
@@ -45,21 +44,13 @@ describe("Power", () => {
       const swung = await find(opened, ".pluto-power__off");
       expect(shown(swung)).toBe(true);
       const [, load] = swung.querySelectorAll("path");
-      expect(computed(load, "stroke")).toBe(DEAD());
+      await vi.waitFor(() => expect(computed(load, "stroke")).toBe(COLORED()));
     });
 
-    it("should light its qualifier only while closed", async () => {
-      const closed = await draw(name, active(1));
-      const lit = await find(closed, ".pluto-power__lit");
-      await vi.waitFor(() =>
-        expect(computed(lit, "stroke")).not.toBe(
-          resolve("var(--pluto-gray-l9)", "stroke"),
-        ),
-      );
-      const open = await draw(name, active(0));
-      expect(computed(await find(open, ".pluto-power__lit"), "stroke")).toBe(
-        resolve("var(--pluto-gray-l9)", "stroke"),
-      );
+    it.each([0, 1])("should draw its qualifier in its color at %d", async (value) => {
+      const container = await draw(name, active(value));
+      const qualifier = await find(container, ".pluto-power__lit");
+      await vi.waitFor(() => expect(computed(qualifier, "stroke")).toBe(COLORED()));
     });
   });
 
@@ -68,11 +59,7 @@ describe("Power", () => {
     async (name) => {
       const container = await draw(name, active(0));
       const conductor = await find(container, ".pluto-power__conductor");
-      await vi.waitFor(() =>
-        expect(computed(conductor, "stroke")).toBe(
-          resolve(color.hex(MEDIUM), "stroke"),
-        ),
-      );
+      await vi.waitFor(() => expect(computed(conductor, "stroke")).toBe(COLORED()));
     },
   );
 
@@ -86,60 +73,63 @@ describe("Power", () => {
     await vi.waitFor(() => expect(shown(dark)).toBe(false));
   });
 
-  it("should part a blown fuse's element and kill its load side", async () => {
+  it("should part a blown fuse's element and keep its color", async () => {
     const blown = await draw("fuse", active(1));
     const intact = await find(blown, ".pluto-power__off");
     await vi.waitFor(() => expect(shown(intact)).toBe(false));
-    const parts = blown.querySelectorAll(".pluto-power__on");
-    expect(parts).toHaveLength(2);
-    expect([...parts].every(shown)).toBe(true);
-    expect(computed(parts[1], "fill")).toBe(resolve("var(--pluto-gray-l6)", "fill"));
+    const parted = await find(blown, ".pluto-power__on");
+    expect(shown(parted)).toBe(true);
+    expect(computed(parted, "fill")).toBe(resolve(color.hex(MEDIUM), "fill"));
     const whole = await draw("fuse", active(0));
     const element = await find(whole, ".pluto-power__on");
     await vi.waitFor(() => expect(shown(element)).toBe(false));
     expect(shown(await find(whole, ".pluto-power__off"))).toBe(true);
   });
 
-  it.each(["inverter", "dc_power_supply", "battery_cycler_channel", "bms"])(
-    "should draw the marks of %s quiet while off and in its color while on",
+  it.each(
+    [
+      "inverter",
+      "dc_power_supply",
+      "battery_cycler_channel",
+      "bms",
+      "load_bank",
+    ].flatMap((name) => [0, 1].map((value) => [name, value] as const)),
+  )("should draw the marks of %s in its color at %d", async (name, value) => {
+    const container = await draw(name, active(value));
+    const mark = await find(container, ".pluto-power__lit");
+    await vi.waitFor(() => expect(computed(mark, "stroke")).toBe(COLORED()));
+  });
+
+  it.each(["inverter", "power_meter", "load_bank", "circuit_breaker"])(
+    "should tint the window of %s in its color only while on",
     async (name) => {
       const off = await draw(name, active(0));
-      const quiet = await find(off, ".pluto-power__lit");
-      // The marks keep their quiet ink until the state's enumeration loads.
-      await vi.waitFor(() => expect(computed(quiet, "stroke")).toBe(QUIET()));
+      expect(computed(await find(off, ".pluto-power__glow"), "fill")).toBe("none");
       const on = await draw(name, active(1));
-      const lit = await find(on, ".pluto-power__lit");
+      const tint = await find(on, ".pluto-power__glow");
       await vi.waitFor(() =>
-        expect(computed(lit, "stroke")).toBe(resolve(color.hex(MEDIUM), "stroke")),
+        expect(computed(tint, "fill")).toBe(resolve(color.hex(MEDIUM), "fill")),
       );
+      expect(computed(tint, "fill-opacity")).toBe("0.22");
     },
   );
 
-  it("should tint a converter's window in its color only while on", async () => {
-    const off = await draw("inverter", active(0));
-    expect(computed(await find(off, "path.pluto-power__glow"), "fill")).toBe("none");
-    const on = await draw("inverter", active(1));
-    const tint = await find(on, "path.pluto-power__glow");
-    await vi.waitFor(() =>
-      expect(computed(tint, "fill")).toBe(resolve(color.hex(MEDIUM), "fill")),
-    );
-    expect(computed(tint, "fill-opacity")).toBe("0.22");
-  });
-
   it.each([
-    ["power_meter", "kW"],
-    ["insulation_monitor", "Ω"],
-  ])("should light the word on %s's face only while on", async (name, text) => {
-    const off = await draw(name, active(0));
-    const word = await find(off, "tspan.pluto-power__glow");
-    expect(word.textContent).toBe(text);
-    expect(computed(word, "fill")).toBe(resolve("var(--pluto-gray-l7)", "fill"));
-    const on = await draw(name, active(1));
-    const lit = await find(on, "tspan.pluto-power__glow");
-    await vi.waitFor(() =>
-      expect(computed(lit, "fill")).toBe(resolve(color.hex(MEDIUM), "fill")),
-    );
-  });
+    ["power_meter", "kW", 0],
+    ["power_meter", "kW", 1],
+    ["insulation_monitor", "Ω", 0],
+    ["insulation_monitor", "Ω", 1],
+  ])(
+    "should draw the word on %s's face, %s, in its color at %d",
+    async (name, text, value) => {
+      const container = await draw(name, active(value));
+      const word = await find(container, "tspan.pluto-power__sign");
+      expect(word.textContent).toBe(text);
+      await vi.waitFor(() =>
+        expect(computed(word, "fill")).toBe(resolve(color.hex(MEDIUM), "fill")),
+      );
+    },
+  );
 
   it.each(["electronic_load", "load_bank"])(
     "should light the blades of %s's fan while it is on",
@@ -152,16 +142,6 @@ describe("Power", () => {
       await vi.waitFor(() => expect(computed(blades, "stroke")).not.toBe(rest));
     },
   );
-
-  it("should carry power on a load bank's steps only while it is on", async () => {
-    const off = await draw("load_bank", active(0));
-    expect(computed(await find(off, ".pluto-power__lit"), "stroke")).toBe(DEAD());
-    const on = await draw("load_bank", active(1));
-    const steps = await find(on, ".pluto-power__lit");
-    await vi.waitFor(() =>
-      expect(computed(steps, "stroke")).toBe(resolve(color.hex(MEDIUM), "stroke")),
-    );
-  });
 
   describe("battery", () => {
     it.each([

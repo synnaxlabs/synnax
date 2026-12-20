@@ -170,12 +170,12 @@ describe("Power", () => {
       expect(moving).toEqual(name === "battery" ? ["charge", "front"] : []);
     });
 
-    it("should set each word's quiet ink and type in its own style", () => {
+    it("should set each word's color and type in its own style", () => {
       for (const text of parseDrawing(spec).querySelectorAll("text")) {
         const style = text.getAttribute("style") ?? "";
-        expect(style).toMatch(/fill: var\(--pluto-gray-l7\)/);
+        expect(style).toMatch(/fill: var\(--pluto-symbol-display\)/);
         expect(style).toMatch(/font-size: [\d.]+px/);
-        expect(text.querySelector(":scope > tspan.pluto-power__glow")).not.toBeNull();
+        expect(text.querySelector(":scope > tspan.pluto-power__sign")).not.toBeNull();
       }
     });
   });
@@ -240,17 +240,31 @@ describe("Power", () => {
     );
   });
 
-  it.each(REPORTS.filter((n) => !["disconnect_switch", "fuse"].includes(n)))(
-    "should light the marks of %s in the color of its state only while it is on",
+  const ENTRY = { type: "entry", state: "active" };
+
+  it.each(REPORTS.filter((n) => !["ups", "fuse"].includes(n)))(
+    "should draw the marks of %s in the color of its state, on or off",
     (name) => {
-      const spec = specOf(name);
-      const entry = { type: "entry", state: "active" };
-      const lit = spec.looks.filter((l) => l.part === "lit" || l.part === "glow");
-      expect(lit.length).toBeGreaterThan(0);
-      for (const look of lit) {
-        expect(look.when).toEqual(equals("active", 1));
-        expect(look.stroke ?? look.fill).toEqual(entry);
+      const marks = specOf(name).looks.filter(
+        (l) => l.part === "lit" || l.part === "sign",
+      );
+      expect(marks.length).toBeGreaterThan(0);
+      for (const mark of marks) {
+        expect(mark.when).toBeUndefined();
+        expect(mark.stroke ?? mark.fill).toEqual(ENTRY);
       }
+    },
+  );
+
+  it.each(REPORTS.filter((n) => n !== "fuse"))(
+    "should tint the window of %s in the color of its state only while it is on",
+    (name) => {
+      expect(lookOf(specOf(name), "glow")).toEqual({
+        key: "glow",
+        part: "glow",
+        when: equals("active", 1),
+        fill: ENTRY,
+      });
     },
   );
 

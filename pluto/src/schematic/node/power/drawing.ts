@@ -17,7 +17,7 @@ type Point = Sketch.Point;
 /** WIRE is the width of a line with no tube. A conductor in a device draws at it, so a
  * wire meets the device with no step. */
 const WIRE = 2;
-/** TINT is how strongly a converter's window and a winding tint in their medium. */
+/** TINT is how strongly a window, a face, and a winding tint in their medium. */
 const TINT = 0.22;
 /** CHARGE is how strongly a battery's charge fills it, as a liquid tints a vessel. */
 const CHARGE = 0.3;
@@ -28,12 +28,12 @@ const EDGE = "var(--pluto-gray-l4)";
 /** CONDUCTOR marks the strokes in the node's color: a conductor, a winding, and a mark
  * that always carries power. */
 const CONDUCTOR = "pluto-power__conductor";
-/** LIT marks the strokes in the color of the device's state: the marks in a window, and
- * a conductor that only carries power while the device is on. */
+/** LIT marks the strokes in the color of the device's state, such as the marks in a
+ * window. */
 const LIT = "pluto-power__lit";
 /** SIGN marks the fills in the color of the device's state: a word and an arrowhead. */
 const SIGN = "pluto-power__sign";
-/** GLOW marks a window's tint, which fills while the device is on. */
+/** GLOW marks the tint of a window or a face, which fills while the device is on. */
 const GLOW = "pluto-power__glow";
 /** ON marks what shows only while a device is on, such as a closed blade. */
 const ON = "pluto-power__on";
@@ -72,13 +72,12 @@ const ink = (d: string, w: number, options: Sketch.StrokeOptions = {}): string =
  * ends, so it meets the wire. */
 const conductor = (d: string): string => ink(d, WIRE, { cap: "butt" });
 
-/** lit strokes d, w wide, in c until its device is on, when it takes the color of its
- * state. */
-const lit = (
-  d: string,
-  w: number,
-  { cap = "round" }: { cap?: "round" | "butt" } = {},
-): string => Sketch.stroke(d, Sketch.COLOR, w, { cap, className: LIT });
+/** CapOptions holds how a stroke ends. */
+type CapOptions = Pick<Sketch.StrokeOptions, "cap">;
+
+/** lit strokes d, w wide, in the color of its device's state. */
+const lit = (d: string, w: number, { cap }: CapOptions = {}): string =>
+  Sketch.stroke(d, Sketch.COLOR, w, { cap, className: LIT });
 
 /** show wraps body in a group of the class, which shows only in one state. */
 const show = (className: string, body: string): string =>
@@ -88,10 +87,15 @@ const show = (className: string, body: string): string =>
 const box = (x: number, y: number, w: number, h: number, r: number = 3): Sketch.Shape =>
   Sketch.plate(x - w / 2, y - h / 2, w, h, r);
 
-/** pane is a dark window w by h centered on (x, y), cut into a case. */
+/** glow tints the inside of d while its device is on. */
+const glow = (d: string): string =>
+  Sketch.fill(d, "none", GLOW, ` fill-opacity="${TINT}"`);
+
+/** pane is a dark window w by h centered on (x, y), cut into a case. It tints while its
+ * device is on. */
 const pane = (x: number, y: number, w: number, h: number, r: number = 2): string =>
   path(Sketch.rounded(x, y, w, h, r), Sketch.GROUND, EDGE, 1) +
-  Sketch.fill(Sketch.rounded(x, y, w, h, r), "none", GLOW, ` fill-opacity="${TINT}"`);
+  glow(Sketch.rounded(x, y, w, h, r));
 
 interface WordOptions {
   size: number;
@@ -113,7 +117,7 @@ const word = (
   `<text x="${n(x)}" y="${n(y)}" stroke="none" text-anchor="middle" ` +
   `dominant-baseline="middle" style="fill: ${Sketch.COLOR}; font-size: ${size}px; ` +
   `font-weight: ${weight}; line-height: 1; font-family: ${family}">` +
-  `<tspan class="${SIGN}">${s}</tspan></text>`;
+  `<tspan class="${Custom.SOLID} ${SIGN}">${s}</tspan></text>`;
 
 /** Mark is a mark drawn in strokes: those that end round, and those that end square. */
 interface Mark {
@@ -154,24 +158,22 @@ const waves =
 
 const ac = waves(1);
 
-/** strokeMarks strokes the marks, each s times its size, in c. Lit marks are quiet
- * until their device is on. */
-const strokeMarks = (marks: Mark[], s: number, c: string, isLit: boolean): string => {
+/** strokeMarks strokes the marks, each s times its size, with stroke. */
+const strokeMarks = (
+  marks: Mark[],
+  s: number,
+  stroke: (d: string, w: number, options: CapOptions) => string,
+): string => {
   const round = marks.map((m) => m.round).join("");
   const square = marks.map((m) => m.square).join("");
-  const draw = (d: string, cap: "round" | "butt"): string =>
-    d === ""
-      ? ""
-      : isLit
-        ? lit(d, pen(s), { cap })
-        : Sketch.stroke(d, c, pen(s), { cap });
+  const draw = (d: string, cap: CapOptions["cap"]): string =>
+    d === "" ? "" : stroke(d, pen(s), { cap });
   return draw(round, "round") + draw(square, "butt");
 };
 
 /**
  * split is the converter: a window cut on its diagonal from the bottom left corner to
- * the top right, with the input's mark above the cut and the output's below it. While
- * on, the marks light and the window tints in the medium.
+ * the top right, with the input's mark above the cut and the output's below it.
  */
 const split = (
   [x, y, w, h]: [number, number, number, number],
@@ -189,8 +191,7 @@ const split = (
     strokeMarks(
       [input(x - w * 0.22, y - h * 0.22, s), output(x + w * 0.22, y + h * 0.22, s)],
       s,
-      Sketch.QUIET,
-      true,
+      lit,
     )
   );
 };
@@ -399,7 +400,7 @@ const supply = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-7, 0, 30, 18) +
-    strokeMarks([dc(-7, 0, 1.25)], 1.25, Sketch.QUIET, true) +
+    strokeMarks([dc(-7, 0, 1.25)], 1.25, lit) +
     knobs(15, [
       [-5.5, -50],
       [5.5, -130],
@@ -416,7 +417,11 @@ const eload = (): Sketch.Sketch => {
     F(box(0, 0, w, h)) +
     pane(-10, 0, 28, 20) +
     lit(`${Sketch.rounded(-10, 0, 14, 5.5, 0.8)}M-18.5 6.5L-2.8 -5.2`, 1.3) +
-    Sketch.fill("M-1.2 -6.4l-1.2 4.6l-3 -3.4Z", Sketch.COLOR, SIGN) +
+    Sketch.fill(
+      "M-1.2 -6.4l-1.2 4.6l-3 -3.4Z",
+      Sketch.COLOR,
+      `${Custom.SOLID} ${SIGN}`,
+    ) +
     fan(15, 0, 10) +
     conductor(`M${-w / 2} 0H-24`);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
@@ -447,8 +452,7 @@ const BANK_STEPS = 3;
 
 /**
  * bank draws a resistor or a load bank: a resistor for each step between two rails,
- * and the fan that carries the heat away. Power enters on the left. The steps and the
- * rails carry power while the bank is on.
+ * and the fan that carries the heat away. Power enters on the left.
  */
 const bank = (): Sketch.Sketch => {
   const [w, h, x0, x1] = [60, 38, -23, 1];
@@ -499,9 +503,8 @@ const QUALIFIERS = {
 
 /**
  * contact draws a switch in its case: the line side, the blade on its hinge, and the
- * fixed contact with its qualifier. Closed, the blade lies on the axis, the load side
- * carries power, and the qualifier is lit. Open, the blade swings up and the load side
- * is dead. Each side's conductor reaches reach from the center.
+ * fixed contact with its qualifier. Closed, the blade lies on the axis. Open, it swings
+ * up. Each side's conductor reaches reach from the center.
  */
 const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
   const { w, h, hinge, jaw, open } = SWITCH;
@@ -514,10 +517,7 @@ const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
     pane(0, 0, pw, ph) +
     conductor(`M${-reach} 0H${hinge}`) +
     show(ON, conductor(`M${hinge} 0H${reach}`)) +
-    show(
-      OFF,
-      ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`),
-    ) +
+    show(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
     lit(q.d(jaw), q.w)
   );
 };
@@ -591,8 +591,7 @@ const FUSE = { l: 21, r: 6.5, cap: 5.5 };
 
 /**
  * fuse draws a cartridge fuse: two steel ferrules and a dark body, the IEC rectangle,
- * with the element through it. A blown fuse's element parts at its neck, and the part
- * on the load side is dead.
+ * with the element through it. A blown fuse's element parts at its neck.
  */
 const fuse = (): Sketch.Sketch => {
   const { l, r, cap } = FUSE;
@@ -622,16 +621,12 @@ const fuse = (): Sketch.Sketch => {
         [-2.6, -0.55 * t],
         [-2.9, 0.2 * t],
         [-2.4, 0.65 * t],
-      ]),
-      Sketch.COLOR,
-      `${Custom.SOLID} ${ON}`,
-    ) +
-    Sketch.fill(
-      parted(1, 3.8, [
-        [2.8, -0.4 * t],
-        [3.2, 0.35 * t],
-        [2.7, 0.75 * t],
-      ]),
+      ]) +
+        parted(1, 3.8, [
+          [2.8, -0.4 * t],
+          [3.2, 0.35 * t],
+          [2.7, 0.75 * t],
+        ]),
       Sketch.COLOR,
       `${Custom.SOLID} ${ON}`,
     ) +
@@ -754,6 +749,7 @@ const meter = (): Sketch.Sketch => {
       1,
     ) +
     Sketch.fill(dot(0, cy, 9.2), Sketch.GROUND) +
+    glow(dot(0, cy, 9.2)) +
     word(0, cy + 0.6, "kW", { size: 8.5, weight: 500, family: Sketch.MONO });
   return sketch(shapes, [-r - 0.5, cy - r - 0.5, r + 0.5, 9.5], across(reach));
 };
@@ -761,8 +757,7 @@ const meter = (): Sketch.Sketch => {
 /**
  * ups draws an uninterruptible power supply: a cabinet whose window shows its power
  * path, as its own panel does. The rectifier feeds the DC link and the battery, the
- * inverter feeds the load, and the static bypass waits above them. The rectifier's
- * input carries power while the UPS is on, which is while it runs online.
+ * inverter feeds the load, and the static bypass waits above them.
  */
 const ups = (): Sketch.Sketch => {
   const [w, h, y, by] = [64, 52, 8, -11];
@@ -777,9 +772,7 @@ const ups = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(0, 0, 56, 44) +
-    conductor(`M${-w / 2} ${y}H-28M28 ${y}H${w / 2}`) +
-    lit(`M-28 ${y}H-21`, WIRE, { cap: "butt" }) +
-    ink(`M-9 ${y}H9M21 ${y}H28`, WIRE, { cap: "butt" }) +
+    conductor(`M${-w / 2} ${y}H-21M-9 ${y}H9M21 ${y}H${w / 2}`) +
     ink(`M0 ${y}V${y + 7}M-6 ${y + 7}H6`, 1.5) +
     ink(`M-3 ${y + 10.5}H3`, 2.8, { cap: "butt" }) +
     ink(`M-24 ${y}V${by}H-6M6 ${by}H24V${y}M-6 ${by}l9 -4.5`, 1.2) +
@@ -794,7 +787,9 @@ const ups = (): Sketch.Sketch => {
       Sketch.REST,
       0.9,
     ) +
-    strokeMarks(marks, small, Sketch.REST, false);
+    strokeMarks(marks, small, (d, w, options) =>
+      Sketch.stroke(d, Sketch.REST, w, options),
+    );
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2, y));
 };
 
@@ -906,8 +901,8 @@ const when = (value: number): schematic.symbol.Condition => ({
 
 /**
  * looksOf returns the parts and looks of a device whose drawing is shapes, width wide.
- * A conductor takes the node's color. While on, the marks in a window and the
- * conductors that only carry power then take the color of the state, and a fan is lit.
+ * A conductor takes the node's color, and the marks in a window take the color of the
+ * state. While on, the window tints in that color and a fan is lit.
  * What shows only while on hides while off, and the other way round. A battery's
  * charge fills from the left to its value, and the line along its front moves with it.
  */

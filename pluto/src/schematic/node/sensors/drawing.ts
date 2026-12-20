@@ -288,8 +288,9 @@ const proximity = (): Sketch.Sketch => {
       Sketch.stroke(threads, Sketch.STEEL.edge, 0.8, { cap: "butt" }) +
       Sketch.fill(Sketch.rounded(1.6, 0, 3.2, h - 1, 1), GRILLE) +
       F(Sketch.plate(13, -5.2, 3, 10.4, 0.6), Sketch.plate(24, -5.2, 3, 10.4, 0.6)) +
-      `<path class="${LIGHT}" d="${Sketch.rounded(31.6, 0, 2.4, 5, 0.8)}" fill="none" ` +
-        `stroke="${Sketch.COLOR}" stroke-width="0.6" />`,
+      Sketch.stroke(Sketch.rounded(31.6, 0, 2.4, 5, 0.8), Sketch.COLOR, 0.6, {
+        className: LIGHT,
+      }),
     x0: -46.5,
     x1: 33,
     y0: -18.5,
