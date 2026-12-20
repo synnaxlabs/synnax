@@ -161,8 +161,10 @@ const indexedChannels = (slave: Slave, pdoType: PDOType): channel.Key[] =>
     : slave.writeBindings.flatMap(({ state }) => (state == null ? [] : [state]));
 
 /** @returns the name of the index that a deploy creates for the side of pdoType. */
-export const indexName = (slave: Slave, pdoType: PDOType): string =>
-  `${channel.escapeInvalidName(slave.identifier)}${pdoType === "inputs" ? "_time" : "_state_time"}`;
+export const indexName = (slave: Slave, pdoType: PDOType): string => {
+  const suffix = pdoType === "inputs" ? "_time" : "_state_time";
+  return `${channel.escapeInvalidName(slave.identifier)}${suffix}`;
+};
 
 /**
  * @returns whether a channel of the slave for the side of pdoType has an index, so
