@@ -328,9 +328,7 @@ func (s *Service) KeysByPaths(
 	allowed func(resource.ID) bool,
 	paths []string,
 ) (Keys, error) {
-	if allowed == nil {
-		allowed = func(resource.ID) bool { return true }
-	}
+	allowed = allowAll(allowed)
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
 		var found []Channel

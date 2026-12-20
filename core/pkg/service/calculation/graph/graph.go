@@ -1053,9 +1053,6 @@ func (g *Graph) inspectNode(
 	c calculation.Calculation,
 	analyzer *compiler.Analyzer,
 ) (node, error) {
-	if analyzer == nil {
-		analyzer = g.newAnalyzer(tx)
-	}
 	if ch.Key() == 0 {
 		return node{}, errors.Newf("channel %q has no key, cannot inspect", ch.Name)
 	}
