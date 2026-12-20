@@ -395,11 +395,14 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			// frame without the excluded key, which moves each raw index down by one.
 			excluded, appended := GenerateChannelKey(), GenerateChannelKey()
 			others := make([]cesium.ChannelKey, 125)
-			keys := []cesium.ChannelKey{excluded, data}
-			series := []telem.Series{
+			keys := make([]cesium.ChannelKey, 0, 2+len(others))
+			keys = append(keys, excluded, data)
+			series := make([]telem.Series, 0, 2+len(others))
+			series = append(
+				series,
 				telem.NewSeriesV[int64](-1),
 				telem.NewSeriesV[int64](3),
-			}
+			)
 			for i := range others {
 				others[i] = GenerateChannelKey()
 				keys = append(keys, others[i])
