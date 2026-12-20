@@ -42,9 +42,8 @@ import (
 
 // twoTimeFieldsFixture holds the config, the ICDs, and the channels that the Core gives
 // the Driver for a v0.62.1 read task whose one endpoint has two time fields on two
-// index
-// channels. The Driver spec of the task reads the same file. Each UUID is numbered in
-// the order it first appears, and the channels take the keys 1 to 4.
+// index channels. The Driver spec of the task reads the same file. Each UUID is
+// numbered in the order it first appears, and the channels take the keys 1 to 4.
 const twoTimeFieldsFixture = "../../../../driver/http/testdata/v4_two_time_fields.json"
 
 // fixtureChannel is a channel of a fixture, as the Driver spec reads it.

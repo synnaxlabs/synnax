@@ -804,6 +804,42 @@ TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
     EXPECT_EQ(fr.size(), 0);
 }
 
+/// @brief it should name a time field that writes no channel when the response lacks
+/// it or it fails to convert, and write nothing for the group that it times.
+TEST(HTTPReadTask, UnboundTimeFieldFailures) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                route("/api/bad", R"({"value": 1.5, "time": "soon"})"),
+                route("/api/gone", R"({"value": 1.5})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto client = new_test_client();
+    const auto unbound = [&client](const std::string &path) {
+        auto ep = create_timed_endpoint(client, path);
+        ep.endpoint.messages[0].bindings.pop_back();
+        return ep;
+    };
+    const auto bad = unbound("/api/bad");
+    const auto gone = unbound("/api/gone");
+    const auto [fr, res] = read_once(
+        client,
+        create_config({bad, gone}),
+        server.base_url()
+    );
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(res.warning.message, "Failed to read some data");
+    EXPECT_EQ(
+        res.warning.description,
+        "Failed to convert /time: field time: invalid number \"soon\"; "
+        "Field /time not found in response from /api/gone"
+    );
+    EXPECT_EQ(fr.size(), 0);
+}
+
 /// @brief it should write each channel of each endpoint, time each endpoint in its own
 /// group from the first group on, open the writer on each index channel, and tare
 /// only the channels of the bindings.
