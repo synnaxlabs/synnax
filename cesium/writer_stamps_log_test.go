@@ -435,6 +435,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stamps[0].Alignment).To(Equal(at))
 			Expect(stamps[1]).To(MatchSeriesDataV[telem.TimeStamp](12 * telem.SecondTS))
 			Expect(stamps[1].Alignment).To(Equal(at.AddSamples(2)))
+			Expect(clock.Sync(ctx)).To(Succeed())
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
@@ -460,9 +461,16 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			w := openStreamed(ctx, 12*telem.SecondTS)
 			ahead, _ := MustSucceed2(w.Write(ctx, values(1), nil))
 			Expect(ahead.RawKeys()).To(Equal([]cesium.ChannelKey{data}))
+			at := ahead.Get(data).Series[0].Alignment
 			stamp(11, 12)
 			written, _ := MustSucceed2(w.Write(ctx, values(2), nil))
-			Expect(written.Get(idx).Series).To(BeEmpty())
+			// The write sends the stamp of its own sample, and not the stamp 11 at the
+			// anchor of the sample that went ahead.
+			Expect(written.Get(data).Series[0].Alignment).To(Equal(at.AddSamples(1)))
+			stamps := written.Get(idx).Series
+			Expect(stamps).
+				To(ConsistOf(MatchSeriesDataV[telem.TimeStamp](12 * telem.SecondTS)))
+			Expect(stamps[0].Alignment).To(Equal(at.AddSamples(1)))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
 		})
