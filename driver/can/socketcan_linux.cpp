@@ -854,15 +854,14 @@ std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
 std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &props) {
     const auto &port = interface_name(props);
     const auto lock = this->setups->lock();
-    std::optional<Link> l;
-    x::errors::Error err;
-    std::tie(l, err) = this->calls.link(port);
-    if (err) return {{}, err};
-    err = check(l, props);
-    if (!l.has_value()) return {{}, err};
-    const bool allowed = this->setups->allows(*l);
-    if (!err || !allowed) return {*l, err};
-    const int index = l->index;
+    const auto [found, link_err] = this->calls.link(port);
+    if (link_err) return {{}, link_err};
+    const auto err = check(found, props);
+    if (!found.has_value()) return {{}, err};
+    const bool allowed = this->setups->allows(*found);
+    if (!err || !allowed) return {*found, err};
+    auto l = found;
+    const int index = found->index;
     // Reads the interface again. One with another index is a new one, which appeared
     // after the first was unplugged.
     const auto reread = [&]() -> x::errors::Error {
@@ -872,8 +871,8 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
         if (l.has_value() && l->index != index) l.reset();
         return l.has_value() ? x::errors::NIL : check(l, props);
     };
-    const int code = this->calls.configure(index, l->up, props);
-    if (code == EPERM) return {*l, err};
+    const int code = this->calls.configure(index, found->up, props);
+    if (code == EPERM) return {*found, err};
     if (const auto read_err = reread()) return {{}, read_err};
     // An interface that is up now is one that another program brought up first.
     if (!l->up) {
