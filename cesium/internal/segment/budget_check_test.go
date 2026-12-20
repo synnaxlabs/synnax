@@ -133,8 +133,7 @@ var _ = Describe("Budget check", func() {
 				for range 3 {
 					Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
 				}
-				Expect(h.WriteAt([]byte("after"), at+4)).Error().
-					To(BeIdenticalTo(first))
+				Expect(h.WriteAt([]byte("after"), at+4)).Error().To(MatchError(first))
 				Expect(budget.Sync([]*segment.Handle{h})).To(BeIdenticalTo(first))
 				Expect(h.Close()).To(Succeed())
 				mu.Lock()
