@@ -54,9 +54,8 @@ var _ = Describe("Check: placement of samples written before their stamps", func
 			// fault in how the writer places the keys after the first.
 			idx := GenerateChannelKey()
 			keys := make([]cesium.ChannelKey, 2+rng.IntN(2))
-			channels := []cesium.Channel{
-				{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			}
+			channels := make([]cesium.Channel, 1, 1+len(keys))
+			channels[0] = cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT}
 			for k := range keys {
 				keys[k] = GenerateChannelKey()
 				channels = append(
