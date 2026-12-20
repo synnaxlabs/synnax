@@ -1902,21 +1902,55 @@ func (w *Writer) endedOn(clock, n uint32, gap telem.TimeRange) (bool, error) {
 	return w.ended.ended, nil
 }
 
-type handToRequest struct {
+type moveRequest struct {
 	w, to *Writer
 	keys  []uint32
+	// across is true for a move to a writer of another clock, which leaves w the open
+	// segments of keys.
+	across bool
 	// released is that of the delete claim that the move waits for, and moved is true
 	// once the claims of w moved. The owner sets both before it answers.
 	released <-chan struct{}
 	moved    bool
 }
 
-func (r *handToRequest) fail(err error) { r.w.done <- err }
+func (r *moveRequest) fail(err error) { r.w.done <- err }
 
-func (r *handToRequest) run(s *State) {
+func (r *moveRequest) run(s *State) {
 	var err error
-	r.released, r.moved, err = s.handTo(r.w, r.to, r.keys)
+	if r.across {
+		r.released, r.moved, err = s.moveTo(r.w, r.to, r.keys)
+	} else {
+		r.released, r.moved, err = s.handTo(r.w, r.to, r.keys)
+	}
 	r.w.done <- err
+}
+
+// move moves the claims of w on keys to to, with moveTo when across is true and with
+// handTo otherwise, and waits for each delete claim that the move reaches.
+func (w *Writer) move(
+	ctx context.Context,
+	to *Writer,
+	keys []uint32,
+	across bool,
+) (bool, error) {
+	for {
+		r := &moveRequest{w: w, to: to, keys: keys, across: across}
+		if err := w.s.preloaded(&w.pre, func() error {
+			return waitFor(ctx, w.s, r, w.done)
+		}); err != nil {
+			return false, err
+		}
+		if r.released == nil {
+			return r.moved, nil
+		}
+		select {
+		case <-r.released:
+		case <-w.s.exit:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
 }
 
 // handTo moves the claim of w on each of keys, and the open segment that w holds for
@@ -2040,40 +2074,7 @@ func (w *Writer) HandTo(
 	to *Writer,
 	keys []uint32,
 ) (bool, error) {
-	for {
-		r := &handToRequest{w: w, to: to, keys: keys}
-		if err := w.s.preloaded(&w.pre, func() error {
-			return waitFor(ctx, w.s, r, w.done)
-		}); err != nil {
-			return false, err
-		}
-		if r.released == nil {
-			return r.moved, nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return false, ctx.Err()
-		}
-	}
-}
-
-type moveToRequest struct {
-	w, to *Writer
-	keys  []uint32
-	// released is that of the delete claim that the move waits for, and moved is true
-	// once the claims of w moved. The owner sets both before it answers.
-	released <-chan struct{}
-	moved    bool
-}
-
-func (r *moveToRequest) fail(err error) { r.w.done <- err }
-
-func (r *moveToRequest) run(s *State) {
-	var err error
-	r.released, r.moved, err = s.moveTo(r.w, r.to, r.keys)
-	r.w.done <- err
+	return w.move(ctx, to, keys, false)
 }
 
 // moveTo moves the claim of w on each of keys to to, a writer of another clock, after
@@ -2138,23 +2139,7 @@ func (s *State) moveTo(w, to *Writer, keys []uint32) (<-chan struct{}, bool, err
 // keys, or when to claims one. After a move, Unclaimed returns the refusal of a write
 // of each moved key on w. Neither writer may be in use during MoveTo.
 func (w *Writer) MoveTo(ctx context.Context, to *Writer, keys []uint32) (bool, error) {
-	for {
-		r := &moveToRequest{w: w, to: to, keys: keys}
-		if err := w.s.preloaded(&w.pre, func() error {
-			return waitFor(ctx, w.s, r, w.done)
-		}); err != nil {
-			return false, err
-		}
-		if r.released == nil {
-			return r.moved, nil
-		}
-		select {
-		case <-r.released:
-		case <-w.s.exit:
-		case <-ctx.Done():
-			return false, ctx.Err()
-		}
-	}
+	return w.move(ctx, to, keys, true)
 }
 
 type claimFreeRequest struct {
