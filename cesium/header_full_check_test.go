@@ -546,7 +546,9 @@ func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 		e.wait()
 	})).To(Succeed())
 	lost := MustSucceed(disk.Crash(fault.CrashConfig{}))
+	traceFiles("steady before close", disk)
 	Expect(errors.Join(stop(), db.Close(ctx))).To(Succeed())
+	traceFiles("steady after close", disk)
 	if clean {
 		return disk
 	}
@@ -765,6 +767,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	// process that prepares log 2 only once log 1 is full is a spec of its own.
 	Eventually(h.prepared()).Should(BeClosed())
 	wait()
+	traceFiles(fmt.Sprintf("run %d start", c.before), disk)
 	if c.before == 0 {
 		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	}
@@ -783,6 +786,7 @@ func (c headerCase) run(ctx context.Context) headerResult {
 		wait()
 	})
 	out.full = h.hasFailed()
+	traceFiles(fmt.Sprintf("run %d end", c.before), disk)
 	fmt.Fprintf(
 		os.Stderr,
 		"TRACE run before=%d kill=%d dir=%v noSync=%v full=%v acked=%d commits=%d after=%d err=%q\n",
@@ -1167,3 +1171,16 @@ var _ = Describe("Check: a full disk at the header of the next log", func() {
 		Entry("before the second copy", int64(log.HeaderCopy)),
 	)
 })
+
+func traceFiles(at string, disk xfs.FS) {
+	entries, err := disk.List("")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "TRACE files %s: %v\n", at, err)
+		return
+	}
+	var b []string
+	for _, e := range entries {
+		b = append(b, fmt.Sprintf("%s:%d", e.Name(), e.Size()))
+	}
+	fmt.Fprintf(os.Stderr, "TRACE files %s: %v live2=%v\n", at, b, nextLogLive(disk))
+}
