@@ -41,11 +41,7 @@ const StateIndicatorTelemForm = (): ReactElement => {
             onChange={handleSourceChange}
           />
         </Input.Item>
-        <Form.EnumerationField
-          path={path.enumeration}
-          label={path.label.label}
-          symbolName={NAME}
-        />
+        <Form.EnumerationField path={path.enumeration} symbolName={NAME} />
       </Base.Section>
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />

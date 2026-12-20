@@ -215,10 +215,15 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 }
 
 // ReadStored reads the stream bytes of p at stream offset off of s from r as stored,
-// with no check, in one ReadAt for each block that they cross, past the trailers
-// between blocks. The bytes must lie in s. Its errors are those of Reader.Read for a
-// file that does not fit s.
+// with no check, past the trailers between blocks. It reads an os.File on Linux and
+// macOS in one preadv per 500 blocks, and other readers in one ReadAt for each block
+// that the bytes cross. The bytes must lie in s. Its errors are those of Reader.Read
+// for a file that does not fit s.
 func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
+	if len(p) > 0 && off/BlockSize != (off+int64(len(p))-1)/BlockSize &&
+		s.readVectored(r, p, off) {
+		return nil
+	}
 	for len(p) > 0 {
 		n := min(int(BlockSize-off%BlockSize), len(p))
 		if _, err := r.ReadAt(p[:n], s.FileOffset(off)); err != nil {

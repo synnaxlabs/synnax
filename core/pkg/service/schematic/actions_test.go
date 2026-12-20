@@ -32,7 +32,7 @@ import (
 func tankCfg(label, hex string) schematic.NodeConfig {
 	GinkgoHelper()
 	cfg := schematic.TankNodeConfig{
-		Label:   schematic.LabelConfig{Label: label},
+		Label:   schematic.LabelConfig{Text: label},
 		Nozzles: map[string]schematic.Nozzle{},
 	}
 	if hex != "" {
@@ -812,7 +812,7 @@ var _ = Describe("Payload decoding", func() {
 	DescribeTable("Should validate a wrap width against its bounds",
 		func(width int, matcher OmegaMatcher) {
 			cfg := decodeConfig(fmt.Sprintf(`{"variant": "button", "label": {
-				"label": "P1", "max_inline_size": %d}}`, width))
+				"text": "P1", "max_inline_size": %d}}`, width))
 			Expect(cfg.Validate()).To(matcher)
 		},
 		Entry("at 0", 0, MatchError(ContainSubstring("max_inline_size"))),
@@ -924,9 +924,9 @@ var _ = Describe("Path actions", func() {
 		It("Should set a field of a node config", func() {
 			next := MustSucceed(schematic.Reduce(
 				state,
-				set([]string{"nodes", "n1", "config", "label", "label"}, "T3"),
+				set([]string{"nodes", "n1", "config", "label", "text"}, "T3"),
 			))
-			Expect(tank(next).Label.Label).To(Equal("T3"))
+			Expect(tank(next).Label.Text).To(Equal("T3"))
 			Expect(next.Nodes[1]).To(Equal(state.Nodes[1]))
 			Expect(next.Name).To(Equal("Engine"))
 		})
@@ -973,14 +973,14 @@ var _ = Describe("Path actions", func() {
 
 		It("Should do nothing when the variant guard fails", func() {
 			next := MustSucceed(schematic.Reduce(state, set(
-				[]string{"nodes", "n1", "config", "label", "label"},
+				[]string{"nodes", "n1", "config", "label", "text"},
 				"T3",
 				patch.Guard{
 					Path:  []string{"nodes", "n1", "config", "variant"},
 					Value: "valve",
 				},
 			)))
-			Expect(tank(next).Label.Label).To(Equal("T1"))
+			Expect(tank(next).Label.Text).To(Equal("T1"))
 		})
 
 		It("Should set the name", func() {
@@ -1005,6 +1005,17 @@ var _ = Describe("Path actions", func() {
 					ContainSubstring("[configs]: the path names no editable field"),
 				),
 			))
+		})
+
+		It("Should set the name of a node and of an edge", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"nodes", "n1", "name"}, "TK-1"),
+				set([]string{"edges", "e1", "name"}, "Fill line"),
+			))
+			Expect(next.Nodes[0].Name).To(Equal("TK-1"))
+			Expect(next.Nodes[1].Name).To(BeEmpty())
+			Expect(next.Edges[0].Name).To(Equal("Fill line"))
 		})
 
 		It("Should set the parent of a node", func() {
@@ -1174,7 +1185,7 @@ var _ = Describe("Path actions", func() {
 		},
 		Entry(
 			"a set of a field",
-			set([]string{"nodes", "ghost", "config", "label", "label"}, "T2"),
+			set([]string{"nodes", "ghost", "config", "label", "text"}, "T2"),
 		),
 		Entry(
 			"a set of the whole config",
