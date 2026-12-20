@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -79,7 +80,11 @@ var _ = Describe("Samples dropped at the close of a stream writer", func() {
 	dropped := func() types.GomegaMatcher {
 		return SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("channel <%s>: count 3", data.Key())),
+			MatchError(ContainSubstring("count 3")),
+			WithTransform(func(err error) cesium.ChannelKey {
+				chErr, _ := errors.AsType[cesium.ChannelError](err)
+				return chErr.Key
+			}, Equal(cesium.ChannelKey(data.Key()))),
 		)
 	}
 
