@@ -693,4 +693,128 @@ TEST(FrameShallowCopy, BusBroadcastPattern) {
         ASSERT_EQ(sub.series->at(1).at<double>(1), 5.0);
     }
 }
+
+/// @brief returns a timestamp series of the given stamps.
+Series stamps(const std::vector<std::int64_t> &v) {
+    return Series(v, TIMESTAMP_T);
+}
+
+/// @brief returns a frame with one channel and the time of groups 0 and 1.
+Frame frame_with_times() {
+    auto f = Frame(1);
+    f.emplace(65537, Series(std::vector<float>{1, 2}));
+    f.emplace_time(0, stamps({10, 20}));
+    f.emplace_time(1, stamps({30, 40}));
+    return f;
+}
+
+/// @brief asserts that f holds the times of frame_with_times.
+void expect_times(const Frame &f) {
+    ASSERT_NE(f.times, nullptr);
+    ASSERT_EQ(f.times->size(), 2);
+    ASSERT_EQ(f.times->at(0).group, 0);
+    ASSERT_EQ(f.times->at(0).series.at<std::int64_t>(1), 20);
+    ASSERT_EQ(f.times->at(1).group, 1);
+    ASSERT_EQ(f.times->at(1).series.at<std::int64_t>(0), 30);
+}
+
+/// @brief it should add the time of a group without adding a channel.
+TEST(FrameTimes, EmplaceTime) {
+    const auto f = frame_with_times();
+    expect_times(f);
+    ASSERT_EQ(f.size(), 1);
+    ASSERT_EQ(f.length(), 2);
+    ASSERT_FALSE(f.contains(0));
+}
+
+/// @brief it should allocate the times of a default constructed frame.
+TEST(FrameTimes, EmplaceTimeOnDefaultConstructed) {
+    Frame f;
+    ASSERT_EQ(f.times, nullptr);
+    f.emplace_time(3, stamps({1}));
+    ASSERT_EQ(f.times->size(), 1);
+    ASSERT_EQ(f.times->at(0).group, 3);
+    ASSERT_TRUE(f.empty());
+}
+
+/// @brief it should keep the times of a frame with no time null.
+TEST(FrameTimes, NullUntilFirstTime) {
+    auto f = Frame(1);
+    f.emplace(1, Series(std::vector<float>{1}));
+    ASSERT_EQ(f.times, nullptr);
+    ASSERT_EQ(f.deep_copy().times, nullptr);
+    ASSERT_EQ(f.shallow_copy().times, nullptr);
+}
+
+/// @brief it should deep copy each time into its own buffer.
+TEST(FrameTimes, DeepCopy) {
+    const auto f = frame_with_times();
+    const auto copy = f.deep_copy();
+    expect_times(copy);
+    ASSERT_NE(f.times->at(0).series.data(), copy.times->at(0).series.data());
+}
+
+/// @brief it should share the buffer of each time in a shallow copy.
+TEST(FrameTimes, ShallowCopy) {
+    const auto f = frame_with_times();
+    const auto copy = f.shallow_copy();
+    expect_times(copy);
+    ASSERT_EQ(f.times->at(1).series.data(), copy.times->at(1).series.data());
+    copy.times->push_back(GroupTime{.group = 2, .series = stamps({1})});
+    ASSERT_EQ(f.times->size(), 2);
+}
+
+/// @brief it should carry the times through the move constructor.
+TEST(FrameTimes, MoveConstructor) {
+    auto f = frame_with_times();
+    const Frame moved(std::move(f));
+    expect_times(moved);
+    // NOLINTNEXTLINE(bugprone-use-after-move): pins the state a move leaves.
+    ASSERT_EQ(f.times, nullptr);
+}
+
+/// @brief it should carry the times through move assignment and replace those it
+/// overwrites.
+TEST(FrameTimes, MoveAssignment) {
+    auto f = frame_with_times();
+    auto target = Frame(1);
+    target.emplace_time(7, stamps({1}));
+    target = std::move(f);
+    expect_times(target);
+    // NOLINTNEXTLINE(bugprone-use-after-move): pins the state a move leaves.
+    ASSERT_EQ(f.times, nullptr);
+}
+
+/// @brief it should drop the times on clear, and take new ones after.
+TEST(FrameTimes, ClearAndReuse) {
+    auto f = frame_with_times();
+    f.clear();
+    ASSERT_TRUE(f.times->empty());
+    ASSERT_TRUE(f.empty());
+    f.emplace_time(1, stamps({5}));
+    ASSERT_EQ(f.times->size(), 1);
+    ASSERT_EQ(f.times->at(0).group, 1);
+}
+
+/// @brief it should show each time with its group in the stream output.
+TEST(FrameTimes, Ostream) {
+    auto f = Frame(1);
+    f.emplace_time(2, stamps({5}));
+    std::stringstream ss;
+    ss << f;
+    ASSERT_EQ(
+        ss.str(),
+        "Frame{\n time 2: Series(type: timestamp, size: 1, cap: 1, data: [5 ]), \n}"
+    );
+}
+
+/// @brief it should throw in to_proto on a frame with time by group, which has no clock
+/// outside a writer, and keep working once clear drops the time.
+TEST(FrameTimes, ToProtoThrows) {
+    auto f = Frame();
+    f.emplace_time(0, stamps({1}));
+    ASSERT_THROW(static_cast<void>(f.to_proto()), std::runtime_error);
+    f.clear();
+    ASSERT_EQ(f.to_proto().keys_size(), 0);
+}
 }

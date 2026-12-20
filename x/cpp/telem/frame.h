@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -19,6 +21,18 @@
 #include "x/go/telem/pb/telem.pb.h"
 
 namespace x::telem {
+/// @brief the group of a time that names no time group.
+constexpr std::uint32_t NO_GROUP = std::numeric_limits<std::uint32_t>::max();
+
+/// @brief the time of one time group in a frame.
+struct GroupTime {
+    /// @brief the position of the group in the time groups that the writer opened
+    /// with.
+    std::uint32_t group = NO_GROUP;
+    /// @brief the timestamps of the samples of the group in the frame.
+    Series series;
+};
+
 /// @brief A frame is a collection of series mapped to their corresponding channel
 /// keys.
 class Frame {
@@ -35,6 +49,9 @@ public:
     std::unique_ptr<std::vector<std::uint32_t>> channels;
     /// @brief the series in the frame.
     std::unique_ptr<std::vector<Series>> series;
+    /// @brief the time of each time group in the frame, by its position in the time
+    /// groups of the writer. Null until the first emplace_time.
+    std::unique_ptr<std::vector<GroupTime>> times;
 
     Frame() = default;
 
@@ -69,6 +86,11 @@ public:
     /// @param chan the channel key to add.
     /// @param ser the series to add for the channel key.
     void emplace(const std::uint32_t &chan, Series &&ser);
+
+    /// @brief adds the time of the time group at the given position.
+    /// @param group the position of the group in the time groups of the writer.
+    /// @param series the timestamps of the samples of the group in the frame.
+    void emplace_time(std::uint32_t group, Series &&series);
 
     /// @brief returns true if the frame has no series.
     [[nodiscard]] bool empty() const;
@@ -107,8 +129,8 @@ public:
         return channels != nullptr ? channels->capacity() : 0;
     }
 
-    /// @brief clears the frame of all channels and series, making it empty for
-    /// reuse.
+    /// @brief clears the frame of all channels, series, and times, making it empty
+    /// for reuse.
     void clear() const;
 
     /// @brief reserves the given number of series in the frame.
@@ -176,6 +198,9 @@ private:
 };
 
 inline pb::Frame Frame::to_proto() const {
+    // A time by group travels only under the clock that a writer's open gives it.
+    if (this->times != nullptr && !this->times->empty())
+        throw std::runtime_error("a frame that holds time by group needs a writer");
     pb::Frame pb;
     if (this->channels == nullptr || this->series == nullptr) return pb;
     pb.mutable_keys()->Add(this->channels->begin(), this->channels->end());
