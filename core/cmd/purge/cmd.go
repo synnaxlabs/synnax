@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
-	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
@@ -107,7 +106,7 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer, &faults, keys))
+		return purge(ctx, w, layer, &faults, keys, runLayer(ctx, layer))
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -120,64 +119,23 @@ func run(
 }
 
 // runLayer runs layer, as a delete waits for the run and the run removes the deleted
-// files. The returned stop waits until the files of keys are gone or a removal of one
-// of keys fails, then stops the run and waits for it. A failed removal of another key
-// ends the wait only while an index of keys is still deleting, as an index goes only
-// after its deleted data channels, and storage tries a key again only at the next
-// delete or open.
+// files. The returned stop waits until the files of keys are gone or a removal that
+// holds them fails, then stops the run and waits for it. stop returns no failed
+// removal, which faults holds for each key.
 func runLayer(
 	ctx context.Context,
 	layer *storage.Layer,
-	faults *faultLog,
-	keys []channel.Key,
-) (stop func() error) {
+) (stop func(keys []channel.Key) error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	ran := make(chan error, 1)
 	go func() { ran <- layer.Run(runCtx) }()
-	purged := set.New(keys...)
-	// A key that storage holds no channel for, such as a torn directory, counts as an
-	// index, since only an index waits for other keys.
-	indexes := set.New(lo.Filter(keys, func(k channel.Key, _ int) bool {
-		ch, err := layer.TS.RetrieveChannel(ctx, cesium.ChannelKey(k))
-		return err != nil || ch.IsIndex
-	})...)
-	return func() error {
-		defer cancel()
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			stored, err := layer.TS.Keys()
-			if err != nil {
-				cancel()
-				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
-			}
-			var deleting []channel.Key
-			for _, k := range stored {
-				if key := channel.Key(k.Key); k.Deleted && purged.Contains(key) {
-					deleting = append(deleting, key)
-				}
-			}
-			waits := slices.ContainsFunc(deleting, indexes.Contains)
-			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
-				if !errors.Is(err, cesium.ErrRemoveFailed) {
-					return false
-				}
-				chErr, ok := errors.AsType[cesium.ChannelError](err)
-				return waits || !ok || purged.Contains(channel.Key(chErr.Key))
-			})
-			if len(deleting) == 0 || failed {
-				cancel()
-				return errors.Skip(<-ran, context.Canceled)
-			}
-			select {
-			case err = <-ran:
-				return err
-			case <-ctx.Done():
-				cancel()
-				return errors.Join(ctx.Err(), errors.Skip(<-ran, context.Canceled))
-			case <-ticker.C:
-			}
-		}
+	return func(keys []channel.Key) error {
+		err := layer.TS.WaitRemoved(ctx, channel.Keys(keys).Uint32())
+		cancel()
+		return errors.Join(
+			errors.Skip(err, cesium.ErrRemoveFailed),
+			errors.Skip(<-ran, context.Canceled),
+		)
 	}
 }
 
@@ -245,12 +203,12 @@ func purge(
 	layer *storage.Layer,
 	faults *faultLog,
 	keys []channel.Key,
-	stop func() error,
+	stop func(keys []channel.Key) error,
 ) error {
 	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
 	// stop waits for the removals, so a removal that fails reaches faults first.
 	var stored []cesium.StoredKey
-	if err = errors.Join(err, stop()); err == nil {
+	if err = errors.Join(err, stop(keys)); err == nil {
 		stored, err = layer.TS.Keys()
 	}
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {

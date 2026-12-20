@@ -46,13 +46,22 @@ type Ranges interface {
 type currentRange interface {
 	// TimeRange returns the time range of the current range.
 	TimeRange() telem.TimeRange
+	// First returns the stamp of the first sample of the current range, or the start of
+	// the range when the layout does not store that stamp. With a clock, it is the
+	// stamp of the sample of that clock at Alignment.
+	First() telem.TimeStamp
 	// Alignment returns the alignment of the first sample of the current range.
 	Alignment() telem.Alignment
 	// Size returns the bytes of the current range.
 	Size() telem.Size
 	// Clock returns the key of the clock that the segment of the current range names,
-	// or 0 when the layout names no clock per range.
+	// or 0 when the layout names no clock per range. With a clock, the Alignment of the
+	// range is that of the sample of the clock that times its first sample.
 	Clock() uint32
+	// Samples returns the count of samples of the current range, or 0 when the layout
+	// stores no count. The range holds no sample past this count, whatever its bytes
+	// hold.
+	Samples() int64
 	// Location returns the location of the current range, and false when the layout
 	// gives its ranges no location.
 	Location() (Location, bool)
@@ -225,6 +234,15 @@ func (c *Cursor) ReadRange() telem.TimeRange {
 	return c.ranges.TimeRange()
 }
 
+// First returns the stamp of the first sample of the current range, or the start of the
+// range when its layout does not store that stamp.
+func (c *Cursor) First() telem.TimeStamp {
+	if c.ranges == nil {
+		return c.it.First()
+	}
+	return c.ranges.First()
+}
+
 // Alignment returns the alignment of the first sample of the current range.
 func (c *Cursor) Alignment() telem.Alignment {
 	if c.ranges == nil {
@@ -248,6 +266,15 @@ func (c *Cursor) Clock() uint32 {
 		return c.it.Clock()
 	}
 	return c.ranges.Clock()
+}
+
+// Samples returns the count of samples of the current range, or 0 when its layout
+// stores no count.
+func (c *Cursor) Samples() int64 {
+	if c.ranges == nil {
+		return c.it.Samples()
+	}
+	return c.ranges.Samples()
 }
 
 // Location returns the location of the current range, and false when its layout gives
@@ -287,6 +314,9 @@ func (c *Cursor) Close() error {
 // Error implements Ranges. A move on the old layout does no I/O.
 func (*Iterator) Error() error { return nil }
 
+// First implements Ranges. The layout stores no stamp of the first sample.
+func (i *Iterator) First() telem.TimeStamp { return i.TimeRange().Start }
+
 // Alignment implements Ranges. On the old layout, the position of a domain in the index
 // is its alignment number.
 func (i *Iterator) Alignment() telem.Alignment {
@@ -299,3 +329,6 @@ func (*Iterator) Location() (Location, bool) { return Location{}, false }
 
 // Clock implements Ranges. The layout names no clock per range.
 func (*Iterator) Clock() uint32 { return 0 }
+
+// Samples implements Ranges. The layout stores no count of samples.
+func (*Iterator) Samples() int64 { return 0 }

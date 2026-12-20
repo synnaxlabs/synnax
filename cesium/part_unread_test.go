@@ -33,7 +33,10 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var errPartRead = errors.New("part read failed")
+var (
+	errPartRead = errors.New("part read failed")
+	errPartOpen = errors.New("part open failed")
+)
 
 // unreadFS fails each read of a file whose name ends with failing, unless that is
 // empty.
@@ -41,6 +44,11 @@ type unreadFS struct {
 	fs.FS
 	mu      sync.Mutex
 	failing string
+	// left is the count of reads that still fail, or zero when each read fails.
+	left int
+	// opening names the file whose next opens fail, and opens counts them.
+	opening string
+	opens   int
 }
 
 func (f *unreadFS) Sub(name string) (fs.FS, error) {
@@ -51,6 +59,15 @@ func (f *unreadFS) Sub(name string) (fs.FS, error) {
 }
 
 func (f *unreadFS) Open(name string, flag int) (fs.File, error) {
+	f.mu.Lock()
+	fails := f.opens > 0 && strings.HasSuffix(name, f.opening)
+	if fails {
+		f.opens--
+	}
+	f.mu.Unlock()
+	if fails {
+		return nil, errPartOpen
+	}
 	file, err := f.FS.Open(name, flag)
 	if err != nil || !strings.HasSuffix(name, ".part") {
 		return file, err
@@ -58,10 +75,35 @@ func (f *unreadFS) Open(name string, flag int) (fs.File, error) {
 	return &unreadFile{File: file, fs: f, name: name}, nil
 }
 
-func (f *unreadFS) fail(failing string) {
+func (f *unreadFS) fail(failing string) { f.failReads(failing, 0) }
+
+// failReads fails the next n reads of a file whose name ends with failing, or each one
+// when n is zero.
+func (f *unreadFS) failReads(failing string, n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.failing = failing
+	f.failing, f.left = failing, n
+}
+
+// failOpens fails the next n opens of a file whose name ends with opening.
+func (f *unreadFS) failOpens(opening string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opening, f.opens = opening, n
+}
+
+// opensLeft returns the count of opens that still fail.
+func (f *unreadFS) opensLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.opens
+}
+
+// readsLeft returns the count of reads that still fail.
+func (f *unreadFS) readsLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.left
 }
 
 type unreadFile struct {
@@ -72,9 +114,14 @@ type unreadFile struct {
 
 func (f *unreadFile) ReadAt(p []byte, off int64) (int, error) {
 	f.fs.mu.Lock()
-	failing := f.fs.failing
+	fails := f.fs.failing != "" && strings.HasSuffix(f.name, f.fs.failing)
+	if fails && f.fs.left > 0 {
+		if f.fs.left--; f.fs.left == 0 {
+			f.fs.failing = ""
+		}
+	}
 	f.fs.mu.Unlock()
-	if failing != "" && strings.HasSuffix(f.name, failing) {
+	if fails {
 		return 0, errPartRead
 	}
 	return f.File.ReadAt(p, off)
@@ -700,5 +747,182 @@ var _ = Describe("Unread parts", func() {
 			r.reopen(ctx)
 			Expect(r.read(ctx)).To(Equal([]int64{11}))
 		},
+	)
+})
+
+var _ = Describe("Repair of a part that does not read", func() {
+	var r *partRoot
+	BeforeEach(func(ctx SpecContext) { r = createPartRoot(ctx) })
+	repair := func(
+		ctx context.Context,
+		confirm func(cesium.Report) bool,
+	) (cesium.Report, error) {
+		return cesium.Repair(
+			ctx,
+			"",
+			confirm,
+			cesium.WithFS(r.unreadFS), heldIdentity(r.unreadFS),
+			cesium.WithPointerLog(),
+			cesium.WithClock(r.clock),
+			cesium.WithLogFileSize(minLogFileSize),
+			cesium.WithPartSize(telem.Byte),
+		)
+	}
+	// segs returns the segment files of channels 1, 2, and 3.
+	segs := func() []string {
+		GinkgoHelper()
+		return slices.DeleteFunc(r.segments("1", "2", "3"), func(name string) bool {
+			return !strings.Contains(name, ".seg")
+		})
+	}
+
+	DescribeTable(
+		"Should list the files of the part and the read error before it asks, write "+
+			"nothing when declined, and once confirmed delete no file and open with "+
+			"every sample that the part does not hold, no deleted sample, and no status",
+		func(ctx SpecContext, damage func(), reason string, damaged []string) {
+			Expect(r.write(ctx, 20, 21)).To(Succeed())
+			// The delete cuts a segment that the part holds and one that it does not.
+			Expect(r.delete(ctx, 11, 21)).To(Succeed())
+			before := segs()
+			r.close(ctx)
+			damage()
+			Expect(r.tryOpen(ctx)).Error().To(MatchError(cesium.ErrPartReadFailed))
+			files := snapshotFS(r.FS)
+			var listed cesium.Report
+			rep := MustSucceed(repair(ctx, func(rep cesium.Report) bool {
+				listed = rep
+				return false
+			}))
+			Expect(rep.Repaired).To(BeFalse())
+			Expect(snapshotFS(r.FS)).To(Equal(files))
+			Expect(listed.BadParts).To(ConsistOf(SatisfyAll(
+				HaveField("ID", uint64(1)),
+				HaveField("Reason", ContainSubstring(reason)),
+			)))
+			Expect(listed.BadFrames).To(BeEmpty())
+			// The part holds the sealed segments of channels 1, 2, and 3.
+			Expect(listed.Unrecovered).To(ContainElements(
+				HaveField("Key", cesium.ChannelKey(1)),
+				HaveField("Key", cesium.ChannelKey(2)),
+				HaveField("Key", cesium.ChannelKey(3)),
+			))
+			rep = MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
+			Expect(rep.Repaired).To(BeTrue())
+			name := ""
+			if len(damaged) > 0 {
+				name = damaged[0] + ".damaged"
+			}
+			Expect(rep.BadParts).To(ConsistOf(HaveField("Name", name)))
+			Expect(rep.Unrecovered).To(HaveLen(len(listed.Unrecovered)))
+			for _, f := range rep.Unrecovered {
+				Expect(f.Name).To(HaveSuffix(".unrecovered"))
+				Expect(r.Exists(f.Name)).To(BeTrue())
+			}
+			// No telemetry file is gone: each one keeps its name or is set aside.
+			after := strings.Join(segs(), "\n")
+			for _, name := range before {
+				Expect(after).To(ContainSubstring(name))
+			}
+			// The file of the part keeps its bytes under its new name, also after the
+			// orphan pass of each later open.
+			kept := func() {
+				GinkgoHelper()
+				root := snapshotFS(r.FS)
+				for _, name := range damaged {
+					Expect(root).To(HaveKeyWithValue(name+".damaged", files[name]))
+				}
+			}
+			kept()
+			r.open(ctx)
+			Expect(r.read(ctx)).To(Equal([]int64{21}))
+			r.switchLog(ctx)
+			r.reopen(ctx)
+			Expect(r.read(ctx)).To(Equal([]int64{21}))
+			Expect(r.failures()).To(BeEmpty())
+			kept()
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(HaveField("Repaired", BeFalse()))
+		},
+		Entry(
+			"the disk fails each read of it",
+			func() { r.fail(partFile) },
+			errPartRead.Error(),
+			[]string{partFile},
+		),
+		Entry(
+			"its file is missing",
+			func() { Expect(r.Remove(partFile)).To(Succeed()) },
+			"part 1 is missing",
+			nil,
+		),
+	)
+
+	It("Should not list a part whose first read fails and whose second read passes",
+		func(ctx SpecContext) {
+			r.close(ctx)
+			r.failReads(partFile, 1)
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(SatisfyAll(
+				HaveField("BadParts", BeEmpty()),
+				HaveField("Repaired", BeFalse()),
+			))
+			Expect(r.readsLeft()).To(BeZero())
+			r.failReads(partFile, 1)
+			r.open(ctx)
+			Expect(r.read(ctx)).To(Equal([]int64{10, 11, 12}))
+			Expect(r.readsLeft()).To(BeZero())
+			Expect(r.failures()).To(BeEmpty())
+		},
+	)
+
+	It("Should not list a part whose first open fails and whose second open passes",
+		func(ctx SpecContext) {
+			r.close(ctx)
+			r.failOpens(partFile, 1)
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(SatisfyAll(
+				HaveField("BadParts", BeEmpty()),
+				HaveField("Repaired", BeFalse()),
+			))
+			Expect(r.opensLeft()).To(BeZero())
+		},
+	)
+
+	DescribeTable("Should set aside a part with the error as the reason when",
+		func(ctx SpecContext, fail func(), left func() int, reason error) {
+			r.close(ctx)
+			files := snapshotFS(r.FS)
+			fail()
+			rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
+			Expect(left()).To(BeZero())
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.BadParts).To(ConsistOf(SatisfyAll(
+				HaveField("ID", uint64(1)),
+				HaveField("Name", partFile+".damaged"),
+				HaveField("Reason", ContainSubstring(reason.Error())),
+			)))
+			Expect(snapshotFS(r.FS)).To(
+				HaveKeyWithValue(partFile+".damaged", files[partFile]),
+			)
+		},
+		Entry(
+			"its first two opens fail",
+			func() { r.failOpens(partFile, 2) },
+			func() int { return r.opensLeft() },
+			errPartOpen,
+		),
+		Entry(
+			"its first two reads fail",
+			func() { r.failReads(partFile, 2) },
+			func() int { return r.readsLeft() },
+			errPartRead,
+		),
 	)
 })

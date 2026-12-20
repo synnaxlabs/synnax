@@ -24,9 +24,10 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { UnexpectedError } from "@/errors";
+import { NotFoundError, UnexpectedError } from "@/errors";
 import type { join } from "@/framer/cache/join";
 import type { store as cacheStore } from "@/framer/cache/store";
+import type { Frame } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
 import type { MissedHandler, Streamer } from "@/framer/streamer";
 import { status } from "@/status";
@@ -58,9 +59,22 @@ export interface HardenedOpener {
 
 /**
  * Receives each frame of the shared stream: the series of each channel as the Core
- * streamed them.
+ * streamed them, and the stamps the frame holds for each series.
  */
-export type FrameHandler = (frame: Map<channel.Key, Series[]>) => void;
+export type FrameHandler = (
+  frame: Map<channel.Key, Series[]>,
+  timeOf: join.TimeOf,
+) => void;
+
+/** Returns the stamps frame holds for the series, or undefined when it holds none. */
+export const timeIn = (frame: Frame, s: Series): Series | undefined => {
+  try {
+    return frame.time(s);
+  } catch (e) {
+    if (NotFoundError.matches(e)) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
 
 /** Receives per-key data-plane status transitions for demanded channels. */
 export type StatusHandler = (key: channel.Key, status: status.Status) => void;
@@ -112,8 +126,8 @@ export interface MultiplexedProps {
   store: cacheStore.Store;
   /** Joins the stream's frames to the raw blocks of joined channels. */
   joins: join.Joins;
-  /** Receives the index channels of the joins that wait for a catch-up read. */
-  onWait: (indexes: Set<channel.Key>) => void;
+  /** Receives the clocks of the joins that wait for a catch-up read. */
+  onWait: (clocks: Set<number>) => void;
   openStreamer: HardenedOpener;
   instrumentation?: alamos.Instrumentation;
   /**
@@ -445,10 +459,10 @@ export class Multiplexed {
 
   // Records the span a marker outdates for each streamed channel that the Core stores:
   // the time range of the lost samples of its clock's channels, or from the start of
-  // its open block on when the range is zero or the Core sent none. A cut renumbers the
-  // samples a read places after it, so every channel of a clock takes one span. The
-  // open block is read now, since the stream can move to the next block before the
-  // throttled outdate runs.
+  // its open block on when the range is zero or the Core sent none. A dropped frame
+  // holds the samples of every channel of a clock, so they take one span, by the clock
+  // of their streamed series. The open block is read now, since the stream can move to
+  // the next block before the throttled outdate runs.
   private recordMiss(ranges?: Map<channel.Key, TimeRange>): void {
     const { store } = this.props;
     const byClock = new Map<number, TimeRange>();
@@ -483,10 +497,10 @@ export class Multiplexed {
     const missed = this.missed;
     this.missed = new Map();
     // The joins wake once every span is applied, so no catch-up round takes its waits
-    // between the spans of one index's channels.
-    const waiting = new Set<channel.Key>();
+    // between the spans of one clock's channels.
+    const waiting = new Set<number>();
     for (const [key, tr] of missed)
-      joins.invalidate(key, tr, true).forEach((index) => waiting.add(index));
+      joins.invalidate(key, tr, true).forEach((clock) => waiting.add(clock));
     onWait(waiting);
     // A latest reader reads the samples after its newest one again on a drop, which
     // also reaches a stored channel that has no open block.
@@ -664,18 +678,14 @@ export class Multiplexed {
         frame.forEach((k, s) => {
           map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
         });
-        const { waiting, refused } = joins.write(grouped);
-        onWait(waiting);
-        refused.forEach((failure, k) => {
-          grouped.delete(k);
-          this.setStatus(k, failure);
-        });
+        const timeOf = (s: Series): Series | undefined => timeIn(frame, s);
+        onWait(joins.write(grouped, timeOf));
         grouped.forEach((_, k) => this.setStatus(k, STREAMING));
         if (grouped.size !== 0)
           this.entries.forEach((e) => {
             if (e.removed) return;
             try {
-              e.handler(grouped);
+              e.handler(grouped, timeOf);
             } catch (err) {
               this.logFailure("stream handler failed", err);
             }
