@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -145,17 +146,42 @@ var _ = Describe("Unstamped check", func() {
 				time.Now().Before(deadline); n = stored() {
 				time.Sleep(50 * time.Millisecond)
 			}
+			// Value i belongs at stamp i, so each stamp must hold its own value or none.
+			var wrong []string
+			for i := range count {
+				it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+					Keys:   channel.Keys{data.Key()},
+					Bounds: at(i).SpanRange(telem.Nanosecond),
+				}))
+				var got []float64
+				for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; ok = it.Next(
+					framer.IteratorAutoSpan,
+				) {
+					for _, s := range it.Value().Get(data.Key()).Series {
+						got = append(got, s.Unmarshal[float64]()...)
+					}
+				}
+				Expect(it.Close()).To(Succeed())
+				if len(got) > 1 || (len(got) == 1 && got[0] != float64(i)) {
+					wrong = append(wrong, fmt.Sprintf("stamp %d holds %v", i, got))
+				}
+			}
 			mu.Lock()
 			dropped := strings.Join(reports, " ; ")
 			mu.Unlock()
 			GinkgoWriter.Printf(
 				"RESULT bulk=%t dataClosesFirst=%t written=%d stored=%d "+
-					"refusedWrites=%d dataClose=%v indexClose=%v dropReports=[%s]\n",
+					"refusedWrites=%d dataClose=%v indexClose=%v dropReports=[%s] "+
+					"wrongPlaces=%v\n",
 				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr, dropped,
+				wrong,
 			)
+			Expect(wrong).To(BeEmpty())
 			if n < count {
-				Expect(dataErr).To(HaveOccurred(),
-					"the writers stored %d of %d values and returned no error", n, count)
+				Expect(dataErr).To(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring(fmt.Sprintf("count %d", count-n))),
+				), "the writers stored %d of %d values", n, count)
 			}
 			Expect(n).To(Equal(count))
 		},
