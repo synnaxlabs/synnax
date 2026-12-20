@@ -128,14 +128,6 @@ const restyle = (svg: string): string =>
     return `${fill(tag, withD(area), end)}<${tag}${withD(strokes)} />`;
   });
 
-/** STROKE_STATE strokes a drawing of lines alone gray while it is active, as it has no
- * body to fill. */
-const STROKE_STATE: schematic.symbol.Look = {
-  key: "active",
-  when: { type: "equals", state: ACTIVE, values: [1] },
-  stroke: GRAY,
-};
-
 /** @returns a look that fills part gray while the active state is value. */
 export const createFill = (
   value: number,
@@ -163,8 +155,9 @@ export interface CreateParams extends Pick<
 /**
  * @returns the spec of an ISO symbol: Pluto's own drawing in the symbol's color, filled
  * with the ground. A symbol with a family takes its states, commands, and click, and
- * shows its state with a gray fill, or a gray stroke when it is all lines, in place of
- * the colors of its entries. Its detail lines are a part that a copy of it can paint.
+ * shows its state with a gray fill in place of the colors of its entries, so its
+ * drawing needs a shape that bounds an area. Its detail lines are a part that a copy of
+ * it can paint.
  */
 export const create = ({
   svg,
@@ -176,13 +169,12 @@ export const create = ({
   const markup = restyle(svg);
   const solid = markup.includes(Custom.SOLID);
   const shows = family != null;
-  const body = markup.includes(BODY);
   return Custom.createBuiltin({
     ...rest,
     svg: markup,
     family,
     parts: [
-      ...(shows && body ? [BODY_PART] : []),
+      ...(shows ? [BODY_PART] : []),
       ...(solid ? [SOLID_PART] : []),
       ...(markup.includes(DETAIL) ? [DETAIL_PART] : []),
       ...parts,
@@ -190,7 +182,7 @@ export const create = ({
     looks: [
       Custom.NODE_STROKE_LOOK,
       ...(solid ? [SOLID_LOOK] : []),
-      ...(shows ? (fills ?? [body ? createFill(1) : STROKE_STATE]) : []),
+      ...(shows ? (fills ?? [createFill(1)]) : []),
     ],
   });
 };

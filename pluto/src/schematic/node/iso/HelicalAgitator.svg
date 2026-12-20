@@ -9,6 +9,11 @@
   included in the file licenses/APL.txt.
   -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 87 87">
+  <!-- The blades below, closed and with no stroke. They fill while the agitator is on. -->
+  <path
+        d="M5.375 36L70.8204 48.7138C74.0584 49.3428 74.0573 53.9765 70.8189 54.6039L14.7952 65.4584C11.5729 66.0827 11.5494 70.6856 14.7651 71.3429L81.5208 84.9873Z"
+        stroke-width="0"
+    />
   <line x1="43" y1="1" x2="43" y2="60" stroke-linecap="round" />
   <path
         d="M5.375 36L70.8204 48.7138C74.0584 49.3428 74.0573 53.9765 70.8189 54.6039L14.7952 65.4584C11.5729 66.0827 11.5494 70.6856 14.7651 71.3429L81.5208 84.9873"

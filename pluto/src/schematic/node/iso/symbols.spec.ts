@@ -179,14 +179,22 @@ describe("Iso", () => {
       expect(strokes.length).toBeGreaterThan(0);
     });
 
-    it("should stroke an agitator, drawn in lines alone, gray while it runs", () => {
-      const spec = specOf("iso_agitator");
-      const state = spec.looks.find((l) => l.when != null);
-      expect(state?.part).toBeUndefined();
-      expect(state?.stroke).toEqual(
-        specOf("iso_pump").looks.find((l) => l.when != null)?.fill,
-      );
-    });
+    it.each(Object.keys(Iso.BUILTINS))(
+      "should keep the strokes of %s in the symbol color in every state",
+      (name) => {
+        const state = specOf(name).looks.filter((l) => l.when != null);
+        expect(state.filter((l) => l.stroke != null)).toEqual([]);
+      },
+    );
+
+    it.each(["iso_agitator", "iso_helical_agitator"])(
+      "should draw the body of %s, an open line, with no stroke of its own",
+      (name) => {
+        const [body, ...rest] = shapes(name, ".pluto-iso__body");
+        expect(rest).toEqual([]);
+        expect(body.getAttribute("stroke-width")).toBe("0");
+      },
+    );
 
     it("should leave the open blade of an agitator unfilled", () => {
       const strokes = shapes("iso_agitator", "path").filter(

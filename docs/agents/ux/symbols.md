@@ -711,8 +711,8 @@
 - An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
   its body while it is open, running, or on. Its stroke keeps the symbol's color, and
   the colors of its entries never show. A symbol drawn in lines alone, such as an
-  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
-  fills its valve while open and its coil while energized.
+  agitator, gets a body with no stroke behind its lines. A normally open solenoid fills
+  its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
   symbol's color at the surface. Each keeps a tank's eight default points.

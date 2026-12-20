@@ -595,8 +595,8 @@ describe("Schematic.Node.BUILTINS", () => {
         ["iso_valve", 0, [{}]],
         ["iso_valve", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
         ["iso_pump", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
-        // An agitator is drawn in lines alone, so its strokes take the gray.
-        ["iso_agitator", 1, [{}, { stroke: GRAY }]],
+        ["iso_agitator", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
+        ["iso_helical_agitator", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
         ["iso_thruster", 1, [{}, { selectors: [ISO_BODY], fill: GRAY }]],
         [
           "iso_normally_open_solenoid_valve",
