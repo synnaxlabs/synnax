@@ -720,6 +720,29 @@ describe("Schematic", () => {
       expect(res.nodes[0].config).toEqual(tank());
     });
 
+    test("setChanged moves the bounds of a state", async () => {
+      const { schem } = await newProjectSchematic(client);
+      const pump = (lower: number, upper: number) =>
+        nodeCfg({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+          states: [{ key: "rate", bounds: { lower, upper } }],
+        });
+      await client.schematics.dispatch(schem.key, [
+        schematic.setNode({ node: node("n1", pump(-1, 0)) }),
+      ]);
+      const move = async (base: schematic.NodeConfig, next: schematic.NodeConfig) => {
+        await client.schematics.dispatch(
+          schem.key,
+          schematic.setChanged({ key: "n1", base, next }),
+        );
+        const res = await createTestClient().schematics.retrieve(schem.key);
+        expect(res.nodes[0].config).toEqual(next);
+      };
+      await move(pump(-1, 0), pump(-1, 20));
+      await move(pump(-1, 20), pump(30, 40));
+    });
+
     test("applies a multi-action sequence atomically", async () => {
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [

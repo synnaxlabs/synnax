@@ -138,7 +138,15 @@ func (sb *StateBinding) Patch(c patch.Cursor) error {
 		sb.Match = &next
 		return nil
 	case "bounds":
-		return patch.OptionalValue(&sb.Bounds, c.Next())
+		if c = c.Next(); c.Done() || sb.Bounds == nil {
+			return patch.OptionalValue(&sb.Bounds, c)
+		}
+		next := *sb.Bounds
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		sb.Bounds = &next
+		return nil
 	case "default":
 		return patch.OptionalValue(&sb.Default, c.Next())
 	default:

@@ -775,6 +775,59 @@ var _ = Describe("Go Patch Plugin", func() {
 			)
 		})
 
+		It("Should patch into a struct whose type parameters have defaults", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/doc"
+
+				Range struct<T extends numeric = float64> {
+					lower T
+					upper T
+				}
+
+				Doc struct {
+					range Range {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "doc", loader, p)
+			ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return d.Range.Patch(c)",
+					"func (r *Range) Patch(c patch.Cursor) error {",
+					"return patch.Value(&r.Lower, c.Next())",
+				)
+		})
+
+		It("Should set a struct whole when a type parameter has no default", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/doc"
+
+				Pair struct<T> {
+					first  T
+					second T
+				}
+
+				Doc struct {
+					pair Pair<float64> {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "doc", loader, p)
+			ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain("return patch.Value(&d.Pair, c.Next())").
+				ToNotContain("Pair[float64]) Patch(")
+		})
+
 		It("Should leave the hash out for a document with @patch fields", func() {
 			resp := MustGenerate(`
 				import "schemas/x/patch"

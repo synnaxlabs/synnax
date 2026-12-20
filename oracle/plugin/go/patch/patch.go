@@ -331,7 +331,7 @@ func patchable(
 	}
 	switch form := typ.Form.(type) {
 	case resolution.StructForm:
-		return typ, !form.IsGeneric()
+		return typ, len(resolution.NonDefaultedTypeParams(form.TypeParams)) == 0
 	case resolution.UnionForm:
 		return typ, true
 	default:

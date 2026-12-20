@@ -876,6 +876,86 @@ var _ = Describe("Writer", func() {
 			})
 		})
 
+		Describe("A dispatch to the bounds of a stored state", func() {
+			var s schematic.Schematic
+			BeforeEach(func(ctx SpecContext) {
+				s = schematic.Schematic{}
+				Expect(json.Unmarshal([]byte(
+					`{"name":"pumps","nodes":[{"key":"p1","config":`+
+						`{"variant":"symbol","spec":{"type":"builtin","name":"pump"},`+
+						`"states":[{"key":"rate","bounds":{"lower":-1,"upper":0}}]}}]}`,
+				), &s)).To(Succeed())
+				s.Project = &proj.Key
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+			})
+
+			retrieve := func(ctx SpecContext) spatial.ClosedBounds {
+				GinkgoHelper()
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				pump, ok := res.Nodes[0].Config.Variant.(schematic.SymbolNodeConfig)
+				Expect(ok).To(BeTrue())
+				return *pump.States[0].Bounds
+			}
+
+			setEnd := func(end string, value float64) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path: []string{
+						"nodes",
+						"p1",
+						"config",
+						"states",
+						"rate",
+						"bounds",
+						end,
+					},
+					Value: value,
+				})
+			}
+
+			It("Should set one end and keep the other", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					setEnd("upper", 20),
+				})).To(Succeed())
+				Expect(
+					retrieve(ctx),
+				).To(Equal(spatial.ClosedBounds{Lower: -1, Upper: 20}))
+			})
+
+			It(
+				"Should set both ends in an order that passes through empty bounds",
+				func(ctx SpecContext) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setEnd("lower", 0),
+						setEnd("upper", 20),
+					})).To(Succeed())
+					Expect(
+						retrieve(ctx),
+					).To(Equal(spatial.ClosedBounds{Lower: 0, Upper: 20}))
+				},
+			)
+
+			It(
+				"Should refuse an end that leaves the bounds empty",
+				func(ctx SpecContext) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setEnd("lower", 5),
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("must be less than upper")),
+					))
+					Expect(
+						retrieve(ctx),
+					).To(Equal(spatial.ClosedBounds{Lower: -1, Upper: 0}))
+				},
+			)
+		})
+
 		Describe("A dispatch to a stored group", func() {
 			var s schematic.Schematic
 			BeforeEach(func(ctx SpecContext) {
