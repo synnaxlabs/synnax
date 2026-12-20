@@ -188,7 +188,7 @@ class TestCANTask:
 def _create_scan_task(client: sy.Synnax, rack: sy.Rack) -> sy.Task:
     """Creates the CAN scan task of rack, as its Driver does."""
     return client.tasks.create(
-        sy.Task(name="CAN Scanner", type=sy.can.SCAN_TYPE, rack=rack.key, internal=True)
+        sy.Task(name="CAN Scanner", type="can_scan", rack=rack.key, internal=True)
     )
 
 
@@ -276,10 +276,10 @@ class TestListInterfaces:
     def test_timeout(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise when no Driver answers within the timeout."""
         _create_scan_task(client, rack)
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError, match="acknowledge list_interfaces command"):
             client.can.list_interfaces(rack.key, timeout=0.1)
 
     def test_no_scan_task(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should raise when the rack has no CAN scan task."""
-        with pytest.raises(sy.NotFoundError):
+        with pytest.raises(sy.NotFoundError, match="can_scan"):
             client.can.list_interfaces(rack.key)
