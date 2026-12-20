@@ -49,7 +49,7 @@ describe("Power", () => {
 
     it.each([0, 1])("should draw its qualifier in its color at %d", async (value) => {
       const container = await draw(name, active(value));
-      const qualifier = await find(container, ".pluto-power__lit");
+      const qualifier = await find(container, ".pluto-power__mark");
       await vi.waitFor(() => expect(computed(qualifier, "stroke")).toBe(COLORED()));
     });
   });
@@ -96,7 +96,7 @@ describe("Power", () => {
     ].flatMap((name) => [0, 1].map((value) => [name, value] as const)),
   )("should draw the marks of %s in its color at %d", async (name, value) => {
     const container = await draw(name, active(value));
-    const mark = await find(container, ".pluto-power__lit");
+    const mark = await find(container, ".pluto-power__mark");
     await vi.waitFor(() => expect(computed(mark, "stroke")).toBe(COLORED()));
   });
 

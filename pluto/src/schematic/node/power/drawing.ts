@@ -25,12 +25,11 @@ const CHARGE = 0.3;
 /** EDGE is the edge of a window cut into the steel. */
 const EDGE = "var(--pluto-gray-l4)";
 
-/** CONDUCTOR marks the strokes in the node's color: a conductor, a winding, and a mark
- * that always carries power. */
+/** CONDUCTOR marks the strokes in the node's color: a conductor or a winding. */
 const CONDUCTOR = "pluto-power__conductor";
-/** LIT marks the strokes in the color of the device's state, such as the marks in a
+/** MARK marks the strokes in the color of the device's state, such as the IEC mark in a
  * window. */
-const LIT = "pluto-power__lit";
+const MARK = "pluto-power__mark";
 /** SIGN marks the fills in the color of the device's state: a word and an arrowhead. */
 const SIGN = "pluto-power__sign";
 /** GLOW marks the tint of a window or a face, which fills while the device is on. */
@@ -75,9 +74,9 @@ const conductor = (d: string): string => ink(d, WIRE, { cap: "butt" });
 /** CapOptions holds how a stroke ends. */
 type CapOptions = Pick<Sketch.StrokeOptions, "cap">;
 
-/** lit strokes d, w wide, in the color of its device's state. */
-const lit = (d: string, w: number, { cap }: CapOptions = {}): string =>
-  Sketch.stroke(d, Sketch.COLOR, w, { cap, className: LIT });
+/** mark strokes d, w wide, in the color of its device's state. */
+const mark = (d: string, w: number, { cap }: CapOptions = {}): string =>
+  Sketch.stroke(d, Sketch.COLOR, w, { cap, className: MARK });
 
 /** show wraps body in a group of the class, which shows only in one state. */
 const show = (className: string, body: string): string =>
@@ -104,9 +103,9 @@ interface WordOptions {
 }
 
 /**
- * word sets s centered on (x, y) in a window, quiet while its device is off and lit
- * while on. The theme styles every text, so a word sets its type and its quiet ink in
- * its own style. A look cannot fill a text over that style, so the span in it lights.
+ * word sets s centered on (x, y) in a window, in the color of its device's state. The
+ * theme styles every text, so a word sets its type and its color in its own style. A
+ * look cannot fill a text over that style, so the span in it takes the look.
  */
 const word = (
   x: number,
@@ -191,7 +190,7 @@ const split = (
     strokeMarks(
       [input(x - w * 0.22, y - h * 0.22, s), output(x + w * 0.22, y + h * 0.22, s)],
       s,
-      lit,
+      mark,
     )
   );
 };
@@ -297,7 +296,7 @@ const bms = (): Sketch.Sketch => {
     F(box(0, 0, w, h)) +
     pane(0, 0, pw, ph) +
     Sketch.stroke(`M${-pw / 2 + 3} ${base + 2}H${pw / 2 - 3}`, Sketch.QUIET, 1) +
-    lit(bars, 1.8);
+    mark(bars, 1.8);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2));
 };
 
@@ -334,7 +333,7 @@ const STEPS: Record<string, Point[]> = {
   ],
 };
 
-/** NOW is the step that a cycler runs while it is on. */
+/** NOW is the step that a cycler shows as running. */
 const NOW = "hold";
 
 /** POLES is how far a cycler's positive and negative terminals sit from its axis. */
@@ -342,8 +341,8 @@ const POLES = 6;
 
 /**
  * cycler draws one channel of a battery cycler: an instrument whose window shows its
- * schedule, with the step it runs lit while it is on. AC enters on the left, and the
- * positive and negative of its DC side leave on the right.
+ * schedule, with the step it runs in the color of its state. AC enters on the left, and
+ * the positive and negative of its DC side leave on the right.
  */
 const cycler = (): Sketch.Sketch => {
   const [w, h] = [60, 32];
@@ -359,7 +358,7 @@ const cycler = (): Sketch.Sketch => {
       extra: ' stroke-dasharray="1 2"',
     }) +
     Sketch.stroke(others, Sketch.REST, 1.1) +
-    lit(polyline(STEPS[NOW]), 1.8) +
+    mark(polyline(STEPS[NOW]), 1.8) +
     conductor(`M${-w / 2} 0H-25M25 ${-POLES}H${w / 2}M25 ${POLES}H${w / 2}`);
   return sketch(
     shapes,
@@ -400,7 +399,7 @@ const supply = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-7, 0, 30, 18) +
-    strokeMarks([dc(-7, 0, 1.25)], 1.25, lit) +
+    strokeMarks([dc(-7, 0, 1.25)], 1.25, mark) +
     knobs(15, [
       [-5.5, -50],
       [5.5, -130],
@@ -416,7 +415,7 @@ const eload = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-10, 0, 28, 20) +
-    lit(`${Sketch.rounded(-10, 0, 14, 5.5, 0.8)}M-18.5 6.5L-2.8 -5.2`, 1.3) +
+    mark(`${Sketch.rounded(-10, 0, 14, 5.5, 0.8)}M-18.5 6.5L-2.8 -5.2`, 1.3) +
     Sketch.fill(
       "M-1.2 -6.4l-1.2 4.6l-3 -3.4Z",
       Sketch.COLOR,
@@ -470,8 +469,8 @@ const bank = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(-11, 0, 30, 30) +
-    lit(steps, 1.3) +
-    lit(`M${x0} -11.5V11.5M${x1} -11.5V11.5`, WIRE, { cap: "butt" }) +
+    mark(steps, 1.3) +
+    mark(`M${x0} -11.5V11.5M${x1} -11.5V11.5`, WIRE, { cap: "butt" }) +
     fan(17, 0, 10) +
     conductor(`M${-w / 2} 0H${x0 - 1}`);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], [["1", "left", [-w / 2, 0]]]);
@@ -518,7 +517,7 @@ const contact = (qualifier: keyof typeof QUALIFIERS, reach: number): string => {
     conductor(`M${-reach} 0H${hinge}`) +
     show(ON, conductor(`M${hinge} 0H${reach}`)) +
     show(OFF, ink(`M${hinge} 0L${xy(tip)}`, WIRE) + conductor(`M${jaw} 0H${reach}`)) +
-    lit(q.d(jaw), q.w)
+    mark(q.d(jaw), q.w)
   );
 };
 
@@ -562,8 +561,7 @@ const DRAWOUT = 11;
 
 /**
  * breaker draws a circuit breaker. A drawout breaker has plug-in contacts at each end,
- * the chevrons of the one-line standards. The line side's chevrons always carry power,
- * and the load side's are lit while the breaker is closed.
+ * the chevrons of the one-line standards.
  */
 const breaker = (drawout: boolean): Sketch.Sketch => {
   const reach = SWITCH.w / 2 + (drawout ? DRAWOUT : 0);
@@ -572,8 +570,7 @@ const breaker = (drawout: boolean): Sketch.Sketch => {
     `M${s * (x - 3)} -5L${s * x} 0L${s * (x - 3)} 5` +
     `M${s * (x - 6)} -5L${s * (x - 3)} 0L${s * (x - 6)} 5`;
   const shapes =
-    contact("breaker", reach) +
-    (drawout ? ink(chevrons(-1), 1.4) + lit(chevrons(1), 1.4) : "");
+    contact("breaker", reach) + (drawout ? ink(chevrons(-1) + chevrons(1), 1.4) : "");
   return sketch(shapes, [-reach, TOP, reach, -TOP], across(reach));
 };
 
@@ -806,7 +803,7 @@ const drive = (): Sketch.Sketch => {
   const shapes =
     F(box(0, 0, w, h)) +
     pane(0, -15, 24, 9, 1.5) +
-    lit(`M-9 -15H${n(-9 + 18 * DRIVE_SPEED)}`, 2, { cap: "butt" }) +
+    mark(`M-9 -15H${n(-9 + 18 * DRIVE_SPEED)}`, 2, { cap: "butt" }) +
     split([0, y, 24, 24], [waves(1.5), ac], 0.9) +
     conductor(`M${-w / 2} ${y}H-12M12 ${y}H${w / 2}`);
   return sketch(shapes, [-w / 2, -h / 2, w / 2, h / 2], across(w / 2, y));
@@ -827,7 +824,7 @@ const imd = (): Sketch.Sketch => {
     path(screws, Sketch.GROUND, Sketch.STEEL.edge, 0.8) +
     pane(0, -3, 16, 11, 1.5) +
     word(0, -2.4, "Ω", { size: 9, weight: 600, family: Sketch.SANS }) +
-    lit("M-5 6.5H5", 1.6);
+    mark("M-5 6.5H5", 1.6);
   return sketch(
     shapes,
     [-w / 2, -h / 2, w / 2, h / 2],
@@ -902,9 +899,9 @@ const when = (value: number): schematic.symbol.Condition => ({
 /**
  * looksOf returns the parts and looks of a device whose drawing is shapes, width wide.
  * A conductor takes the node's color, and the marks in a window take the color of the
- * state. While on, the window tints in that color and a fan is lit.
- * What shows only while on hides while off, and the other way round. A battery's
- * charge fills from the left to its value, and the line along its front moves with it.
+ * state. While on, the window tints in that color and a fan is lit. What shows only
+ * while on hides while off, and the other way round. A battery's charge fills from the
+ * left to its value, and the line along its front moves with it.
  */
 const looksOf = (
   shapes: string,
@@ -922,9 +919,9 @@ const looksOf = (
     parts.push(part("solid", "Solid", Custom.SOLID));
     looks.push({ key: "solid", part: "solid", fill: Custom.NODE });
   }
-  if (has(LIT)) {
-    parts.push(part("lit", "Lit", LIT));
-    looks.push({ key: "lit", part: "lit", stroke: Custom.ENTRY });
+  if (has(MARK)) {
+    parts.push(part("mark", "Mark", MARK));
+    looks.push({ key: "mark", part: "mark", stroke: Custom.ENTRY });
   }
   if (has(SIGN)) {
     parts.push(part("sign", "Sign", SIGN));

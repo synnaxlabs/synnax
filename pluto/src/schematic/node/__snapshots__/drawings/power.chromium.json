@@ -1379,8 +1379,7 @@
           "16 23 10.6 16.96 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "16 43 0 21 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.8 39.8 6.4 6.4 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "11 4.5 10 6 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "11 55.5 10 6 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "11 4.5 10 57 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "bottom x1 colored": {
@@ -1399,8 +1398,7 @@
           "16 23 10.6 16.96 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "16 43 0 21 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.8 39.8 6.4 6.4 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "11 4.5 10 6 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "11 55.5 10 6 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "11 4.5 10 57 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "bottom x2": {
@@ -1419,8 +1417,7 @@
           "31 45 21.2 33.92 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "31 85 0 42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.6 78.6 12.8 12.8 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "21 8 20 12 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "21 110 20 12 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "21 8 20 114 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "bottom x2 colored": {
@@ -1439,8 +1436,7 @@
           "31 45 21.2 33.92 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "31 85 0 42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.6 78.6 12.8 12.8 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "21 8 20 12 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "21 110 20 12 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "21 8 20 114 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "left x1": {
@@ -1459,8 +1455,7 @@
           "23 5.4 16.96 10.6 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "43 16 21 0 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "39.8 12.8 6.4 6.4 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "4.5 11 6 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "55.5 11 6 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "4.5 11 57 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "left x1 colored": {
@@ -1479,8 +1474,7 @@
           "23 5.4 16.96 10.6 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "43 16 21 0 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "39.8 12.8 6.4 6.4 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "4.5 11 6 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "55.5 11 6 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "4.5 11 57 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "left x2": {
@@ -1499,8 +1493,7 @@
           "45 9.8 33.92 21.2 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "85 31 42 0 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "78.6 24.6 12.8 12.8 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "8 21 12 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "110 21 12 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "8 21 114 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "left x2 colored": {
@@ -1519,8 +1512,7 @@
           "45 9.8 33.92 21.2 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "85 31 42 0 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "78.6 24.6 12.8 12.8 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "8 21 12 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "110 21 12 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "8 21 114 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "right x1": {
@@ -1539,8 +1531,7 @@
           "26.04 16 16.96 10.6 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "2 16 21 0 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "19.8 12.8 6.4 6.4 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "55.5 11 6 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "4.5 11 6 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "4.5 11 57 10 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "right x1 colored": {
@@ -1559,8 +1550,7 @@
           "26.04 16 16.96 10.6 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "2 16 21 0 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "19.8 12.8 6.4 6.4 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "55.5 11 6 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "4.5 11 6 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "4.5 11 57 10 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "right x2": {
@@ -1579,8 +1569,7 @@
           "51.08 31 33.92 21.2 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "3 31 42 0 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "38.6 24.6 12.8 12.8 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "110 21 12 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "8 21 12 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "8 21 114 20 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "right x2 colored": {
@@ -1599,8 +1588,7 @@
           "51.08 31 33.92 21.2 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "3 31 42 0 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "38.6 24.6 12.8 12.8 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "110 21 12 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "8 21 12 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "8 21 114 20 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "top x1": {
@@ -1619,8 +1607,7 @@
           "5.4 26.04 10.6 16.96 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "16 2 0 21 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "12.8 19.8 6.4 6.4 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "11 55.5 10 6 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "11 4.5 10 6 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "11 4.5 10 57 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "top x1 colored": {
@@ -1639,8 +1626,7 @@
           "5.4 26.04 10.6 16.96 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "16 2 0 21 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "12.8 19.8 6.4 6.4 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "11 55.5 10 6 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "11 4.5 10 6 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "11 4.5 10 57 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "top x2": {
@@ -1659,8 +1645,7 @@
           "9.8 51.08 21.2 33.92 | oklch(0.01 0.01 262.38) | none | 2px | round | none | non-scaling-stroke",
           "31 3 0 42 | oklch(0.01 0.01 262.38) | none | 2px | butt | none | non-scaling-stroke",
           "24.6 38.6 12.8 12.8 | oklch(0.01 0.01 262.38) | none | 1.5px | round | none | non-scaling-stroke",
-          "21 110 20 12 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke",
-          "21 8 20 12 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
+          "21 8 20 114 | oklch(0.01 0.01 262.38) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       },
       "top x2 colored": {
@@ -1679,8 +1664,7 @@
           "9.8 51.08 21.2 33.92 | oklch(0.65 0.18 256.52) | none | 2px | round | none | non-scaling-stroke",
           "31 3 0 42 | oklch(0.65 0.18 256.52) | none | 2px | butt | none | non-scaling-stroke",
           "24.6 38.6 12.8 12.8 | oklch(0.65 0.18 256.52) | none | 1.5px | round | none | non-scaling-stroke",
-          "21 110 20 12 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke",
-          "21 8 20 12 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
+          "21 8 20 114 | oklch(0.65 0.18 256.52) | none | 1.4px | round | none | non-scaling-stroke"
         ]
       }
     },
@@ -1694,8 +1678,7 @@
       "path d=M-10 0L6.96 -10.6",
       "path d=M10 0H31",
       "path d=M6.8 -3.2l6.4 6.4M6.8 3.2l6.4 -6.4",
-      "path d=M-25.5 -5L-28.5 0L-25.5 5M-22.5 -5L-25.5 0L-22.5 5",
-      "path d=M25.5 -5L28.5 0L25.5 5M22.5 -5L25.5 0L22.5 5"
+      "path d=M-25.5 -5L-28.5 0L-25.5 5M-22.5 -5L-25.5 0L-22.5 5M25.5 -5L28.5 0L25.5 5M22.5 -5L25.5 0L22.5 5"
     ],
     "root": "button"
   },

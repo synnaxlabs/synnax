@@ -242,11 +242,11 @@ describe("Power", () => {
 
   const ENTRY = { type: "entry", state: "active" };
 
-  it.each(REPORTS.filter((n) => !["ups", "fuse"].includes(n)))(
+  it.each([...COMMANDED, ...REPORTS.filter((n) => !["ups", "fuse"].includes(n))])(
     "should draw the marks of %s in the color of its state, on or off",
     (name) => {
       const marks = specOf(name).looks.filter(
-        (l) => l.part === "lit" || l.part === "sign",
+        (l) => l.part === "mark" || l.part === "sign",
       );
       expect(marks.length).toBeGreaterThan(0);
       for (const mark of marks) {
@@ -256,7 +256,15 @@ describe("Power", () => {
     },
   );
 
-  it.each(REPORTS.filter((n) => n !== "fuse"))(
+  it.each([...COMMANDED, "disconnect_switch"])(
+    "should draw only the qualifier of %s in the color of its state",
+    (name) => {
+      const marks = parseDrawing(specOf(name)).querySelectorAll(".pluto-power__mark");
+      expect(marks).toHaveLength(1);
+    },
+  );
+
+  it.each([...COMMANDED, ...REPORTS.filter((n) => n !== "fuse")])(
     "should tint the window of %s in the color of its state only while it is on",
     (name) => {
       expect(lookOf(specOf(name), "glow")).toEqual({
