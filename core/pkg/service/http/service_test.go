@@ -364,12 +364,12 @@ var _ = Describe("Service", func() {
 				m := ic.Messages[0]
 				Expect(m.Name).To(Equal("POST /values"))
 				fields := as[icd.JSONPayload](m.Payload.Variant).Fields
-				index := fields[0].Base().Key
+				stamp := fields[0].Base().Key
 				Expect(ep.Messages).To(Equal([]icd.ReadMessage{{
 					Message: m.Key,
-					Index:   &index,
+					Time:    &stamp,
 					Bindings: []icd.ReadBinding{
-						{Field: index, Channel: idx.Key()},
+						{Field: stamp, Channel: idx.Key()},
 						{Field: fields[1].Base().Key, Channel: value.Key()},
 					},
 				}}))
