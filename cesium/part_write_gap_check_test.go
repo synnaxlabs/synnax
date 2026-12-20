@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -50,6 +51,7 @@ func partGapWrite(ctx context.Context, db *cesium.DB, start int) error {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types:    partDelTypes,
 	})
 	if err != nil {
 		return err

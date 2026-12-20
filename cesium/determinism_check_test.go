@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -106,11 +107,15 @@ var _ = Describe("Pointer log determinism check", func() {
 		db, closeDB := open()
 		for c := range cesium.ChannelKey(8) {
 			idx, data := 10+2*c, 11+2*c
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{idx, data},
 				Clock:    idx,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			for i := range telem.TimeStamp(3) {
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(

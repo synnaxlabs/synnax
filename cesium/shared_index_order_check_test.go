@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,13 +29,17 @@ var _ = Describe("Check: the index of a claim that two writers share, after a co
 		func(ctx SpecContext, opts ...cesium.Option) {
 			db := mustOpenDBOnFS(ctx, xfs.NewMem(), opts...)
 			idx, data := GenerateChannelKey(), GenerateChannelKey()
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			keys := []cesium.ChannelKey{idx, data}
 			open := func(start telem.TimeStamp) (*cesium.Writer, error) {
 				return db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    start * telem.SecondTS,
+					Types:    types,
 				})
 			}
 			frame := func(second int64) cesium.Frame {

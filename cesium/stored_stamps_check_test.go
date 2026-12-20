@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -99,6 +100,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: clockKeys,
 			Clock:    idx,
 			Start:    seconds[0] * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		fr, _ := MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			clockKeys,
@@ -114,6 +119,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: onData,
 			Clock:    idx,
 			Start:    at * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 	}
 	frame := func(values ...int64) cesium.Frame {
@@ -142,7 +151,6 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			failing: failing,
 		}
 		open(ctx)
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
 		first = clock(ctx, 10, 11, 12, 13)
 		second = clock(ctx, 20, 21, 22, 23)
 		Expect(second.DomainIndex()).ToNot(Equal(first.DomainIndex()))
@@ -207,6 +215,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: onData,
 			Clock:    idx,
 			Start:    11*telem.SecondTS + 500*telem.MillisecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		fr, _ := MustSucceed2(w.Write(ctx, frame(1), nil))
 		Expect(fr.Get(data).Series[0].Alignment.DomainIndex()).
@@ -274,6 +286,10 @@ var _ = Describe("Check: data written against stored stamps", func() {
 			Channels: clockKeys,
 			Clock:    idx,
 			Start:    seconds[0] * telem.SecondTS,
+			Types: testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			),
 		}))
 		MustSucceed2(c.Write(ctx, telem.MultiFrame(
 			clockKeys,
