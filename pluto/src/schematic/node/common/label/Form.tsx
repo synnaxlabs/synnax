@@ -59,26 +59,31 @@ export const NameField = (): ReactElement => {
 /** ShowField shows or hides the label of a node or a line. */
 export const ShowField = ({ path }: { path: deep.Path<boolean> }): ReactElement => (
   <Base.Field path={path} label="Show" padHelpText={false}>
-    {({ value, onChange }) => (
-      <Input.Switch value={!value} onChange={(v) => onChange(!v)} />
+    {({ value, onChange, ...cp }) => (
+      <Input.Switch {...cp} value={!value} onChange={(v) => onChange(!v)} />
     )}
   </Base.Field>
 );
 
-/** TextField edits the own text of a label. While empty, it shows the name that the
- * label draws in its place. */
+/**
+ * TextField edits the own text of a label. While empty, it shows the name that the
+ * label draws in its place.
+ */
 export const TextField = ({
   path,
   multiline,
-}: Pick<FormProps, "multiline"> & { path: deep.Path<string> }): ReactElement => (
-  <Base.TextField
-    path={path}
-    label="Text"
-    padHelpText={false}
-    grow
-    inputProps={{ selectOnFocus: true, area: multiline, placeholder: useNamed().name }}
-  />
-);
+}: Pick<FormProps, "multiline"> & { path: deep.Path<string> }): ReactElement => {
+  const { name } = useNamed();
+  return (
+    <Base.TextField
+      path={path}
+      label="Text"
+      padHelpText={false}
+      grow
+      inputProps={{ selectOnFocus: true, area: multiline, placeholder: name }}
+    />
+  );
+};
 
 export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement => (
   <Flex.Box x align="stretch">

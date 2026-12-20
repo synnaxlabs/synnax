@@ -15,13 +15,16 @@ export interface Named {
   onNameChange: (name: string) => void;
 }
 
-const [NameContext, useNamed] = context.create<Named>({
+const [Context, useContext] = context.create<Named>({
   defaultValue: { name: "", onNameChange: () => {} },
-  displayName: "Schematic.Node.Label.Name",
+  displayName: "Schematic.Node.Label.NameContext",
 });
 
-export { useNamed };
+/**
+ * NameProvider gives a properties form the name of the element that it edits. The name
+ * is not a part of the config, which is all that the form holds.
+ */
+export const NameProvider = Context;
 
-// NameProvider gives a properties form the name of the element that it edits. The name
-// is not a part of the config, which is all that the form holds.
-export const NameProvider = NameContext;
+/** @returns the name that the form edits, and an empty one outside a NameProvider. */
+export const useNamed = (): Named => useContext();
