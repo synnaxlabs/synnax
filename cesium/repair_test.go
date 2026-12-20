@@ -1251,6 +1251,8 @@ var _ = Describe("Repair", func() {
 					Expect(fs.Remove(info.Name())).To(Succeed())
 				}
 			}
+			part := checkpoint.PartName(3)
+			Expect(xfs.WriteFile(fs, part, []byte("records"))).To(Succeed())
 			before := snapshotFS(fs)
 			var segs []string
 			for name := range before {
@@ -1282,6 +1284,10 @@ var _ = Describe("Repair", func() {
 				"Reason",
 				"the heads and logs of its database are lost",
 			)))
+			Expect(listed.BadParts).To(Equal([]cesium.BadPart{{
+				ID:     3,
+				Reason: "the heads and logs of its database are lost",
+			}}))
 			rep = MustSucceed(repair(ctx, yes))
 			Expect(rep.Repaired).To(BeTrue())
 			Expect(stored).To(HaveLen(1))
@@ -1292,8 +1298,11 @@ var _ = Describe("Repair", func() {
 				Expect(after).To(HaveKeyWithValue(name+".unrecovered", before[name]))
 			}
 			Expect(cesium.RootIdentity(fs)).To(Equal(stored[0]))
+			Expect(after).ToNot(HaveKey(part))
+			Expect(after).To(HaveKeyWithValue(part+".damaged", "records"))
 			within(ctx, func(*cesium.DB) {})
 			Expect(snapshotFS(fs)).To(HaveKey(segs[0] + ".unrecovered"))
+			Expect(snapshotFS(fs)).To(HaveKey(part + ".damaged"))
 			Expect(repair(ctx, func(cesium.Report) bool {
 				Fail("a repair of a root that opens asks")
 				return false
