@@ -261,10 +261,14 @@ func (w *logWriter) moveClock(
 }
 
 // named returns the clock that Writer.Clocks names w by: for a group with a source, the
-// clock of the source at start, which a move does not change.
+// clock of the source at start, which a move does not change, and for a group that a
+// pause move made, the clock of the group that the open declared.
 func (w *logWriter) named() ChannelKey {
 	if w.stamps != nil && w.stamps.source != 0 {
 		return w.stamps.opened
+	}
+	if w.moved() {
+		return w.adapt.declared
 	}
 	return w.clock
 }
