@@ -6363,6 +6363,127 @@ var _ = Describe("Repair", func() {
 		)
 
 		It(
+			"Should list a converted segment that gives way to a newer one, and keep its "+
+				"old file in place",
+			func(ctx SpecContext) {
+				stamps := []telem.TimeStamp{10, 11, 12, 13}
+				ptr := oldlayout.Pointer{
+					TimeRange: all,
+					File:      1,
+					Size:      uint32(len(stamps) * 8),
+				}
+				Expect(oldlayout.Write(fs,
+					oldlayout.Key{
+						Channel: oldlayout.Channel{
+							Name:     "time",
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+							Version:  3,
+						},
+						Counter:  1,
+						Pointers: []oldlayout.Pointer{ptr},
+						Files: map[uint16][]byte{
+							1: telem.NewSeriesSecondsTSV(stamps...).Data,
+						},
+					},
+					oldlayout.Key{
+						Channel: oldlayout.Channel{
+							Name:     "data",
+							Key:      data,
+							Index:    idx,
+							DataType: telem.Int64T,
+							Version:  3,
+						},
+						Counter:  1,
+						Pointers: []oldlayout.Pointer{ptr},
+						Files: map[uint16][]byte{
+							1: telem.NewSeries([]int64{10, 11, 12, 13}).Data,
+						},
+					},
+				)).To(Succeed())
+				old := fmt.Sprintf("%d/1.domain", data)
+				b := MustSucceed(xfs.ReadFile(fs, old))
+				capped = []cesium.Option{cesium.WithFileSizeCap(16 * telem.Byte)}
+				var (
+					db     uint64
+					s2, s3 *state.Snapshot
+				)
+				within(ctx, func(d *cesium.DB) {
+					commitOn(ctx, d, GenerateChannelKey(), switched)
+					var h checkpoint.Header
+					h, s2 = MustSucceed2(checkpoint.Read(fs, 2))
+					db = h.DB
+					Expect(d.DeleteTimeRange(
+						ctx,
+						[]cesium.ChannelKey{data},
+						all,
+					)).To(Succeed())
+					commitEach(
+						ctx,
+						d,
+						[]cesium.ChannelKey{data},
+						[]telem.TimeStamp{10, 11},
+					)
+					commitOn(ctx, d, GenerateChannelKey(), switchedTo(3))
+					_, s3 = MustSucceed2(checkpoint.Read(fs, 3))
+					commitOn(ctx, d, GenerateChannelKey(), switchedTo(4))
+				})
+				if !MustSucceed(fs.Exists(old)) {
+					Expect(xfs.WriteFile(fs, old, b)).To(Succeed())
+				}
+				// segmentOf returns the segment of data in s that File selects.
+				segmentOf := func(s *state.Snapshot, converted bool) state.Segment {
+					GinkgoHelper()
+					for _, ch := range s.Channels {
+						if ch.Key != data {
+							continue
+						}
+						for seg := range ch.All() {
+							if (seg.File != 0) == converted {
+								return *seg
+							}
+						}
+					}
+					Fail("no segment of data in the snapshot")
+					return state.Segment{}
+				}
+				older := segmentOf(s2, true)
+				newer := segmentOf(s3, false)
+				writePart(db, 7, 2, *s2)
+				s3.Channels = slices.Clone(s3.Channels)
+				for i, ch := range s3.Channels {
+					var segs []state.Segment
+					for seg := range ch.All() {
+						if written(s2, seg.ID) {
+							segs = append(segs, *seg)
+						}
+					}
+					s3.Channels[i] = state.NewChannel(ch.Key, segs...)
+				}
+				writePart(db, 8, 3, *s3)
+				breakHeads()
+				rep := MustSucceed(repair(ctx, yes))
+				Expect(rep.Unrecovered).To(ContainElement(SatisfyAll(
+					HaveField("Key", data),
+					HaveField("Segment", older.ID),
+					HaveField("Filename()", old),
+					HaveField("Bytes", telem.Size(older.Length)),
+					HaveField(
+						"Reason",
+						segmentPath(data, newer.ID)+" holds only some of its samples",
+					),
+					HaveField("Name", ""),
+				)))
+				Expect(MustSucceed(xfs.ReadFile(fs, old))).To(Equal(b))
+				Expect(MustSucceed(fs.Exists(old + ".unrecovered"))).To(BeFalse())
+				stamps2, values := read(ctx)
+				Expect(stamps2).To(Equal(seconds(10, 11, 12, 13)))
+				Expect(values).To(Equal([]int64{10, 11}))
+			},
+		)
+
+		It(
 			"Should take the new segment of a replace in an older log from its part",
 			func(
 				ctx SpecContext,
