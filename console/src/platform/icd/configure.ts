@@ -194,16 +194,13 @@ const planMessage = (
     converts(fields[timeAt], timeChannel.dataType.toString());
   // The field whose channel is the index of the message.
   const index = timeAt < 0 || timeKeepsData ? undefined : fields[timeAt].key;
-  // The device stores no index, so the message keeps the index of its stored channels,
-  // read before the plan drops a stale one.
-  const heldIndex =
-    props?.index ??
-    Object.values(props?.channels ?? {})
-      .map((key) => live.get(key))
-      .map((ch) => (ch == null ? 0 : indexOf(ch)))
-      .find(primitive.isNonZero);
-  const storedIndex =
-    heldIndex == null || taken.has(heldIndex) ? undefined : heldIndex;
+  // The message keeps the index of its stored channels, read before the plan drops a
+  // stale one.
+  const heldIndex = Object.values(props?.channels ?? {})
+    .map((key) => live.get(key))
+    .map((ch) => (ch == null ? 0 : indexOf(ch)))
+    .find(primitive.isNonZero);
+  const storedIndex = heldIndex == null || taken.has(heldIndex) ? undefined : heldIndex;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
   const indexed =
@@ -257,7 +254,8 @@ const planMessage = (
   });
   const channels = Task.planReadChannels({
     planner,
-    props: props == null ? undefined : { index: storedIndex, channels: held },
+    props: props == null ? undefined : { channels: held },
+    index: storedIndex,
     fields: planned,
     namePrefix: prefixOf(Task.ARRIVAL_NAME),
     indexKey: index ?? "",

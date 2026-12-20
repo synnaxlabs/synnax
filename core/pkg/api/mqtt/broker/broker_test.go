@@ -512,7 +512,6 @@ var _ = Describe("Service", func() {
 					Group:    "Plant",
 					EdgeNode: "Line1",
 					Tag:      "Pressure",
-					Index:    ch[0],
 					Channel:  ch[1],
 				}}}
 			})

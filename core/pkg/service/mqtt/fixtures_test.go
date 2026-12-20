@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -294,6 +295,39 @@ func createIndexed(
 			Name:        UniqueChannelName(),
 			DataType:    dt,
 			Leaseholder: host,
+			LocalIndex:  idx.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &data[i])
+		})).To(Succeed())
+	}
+	return idx, data
+}
+
+// createFree creates a free index channel and one free data channel of each data type
+// on it, as a calculation or an Arc program writes them.
+func createFree(
+	ctx context.Context,
+	dataTypes ...telem.DataType,
+) (channel.Channel, []channel.Channel) {
+	GinkgoHelper()
+	idx := channel.Channel{
+		Name:        UniqueChannelName(),
+		DataType:    telem.TimestampT,
+		IsIndex:     true,
+		Virtual:     true,
+		Leaseholder: node.KeyFree,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &idx)
+	})).To(Succeed())
+	data := make([]channel.Channel, len(dataTypes))
+	for i, dt := range dataTypes {
+		data[i] = channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    dt,
+			Virtual:     true,
+			Leaseholder: node.KeyFree,
 			LocalIndex:  idx.LocalKey,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

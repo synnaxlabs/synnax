@@ -284,18 +284,18 @@ const retrieveStored = async (key: kafka.cluster.Key, rec: Kafka.Task.ReadRecord
   Kafka.Task.storedOf(await client.kafka.clusters.retrieve({ key }))[storedKeyOf(rec)];
 
 /**
- * Stores reads on the cluster for the first message of rec, as a deploy does. A read
- * needs an index and a channel, so a zero index gets a new one, and no channels get one
- * new channel at the pointer /stored.
+ * Stores reads on the cluster for the first message of rec, as a deploy does. No
+ * channels get one new channel at the pointer /stored, on index, or on a new index when
+ * index is 0.
  */
 const storeChannels = async (
   key: kafka.cluster.Key,
   rec: Kafka.Task.ReadRecord,
   props: { index: number; channels: Record<string, number> },
 ) => {
-  const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
   let { channels } = props;
   if (Object.keys(channels).length === 0) {
+    const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
     const ch = await client.channels.create({
       name: uniqueName("stored"),
       dataType: DataType.FLOAT64,
@@ -317,7 +317,6 @@ const storeChannels = async (
     recordKey,
     message,
     pointer,
-    index,
     channel,
   }));
   await client.kafka.clusters.dispatch(
@@ -5382,7 +5381,7 @@ describe("Kafka read form", () => {
     it("should not give the index to the old time field when it reads again", async () => {
       const sent = { ...createTimeField(), name: "sent_at", pointer: "/sent_at" };
       const logged = { ...createTimeField(), name: "logged_at", pointer: "/logged_at" };
-      const { container, dev, draft } = await renderRead({
+      const { container, draft } = await renderRead({
         fields: [createField("temperature", "float"), sent, logged],
       });
       const retrieveChannel = async (field: string) => {
@@ -5405,7 +5404,6 @@ describe("Kafka read form", () => {
         expect((await retrieveRecords(draft.key))[0].messages[0].time).toBe(logged.key),
       );
       await deploy(container, draft.key);
-      // The device still stores the index for /sent_at.
       fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toContainEqual(
@@ -5414,8 +5412,6 @@ describe("Kafka read form", () => {
       );
       await deploy(container, draft.key);
       expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
-      const [rec] = await retrieveRecords(draft.key);
-      expect((await retrieveStored(dev.key, rec)).index).toBe(index.key);
       expect((await retrieveChannel(logged.key)).index).toBe(index.key);
       fireEvent.click(await screen.findByRole("button", { name: "Kafka timestamp" }));
       await waitFor(async () =>
@@ -5856,7 +5852,6 @@ describe("Kafka read form", () => {
       await deploy(container, draft.key);
       const [first] = (await retrieveRecords(draft.key))[0].messages;
       expect(first.bindings[0].channel).toBe(made.channels["/temperature"]);
-      expect((await retrieveStored(dev.key, rec)).index).toBe(made.index);
     });
 
     it("should keep the channel of a field that stops and starts reading", async () => {

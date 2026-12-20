@@ -293,7 +293,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 		w.String(v.Topic)
 		w.Write(v.Message[:])
 		w.String(v.Pointer)
-		w.Uint32(uint32(v.Index))
 		w.Uint32(uint32(v.Channel))
 	case SparkplugRead:
 		w.String("sparkplug")
@@ -301,7 +300,6 @@ func (rv Read) EncodeOrc(w *orc.Writer) error {
 		w.String(v.EdgeNode)
 		w.String(v.Device)
 		w.String(v.Tag)
-		w.Uint32(uint32(v.Index))
 		w.Uint32(uint32(v.Channel))
 	default:
 		return errors.Newf("Read: nil or unknown variant %T", rv.Variant)
@@ -332,13 +330,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			v.Index = channel.Key(rawV)
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
 			v.Channel = channel.Key(rawV)
 		}
 		rv.Variant = v
@@ -355,13 +346,6 @@ func (rv *Read) DecodeOrc(r *orc.Reader) error {
 		}
 		if v.Tag, err = r.String(); err != nil {
 			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Index = channel.Key(rawV)
 		}
 		{
 			rawV, err := r.Uint32()
