@@ -57,9 +57,8 @@ describe("fingerprint.read", () => {
   });
 
   it("should read one hash per line when a scheme 2 hash follows a scheme 1 hash", () => {
-    const text = `${HASH_A}\n2:${HASH_B}`;
-    expect(read(text)).toEqual([HASH_A, `2:${HASH_B}`]);
-    expect(read(text.replace("\n", "\r\n"))).toEqual([HASH_A, `2:${HASH_B}`]);
+    expect(read(`${HASH_A}\n2:${HASH_B}`)).toEqual([HASH_A, `2:${HASH_B}`]);
+    expect(read(`${HASH_A}\r\n2:${HASH_B}`)).toEqual([HASH_A, `2:${HASH_B}`]);
   });
 
   it("should read the fingerprint inside an activation link", () => {
