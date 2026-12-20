@@ -33,9 +33,10 @@ const (
 )
 
 // Handle is the file of one segment. Its budget opens the file on use and may close it
-// between calls. A sync that fails, from any caller, marks the handle failed: it never
-// syncs or writes again, and both calls return the error of that sync. A failed close
-// by the budget marks it failed too. A Handle is safe for concurrent use.
+// between calls. A sync that fails, from any caller, marks the handle failed. Each sync
+// and write after the mark returns the error of that sync. A write that overlaps the
+// failed sync can pass, but no later sync makes it durable. A failed close by the
+// budget marks the handle failed too. A Handle is safe for concurrent use.
 type Handle struct {
 	b    *Budget
 	fs   xfs.FS
