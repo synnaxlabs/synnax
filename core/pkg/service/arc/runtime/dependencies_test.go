@@ -32,6 +32,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// program returns a program of one node with the given key, type, and channels.
+func program(key, nodeType string, channels types.Channels) arc.Program {
+	return arc.Program{Nodes: []ir.Node{{Key: key, Type: nodeType, Channels: channels}}}
+}
+
 var _ = Describe("Dependencies", Ordered, func() {
 	var (
 		db         *gorp.DB
@@ -52,28 +57,31 @@ var _ = Describe("Dependencies", Ordered, func() {
 		channelSvc = channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	})
 
+	// create creates ch and returns it with its key.
+	create := func(ctx SpecContext, ch channel.Channel) *channel.Channel {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return &ch
+	}
+	// createVirtual creates a virtual channel with the given name and data type.
+	createVirtual := func(
+		ctx SpecContext,
+		name string,
+		dt telem.DataType,
+	) *channel.Channel {
+		GinkgoHelper()
+		return create(ctx, channel.Channel{Name: name, Virtual: true, DataType: dt})
+	}
+
 	Describe("NewDependencies", func() {
 		It("Should build dependencies with read node channels", func(ctx SpecContext) {
-			ch := &channel.Channel{
-				Name:     "sensor_1",
-				Virtual:  true,
-				DataType: telem.Float32T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			ch := createVirtual(ctx, "sensor_1", telem.Float32T)
 
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "read_node",
-						Type: "on",
-						Channels: types.Channels{
-							Read: map[uint32]string{uint32(ch.Key()): "sensor_1"},
-						},
-					},
-				},
-			}
+			prog := program("read_node", "on", types.Channels{
+				Read: map[uint32]string{uint32(ch.Key()): "sensor_1"},
+			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 			Expect(deps.Reads.Contains(ch.Key())).To(BeTrue())
@@ -84,28 +92,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It("Should add channels from write nodes to writes set", func(ctx SpecContext) {
-			ch := &channel.Channel{
-				Name:     "actuator_1",
-				Virtual:  true,
-				DataType: telem.Float64T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			ch := createVirtual(ctx, "actuator_1", telem.Float64T)
 
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "write_node",
-						Type: "write",
-						Channels: types.Channels{
-							Write: map[uint32]string{
-								uint32(ch.Key()): "actuator_1",
-							},
-						},
-					},
+			prog := program("write_node", "write", types.Channels{
+				Write: map[uint32]string{
+					uint32(ch.Key()): "actuator_1",
 				},
-			}
+			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 			Expect(deps.Writes.Contains(ch.Key())).To(BeTrue())
@@ -113,26 +106,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It("Should add Channels.Write to writes set", func(ctx SpecContext) {
-			ch := &channel.Channel{
-				Name:     "output_1",
-				Virtual:  true,
-				DataType: telem.Int32T,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch)
-			})).To(Succeed())
+			ch := createVirtual(ctx, "output_1", telem.Int32T)
 
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "any_node",
-						Type: "constant",
-						Channels: types.Channels{
-							Write: map[uint32]string{uint32(ch.Key()): "output_1"},
-						},
-					},
-				},
-			}
+			prog := program("any_node", "constant", types.Channels{
+				Write: map[uint32]string{uint32(ch.Key()): "output_1"},
+			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 			Expect(deps.Writes.Contains(ch.Key())).To(BeTrue())
@@ -143,14 +121,11 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should name every channel the program touches, including index channels, "+
 				"and mark the virtual ones as shared",
 			func(ctx SpecContext) {
-				indexCh := &channel.Channel{
+				indexCh := create(ctx, channel.Channel{
 					Name:     "names_index",
 					DataType: telem.TimestampT,
 					IsIndex:  true,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				})
 				cmdCh := &channel.Channel{
 					Name:       "names_cmd",
 					DataType:   telem.Float32T,
@@ -168,22 +143,14 @@ var _ = Describe("Dependencies", Ordered, func() {
 					}
 					return w.Create(ctx, inputCh)
 				})).To(Succeed())
-				prog := arc.Program{
-					Nodes: []ir.Node{
-						{
-							Key:  "names_node",
-							Type: "on",
-							Channels: types.Channels{
-								Read: map[uint32]string{
-									uint32(inputCh.Key()): "names_input",
-								},
-								Write: map[uint32]string{
-									uint32(cmdCh.Key()): "names_cmd",
-								},
-							},
-						},
+				prog := program("names_node", "on", types.Channels{
+					Read: map[uint32]string{
+						uint32(inputCh.Key()): "names_input",
 					},
-				}
+					Write: map[uint32]string{
+						uint32(cmdCh.Key()): "names_cmd",
+					},
+				})
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 				Expect(deps.Names).To(Equal(map[channel.Key]string{
 					indexCh.Key(): "names_index",
@@ -195,39 +162,25 @@ var _ = Describe("Dependencies", Ordered, func() {
 		)
 
 		It("Should track index channels for reads", func(ctx SpecContext) {
-			indexCh := &channel.Channel{
+			indexCh := create(ctx, channel.Channel{
 				Name:     "time_index",
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 				Virtual:  false,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			})
 
-			dataCh := &channel.Channel{
+			dataCh := create(ctx, channel.Channel{
 				Name:       "data_with_index",
 				Virtual:    false,
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			})
 
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "read_node",
-						Type: "on",
-						Channels: types.Channels{
-							Read: map[uint32]string{
-								uint32(dataCh.Key()): "data_with_index",
-							},
-						},
-					},
+			prog := program("read_node", "on", types.Channels{
+				Read: map[uint32]string{
+					uint32(dataCh.Key()): "data_with_index",
 				},
-			}
+			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 			Expect(deps.Reads.Contains(dataCh.Key())).To(BeTrue())
@@ -236,39 +189,25 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It("Should track index channels for writes", func(ctx SpecContext) {
-			indexCh := &channel.Channel{
+			indexCh := create(ctx, channel.Channel{
 				Name:     "write_time_index",
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 				Virtual:  false,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-			})).To(Succeed())
+			})
 
-			dataCh := &channel.Channel{
+			dataCh := create(ctx, channel.Channel{
 				Name:       "write_data_with_index",
 				Virtual:    false,
 				DataType:   telem.Float32T,
 				LocalIndex: indexCh.LocalKey,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, dataCh)
-			})).To(Succeed())
+			})
 
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "write_node",
-						Type: "write",
-						Channels: types.Channels{
-							Write: map[uint32]string{
-								uint32(dataCh.Key()): "write_data_with_index",
-							},
-						},
-					},
+			prog := program("write_node", "write", types.Channels{
+				Write: map[uint32]string{
+					uint32(dataCh.Key()): "write_data_with_index",
 				},
-			}
+			})
 
 			deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 			Expect(deps.Writes.Contains(dataCh.Key())).To(BeTrue())
@@ -278,40 +217,18 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should handle nodes with both read and write channels",
 			func(ctx SpecContext) {
-				readCh := &channel.Channel{
-					Name:     "input_sensor",
-					Virtual:  true,
-					DataType: telem.Float32T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, readCh)
-				})).To(Succeed())
+				readCh := createVirtual(ctx, "input_sensor", telem.Float32T)
 
-				writeCh := &channel.Channel{
-					Name:     "output_actuator",
-					Virtual:  true,
-					DataType: telem.Float32T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, writeCh)
-				})).To(Succeed())
+				writeCh := createVirtual(ctx, "output_actuator", telem.Float32T)
 
-				prog := arc.Program{
-					Nodes: []ir.Node{
-						{
-							Key:  "mixed_node",
-							Type: "transform",
-							Channels: types.Channels{
-								Read: map[uint32]string{
-									uint32(readCh.Key()): "input_sensor",
-								},
-								Write: map[uint32]string{
-									uint32(writeCh.Key()): "output_actuator",
-								},
-							},
-						},
+				prog := program("mixed_node", "transform", types.Channels{
+					Read: map[uint32]string{
+						uint32(readCh.Key()): "input_sensor",
 					},
-				}
+					Write: map[uint32]string{
+						uint32(writeCh.Key()): "output_actuator",
+					},
+				})
 
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 				Expect(deps.Reads.Contains(readCh.Key())).To(BeTrue())
@@ -323,14 +240,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should handle multiple nodes with overlapping channels",
 			func(ctx SpecContext) {
-				sharedCh := &channel.Channel{
-					Name:     "shared_channel",
-					Virtual:  true,
-					DataType: telem.Float32T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, sharedCh)
-				})).To(Succeed())
+				sharedCh := createVirtual(ctx, "shared_channel", telem.Float32T)
 
 				prog := arc.Program{
 					Nodes: []ir.Node{
@@ -392,17 +302,9 @@ var _ = Describe("Dependencies", Ordered, func() {
 		)
 
 		It("Should return error when channel retrieval fails", func(ctx SpecContext) {
-			prog := arc.Program{
-				Nodes: []ir.Node{
-					{
-						Key:  "invalid_node",
-						Type: "on",
-						Channels: types.Channels{
-							Read: map[uint32]string{999999: "nonexistent"},
-						},
-					},
-				},
-			}
+			prog := program("invalid_node", "on", types.Channels{
+				Read: map[uint32]string{999999: "nonexistent"},
+			})
 
 			Expect(runtime.NewDependencies(ctx, db, channelSvc, prog)).
 				Error().To(MatchError(query.ErrNotFound))
@@ -411,29 +313,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should not add index channel to sets when channel is virtual",
 			func(ctx SpecContext) {
-				virtualCh := &channel.Channel{
-					Name:       "virtual_no_index",
-					Virtual:    true,
-					DataType:   telem.Float32T,
-					LocalIndex: 0,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, virtualCh)
-				})).To(Succeed())
+				virtualCh := createVirtual(ctx, "virtual_no_index", telem.Float32T)
 
-				prog := arc.Program{
-					Nodes: []ir.Node{
-						{
-							Key:  "read_node",
-							Type: "on",
-							Channels: types.Channels{
-								Read: map[uint32]string{
-									uint32(virtualCh.Key()): "virtual_no_index",
-								},
-							},
-						},
+				prog := program("read_node", "on", types.Channels{
+					Read: map[uint32]string{
+						uint32(virtualCh.Key()): "virtual_no_index",
 					},
-				}
+				})
 
 				deps := MustSucceed(runtime.NewDependencies(ctx, db, channelSvc, prog))
 				Expect(deps.Reads.Contains(virtualCh.Key())).To(BeTrue())
@@ -444,14 +330,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should handle interval-triggered function with stateful variable writing to channel",
 			func(ctx SpecContext) {
-				virtCh := &channel.Channel{
-					Name:     "virt_stateful_test",
-					Virtual:  true,
-					DataType: telem.Float32T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, virtCh)
-				})).To(Succeed())
+				virtCh := createVirtual(ctx, "virt_stateful_test", telem.Float32T)
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
@@ -484,23 +363,9 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should add dynamic set_authority channel to writes even if never written to",
 			func(ctx SpecContext) {
-				triggerCh := &channel.Channel{
-					Name:     "dyn_auth_trigger",
-					Virtual:  true,
-					DataType: telem.Uint8T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, triggerCh)
-				})).To(Succeed())
+				triggerCh := createVirtual(ctx, "dyn_auth_trigger", telem.Uint8T)
 
-				valveCh := &channel.Channel{
-					Name:     "dyn_auth_valve",
-					Virtual:  true,
-					DataType: telem.Uint8T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, valveCh)
-				})).To(Succeed())
+				valveCh := createVirtual(ctx, "dyn_auth_valve", telem.Uint8T)
 
 				prog := arc.Text{
 					Raw: fmt.Sprintf(`
@@ -529,14 +394,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should add authority-declared channels to writes even if not in any node",
 			func(ctx SpecContext) {
-				authOnlyCh := &channel.Channel{
-					Name:     "authority_only_ch",
-					Virtual:  true,
-					DataType: telem.Float64T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, authOnlyCh)
-				})).To(Succeed())
+				authOnlyCh := createVirtual(ctx, "authority_only_ch", telem.Float64T)
 
 				prog := arc.Program{
 					Authorities: ir.Authorities{
@@ -557,44 +415,28 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should build complete dependencies with complex module",
 			func(ctx SpecContext) {
-				indexCh := &channel.Channel{
+				indexCh := create(ctx, channel.Channel{
 					Name:     "complex_index",
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 					Virtual:  false,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, indexCh)
-				})).To(Succeed())
+				})
 
-				readCh1 := &channel.Channel{
+				readCh1 := create(ctx, channel.Channel{
 					Name:       "complex_read_1",
 					Virtual:    false,
 					DataType:   telem.Float32T,
 					LocalIndex: indexCh.LocalKey,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, readCh1)
-				})).To(Succeed())
+				})
 
-				readCh2 := &channel.Channel{
-					Name:     "complex_read_2",
-					Virtual:  true,
-					DataType: telem.Float64T,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, readCh2)
-				})).To(Succeed())
+				readCh2 := createVirtual(ctx, "complex_read_2", telem.Float64T)
 
-				writeCh := &channel.Channel{
+				writeCh := create(ctx, channel.Channel{
 					Name:       "complex_write",
 					Virtual:    false,
 					DataType:   telem.Int32T,
 					LocalIndex: indexCh.LocalKey,
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, writeCh)
-				})).To(Succeed())
+				})
 
 				prog := arc.Program{
 					Nodes: []ir.Node{

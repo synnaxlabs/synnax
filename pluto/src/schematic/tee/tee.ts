@@ -546,16 +546,12 @@ const joinable = (node: string, pipes: schematic.Edge[]): boolean => {
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
 
-// Joining can reverse one pipe. State alone moves bands from source to target, so
-// reversing a pipe changes its flow direction even without a Rate binding.
+// Joining can reverse one pipe. A line moves its bands from source to target, so a
+// reversed pipe shows its flow the wrong way round.
 const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const x = a.config;
   const y = b.config;
-  if (
-    x.glow !== y.glow ||
-    x.stalenessTimeout !== y.stalenessTimeout ||
-    x.states.length !== y.states.length
-  )
+  if (x.stalenessTimeout !== y.stalenessTimeout || x.states.length !== y.states.length)
     return false;
   const reversed = (a.source.node === node) === (b.source.node === node);
   return x.states.every((state) => {

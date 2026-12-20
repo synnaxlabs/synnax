@@ -123,7 +123,8 @@ func (r *BitRange) CheckLength(p BinaryPayload) error {
 // matches, as many bits wide as the range. Two field identifiers match the same
 // payloads when both results are equal. It returns an error wrapping
 // validate.ErrValidation when the field does not exist, is a float field, has an
-// invalid layout, ends past the payload length, or cannot hold the identifier value.
+// invalid layout, or ends past the payload length, or when the identifier has no value
+// or a value the field cannot hold.
 func IdentifierBits(id FieldIdentifier, p BinaryPayload) (BitRange, uint64, error) {
 	i := slices.IndexFunc(p.Fields, func(f BinaryField) bool {
 		return f.Base().Key == id.Field
@@ -146,6 +147,11 @@ func IdentifierBits(id FieldIdentifier, p BinaryPayload) (BitRange, uint64, erro
 	}
 	if err != nil {
 		return BitRange{}, 0, errors.Wrapf(err, "field %s", b.Name)
+	}
+	if id.Value.Variant == nil {
+		return BitRange{}, 0, errors.Wrapf(
+			validate.ErrValidation, "field %s: the identifier has no value", b.Name,
+		)
 	}
 	raw, fits := RawBits(f, id.Value)
 	if !fits {

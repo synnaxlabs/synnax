@@ -33,6 +33,7 @@ var _ = Describe("Timed switch of the pointer log", func() {
 		clock := timetestutil.NewClock(start)
 		mem := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, mem, cesium.WithPointerLog(), cesium.WithClock(clock))
+		awaitSwitchArmed(clock)
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		keys := []cesium.ChannelKey{idx, data}
 		Expect(db.CreateChannel(

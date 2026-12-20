@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/compiler/wasm"
+	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
@@ -476,6 +477,35 @@ var _ = Describe("Compiler", func() {
 				results = MustSucceed(deep.Call(ctx, 0, 2, 3))
 				Expect(results).To(ConsistOf(uint64(0)))
 			},
+		)
+
+		DescribeTable("should trap when a graph body reaches its end without a return",
+			func(ctx SpecContext, body string) {
+				g := graph.Graph{Functions: ir.Functions{
+					{
+						Key:    "partial",
+						Inputs: types.Params{{Name: "a", Type: types.I64()}},
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.I64()},
+						},
+						Body: ir.Body{Raw: body},
+					},
+				}}
+				inter, diag := graph.Analyze(
+					ctx,
+					MustSucceed(graph.Parse(g)),
+					NewGraphRoot(nil),
+				)
+				Expect(diag).To(HaveNoDiagnostics())
+				output := MustSucceed(compiler.Compile(ctx, inter))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				partial := mod.ExportedFunction("partial")
+				Expect(MustSucceed(partial.Call(ctx, 7))).To(ConsistOf(uint64(7)))
+				Expect(partial.Call(ctx, 0)).
+					Error().To(MatchError(ContainSubstring("unreachable")))
+			},
+			Entry("a return in an if", "{ if a > 0 { return a } }"),
+			Entry("a return in a loop", "{ for a > 0 { return a } }"),
 		)
 
 		It("Should compile mixed nested returns with variables", func(ctx SpecContext) {
@@ -1062,6 +1092,23 @@ var _ = Describe("Compiler", func() {
 			outValue, ok := mem.ReadUint64Le(0x1008)
 			Expect(ok).To(BeTrue())
 			Expect(outValue).To(Equal(uint64(13))) // Should be 10 + 3
+		})
+
+		It("Should write an output named output beside another output", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func split() {x i64} (low i64, output i64) {
+				low = x
+				output = x * 2
+			}
+			`))
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			Expect(mod.ExportedFunction("split").Call(ctx, 7)).To(BeEmpty())
+			mem := mod.Memory()
+			Expect(MustBeOk(mem.ReadUint64Le(0x1000))).To(Equal(uint64(3)))
+			Expect(MustBeOk(mem.ReadUint64Le(0x1008))).To(Equal(uint64(7)))
+			Expect(MustBeOk(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
 		It("Should reject a named output that holds a series", func(ctx SpecContext) {

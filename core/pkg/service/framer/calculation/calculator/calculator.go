@@ -399,10 +399,9 @@ func (c *Calculator) String() string {
 }
 
 // Next executes the next calculation step. It takes in the given frame and determines
-// if enough data is available to perform the next set of calculations. The returned
-// telem.Series will have a length equal to the number of new calculations completed.
-// If no calculations are completed, the length of the series will be 0, and the caller
-// is free to discard the returned value.
+// if enough data is available to perform the next set of calculations. It returns
+// output with the series of the new calculations appended, and true, or output and
+// false when the step completed no new calculations.
 //
 // The first error a node reports during the step is returned, with no new calculations.
 // A step that uses its whole loop budget returns an error marked with

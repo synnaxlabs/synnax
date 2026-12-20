@@ -12,6 +12,7 @@ import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
+  BUILTINS,
   dropUnusedDimensions,
   fixedEnds,
   type Inside,
@@ -23,6 +24,7 @@ import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
+import { readoutState } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -306,6 +308,31 @@ export const takesEnds = (config: Config, port?: string): boolean =>
   config.variant === "tank" ||
   (config.variant === SYMBOL_VARIANT &&
     !(config.spec.type === "builtin" && fixedEnds(config.spec.name, port)));
+
+/** Reads the spec of a custom symbol. Returns undefined when it is not known. */
+export type SpecOf = (
+  key: schematic.symbol.Key,
+) => Pick<schematic.symbol.Spec, "states"> | undefined;
+
+/**
+ * @returns whether the symbol that the config draws can show a readout. A custom symbol
+ * cannot while its spec is not known.
+ */
+export const takesReadout = (
+  config: Config,
+  specOf: SpecOf,
+): config is schematic.SymbolNodeConfig => {
+  if (config.variant !== SYMBOL_VARIANT) return false;
+  const { spec } = config;
+  switch (spec.type) {
+    case "builtin":
+      return readoutState(BUILTINS.get(spec.name), true) != null;
+    case "custom":
+      return readoutState(specOf(spec.key), false) != null;
+    case "missing":
+      return false;
+  }
+};
 
 /** isPart returns true when the config draws a line part, which takes its pipe to its
  * center. */

@@ -28,7 +28,7 @@ import (
 
 // BenchmarkCommitPointerLog writes one frame of float32 samples and commits it per
 // iteration, on the pointer log layout and an in-memory file system, so the state of
-// each commit is what it measures.
+// each commit is what it measures. A goroutine syncs the writer when its SyncDue fires.
 func BenchmarkCommitPointerLog(b *testing.B) {
 	for _, c := range []struct{ indexes, channels, samples int }{
 		{indexes: 1, channels: 32, samples: 125},
@@ -67,8 +67,9 @@ func BenchmarkCommitGroupsPointerLog(b *testing.B) {
 // does not write its clock, on stamps that a writer of the clock stores in the same
 // iteration, and commits it, on the pointer log on an in-memory file system. The clock
 // first holds sealed segments of earlier stamps. The write and commit of the clock are
-// outside the timer. A commit of data that syncs calls the SyncClock of its writer,
-// which syncs the clock inside the timer.
+// outside the timer. A goroutine for each writer syncs it inside the timer when its
+// SyncDue fires, and a sync of data calls the SyncClock of its writer, which syncs the
+// clock.
 func BenchmarkCommitDataPointerLog(b *testing.B) {
 	const samples = 125
 	for _, c := range []struct{ channels, sealed int }{
@@ -115,6 +116,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	if err != nil {
 		b.Fatal(err)
 	}
+	stop := serveSyncDue(b, []*cesium.Writer{clock, data})
 	values := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	stamp := func() {
@@ -151,6 +153,7 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 			b.Error(err)
 		}
 	}
+	stop()
 	// The close of the clock syncs the stamps that the last commits of data need.
 	for _, w := range []*cesium.Writer{clock, data} {
 		if err := w.Close(b.Context()); err != nil {
@@ -346,6 +349,7 @@ func benchmarkCommit(
 	data := telem.NewSeries(make([]float32, samples))
 	stamps := make([]telem.TimeStamp, samples)
 	start := telem.SecondTS
+	stop := serveSyncDue(b, writers)
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range stamps {
@@ -376,18 +380,41 @@ func benchmarkCommit(
 				b.Fatal(err)
 			}
 		}
-		for _, w := range writers {
-			if err := w.Sync(b.Context()); err != nil {
-				b.Fatal(err)
-			}
-		}
 		start += telem.TimeStamp(samples)
 	}
 	b.StopTimer()
+	stop()
 	for _, w := range writers {
 		if err := w.Close(b.Context()); err != nil {
 			b.Error(err)
 		}
+	}
+}
+
+// serveSyncDue syncs each of writers in its own goroutine when its SyncDue fires, as
+// the Core does, so a write never waits for a sync. The returned func stops the
+// goroutines and waits for them.
+func serveSyncDue(b *testing.B, writers []*cesium.Writer) func() {
+	b.Helper()
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, w := range writers {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				case <-w.SyncDue():
+					if err := w.Sync(b.Context()); err != nil {
+						b.Error(err)
+					}
+				}
+			}
+		})
+	}
+	return func() {
+		close(done)
+		wg.Wait()
 	}
 }
 

@@ -284,10 +284,7 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	res.listened = listened
-	for _, t := range by {
-		res.topics = append(res.topics, t)
-	}
-	slices.SortFunc(res.topics, func(a, b *heardTopic) int {
+	res.topics = slices.SortedFunc(maps.Values(by), func(a, b *heardTopic) int {
 		return strings.Compare(a.Topic, b.Topic)
 	})
 	return res, nil

@@ -25,6 +25,7 @@ import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
 
 const ORIGINAL_FILL_ATTRIBUTE = "data-original-fill";
+const ORIGINAL_DISPLAY_ATTRIBUTE = "data-original-display";
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
 // Primitive.SVG sizes the drawing, and the symbol CSS overrides the fill and stroke of
@@ -82,15 +83,28 @@ const setFill = (el: SVGElement, fillColor: color.Color | undefined) => {
   else el.setAttribute("fill", original);
 };
 
+// The drawing can store an inline display, such as a part that its markup hides, so a
+// paint that goes puts that display back.
+const originalDisplay = (el: SVGElement): string => {
+  const original = el.getAttribute(ORIGINAL_DISPLAY_ATTRIBUTE) ?? el.style.display;
+  el.setAttribute(ORIGINAL_DISPLAY_ATTRIBUTE, original);
+  return original;
+};
+
+const setDisplay = (el: SVGElement, display: string) => {
+  if (display === "") el.style.removeProperty("display");
+  else el.style.setProperty("display", display);
+};
+
 const setHidden = (el: SVGElement, hidden: boolean) => {
-  if (hidden) el.style.setProperty("display", "none");
-  else el.style.removeProperty("display");
+  originalDisplay(el);
+  setDisplay(el, hidden ? "none" : "");
 };
 
 const clearPaint = (el: SVGElement) => {
   setStroke(el, undefined);
   setFill(el, undefined);
-  setHidden(el, false);
+  setDisplay(el, originalDisplay(el));
 };
 
 const isStoredStrokeHidden = (el: Element): boolean => {
