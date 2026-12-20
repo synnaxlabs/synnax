@@ -260,7 +260,7 @@ func (h *Handle) sync() error {
 	if err != nil {
 		h.fail(err)
 	} else {
-		h.synced, h.fresh = written, false
+		h.synced, h.fresh = max(h.synced, written), false
 	}
 	if dirty {
 		h.releaseLocked(false)
