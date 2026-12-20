@@ -120,10 +120,12 @@ func run(
 }
 
 // runLayer runs layer, as a delete waits for the run and the run removes the deleted
-// files. The returned stop waits until the files of keys are gone or a removal fails,
-// then stops the run and waits for it. A failed removal of another key also ends the
-// wait, as a key can wait for it: an index goes only after its deleted data channels,
-// and storage tries a key again only at the next delete or open.
+// files. The returned stop waits until the files of keys are gone or a removal of one
+// of
+// keys fails, then stops the run and waits for it. A failed removal of another key ends
+// the wait only while an index of keys is still deleting, as an index goes only after
+// its deleted data channels, and storage tries a key again only at the next delete or
+// open.
 func runLayer(
 	ctx context.Context,
 	layer *storage.Layer,
@@ -134,6 +136,12 @@ func runLayer(
 	ran := make(chan error, 1)
 	go func() { ran <- layer.Run(runCtx) }()
 	purged := set.New(keys...)
+	// A key that storage holds no channel for, such as a torn directory, counts as an
+	// index, since only an index waits for other keys.
+	indexes := set.New(lo.Filter(keys, func(k channel.Key, _ int) bool {
+		ch, err := layer.TS.RetrieveChannel(ctx, cesium.ChannelKey(k))
+		return err != nil || ch.IsIndex
+	})...)
 	return func() error {
 		defer cancel()
 		ticker := time.NewTicker(10 * time.Millisecond)
@@ -144,13 +152,24 @@ func runLayer(
 				cancel()
 				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
 			}
-			deleting := slices.ContainsFunc(stored, func(k cesium.StoredKey) bool {
-				return k.Deleted && purged.Contains(channel.Key(k.Key))
-			})
+			deleting := lo.FilterMap(
+				stored,
+				func(k cesium.StoredKey, _ int) (channel.Key, bool) {
+					return channel.Key(
+							k.Key,
+						), k.Deleted &&
+							purged.Contains(channel.Key(k.Key))
+				},
+			)
+			waits := slices.ContainsFunc(deleting, indexes.Contains)
 			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
-				return errors.Is(err, cesium.ErrRemoveFailed)
+				if !errors.Is(err, cesium.ErrRemoveFailed) {
+					return false
+				}
+				chErr, ok := errors.AsType[cesium.ChannelError](err)
+				return waits || !ok || purged.Contains(channel.Key(chErr.Key))
 			})
-			if !deleting || failed {
+			if len(deleting) == 0 || failed {
 				cancel()
 				return errors.Skip(<-ran, context.Canceled)
 			}

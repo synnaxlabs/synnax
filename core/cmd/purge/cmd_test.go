@@ -38,6 +38,8 @@ import (
 var channels = map[cesium.ChannelKey]oldlayout.Channel{
 	12: {Key: 12, Index: 12, IsIndex: true, DataType: telem.TimestampT, Version: 3},
 	13: {Key: 13, Index: 12, DataType: telem.Float64T, Version: 3},
+	14: {Key: 14, Index: 14, IsIndex: true, DataType: telem.TimestampT, Version: 3},
+	15: {Key: 15, Index: 14, DataType: telem.Float64T, Version: 3},
 }
 
 // createKept makes a data directory in a new temporary directory that holds channel 12
@@ -321,6 +323,38 @@ var _ = Describe("Purge", func() {
 		Expect(MustSucceed(run("12"))).To(Equal("Channel 12 holds no data.\n"))
 		Expect(index).ToNot(BeAnExistingFile())
 		Expect(data).ToNot(BeAnExistingFile())
+	})
+
+	It("Should remove the data of a channel while storage fails to remove another "+
+		"deleted channel, and report that failure", func() {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			Skip("only a user other than root on Unix cannot remove the files of a " +
+				"directory with no write access")
+		}
+		writeOld(dir, 10, map[cesium.ChannelKey]telem.Series{
+			12: telem.NewSeriesSecondsTSV(10, 11, 12),
+			13: telem.NewSeriesV(1.0, 2.0, 3.0),
+			14: telem.NewSeriesSecondsTSV(10, 11, 12),
+			15: telem.NewSeriesV(1.0, 2.0, 3.0),
+		})
+		// The list converts the root, which writes into the directory of each channel.
+		MustSucceed(run())
+		failing := filepath.Join(dir, "cesium", "13")
+		Expect(os.Chmod(failing, 0o500)).To(Succeed())
+		DeferCleanup(func() {
+			Expect(os.Chmod(failing, 0o700)).To(Succeed())
+		})
+		Expect(run("13")).Error().To(SatisfyAll(
+			Satisfy(
+				func(err error) bool { return errors.Is(err, cesium.ErrRemoveFailed) },
+			),
+			MatchError(ContainSubstring("the data of channel 13 is still on disk")),
+		))
+		out := MustSucceed(run("15"))
+		Expect(out).To(HavePrefix("Removed the data of channel 15.\n"))
+		Expect(out).To(ContainSubstring("Storage reported:"))
+		Expect(out).To(ContainSubstring("channel <13>"))
+		Expect(filepath.Join(dir, "cesium", "15")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should remove a channel whose index ends in a torn pointer", func() {
