@@ -719,8 +719,6 @@ struct Read {
     std::string key;
     /// @brief location is the value that the channel holds.
     Location location;
-    /// @brief index is the index channel of the channel.
-    ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.
     ::synnax::channel::Key channel = 0;
 

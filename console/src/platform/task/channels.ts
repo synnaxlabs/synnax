@@ -129,8 +129,16 @@ const NEW_HOLDER = 0;
  * sources claim.
  */
 export interface Planner {
-  /** @returns the channel with key, or null when it does not exist or is 0. */
+  /**
+   * @returns the channel with key, or null when it does not exist or is 0. Loading it
+   * fails when the caller cannot retrieve it.
+   */
   retrieve: (key: channel.Key) => channel.Channel | null;
+  /**
+   * @returns the channel with key, or null when it does not exist, the caller cannot
+   * retrieve it, or key is 0. Use it for channels that other tasks own.
+   */
+  retrieveVisible: (key: channel.Key) => channel.Channel | null;
   /** Reads the channels that hold each name, or a numbered form of it. */
   readNames: (names: string[]) => void;
   /**
@@ -146,6 +154,8 @@ export interface Planner {
 interface Loaded {
   /** Each loaded key, with null for a key that has no channel. */
   channels: Map<channel.Key, channel.Channel | null>;
+  /** The keys that loaded only through retrieveVisible. */
+  visibleOnly: Set<channel.Key>;
   /** The names whose channels are loaded, with those of their numbered forms. */
   names: Set<string>;
   /** The channels that hold each name. Names need not be unique. */
@@ -155,10 +165,18 @@ interface Loaded {
 /** What a run of a plan read that was not loaded. */
 interface Misses {
   keys: Set<channel.Key>;
+  visible: Set<channel.Key>;
   names: Set<string>;
 }
 
-const hasMisses = ({ keys, names }: Misses): boolean => keys.size > 0 || names.size > 0;
+const createMisses = (): Misses => ({
+  keys: new Set(),
+  visible: new Set(),
+  names: new Set(),
+});
+
+const hasMisses = ({ keys, visible, names }: Misses): boolean =>
+  keys.size > 0 || visible.size > 0 || names.size > 0;
 
 /**
  * @returns a planner with no claims that reads from loaded and adds each read that
@@ -187,7 +205,13 @@ const createPlanner = (loaded: Loaded, misses: Misses): Planner => {
     retrieve: (key) => {
       if (!primitive.isNonZero(key)) return null;
       const ch = loaded.channels.get(key);
-      if (ch === undefined) misses.keys.add(key);
+      if (ch === undefined || loaded.visibleOnly.has(key)) misses.keys.add(key);
+      return ch ?? null;
+    },
+    retrieveVisible: (key) => {
+      if (!primitive.isNonZero(key)) return null;
+      const ch = loaded.channels.get(key);
+      if (ch === undefined) misses.visible.add(key);
       return ch ?? null;
     },
     readNames: (names) => names.forEach(read),
@@ -209,28 +233,67 @@ const escapeRegex = (text: string): string =>
   text.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&");
 
 /**
- * Loads what misses holds into loaded, with one read of keys and one of names, and then
- * one read of the indexes of the channels that it loads.
+ * @returns the channels at keys that the caller can retrieve. A key that no channel
+ * holds, or whose channel the caller cannot retrieve, returns no channel.
+ */
+export const retrieveVisible = async (
+  client: Client,
+  keys: channel.Key[],
+): Promise<channel.Channel[]> =>
+  keys.length === 0
+    ? []
+    : // The Core denies a request that names a key the caller cannot retrieve, but
+      // keys under "and" filter, so it leaves those channels out instead.
+      await client.channels.retrieve({ where: { and: [{ key: { in: keys } }] } });
+
+/**
+ * Loads what misses holds into loaded, with one read of keys, one of visible keys, and
+ * one of names, and then one read of each kind for the indexes of the channels that it
+ * loads.
  */
 const load = async (client: Client, loaded: Loaded, misses: Misses): Promise<void> => {
   const keys = [...misses.keys];
+  const visible = [...misses.visible].filter((key) => !misses.keys.has(key));
   const names = [...misses.names];
   // Also matches each numbered form, such as `_2`, that claim and move can give.
   const regex = `^(?:${names.map(escapeRegex).join("|")})(?:_[0-9]+)?$`;
-  const [channels, holders] = await Promise.all([
+  const [channels, visibleChannels, holders] = await Promise.all([
     keys.length === 0 ? [] : client.channels.retrieve(keys),
+    retrieveVisible(client, visible),
     names.length === 0 ? [] : client.channels.retrieve({ where: { name: { regex } } }),
   ]);
-  for (const key of keys) loaded.channels.set(key, null);
-  for (const ch of channels) loaded.channels.set(ch.key, ch);
-  const indexes = [
-    ...new Set(channels.map(({ index }) => index).filter(primitive.isNonZero)),
-  ].filter((key) => !loaded.channels.has(key));
-  if (indexes.length > 0) {
-    for (const key of indexes) loaded.channels.set(key, null);
-    for (const ch of await client.channels.retrieve(indexes))
-      loaded.channels.set(ch.key, ch);
-  }
+  // A strict read loads again an index that loaded only through retrieveVisible.
+  const unloaded = (chs: channel.Channel[], strict: boolean): channel.Key[] => [
+    ...new Set(
+      chs
+        .map(({ index }) => index)
+        .filter(
+          (key) =>
+            primitive.isNonZero(key) &&
+            (!loaded.channels.has(key) || (strict && loaded.visibleOnly.has(key))),
+        ),
+    ),
+  ];
+  const set = (keys: channel.Key[], chs: channel.Channel[], strict: boolean) => {
+    for (const key of keys) {
+      loaded.channels.set(key, null);
+      if (strict) loaded.visibleOnly.delete(key);
+      else loaded.visibleOnly.add(key);
+    }
+    for (const ch of chs) loaded.channels.set(ch.key, ch);
+  };
+  set(keys, channels, true);
+  set(visible, visibleChannels, false);
+  const indexes = unloaded(channels, true);
+  const visibleIndexes = unloaded(visibleChannels, false).filter(
+    (key) => !indexes.includes(key),
+  );
+  const [indexChannels, visibleIndexChannels] = await Promise.all([
+    indexes.length === 0 ? [] : client.channels.retrieve(indexes),
+    retrieveVisible(client, visibleIndexes),
+  ]);
+  set(indexes, indexChannels, true);
+  set(visibleIndexes, visibleIndexChannels, false);
   for (const name of names) loaded.names.add(name);
   for (const { name, key } of holders)
     loaded.holders.set(name, [...(loaded.holders.get(name) ?? []), key]);
@@ -251,17 +314,23 @@ export const planChannels = async <P>(
   plan: (planner: Planner) => P,
   signal?: AbortSignal,
 ): Promise<P> => {
-  const loaded: Loaded = { channels: new Map(), names: new Set(), holders: new Map() };
-  const first: Misses = { keys: new Set(), names: new Set() };
+  const loaded: Loaded = {
+    channels: new Map(),
+    visibleOnly: new Set(),
+    names: new Set(),
+    holders: new Map(),
+  };
+  const first = createMisses();
   const planned = plan(createPlanner(loaded, first));
   if (!hasMisses(first)) return planned;
   await load(client, loaded, first);
   signal?.throwIfAborted();
-  const second: Misses = { keys: new Set(), names: new Set() };
+  const second = createMisses();
   const replanned = plan(createPlanner(loaded, second));
   if (hasMisses(second))
     throw new Error(
-      `a channel plan read keys [${[...second.keys].join(", ")}] and names ` +
+      `a channel plan read keys [${[...second.keys, ...second.visible].join(", ")}] ` +
+        `and names ` +
         `[${[...second.names].join(", ")}] only after its load`,
     );
   return replanned;
