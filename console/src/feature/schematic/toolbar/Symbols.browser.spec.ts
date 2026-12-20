@@ -333,10 +333,9 @@ describe("Schematic toolbar Symbols", () => {
     await waitFor(async () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.nodes).toHaveLength(1);
-      expect(retrieved.nodes[0].config).toMatchObject({
-        variant: "symbol",
-        spec: { type: "builtin", name: "gate_valve" },
-        label: { label: "Gate valve" },
+      expect(retrieved.nodes[0]).toMatchObject({
+        name: "Gate valve",
+        config: { variant: "symbol", spec: { type: "builtin", name: "gate_valve" } },
       });
     });
   });
@@ -391,7 +390,7 @@ describe("Schematic toolbar Symbols", () => {
       expect(screen.getByText("Gauge")).toBeDefined();
     });
 
-    it("should add an ISO symbol by its name, with no ISO in the label", async () => {
+    it("should add an ISO symbol by its name, with no ISO in the name", async () => {
       const { key } = await renderSymbolsToolbar();
       fireEvent.click(await screen.findByText("ISO"));
       fireEvent.click(await screen.findByText("Valves"));
@@ -399,10 +398,12 @@ describe("Schematic toolbar Symbols", () => {
       await waitFor(async () => {
         const retrieved = await client.schematics.retrieve(key);
         expect(retrieved.nodes).toHaveLength(1);
-        expect(retrieved.nodes[0].config).toMatchObject({
-          variant: "symbol",
-          spec: { type: "builtin", name: "iso_ball_valve" },
-          label: { label: "Ball valve" },
+        expect(retrieved.nodes[0]).toMatchObject({
+          name: "Ball valve",
+          config: {
+            variant: "symbol",
+            spec: { type: "builtin", name: "iso_ball_valve" },
+          },
         });
       });
     });
@@ -431,9 +432,12 @@ describe("Schematic toolbar Symbols", () => {
     await waitFor(async () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.nodes).toHaveLength(1);
-      expect(retrieved.nodes[0].config).toMatchObject({
-        spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT 101", orientation: "center" },
+      expect(retrieved.nodes[0]).toMatchObject({
+        name: "PT 101",
+        config: {
+          spec: { type: "builtin", name: "instrument_bubble" },
+          label: { orientation: "center" },
+        },
       });
     });
   });
@@ -447,10 +451,9 @@ describe("Schematic toolbar Symbols", () => {
     await waitFor(async () => {
       const retrieved = await client.schematics.retrieve(key);
       expect(retrieved.nodes).toHaveLength(1);
-      expect(retrieved.nodes[0].config).toMatchObject({
-        variant: "symbol",
-        spec: { type: "custom", key: symbols[0].key },
-        label: { label: name },
+      expect(retrieved.nodes[0]).toMatchObject({
+        name,
+        config: { variant: "symbol", spec: { type: "custom", key: symbols[0].key } },
       });
     });
   });
@@ -918,7 +921,6 @@ describe("Schematic toolbar Symbols drag", () => {
           config: {
             variant: "symbol",
             spec: { type: "builtin", name: "gate_valve" },
-            label: { label: "Gate valve" },
           },
         },
       },
@@ -978,10 +980,10 @@ describe("Schematic toolbar Symbols drag", () => {
     expect(store.getState()[Session.Haul.SLICE_NAME].state.items).toMatchObject([
       {
         data: {
+          name,
           config: {
             variant: "symbol",
             spec: { type: "custom", key: symbols[0].key },
-            label: { label: name },
           },
         },
       },

@@ -34,13 +34,18 @@ const labelsOf = (
   return labels;
 };
 
+// The label of a button or a page reference is its face, so Show never hides it.
+const canHide = (cfg?: Schematic.ElementConfig): boolean =>
+  cfg?.variant !== "button" && cfg?.variant !== "off_page_reference";
+
 /** @returns whether the Label tab has a field for any of the configs. */
 export const hasLabel = (configs: Map<string, Schematic.ElementConfig>): boolean =>
   labelsOf(configs).size > 0 || linesOf(configs).size > 0;
 
 /**
  * The look of the labels of several symbols and lines. A field whose value differs
- * across the elements shows Mixed. The label text of a symbol stays its own.
+ * across the elements shows Mixed, and Show reads the first label that it can hide. The
+ * name and the label text of a symbol stay its own.
  */
 export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
   const handleChange = useChange();
@@ -52,12 +57,14 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
     configs.forEach((base, elKey) => {
       if (!Schematic.Node.isConfig(base) || !("label" in base) || base.label == null)
         return;
+      if (key === "hidden" && !canHide(base)) return;
       const label = { ...base.label, [key]: value };
       updates.push({ key: elKey, base, next: { ...base, label } });
     });
     handleChange(updates);
   };
   const lines = linesOf(configs);
+  const hideable = [...labels.keys()].find((key) => canHide(configs.get(key)));
   return (
     <Form.Sections x>
       {labels.size > 0 && (
@@ -65,6 +72,14 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
           title="Label"
           actions={<Reach count={labels.size} total={total} />}
         >
+          {hideable != null && (
+            <Input.Item label="Show">
+              <Input.Switch
+                value={labels.get(hideable)?.hidden !== true}
+                onChange={(v) => handleLabel("hidden", !v)}
+              />
+            </Input.Item>
+          )}
           <Input.Item label="Wrap width">
             <Input.Numeric
               value={common("maxInlineSize")}

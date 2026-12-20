@@ -70,7 +70,10 @@ cc_test(
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     deps = [
         "//client/cpp:synnax",
         "//client/cpp/testutil",

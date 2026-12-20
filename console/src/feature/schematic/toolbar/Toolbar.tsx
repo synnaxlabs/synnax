@@ -144,15 +144,6 @@ const SymbolSummary = ({
   </Flex.Box>
 );
 
-const nameOf = (config: Schematic.ElementConfig): string | null => {
-  const name = Schematic.Edge.isConfig(config)
-    ? config.label.text
-    : "label" in config
-      ? config.label?.label
-      : undefined;
-  return name == null || name === "" ? null : name;
-};
-
 const Internal = (): ReactElement => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
@@ -175,7 +166,7 @@ const Internal = (): ReactElement => {
   if (!searchShown && symbolSearch !== "") setSymbolSearch("");
   const setChanging = (changing: boolean) =>
     dispatch(Session.Schematic.setChanging({ key, changing }));
-  const singleSelectedConfig = Schematic.useElementConfig({
+  const selectedName = Schematic.useElementName({
     elKey: selected.length === 1 ? selected[0] : "",
   });
   // An alias has no item of its own, so the item that it stands for shows as current.
@@ -190,16 +181,14 @@ const Internal = (): ReactElement => {
           handleError(async () => {
             if (!(await confirmChange(() => changeableRef.current, input, spec)))
               return;
-            changeSymbol([...changeableRef.current.keys()], input, spec);
+            changeSymbol(
+              Array.from(changeableRef.current.keys(), (key) => ({ key, input, spec })),
+            );
             setChanging(false);
           }, "Failed to change symbol");
         },
       }
     : undefined;
-  const singleSelectedName =
-    selected.length === 1 && singleSelectedConfig != null
-      ? nameOf(singleSelectedConfig)
-      : null;
   const handleTabSelect = (tabKey: string): void => {
     dispatch(
       Session.Schematic.selectToolbarTab({
@@ -222,9 +211,9 @@ const Internal = (): ReactElement => {
                 <Icon.Schematic />
                 {name}
               </Base.TitleSegment>
-              {singleSelectedName !== null && (
+              {selectedName !== "" && (
                 <Breadcrumb.Segment weight={400} color={9} level="small">
-                  {singleSelectedName}
+                  {selectedName}
                 </Breadcrumb.Segment>
               )}
             </Breadcrumb.Breadcrumb>

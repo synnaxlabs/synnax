@@ -50,7 +50,7 @@ export interface UseDropChannelsParams {
 /**
  * DropChannels drops the channels with the given keys on the schematic. On a symbol
  * that they fit, they bind it. Elsewhere, they make the symbols that
- * {@link Drop.configsOf} gives, in a column whose top left corner is at position. Each
+ * {@link Drop.symbolsOf} gives, in a column whose top left corner is at position. Each
  * symbol joins the container whose wall holds its top left corner. The drop is one undo
  * step, and it selects what it made or bound.
  * @param target - The key of the node under the pointer, if any.
@@ -98,9 +98,9 @@ export const useDropChannels = ({
       if (target != null && (await bindTarget(client, target, channels))) return;
       const s = client.schematics.watch({ key }).getCached();
       const held = query.isLive(s) ? s.nodes : [];
-      const nodes = Drop.configsOf(channels).map((config, i) => {
+      const nodes = Drop.symbolsOf(channels).map((symbol, i) => {
         const at = xy.translate(position, { x: 0, y: i * STEP });
-        const node = { key: uuid.create(), position: at, config };
+        const node = { ...symbol, key: uuid.create(), position: at };
         const parent = Group.containerAt(held, at);
         return parent == null ? node : { ...node, parent };
       });
