@@ -11,32 +11,63 @@ package cesium_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 // BenchmarkWrite writes and commits 100 samples to an index and a data channel per
-// iteration.
+// iteration. With contended set, a second writer, opened with Inheriting, writes the
+// same channels for the whole benchmark with every channel skipped, as the framer
+// writes for a writer without control.
 func BenchmarkWrite(b *testing.B) {
 	for _, fsName := range []string{"mem", "os"} {
-		b.Run("fs="+fsName+"/single", func(b *testing.B) {
-			benchmarkWrite(b, fsName == "mem")
-		})
+		for _, contended := range []bool{false, true} {
+			name := "fs=" + fsName + "/single"
+			if contended {
+				name = "fs=" + fsName + "/contended"
+			}
+			b.Run(name, func(b *testing.B) {
+				benchmarkWrite(b, fsName == "mem", contended)
+			})
+		}
 	}
 }
 
-func benchmarkWrite(b *testing.B, mem bool) {
+func benchmarkWrite(b *testing.B, mem, contended bool) {
 	b.Helper()
 	db := openBenchDB(b, mem)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
 	w := openBenchWriter(b, db, keys)
+	stop := func() {}
+	if contended {
+		lw, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
+			Channels:   keys,
+			Clock:      keys[0],
+			Start:      telem.SecondTS,
+			Inheriting: true,
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		stop = retryWrites(b, lw, keys)
+		defer func() {
+			if err := lw.Close(b.Context()); err != nil {
+				b.Error(err)
+			}
+		}()
+	}
+	// Runs before the deferred close above, so a failed iteration stops the retry
+	// goroutine before its writer closes.
+	defer stop()
 	b.ReportAllocs()
 	start := telem.SecondTS
 	for b.Loop() {
@@ -49,9 +80,39 @@ func benchmarkWrite(b *testing.B, mem bool) {
 		start += benchFrameSamples
 	}
 	b.StopTimer()
+	stop()
 	if err := w.Close(b.Context()); err != nil {
 		b.Error(err)
 	}
+}
+
+// retryWrites writes the same frame to w with every channel skipped, in a loop until
+// the returned function runs.
+func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func() {
+	b.Helper()
+	var (
+		wg   sync.WaitGroup
+		done = make(chan struct{})
+	)
+	wg.Go(func() {
+		f := benchFrame(keys, telem.SecondTS)
+		skip := set.New(keys...)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if _, _, err := w.Write(b.Context(), f, skip.Contains); err != nil {
+				b.Error(err)
+				return
+			}
+		}
+	})
+	return sync.OnceFunc(func() {
+		close(done)
+		wg.Wait()
+	})
 }
 
 // serveSyncDue syncs w each time its SyncDue channel fires, until the benchmark ends,
