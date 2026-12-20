@@ -47,12 +47,10 @@ class ReadChannels(BaseModel):
     """Holds the channels that a deploy made for one message.
 
     Attributes:
-        index: Is the index channel of the message's fields.
         channels: Maps the pointer of each JSON field, and the key of each other field,
             to the channel that holds it.
     """
 
-    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=dict
     )

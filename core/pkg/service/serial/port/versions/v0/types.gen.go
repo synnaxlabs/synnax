@@ -161,8 +161,6 @@ func (l Line) Validate() error {
 
 // ReadChannels holds the channels that a deploy made for one message.
 type ReadChannels struct {
-	// Index is the index channel of the message's fields.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channels maps the pointer of each JSON field, and the key of each other field, to
 	// the channel that holds it.
 	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`

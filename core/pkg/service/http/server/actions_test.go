@@ -127,7 +127,6 @@ var _ = Describe("Actions", func() {
 				"query":  []any{},
 			},
 			"pointer": "/v",
-			"index":   1,
 			"channel": channel,
 		}
 	}
