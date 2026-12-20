@@ -36,8 +36,9 @@ interface Mounted<S, A extends Action> extends Callbacks<S, A> {
  * client learns the cluster key after that contact, on every epoch bump, and when the
  * Core denies the stream of changes. Remounts only on client change.
  * @returns whether a full reconcile pass has completed since the last return-to-cold:
- * false until the first pass finishes, reset on client change and when another Core
- * replaces the one at the address.
+ * false until the first pass finishes, reset on client change, when the client learns
+ * the cluster key after first contact, and when another Core replaces the one at the
+ * address.
  */
 export const use = <S, A extends Action>(
   synchronizers: Synchronizers<S, A>,
