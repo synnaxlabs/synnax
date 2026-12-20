@@ -177,8 +177,10 @@ func newTestConfig(chs channels) testConfig {
 				})
 			},
 		)},
-		Entries: func(c *tcp.ReadConfig) []bus.ReadEntry { return c.Entries },
-		Targets: func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
+		Entries:     func(c *tcp.ReadConfig) []bus.ReadEntry { return c.Entries },
+		Targets:     func(c *tcp.WriteConfig) []bus.WriteTarget { return c.Targets },
+		ReadDevice:  func(c *tcp.ReadConfig) *uuid.UUID { return c.Device },
+		WriteDevice: func(c *tcp.WriteConfig) *uuid.UUID { return c.Device },
 		HashDevice: func(
 			context.Context,
 			gorp.Snapshot,
@@ -235,6 +237,12 @@ var _ = Describe("ServiceConfig", func() {
 		Entry("targets", func(c *testConfig) {
 			c.Targets = nil
 		}, "targets: must be non-nil"),
+		Entry("read device", func(c *testConfig) {
+			c.ReadDevice = nil
+		}, "read_device: must be non-nil"),
+		Entry("write device", func(c *testConfig) {
+			c.WriteDevice = nil
+		}, "write_device: must be non-nil"),
 		Entry("hash device", func(c *testConfig) {
 			c.HashDevice = nil
 		}, "hash_device: must be non-nil"),
