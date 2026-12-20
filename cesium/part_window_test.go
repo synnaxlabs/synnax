@@ -982,6 +982,9 @@ func expectSameFrame(got, want cesium.Frame, trace func() string) {
 
 var _ = Describe("A frozen key over parts", func() {
 	It("Should hold only the windows that it reads", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
 		// One sample fills a file, so each sample of the history is a segment.
 		const history = 5000
 		db := openSizedPartedDB(ctx, true, 8*telem.Byte)

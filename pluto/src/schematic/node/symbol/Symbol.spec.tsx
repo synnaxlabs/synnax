@@ -82,6 +82,8 @@ const renderNode = (
           <Node.REGISTRY.symbol.Node
             nodeKey="s1"
             selected={false}
+            name=""
+            onNameChange={() => {}}
             onConfigChange={onConfigChange}
             config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config })}
           />
