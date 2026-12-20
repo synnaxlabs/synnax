@@ -268,7 +268,8 @@ identifier of the message.
 <Problem.Cause>
 
 The Driver could not send the frame, such as when the interface is down or bus-off. The
-task drops the command and does not send it later.
+task tries again for up to 5 seconds, then drops the command. See
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 </Problem.Cause>
 <Problem.Fix>
