@@ -10,6 +10,7 @@
 package checkpoint_test
 
 import (
+	"context"
 	"io"
 	"os"
 	"slices"
@@ -513,8 +514,8 @@ var _ = Describe("Part cache", func() {
 	Context("With reads of the part file that fail", func() {
 		BeforeEach(func() { open(0, noFailure) })
 		// failFirst fails the first n reads at each offset of the part file with
-		// errRead, and returns the number of reads at an offset.
-		failFirst := func(n int) func(off int64) int {
+		// failure, and returns the number of reads at an offset.
+		failFirst := func(n int, failure error) func(off int64) int {
 			var readsMu sync.Mutex
 			reads := map[int64]int{}
 			fs.mu.Lock()
@@ -527,7 +528,7 @@ var _ = Describe("Part cache", func() {
 				defer readsMu.Unlock()
 				reads[off]++
 				if reads[off] <= n {
-					return errRead
+					return failure
 				}
 				return err
 			}
@@ -560,7 +561,7 @@ var _ = Describe("Part cache", func() {
 		DescribeTable("Should read the records when the first read of each range fails",
 			func(s *state.Snapshot, get func(uint32) ([]state.Segment, error)) {
 				switchTo(2, s)
-				reads := failFirst(1)
+				reads := failFirst(1, errRead)
 				Expect(get(2)).To(Equal(records(s.Channels[1])))
 				Expect(reads(0)).To(Equal(2))
 			},
@@ -570,18 +571,29 @@ var _ = Describe("Part cache", func() {
 		)
 
 		DescribeTable("Should return the read error when both reads of a range fail",
-			func(s *state.Snapshot, get func(uint32) ([]state.Segment, error)) {
+			func(
+				s *state.Snapshot,
+				get func(uint32) ([]state.Segment, error),
+				failure error,
+			) {
 				switchTo(2, s)
-				reads := failFirst(2)
+				reads := failFirst(2, failure)
 				Expect(get(2)).Error().To(SatisfyAll(
 					MatchError(checkpoint.ErrPartReadFailed),
-					MatchError(errRead),
+					MatchError(failure),
+					Not(MatchError(place.ErrCorrupt)),
 				))
 				Expect(reads(0)).To(Equal(2))
 			},
-			Entry("a packed part", wide(2, 1), reached),
-			Entry("a part that spans chunks", wide(300, 10), reached),
-			Entry("a scan of the part", wide(300, 10), scanned),
+			Entry("a packed part", wide(2, 1), reached, errRead),
+			Entry("a part that spans chunks", wide(300, 10), reached, errRead),
+			Entry("a scan of the part", wide(300, 10), scanned, errRead),
+			Entry("a packed part gone after the open", wide(2, 1), reached,
+				os.ErrNotExist),
+			Entry("a chunked part gone after the open", wide(300, 10), reached,
+				os.ErrNotExist),
+			Entry("a packed part read canceled", wide(2, 1), reached,
+				context.Canceled),
 		)
 	})
 
