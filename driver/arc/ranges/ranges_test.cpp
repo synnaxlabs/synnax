@@ -201,16 +201,19 @@ TEST_F(RangesTest, ReturnsNotFoundForUnknownType) {
     EXPECT_EQ(created, nullptr);
 }
 
-/// @brief it should emit the key of an open range at once, and create the range.
+/// @brief it should emit the key of an open range at once, and create the range from
+/// the time of the clock of its module.
 TEST_F(RangesTest, CreatesOpenRange) {
     const auto name = unique_name("cpp_create_");
     const auto f = create_spec().config({name, "", ""});
-    this->run(f);
+    const x::telem::Timestamp start(x::telem::SECOND);
+    this->run(f, noopReporter(), [start] { return start; });
     const auto key = output_of(f);
     ASSERT_FALSE(key.empty());
     this->wait_sent();
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
+    EXPECT_EQ(r.time_range.start, start);
     EXPECT_EQ(r.time_range.end, x::telem::TIMESTAMP_MAX);
 }
 
