@@ -193,10 +193,6 @@ const planMessage = (
     converts(fields[timeAt], timeChannel.dataType.toString());
   // The field whose channel is the index of the message.
   const index = timeAt < 0 || timeKeepsData ? undefined : fields[timeAt].key;
-  // Another field keeps an index channel when the time field keeps one too, as a v0.62
-  // HTTP endpoint with two times does.
-  const twoTimes =
-    index != null && timeChannel?.isIndex === true && !onTaken(timeChannel);
   const storedIndex = props == null || taken.has(props.index) ? 0 : props.index;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
@@ -209,11 +205,13 @@ const planMessage = (
       return !new DataType(defaultDataType(f)).isVariable;
     });
   // An edit of the field's kind or index role since the last deploy, or a streamed
-  // field that the message now stores, needs a new channel.
+  // field that the message now stores, needs a new channel. A field other than the
+  // time field keeps an index channel that no other message writes: it times the
+  // channels on that index.
   const stale = (f: Field, ch?: channel.Channel): ch is channel.Channel =>
     ch != null &&
     (!converts(f, ch.dataType.toString()) ||
-      (ch.isIndex !== (f.key === index) && !(twoTimes && ch.isIndex)) ||
+      (ch.isIndex !== (f.key === index) && !(ch.isIndex && !onTaken(ch))) ||
       (indexed && ch.virtual));
   const planned = fields.map((f, i): MessageField => {
     const binding = bindingOf(f);

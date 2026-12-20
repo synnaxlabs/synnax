@@ -651,6 +651,53 @@ describe("planMessage", () => {
       expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0, 0]);
     });
 
+    it("should keep the index channel of a field when the message has no time field", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_t1`);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { t1: index.key, temp: temp.key },
+        undefined,
+        undefined,
+        ["t1"],
+      );
+      const { read, plan } = await deploy(bound, prefix, {
+        index: index.key,
+        channels: { "/temp": temp.key },
+      });
+      expect(read.time).toBeUndefined();
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0]);
+      expect(plan.channels.creates).toEqual([]);
+    });
+
+    it("should keep the index channel of a field beside a time field on a data channel", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_t1`);
+      const stamp = await createTimestamp(`${prefix}_ts`, index);
+      const temp = await createStoredOn(index, prefix)("temp");
+      const bound = createBound(
+        { ts: stamp.key, t1: index.key, temp: temp.key },
+        "ts",
+        undefined,
+        ["t1"],
+      );
+      const { read, plan } = await deploy(bound, prefix, {
+        index: index.key,
+        channels: { "/ts": stamp.key, "/temp": temp.key },
+      });
+      expect(read.bindings.map(({ channel }) => channel)).toEqual([
+        stamp.key,
+        index.key,
+        temp.key,
+      ]);
+      expect(plan.fields.map(({ replaces }) => replaces)).toEqual([0, 0, 0]);
+      expect(plan.channels.creates).toEqual([]);
+    });
+
     it("should give one index when the time field changes from one field to another", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_time`);
