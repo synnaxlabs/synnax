@@ -71,6 +71,16 @@ x::telem::Frame stamped(const float value) {
     return fr;
 }
 
+/// @returns stamped(value) with stamp(value) as a sample of channel 2, the index of
+/// channel 1.
+x::telem::Frame indexed(const float value) {
+    auto fr = stamped(value);
+    auto index = x::telem::Series(std::vector{stamp(value)});
+    index.time_range = {stamp(value), stamp(value) + x::telem::TimeSpan(1)};
+    fr.emplace(2, std::move(index));
+    return fr;
+}
+
 /// @brief opens Core writers that take a frame only once the test allows it.
 class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
@@ -166,6 +176,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                     ++this->factory.uncommitted
                 );
             this->factory.written++;
+            if (!this->bounded && this->factory.lose_after_next_write.exchange(false)) {
+                this->factory.unreachable = true;
+                this->factory.loss = freighter::UNREACHABLE;
+            }
             return x::errors::NIL;
         }
 
@@ -309,6 +323,26 @@ public:
     /// @brief makes the next write of a live writer return no error and store nothing,
     /// then loses the Core, as when the Core shuts down with the frame on the wire.
     std::atomic<bool> lose_next_write = false;
+    /// @brief makes the next write of a live writer store its frame, then loses the
+    /// Core before a commit confirms it.
+    std::atomic<bool> lose_after_next_write = false;
+
+    /// @returns a ReadSamples that reads stamp(v) of each value v that the Core holds.
+    ReadSamples read_samples() {
+        return [this](
+                   std::uint32_t,
+                   const x::telem::TimeRange bounds,
+                   const std::shared_ptr<freighter::Canceler> &
+               ) {
+            std::lock_guard lock(this->mu);
+            std::vector<x::telem::Timestamp> samples;
+            for (const auto v: this->values)
+                if (const auto t = stamp(v); t >= bounds.start && t < bounds.end)
+                    samples.push_back(t);
+            std::ranges::sort(samples);
+            return std::pair{samples, x::errors::NIL};
+        };
+    }
 
     /// @brief ends the opens that hold_opens holds, and keeps later ones from waiting.
     void release_opens() {
@@ -2298,6 +2332,17 @@ protected:
             .channels = {1},
             .indexes = {0},
             .data_types = {x::telem::FLOAT32_T},
+            .task = x::uuid::create(),
+        };
+    }
+
+    /// @returns the header of a segment of indexed frames.
+    [[nodiscard]] static spool::Header indexed_header() {
+        return {
+            .cluster = x::uuid::create(),
+            .channels = {1, 2},
+            .indexes = {2, 2},
+            .data_types = {x::telem::FLOAT32_T, x::telem::TIMESTAMP_T},
             .task = x::uuid::create(),
         };
     }
@@ -5216,21 +5261,52 @@ TEST_F(ForwarderSpoolTest, ResendsALiveFrameThatTheCoreLostAtATransientError) {
     server->allow(1000);
     Forwarder forwarder(
         server,
-        {.channels = {1}},
+        {.channels = {1, 2}},
         {.commit_frames = 1,
          .breaker = {.base_interval = x::telem::MILLISECOND},
          .spool = this->spool,
-         .segment_header = segment_header()}
+         .segment_header = fixed_header(indexed_header()),
+         .read_samples = server->read_samples()}
     );
-    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_NIL(forwarder.write(indexed(0)));
     ASSERT_EVENTUALLY_EQ(server->committed.load(), 1);
     server->lose_next_write = true;
-    ASSERT_NIL(forwarder.write(stamped(1)));
+    ASSERT_NIL(forwarder.write(indexed(1)));
     ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
     server->restore();
-    ASSERT_NIL(forwarder.write(stamped(2)));
+    ASSERT_NIL(forwarder.write(indexed(2)));
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
     ASSERT_NIL(forwarder.close());
+    auto values = server->written_values();
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should not send again a live frame that the Core stored before a
+/// transient error ended the writer with no confirmed commit.
+TEST_F(ForwarderSpoolTest, SkipsALiveFrameThatTheCoreStoredBeforeATransientError) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.commit_frames = 1,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(indexed_header()),
+         .read_samples = server->read_samples()}
+    );
+    ASSERT_NIL(forwarder.write(indexed(0)));
+    ASSERT_EVENTUALLY_EQ(server->committed.load(), 1);
+    server->lose_after_next_write = true;
+    ASSERT_NIL(forwarder.write(indexed(1)));
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
+    server->restore();
+    ASSERT_NIL(forwarder.write(indexed(2)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(this->spool->segments().empty());
     auto values = server->written_values();
     std::ranges::sort(values);
     ASSERT_EQ(values, (std::vector<float>{0, 1, 2}));
@@ -5242,18 +5318,25 @@ TEST_F(ForwarderSpoolTest, ResendsALiveFrameThatTheCoreLostAtATransientError) {
 /// those times. The Core refuses an open anywhere in a stored domain as an overlap, so
 /// the overlap alone does not show that the Core holds the frame.
 TEST_F(ForwarderSpoolTest, CountsBacklogFramesInsideStoredDataThatTheCoreDoesNotHold) {
-    const auto header = task_header();
-    write_segment(*this->spool, header, 4);
+    const auto header = indexed_header();
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(indexed(static_cast<float>(i))));
+        ASSERT_NIL(writer->close());
+    }
     const auto server = std::make_shared<GatedFactory>();
     // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
     server->hold({0, 3}, stamp(3));
     server->allow(1000);
     Forwarder forwarder(
         server,
-        {.channels = {1}},
-        {.spool = this->spool, .segment_header = fixed_header(header)}
+        {.channels = {1, 2}},
+        {.spool = this->spool,
+         .segment_header = fixed_header(header),
+         .read_samples = server->read_samples()}
     );
-    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_NIL(forwarder.write(indexed(4)));
     ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
     ASSERT_NIL(forwarder.close());
     auto values = server->written_values();

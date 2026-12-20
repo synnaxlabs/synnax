@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -221,6 +222,10 @@ struct Drops {
     /// @brief replayed frames that the Core refused as not valid, such as frames older
     /// than ones it holds.
     size_t refused = 0;
+    /// @brief frames that the live writer sent with no confirmed commit when a Core
+    /// error ended the writer, which the forwarder cannot send again without a spool.
+    /// The Core may hold some of them.
+    size_t unconfirmed = 0;
     /// @brief spooled samples of channels whose index the task did not control during
     /// the outage, which the backlog writer dropped so that it never writes a channel
     /// without its index. A count of samples, not frames.
@@ -230,7 +235,8 @@ struct Drops {
     /// nothing dropped.
     [[nodiscard]] size_t total() const {
         return this->full + this->stopped + this->failed + this->unspooled +
-               this->uncontrolled + this->refused + this->uncontrolled_samples;
+               this->uncontrolled + this->refused + this->unconfirmed +
+               this->uncontrolled_samples;
     }
 };
 
@@ -245,6 +251,15 @@ using ReadStored = std::function<
     std::pair<std::optional<x::telem::TimeRange>, x::errors::Error>(
         const std::vector<std::uint32_t> &channels,
         x::telem::Timestamp time,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    )>;
+
+/// @brief reads the samples that the Core stores on the index channel index within
+/// bounds, in order. A cancel of canceler ends the read with an error.
+using ReadSamples = std::function<
+    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
+        std::uint32_t index,
+        x::telem::TimeRange bounds,
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
@@ -327,6 +342,11 @@ struct ForwarderConfig {
     /// replay skips and counts the spooled frames in that range with one reopen. Null,
     /// or a failed read, skips one frame per reopen.
     ReadStored read_stored;
+    /// @brief reads the stored samples of an index, so the forwarder skips only the
+    /// spooled frames that the Core stores after the Core refuses a replay as an
+    /// overlap, and drops and counts the frames that it refuses. Null takes an overlap
+    /// at the start of a frame to mean that the Core holds the frame.
+    ReadSamples read_samples;
     /// @brief keeps the channels of a frame that the forwarder may write, before the
     /// frame goes to the spool, and before a write queues it while the Core is
     /// unreachable. Null keeps all of them.
@@ -666,6 +686,7 @@ class Forwarder {
     /// frame. A replay drops the group from the later frames in its range.
     std::vector<std::pair<std::uint32_t, x::telem::TimeRange>> refused_ranges;
     const ReadStored read_stored;
+    const ReadSamples read_samples;
     /// @brief orders the frames of an outage on each channel across the forwarders
     /// and the drainer of the spool. Null without a spool.
     spool::Order *const order;
@@ -780,6 +801,7 @@ class Forwarder {
         add(dropped.unspooled, "the Driver could not keep them for the Core");
         add(dropped.uncontrolled, "the task lacked control when it sent them again");
         add(dropped.refused, "the Core refused them when the Driver sent them again");
+        add(dropped.unconfirmed, "the Core was lost before it confirmed them");
         if (const auto n = dropped.uncontrolled_samples; n > 0) {
             if (!description.empty()) description += ' ';
             description += "Dropped " + std::to_string(n) +
@@ -1476,6 +1498,34 @@ class Forwarder {
         this->dropped_total = this->drops.total();
     }
 
+    /// @brief drops and counts under cause the frames that the live writer sent since
+    /// its last commit, after a Core error ended the writer.
+    void drop_unconfirmed(size_t Drops::*cause) {
+        const auto frames = std::ranges::count_if(this->unconfirmed, [](const auto &e) {
+            return std::holds_alternative<x::telem::Frame>(e.op);
+        });
+        this->confirm();
+        if (frames == 0) return;
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " dropped " << frames
+                     << " frames that the Core did not confirm before an error";
+        std::lock_guard lock(this->mu);
+        this->drops.*cause += static_cast<size_t>(frames);
+        this->dropped_total = this->drops.total();
+    }
+
+    /// @brief keeps the frames that the live writer sent since its last commit after a
+    /// Core error ended the writer. The spool takes them before the queue, so the
+    /// backlog writer skips the frames that the Core stores and sends the rest. Without
+    /// a spool, it drops and counts them.
+    void keep_unconfirmed() {
+        if (this->spool == nullptr) {
+            this->drop_unconfirmed(&Drops::unconfirmed);
+            return;
+        }
+        this->spool_sent(true);
+    }
+
     /// @brief puts the ops of unconfirmed from first on back at the front of the
     /// queue, in order, and holds their bytes in the budget again.
     void requeue(const size_t first) {
@@ -2139,7 +2189,29 @@ class Forwarder {
         std::optional<x::telem::Timestamp> start;
         /// @brief the read offset after the frame.
         std::uint64_t end = 0;
+        /// @brief the index channel that holds start as a sample, or 0 when none does.
+        std::uint32_t index = 0;
     };
+
+    /// @returns the Sent of fr, a frame of a segment with header whose read offset
+    /// after it is end.
+    [[nodiscard]] static Sent
+    sent_of(const spool::Header &header, const x::telem::Frame &fr, std::uint64_t end) {
+        Sent sent{.start = spool::first_timestamp(header, fr), .end = end};
+        if (!sent.start) return sent;
+        for (size_t i = 0; i < fr.size(); i++) {
+            const auto channel = fr.channels->at(i);
+            const auto &series = fr.series->at(i);
+            if (group_of(header, channel) != channel || series.empty() ||
+                series.data_type() != x::telem::TIMESTAMP_T)
+                continue;
+            if (x::telem::Timestamp(series.at<std::int64_t>(0)) != *sent.start)
+                continue;
+            sent.index = channel;
+            break;
+        }
+        return sent;
+    }
 
     /// @brief a replay that the Core refused as an overlap, which waits for the
     /// search of skip_held.
@@ -2184,6 +2256,59 @@ class Forwarder {
         auto h = std::move(*this->search);
         this->search.reset();
         return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
+    }
+
+    /// @returns for each frame of sent, true when the Core stores a sample of its index
+    /// at its start. None without read_samples, when a frame has no index sample, past
+    /// the drain deadline, or when a read fails.
+    std::optional<std::vector<bool>> held_samples(const std::vector<Sent> &sent) {
+        if (this->read_samples == nullptr || sent.empty()) return std::nullopt;
+        std::map<std::uint32_t, x::telem::TimeRange> bounds;
+        for (const auto &s: sent) {
+            if (!s.start || s.index == 0) return std::nullopt;
+            const x::telem::TimeRange at{*s.start, *s.start + x::telem::TimeSpan(1)};
+            const auto [it, added] = bounds.try_emplace(s.index, at);
+            if (added) continue;
+            it->second.start = std::min(it->second.start, at.start);
+            it->second.end = std::max(it->second.end, at.end);
+        }
+        std::vector<bool> held(sent.size(), false);
+        for (const auto &[index, range]: bounds) {
+            if (this->expired()) return std::nullopt;
+            // The close cancels a read that outlasts the drain deadline, as for an
+            // open.
+            auto canceler = std::make_shared<freighter::Canceler>();
+            {
+                std::lock_guard lock(this->mu);
+                if (this->closing && this->expired()) canceler->cancel();
+                this->opening = canceler;
+            }
+            const auto [samples, err] = this->read_samples(index, range, canceler);
+            {
+                std::lock_guard lock(this->mu);
+                this->opening = nullptr;
+            }
+            if (err) {
+                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                             << " failed to read the stored samples of spooled frames: "
+                             << err;
+                return std::nullopt;
+            }
+            for (size_t i = 0; i < sent.size(); i++)
+                if (sent[i].index == index)
+                    held[i] = std::ranges::binary_search(samples, *sent[i].start);
+        }
+        return held;
+    }
+
+    /// @brief drops and counts as refused the spooled frame of sent that the Core
+    /// refused as an overlap with err while it stores no sample at its start, as the
+    /// frame falls inside other data that the Core stores.
+    void drop_overlapped(const Sent &sent, const x::errors::Error &err) {
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " dropped a spooled frame at " << *sent.start
+                     << ", since the Core stores other data at that time: " << err;
+        this->note_refused(err, 1);
     }
 
     /// @returns true when the Core refuses a writer that starts at start as an overlap,
@@ -2263,10 +2388,30 @@ class Forwarder {
             while (true) {
                 auto [fr, read_err] = reader.read();
                 if (read_err || !fr || !reader.sent(reader.offset())) break;
-                sent.push_back(
-                    {spool::first_timestamp(reader.header, *fr), reader.offset()}
-                );
+                sent.push_back(sent_of(reader.header, *fr, reader.offset()));
             }
+        if (const auto held = this->held_samples(sent)) {
+            // The Core refused the marked frame, so it holds the frame or never takes
+            // it.
+            if (marked && !held->front()) this->drop_overlapped(sent.front(), err);
+            const auto unheld = std::find(
+                held->begin() + (marked ? 1 : 0),
+                held->end(),
+                false
+            );
+            const auto lo = static_cast<size_t>(unheld - held->begin());
+            if (lo == 0) return fallback();
+            const auto s_err = stored(lo);
+            if (s_err.matches(SPILL_UNREAD)) return s_err;
+            // Each frame after a frame that the Core does not hold goes alone, so a
+            // refusal of one skips only it.
+            if (std::find(unheld, held->end(), true) == held->end())
+                reader.clear_sent();
+            else if (!marked)
+                reader.mark_sent();
+            this->search_failed = false;
+            return s_err;
+        }
         // The Core holds a marked frame that it refused.
         size_t lo = marked ? 1 : 0;
         size_t hi = sent.size();
@@ -2510,8 +2655,7 @@ class Forwarder {
                         // With auto-commit, the Core reports an overlap at a write.
                         if (w_err.matches(x::errors::OVERLAP)) {
                             sent.push_back(
-                                {spool::first_timestamp(reader->header, *fr),
-                                 reader->offset()}
+                                sent_of(reader->header, *fr, reader->offset())
                             );
                             return this->defer_held(
                                 std::move(reader),
@@ -2527,9 +2671,7 @@ class Forwarder {
                         reader.reset();
                         return w_err;
                     }
-                    sent.push_back(
-                        {spool::first_timestamp(reader->header, *fr), reader->offset()}
-                    );
+                    sent.push_back(sent_of(reader->header, *fr, reader->offset()));
                     unconfirmed += frame_bytes(*fr);
                     frames++;
                     const auto now = std::chrono::steady_clock::now();
@@ -2877,9 +3019,7 @@ class Forwarder {
                 auto [fr, r_err] = reader->read();
                 if (r_err) return x::errors::Error(SPILL_UNREAD, r_err.message());
                 if (!fr) break;
-                sent.push_back(
-                    {spool::first_timestamp(reader->header, *fr), reader->offset()}
-                );
+                sent.push_back(sent_of(reader->header, *fr, reader->offset()));
             }
             if (!sent.empty()) break;
             reader.reset();
@@ -3048,9 +3188,10 @@ class Forwarder {
 
     /// @brief backs off after a transient Core error, or a refusal for the control
     /// subject within subject_wait. After a live overlap or the first live refusal
-    /// within REFUSAL_WINDOW, it spools the frames sent since the last commit and the
-    /// queue, and reopens. Any other Core error stops the forwarder. Returns false
-    /// when the forwarder must stop.
+    /// within REFUSAL_WINDOW, it spools the queue and reopens. Any other Core error
+    /// stops the forwarder. After each live error, it keeps the frames sent since the
+    /// last commit in the spool, or drops and counts them. Returns false when the
+    /// forwarder must stop.
     /// @param live is true for an error from the frames or changes that the forwarder
     /// sent to an open writer, not from an open or a claim.
     bool wait(const x::errors::Error &err, const bool live = false) {
@@ -3140,10 +3281,15 @@ class Forwarder {
         if (this->expired()) {
             // The close cancels a Core open or write at the drain deadline, which
             // says nothing about the Core, so the queue goes to the spool too.
-            this->stop_queue(
-                (transient || err.matches(x::errors::CANCELLED)) &&
-                this->spool != nullptr
-            );
+            const bool kept = (transient || err.matches(x::errors::CANCELLED)) &&
+                              this->spool != nullptr;
+            if (live) {
+                if (kept)
+                    this->spool_sent(true);
+                else
+                    this->drop_unconfirmed(&Drops::stopped);
+            }
+            this->stop_queue(kept);
             this->settle();
             return false;
         }
@@ -3152,6 +3298,7 @@ class Forwarder {
                              this->refusals.within(this->subject_wait);
         if (refused || transient) {
             this->settle();
+            if (live) this->keep_unconfirmed();
             if (this->back_off(err, spooled)) return true;
             this->stop_queue(spooled);
             return false;
@@ -3162,6 +3309,7 @@ class Forwarder {
             std::lock_guard lock(this->mu);
             this->err = err;
         }
+        if (live) this->drop_unconfirmed(&Drops::failed);
         this->drop_queue(&Drops::failed);
         this->settle();
         return false;
@@ -3511,7 +3659,6 @@ class Forwarder {
                 return;
             }
             const bool go_on = this->wait(err, true);
-            // Only a live overlap or refusal spools the sent frames again.
             this->confirm();
             if (!go_on) return;
         }
@@ -3558,6 +3705,7 @@ public:
         clock(cfg.clock),
         open_canceler(std::move(open_canceler)),
         read_stored(cfg.read_stored),
+        read_samples(cfg.read_samples),
         order(cfg.spool != nullptr ? &cfg.spool->order() : nullptr),
         owner(this->order != nullptr ? this->order->owner() : spool::Order::DRAINER) {
         this->thread = std::thread([this] { this->run(); });
