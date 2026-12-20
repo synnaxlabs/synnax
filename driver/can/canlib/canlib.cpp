@@ -435,12 +435,8 @@ class ChannelPort final : public can::Port {
             .adapter_time = x::telem::Timestamp(0) + this->time * x::telem::MICROSECOND,
         };
         const auto longest = f.fd ? MAX_FD_LENGTH : MAX_CLASSIC_LENGTH;
-        if (!f.remote) {
-            f.length = static_cast<std::uint8_t>(
-                std::min<std::size_t>(length, longest)
-            );
-            std::copy_n(data.begin(), f.length, f.data.begin());
-        }
+        f.length = static_cast<std::uint8_t>(std::min<std::size_t>(length, longest));
+        std::copy_n(data.begin(), f.length, f.data.begin());
         if (std::ranges::any_of(this->filters, [&f](const Filter &filter) {
                 return filter.matches(f);
             }))
