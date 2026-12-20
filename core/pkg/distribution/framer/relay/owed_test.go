@@ -41,7 +41,7 @@ var (
 
 var _ = Describe("Owed clocks", func() {
 	var (
-		writes confluence.Stream[relay.Response]
+		writes *confluence.Stream[relay.Response]
 		r      *relay.Relay
 	)
 	BeforeEach(func() {
@@ -298,11 +298,17 @@ var _ = Describe("Owed clocks", func() {
 				return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, got.Frame))))
 			}
 		}
+		// clockAt and values set the clock of each series as the service writer does
+		// before a write reaches the relay.
 		clockAt := func(seconds ...telem.TimeStamp) frame.Frame {
-			return frame.NewUnary(idx.Key(), telem.NewSeriesSecondsTSV(seconds...))
+			s := telem.NewSeriesSecondsTSV(seconds...)
+			s.Clock = uint32(idx.Key())
+			return frame.NewUnary(idx.Key(), s)
 		}
 		values := func(v ...int64) frame.Frame {
-			return frame.NewUnary(data.Key(), telem.NewSeriesV(v...))
+			s := telem.NewSeriesV(v...)
+			s.Clock = uint32(idx.Key())
+			return frame.NewUnary(data.Key(), s)
 		}
 		secondsAt := func(seconds ...telem.TimeStamp) types.GomegaMatcher {
 			return MatchSeriesData(telem.NewSeriesSecondsTSV(seconds...))
@@ -345,7 +351,7 @@ var _ = Describe("Owed clocks", func() {
 			Expect(second.Get(data.Key()).Series).
 				To(ConsistOf(MatchSeriesDataV[int64](3)))
 			stamps := second.Get(idx.Key()).Series
-			Expect(stamps).To(ConsistOf(secondsAt(10, 11), secondsAt(12)))
+			Expect(stamps).To(ConsistOf(secondsAt(10, 11, 12)))
 			Expect(stamps[0].Alignment).
 				To(Equal(first.Get(data.Key()).Series[0].Alignment))
 		})

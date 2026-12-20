@@ -268,6 +268,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			later, _ := MustSucceed2(w.Write(ctx, values(4), nil))
 			Expect(later.Get(idx).Series).
 				To(ConsistOf(MatchSeriesDataV[telem.TimeStamp](13 * telem.SecondTS)))
+			Expect(clock.Sync(ctx)).To(Succeed())
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
