@@ -11,6 +11,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -727,11 +728,67 @@ TEST(WriterTests, testCloseReturnsSamplesDropped) {
     ASSERT_TRUE(err.matches(x::errors::SAMPLES_DROPPED));
     ASSERT_TRUE(err.matches(x::errors::VALIDATION));
     ASSERT_NE(
-        err.data().find(
-            "channel " + std::to_string(data.key) + ": count 40: dropped samples"
-        ),
+        err.data().find("channel \"" + data.name + "\": count 40: dropped samples"),
         std::string::npos
     );
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key},
+            .bounds = x::telem::TimeRange(
+                x::telem::Timestamp::zero(),
+                x::telem::Timestamp::max()
+            ),
+        }
+    ));
+    ASSERT_FALSE(ASSERT_NIL_P(iter.seek_ge(x::telem::Timestamp::zero())));
+    ASSERT_NIL(iter.close());
+}
+
+/// @brief it should store each sample that a writer sends before another writer sends
+/// its stamp at that stamp.
+TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto start = x::telem::Timestamp::now();
+    std::vector<float> values;
+    std::vector<x::telem::Timestamp> stamps;
+    for (int i = 0; i < 10; i++) {
+        values.push_back(static_cast<float>(i));
+        stamps.push_back(start + x::telem::SECOND * i);
+    }
+    auto data_writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({data.key}, start))
+    );
+    auto data_frame = x::telem::Frame(1);
+    data_frame.emplace(data.key, x::telem::Series(values));
+    ASSERT_NIL(data_writer.write(data_frame));
+    auto time_writer = ASSERT_NIL_P(
+        client.telem.open_writer(absolute_writer_config({time.key}, start))
+    );
+    auto time_frame = x::telem::Frame(1);
+    time_frame.emplace(time.key, x::telem::Series(stamps));
+    ASSERT_NIL(time_writer.write(time_frame));
+    ASSERT_NIL_P(time_writer.commit());
+    ASSERT_NIL(time_writer.close());
+    ASSERT_NIL_P(data_writer.commit());
+    ASSERT_NIL(data_writer.close());
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {data.key},
+            .bounds = x::telem::TimeRange(start, start + x::telem::SECOND * 10),
+        }
+    ));
+    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    for (const auto v: values) {
+        ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND)));
+        std::vector<float> got;
+        for (std::size_t i = 0; i < iter.value.size(); i++) {
+            const auto vals = iter.value.series->at(i).values<float>();
+            got.insert(got.end(), vals.begin(), vals.end());
+        }
+        ASSERT_EQ(got, std::vector<float>{v});
+    }
+    ASSERT_NIL(iter.close());
 }
 
 /// @brief it should fail the commit of an open writer with CANCELLED once its canceler

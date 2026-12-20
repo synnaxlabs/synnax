@@ -728,12 +728,45 @@ class TestWriter:
         with (
             pytest.raises(
                 sy.SamplesDroppedError,
-                match=f"channel {data_ch.key}: count 40: dropped samples",
+                match=f'channel "{data_ch.name}": count 40: dropped samples',
             ),
             client.open_writer(start=sy.TimeSpan.SECOND, channels=[data_ch.key]) as w,
         ):
             w.write(data_ch.key, np.random.rand(40).astype(np.float64))
             w.commit()
+        assert len(client.read(sy.TimeRange.MAX, data_ch.key)) == 0
+
+    def test_store_samples_written_before_their_stamps(
+        self,
+        client: sy.Synnax,
+        indexed_pair: tuple[sy.Channel, sy.Channel],
+    ) -> None:
+        """Should store each sample that a writer sends before another writer sends
+        its stamp at that stamp."""
+        idx_ch, data_ch = indexed_pair
+        values = list(range(10))
+        with client.open_writer(
+            start=sy.TimeSpan.SECOND, channels=[data_ch.key]
+        ) as data_w:
+            data_w.write(data_ch.key, np.array(values, dtype=np.float64))
+            with client.open_writer(
+                start=sy.TimeSpan.SECOND, channels=[idx_ch.key]
+            ) as idx_w:
+                idx_w.write(
+                    idx_ch.key,
+                    sy.Series(
+                        [int((1 + v) * sy.TimeSpan.SECOND) for v in values],
+                        data_type=sy.DataType.TIMESTAMP,
+                    ),
+                )
+                idx_w.commit()
+            data_w.commit()
+        for v in values:
+            start = sy.TimeStamp((1 + v) * sy.TimeSpan.SECOND)
+            got = client.read(
+                sy.TimeRange(start, start + sy.TimeSpan.SECOND), data_ch.key
+            )
+            assert list(got) == [v]
 
     def test_set_authority_on_all_channels(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]

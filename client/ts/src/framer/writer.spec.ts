@@ -62,10 +62,43 @@ describe("Writer", () => {
       await writer.commit();
       const close = writer.close();
       await expect(close).rejects.toThrow(SamplesDroppedError);
-      await expect(close).rejects.toThrow(ValidationError);
+      await expect(close).rejects.toSatisfy((e) => ValidationError.matches(e));
       await expect(close).rejects.toThrow(
-        `channel ${data.key}: count 40: dropped samples`,
+        `channel "${data.name}": count 40: dropped samples`,
       );
+      const fr = await client.read(TimeRange.MAX, data.key);
+      expect(fr.length).toEqual(0);
+    });
+
+    test("should store each sample written before its stamp at its own time", async () => {
+      const [index, data] = await newIndexedPair(client);
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const dataWriter = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [data.key],
+      });
+      await dataWriter.write(
+        data.key,
+        new Series({ data: values, dataType: data.dataType }),
+      );
+      {
+        await using indexWriter = await client.openWriter({
+          start: TimeStamp.seconds(1),
+          channels: [index.key],
+        });
+        await indexWriter.write(index.key, secondsLinspace(1, values.length));
+        await indexWriter.commit();
+      }
+      await dataWriter.commit();
+      await dataWriter.close();
+      for (const v of values) {
+        const start = TimeStamp.seconds(1 + v);
+        const fr = await client.read(
+          new TimeRange(start, start.add(TimeSpan.SECOND)),
+          data.key,
+        );
+        expect(fr.series.flatMap((s) => Array.from(s))).toEqual([v]);
+      }
     });
   });
 
