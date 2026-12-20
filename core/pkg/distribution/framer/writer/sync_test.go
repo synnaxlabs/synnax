@@ -364,9 +364,11 @@ var _ = Describe("Background sync", func() {
 		fsys.failing.Store(true)
 		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
 		fsys.failing.Store(false)
+		// The write comes before the persist interval ends, so only the idle sync
+		// timer wakes the background sync, and no write races it.
+		Expect(holder.Write(frameAt(others, 10))).To(BeTrue())
 		hold.armed.Store(true)
 		now.Advance(2 * time.Second)
-		Expect(holder.Write(frameAt(others, 10))).To(BeTrue())
 		Eventually(ctx, hold.held).Should(BeClosed())
 		closed := make(chan error, 1)
 		go func() { closed <- holder.Close() }()

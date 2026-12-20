@@ -559,7 +559,7 @@ class Synnax(framer.Client):
     @_Lazy
     def can(self) -> can_.Client:
         """The clients of the CAN resources in the Core."""
-        return can_.Client(client=self._transport.unary)
+        return can_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def serial(self) -> serial_.Client:

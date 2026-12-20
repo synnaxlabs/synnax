@@ -39,7 +39,7 @@ const node = (
   key: string,
   config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
-): schematic.Node => ({ key, position, zIndex: 0, locked: false, config });
+): schematic.Node => ({ key, position, zIndex: 0, name: "", locked: false, config });
 
 const edge = (
   key: string,
@@ -52,6 +52,7 @@ const edge = (
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
   zIndex: 0,
+  name: "",
   config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
 });
 
@@ -289,6 +290,24 @@ describe("Schematic", () => {
     });
   });
 
+  describe("namesOf", () => {
+    it("should return the name of every node and edge by key, once per schematic", () => {
+      const s = schematic.schematicZ.parse({
+        key: uuid.create(),
+        name: "names",
+        nodes: [{ ...node("n1", tank()), name: "TK-1" }, node("n2")],
+        edges: [{ ...edge("e1", "n1", "out", "n2", "in"), name: "LOX feed" }],
+      });
+      const names = client.schematics.namesOf(s);
+      expect([...names]).toEqual([
+        ["n1", "TK-1"],
+        ["n2", ""],
+        ["e1", "LOX feed"],
+      ]);
+      expect(client.schematics.namesOf(s)).toBe(names);
+    });
+  });
+
   describe("dispatch", () => {
     test("setNodePosition moves the matching node", async () => {
       const { schem } = await newProjectSchematic(client);
@@ -308,13 +327,13 @@ describe("Schematic", () => {
           node: {
             key: "n1",
             position: { x: 1, y: 2 },
-            config: { variant: "tank", label: { label: "Pump" } },
+            config: { variant: "tank", label: { text: "Pump" } },
           },
         }),
       ]);
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes).toEqual([
-        node("n1", tank({ label: { label: "Pump" } }), { x: 1, y: 2 }),
+        node("n1", tank({ label: { text: "Pump" } }), { x: 1, y: 2 }),
       ]);
     });
 
@@ -484,19 +503,19 @@ describe("Schematic", () => {
     test("setNode replaces an existing node and its config", async () => {
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank({ label: { label: "Original" } })) }),
-        schematic.setNode({ node: node("n1", tank({ label: { label: "Replaced" } })) }),
+        schematic.setNode({ node: node("n1", tank({ label: { text: "Original" } })) }),
+        schematic.setNode({ node: node("n1", tank({ label: { text: "Replaced" } })) }),
       ]);
       const res = await client.schematics.retrieve({ key: schem.key });
-      expect(res.nodes).toEqual([node("n1", tank({ label: { label: "Replaced" } }))]);
+      expect(res.nodes).toEqual([node("n1", tank({ label: { text: "Replaced" } }))]);
     });
 
     test("removeNode removes the node with its config", async () => {
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
-        schematic.setNode({ node: node("n1", tank({ label: { label: "Pump" } })) }),
+        schematic.setNode({ node: node("n1", tank({ label: { text: "Pump" } })) }),
         schematic.setNode({
-          node: node("n2", tank({ label: { label: "Tank" } }), { x: 1, y: 1 }),
+          node: node("n2", tank({ label: { text: "Tank" } }), { x: 1, y: 1 }),
         }),
       ]);
       await client.schematics.dispatch(schem.key, [
@@ -504,7 +523,7 @@ describe("Schematic", () => {
       ]);
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes).toEqual([
-        node("n2", tank({ label: { label: "Tank" } }), { x: 1, y: 1 }),
+        node("n2", tank({ label: { text: "Tank" } }), { x: 1, y: 1 }),
       ]);
     });
 
@@ -684,18 +703,18 @@ describe("Schematic", () => {
 
     test("setChanged keeps a concurrent edit to another field", async () => {
       const { schem } = await newProjectSchematic(client);
-      const base = tank({ label: { label: "Original" } });
+      const base = tank({ label: { text: "Original" } });
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({ node: node("n1", base) }),
       ]);
       const red = { strokeColor: { type: "fixed", value: "#ff0000" } } as const;
-      const replaced = { label: { label: "Replaced" } };
+      const replaced = { label: { text: "Replaced" } };
       await client.schematics.dispatch(
         schem.key,
         schematic.setChanged({
           key: "n1",
           base,
-          next: tank({ label: { label: "Original" }, ...red }),
+          next: tank({ label: { text: "Original" }, ...red }),
         }),
       );
       await client.schematics.dispatch(
@@ -762,7 +781,7 @@ describe("Schematic", () => {
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({
-          node: node("pump", tank({ label: { label: "Main Pump" } })),
+          node: node("pump", tank({ label: { text: "Main Pump" } })),
         }),
         schematic.setNode({ node: node("valve", undefined, { x: 100, y: 0 }) }),
         schematic.addEdge({ edge: edge("e1", "pump", "out", "valve", "in") }),
@@ -770,7 +789,7 @@ describe("Schematic", () => {
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes).toHaveLength(2);
       expect(res.edges).toHaveLength(1);
-      expect(res.nodes[0].config).toEqual(tank({ label: { label: "Main Pump" } }));
+      expect(res.nodes[0].config).toEqual(tank({ label: { text: "Main Pump" } }));
     });
 
     test("converges to the final position after a 30-action drag storm", async () => {

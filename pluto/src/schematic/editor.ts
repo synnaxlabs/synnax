@@ -12,6 +12,7 @@ import { type direction, xy } from "@synnaxlabs/x";
 import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
 import { placement as place } from "@/schematic/assembly/actions";
+import { renameElement } from "@/schematic/element";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
@@ -29,13 +30,27 @@ export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
    * schematic.
    */
   position?: xy.XY;
+  /** Defaults to the name that the symbol gives a new node. */
+  name?: string;
   config: Node.Input<V>;
   /** parent is the group that holds the node, if any. */
   parent?: string;
 }
 
+// The name of a custom symbol comes from the client, as its node holds only its key.
+const defaultName = (
+  client: Client | null,
+  config: Node.Config,
+): string | undefined => {
+  if (config.variant !== "symbol" || config.spec.type !== "custom")
+    return Node.defaultName(config);
+  const sym = client?.schematics.symbols.watch(config.spec.key).getCached();
+  return Node.defaultName(config, query.isLive(sym) ? sym.name : undefined);
+};
+
 export const useAddNode = () => {
   const key = Scope.use();
+  const client = Synnax.use();
   const dispatch = useSingleDispatch();
   const placement = Placement.useRegistry();
 
@@ -43,77 +58,75 @@ export const useAddNode = () => {
     key: nodeKey,
     position,
     config: input,
+    name,
     parent,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
+    const node = {
+      key: nodeKey,
+      name: name ?? defaultName(client, config) ?? "",
+      config,
+      parent,
+    };
     const land = position == null ? placement?.get(key) : undefined;
-    if (land != null) return land({ key: nodeKey, config, parent });
-    const node = { key: nodeKey, position: position ?? xy.ZERO, config };
-    dispatch(place({ ...node, parent }));
+    if (land != null) return land(node);
+    dispatch(place({ ...node, position: position ?? xy.ZERO }));
   };
 };
 
-const customName = (client: Client, key: string): string | undefined => {
-  const sym = client.schematics.symbols.watch(key).getCached();
-  return query.isLive(sym) ? sym.name : undefined;
-};
+/** SymbolChange changes one symbol to the symbol that the input names. */
+export interface SymbolChange<V extends Node.Variant = Node.Variant> {
+  key: string;
+  input: Node.Input<V>;
+  /** The spec of the new symbol, which a custom symbol needs. */
+  spec?: schematic.symbol.Spec;
+}
 
-// The label a symbol takes on creation: a custom symbol's name, or its spec's label.
-const defaultLabel = (client: Client, config: Node.Config): string | undefined => {
-  if (config.variant !== "symbol") {
-    const spec = Node.resolveSpec(config.variant);
-    return spec.label ?? spec.name;
-  }
-  switch (config.spec.type) {
-    case "builtin":
-      return Node.builtinLabel(config.spec.name);
-    case "custom":
-      return customName(client, config.spec.key);
-    case "missing":
-      return undefined;
-  }
+const specOf = ({ input, spec }: SymbolChange): schematic.symbol.Spec | undefined => {
+  if (spec != null || input.variant !== "symbol") return spec;
+  const ref = (input as Node.Input<"symbol">).spec;
+  return ref.type === "builtin" ? Node.BUILTINS.get(ref.name) : undefined;
 };
 
 /**
- * useChangeSymbol returns a callback that changes the given symbols to the symbol the
- * input names, dispatched as a single undoable step. A label that still reads the old
- * symbol's name takes the new symbol's name. A symbol node drops the bindings that
- * spec, the spec of its new symbol, orphans. Each node keeps the channels in its slots,
- * as {@link Node.changeConfig} moves them.
- * @throws {Error} if the input names a symbol node and spec is unset.
+ * useChangeSymbol returns a callback that changes each symbol to the symbol its input
+ * names, dispatched as a single undoable step. A name that is still the default of the
+ * old symbol takes the default of the new symbol. A symbol node drops the bindings that
+ * its new symbol orphans. Each node keeps the channels in its slots, as
+ * {@link Node.changeConfig} moves them.
+ * @throws {Error} if an input names a symbol node whose spec is not known.
  */
 export const useChangeSymbol = () => {
   const key = Scope.use();
   const client = Synnax.use();
   const dispatch = useSingleDispatch();
-  return <V extends Node.Variant>(
-    keys: readonly string[],
-    input: Node.Input<V>,
-    spec?: schematic.symbol.Spec,
-  ) => {
+  return (changes: readonly SymbolChange[]) => {
     const s = client?.schematics.watch({ key }).getCached();
     if (client == null || !query.isLive(s)) return;
-    const actions = keys.flatMap((k) => {
-      const config = s.nodes.find((n) => n.key === k)?.config;
-      if (config == null || !Node.isConfig(config))
-        throw new Error(`Element ${k} is not a symbol`);
-      if (input.variant === "symbol" && spec == null)
-        throw new Error(`No spec to change ${k} to a symbol node`);
-      const next: Node.Config = Node.changeConfig(config, input, spec);
+    const actions = changes.flatMap((change) => {
+      const node = s.nodes.find((n) => n.key === change.key);
+      if (node == null) throw new Error(`Element ${change.key} is not a symbol`);
+      const { config } = node;
+      const spec = specOf(change);
+      if (change.input.variant === "symbol" && spec == null)
+        throw new Error(`No spec to change ${change.key} to a symbol node`);
+      const next: Node.Config = Node.changeConfig(config, change.input, spec);
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
-      const reads =
-        "label" in config &&
-        "label" in next &&
-        config.label.label === defaultLabel(client, config);
-      if (reads && "label" in next)
-        next.label.label = defaultLabel(client, next) ?? next.label.label;
-      if ("label" in next)
+      const from = defaultName(client, config);
+      const name = Node.followName(node.name, from, defaultName(client, next));
+      if ("label" in next) {
+        const reads =
+          "label" in config && config.label.text === "" && node.name === from;
         next.label.orientation = Node.placeLabel(
           next.label.orientation,
           reads,
           Node.insideOf(next),
         );
-      return schematic.setChanged({ key: k, base: config, next });
+      }
+      const changed = schematic.setChanged({ key: change.key, base: config, next });
+      return name === node.name
+        ? changed
+        : [...changed, renameElement("nodes", change.key, name)];
     });
     if (actions.length > 0) dispatch(actions);
   };

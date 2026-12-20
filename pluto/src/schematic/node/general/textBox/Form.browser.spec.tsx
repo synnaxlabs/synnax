@@ -31,6 +31,8 @@ const Rendered = (): ReactElement | null => {
       nodeKey="text"
       selected={false}
       config={config}
+      name=""
+      onNameChange={NOOP}
       onConfigChange={NOOP}
     />
   );
