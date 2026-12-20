@@ -218,7 +218,7 @@ one sends.
 
 ```cpp
 struct Backend {
-    std::vector<Found> list();                       // interfaces present now
+    Listing list();                                  // interfaces, and failures
     std::pair<std::unique_ptr<Port>, Error> open(const Bus &bus);
 };
 struct Port {
@@ -241,20 +241,21 @@ the vendor's download URL. The prototype branch
 version of each backend, tested only against mock libraries. Each phase rebuilds its
 backend from that branch and tests it on a real adapter.
 
-| Backend       | OS               | Library         | Identity              | CAN FD  | Sharing         |
-| ------------- | ---------------- | --------------- | --------------------- | ------- | --------------- |
-| SocketCAN     | Linux, NI LRT    | kernel          | interface name        | yes     | many sockets    |
-| Kvaser CANlib | Windows          | `canlib32.dll`  | EAN, serial, channel  | yes     | one init access |
-| gs_usb        | Windows          | WinUSB          | USB serial, channel   | adapter | one USB claim   |
-| PCAN-Basic    | Windows          | `PCANBasic.dll` | device GUID, channel  | yes     | one open        |
-| NI-XNET       | Windows, NI LRT  | `nixnet.dll`    | NI MAX interface name | yes     | many sessions   |
-| Vector XL     | Windows (64-bit) | `vxlapi64.dll`  | serial, channel       | yes     | one init access |
-| Ixxat VCI     | Windows          | VCI 4           | hardware ID, channel  | yes     | one bus owner   |
-| slcan         | all              | serial port     | port path             | no      | one serial port |
+| Backend       | OS               | Library          | Identity              | CAN FD  | Sharing         |
+| ------------- | ---------------- | ---------------- | --------------------- | ------- | --------------- |
+| SocketCAN     | Linux, NI LRT    | kernel           | interface name        | yes     | many sockets    |
+| Kvaser CANlib | Windows          | `canlib32.dll`   | EAN, serial, channel  | yes     | one init access |
+| gs_usb        | Windows, macOS   | WinUSB (Windows) | USB serial, channel   | adapter | one USB claim   |
+| PCAN-Basic    | Windows          | `PCANBasic.dll`  | device GUID, channel  | yes     | one open        |
+| NI-XNET       | Windows, NI LRT  | `nixnet.dll`     | NI MAX interface name | yes     | many sessions   |
+| Vector XL     | Windows (64-bit) | `vxlapi64.dll`   | serial, channel       | yes     | one init access |
+| Ixxat VCI     | Windows          | VCI 4            | hardware ID, channel  | yes     | one bus owner   |
+| slcan         | all              | serial port      | port path             | no      | one serial port |
 
 WinUSB is part of Windows, and candleLight firmware asks Windows to load it, so the
 gs_usb backend needs no library and no install. The USB calls sit behind one interface
-(`driver/can/gs_usb/usb.h`), so Phase 23 adds only a macOS version of it.
+(`driver/can/gs_usb/usb.h`), so Phase 23 picks the USB library for macOS and adds only a
+macOS version of it.
 
 On Linux, Kvaser, PEAK, and gs_usb adapters already work through SocketCAN with mainline
 kernel drivers, so a vendor backend there would add nothing. An Ixxat USB driver is
@@ -571,7 +572,7 @@ references note and a live option (the `ux-work` skill) before the build.
 | 3     | Report CAN bus health and align adapter clocks         | `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `driver/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                               | 2          |
 | 4     | List the CAN interfaces that a Driver finds            | `driver/can`, `driver/rack`, `client/ts/src/can`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                                                               | 2          |
 | 5     | Add the Kvaser CANlib backend on Windows               | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `site/docs`                                                                                                                                                                                | 3, 4       |
-| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                                                  | 5          |
+| 6     | Add the gs_usb backend and a nightly CAN station test  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `client/ts/src/can`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`, `.github/workflows/test.hitl.yaml`                                                                                             | 5          |
 | 7     | Add the PCAN-Basic backend on Windows                  | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 8     | Add the NI-XNET backend on Windows                     | `driver/can`, `driver/rack`, `schemas/synnax/can_bus.oracle`, `schemas/synnax/versions/can_bus`, `console/src/feature/can`, `integration/tests/hitl`, `site/docs`                                                                                                                                                      | 6          |
 | 9     | Receive J1939 and NMEA 2000 multi-frame messages       | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd`, `core/pkg/service/icd`, `core/pkg/service/can`, `client/py/synnax/icd`, `driver/can`, `driver/codec`, `console/src/platform/icd`, `site/docs`                                                                                                              | 2          |
