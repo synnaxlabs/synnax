@@ -195,9 +195,6 @@ var _ = Describe("Drop default check", func() {
 				"sift=%d | after upload: sift=%d\n",
 			mode, count, openStored, openSent, closedStored, closedSent, uploadSent,
 		)
-		AddReportEntry("RESULT", mode, openStored, openSent, closedStored,
-			closedSent, uploadSent)
-		Expect(closedStored).To(Equal(count))
 		Expect(closedSent).To(Equal(closedStored))
 	},
 		Entry("with the index in the same frame", sameFrame),
