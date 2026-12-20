@@ -531,8 +531,8 @@ describe("Write", () => {
     await awaitStatus(
       statuses,
       new RegExp(
-        `A channel named ${identifier}_state_time already exists\. Rename or ` +
-          "delete it, or give the task a channel that it indexes, then deploy again\.",
+        `A channel named ${identifier}_state_time already exists\\. Rename or ` +
+          "delete it, or give the task a channel that it indexes, then deploy again\\.",
       ),
     );
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });

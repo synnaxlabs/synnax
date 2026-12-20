@@ -2463,7 +2463,7 @@ describe("Read", () => {
         dataType: "float32",
         virtual: true,
       });
-      const { slave, container, statuses } = await renderSlave(identifier);
+      const { container, statuses } = await renderSlave(identifier);
       await clickDeploy(container);
       await awaitStatus(
         statuses,

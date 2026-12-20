@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel, ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { type channel, type ethercat } from "@synnaxlabs/client";
 import { deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
@@ -151,7 +151,7 @@ const Form: FC = () => {
   );
 };
 
-/** Sets the command and state channels of each channel from the bindings of the slave. */
+/** Sets the command and state channels of each channel from the slave bindings. */
 const setChannels = (
   slave: ethercat.slave.Slave,
   channels: EntryWriteChannel[],
