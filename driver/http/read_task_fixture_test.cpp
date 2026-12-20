@@ -8,10 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -68,12 +66,7 @@ timestamp_value(const synnax::icd::TimestampJSONField &f, const std::int64_t sec
     if (f.time_format == "unix_ms") return seconds * 1000;
     if (f.time_format == "unix_us") return seconds * 1000000;
     if (f.time_format == "unix_ns") return seconds * 1000000000;
-    const auto t = static_cast<std::time_t>(seconds);
-    std::tm utc{};
-    gmtime_r(&t, &utc);
-    std::array<char, 32> buf{};
-    const auto n = std::strftime(buf.data(), buf.size(), "%Y-%m-%dT%H:%M:%SZ", &utc);
-    return std::string(buf.data(), n);
+    return x::telem::Timestamp(seconds * 1000000000LL).iso8601();
 }
 
 /// @brief Body is a response of an endpoint, and the time in nanoseconds that each
