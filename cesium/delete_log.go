@@ -139,6 +139,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			progress = true
 		}
 	}
+	db.mu.Lock()
+	db.mu.held = pending
+	db.signalRemoved()
+	db.mu.Unlock()
 }
 
 // removeKey removes the files of the deleted key, and reports whether its Drop is
@@ -204,10 +208,12 @@ func (db *DB) signalRemoved() {
 // removal left after its Drop counts as done. A read that still uses the files of a key
 // keeps its directory until the read ends, and a failure of that later removal goes
 // only to the error handler. It returns the failed removal of a key of keys, marked
-// with ErrRemoveFailed, until a later delete of the key asks for its removal again. A
-// failed removal of another key does not end the wait. It returns an error when Run
-// returns before the removals end, and ctx.Err() when ctx ends. On the old layout it
-// returns nil.
+// with ErrRemoveFailed, until a later delete of the key asks for its removal again.
+// While a key of keys waits for other keys to go, such as an index for its deleted data
+// channels, it also returns the failed removal of another key, as Run tries that key
+// again only at its next delete or at the next Open. Otherwise a failed removal of
+// another key does not end the wait. It returns an error when Run returns before the
+// removals end, and ctx.Err() when ctx ends. On the old layout it returns nil.
 func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 	if db.engine == nil {
 		return nil
@@ -229,7 +235,8 @@ func (db *DB) WaitRemoved(ctx context.Context, keys []ChannelKey) error {
 }
 
 // removalsDone reports whether the removals of keys ended, and returns the failed
-// removal of a key, or an error when Run returned first. The caller holds db.mu.
+// removal of a key, the failed removal of another key while a key of keys waits for
+// other keys, or an error when Run returned first. The caller holds db.mu.
 func (db *DB) removalsDone(keys []ChannelKey) (bool, error) {
 	var pending []ChannelKey
 	for _, key := range keys {
@@ -242,6 +249,11 @@ func (db *DB) removalsDone(keys []ChannelKey) (bool, error) {
 	}
 	if len(pending) == 0 {
 		return true, nil
+	}
+	if slices.ContainsFunc(pending, db.mu.held.Contains) {
+		for _, key := range slices.Sorted(maps.Keys(db.mu.removeFailed)) {
+			return true, db.mu.removeFailed[key]
+		}
 	}
 	if db.mu.runEnded {
 		return true, errors.Newf(
