@@ -203,9 +203,8 @@ func (c *core) canContinue(clock uint32, start telem.TimeStamp) bool {
 
 // staleOffers reports whether the parts or kills of key changed after the caller read
 // offers: a key with parts needs an offer, and the offer needs the key's parts and
-// kills.
-// A head that takes a segment of key into a part after the read would otherwise leave
-// the pick with neither the segment nor an offer of its clock.
+// kills. A head that takes a segment of key into a part after the read would otherwise
+// leave the pick with neither the segment nor an offer of its clock.
 func (c *core) staleOffers(key uint32, offers []Offer) bool {
 	ch := c.channels[key]
 	i, found := slices.BinarySearchFunc(

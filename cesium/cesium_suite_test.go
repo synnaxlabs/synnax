@@ -85,6 +85,21 @@ func awaitSwitchArmed(clock *timetestutil.Clock) {
 		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
 }
 
+// headTaken is the debug log of the engine as the state takes the parts of a head. The
+// publish count has moved by then, so the next call of a parked read loads again.
+const headTaken = "the state takes the parts of a head"
+
+// switchHead moves fake past the switch interval of the DB that logs to logs, and waits
+// until the state takes the parts of the next head. The file of the head reads whole
+// before the state takes its parts, so a wait on the file ends too early.
+func switchHead(fake *timetestutil.Clock, logs *observer.ObservedLogs) {
+	GinkgoHelper()
+	taken := func() int { return logs.FilterMessage(headTaken).Len() }
+	before := taken()
+	fake.Advance(25 * time.Hour)
+	Eventually(taken).Should(BeNumerically(">", before))
+}
+
 // heads sees each head whose parts the state of a DB takes, from the debug log of its
 // engine.
 type heads struct{ logs *observer.ObservedLogs }
@@ -95,22 +110,15 @@ func watchHeads() (cesium.Option, *heads) {
 	return cesium.WithInstrumentation(ins), &heads{logs: logs}
 }
 
-// taken returns how many heads the state took the parts of.
-func (h *heads) taken() int { return h.logs.FilterMessage(headTaken).Len() }
-
 // switchTwice moves clock a day on before each of two switches of the pointer log of
 // the DB that logs to h, and waits until the state takes the parts of each head. The
 // first switch seals a segment that no writer holds past its bound, and the second
-// moves its record to a part when the sealed records pass the part size. The file of a
-// head reads whole before the state takes its parts, so a wait on the file ends too
-// early.
+// moves its record to a part when the sealed records pass the part size.
 func switchTwice(clock *timetestutil.Clock, h *heads) {
 	GinkgoHelper()
 	for range 2 {
 		awaitSwitchArmed(clock)
-		before := h.taken()
-		clock.Advance(25 * time.Hour)
-		Eventually(h.taken).Should(BeNumerically(">", before))
+		switchHead(clock, h.logs)
 	}
 }
 

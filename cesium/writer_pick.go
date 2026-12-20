@@ -169,10 +169,9 @@ func (db *DB) continuedClocks(
 }
 
 // offers returns the offer of each key of groups that has parts, in rising order of
-// key.
-// A key offers a clock when its parts hold a record that ends after its segments in the
-// state. A part that it cannot read goes to the error handler, and its key then offers
-// no clock.
+// key. A key offers a clock when its parts hold a record that ends after its segments
+// in the state. A part that it cannot read goes to the error handler, and its key then
+// offers no clock.
 func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
 	var offers []state.Offer
 	keys := slices.Sorted(slices.Values(slices.Concat(groups...)))
