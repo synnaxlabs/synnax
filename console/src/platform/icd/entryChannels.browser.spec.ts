@@ -281,56 +281,58 @@ describe("ICD.configureEntries", () => {
       expect(stored).toEqual(kept);
     });
 
-    it("should replace only the channel of a field that moves to another multiplexor value", async () => {
-      const dev = { name: uniqueName("port") };
-      const moved = createModeField("gear", 2, [1]);
-      const entry = await createModeEntry(
-        client,
-        moved,
-        createModeField("speed", 1, [1]),
-        createModeField("torque", 1, [2]),
-      );
-      const stored = {};
-      const first = await deploy(entry, dev, stored);
-      const { message } = entry.messages[0];
-      await setField(
-        client,
-        { icd: entry.icd, message },
-        { ...moved, multiplexValues: [2] },
-      );
-      const { gear, speed, torque } = await deploy(entry, dev, stored);
-      expect({ speed, torque }).toEqual({ speed: first.speed, torque: first.torque });
-      expect(gear).toMatchObject({ name: first.gear.name, index: torque.index });
-      expect(gear.key).not.toBe(first.gear.key);
-      expect((await client.channels.retrieve(first.gear.key)).name).toBe(
-        `${first.gear.name}_2`,
-      );
-    });
-
-    it("should split the index of deployed fields that take a multiplexor", async () => {
-      const dev = { name: uniqueName("port") };
-      const torque = createModeField("torque", 3);
-      const entry = await createModeEntry(
-        client,
-        torque,
-        createModeField("speed", 1),
-        createModeField("gear", 2),
-      );
-      const stored = {};
-      const first = await deploy(entry, dev, stored);
-      const { message } = entry.messages[0];
-      await setField(
-        client,
-        { icd: entry.icd, message },
-        { ...torque, multiplexor: MODE.key, multiplexValues: [2] },
-      );
-      const second = await deploy(entry, dev, stored);
-      expect(second).toMatchObject({ speed: first.speed, gear: first.gear });
-      expect(second.torque).toMatchObject({
-        name: first.torque.name,
-        index: `${dev.name}_1_mode_2_time`,
-      });
-    });
+    // MODE selects the fields at these values, or each payload holds a field with none.
+    // The message holds the field that moves before the others.
+    it.each([
+      { move: "from no value to a value", from: [], to: [2], others: { speed: [] } },
+      {
+        move: "from the only value to another",
+        from: [1],
+        to: [2],
+        others: { speed: [1], torque: [1] },
+      },
+      {
+        move: "to the value of another field",
+        from: [1],
+        to: [2],
+        others: { speed: [1], torque: [2] },
+      },
+      {
+        move: "to a value that no field has",
+        from: [1],
+        to: [3],
+        others: { speed: [1], torque: [2] },
+      },
+    ])(
+      "should replace only the channel of a field that moves $move",
+      async ({ from, to, others }) => {
+        const dev = { name: uniqueName("port") };
+        const moved = createModeField("gear", 3, from);
+        const entry = await createModeEntry(
+          client,
+          moved,
+          ...Object.entries(others).map(([name, values], i) =>
+            createModeField(name, i + 1, values),
+          ),
+        );
+        const stored = {};
+        const { gear: old, ...kept } = await deploy(entry, dev, stored);
+        const { message } = entry.messages[0];
+        await setField(
+          client,
+          { icd: entry.icd, message },
+          { ...moved, multiplexor: MODE.key, multiplexValues: to },
+        );
+        const { gear, ...rest } = await deploy(entry, dev, stored);
+        expect(rest).toEqual(kept);
+        expect(gear).toMatchObject({
+          name: old.name,
+          index: `${dev.name}_1_mode_${to[0]}_time`,
+        });
+        expect(gear.key).not.toBe(old.key);
+        expect((await client.channels.retrieve(old.key)).name).toBe(`${old.name}_2`);
+      },
+    );
 
     it("should keep the channels of a field that the entry reads again after another", async () => {
       const dev = { name: uniqueName("port") };
@@ -358,6 +360,35 @@ describe("ICD.configureEntries", () => {
         { ...gear, channel: second.gear.key },
       );
       expect(third).toEqual({ ...first, ...second });
+    });
+
+    it("should reuse the channels of a deploy that failed after its first multiplexor value", async () => {
+      const dev = { name: uniqueName("port") };
+      const entry = await createModeEntry(
+        client,
+        createModeField("speed", 1, [1]),
+        createModeField("torque", 1, [2]),
+      );
+      const stored = {};
+      const original = client.channels.create.bind(client.channels);
+      const create = vi
+        .spyOn(client.channels, "create")
+        .mockImplementation(async (channels, options) => {
+          if (array.toArray(channels).some(({ name }) => name.endsWith("_torque")))
+            throw new Error("connection lost");
+          return await original(channels, options);
+        });
+      const failed = structuredClone(entry);
+      await expect(ICD.configureEntries(client, [failed], dev, stored)).rejects.toThrow(
+        "connection lost",
+      );
+      create.mockRestore();
+      const [made, missing] = failed.messages[0].bindings;
+      expect(missing.channel).toBe(0);
+      const { speed, torque } = await deploy(entry, dev, stored);
+      expect(speed.key).toBe(made.channel);
+      // The failed deploy deleted the index that it made for torque.
+      expect(torque.index).toBe(`${dev.name}_1_mode_2_time`);
     });
 
     it("should tell apart the indexes of two messages with one multiplexor name by message", async () => {

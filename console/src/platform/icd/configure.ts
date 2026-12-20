@@ -409,22 +409,30 @@ const planMessage = (
     return own === 0 ? (props?.channels[storedKey(f)] ?? 0) : own;
   };
   // When groups have channels on one index, the first group keeps it, and the fields of
-  // the others move to new channels. A group with channels on fewer indexes goes first,
-  // because the others can keep another index, and then the one with more channels. One
-  // with no channels goes last.
+  // the others move to new channels. The name of an index tells which group it was made
+  // for, so a group on an index of its own name goes first. Then one on a single index
+  // does, because one on several can keep another, and then the one with more channels.
   const ranked = groupsOf(bound)
     .map((group) => {
-      const indexes = group.fields
+      const name = arrivalName(group.label);
+      const ownName = `${prefixOf(name)}_${name}`;
+      const held = group.fields
         .map((f) => planner.retrieve(channelOf(f)))
         .filter((ch) => ch != null)
         .map(indexOf)
         .filter(primitive.isNonZero);
-      return { group, live: indexes.length, spread: new Set(indexes).size };
+      const indexes = [...new Set(held)];
+      return {
+        group,
+        named: indexes.some((key) => planner.retrieve(key)?.name === ownName),
+        single: indexes.length === 1,
+        live: held.length,
+      };
     })
     .sort(
       (a, b) =>
-        Number(b.live > 0) - Number(a.live > 0) ||
-        a.spread - b.spread ||
+        Number(b.named) - Number(a.named) ||
+        Number(b.single) - Number(a.single) ||
         b.live - a.live,
     );
   const byKey = new Map(message.payload.fields.map((f) => [storedKey(f), f]));
@@ -451,7 +459,7 @@ const planMessage = (
   const planned = new Map(plans.flatMap((p) => p.fields).map((f) => [f.key, f]));
   const [{ time, channels }, ...others] = plans;
   // Deploying the first group stores what every group keeps, and the others add to it.
-  const saved = Object.assign(
+  const saved: Record<string, channel.Key> = Object.assign(
     {},
     ...stored.values(),
     ...plans.map((p) => p.channels.props?.channels),
@@ -520,6 +528,7 @@ export const applyMessage = async (
   let failed = true;
   try {
     await Task.applyReadChannels(client, channels, fields, stored);
+    // Each group stores its channels beside those that the groups before it stored.
     for (const plan of others) {
       const props = stored?.read[stored.key] ?? null;
       await Task.applyReadChannels(client, { ...plan, props }, fields, stored);
