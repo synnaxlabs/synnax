@@ -117,7 +117,10 @@ class TestError:
     def test_decode_samples_dropped(self) -> None:
         """Should decode samples that the Core dropped as a SamplesDroppedError and a
         ValidationError."""
-        message = "channel 5: count 40: dropped samples that the index has no stamps for: discontinuous"
+        message = (
+            "channel 5: count 40: dropped samples that the index has no stamps for: "
+            "discontinuous"
+        )
         err = create_registry().decode(
             ExceptionPayload(type="sy.validation.unstamped", data=message)
         )
