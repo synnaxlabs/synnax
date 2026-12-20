@@ -342,13 +342,13 @@ the capability, `check` reports the mismatch with its `ip link` text, as before.
 
 The Driver changes an interface only when nobody set it up since it appeared (it is down
 and has no bitrate), or when it still is as this Driver left it. An interface that
-anyone else set up, changed, or took down keeps the text of `check`. So the Driver never
-overrides an administrator, and a user can still correct a wrong bitrate in the Console
-without root. The backend keeps how it left each interface in memory, so after a Driver
-restart, an interface that is up counts as set up by someone else until it appears
-again. systemd-networkd follows the same idea: it brings a link up when it configures
-it, and leaves it down when an administrator takes it down later
-(`ActivationPolicy=up`).
+anyone else set up, changed, or took down keeps the text of `check` until it appears
+again, also when its settings come back. So the Driver leaves the interface of an
+administrator alone, and a user can still correct a wrong bitrate in the Console without
+root. The backend keeps how it left each interface in memory, so after a Driver restart,
+an interface that is up counts as set up by someone else until it appears again.
+systemd-networkd follows the same idea: it brings a link up when it configures it, and
+leaves it down when an administrator takes it down later (`ActivationPolicy=up`).
 
 The interface comes up only after the kernel gives back each setting. One message with
 the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the

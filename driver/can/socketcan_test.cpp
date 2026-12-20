@@ -903,6 +903,8 @@ protected:
     int start_code = 0;
     /// @brief on_configure runs before the kernel gives the interface its settings.
     std::function<void()> on_configure = [] {};
+    /// @brief on_start runs after the kernel brings the interface up.
+    std::function<void()> on_start = [] {};
     std::uint32_t max_bitrate = 1000000;
     bool supports_fd = true;
     bool supports_listen_only = true;
@@ -972,6 +974,7 @@ protected:
                 this->link.listen_only ? "up, listen-only" : "up"
             );
             this->link.up = true;
+            this->on_start();
             return 0;
         };
         return calls;
@@ -1174,6 +1177,29 @@ TEST_F(SetupTest, LeavesInterfaceThatSomeoneBroughtUpFirst) {
     EXPECT_TRUE(this->changes.empty());
     this->on_configure = [] {};
     this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should refuse an interface that someone changes right after the set-up,
+/// and leave it alone from then on.
+TEST_F(SetupTest, LeavesInterfaceThatSomeoneChangedAfterSetup) {
+    this->on_start = [this] { this->link.bitrate = 250000; };
+    const auto err = this->open_bus(bus_at(500000));
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), check(this->link, bus_at(500000)).data());
+    this->assert_left_alone(bus_at(500000));
+}
+
+/// @brief it should still apply a changed bus after it restarted the controller,
+/// because the restart left the interface as it was.
+TEST_F(SetupTest, AppliesChangedBusAfterRestart) {
+    const auto port = ASSERT_NIL_P(this->backend->open(bus_at(250000)));
+    this->link.state = ErrorState::BUS_OFF;
+    ASSERT_NIL(port->restart());
+    this->link.state = ErrorState::ACTIVE;
+    port->close();
+    ::close(std::exchange(this->bus, -1));
+    ASSERT_NIL(this->open_bus(bus_at(500000)));
+    EXPECT_EQ(this->link.bitrate, 500000U);
 }
 
 /// @brief it should bring an interface up at the next open when a restart left it down,

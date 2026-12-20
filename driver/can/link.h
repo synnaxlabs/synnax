@@ -105,7 +105,9 @@ public:
     /// @returns a lock on the interfaces of the host.
     [[nodiscard]] std::unique_lock<std::mutex> lock();
 
-    /// @returns true when the Driver may change link, as the kernel gives it now.
+    /// @brief compares link, as the kernel gives it now, with how the Driver left it.
+    /// It remembers a link that someone else changed, so call it at each read.
+    /// @returns true when the Driver may change link.
     bool allows(const Link &link);
 
     /// @brief keeps link as the Driver left it.

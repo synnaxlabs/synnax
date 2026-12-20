@@ -895,7 +895,9 @@ std::pair<Link, x::errors::Error> Backend::prepare(const synnax::can::bus::Bus &
             };
         l->up = true;
         this->setups->leave(*l);
-        LOG(INFO) << "[can] set up " << port << " at " << props.bitrate << " bit/s";
+        LOG(INFO) << "[can] set up " << port << " at " << props.bitrate << " bit/s"
+                  << (props.fd.has_value() ? ", CAN FD" : "")
+                  << (props.listen_only ? ", listen-only" : "");
         if (const auto read_err = reread()) return {{}, read_err};
     }
     return {*l, check(l, props)};
