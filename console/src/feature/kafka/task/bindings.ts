@@ -33,17 +33,16 @@ const storedKeyOf = ({
 /**
  * @returns the channels that the cluster binds to the messages of records, in the form
  * of the read properties of a device: by the key of a record and a message, then by
- * pointer. A message gets the reads on the index of its first read. The first read of a
- * pointer wins.
+ * pointer. The first read of a pointer wins.
  */
 export const storedOf = ({
   reads,
 }: Pick<kafka.cluster.Cluster, "reads">): Record<string, Task.ReadChannelProps> => {
   const stored: Record<string, Task.ReadChannelProps> = {};
-  for (const { pointer, index, channel, ...rest } of reads) {
+  for (const { pointer, channel, ...rest } of reads) {
     const key = storedKeyOf(rest);
-    stored[key] ??= { index, channels: {} };
-    if (stored[key].index === index) stored[key].channels[pointer] ??= channel;
+    stored[key] ??= { channels: {} };
+    stored[key].channels[pointer] ??= channel;
   }
   return stored;
 };
@@ -57,15 +56,14 @@ const readID = ({
   JSON.stringify([topic, recordKey ?? null, message, pointer]);
 
 const readValue = (read: kafka.cluster.Read): string =>
-  JSON.stringify([readID(read), read.index, read.channel]);
+  JSON.stringify([readID(read), read.channel]);
 
 /**
  * Stores the read bindings of a task on its cluster. A binding replaces the stored read
  * of its channel, and the stored read of its topic, record key, message, and pointer.
- * Only the first binding of a channel, or of a pointer, counts. The Core stores a read
- * only with an index, so a read of a channel that has none or no longer exists is
- * skipped. It reads the stored reads again first, so it keeps the reads that another
- * deploy stored since the form loaded.
+ * Only the first binding of a channel, or of a pointer, counts, and a binding of a channel
+ * that no longer exists is skipped. It reads the stored reads again first, so it keeps
+ * the reads that another deploy stored since the form loaded.
  */
 export const bind = async (
   client: Synnax,
@@ -73,25 +71,22 @@ export const bind = async (
   bindings: ReadBinding[],
 ): Promise<void> => {
   const keys = bindings.map(({ channel }) => channel);
-  const indexes = new Map(
-    (keys.length === 0 ? [] : await client.channels.retrieve(keys)).map((ch) => [
-      ch.key,
-      ch.isIndex ? ch.key : ch.index,
-    ]),
+  const existing = new Set(
+    (keys.length === 0 ? [] : await client.channels.retrieve(keys)).map(
+      ({ key }) => key,
+    ),
   );
   const channels = new Set<channel.Key>();
   const ids = new Set<string>();
   const wanted: kafka.cluster.Read[] = [];
   for (const { recordKey, channel, ...rest } of bindings) {
-    const index = indexes.get(channel) ?? 0;
     const read: kafka.cluster.Read = {
       ...rest,
       recordKey: recordKey === "" ? undefined : recordKey,
-      index,
       channel,
     };
     const id = readID(read);
-    if (index === 0 || channels.has(channel) || ids.has(id)) continue;
+    if (!existing.has(channel) || channels.has(channel) || ids.has(id)) continue;
     channels.add(channel);
     ids.add(id);
     wanted.push(read);
