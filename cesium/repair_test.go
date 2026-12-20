@@ -2490,7 +2490,8 @@ var _ = Describe("Repair", func() {
 	It("Should list once the ranges that two bad frames leave open", func(
 		ctx SpecContext,
 	) {
-		// A commit seals each segment at the cap, so the next commit makes a new one.
+		// A commit seals each segment at the cap, so the next commit makes a new one. A
+		// Sync after each Commit gives each its own frame.
 		capped = []cesium.Option{cesium.WithFileSizeCap(64 << 10)}
 		other := GenerateChannelKey()
 		session(ctx, func(db *cesium.DB) {
@@ -2502,14 +2503,21 @@ var _ = Describe("Repair", func() {
 			MustSucceed2(w.Write(ctx, frame(keys, 10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Sync(ctx)).To(Succeed())
-			for _, from := range []telem.TimeStamp{12, 9012} {
-				MustSucceed2(w.Write(ctx, frame(keys, stretch(from, 9000)...), nil))
+			for _, s := range [][]telem.TimeStamp{
+				stretch(12, 9000),
+				stretch(9012, 100),
+				stretch(9112, 100),
+			} {
+				MustSucceed2(w.Write(ctx, frame(keys, s...), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync(ctx)).To(Succeed())
 			}
-			Expect(w.Sync(ctx)).To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
 			commitOn(ctx, db, other, switched)
 		})
+		// The frame of the first Commit holds the Seal of the first segment, and that
+		// of
+		// the second the Create of the next, which the third Commit names.
 		breakCommits(1, 2)
 		Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
 		files := segmentIDs(data)
@@ -2535,6 +2543,60 @@ var _ = Describe("Repair", func() {
 		))
 		Expect(rep.Tails).To(ConsistOf(HaveField("Key", idx), HaveField("Key", data)))
 	})
+
+	DescribeTable("Should give an open range of data the reason that no later record "+
+		"ends it, when the repair places the stamps of its clock",
+		func(ctx SpecContext, synced bool, broken []int) {
+			capped = []cesium.Option{cesium.WithFileSizeCap(64 << 10)}
+			other := GenerateChannelKey()
+			session(ctx, func(db *cesium.DB) {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Clock:    idx,
+					Channels: keys,
+					Start:    10 * telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, frame(keys, 10, 11), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync(ctx)).To(Succeed())
+				for _, from := range []telem.TimeStamp{12, 9012} {
+					MustSucceed2(w.Write(ctx, frame(keys, stretch(from, 9000)...), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					if synced {
+						Expect(w.Sync(ctx)).To(Succeed())
+					}
+				}
+				Expect(w.Sync(ctx)).To(Succeed())
+				Expect(w.Close(ctx)).To(Succeed())
+				commitOn(ctx, db, other, switched)
+			})
+			breakCommits(broken...)
+			Expect(fs.Remove(checkpoint.Name(2))).To(Succeed())
+			files := segmentIDs(data)
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.BadFrames).To(HaveLen(len(broken)))
+			Expect(rep.Rebuilt).To(ConsistOf(SatisfyAll(
+				HaveField("Key", idx),
+				HaveField("Samples", int64(8190)),
+			)))
+			Expect(rep.Unplaced).To(HaveExactElements(SatisfyAll(
+				HaveField("Key", data),
+				HaveField("Segment", files[0]),
+				HaveField("Samples", int64(8190)),
+				HaveField("Open", BeTrue()),
+				HaveField(
+					"Reason",
+					"no later record ends it, so its count is not known",
+				),
+			)))
+			Expect(rep.Unrecovered).To(ConsistOf(
+				HaveField("Key", idx),
+				HaveField("Segment", files[1]),
+			))
+		},
+		Entry("in each gap that lists it, when each Commit has its own frame",
+			true, []int{1, 2}),
+		Entry("when two Commits share one frame", false, []int{1}),
+	)
 
 	It("Should not pair data with a clock that has two segments in its gap", func(
 		ctx SpecContext,
