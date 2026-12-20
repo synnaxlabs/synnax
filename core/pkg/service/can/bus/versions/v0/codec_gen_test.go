@@ -38,6 +38,11 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("socketcan variant", v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}),
+			Entry("kvaser variant", v0.Adapter{Variant: v0.KvaserAdapter{
+				Ean:       "test_1",
+				Serial:    3,
+				Interface: 4,
+			}}),
 		)
 	})
 	Describe("Bus", func() {
@@ -252,6 +257,18 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 func FuzzDecodeAdapter(f *testing.F) {
 	{
 		seed := v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Adapter{Variant: v0.KvaserAdapter{
+			Ean:       "test_1",
+			Serial:    3,
+			Interface: 4,
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

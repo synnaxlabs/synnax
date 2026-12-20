@@ -41,11 +41,20 @@ var _ = Describe("Bus", func() {
 		return b
 	}
 
-	It("Should keep the bus through JSON", func() {
-		var got bus.Bus
-		Expect(json.Unmarshal(MustSucceed(json.Marshal(valid)), &got)).To(Succeed())
-		Expect(got).To(Equal(valid))
-	})
+	kvaser := bus.KvaserAdapter{Ean: "73-30130-01424-4", Serial: 21728, Interface: 1}
+
+	DescribeTable(
+		"Should keep the bus through JSON",
+		func(b bus.Bus) {
+			var got bus.Bus
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(b)), &got)).To(Succeed())
+			Expect(got).To(Equal(b))
+		},
+		Entry("with a SocketCAN adapter", valid),
+		Entry("with a Kvaser adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: kvaser}
+		})),
+	)
 
 	It("Should apply the defaults", func() {
 		var got bus.Bus
@@ -72,9 +81,19 @@ var _ = Describe("Bus", func() {
 		Expect(got.Fd).To(Equal(&bus.FD{DataBitrate: 2000000}))
 	})
 
-	It("Should accept a valid bus", func() {
-		Expect(valid.Validate()).To(Succeed())
-	})
+	DescribeTable(
+		"Should accept a valid bus",
+		func(b bus.Bus) { Expect(b.Validate()).To(Succeed()) },
+		Entry("with a SocketCAN adapter", valid),
+		Entry("with a Kvaser adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: kvaser}
+		})),
+		Entry("with a virtual Kvaser adapter", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{
+				Variant: bus.KvaserAdapter{Ean: "00-00000-00000-0"},
+			}
+		})),
+	)
 
 	DescribeTable(
 		"Should reject an invalid bus",
@@ -92,6 +111,12 @@ var _ = Describe("Bus", func() {
 		Entry("with no interface", with(func(b *bus.Bus) {
 			b.Adapter = bus.Adapter{Variant: bus.SocketcanAdapter{}}
 		}), "adapter.interface"),
+		Entry("with no EAN", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: bus.KvaserAdapter{Serial: 21728}}
+		}), "adapter.ean"),
+		Entry("with an EAN that has no dashes", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: bus.KvaserAdapter{Ean: "7330130014244"}}
+		}), "EAN must be in the form 73-30130-01424-4"),
 		Entry("with a bitrate of zero", with(func(b *bus.Bus) {
 			b.Bitrate = 0
 		}), "bitrate"),

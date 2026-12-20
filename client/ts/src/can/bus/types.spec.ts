@@ -35,10 +35,28 @@ describe("busZ", () => {
     });
   });
 
+  it("should parse a bus on a Kvaser adapter", () => {
+    const adapter = {
+      backend: "kvaser",
+      ean: "73-30130-01424-4",
+      serial: 21728,
+      interface: 1,
+    } as const;
+    expect(can.bus.busZ.parse({ ...BUS, adapter }).adapter).toEqual(adapter);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["no adapter", { adapter: undefined }],
     ["an empty interface", { adapter: { backend: "socketcan", interface: "" } }],
+    [
+      "an EAN with no dashes",
+      { adapter: { backend: "kvaser", ean: "7330130014244", serial: 1, interface: 0 } },
+    ],
+    [
+      "a Kvaser adapter with no serial number",
+      { adapter: { backend: "kvaser", ean: "73-30130-01424-4", interface: 0 } },
+    ],
     ["a bitrate of zero", { bitrate: 0 }],
     ["a CAN FD data bitrate of zero", { fd: { dataBitrate: 0 } }],
     ["an unknown backend", { adapter: { backend: "pcan", interface: "can0" } }],

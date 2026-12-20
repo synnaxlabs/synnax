@@ -38,7 +38,7 @@ export interface OrderFieldZ extends OrderFieldZSchema {}
 export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-export const BACKENDS = ["socketcan"] as const;
+export const BACKENDS = ["socketcan", "kvaser"] as const;
 const backendZSchema = z.enum(BACKENDS);
 type BackendZSchema = typeof backendZSchema;
 export interface BackendZ extends BackendZSchema {}
@@ -101,17 +101,50 @@ export interface SocketcanAdapterZ extends SocketcanAdapterZSchema {}
 export const socketcanAdapterZ: SocketcanAdapterZ = socketcanAdapterZSchema;
 export interface SocketcanAdapter extends z.infer<typeof socketcanAdapterZ> {}
 
-const adapterZSchema = z.discriminatedUnion("backend", [socketcanAdapterZ]);
+const kvaserAdapterZSchema = z.object({
+  backend: z.literal("kvaser"),
+  /**
+   * ean is the product number of the adapter, as its label shows it, such as
+   * 73-30130-01424-4.
+   */
+  ean: z
+    .string()
+    .regex(
+      /^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$/u,
+      "EAN must be in the form 73-30130-01424-4",
+    ),
+  /**
+   * serial is the serial number of the adapter. 0 when the adapter has none, as a
+   * virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
+   */
+  serial: z.int().nonnegative(),
+  /**
+   * interface is the number of the CAN interface on the adapter. The first interface is
+   * 0.
+   */
+  interface: zod.uint8,
+});
+type KvaserAdapterZSchema = typeof kvaserAdapterZSchema;
+export interface KvaserAdapterZ extends KvaserAdapterZSchema {}
+/** KvaserAdapter reaches the bus through Kvaser's CANlib library on Windows. */
+export const kvaserAdapterZ: KvaserAdapterZ = kvaserAdapterZSchema;
+export interface KvaserAdapter extends z.infer<typeof kvaserAdapterZ> {}
+
+const adapterZSchema = z.discriminatedUnion("backend", [
+  socketcanAdapterZ,
+  kvaserAdapterZ,
+]);
 type AdapterZSchema = typeof adapterZSchema;
 export interface AdapterZ extends AdapterZSchema {}
 /** Adapter is the CAN adapter that the Driver opens to reach a bus. */
 export const adapterZ: AdapterZ = adapterZSchema;
-export type Adapter = SocketcanAdapter;
+export type Adapter = SocketcanAdapter | KvaserAdapter;
 
 export const ADAPTER_SCHEMAS: {
   [K in Backend]: z.ZodType<Extract<Adapter, { backend: K }>>;
 } = {
   socketcan: socketcanAdapterZ,
+  kvaser: kvaserAdapterZ,
 };
 const statusDetailsZSchema = z.object({
   /** rack is the key of the rack the bus belongs to. */
@@ -144,7 +177,7 @@ const statusDetailsZSchema = z.object({
   errorFrames: z.int().nonnegative().default(0),
   /**
    * dropped is the number of frames that the host lost since the first task on the bus
-   * started.
+   * started. An adapter that reports a loss with no count adds 1.
    */
   dropped: z.int().nonnegative().default(0),
   /**
@@ -152,6 +185,12 @@ const statusDetailsZSchema = z.object({
    * bus started. An adapter that reports a loss with no count adds 1.
    */
   overruns: z.int().nonnegative().default(0),
+  /**
+   * busLoad is the part of the bus time that frames use, in percent, as the adapter
+   * last measured it. It is unset while the adapter is closed, and when the adapter
+   * does not report it.
+   */
+  busLoad: zod.uint8.optional(),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
 export interface StatusDetailsZ extends StatusDetailsZSchema {}

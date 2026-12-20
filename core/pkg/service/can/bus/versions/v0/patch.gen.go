@@ -88,6 +88,19 @@ func (a *Adapter) Patch(c patch.Cursor) error {
 		}
 		a.Variant = v
 		return nil
+	case KvaserAdapter:
+		c, ok := c.Guard("backend", "kvaser")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "backend" {
+			return patch.Discriminator(a, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		a.Variant = v
+		return nil
 	default:
 		return patch.Absent(a, c, "backend")
 	}
@@ -98,6 +111,20 @@ func (sa *SocketcanAdapter) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "interface":
 		return patch.Value(&sa.Interface, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (ka *KvaserAdapter) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "ean":
+		return patch.Value(&ka.Ean, c.Next())
+	case "serial":
+		return patch.Value(&ka.Serial, c.Next())
+	case "interface":
+		return patch.Value(&ka.Interface, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -49,8 +49,10 @@ OrderField = Literal["name"]
 
 BACKEND_SOCKETCAN: Literal["socketcan"] = "socketcan"
 
+BACKEND_KVASER: Literal["kvaser"] = "kvaser"
 
-Backend = Literal["socketcan"]
+
+Backend = Literal["socketcan", "kvaser"]
 
 Key: TypeAlias = UUID
 
@@ -109,9 +111,18 @@ class SocketcanAdapter(BaseModel):
     interface: str = Field(min_length=1)
 
 
+class KvaserAdapter(BaseModel):
+    """Reaches the bus through Kvaser's CANlib library on Windows."""
+
+    backend: Literal["kvaser"] = "kvaser"
+    ean: str = Field(pattern="^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
+    serial: int = Field(ge=0, le=18446744073709551615)
+    interface: int = Field(ge=0, le=255)
+
+
 # Is the CAN adapter that the Driver opens to reach a bus.
 Adapter = Annotated[
-    SocketcanAdapter,
+    SocketcanAdapter | KvaserAdapter,
     Field(discriminator="backend"),
 ]
 
@@ -134,9 +145,12 @@ class StatusDetails(BaseModel):
             no node acknowledged, puts one error frame on the bus. A change of the state
             of the controller is not an error frame.
         dropped: Is the number of frames that the host lost since the first task on the
-            bus started.
+            bus started. An adapter that reports a loss with no count adds 1.
         overruns: Is the number of frames that the adapter lost since the first task on
             the bus started. An adapter that reports a loss with no count adds 1.
+        bus_load: Is the part of the bus time that frames use, in percent, as the
+            adapter last measured it. It is unset while the adapter is closed, and when
+            the adapter does not report it.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
@@ -148,6 +162,7 @@ class StatusDetails(BaseModel):
     error_frames: int = Field(default=0, ge=0, le=18446744073709551615)
     dropped: int = Field(default=0, ge=0, le=18446744073709551615)
     overruns: int = Field(default=0, ge=0, le=18446744073709551615)
+    bus_load: int | None = Field(default=None, ge=0, le=255)
 
 
 class Where(BaseModel):
