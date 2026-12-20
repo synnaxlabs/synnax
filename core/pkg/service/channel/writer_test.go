@@ -1464,8 +1464,8 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should delete a channel that an iterator reads, while the iterator "+
-					"is open",
+				"Should fail an open iterator with the key of a channel at its next call "+
+					"after the delete of the channel lands, and keep the data it read",
 				func(ctx SpecContext) {
 					ch := channel.Channel{
 						Name:        UniqueChannelName(),
@@ -1476,33 +1476,53 @@ var _ = Describe("Writer", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
+					key := uint32(ch.Key())
 					tw := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{uint32(ch.Key())},
-							Clock:    uint32(ch.Key()),
+							Channels: []cesium.ChannelKey{key},
+							Clock:    key,
 							Start:    10 * telem.SecondTS,
 						}),
 					)
 					MustSucceed2(tw.Write(ctx, telem.UnaryFrame(
-						uint32(ch.Key()),
+						key,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					), nil))
 					MustSucceed2(tw.Commit(ctx, nil))
 					Expect(tw.Close(ctx)).To(Succeed())
 					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: []cesium.ChannelKey{uint32(ch.Key())},
+						Channels: []cesium.ChannelKey{key},
 					}))
+					Expect(i.SeekFirst(ctx)).To(BeTrue())
+					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+					read := i.Value().Get(key)
+					Expect(read.Len()).To(BeEquivalentTo(3))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 					})).To(Succeed())
 					Expect(svc.NewRetrieve().
 						Where(channel.MatchKeys(ch.Key())).
 						Exists(ctx, db)).To(BeFalse())
-					Expect(i.SeekFirst(ctx)).To(BeTrue())
-					Expect(i.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
-					Expect(i.Close()).To(Succeed())
+					Eventually(func(g Gomega) {
+						g.Expect(MustSucceed(dist.Storage.TS.Keys())).
+							ToNot(ContainElement(
+								SatisfyAll(
+									HaveField("Key", key),
+									HaveField("Deleted", BeFalse()),
+								),
+							))
+					}).Should(Succeed())
+					Expect(i.SeekFirst(ctx)).To(BeFalse())
+					Expect(i.Close()).To(SatisfyAll(
+						MatchError(cesium.ErrChannelNotFound),
+						MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
+					))
+					Expect(read.Series[0]).To(MatchSeriesDataV(
+						10*telem.SecondTS,
+						11*telem.SecondTS,
+						12*telem.SecondTS,
+					))
 				},
 			)
 		})
