@@ -493,7 +493,7 @@ public:
         const auto sent = this->tag++;
         {
             std::lock_guard lock(this->adapter->mu);
-            this->channel.sends.emplace(sent, frame);
+            this->channel.sends.insert_or_assign(sent, frame);
         }
         const auto index = static_cast<std::uint8_t>(this->props.interface);
         encode_transfer(frame, index, sent, this->transfer);

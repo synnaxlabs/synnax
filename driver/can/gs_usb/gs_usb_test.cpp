@@ -621,6 +621,23 @@ TEST_F(GsUSBTest, SendsFramesPastEndOfTags) {
         ASSERT_EQ(frames[i].data[0], static_cast<std::uint8_t>(i));
 }
 
+/// @brief it should give back the frame it sent, and not an earlier one with the same
+/// tag that the adapter lost.
+TEST_F(GsUSBTest, GivesSentFrameAfterLostEcho) {
+    const auto port = this->open();
+    this->edit([](Adapter &a) { a.echoes = false; });
+    ASSERT_NIL(port->write(can::testutil::data_frame(0x123, {1}), SOON));
+    this->edit([](Adapter &a) { a.echoes = true; });
+    for (int i = 0; i < 255; i++)
+        ASSERT_NIL(port->write(can::testutil::data_frame(0x123, {2}), TIMEOUT));
+    ASSERT_EQ(this->drained(*port).frames.size(), 255U);
+    ASSERT_NIL(port->write(can::testutil::data_frame(0x123, {3}), TIMEOUT));
+    EXPECT_EQ(
+        contract::payloads(this->drained(*port).frames),
+        (std::vector<std::vector<std::uint8_t>>{{3}})
+    );
+}
+
 /// @brief it should run two buses on the channels of one adapter, and keep one through
 /// the close and the open of the other.
 TEST_F(GsUSBTest, SharesAdapterBetweenChannels) {
