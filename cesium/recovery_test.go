@@ -583,6 +583,7 @@ var _ = Describe("Recovery", func() {
 
 	It("Should open a head that names parts, keep them at the next switch, and remove "+
 		"a part that no head names", func(ctx SpecContext) {
+		const logSize = 8 * log.MinDeleteReserve
 		open := func() *cesium.DB {
 			GinkgoHelper()
 			return MustSucceed(cesium.Open(
@@ -590,7 +591,8 @@ var _ = Describe("Recovery", func() {
 				"",
 				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithPointerLog(),
-				cesium.WithLogFileSize(minLogFileSize),
+				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
+				cesium.WithLogFileSize(logSize),
 				cesium.WithFileSizeCap(16*telem.Byte),
 			))
 		}
@@ -660,7 +662,7 @@ var _ = Describe("Recovery", func() {
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
 			DB:         h.DB,
-			LogSize:    minLogFileSize,
+			LogSize:    logSize,
 			OnPrepared: func(uint64, error) {},
 			OnFailed:   func(_ uint64, err error) { failed <- err },
 			Executor:   func(f func()) { go f() },
