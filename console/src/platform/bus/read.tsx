@@ -36,11 +36,6 @@ export type ReadSchemas<Config extends z.ZodType<ReadConfig> = z.ZodType<ReadCon
 
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
-const useRedeployTooltip = () => {
-  const entries = PForm.useFieldValue(ENTRIES);
-  return ICD.useRedeployTooltip(entries.map(({ icd }) => icd));
-};
-
 export interface CreateReadParams<
   D extends FormDevice,
   Config extends ConfigZ<ReadConfig>,
@@ -74,6 +69,15 @@ export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConf
       />
     </ICD.RequireIdentifier>
   );
+  const { useRedeployDevice } = device;
+  const useRedeployTooltip = () => {
+    const entries = PForm.useFieldValue(ENTRIES);
+    const redeployDevice = useRedeployDevice();
+    return ICD.useRedeployTooltip(
+      entries.map(({ icd }) => icd),
+      redeployDevice,
+    );
+  };
   return createForm({
     device,
     schemas,

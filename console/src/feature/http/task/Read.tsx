@@ -894,7 +894,11 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
 const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
-  return ICD.useRedeployTooltip(endpoints.filter(readsICD).map(({ icd }) => icd));
+  const server = Server.useRedeployDevice();
+  return ICD.useRedeployTooltip(
+    endpoints.filter(readsICD).map(({ icd }) => icd),
+    server,
+  );
 };
 
 export const Read = Task.wrapForm({

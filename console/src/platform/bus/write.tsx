@@ -37,11 +37,6 @@ export type WriteSchemas<
 
 const TARGETS = deep.path<{ config: { targets: bus.WriteTarget[] } }>().config.targets;
 
-const useRedeployTooltip = () => {
-  const targets = PForm.useFieldValue(TARGETS);
-  return ICD.useRedeployTooltip(targets.map(({ icd }) => icd));
-};
-
 export interface CreateWriteParams<
   D extends FormDevice,
   Config extends ConfigZ<WriteConfig>,
@@ -68,6 +63,15 @@ export const createWrite = <D extends FormDevice, Config extends ConfigZ<WriteCo
       />
     </ICD.RequireIdentifier>
   );
+  const { useRedeployDevice } = device;
+  const useRedeployTooltip = () => {
+    const targets = PForm.useFieldValue(TARGETS);
+    const redeployDevice = useRedeployDevice();
+    return ICD.useRedeployTooltip(
+      targets.map(({ icd }) => icd),
+      redeployDevice,
+    );
+  };
   return createForm({
     device,
     schemas,

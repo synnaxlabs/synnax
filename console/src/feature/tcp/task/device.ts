@@ -11,6 +11,7 @@ import { tcp } from "@synnaxlabs/client";
 
 import { Server } from "@/feature/tcp/server";
 import type { Bus } from "@/platform/bus";
+import { ICD } from "@/platform/icd";
 
 /** What the bus task forms need from the TCP server module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> = {
@@ -20,4 +21,5 @@ export const DEVICE: Bus.DeviceModule<ReturnType<typeof Server.useConfigured>> =
   useConnectModal: Server.useConnectModal,
   useNoneSelected: Server.useNoneSelected,
   Select: Server.Select,
+  useRedeployDevice: ICD.createUseRedeployDevice("server", Server.useRetrieve),
 };

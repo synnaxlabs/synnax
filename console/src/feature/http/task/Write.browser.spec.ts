@@ -206,19 +206,19 @@ describe("Write", () => {
     });
   });
 
-  it("should name the ICD of each endpoint that sends a message in the redeploy tooltip", async () => {
+  it("should name the server and the ICD of each endpoint that sends a message in the redeploy tooltip", async () => {
     const field = createField("open", "boolean");
     const [first, second] = await Promise.all(
       [0, 1].map(async () => await createFormat([field])),
     );
-    const { draft } = await renderWrite([
+    const { draft, httpServer } = await renderWrite([
       createEndpoint("a", "/a", first.ic, first.message, [field]),
       { ...http.writeEndpointZ.parse({}), key: "b", path: "/b" },
       createEndpoint("c", "/c", second.ic, second.message, [field]),
     ]);
     await reportTaskRunning(client, draft, "stale");
     await expectRedeployTooltip(
-      `This task or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
+      `This task, the server ${httpServer.name}, or the ICDs ${first.ic.name} and ${second.ic.name} changed since deploy. Redeploy to apply.`,
     );
   });
 

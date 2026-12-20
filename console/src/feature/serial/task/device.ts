@@ -11,6 +11,7 @@ import { serial } from "@synnaxlabs/client";
 
 import { Port } from "@/feature/serial/port";
 import type { Bus } from "@/platform/bus";
+import { ICD } from "@/platform/icd";
 
 /** What the bus task forms need from the serial port module. */
 export const DEVICE: Bus.DeviceModule<ReturnType<typeof Port.useConfigured>> = {
@@ -20,4 +21,5 @@ export const DEVICE: Bus.DeviceModule<ReturnType<typeof Port.useConfigured>> = {
   useConnectModal: Port.useConnectModal,
   useNoneSelected: Port.useNoneSelected,
   Select: Port.Select,
+  useRedeployDevice: ICD.createUseRedeployDevice("port", Port.useRetrieve),
 };
