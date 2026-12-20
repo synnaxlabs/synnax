@@ -29,9 +29,9 @@ import (
 const readIndex = 100
 
 // benchmarkRead ingests one series of samples for each of readers channels per cycle,
-// fires one on node per channel, and clears the reads. When indexed, the channels share
-// one index, and each cycle also ingests one time series on it.
-func benchmarkRead(b *testing.B, readers, samples int, indexed bool) {
+// fires one on node per channel when fire is true, and clears the reads. When indexed,
+// the channels share one index, and each cycle also ingests one time series on it.
+func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
 	b.Helper()
 	ctx := context.Background()
 	var (
@@ -124,12 +124,14 @@ func benchmarkRead(b *testing.B, readers, samples int, indexed bool) {
 			fr.SetRawSeriesAt(i, ser)
 		}
 		s.Ingest(fr)
-		for _, source := range sources {
-			source.Next(nodeCtx)
+		if fire {
+			for _, source := range sources {
+				source.Next(nodeCtx)
+			}
 		}
 		s.ClearReads()
 	}
-	if emitted != cycles*readers {
+	if fire && emitted != cycles*readers {
 		b.Fatalf(
 			"emitted %d outputs in %d cycles of %d readers",
 			emitted,
@@ -145,7 +147,7 @@ func BenchmarkReadByIndex(b *testing.B) {
 			b.Run(
 				fmt.Sprintf("readers=%d/samples=%d", readers, samples),
 				func(b *testing.B) {
-					benchmarkRead(b, readers, samples, true)
+					benchmarkRead(b, readers, samples, true, true)
 				},
 			)
 		}
@@ -155,7 +157,15 @@ func BenchmarkReadByIndex(b *testing.B) {
 func BenchmarkReadNoIndex(b *testing.B) {
 	for _, samples := range []int{1, 1000} {
 		b.Run(fmt.Sprintf("samples=%d", samples), func(b *testing.B) {
-			benchmarkRead(b, 1, samples, false)
+			benchmarkRead(b, 1, samples, false, true)
+		})
+	}
+}
+
+func BenchmarkIngestAndClearReads(b *testing.B) {
+	for _, readers := range []int{1, 8} {
+		b.Run(fmt.Sprintf("readers=%d", readers), func(b *testing.B) {
+			benchmarkRead(b, readers, 1, true, false)
 		})
 	}
 }
