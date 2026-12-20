@@ -138,7 +138,8 @@ func (w *logWriter) planMoves(ctx context.Context) error {
 		return err
 	}
 	// The move syncs w with the lock held, so a sync of w in progress lands here.
-	return w.awaitFlight()
+	w.awaitFlight()
+	return nil
 }
 
 // waitPieces waits with the lock released until the stamps of pieces are durable on
