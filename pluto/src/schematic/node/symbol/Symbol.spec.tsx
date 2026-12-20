@@ -1027,7 +1027,7 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector(FILLED)).not.toBeNull());
   });
 
-  it("should draw the preview of a valve with no source in its color, not muted", async () => {
+  it("should draw the preview of a valve with no source in its color", async () => {
     const { container } = render(
       <LocalWrapper>
         <Node.REGISTRY.symbol.Preview

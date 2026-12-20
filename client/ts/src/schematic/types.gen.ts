@@ -32,13 +32,6 @@ import { project } from "@/project";
 import { resource } from "@/resource";
 import { symbol } from "@/schematic/symbol";
 
-export const GLOWS = ["off", "flowing", "changing"] as const;
-const glowZSchema = z.enum(GLOWS);
-type GlowZSchema = typeof glowZSchema;
-export interface GlowZ extends GlowZSchema {}
-export const glowZ: GlowZ = glowZSchema;
-export type Glow = z.infer<typeof glowZ>;
-
 export const FLEX_ALIGNMENTS = ["start", "center", "end", "stretch"] as const;
 const flexAlignmentZSchema = z.enum(FLEX_ALIGNMENTS);
 type FlexAlignmentZSchema = typeof flexAlignmentZSchema;
@@ -491,7 +484,6 @@ const segmentedEdgeConfigZSchema = stalenessConfigZ.extend({
   bends: spatial.xyZ.array().default(() => []),
   label: edgeLabelZ.prefault({}),
   states: stateBindingZ.array().default(() => []),
-  glow: glowZ.default("changing"),
 });
 type SegmentedEdgeConfigZSchema = typeof segmentedEdgeConfigZSchema;
 export interface SegmentedEdgeConfigZ extends SegmentedEdgeConfigZSchema {}

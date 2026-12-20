@@ -551,11 +551,7 @@ const joinable = (node: string, pipes: schematic.Edge[]): boolean => {
 const continuous = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const x = a.config;
   const y = b.config;
-  if (
-    x.glow !== y.glow ||
-    x.stalenessTimeout !== y.stalenessTimeout ||
-    x.states.length !== y.states.length
-  )
+  if (x.stalenessTimeout !== y.stalenessTimeout || x.states.length !== y.states.length)
     return false;
   const reversed = (a.source.node === node) === (b.source.node === node);
   return x.states.every((state) => {

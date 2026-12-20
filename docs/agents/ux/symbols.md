@@ -73,7 +73,12 @@
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
-  the level, or darker where the level is already light.
+  the level, or darker where the level is already light. With its level color on Auto,
+  the line draws in the wall color.
+- A vessel shows its medium. A tank or cylinder with no fill color tints its inside in
+  the wall color at 10%, over an opaque ground, as a pipe at rest does. With its level
+  color on Auto, a tank's level fills at 65% of the wall color, opaque. A color that a
+  person picks draws as picked, and a picked fill draws under a live level.
 
 ## Live lines
 
@@ -82,15 +87,18 @@
   State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
   With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
   electric signal and connection take Rate. Data takes Messages.
-- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
-  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
+  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
+  stops motion. The tint eases between values over 250 ms.
+- A line keeps the color its user picked in every state: with no flow, empty, stale, or
+  with no data. A missing reading or a deleted channel clears the tint and the marks. A
+  badge at the middle of the line says why: stale, unknown, or "Deleted channel".
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
 - A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
-  while the line moves. Off removes it.
+  motion holds the marks still. A line has no glow.
 
 ## Line parts
 
@@ -159,12 +167,12 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
-  unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
-  state has no source draws hollow in its color, a normally open valve too, so it reads
-  as neither open nor shut. Its Default field shows no entry, and an entry that a person
-  picks there draws instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
+  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
+  or stale badge shows that the data is lost. A built-in valve whose state has no source
+  draws hollow in its color, a normally open valve too, so it reads as neither open nor
+  shut. Its Default field shows no entry, and an entry that a person picks there draws
+  instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -187,9 +195,13 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
-  line gray with an empty casing, unless its stopped state has a color of its own. An
-  ejector's jet shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
+  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
+  shows only while it runs.
+- Outside the ISO set, no line or part that takes its user's color turns gray for its
+  state, because gray would replace that color. Filled and empty show open and shut,
+  running and stopped, or on and off. The stale and unknown badges show lost data. A
+  part that never takes the user's color, such as a lamp, may rest in gray.
 
 ## Sensors
 
@@ -211,7 +223,8 @@
   middle with the value.
 - A process or position switch reads the switch enumeration and takes no command. A
   process switch's contact is open while normal and closed when tripped. A position
-  switch's light is lit while made. Both take the color of the state's entry.
+  switch's light is an outline that fills while made. Both take the color of the state's
+  entry.
 - Impulse tubes, a current sensor's wire, the fitting under a sensor, and the display
   bar take the node's color. Nothing else on a sensor does.
 - An instrument bubble is the tag form of ISA 5.1: the head's housing grown to hold the
@@ -282,7 +295,7 @@
 - A residual gas analyzer, a bake-out heater, a temperature stage, a heat switch, and a
   dilution unit read the switch enumeration and click to turn on and off. While on, a
   heater draws in the brightest ink, the analyzer's filament glows and its spectrum
-  lights, and helium fills a heat switch's gap and its capillary.
+  lights, and helium fills a heat switch's gap. Its capillary keeps the node's color.
 - A superconducting magnet reads the switch enumeration with no command. While it
   carries current, its field shows and its persistent switch's heater is lit.
 - A vacuum gauge holds its reading in a number state. Its display lights from the left
@@ -327,8 +340,8 @@
   meter sets its own ports, so a change to or from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
-- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
-  the node's color. Steel is in the sensors' grays.
+- The medium tints a meter's bore at 10%, as it tints a pipe's bore at rest, and the
+  walls take the node's color. Steel is in the sensors' grays.
 - A meter has no flange face of its own. A flanged pipe draws the whole flange at a
   meter, just past the fillets of its spool, as it does at every symbol but a valve.
 - `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
@@ -348,7 +361,7 @@
 - Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
   5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
   gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
-  spiral's winding) tints its bore at 28%, as a pipe does.
+  spiral's winding) tints its bore at 10%, as a pipe at rest does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
 - A plate and frame exchanger flanges its four ports itself, as the board draws them.
@@ -432,16 +445,17 @@
   a handle.
 - Where the board tints the two sides of a converter or a transformer in two media, both
   take the node's color until color inheritance arrives.
-- A device reads the switch enumeration, on while energized, and takes no command. While
-  on, the marks and words in its window and a converter's tint take the color of its
-  state, and a fan's blades draw in the theme's brightest ink. While off, the marks are
-  gray l7. Fans stay still until a rate state can turn them.
+- A device reads the switch enumeration, on while energized, and takes no command. The
+  marks and words in its window take the color of its state, on or off. While on, the
+  window, or a power meter's face, tints at 22% of that color, and a fan's blades draw
+  in the theme's brightest ink. While off, the window has no tint. Fans stay still until
+  a rate state can turn them.
 - A contactor and a circuit breaker take Turn off and Turn on and a click, as a valve
   does, and are on while closed. A disconnect switch is worked by hand and only reports.
-  Closed, a blade lies on its axis and its qualifier is lit. Open, the blade swings up
-  32° and the load side is dead, in gray l6. A contactor's coil fills in the brightest
-  ink while on, as a valve's actuator fills.
-- A fuse is on while blown: its element parts at its neck and its load side is dead.
+  Closed, a blade lies on its axis. Open, the blade swings up 32°. Both sides keep the
+  node's color. A contactor's coil fills in the brightest ink while on, as a valve's
+  actuator fills.
+- A fuse is on while blown: its element parts at its neck and keeps its color.
 - A battery holds its state of charge in a number state. Its charge fills from the left
   over the state's range, and the line along its front moves with it. Its negative end,
   positive terminal, and sense harness are handles. A cycler has its AC side on the left
@@ -800,7 +814,7 @@
   scale on the screen. Handles keep their size up to 100% and grow with the square root
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
-  size.
+  size. The grid draws under every fill, so a tank or a group box covers it.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
