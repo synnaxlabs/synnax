@@ -262,7 +262,7 @@ func list(w io.Writer, rep cesium.Report) error {
 		len(rep.BadFiles), func(i int) []any {
 			return []any{rep.BadFiles[i].File, rep.BadFiles[i].Reason}
 		})
-	t.add("Data loaded from parts older than the logs",
+	t.add("Channels whose deleted samples can be back",
 		"CHANNEL\tSEGMENTS\tTIME RANGE", len(rep.Revived), func(i int) []any {
 			r := rep.Revived[i]
 			return []any{r.Key, r.Segments, timeRange(r.TimeRange)}
