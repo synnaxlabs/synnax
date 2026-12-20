@@ -3308,6 +3308,52 @@ describe("MQTT read form", () => {
     );
   });
 
+  it("should not give the index to the old time field when it reads again", async () => {
+    const sent = createTimeField("sent_at");
+    const logged = createTimeField("logged_at");
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({
+      fields: [temperature, sent, logged],
+      time: logged.key,
+      bound: { [temperature.key]: 0, [logged.key]: 0 },
+    });
+    // An MQTT deploy never stores the pointer of the time field, so the spec stores the
+    // index at /sent_at.
+    const index = await createTimeChannel();
+    const { container, draft } = await renderRead({
+      entries: [entry],
+      properties: {
+        read: {
+          [`${TOPIC}#${entry.messages[0].message}`]: {
+            channels: { "/sent_at": index.key },
+          },
+        },
+      },
+    });
+    const retrieveMessage = async () =>
+      plainOf((await retrieveEntries(draft.key))[0]).messages[0];
+    const retrieveChannel = async (field: string) => {
+      const { bindings } = await retrieveMessage();
+      const key = bindings.find((b) => b.field === field)?.channel ?? 0;
+      return await client.channels.retrieve(key);
+    };
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
+    const read = await waitFor(async () => {
+      const { bindings } = await retrieveMessage();
+      const binding = bindings.find((b) => b.field === sent.key);
+      assertDefined(binding, "sent_at is not read");
+      return binding;
+    });
+    expect(read.channel).not.toBe(index.key);
+    await deploy(container, draft.key);
+    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+    expect((await retrieveChannel(logged.key)).key).toBe(index.key);
+    fireEvent.click(await screen.findByRole("button", { name: "Arrival time" }));
+    await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
+    await deploy(container, draft.key);
+    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+  });
+
   describe("messages", () => {
     it("should list each message of a topic that reads several, with its fields", async () => {
       const entry = await createEntry({

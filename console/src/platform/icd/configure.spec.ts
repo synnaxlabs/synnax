@@ -525,6 +525,28 @@ describe("planMessage", () => {
     expect(state).not.toBe(shared.key);
   });
 
+  it("should leave the index of a stored channel that another message writes", async () => {
+    const prefix = uniqueName("src");
+    const index = await createIndex(`${prefix}_time`);
+    const temp = await client.channels.create({
+      name: `${prefix}_temp`,
+      dataType: "float64",
+      index: index.key,
+    });
+    const bound = createBound({ flow: 0 });
+    const plan = await planMessage(
+      bound,
+      prefix,
+      { channels: { "/flow": temp.key } },
+      new Set([temp.key]),
+    );
+    await ICD.applyMessage(client, bound, plan);
+    const [{ channel }] = bound.source.messages[0].bindings;
+    const flow = await client.channels.retrieve(channel);
+    expect(flow.index).not.toBe(0);
+    expect(flow.index).not.toBe(index.key);
+  });
+
   describe("a time field", () => {
     const createTimestamp = async (name: string, index: channel.Channel) =>
       await client.channels.create({ name, dataType: "timestamp", index: index.key });
@@ -711,6 +733,28 @@ describe("planMessage", () => {
       expect(sent.key).not.toBe(index.key);
       expect(sent.isIndex).toBe(false);
       expect(sent.index).toBe(index.key);
+      expect(plan.channels.newIndex).toBeUndefined();
+    });
+
+    it("should give the new time field the index stored only for the former one", async () => {
+      const prefix = uniqueName("src");
+      const index = await createIndex(`${prefix}_sent_at`);
+      const bound = createBound(
+        { temp: 0, sent_at: 0, logged_at: 0 },
+        "logged_at",
+        undefined,
+        ["sent_at"],
+      );
+      const [, sentAt, loggedAt] = bound.fields;
+      const { read, plan } = await deploy(rebind(bound), prefix, {
+        channels: { "/sent_at": index.key },
+      });
+      const channels = await retrieveBindings(read);
+      const bindingOf = (key: string) =>
+        channels[read.bindings.findIndex(({ field }) => field === key)];
+      expect(bindingOf(loggedAt.key).key).toBe(index.key);
+      expect(bindingOf(sentAt.key).isIndex).toBe(false);
+      expect(bindingOf(sentAt.key).index).toBe(index.key);
       expect(plan.channels.newIndex).toBeUndefined();
     });
 
