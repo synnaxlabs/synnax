@@ -138,6 +138,21 @@ TEST(SocketCAN, OpenRefusesMissingInterface) {
     ASSERT_OCCURRED_AS_P(Backend().open(props("nocan99")), MISSING_ERROR);
 }
 
+/// @brief it should refuse a bus whose adapter belongs to another backend.
+TEST(SocketCAN, OpenRefusesKvaserAdapter) {
+    auto bus = props();
+    bus.adapter = synnax::can::bus::KvaserAdapter{.ean = "73-30130-01424-4"};
+    const auto [port, err] = Backend().open(bus);
+    EXPECT_EQ(port, nullptr);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "This Driver opens SocketCAN interfaces, but the bus uses Kvaser "
+        "73-30130-01424-4 CH 1. Edit the bus, and pick an interface that this Driver "
+        "finds."
+    );
+}
+
 /// @brief it should return the error of the kernel when it restarts an interface that
 /// the host does not have.
 TEST(SocketCAN, RestartOfMissingInterfaceFails) {

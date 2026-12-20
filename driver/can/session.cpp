@@ -25,9 +25,9 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/adapter.h"
 #include "driver/can/frame.h"
 #include "driver/can/joiner.h"
-#include "driver/can/link.h"
 #include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/status.h"
@@ -338,6 +338,7 @@ void Session::observe(const Batch &batch) {
         details.tx_errors = errors->tx;
         details.rx_errors = errors->rx;
     }
+    details.bus_load = health.bus_load;
     details.error_frames += batch.error_frames;
     details.dropped += batch.dropped;
     details.overruns += batch.overruns;
@@ -419,7 +420,7 @@ Sessions::acquire(const synnax::can::bus::Bus &bus, const Report &report) {
                 ),
             };
         if (session == nullptr) {
-            const auto &name = interface_name(bus);
+            const auto name = describe(bus.adapter);
             auto [claim, holder] = bus::Holders::take(
                 this->interfaces,
                 name,

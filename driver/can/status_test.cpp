@@ -92,19 +92,18 @@ TEST(BusStatus, DescribesErrorActive) {
             .state = synnax::can::bus::STATE_ERROR_ACTIVE,
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Connected",
-            .description = "The Driver reaches the bus through the SocketCAN interface "
-                           "can0.",
+            .description = "The Driver reaches the bus through interface can0.",
         }
     );
     EXPECT_EQ(
         description(TimeSource::HOST),
-        "The Driver reaches the bus through the SocketCAN interface can0. Frame times "
-        "come from the clock of the host."
+        "The Driver reaches the bus through interface can0. Frame times come from the "
+        "clock of the host."
     );
     EXPECT_EQ(
         description(TimeSource::ADAPTER),
-        "The Driver reaches the bus through the SocketCAN interface can0. Frame times "
-        "come from the clock of the adapter."
+        "The Driver reaches the bus through interface can0. Frame times come from the "
+        "clock of the adapter."
     );
 }
 
@@ -270,6 +269,20 @@ protected:
         s.details.dropped = dropped;
         return s;
     }
+
+    /// @returns the status of the bus with the bus load load, in percent.
+    [[nodiscard]] synnax::can::bus::Status
+    loaded(const std::optional<std::uint8_t> load) const {
+        auto s = this->status(ErrorState::ACTIVE);
+        s.details.bus_load = load;
+        return s;
+    }
+
+    /// @brief updates the reporter with s once the limit on counts has passed.
+    void update_later(const synnax::can::bus::Status &s) {
+        this->time += COUNTS_PERIOD.chrono();
+        this->reporter.update(s);
+    }
 };
 }
 
@@ -321,5 +334,63 @@ TEST_F(ReporterTest, TimesCountsFromLastReport) {
     this->reporter.update(this->status(ErrorState::PASSIVE, 2));
     ASSERT_EQ(this->reports.size(), 3U);
     ASSERT_EQ(this->reports[2].details.dropped, 2U);
+}
+
+/// @brief it should report a bus load that alone changes only once it is LOAD_STEP away
+/// from the last one it reported, up or down.
+TEST_F(ReporterTest, ReportsBusLoadByStep) {
+    this->reporter.update(this->loaded(40));
+    for (const std::uint8_t load: {41, 44, 36, 44})
+        this->update_later(this->loaded(load));
+    ASSERT_EQ(this->reports.size(), 1U);
+    this->update_later(this->loaded(45));
+    ASSERT_EQ(this->reports.size(), 2U);
+    EXPECT_EQ(this->reports[1].details.bus_load, 45);
+    this->update_later(this->loaded(41));
+    ASSERT_EQ(this->reports.size(), 2U);
+    this->update_later(this->loaded(40));
+    ASSERT_EQ(this->reports.size(), 3U);
+    EXPECT_EQ(this->reports[2].details.bus_load, 40);
+}
+
+/// @brief it should report the first bus load that the adapter gives, and that it gives
+/// none any more.
+TEST_F(ReporterTest, ReportsBusLoadThatStartsAndStops) {
+    this->reporter.update(this->loaded(std::nullopt));
+    this->update_later(this->loaded(0));
+    ASSERT_EQ(this->reports.size(), 2U);
+    EXPECT_EQ(this->reports[1].details.bus_load, 0);
+    this->update_later(this->loaded(std::nullopt));
+    ASSERT_EQ(this->reports.size(), 3U);
+    EXPECT_EQ(this->reports[2].details.bus_load, std::nullopt);
+}
+
+/// @brief it should report a large change of the bus load no more than once a second.
+TEST_F(ReporterTest, ReportsBusLoadOncePerSecond) {
+    this->reporter.update(this->loaded(10));
+    this->time += std::chrono::milliseconds(900);
+    this->reporter.update(this->loaded(90));
+    ASSERT_EQ(this->reports.size(), 1U);
+    this->time += std::chrono::milliseconds(100);
+    this->reporter.update(this->loaded(90));
+    ASSERT_EQ(this->reports.size(), 2U);
+}
+
+/// @brief it should give the latest bus load in a report of another change, and measure
+/// the next step from it.
+TEST_F(ReporterTest, ReportsSmallBusLoadChangeWithOtherChanges) {
+    this->reporter.update(this->loaded(40));
+    auto dropped = this->loaded(43);
+    dropped.details.dropped = 1;
+    this->update_later(dropped);
+    ASSERT_EQ(this->reports.size(), 2U);
+    EXPECT_EQ(this->reports[1].details.bus_load, 43);
+    auto next = dropped;
+    next.details.bus_load = 46;
+    this->update_later(next);
+    ASSERT_EQ(this->reports.size(), 2U);
+    next.details.bus_load = 48;
+    this->update_later(next);
+    ASSERT_EQ(this->reports.size(), 3U);
 }
 }

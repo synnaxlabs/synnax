@@ -62,6 +62,9 @@ struct Health {
     /// @brief errors holds the error counters, or nothing when the adapter does not
     /// report them.
     std::optional<ErrorCounters> errors;
+    /// @brief bus_load is the part of the bus time that frames use, in percent, or
+    /// nothing when the adapter does not report it.
+    std::optional<std::uint8_t> bus_load;
 
     bool operator==(const Health &) const = default;
 };
@@ -71,7 +74,8 @@ struct Batch {
     /// @brief frames is the frames that arrived, in order.
     std::vector<Frame> frames;
     /// @brief dropped is the number of frames that the host dropped since the last
-    /// read, because they arrived faster than the port read them.
+    /// read, because they arrived faster than the port read them. An adapter that
+    /// reports a loss with no count adds 1.
     std::size_t dropped = 0;
     /// @brief overruns is the number of frames that the adapter lost since the last
     /// read. An adapter that reports a loss with no count adds 1.

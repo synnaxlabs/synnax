@@ -379,6 +379,26 @@ TEST_F(SessionsTest, RefusesSecondBusOnInterface) {
     ASSERT_NIL_P(this->open(other));
 }
 
+/// @brief it should tell the interfaces of one Kvaser adapter apart, and refuse a
+/// second bus on one of them.
+TEST_F(SessionsTest, RefusesSecondBusOnKvaserInterface) {
+    synnax::can::bus::KvaserAdapter adapter{.ean = "73-30130-01424-4", .serial = 7};
+    this->bus.adapter = adapter;
+    const auto session = this->acquire();
+    auto other = props("brakes");
+    other.adapter = adapter;
+    const auto err = this->open(other).second;
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "The CAN bus 'engine' has interface Kvaser 73-30130-01424-4 SN 7 CH 1 open. "
+        "Two buses cannot share one interface. Change the interface of one of them."
+    );
+    adapter.interface = 1;
+    other.adapter = adapter;
+    ASSERT_NIL_P(this->open(other));
+}
+
 /// @brief it should open buses on other interfaces at once.
 TEST_F(SessionsTest, OpensBusesOnOtherInterfaces) {
     const auto session = this->acquire();
@@ -485,7 +505,8 @@ TEST_F(SessionsTest, DoublesBackoffAfterEachFailedOpen) {
 }
 
 /// @brief it should report each state of the controller as the status of the bus, with
-/// its error counters, and as connected unless the controller left the bus.
+/// its error counters and its bus load, and as connected unless the controller left the
+/// bus.
 TEST_F(SessionsTest, ReportsEachStateOfController) {
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
@@ -500,11 +521,13 @@ TEST_F(SessionsTest, ReportsEachStateOfController) {
             {.health = Health{
                  .state = state,
                  .errors = ErrorCounters{.tx = 130, .rx = 12},
+                 .bus_load = 37,
              }}
         );
         ASSERT_EVENTUALLY_EQ(this->statuses.last().details.state, name);
         ASSERT_EQ(this->statuses.last().details.tx_errors, 130);
         ASSERT_EQ(this->statuses.last().details.rx_errors, 12);
+        ASSERT_EQ(this->statuses.last().details.bus_load, 37);
         ASSERT_EQ(
             this->statuses.last().details.connected,
             state != ErrorState::BUS_OFF
@@ -531,8 +554,30 @@ TEST_F(SessionsTest, ReportsCountsOncePerSecond) {
     ASSERT_EQ(details.error_frames, 30U);
 }
 
+/// @brief it should report the bus load that alone changes once it moves by LOAD_STEP,
+/// and keep the latest one for the next report.
+TEST_F(SessionsTest, ReportsBusLoadByStep) {
+    const auto session = this->acquire();
+    this->settle(session);
+    const auto load = [this](const std::uint8_t percent, const std::size_t dropped) {
+        this->clock.advance(x::telem::SECOND);
+        this->backend->push(
+            {.dropped = dropped, .health = Health{.bus_load = percent}}
+        );
+    };
+    load(40, 0);
+    ASSERT_EVENTUALLY_TRUE(this->statuses.last().details.bus_load == 40);
+    const auto reports = this->statuses.count();
+    load(44, 0);
+    this->settle(session);
+    ASSERT_EQ(this->statuses.count(), reports);
+    load(43, 1);
+    ASSERT_EVENTUALLY_EQ(this->statuses.count(), reports + 1);
+    ASSERT_EQ(this->statuses.last().details.bus_load, 43);
+}
+
 /// @brief it should report the bus as closed when the last task releases it, with the
-/// counts of the session and no error counters.
+/// counts of the session, no error counters, and no bus load.
 TEST_F(SessionsTest, ReportsClosedBusWhenLastTaskReleases) {
     auto session = this->acquire();
     auto other = this->acquire();
@@ -541,6 +586,7 @@ TEST_F(SessionsTest, ReportsClosedBusWhenLastTaskReleases) {
          .health = Health{
              .state = ErrorState::WARNING,
              .errors = ErrorCounters{.tx = 100},
+             .bus_load = 37,
          }}
     );
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Bus errors");
@@ -553,6 +599,7 @@ TEST_F(SessionsTest, ReportsClosedBusWhenLastTaskReleases) {
     ASSERT_FALSE(last.details.connected);
     ASSERT_EQ(last.details.dropped, 4U);
     ASSERT_EQ(last.details.tx_errors, std::nullopt);
+    ASSERT_EQ(last.details.bus_load, std::nullopt);
 }
 
 /// @brief it should drop the closed report of a session that comes after the reports of

@@ -47,6 +47,7 @@
 
 #include "x/cpp/telem/telem.h"
 
+#include "driver/can/adapter.h"
 #include "driver/can/error_frame.h"
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
@@ -745,6 +746,8 @@ std::pair<std::vector<Interface>, x::errors::Error> Backend::list() {
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
 Backend::open(const synnax::can::bus::Bus &props) {
+    if (!std::holds_alternative<synnax::can::bus::SocketcanAdapter>(props.adapter))
+        return {nullptr, wrong_backend(props, "SocketCAN interfaces")};
     const auto &port = interface_name(props);
     const auto [l, link_err] = this->calls.link(port);
     if (link_err) return {nullptr, link_err};
