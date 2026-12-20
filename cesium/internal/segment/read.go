@@ -84,7 +84,7 @@ func (rd *Reader) UseCache(use bool) { rd.cacheOff = !use }
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
 // shorter than s.Length returns an error that wraps place.ErrCorrupt. Read checks each
 // block of a bare segment against its Checks, and reads a bare segment with no Checks
-// as ReadStored does.
+// as Reader.ReadStored does.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	if s.Bare && s.Checks == nil {
 		return rd.ReadStored(r, s, p, off)
@@ -116,7 +116,8 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 }
 
 // Stamp returns stamp i of the samples of s, a clock segment in r, that start at stream
-// offset off. It reads the stamp through rd as Read does, or as ReadStored does when rd
+// offset off. It reads the stamp through rd as Read does, or as Reader.ReadStored does
+// when rd
 // is nil. It decodes the stamp of a version 2 segment through rd, which must not be
 // nil.
 func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
@@ -136,10 +137,10 @@ func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, e
 }
 
 // read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
-// does, or as ReadStored does when rd is nil.
+// does, or as Reader.ReadStored does when rd is nil.
 func (s *Committed) read(rd *Reader, r io.ReaderAt, p []byte, off int64) error {
 	if rd == nil {
-		return s.ReadStored(r, p, off)
+		return s.readStored(nil, r, p, off)
 	}
 	if s.Bare && s.Checks == nil {
 		return rd.ReadStored(r, *s, p, off)
@@ -224,19 +225,15 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 // with no check, past the trailers between blocks. It reads an os.File on Linux and
 // macOS in one preadv per 500 blocks, and other readers in one ReadAt for each block
 // that the bytes cross. The bytes must lie in s. Its errors are those of Reader.Read
-// for a file that does not fit s.
-func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
-	return s.readStored(nil, r, p, off)
-}
-
-// ReadStored reads as Committed.ReadStored does, and keeps the iovec list and the
-// RawConn of its vectored reads for its next reads, so later reads of the same file do
-// not allocate them again.
+// for a file that does not fit s. rd keeps the iovec list and the RawConn of its
+// vectored reads for its next reads, so later reads of the same file do not allocate
+// them again.
 func (rd *Reader) ReadStored(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	return s.readStored(&rd.vec, r, p, off)
 }
 
-// readStored reads as ReadStored does, through v, or a new vecRead when v is nil.
+// readStored reads as Reader.ReadStored does, through v, or a new vecRead when v is
+// nil.
 func (s *Committed) readStored(v *vecRead, r io.ReaderAt, p []byte, off int64) error {
 	if len(p) > 0 && off/BlockSize != (off+int64(len(p))-1)/BlockSize &&
 		s.readVectored(v, r, p, off) {

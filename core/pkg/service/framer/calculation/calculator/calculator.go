@@ -155,7 +155,10 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		return nil, err
 	}
 	var cs calcState
-	cs.channel = stlchannels.NewProgramState(cfg.Module.Dependencies.ChannelDigests)
+	cs.channel = stlchannels.NewProgramState(
+		cfg.Module.Dependencies.ChannelDigests,
+		cfg.Module.Dependencies.Groups,
+	)
 	cs.series = series.NewProgramState()
 	cs.strings = stlstrings.NewProgramState()
 	f, err := newHostFactory(ctx, cs)

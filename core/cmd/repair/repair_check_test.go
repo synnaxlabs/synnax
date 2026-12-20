@@ -12,11 +12,14 @@ package repair_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -64,4 +67,23 @@ var _ = Describe("Repair check", func() {
 		Entry("--adopt on a missing directory", "--adopt", true),
 		Entry("--convert on a missing directory", "--convert", true),
 	)
+
+	It("Should name the file of each file to set aside", func(ctx SpecContext) {
+		dir := GinkgoT().TempDir()
+		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3},
+			[]telem.TimeStamp{4})
+		BreakCommit(dir, 3*telem.SecondTS)
+		key := strconv.Itoa(int(IndexKey))
+		// No record names segment 0xff, so the repair sets its file aside.
+		stray := filepath.Join(dir, "cesium", key, "00000000000000ff.seg")
+		Expect(os.WriteFile(stray, make([]byte, 8), 0o600)).To(Succeed())
+		out, err := runRepair(dir)
+		Expect(err).To(MatchError(validate.ErrValidation))
+		Expect(out).To(MatchRegexp(
+			`Files to set aside\nCHANNEL +FILE +BYTES +REASON\n%s +%s +8 +no record `+
+				`names it\n`,
+			key,
+			regexp.QuoteMeta(key+"/00000000000000ff.seg"),
+		))
+	})
 })

@@ -142,7 +142,7 @@ func (c Config) tailCRC(start int64, b []byte) uint32 {
 
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
-// inlines, so that read skips the call and the block loop of Committed.ReadStored.
+// inlines, so that read skips the call and the block loop of Reader.ReadStored.
 func (c Config) BlockOffset(off int64, n int) (int64, bool) {
 	if off%BlockSize+int64(n) > BlockSize {
 		return 0, false
@@ -539,7 +539,7 @@ func (w *Writer) PointAt(length int64) (Point, error) {
 		s := Committed{Config: w.cfg, Length: length}
 		tail := length - length%BlockSize
 		buf := w.scratch(length - tail)
-		if err := s.ReadStored(w.handle, buf, tail); err != nil {
+		if err := s.readStored(nil, w.handle, buf, tail); err != nil {
 			return Point{}, err
 		}
 		s.TailCRC = w.cfg.tailCRC(tail, buf)
@@ -566,7 +566,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 	for range n {
 		if from+lengthSize > end {
 			k := max(min(int64(len(buf)), w.at.length-from), lengthSize)
-			if err := s.ReadStored(w.handle, buf[:k], from); err != nil {
+			if err := s.readStored(nil, w.handle, buf[:k], from); err != nil {
 				return 0, err
 			}
 			start, end = from, from+k
@@ -578,7 +578,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 
 // Uncommitted returns the written bytes past the last commit, read back from the file
 // into buf, which it grows when it is too short. Its errors are those of
-// Committed.ReadStored.
+// Reader.ReadStored.
 func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 	from := w.committed.length
 	if n := int(w.at.length - from); cap(buf) < n {
@@ -587,7 +587,7 @@ func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 		buf = buf[:n]
 	}
 	s := Committed{Config: w.cfg, Length: w.at.length}
-	if err := s.ReadStored(w.handle, buf, from); err != nil {
+	if err := s.readStored(nil, w.handle, buf, from); err != nil {
 		return buf[:0], err
 	}
 	return buf, nil

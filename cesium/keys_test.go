@@ -44,10 +44,15 @@ var _ = Describe("Keys", func() {
 			cesium.Channel{Key: deleted, IsIndex: true, DataType: telem.TimestampT},
 		)).To(Succeed())
 		writeSamples(ctx, db, 1, index, data)
-		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
+		// An open writer of the deleted key holds the removal of its files, which
+		// otherwise can end before Keys runs.
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Start:    10 * telem.SecondTS,
 			Channels: []cesium.ChannelKey{deleted},
+			Clock:    deleted,
 		}))
+		mustWrite(ctx, w, telem.UnaryFrame(deleted, telem.NewSeriesSecondsTSV(10)))
+		mustCommit(ctx, w)
 		Expect(db.Delete([]cesium.ChannelKey{deleted})).To(Succeed())
 		keys := MustSucceed(db.Keys())
 		Expect(lo.Map(keys, func(k cesium.StoredKey, _ int) cesium.ChannelKey {
@@ -59,7 +64,8 @@ var _ = Describe("Keys", func() {
 			Expect(k.Deleted).To(BeFalse())
 		}
 		Expect(keys[3]).To(Equal(cesium.StoredKey{Key: deleted, Deleted: true}))
-		Expect(i.Close()).To(Succeed())
+		Expect(w.Close(ctx)).To(Succeed())
+		Eventually(db.Keys).Should(HaveLen(3))
 	})
 
 	It("Should list a channel directory that Open skipped, with the size of its files",

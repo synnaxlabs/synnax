@@ -79,7 +79,7 @@ var _ = Describe("ReadStored on an OS file", func() {
 				off := r.Int64N(int64(len(stream)))
 				n := 1 + r.IntN(int(min(int64(len(stream))-off, 3*segment.BlockSize)))
 				p := make([]byte, n)
-				Expect(com.ReadStored(f, p, off)).To(Succeed())
+				Expect(segment.NewReader(nil).ReadStored(f, com, p, off)).To(Succeed())
 				Expect(p).To(Equal(stream[off : off+int64(n)]))
 			}
 		},
@@ -95,7 +95,7 @@ var _ = Describe("ReadStored on an OS file", func() {
 		const off = 100
 		p := make([]byte, len(stream)-off)
 		cf := &countedFile{File: f}
-		Expect(com.ReadStored(cf, p, off)).To(Succeed())
+		Expect(segment.NewReader(nil).ReadStored(cf, com, p, off)).To(Succeed())
 		Expect(p).To(Equal(stream[off:]))
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 			Expect(cf.readAts).To(BeZero())
@@ -110,9 +110,13 @@ var _ = Describe("ReadStored on an OS file", func() {
 			To(Succeed())
 		com := committed(int64(len(stream)), false, false)
 		off := int64(18*segment.BlockSize + 7)
-		osErr := com.ReadStored(f, make([]byte, 4*segment.BlockSize), off)
+		osErr := segment.NewReader(nil).
+			ReadStored(f, com, make([]byte, 4*segment.BlockSize), off)
 		Expect(osErr).To(MatchError(place.ErrCorrupt))
-		Expect(com.ReadStored(hiddenFile{f}, make([]byte, 4*segment.BlockSize), off)).
+		Expect(
+			segment.NewReader(nil).
+				ReadStored(hiddenFile{f}, com, make([]byte, 4*segment.BlockSize), off),
+		).
 			To(MatchError(osErr.Error()))
 	})
 
@@ -155,7 +159,7 @@ var _ = Describe("ReadStored on an OS file", func() {
 			allocs := testing.AllocsPerRun(20, func() {
 				err = rd.ReadStored(f, com, p, 7)
 			})
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(allocs).To(BeZero())
 			Expect(p).To(Equal(stream[7 : 7+len(p)]))
 		})
@@ -175,7 +179,7 @@ var _ = Describe("ReadStored on an OS file", func() {
 			allocs := testing.AllocsPerRun(20, func() {
 				err = rd.ReadStored(f, com, p, 7)
 			})
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(allocs).To(BeZero())
 			Expect(p).To(Equal(stream[7 : 7+len(p)]))
 		})
