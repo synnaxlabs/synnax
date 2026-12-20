@@ -206,6 +206,17 @@ func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
 	}, found
 }
 
+// SetRecordedClocks replaces the set of keys that the caller records as index
+// channels. A writer open never picks one of them as the clock of a group with no
+// index, and an open that must pick a clock fails until the first call. Make each call
+// with the whole set, and make no two calls at once.
+func (db *DB) SetRecordedClocks(keys []ChannelKey) {
+	db.guard.check()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	db.mu.recorded = set.New(keys...)
+}
+
 // takenClocks returns the clocks that no group with the channels of keys may continue
 // in an open of groups.
 func (db *DB) takenClocks(

@@ -218,6 +218,9 @@ type DB struct {
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
 		virtualDirs set.Set[ChannelKey]
+		// recorded holds the clocks that SetRecordedClocks named last, or nil before
+		// its first call.
+		recorded set.Set[ChannelKey]
 		// skippedDirs holds the keys of the channel directories that Open skipped.
 		// Their files stay until a Delete of their key.
 		skippedDirs set.Set[ChannelKey]

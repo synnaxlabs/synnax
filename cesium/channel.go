@@ -434,6 +434,9 @@ type StoredKey struct {
 	// Clock is true for a clock that has no channel: a key that an open picked for a
 	// group with no index, which holds the stamps of other channels.
 	Clock bool
+	// Users are the other keys whose kept segments or part records name Key as their
+	// clock, in rising order.
+	Users []ChannelKey
 }
 
 // Keys returns each key that the DB holds channel files for, in key order: each

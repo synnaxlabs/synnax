@@ -164,6 +164,13 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Streamed bool
+	// Types sets the data type of each key that the writer writes, its clock and
+	// the index of each group included. A key missing from Types is a validation
+	// error that names the key. A key that holds segments of another type refuses
+	// the open.
+	//
+	// [REQUIRED]
+	Types map[channel.Key]telem.DataType
 	// Holder names the writer in the HeldError of a refusal that reaches its time
 	// range. Cesium copies it into the refusal and never reads it.
 	//
