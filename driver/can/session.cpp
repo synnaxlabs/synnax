@@ -185,7 +185,7 @@ void Session::reopen() {
     }
     auto [p, err] = this->cfg.backend->open(this->bus);
     if (err) {
-        this->failed(err);
+        this->fail(err);
         return;
     }
     std::vector<Selector> selectors;
@@ -196,7 +196,7 @@ void Session::reopen() {
     }
     if (const auto set_err = p->set_filters(port_filters(selectors))) {
         p->close();
-        this->failed(set_err);
+        this->fail(set_err);
         return;
     }
     this->state.reset();
@@ -362,17 +362,11 @@ void Session::describe(synnax::can::bus::Status next) {
 }
 
 void Session::fail(const x::errors::Error &err) {
-    // A send that finds no port must find err.
-    std::lock_guard lock(this->send_mu);
-    this->port->close();
-    this->port = nullptr;
-    this->failed(err);
-}
-
-void Session::failed(const x::errors::Error &err) {
-    this->next_open = this->cfg.now() + this->backoff.chrono();
-    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
     {
+        // A send that finds no port must find err.
+        std::lock_guard send_lock(this->send_mu);
+        if (this->port != nullptr) this->port->close();
+        this->port = nullptr;
         std::lock_guard lock(this->mu);
         this->err = err;
         this->open = false;
@@ -381,6 +375,8 @@ void Session::failed(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
+    this->next_open = this->cfg.now() + this->backoff.chrono();
+    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
     std::pair<std::vector<Interface>, x::errors::Error> found;
     if (err.matches(MISSING_ERROR)) found = this->cfg.backend->list();
     this->describe(failed_status(this->bus, err, found));

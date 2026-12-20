@@ -598,6 +598,27 @@ TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     );
 }
 
+/// @brief it should fail a send at once while the Driver still lists the interfaces for
+/// the status of a missing adapter.
+TEST_F(SessionsTest, SendDoesNotWaitForSlowInterfaceList) {
+    const auto session = this->acquire();
+    std::promise<void> listing;
+    std::promise<void> list;
+    this->backend->on_list([&listing, listed = list.get_future().share()] {
+        listing.set_value();
+        listed.wait();
+    });
+    this->backend->push({.err = x::errors::Error(MISSING_ERROR, "can0 is gone.")});
+    listing.get_future().wait();
+    auto sent = std::async(std::launch::async, [&session] {
+        return session->send(testutil::data_frame(0x100, {1}), WAIT);
+    });
+    const auto state = sent.wait_for(WAIT.chrono());
+    list.set_value();
+    ASSERT_EQ(state, std::future_status::ready);
+    ASSERT_OCCURRED_AS(sent.get(), MISSING_ERROR);
+}
+
 /// @brief it should return an error from each read and send while the controller is
 /// bus-off, after the frames that came before, and carry frames again once it is back.
 TEST_F(SessionsTest, FailsReadsAndSendsWhileBusOff) {

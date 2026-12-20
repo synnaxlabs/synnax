@@ -257,11 +257,9 @@ private:
     void refresh(ErrorState state);
     /// @brief sets the status of the bus to next, and keeps the counts of the session.
     void describe(synnax::can::bus::Status next);
-    /// @brief closes the open port after it failed with err.
+    /// @brief closes the port if it is open, records err as its error, and schedules
+    /// the next open.
     void fail(const x::errors::Error &err);
-    /// @brief records err as the error of the closed port, and schedules the next
-    /// open.
-    void failed(const x::errors::Error &err);
     /// @returns the union of the selectors of the subscriptions, and the value of
     /// changes that it holds. Requires mu.
     [[nodiscard]] std::pair<std::vector<Selector>, std::uint64_t> selectors() const;
