@@ -5885,7 +5885,7 @@ describe("MQTT read form", () => {
       });
       const created = await deploy(container, draft.key);
       const { index, channels } = await retrieveStored(dev.key, firstMessage(draft));
-      const indexCh = await client.channels.retrieve(index);
+      const indexCh = await client.channels.retrieve(index ?? 0);
       expect(indexCh.isIndex).toBe(true);
       expect(indexCh.name).toBe(`${dev.name}_plant_oven_time`);
       const dataCh = await client.channels.retrieve(channels["/temperature"]);

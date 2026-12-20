@@ -112,7 +112,7 @@ export const bindingsOf = ({
 }: StoredProperties): Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands"> => {
   const reads: mqtt.broker.Read[] = [];
   for (const [key, { index, channels }] of Object.entries(read)) {
-    if (index === 0) continue;
+    if (index == null || index === 0) continue;
     const tag = parseTag(key);
     if (tag != null) {
       const ch = channels[""] ?? Object.values(channels)[0] ?? 0;

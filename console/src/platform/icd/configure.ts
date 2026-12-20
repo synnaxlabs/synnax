@@ -194,7 +194,8 @@ const planMessage = (
     converts(fields[timeAt], timeChannel.dataType.toString());
   // The field whose channel is the index of the message.
   const index = timeAt < 0 || timeKeepsData ? undefined : fields[timeAt].key;
-  const storedIndex = props == null || taken.has(props.index) ? 0 : props.index;
+  const storedIndex =
+    props?.index == null || taken.has(props.index) ? undefined : props.index;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
   const indexed =
@@ -264,8 +265,8 @@ const planMessage = (
 export const keptChannels = ({
   channels: plan,
 }: MessagePlan): Record<string, channel.Key> =>
-  plan.indexField != null && plan.newIndex == null && plan.props != null
-    ? { ...plan.channels, [plan.indexField]: plan.props.index }
+  plan.indexField != null && plan.newIndex == null
+    ? { ...plan.channels, [plan.indexField]: plan.index }
     : plan.channels;
 
 /**

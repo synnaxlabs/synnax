@@ -8,33 +8,39 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, query } from "@synnaxlabs/client";
-import { Channel } from "@synnaxlabs/pluto";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 
+import type { Channel } from "@/platform/icd/stored/channels";
 import type { Task } from "@/platform/task";
 
-export interface DataTypes {
-  /** The data type of each stored channel that exists, by key. */
-  dataTypes: ReadonlyMap<channel.Key, string>;
+export interface Channels {
+  /** Each stored channel that exists, by key. */
+  channels: ReadonlyMap<channel.Key, Channel>;
   /**
-   * True while the data types load. Each control that binds waits for them, as the
-   * Core refuses a channel that a field does not convert to.
+   * True while the channels load. Each control that binds waits for them, as the Core
+   * refuses a channel that a field does not convert to.
    */
   bindDisabled: boolean;
 }
 
-/** @returns the data types of the channels in read, the read properties of a device. */
-export const useDataTypes = (
+/** @returns the channels in read, the read properties of a device. */
+export const useChannels = (
   read: Record<string, Pick<Task.ReadChannelProps, "channels">>,
-): DataTypes => {
+): Channels => {
   const keys = unique
     .unique(Object.values(read).flatMap(({ channels }) => Object.values(channels)))
     .filter((key) => key !== 0);
-  const { data, variant } = Channel.useResultMultiple(
+  const { data, variant } = PChannel.useResultMultiple(
     keys.length === 0 ? null : query.keysRequest(keys),
   );
   return {
-    dataTypes: new Map(data?.map(({ key, dataType }) => [key, dataType.toString()])),
+    channels: new Map(
+      data?.map(({ key, dataType, isIndex, index }) => [
+        key,
+        { dataType: dataType.toString(), index: isIndex ? key : index },
+      ]),
+    ),
     bindDisabled: keys.length > 0 && variant !== "success",
   };
 };
