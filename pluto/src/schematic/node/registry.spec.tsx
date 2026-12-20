@@ -90,6 +90,54 @@ describe("Schematic.Node.teeLookOf", () => {
   });
 });
 
+describe("Schematic.Node.takesReadout", () => {
+  it.each([
+    "valve",
+    "solenoid_valve",
+    "normally_open_solenoid_valve",
+    "four_way_valve",
+    "relief_valve",
+    "breather_valve",
+    "iso_gate_valve",
+    "pump",
+    "compressor",
+  ])("should take a readout on %s", (name) => {
+    expect(Node.takesReadout(createBuiltin(name))).toBe(true);
+  });
+
+  it.each([
+    "check_valve",
+    "regulator",
+    "iso_pump",
+    "mass_flow_controller",
+    "flange",
+    "agitator",
+    "instrument_bubble",
+  ])("should take no readout on %s, which has no state to name", (name) => {
+    expect(Node.takesReadout(createBuiltin(name))).toBe(false);
+  });
+
+  it("should take a readout on a custom symbol, whose states its config lacks", () => {
+    const config = schematic.nodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "custom", key: uuid.create() },
+    });
+    expect(Node.takesReadout(config)).toBe(true);
+  });
+
+  it("should take no readout on a symbol that was deleted", () => {
+    const config = schematic.nodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "missing", key: uuid.create() },
+    });
+    expect(Node.takesReadout(config)).toBe(false);
+  });
+
+  it("should take no readout on another variant", () => {
+    expect(Node.takesReadout(Node.createConfig({ variant: "tank" }))).toBe(false);
+  });
+});
+
 describe("Schematic.Node.takesEnds", () => {
   it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);

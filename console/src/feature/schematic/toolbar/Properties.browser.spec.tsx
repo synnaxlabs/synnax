@@ -804,6 +804,31 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n3")).control).toBeUndefined();
     });
 
+    it("hides the readout of every selected symbol that can show one", async () => {
+      const createConfig = (key: string): Record<string, unknown> =>
+        PSchematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name: key === "n3" ? "regulator" : "valve" },
+        });
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig,
+      });
+      await openTab("Telemetry");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Readout"));
+      await expect
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2", "n3"].map(
+                async (k) => (await retrieveConfig(key, k)).readout,
+              ),
+            ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: true }, { hidden: false }]);
+    });
+
     it("hides the Telemetry tab when no selected symbol has staleness", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
       await screen.findByRole("tab", { name: "Style" });
@@ -817,7 +842,8 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Telemetry");
       await screen.findByText("Staleness");
-      expect(screen.getByText("1 of 2")).toBeTruthy();
+      // The readout and the staleness.
+      expect(screen.getAllByText("1 of 2")).toHaveLength(2);
     });
 
     it("shows one coverage control and no accessory menu for a single jacket", async () => {

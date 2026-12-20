@@ -12,11 +12,6 @@ import type { schematic } from "@synnaxlabs/client";
 import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 
-const isValve = (state: schematic.symbol.State): boolean =>
-  state.type === "enumeration" &&
-  state.enumeration != null &&
-  Custom.VALVES.has(state.enumeration);
-
 /**
  * @returns the state that the readout of a symbol shows: the state of a valve, else the
  * rate of a built-in pump. Undefined when the symbol has neither. spec is the drawing's
@@ -26,5 +21,5 @@ export const readoutState = (
   spec: Pick<schematic.symbol.Spec, "states"> | undefined,
   builtin: boolean,
 ): schematic.symbol.State | undefined =>
-  spec?.states.find(isValve) ??
+  spec?.states.find(Custom.isValve) ??
   (builtin ? spec?.states.find(({ key }) => key === Flow.RATE.key) : undefined);

@@ -27,6 +27,9 @@ const LEVEL: text.Level = "h4";
 const UNITS_LEVEL = text.downLevel(LEVEL);
 const INLINE_SIZE = 82;
 const HEIGHT = Component.HEIGHTS[size.BY_LEVEL[LEVEL]];
+// A word sits in the middle of its box. A number starts at the left, so its digits keep
+// their places as it changes.
+const CENTER = { x: "center", y: "center" } as const;
 
 interface ContentProps {
   nodeKey: string;
@@ -75,8 +78,9 @@ const Internal = ({
     level: LEVEL,
     box: box.construct(xy.translateY(box.topLeft(spot), 1), {
       height: HEIGHT,
-      width: INLINE_SIZE,
+      width: shown == null ? INLINE_SIZE : box.width(spot),
     }),
+    location: shown == null ? undefined : CENTER,
     telem:
       shown == null
         ? Value.stringSource({ channel, precision, notation })

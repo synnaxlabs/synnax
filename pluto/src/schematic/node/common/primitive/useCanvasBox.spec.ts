@@ -139,10 +139,60 @@ describe("Primitive.useCanvasBox", () => {
     );
   });
 
+  // createSlotted puts the element in a slot beside the body, as a node holds a readout.
+  const createSlotted = () => {
+    const el = createSymbol(LAYOUT);
+    const root = el.parentElement as HTMLElement;
+    root.className = "react-flow__node";
+    const slot = document.createElement("div");
+    // The observer skips an element with no layout.
+    define(slot, { offsetWidth: WIDTH, offsetHeight: HEIGHT });
+    root.replaceChildren(slot);
+    slot.appendChild(el);
+    const shift = (by: xy.XY): void => {
+      const moved = xy.translate(xy.translate(ROOT_SCREEN, LAYOUT.offset), by);
+      el.getBoundingClientRect = () => rect(moved, WIDTH, HEIGHT);
+    };
+    return { el, slot, shift };
+  };
+
+  it("should measure from the node for an element beside the body", async () => {
+    expect(await measure(createSlotted().el)).toEqual(CONTENT);
+  });
+
+  it("should measure again when the slot of the element grows", async () => {
+    const { el, slot, shift } = createSlotted();
+    const { result } = renderHook(() => Primitive.useCanvasBox());
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    const by = xy.construct(0, 20);
+    shift(by);
+    slot.style.height = "90px";
+    await waitFor(() => expect(result.current.box).toEqual(box.translate(CONTENT, by)));
+  });
+
+  it("should measure again when the layout changes and nothing resizes", async () => {
+    const { el, shift } = createSlotted();
+    const { result, rerender } = renderHook(
+      ({ layout }) => Primitive.useCanvasBox(undefined, layout),
+      { initialProps: { layout: "0 0 0 0" } },
+    );
+    act(() => {
+      result.current.ref(el);
+    });
+    await waitFor(() => expect(result.current.box).toEqual(CONTENT));
+    const by = xy.construct(0, -6);
+    shift(by);
+    rerender({ layout: "0 0 6 0" });
+    expect(result.current.box).toEqual(box.translate(CONTENT, by));
+  });
+
   it("should throw for an element outside a symbol", () => {
     const { result } = renderHook(() => Primitive.useCanvasBox());
     expect(() => result.current.ref(document.createElement("div"))).toThrow(
-      "useCanvasBox needs an element inside a symbol primitive",
+      "useCanvasBox needs an element inside a symbol primitive or a node",
     );
   });
 

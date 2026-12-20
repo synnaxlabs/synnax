@@ -484,6 +484,38 @@ describe("Symbol form", () => {
     });
   });
 
+  describe("readout", () => {
+    it("should hide and show the readout of a valve", async () => {
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "valve" },
+      });
+      const input = await findByLabelText("Readout");
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBe(true);
+      fireEvent.click(input);
+      expect(value(path.readout.hidden)).toBe(false);
+    });
+
+    it("should set the units of a pump's rate", async () => {
+      const { findByLabelText, value } = await render({
+        spec: { type: "builtin", name: "pump" },
+        states: [schematic.stateBindingZ.parse({ key: "rate" })],
+      });
+      fireEvent.change(await findByLabelText("Units"), { target: { value: "rpm" } });
+      expect(value(path.states)).toEqual([
+        schematic.stateBindingZ.parse({ key: "rate", units: "rpm" }),
+      ]);
+    });
+
+    it("should offer no readout for a symbol with no state to name", async () => {
+      const { findByText, queryByLabelText } = await render({
+        spec: { type: "builtin", name: "agitator" },
+      });
+      await findByText("Staleness");
+      expect(queryByLabelText("Readout")).toBeNull();
+    });
+  });
+
   it("should store no units when the units are cleared", async () => {
     const { findByLabelText, value } = await render({
       spec: heater,

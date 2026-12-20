@@ -15,7 +15,7 @@ import { bounds, color } from "@synnaxlabs/x";
 
 import { Color } from "@/color";
 import { Enumeration } from "@/enumeration";
-import { AT_REST, VALVES } from "@/schematic/node/common/custom/builtin";
+import { AT_REST, isValve } from "@/schematic/node/common/custom/builtin";
 
 /** Paint is the stroke, fill, and visibility that one look gives a set of shapes. */
 export interface Paint {
@@ -132,11 +132,6 @@ export const drawn = (state: schematic.symbol.State, value: StateValues): number
 // state.
 const sourced = (state: schematic.symbol.State, value: StateValues): boolean =>
   typeof value === "number" || value.has(state.key);
-
-const isValve = (state: schematic.symbol.State): boolean =>
-  state.type === "enumeration" &&
-  state.enumeration != null &&
-  VALVES.has(state.enumeration);
 
 const entryColor = (
   state: schematic.symbol.State | undefined,

@@ -401,6 +401,31 @@ describe("Category", () => {
       });
     });
 
+    it("should paste the readout of a valve onto a pump", () => {
+      const source = {
+        ...createValve(),
+        readout: { hidden: true, orientation: "left" as const },
+      };
+      const pump = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+      });
+      expect(Category.paste(source, pump, ["telemetry"])).toMatchObject({
+        readout: { hidden: true, orientation: "left" },
+      });
+    });
+
+    it("should keep a valve's readout hidden on a paste from a symbol with none", () => {
+      const regulator = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "regulator" },
+      });
+      const target = { ...createValve(), readout: { hidden: true } };
+      expect(Category.paste(regulator, target, ["telemetry"])).toMatchObject({
+        readout: { hidden: true },
+      });
+    });
+
     it("should paste the pipe ends of a symbol onto a tank", () => {
       const source = { ...createValve(), ends: "welded" as const };
       const tank = Schematic.Node.createConfig({ variant: "tank" });
