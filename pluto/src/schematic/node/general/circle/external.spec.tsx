@@ -36,6 +36,8 @@ describe("Circle.spec", () => {
             <Circle.spec.Node
               nodeKey="c1"
               selected
+              name=""
+              onNameChange={() => {}}
               onConfigChange={onConfigChange}
               config={schematic.circleNodeConfigZ.parse({ variant: "circle" })}
             />

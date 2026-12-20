@@ -84,9 +84,7 @@ describe("button symbol", () => {
       schematic.labelConfigZ.parse(label);
 
     it("should keep newlines in the text", () => {
-      const { container } = render(
-        <Primitive.Button label={parseLabel({ label: "LAUNCH\nPUMP VC" })} />,
-      );
+      const { container } = render(<Primitive.Button text={"LAUNCH\nPUMP VC"} />);
       expect(getButton(container).textContent).toBe("LAUNCH\nPUMP VC");
     });
 
@@ -372,10 +370,7 @@ describe("button symbol", () => {
 
 const CONFIG_Z = schematic.buttonNodeConfigZ;
 
-const CONFIG = CONFIG_Z.parse({
-  variant: "button",
-  label: { label: "Button" },
-});
+const CONFIG = CONFIG_Z.parse({ variant: "button" });
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
 

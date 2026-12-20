@@ -253,4 +253,5 @@ export const DigitalWrite = Task.wrapForm({
   deployConfigZ: deployDigitalWriteConfigZ,
   onConfigure,
   type: "ni_digital_write",
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });
