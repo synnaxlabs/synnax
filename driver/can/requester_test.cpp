@@ -75,7 +75,11 @@ protected:
 
     void advance(const int ms) { this->now += std::chrono::milliseconds(ms); }
 
-    x::telem::TimeSpan send() { return this->requester.send(*this->session); }
+    /// @returns how long a read may wait after the send.
+    x::telem::TimeSpan send() {
+        this->requester.send(*this->session);
+        return this->requester.wait();
+    }
 
     /// @returns the first data byte of each frame that went out, in order.
     [[nodiscard]] std::vector<int> sent() const {
@@ -93,7 +97,8 @@ TEST_F(RequesterTest, SendsNothingWithNoRequests) {
     ASSERT_EQ(this->send(), bus::READ_TIMEOUT);
     this->requester.received(0, REPLY_ID, false);
     ASSERT_TRUE(this->sent().empty());
-    ASSERT_EQ(Requester().send(*this->session), bus::READ_TIMEOUT);
+    this->requester = Requester();
+    ASSERT_EQ(this->send(), bus::READ_TIMEOUT);
 }
 
 /// @brief it should send the requests of one entry in turn, each after the reply to the

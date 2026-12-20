@@ -32,6 +32,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/poller.h"
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
 #include "driver/can/port.h"
@@ -498,6 +499,42 @@ TEST(Source, PollsTwoValuesInTurn) {
         ASSERT_TRUE(res.warning.empty()) << res.warning.description;
         ASSERT_EQ(fr.at<double>(2, 0), value);
     }
+}
+
+/// @brief it should count a reply that arrived while the task stalled past the reply
+/// timeout for the request before it, and still wait for the reply to the next one.
+TEST(Source, WaitsForReplyToNextRequestAfterStall) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto shared = sessions(backend);
+    std::chrono::steady_clock::time_point now(std::chrono::hours(1));
+    const Fixture fixture({.id = 0x7E8});
+    const auto src = fixture.source(
+        shared,
+        {testutil::request(0x7DF, {1}, x::telem::Rate(1)),
+         testutil::request(0x7DF, {2}, x::telem::Rate(1)),
+         testutil::request(0x7DF, {3}, x::telem::Rate(1))},
+        [&now] { return now; }
+    );
+    const auto session = ASSERT_NIL_P(shared->acquire(props(), testutil::NO_REPORT));
+    const auto other = session->subscribe(
+        {ASSERT_NIL_P(selector(fixture.ic, fixture.ic.messages[0]))}
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    x::telem::Frame fr(2);
+    ASSERT_NIL(src->read(cancel, fr).error);
+    ASSERT_EQ(backend->sent().size(), 1U);
+    backend->push({testutil::data_frame(0x7E8, {1}, RECEIVED)});
+    // The session gives a frame to each subscription at once, so the source holds it
+    // too.
+    std::vector<Message> messages;
+    ASSERT_NIL_P(other->read(messages, 5 * x::telem::SECOND, 1));
+    ASSERT_EQ(messages.size(), 1U);
+    now += 2 * bus::REPLY_TIMEOUT.chrono();
+    ASSERT_NIL(src->read(cancel, fr).error);
+    ASSERT_EQ(fr.at<double>(2, 0), 1.0);
+    ASSERT_NIL(src->read(cancel, fr).error);
+    ASSERT_EQ(backend->sent().size(), 2U);
 }
 
 /// @brief it should record the echo of a request whose identifier a message matches,

@@ -423,6 +423,7 @@ cc_test(
         "//client/cpp/channel",
         "//client/cpp/icd",
         "//client/cpp/task",
+        "//driver/bus:poller",
         "//driver/common",
         "//driver/icd",
         "//driver/pipeline/testutil",

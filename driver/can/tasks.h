@@ -97,13 +97,14 @@ public:
     /// it.
     x::errors::Error stop() override;
 
-    /// @brief sends the requests that are due, and reads into fr up to bus::BATCH
-    /// messages: the messages that arrive within bus::READ_TIMEOUT or before the next
-    /// request is due, and then the messages that the subscription holds. A message
-    /// takes the time that the session gives its last frame, or 1 ns after the last
-    /// message when that is later. A read after a loss warns that the task or the host
-    /// dropped frames, or that a message of several frames did not arrive whole. A read
-    /// warns of a request that did not go out until one does.
+    /// @brief reads into fr up to bus::BATCH messages, and then sends the requests that
+    /// are due. It reads the messages that arrive within bus::READ_TIMEOUT or before
+    /// the next request is due, and then the messages that the subscription holds. A
+    /// message takes the time that the session gives its last frame, or 1 ns after the
+    /// last message when that is later. A read after a loss warns that the task or the
+    /// host dropped frames, or that a message of several frames did not arrive whole. A
+    /// read with no other warning warns of a request that did not go out until one
+    /// does.
     /// @returns transport::UNREACHABLE_ERROR while the interface is missing, down, or
     /// bus-off, with what to check or the command that fixes it. A read returns the
     /// frames that arrived before the port failed, and the next read returns the error.

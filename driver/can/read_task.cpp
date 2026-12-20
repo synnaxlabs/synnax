@@ -94,15 +94,17 @@ x::errors::Error Source::stop() {
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    const auto wait = this->requester.send(*this->session);
-    const auto [drops, err] = this->sub->read(this->messages, wait, bus::BATCH);
+    const auto [drops, err] = this->sub->read(
+        this->messages,
+        this->requester.wait(),
+        bus::BATCH
+    );
     if (err) {
         // The requests go out again as soon as the bus is back.
         this->requester.reset();
         return {.error = err};
     }
     common::ReadResult res{.warning = dropped(drops)};
-    if (res.warning.empty()) res.warning = this->requester.warning();
     const auto parse = [this, &fr](const auto &m) {
         this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
         const auto [i, parse_err] = this->reader.read(
@@ -135,6 +137,8 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                                        "message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
+    this->requester.send(*this->session);
+    if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
 

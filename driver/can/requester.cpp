@@ -53,8 +53,17 @@ std::pair<Requester, x::errors::Error> Requester::create(
     return {std::move(r), x::errors::NIL};
 }
 
-x::telem::TimeSpan Requester::send(Session &session) {
-    if (this->entries.empty()) return bus::READ_TIMEOUT;
+x::telem::TimeSpan Requester::wait() const {
+    auto wait = bus::READ_TIMEOUT;
+    if (this->entries.empty()) return wait;
+    const auto now = this->now();
+    for (const auto &e: this->entries)
+        wait = std::min(wait, e.poller.wait(now));
+    return wait;
+}
+
+void Requester::send(Session &session) {
+    if (this->entries.empty()) return;
     auto now = this->now();
     for (auto &e: this->entries) {
         const auto due = e.poller.due(now);
@@ -72,10 +81,6 @@ x::telem::TimeSpan Requester::send(Session &session) {
         e.poller.sent(*due, now);
         this->failure = {};
     }
-    auto wait = bus::READ_TIMEOUT;
-    for (const auto &e: this->entries)
-        wait = std::min(wait, e.poller.wait(now));
-    return wait;
 }
 
 void Requester::received(

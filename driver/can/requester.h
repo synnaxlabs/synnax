@@ -28,10 +28,11 @@
 #include "driver/transport/connection.h"
 
 namespace driver::can {
-/// @brief Requester sends the requests of the entries of a read task. Each entry has
-/// one request out at a time: the next one waits for a message of the entry, or for
-/// bus::REPLY_TIMEOUT. A device that does not answer holds back only its own entry. It
-/// is not safe for concurrent use.
+/// @brief Requester sends the requests of the entries of a read task. The next request
+/// of an entry waits for a message of the entry, or for bus::REPLY_TIMEOUT. A reply
+/// that arrives after the next request went out counts for that request, since a frame
+/// does not name the request it answers. A device that does not answer holds back only
+/// its own entry. It is not safe for concurrent use.
 class Requester {
     /// @brief Entry is an entry with requests.
     struct Entry {
@@ -62,12 +63,15 @@ public:
         transport::Clock now
     );
 
-    /// @brief sends on session each request that is due, and waits up to
-    /// bus::READ_TIMEOUT for room for each one. A request that fails waits for its next
-    /// period, and the requests after it wait for the next send.
     /// @returns how long a read may wait for messages before a request is due, at most
     /// bus::READ_TIMEOUT.
-    x::telem::TimeSpan send(Session &session);
+    [[nodiscard]] x::telem::TimeSpan wait() const;
+
+    /// @brief sends on session each request that is due, and waits up to
+    /// bus::READ_TIMEOUT for room for each one. A request that fails waits for its next
+    /// period, and the requests after it wait for the next send. Call received first
+    /// for each message that arrived, or a reply counts for the wrong request.
+    void send(Session &session);
 
     /// @brief records that a message arrived, which is the reply that its entry waits
     /// for. The echo of the request is not: a message with the identifier of the
