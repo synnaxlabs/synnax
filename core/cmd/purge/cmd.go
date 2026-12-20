@@ -121,11 +121,10 @@ func run(
 
 // runLayer runs layer, as a delete waits for the run and the run removes the deleted
 // files. The returned stop waits until the files of keys are gone or a removal of one
-// of
-// keys fails, then stops the run and waits for it. A failed removal of another key ends
-// the wait only while an index of keys is still deleting, as an index goes only after
-// its deleted data channels, and storage tries a key again only at the next delete or
-// open.
+// of keys fails, then stops the run and waits for it. A failed removal of another key
+// ends the wait only while an index of keys is still deleting, as an index goes only
+// after its deleted data channels, and storage tries a key again only at the next
+// delete or open.
 func runLayer(
 	ctx context.Context,
 	layer *storage.Layer,
@@ -152,15 +151,12 @@ func runLayer(
 				cancel()
 				return errors.Join(err, errors.Skip(<-ran, context.Canceled))
 			}
-			deleting := lo.FilterMap(
-				stored,
-				func(k cesium.StoredKey, _ int) (channel.Key, bool) {
-					return channel.Key(
-							k.Key,
-						), k.Deleted &&
-							purged.Contains(channel.Key(k.Key))
-				},
-			)
+			var deleting []channel.Key
+			for _, k := range stored {
+				if key := channel.Key(k.Key); k.Deleted && purged.Contains(key) {
+					deleting = append(deleting, key)
+				}
+			}
 			waits := slices.ContainsFunc(deleting, indexes.Contains)
 			failed := slices.ContainsFunc(faults.all(), func(err error) bool {
 				if !errors.Is(err, cesium.ErrRemoveFailed) {
