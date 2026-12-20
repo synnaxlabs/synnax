@@ -154,6 +154,9 @@ func (db *DB) continuedClocks(
 			pick[0].cfg.Start,
 			pick[0].cfg.Idle,
 		)
+		if errors.Is(err, state.ErrClockTaken) {
+			continue
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -165,9 +168,11 @@ func (db *DB) continuedClocks(
 	}
 }
 
-// offers returns the offer of each key of groups whose parts can hold a record that
-// ends after its segments in the state, in rising order of key. A part that it cannot
-// read goes to the error handler, and its key then offers no clock.
+// offers returns the offer of each key of groups that has parts, in rising order of
+// key.
+// A key offers a clock when its parts hold a record that ends after its segments in the
+// state. A part that it cannot read goes to the error handler, and its key then offers
+// no clock.
 func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
 	var offers []state.Offer
 	keys := slices.Sorted(slices.Values(slices.Concat(groups...)))
@@ -179,31 +184,31 @@ func (e *engine) offers(groups [][]ChannelKey) []state.Offer {
 	return offers
 }
 
-// offer returns the offer of key, when its parts can hold a record that ends after its
-// segments in the state.
+// offer returns the offer of key when key has parts. The offer holds a clock when the
+// parts hold a record that ends after the segments of key in the state.
 func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
-	if ch := e.state.Channel(key); ch == nil || ch.Oldest == 0 ||
-		ch.PartedLast < ch.Last() {
-		return state.Offer{}, false
-	}
-	count := e.register()
-	defer e.unregister(count)
-	ch := e.loadChannel(key)
+	ch := e.state.Channel(key)
 	if ch == nil || ch.Oldest == 0 {
 		return state.Offer{}, false
 	}
+	if ch.PartedLast < ch.Last() {
+		return state.Offer{Key: key, Parts: ch.Parts, Kills: ch.Kills}, true
+	}
+	count := e.register()
+	defer e.unregister(count)
+	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
+		return state.Offer{}, false
+	}
+	o := state.Offer{Key: key, Parts: ch.Parts, Kills: ch.Kills}
 	r, found, err := e.ckpt.Cache().Newest(ch)
 	if err != nil {
 		e.errorHandler(err)
-		return state.Offer{}, false
+		return o, true
 	}
-	return state.Offer{
-		Key:   key,
-		Clock: r.Segment.Clock,
-		Last:  r.Pointer.Last,
-		Parts: ch.Parts,
-		Kills: ch.Kills,
-	}, found
+	if found {
+		o.Clock, o.Last = r.Segment.Clock, r.Pointer.Last
+	}
+	return o, true
 }
 
 // takenClocks returns the clocks that no group with the channels of keys may continue
@@ -237,7 +242,9 @@ func (db *DB) takenClocks(
 		}
 	}
 	for _, o := range offers {
-		take(o.Clock)
+		if o.Clock != 0 {
+			take(o.Clock)
+		}
 	}
 	return lo.Keys(taken)
 }
