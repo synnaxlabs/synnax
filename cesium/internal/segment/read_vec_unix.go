@@ -71,10 +71,9 @@ func (s *Committed) readVectored(v *vecRead, r io.ReaderAt, p []byte, off int64)
 // reads, so later reads of the same file reuse its iovec list and its RawConn.
 type vecRead struct {
 	scratch [variableTrailer]byte
-	// iovs and sys are cleared after each preadv, so a kept vecRead holds no bytes of a
-	// caller.
+	// iovs is cleared after each preadv, so a kept vecRead holds no bytes of a caller.
 	iovs [][]byte
-	sys  sysIovecs
+	sys  sysPreadv
 	// conn is the file that rc reads.
 	conn syscall.Conn
 	rc   syscall.RawConn
@@ -87,3 +86,10 @@ type vecRead struct {
 
 // reset drops the file that v reads, so a pooled Reader does not keep it.
 func (v *vecRead) reset() { v.conn, v.rc = nil, nil }
+
+// preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
+// waits for the poller, which a regular file does not use.
+func (v *vecRead) preadv(fd uintptr) bool {
+	v.n, v.err = v.sys.preadv(fd, v.iovs, v.at)
+	return true
+}
