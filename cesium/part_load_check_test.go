@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -166,15 +167,6 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 		changes: &partLoadChanges{},
 	}
 	r.open(ctx)
-	Expect(r.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: partDelData, Index: partDelIndex, DataType: telem.Float64T},
-		cesium.Channel{
-			Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
-		},
-		cesium.Channel{Key: partDelNudge, IsIndex: true, DataType: telem.TimestampT},
-	)).To(Succeed())
 	return r
 }
 
@@ -287,6 +279,17 @@ func (p *partLoadWriter) config(start int) cesium.WriterConfig {
 		Channels: keys,
 		Clock:    partDelIndex,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{
+				Key: partDelIndex, IsIndex: true, DataType: telem.TimestampT,
+			},
+			testutil.Channel{
+				Key: partDelData, Index: partDelIndex, DataType: telem.Float64T,
+			},
+			testutil.Channel{
+				Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
+			},
+		),
 	}
 }
 

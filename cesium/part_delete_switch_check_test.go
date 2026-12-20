@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -28,8 +29,8 @@ import (
 // partLoadRun, so that a load for a delete of several keys reads its Channel last.
 const partSwitchClock cesium.ChannelKey = 9
 
-// partSwitchCommit commits a sample at each second of tr to clock and to each of data,
-// whose samples are their own second.
+// partSwitchCommit commits a sample at each second of tr to the index clock and to
+// each float64 channel of data, whose samples are their own second.
 func partSwitchCommit(
 	ctx context.Context,
 	db *cesium.DB,
@@ -49,11 +50,21 @@ func partSwitchCommit(
 	keys := append([]cesium.ChannelKey{clock}, data...)
 	series := make([]telem.Series, 0, len(keys))
 	series = append(series, telem.NewSeries(stamps))
-	for range data {
+	chs := make([]testutil.Channel, 0, len(keys))
+	chs = append(chs, testutil.Channel{
+		Key: clock, IsIndex: true, DataType: telem.TimestampT,
+	})
+	for _, key := range data {
 		series = append(series, telem.NewSeries(values))
+		chs = append(chs, testutil.Channel{
+			Key: key, Index: clock, DataType: telem.Float64T,
+		})
 	}
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys, Clock: clock, Start: tr.Start,
+		Channels: keys,
+		Clock:    clock,
+		Start:    tr.Start,
+		Types:    testutil.Types(chs...),
 	}))
 	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
 	MustSucceed2(w.Commit(ctx, nil))
@@ -90,9 +101,6 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 		"loads the records of another key",
 		func(ctx SpecContext, at, switches int, emptied bool) {
 			r := newPartLoadRun(ctx, 1)
-			Expect(r.db.CreateChannel(ctx, cesium.Channel{
-				Key: partSwitchClock, IsIndex: true, DataType: telem.TimestampT,
-			})).To(Succeed())
 			partSwitchCommit(
 				ctx, r.db, partLoadSpan(100, 20), partDelIndex, partDelData,
 			)
@@ -169,17 +177,9 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 			r := newPartLoadRun(ctx, 1)
 			keys := make([]cesium.ChannelKey, 0, 1+channels)
 			keys = append(keys, partSwitchClock)
-			chs := make([]cesium.Channel, 0, 1+channels)
-			chs = append(chs, cesium.Channel{
-				Key: partSwitchClock, IsIndex: true, DataType: telem.TimestampT,
-			})
 			for i := range cesium.ChannelKey(channels) {
 				keys = append(keys, 100+i)
-				chs = append(chs, cesium.Channel{
-					Key: 100 + i, Index: partSwitchClock, DataType: telem.Float64T,
-				})
 			}
-			Expect(r.db.CreateChannel(ctx, chs...)).To(Succeed())
 			// Each part holds records of the clock and of a quarter of the channels.
 			for i := range 4 {
 				data := keys[1+i*channels/4 : 1+(i+1)*channels/4]
@@ -243,7 +243,6 @@ var _ = Describe("Check: a delete over parted segments that a switch meets", fun
 					To(Equal(partSwitchSpan(900, 903)))
 			}
 			r.reopen(ctx)
-			Expect(r.db.CreateChannel(ctx, chs...)).To(Succeed())
 			partSwitchCommit(
 				ctx, r.db, partLoadSpan(900, 3), partSwitchClock, keys[1:]...,
 			)

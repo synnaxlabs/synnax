@@ -227,7 +227,14 @@ var _ = Describe("Unstamped check", func() {
 				Expect(dataErr).ToNot(HaveOccurred())
 			}
 		},
-		Entry("interleaved, the data writer closes first", false, true, false, false),
+		Entry(
+			"interleaved, the data writer closes before the index writer commits",
+			false, true, false, true,
+		),
+		Entry(
+			"interleaved, the index writer commits, then the data writer closes",
+			false, true, true, false,
+		),
 		Entry("interleaved, the index writer closes first", false, false, false, false),
 		Entry(
 			"all data first, the data writer closes before the index writer commits",
