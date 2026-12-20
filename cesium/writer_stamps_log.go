@@ -832,7 +832,8 @@ func (w *logWriter) sendUnsent(fr Frame) (Frame, error) {
 		w.stamps.unsent = w.stamps.unsent[:0]
 		return fr, nil
 	}
-	kept := w.stamps.unsent[:0]
+	// kept is a new slice, so a failed read leaves unsent as it was.
+	kept := make([]piece, 0, len(w.stamps.unsent))
 	for _, u := range w.stamps.unsent {
 		stamps, err := w.e.stampSeries(u.clock, u.alignment, u.samples, u.from)
 		if err != nil {
