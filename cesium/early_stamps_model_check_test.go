@@ -507,7 +507,7 @@ func (m *earlyModel) stored(
 }
 
 // close closes the writer of data at position at, and expects that each sample that a
-// commit asked for reads at its stamp, or that the DB reports it. A sample that the
+// commit asked for reads at its stamp, or that the Close counts it. A sample that the
 // clock stamped at its place has to read.
 func (m *earlyModel) close(ctx context.Context, at int) {
 	GinkgoHelper()
@@ -524,7 +524,6 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 		Expect(err).To(MatchError(index.ErrDiscontinuous))
 		return
 	}
-	Expect(err).ToNot(HaveOccurred())
 	var lost [2]int
 	for i := range w.keys {
 		for n := range w.asked[i] {
@@ -539,18 +538,18 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	Expect(m.reports).To(BeEmpty())
 	if max(lost[0], lost[1]) == 0 {
-		Expect(m.reports).To(BeEmpty())
+		Expect(err).To(Succeed())
 		return
 	}
-	Expect(m.reports).To(HaveLen(1), "the report of %v lost samples", lost)
 	want := map[cesium.ChannelKey]int{}
 	for i, key := range w.keys {
 		if lost[i] > 0 {
 			want[key] = lost[i]
 		}
 	}
-	Expect(droppedCounts(m.reports[0])).To(Equal(want))
+	Expect(droppedCounts(err)).To(Equal(want))
 }
 
 // droppedCounts returns the count of dropped samples that report names for each

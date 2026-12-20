@@ -246,7 +246,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 		for range 80 {
 			m.step(ctx)
 		}
-		Expect(m.data.Close(ctx)).To(Succeed())
+		closeErr := m.data.Close(ctx)
 		lost := map[cesium.ChannelKey]int{}
 		for _, key := range []cesium.ChannelKey{m.fixed, m.str} {
 			m.stored[key] = max(m.stored[key], min(m.asked[key], m.visible))
@@ -257,12 +257,12 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 		m.check(ctx, db)
 		Expect(m.clock.Close(ctx)).To(Succeed())
 		closeDB()
+		Expect(reports).To(BeEmpty())
 		if len(lost) == 0 {
-			Expect(reports).To(BeEmpty())
+			Expect(closeErr).To(Succeed())
 		} else {
-			Expect(reports).To(HaveLen(1))
-			Expect(reports[0]).To(MatchError(index.ErrDiscontinuous))
-			Expect(droppedCounts(reports[0])).To(Equal(lost))
+			Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
+			Expect(droppedCounts(closeErr)).To(Equal(lost))
 		}
 		db, closeDB = open()
 		m.check(ctx, db)
