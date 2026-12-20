@@ -115,6 +115,12 @@ describe("Frame.time", () => {
     expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
   });
 
+  it("should drop the stamps of a clock that no requested channel uses", async () => {
+    const fr = await read([3], new Frame([2], [stamps([5n, 6n], 0n, 2)]));
+    expect(fr.series).toHaveLength(0);
+    expect(() => fr.time(values([1, 2], 0n, 2))).toThrow(NotFoundError);
+  });
+
   it("should give a channel the time of its clock, which is not a channel", async () => {
     const fr = await read(
       [3],

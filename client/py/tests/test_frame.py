@@ -2033,6 +2033,13 @@ class TestFrameTime:
         fr.append(_read([3], sy.Frame([1], [_stamps([5, 6], 0, 1)])))
         assert list(fr.time(3)) == [5, 6]
 
+    def test_drops_time_of_an_unread_clock(self) -> None:
+        """Should drop the stamps of a clock that no requested channel uses."""
+        fr = _read([3], sy.Frame([2], [_stamps([5, 6], 0, 2)]))
+        assert len(fr.series) == 0
+        with pytest.raises(sy.NotFoundError):
+            fr.time(_values([1.0, 2.0], 0, 2))
+
     def test_no_time(self) -> None:
         """Should fail for a channel whose time the frame does not hold."""
         fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
