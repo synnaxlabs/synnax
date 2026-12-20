@@ -208,7 +208,7 @@ var _ = Describe("Unstamped check", func() {
 			)
 			Expect(wrong).To(BeEmpty())
 			if !mayCount {
-				Expect(dataErr).To(Succeed())
+				Expect(dataErr).ToNot(HaveOccurred())
 				Expect(n).To(HaveEach(count))
 				return
 			}
@@ -224,7 +224,7 @@ var _ = Describe("Unstamped check", func() {
 				}
 			}
 			if slices.Min(n) == count {
-				Expect(dataErr).To(Succeed())
+				Expect(dataErr).ToNot(HaveOccurred())
 			}
 		},
 		Entry("interleaved, the data writer closes first", false, true, false, false),
