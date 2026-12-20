@@ -147,7 +147,7 @@ func ReadPart(fs xfs.FS, id uint64) (Part, error) {
 // place.ErrCorrupt when the part is missing or not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	pt, err := ReadPart(fs, p.ID)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, errAbsent) {
 		return nil, missingPart(p.ID)
 	}
 	if err != nil {
@@ -185,6 +185,10 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 	return err
 }
 
+// errAbsent marks a file that the root lacks when load opens it, unlike a read that
+// fails with os.ErrNotExist after the open.
+var errAbsent = errors.Wrap(os.ErrNotExist, "file is absent")
+
 // missingPart returns the error of a read of the part id, which a head names and the
 // root lacks.
 func missingPart(id uint64) error {
@@ -205,6 +209,9 @@ func (f *format) load(
 		return err
 	}
 	if err = again(open(), open); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = errors.Wrap(errAbsent, name)
+		}
 		return Header{}, nil, err
 	}
 	defer func() {
