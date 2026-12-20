@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// The reasons of the stretches that a repair does not place.
+// The reasons of the extents that a repair does not place.
 const (
 	twoClocksReason = "its clock has more than one segment with bytes in the gap"
 	twoSpansReason  = "its channel has more than one segment with bytes in the gap"
@@ -92,8 +92,8 @@ type span struct {
 
 func (s span) clock() bool { return s.cfg.Clock == s.key }
 
-func (s span) rangeOf(samples, end int64, reason string) RepairStretch {
-	return RepairStretch{
+func (s span) rangeOf(samples, end int64, reason string) RepairExtent {
+	return RepairExtent{
 		Key:     s.key,
 		Segment: s.cfg.ID,
 		Bytes:   telem.Size(end - s.start),
@@ -143,17 +143,17 @@ func (g group) lostCommit(ends map[uint64]int64) state.LostCommit {
 }
 
 // plan is what a repair rebuilds of the gap: the span of each segment with bytes in it,
-// the clock writes of the spans, and the stretches that the report lists.
+// the clock writes of the spans, and the extents that the report lists.
 type plan struct {
 	spans                    []span
 	groups                   []group
-	rebuilt, unplaced, tails []RepairStretch
+	rebuilt, unplaced, tails []RepairExtent
 	// gone holds the key of each open segment whose file is gone and that has no span.
 	gone set.Set[ChannelKey]
 }
 
 // rebuild returns the plan of the gap: the clock writes that its bytes hold, the
-// stretches that it places, those that it does not, and the tails that nothing checks.
+// extents that it places, those that it does not, and the tails that nothing checks.
 func (rp *repairer) rebuild(segs map[uint64]held, placed []placement) (plan, error) {
 	spans, gone, err := rp.spans(segs, placed)
 	if err != nil {
@@ -164,7 +164,7 @@ func (rp *repairer) rebuild(segs map[uint64]held, placed []placement) (plan, err
 	}
 	var (
 		groups  []group
-		rebuilt []RepairStretch
+		rebuilt []RepairExtent
 	)
 	clocks, unplaced, tails := listSpans(spans)
 	members, more := rp.pairData(spans, clocks, gone)
@@ -204,11 +204,11 @@ func (rp *repairer) rebuild(segs map[uint64]held, placed []placement) (plan, err
 // the tails of spans and the bytes of spans that it does not place.
 func listSpans(
 	spans []span,
-) (clocks map[ChannelKey][]span, unplaced, tails []RepairStretch) {
+) (clocks map[ChannelKey][]span, unplaced, tails []RepairExtent) {
 	clocks = make(map[ChannelKey][]span)
 	for _, s := range spans {
 		if s.tail > 0 {
-			tails = append(tails, RepairStretch{
+			tails = append(tails, RepairExtent{
 				Key:     s.key,
 				Segment: s.cfg.ID,
 				Bytes:   telem.Size(s.tail),
@@ -217,7 +217,7 @@ func listSpans(
 			})
 		}
 		if s.closed && s.reason == "" && s.want > s.samples {
-			unplaced = append(unplaced, RepairStretch{
+			unplaced = append(unplaced, RepairExtent{
 				Key:     s.key,
 				Segment: s.cfg.ID,
 				Bytes:   telem.Size(s.bound - s.end),
@@ -538,7 +538,7 @@ func (rp *repairer) pairData(
 	spans []span,
 	clocks map[ChannelKey][]span,
 	gone set.Set[ChannelKey],
-) (members map[uint64][]span, unplaced []RepairStretch) {
+) (members map[uint64][]span, unplaced []RepairExtent) {
 	members = make(map[uint64][]span)
 	count := make(map[ChannelKey]int)
 	// unread holds each clock with a segment whose bytes in the gap hold no checked
@@ -615,9 +615,9 @@ func (rp *repairer) groupOf(c span, data []span) (group, error) {
 	return g, nil
 }
 
-// ranges returns the rebuilt stretches of g, and the stretches of its spans that it
+// ranges returns the rebuilt extents of g, and the extents of its spans that it
 // does not place.
-func (g group) ranges() (rebuilt, unplaced []RepairStretch) {
+func (g group) ranges() (rebuilt, unplaced []RepairExtent) {
 	for i, s := range g.spans() {
 		if g.reason != "" {
 			unplaced = append(unplaced, s.rangeOf(s.samples, s.end, g.reason))

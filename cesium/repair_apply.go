@@ -26,7 +26,7 @@ import (
 )
 
 // repairGaps rebuilds the gap of each bad frame in log order: it places the orphans of
-// the gap, rebuilds its stretches, and applies the entries up to the next bad frame,
+// the gap, rebuilds its extents, and applies the entries up to the next bad frame,
 // each record alone. Then it compares the state with the files.
 func (rp *repairer) repairGaps(ctx context.Context) error {
 	for k, bf := range rp.rep.BadFrames {
@@ -108,11 +108,11 @@ func (rp *repairer) loseCommit(records []log.Record, c *log.Commit) {
 	}
 }
 
-// listedAgain returns stretches without each stretch of an earlier gap that left its
+// listedAgain returns extents without each extent of an earlier gap that left its
 // bytes past the state, which the gap of spans lists again when it holds a span of its
-// segment: an open stretch, or one that a later record ends below its start.
-func listedAgain(ranges []RepairStretch, spans []span) []RepairStretch {
-	return slices.DeleteFunc(ranges, func(r RepairStretch) bool {
+// segment: an open extent, or one that a later record ends below its start.
+func listedAgain(ranges []RepairExtent, spans []span) []RepairExtent {
+	return slices.DeleteFunc(ranges, func(r RepairExtent) bool {
 		return (r.Open || r.Reason == lengthReason) &&
 			slices.ContainsFunc(
 				spans,
@@ -124,7 +124,7 @@ func listedAgain(ranges []RepairStretch, spans []span) []RepairStretch {
 // apply puts p into the state at the bad frame bf: limits above every value of the
 // later entries and of the files, the placed segments, a commit for each clock write at
 // a fresh alignment or at the alignment of its copy, and the end of the gap of each
-// segment. It moves the stretches of a clock write that breaks a rule from rebuilt to
+// segment. It moves the extents of a clock write that breaks a rule from rebuilt to
 // unplaced, with the rule.
 func (rp *repairer) apply(bf BadFrame, placed []placement, p *plan) error {
 	files, err := rp.fileLimit()
@@ -174,8 +174,8 @@ func (rp *repairer) apply(bf BadFrame, placed []placement, p *plan) error {
 	return nil
 }
 
-// refuse moves the stretches of each clock write of p with a piece in pieces from the
-// rebuilt stretches to the unplaced stretches, with the rule of its first such piece.
+// refuse moves the extents of each clock write of p with a piece in pieces from the
+// rebuilt extents to the unplaced extents, with the rule of its first such piece.
 func (p *plan) refuse(pieces []state.Unplaced) {
 	refused := make(map[uint64]error, len(pieces))
 	for _, u := range pieces {
@@ -194,7 +194,7 @@ func (p *plan) refuse(pieces []state.Unplaced) {
 			continue
 		}
 		for _, s := range g.spans() {
-			i := slices.IndexFunc(p.rebuilt, func(r RepairStretch) bool {
+			i := slices.IndexFunc(p.rebuilt, func(r RepairExtent) bool {
 				return r.Key == s.key && r.Segment == s.cfg.ID
 			})
 			r := p.rebuilt[i]
@@ -325,7 +325,7 @@ func (rp *repairer) replayEach(sequence uint64, records []log.Record) error {
 			if p.Reason != nil {
 				reason = p.Reason.Error()
 			}
-			rp.rep.Unplaced = append(rp.rep.Unplaced, RepairStretch{
+			rp.rep.Unplaced = append(rp.rep.Unplaced, RepairExtent{
 				Key:       key,
 				Segment:   p.Segment,
 				Bytes:     telem.Size(p.Length),
@@ -492,7 +492,7 @@ func (rp *repairer) listCopies(
 		if errors.Is(reason, errCopyGone) {
 			continue
 		}
-		u := RepairStretch{
+		u := RepairExtent{
 			Key:     c.key,
 			Segment: c.r.New,
 			Bytes:   telem.Size(c.r.Length),

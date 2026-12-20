@@ -38,18 +38,18 @@ type Report struct {
 	// part <P>.part.damaged, and Unrecovered lists the file of each segment that only a
 	// bad part names.
 	BadParts []BadPart
-	// Rebuilt holds each stretch of the bad frames that the repair places. The
-	// stretches of one clock write share a fresh alignment, or the alignment of the
+	// Rebuilt holds each extent of the bad frames that the repair places. The
+	// extents of one clock write share a fresh alignment, or the alignment of the
 	// samples in the copy of a clock segment whose file is gone.
-	Rebuilt []RepairStretch
-	// Unplaced holds each stretch that the repair does not place, with why: a stretch
+	Rebuilt []RepairExtent
+	// Unplaced holds each extent that the repair does not place, with why: an extent
 	// in a segment file, or the committed bytes that a file cut short lacks. The latter
 	// has the samples and the time range of the pointers that reach past the end of the
 	// file.
-	Unplaced []RepairStretch
+	Unplaced []RepairExtent
 	// Tails holds the last block of each segment whose last commit was in a bad frame,
 	// which nothing checks.
-	Tails []RepairStretch
+	Tails []RepairExtent
 	// Unrecovered holds each segment file that the repair cannot place, which it
 	// renames <S>.seg.unrecovered unless an earlier repair did.
 	Unrecovered []RepairFile
@@ -58,10 +58,10 @@ type Report struct {
 	Unnamed []string
 	// Removed holds each segment whose file is gone, which leaves the state.
 	Removed []RepairSegment
-	// Untimed holds each stretch of data that leaves the state because no segment of
+	// Untimed holds each extent of data that leaves the state because no segment of
 	// its clock holds its stamps any more, as after a clock segment of Removed. Its
 	// bytes stay in its file.
-	Untimed []RepairStretch
+	Untimed []RepairExtent
 	// Buried holds each sealed segment of the head with no pointer, which leaves the
 	// state.
 	Buried []RepairSegment
@@ -105,26 +105,26 @@ type BadPart struct {
 	Name string
 }
 
-// RepairStretch is a stretch of samples of a segment that a repair lists.
-type RepairStretch struct {
+// RepairExtent is an extent of samples of a segment that a repair lists.
+type RepairExtent struct {
 	Key     ChannelKey
 	Segment uint64
 	file    uint16
-	// Bytes and Samples are the size of the stretch, in stream bytes and in samples.
+	// Bytes and Samples are the size of the extent, in stream bytes and in samples.
 	Bytes   telem.Size
 	Samples int64
 	// TimeRange is the time range of the samples, or the zero range when it is not
 	// known.
 	TimeRange telem.TimeRange
-	// Open is true for a stretch that no later record ends, which can hold samples that
+	// Open is true for an extent that no later record ends, which can hold samples that
 	// a writer wrote and never committed.
 	Open bool
-	// Reason says why the repair does not place the stretch, or is empty.
+	// Reason says why the repair does not place the extent, or is empty.
 	Reason string
 }
 
 // Filename returns the name of the segment file of r in the root before the repair.
-func (r RepairStretch) Filename() string {
+func (r RepairExtent) Filename() string {
 	return dataFileName(r.Key, r.Segment, r.file)
 }
 
@@ -175,7 +175,7 @@ type RepairRecord struct {
 const lostReason = "from a bad frame, so it may be wrong"
 
 // Repair finds the bad frames of the logs of the root dirname on the pointer log
-// layout, the stretches of those frames that it rebuilds from the segment files, the
+// layout, the extents of those frames that it rebuilds from the segment files, the
 // parts that do not read, and the bytes that it cannot place, and hands the report to
 // confirm. opts are those of Open. A root with a bad frame, a bad part, or a buried
 // segment gets the report, also when it opens, and Repair writes only when confirm
@@ -192,7 +192,7 @@ const lostReason = "from a bad frame, so it may be wrong"
 // Repair keeps whole files only: it sets aside each file that ends with no sample in
 // the database. The next open, a delete, or a compaction can remove the other bytes
 // that Report.Unplaced and Report.Tails list. To keep them, copy the file that
-// RepairStretch.Filename names before confirm returns true.
+// RepairExtent.Filename names before confirm returns true.
 //
 // Repair refuses a root of the old layout, which Open converts, with an error that
 // wraps errors.ErrUnsupported. It returns the error of recovery for damage that it does
@@ -475,8 +475,8 @@ func (rp *repairer) find(ctx context.Context) error {
 
 // sort sorts each list of r.
 func (r *Report) sort() {
-	for _, list := range [][]RepairStretch{r.Rebuilt, r.Unplaced, r.Tails, r.Untimed} {
-		slices.SortStableFunc(list, func(a, b RepairStretch) int {
+	for _, list := range [][]RepairExtent{r.Rebuilt, r.Unplaced, r.Tails, r.Untimed} {
+		slices.SortStableFunc(list, func(a, b RepairExtent) int {
 			return cmp.Or(
 				cmp.Compare(a.Key, b.Key),
 				cmp.Compare(a.Segment, b.Segment),
