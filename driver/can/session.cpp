@@ -368,6 +368,9 @@ void Session::fail(const x::errors::Error &err) {
         std::lock_guard send_lock(this->send_mu);
         if (this->port != nullptr) this->port->close();
         this->port = nullptr;
+        // Set before the readers learn of err, so that the wait starts at the failure.
+        this->next_open = this->cfg.now() + this->backoff.chrono();
+        this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
         std::lock_guard lock(this->mu);
         this->err = err;
         this->open = false;
@@ -376,8 +379,6 @@ void Session::fail(const x::errors::Error &err) {
             sub->cv.notify_all();
     }
     this->cv.notify_all();
-    this->next_open = this->cfg.now() + this->backoff.chrono();
-    this->backoff = std::min(this->backoff * 2, this->cfg.max_backoff);
     std::pair<std::vector<Interface>, x::errors::Error> found;
     if (err.matches(MISSING_ERROR)) found = this->cfg.backend->list();
     this->describe(failed_status(this->bus, err, found));
