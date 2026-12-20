@@ -214,8 +214,7 @@ func WithExecutor(exec func(f func())) Option {
 	return func(o *options) { o.executor = exec }
 }
 
-// WithPointerLog opens the DB on the pointer log layout, which commits writes through
-// one log and syncs them, in place of the old layout.
+// WithPointerLog does nothing. The DB always opens on the pointer log layout.
 func WithPointerLog() Option { return func(o *options) { o.pointerLog = true } }
 
 // WithIdentity sets the database identity that the caller holds, which
@@ -248,8 +247,7 @@ func WithClockKeys(
 // reads against the checksum that the write stored, and refuse a block that fails two
 // reads. The readers of the DB share a cache of up to 64 MiB of checked blocks, so a
 // point read in a cached block reads and checks nothing again. Without it, a data read
-// reads only the bytes it needs, checks nothing, and uses no cache. Open refuses it
-// without WithPointerLog.
+// reads only the bytes it needs, checks nothing, and uses no cache.
 func WithReadsChecked() Option { return func(o *options) { o.readsChecked = true } }
 
 // WithGCConfig sets the garbage collection configuration for the DB. See the GCConfig

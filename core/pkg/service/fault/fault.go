@@ -116,11 +116,10 @@ func (r *Reporter) Handle(err error) {
 // channelMembers returns the members of err when err is a join whose every member is a
 // channel error, and err alone otherwise.
 func channelMembers(err error) []error {
-	var join interface{ Unwrap() []error }
-	if !errors.As(err, &join) {
+	members := errors.UnwrapMulti(err)
+	if members == nil {
 		return []error{err}
 	}
-	members := join.Unwrap()
 	for _, member := range members {
 		if _, ok := member.(cesium.ChannelError); !ok {
 			return []error{err}
