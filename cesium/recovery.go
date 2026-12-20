@@ -40,6 +40,8 @@ type recovery struct {
 	head checkpoint.Header
 	// held is the database identity that the caller holds, or 0 when it holds none.
 	held uint64
+	// readOnly is true for a repair, whose head pick removes no incomplete head.
+	readOnly bool
 	// parts are the parts that head names. A replay of a Tombstone or a Check reads
 	// them.
 	parts *checkpoint.Index
@@ -110,13 +112,13 @@ func numberOf(name, suffix string) (uint64, bool) {
 }
 
 // pickHead takes the newest head that passes without reading its parts, and removes
-// each newer head that is not complete. It returns nil when the root holds no head that
-// passes and may start as a new database: at most an incomplete head 1, a log 1 that is
-// missing or holds only zeros, and no part, segment, or check file. For any other root
-// whose heads are all incomplete or corrupt, it returns an error that wraps
-// place.ErrCorrupt. When the head names a database other than the one that r holds, it
-// returns ErrIdentity before it changes any file, since an undo that a crash cut short
-// can have renamed the parts.
+// each newer head that is not complete, unless r is read only. It returns nil when the
+// root holds no head that passes and may start as a new database: at most an incomplete
+// head 1, a log 1 that is missing or holds only zeros, and no part, segment, or check
+// file. For any other root whose heads are all incomplete or corrupt, it returns an
+// error that wraps place.ErrCorrupt. When the head names a database other than the one
+// that r holds, it returns ErrIdentity before it changes any file, since an undo that a
+// crash cut short can have renamed the parts.
 func (r *recovery) pickHead() (*state.Snapshot, error) {
 	var incomplete []uint64
 	for _, g := range slices.Backward(r.heads) {
@@ -132,6 +134,9 @@ func (r *recovery) pickHead() (*state.Snapshot, error) {
 		}
 		if h.DB != r.held {
 			return nil, identityError(h.DB, r.held)
+		}
+		if r.readOnly {
+			incomplete = nil
 		}
 		for _, gen := range incomplete {
 			if err := r.fs.Remove(checkpoint.Name(gen)); err != nil {
@@ -201,14 +206,18 @@ func (r *recovery) unused(incomplete []uint64) (bool, error) {
 		return false, err
 	}
 	if name != "" {
-		return false, errors.Wrapf(
+		return false, errors.Mark(errors.Wrapf(
 			place.ErrCorrupt,
 			"the root holds %s, and the heads and logs of its database are lost",
 			name,
-		)
+		), errHeadsLost)
 	}
 	return true, nil
 }
+
+// errHeadsLost marks the error of a root that holds a part or a segment file and no
+// head or log of its database.
+var errHeadsLost = errors.New("the heads and logs of the database are lost")
 
 // dataFile returns the name of a file that only a running database makes, or no name
 // when the root holds none: a part, or a segment or check file of a channel directory.
@@ -548,36 +557,55 @@ func (r *recovery) nextFrame(b []byte, end int64, sequence uint64, prev uint32) 
 	return 0, log.Frame{}, false, nil
 }
 
+// headLog reads the log of the head, and returns its bytes, its header, and the crc
+// that its first frame links to. It returns false for the log 1 of a new database whose
+// headers a crash tore, which holds no entry.
+func (r *recovery) headLog() ([]byte, log.Header, uint32, bool, error) {
+	r.gen = r.head.Generation
+	b, ok, err := r.read(r.gen)
+	if err != nil {
+		return nil, log.Header{}, 0, false, err
+	}
+	if !ok {
+		return nil, log.Header{}, 0, false, errors.Wrapf(
+			place.ErrCorrupt,
+			"log %d of the head is missing",
+			r.gen,
+		)
+	}
+	r.size = int64(len(b))
+	h, prev, ok, err := r.verifiedHeader(b, r.db, r.gen)
+	if err != nil {
+		return nil, log.Header{}, 0, false, err
+	}
+	if !ok {
+		fresh, err := r.fresh1(b)
+		if err != nil || fresh {
+			return nil, log.Header{}, 0, false, err
+		}
+		return nil, log.Header{}, 0, false, errors.Wrapf(
+			place.ErrCorrupt,
+			"no header of log %d passes",
+			r.gen,
+		)
+	}
+	if err = checkSize(h, b); err != nil {
+		return nil, log.Header{}, 0, false, err
+	}
+	r.first, r.logHeader = h.Sequence, h
+	return b, h, prev, true, nil
+}
+
 // replay applies every entry of the logs after the head to replay, in log order, and
 // leaves r at the end of the last valid frame. It refuses with an error that wraps
 // place.ErrCorrupt when synced bytes are bad.
 func (r *recovery) replay(
 	apply func(sequence uint64, records []log.Record) error,
 ) error {
-	r.gen = r.head.Generation
-	b, ok, err := r.read(r.gen)
-	if err != nil {
+	b, h, prev, ok, err := r.headLog()
+	if err != nil || !ok {
 		return err
 	}
-	if !ok {
-		return errors.Wrapf(place.ErrCorrupt, "log %d of the head is missing", r.gen)
-	}
-	r.size = int64(len(b))
-	h, prev, ok, err := r.verifiedHeader(b, r.db, r.gen)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		fresh, err := r.fresh1(b)
-		if err != nil || fresh {
-			return err
-		}
-		return errors.Wrapf(place.ErrCorrupt, "no header of log %d passes", r.gen)
-	}
-	if err = checkSize(h, b); err != nil {
-		return err
-	}
-	r.first, r.logHeader = h.Sequence, h
 	sequence, end := h.Sequence, int64(log.FramesStart)
 	for {
 		if end, sequence, prev, err = r.frames(
