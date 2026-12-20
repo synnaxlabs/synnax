@@ -70,6 +70,43 @@ describe("Writer", () => {
     });
   });
 
+  // No index channel of these specs is named time.
+  describe("the time of a write", () => {
+    const times = secondsLinspace(1, 3).map((t) => t.valueOf());
+
+    test("should store it in the index channel of the writer", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await writeAndCommit([index, data], { time: times, [data.key]: [1, 2, 3] });
+      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
+      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
+    });
+
+    test("should store it when the writer opens on a data channel alone", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await writeAndCommit([data], { time: times, [data.key]: [1, 2, 3] });
+      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
+      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
+    });
+
+    test("should store it in the index channel of each channel of the write", async () => {
+      const [indexA, a] = await newIndexedPair(client);
+      const [indexB, b] = await newIndexedPair(client);
+      await writeAndCommit([a, b], {
+        time: times,
+        [a.key]: [1, 2, 3],
+        [b.key]: [4, 5, 6],
+      });
+      expect(Array.from(await indexA.read(TimeRange.MAX))).toEqual(times);
+      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(times);
+    });
+
+    test("should store it in a one-call write that names no index channel", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await client.write(times[0], { time: times, [data.key]: [1, 2, 3] });
+      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
+    });
+  });
+
   describe("Writer", () => {
     test("basic write", async () => {
       const channels = await newIndexedPair(client);
