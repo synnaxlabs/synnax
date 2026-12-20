@@ -336,11 +336,23 @@ has a backend, the Console says that CAN needs a Linux Driver.
 
 ### 4.7 Linux interface setup
 
-When the Driver has `CAP_NET_ADMIN` and the interface is down, it sets the bitrate, CAN
-FD, listen-only mode, and restart through rtnetlink, then brings the interface up. It
-never changes an interface that is up with other settings: `check` reports the mismatch
-as it does now (`driver/can/link.cpp:95-105` at `11c7a1ef638`). Without the capability,
-the current check and its `ip link` text stay.
+When the Driver has `CAP_NET_ADMIN`, the SocketCAN backend sets up the interface of a
+bus at the open: the bitrate, CAN FD, and listen-only mode through rtnetlink. Without
+the capability, `check` reports the mismatch with its `ip link` text, as before.
+
+The Driver changes an interface only when nobody set it up since it appeared (it is down
+and has no bitrate), or when it still is as this Driver left it. An interface that
+anyone else set up, changed, or took down keeps the text of `check`. So the Driver never
+overrides an administrator, and a user can still correct a wrong bitrate in the Console
+without root. The backend keeps how it left each interface in memory, so after a Driver
+restart, a changed bitrate gives the text of `check` once. systemd-networkd follows the
+same idea: it brings a link up when it configures it, and leaves it down when an
+administrator takes it down later (`ActivationPolicy=up`).
+
+The interface comes up only after the kernel gives back each setting. One message with
+the settings and `IFF_UP` is not safe: Linux 6.18.0 reports no error for a mode that the
+adapter does not support, so a listen-only bus would acknowledge frames. The Driver does
+not set `restart-ms`, because the session restarts the controller (§4.4).
 
 ### 4.8 Multi-frame messages
 

@@ -28,8 +28,9 @@ hold. You can [import a DBC file](/reference/hardware/icds/import) into an ICD. 
 
 - A running Driver on the Linux computer that has the CAN adapter. The adapter needs a
   SocketCAN kernel driver.
-- An interface that is up at the bitrate of the bus. The Driver does not set the
-  bitrate. For example:
+- An interface that is up at the bitrate of the bus, or a Driver that
+  [sets up the interface](#let-the-driver-set-up-the-interface) itself. To set it up by
+  hand, for example:
 
 ```bash
 sudo ip link set can0 up type can bitrate 500000
@@ -118,6 +119,41 @@ interface, the Driver checks only CAN FD.
 
 <Divider.Divider x />
 
+## Let the Driver set up the interface
+
+With the Linux capability `CAP_NET_ADMIN`, the Driver gives the interface the bitrate,
+CAN FD, and listen-only mode of the bus, and brings it up. It does this when the first
+task on the bus starts, and again after a reboot or after you plug the adapter back in.
+A change to the bus applies when its tasks start again.
+
+The capability lets a program change every network setting of the computer, so the
+Driver does not have it by default:
+
+| Platform                    | What to do                                                   |
+| --------------------------- | ------------------------------------------------------------ |
+| Linux service               | Run `sudo systemctl edit synnax-driver` and add these lines. |
+| Linux, embedded in the Core | Run `sudo systemctl edit synnax` and add these lines.        |
+| NI Linux Real-Time          | Nothing. The service runs as root.                           |
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_ADMIN
+```
+
+Then restart the service. systemd adds the capability to the ones that the service has.
+
+The Driver sets up only an interface that nobody else did. When you or another program
+set up the interface, change it, or take it down, the Driver leaves it alone, and the
+status gives the `ip link` command. So let the Driver or your own tool, such as
+systemd-networkd, set up an interface, not both. The Driver never sets up a virtual
+`vcan` interface.
+
+The interface stays up after the last task on the bus stops. When the Driver applies a
+change to the bus, it takes the interface down for a moment, so other programs that use
+the interface lose frames.
+
+<Divider.Divider x />
+
 ## List interfaces from a script
 
 A script can ask the Driver which interfaces it finds, as **Find interfaces** does in
@@ -200,9 +236,9 @@ on the bus, the frames that the computer dropped, and the frames that the adapte
 
 **After a bus-off**, the Driver restarts the controller by itself: it takes the
 interface down and up, first after 100 ms, then up to 5 s apart. Other programs that use
-the interface see it go down for a moment. The restart needs the Linux capability
-`CAP_NET_ADMIN`, which the Driver service does not have by default. Without it, the
-status gives the command to run.
+the interface see it go down for a moment. The restart needs the same
+[Linux capability](#let-the-driver-set-up-the-interface) as the setup of an interface.
+Without it, the status gives the command to run.
 
 <Divider.Divider x />
 
@@ -227,12 +263,44 @@ of them. If it found none, plug in the adapter and load its kernel driver.
 <Problem.Item message={"<interface> is down. To bring it up, run `<command>` as root."}>
 <Problem.Cause>
 
-The interface exists, but it is not up.
+The interface exists, but it is not up. The Driver has no permission to set it up, or
+someone else set it up or took it down.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Run the command in the message.
+Run the command in the message. To have the Driver do it after each reboot, see
+[Let the Driver set up the interface](#let-the-driver-set-up-the-interface).
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> cannot run at <rate> bit/s. Change the bitrate of the bus."}>
+<Problem.Cause>
+
+The Driver gave the interface the settings of the bus, and the adapter does not support
+one of them. CAN FD, the data bitrate, and listen-only mode give the same kind of
+message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the setting on the bus to one that the adapter supports, then start the task
+again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"<interface> did not start: <reason>"}>
+<Problem.Cause>
+
+The adapter took the settings of the bus, but did not go on the bus. The Driver tries
+again until it does.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Unplug the adapter and plug it in again.
 
 </Problem.Fix>
 </Problem.Item>
