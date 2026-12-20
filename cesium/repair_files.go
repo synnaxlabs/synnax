@@ -89,12 +89,12 @@ func (rp *repairer) listUnnamed() error {
 	return nil
 }
 
-// emptiedReason is the reason of each segment file that holds only ranges that the
+// emptiedReason is the reason of each segment file that holds only stretches that the
 // repair lists.
 const emptiedReason = "the repair places none of its samples"
 
-// keepEmptied sets aside the file of each segment that has an unplaced or untimed range
-// or an unchecked tail and no pointer, unless a Drop drops its key.
+// keepEmptied sets aside the file of each segment that has an unplaced or untimed
+// stretch or an unchecked tail and no pointer, unless a Drop drops its key.
 func (rp *repairer) keepEmptied() error {
 	segs := rp.heldSegments()
 	for _, r := range slices.Concat(rp.rep.Unplaced, rp.rep.Untimed, rp.rep.Tails) {
@@ -298,7 +298,7 @@ func (rp *repairer) dropMissing(segs map[uint64]held) (bool, error) {
 		for _, p := range h.seg.Pointers.All() {
 			rp.lose(h.key, p.Last)
 		}
-		rp.rep.Removed = append(rp.rep.Removed, Segment{
+		rp.rep.Removed = append(rp.rep.Removed, RepairSegment{
 			Key:       h.key,
 			Segment:   id,
 			file:      h.seg.File,
@@ -323,7 +323,8 @@ func timeRangeOf(ptrs state.Pointers) telem.TimeRange {
 	return out
 }
 
-// Reasons of the ranges of data that leave the state because their clock lacks stamps.
+// Reasons of the stretches of data that leave the state because their clock lacks
+// stamps.
 const (
 	untimedReason = "no segment of its clock holds its stamps"
 	unsplitReason = "no segment of its clock holds some of its stamps, and its file " +
@@ -380,14 +381,15 @@ func pointersOf(
 }
 
 // split returns the parts of the pointers of h, a segment of data, whose alignments
-// stamps hold, the pointers of its clock in rising order of alignment, and the ranges
-// of the rest. It loses a whole pointer when a block that shows where its parts start
-// fails its check. It keeps a part of the rest at the alignments of a pointer of the
-// clock that the repair made and that holds its stamps, and reports whether it did.
+// stamps hold, the pointers of its clock in rising order of alignment, and the
+// stretches of the rest. It loses a whole pointer when a block that shows where its
+// parts start fails its check. It keeps a part of the rest at the alignments of a
+// pointer of the clock that the repair made and that holds its stamps, and reports
+// whether it did.
 func (rp *repairer) split(
 	h held,
 	stamps []state.Pointer,
-) (kept []state.Pointer, lost []Range, moved bool, err error) {
+) (kept []state.Pointer, lost []RepairStretch, moved bool, err error) {
 	for _, p := range h.seg.Pointers.All() {
 		parts := shared(p, stamps)
 		if len(parts) == 1 && parts[0].Samples == p.Samples {
@@ -418,7 +420,7 @@ func (rp *repairer) split(
 					return nil
 				}
 			}
-			lost = append(lost, Range{
+			lost = append(lost, RepairStretch{
 				Key:       h.key,
 				Segment:   h.seg.ID,
 				file:      h.seg.File,
@@ -567,7 +569,7 @@ func (rp *repairer) listShort(h held, size int64) {
 	if end >= length {
 		return
 	}
-	r := Range{
+	r := RepairStretch{
 		Key:     h.key,
 		Segment: h.seg.ID,
 		Bytes:   telem.Size(length - end),

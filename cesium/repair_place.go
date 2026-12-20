@@ -228,7 +228,7 @@ func (rp *repairer) place(segs map[uint64]held) ([]placement, error) {
 
 // unrecover lists o as unrecovered for reason, once.
 func (rp *repairer) unrecover(o orphan, reason string) {
-	if slices.ContainsFunc(rp.rep.Unrecovered, func(f File) bool {
+	if slices.ContainsFunc(rp.rep.Unrecovered, func(f RepairFile) bool {
 		return f.Key == o.key && f.Segment == o.id
 	}) {
 		return
@@ -236,7 +236,7 @@ func (rp *repairer) unrecover(o orphan, reason string) {
 	if o.aside {
 		rp.aside.Add(o.id)
 	}
-	rp.rep.Unrecovered = append(rp.rep.Unrecovered, File{
+	rp.rep.Unrecovered = append(rp.rep.Unrecovered, RepairFile{
 		Key:     o.key,
 		Segment: o.id,
 		Bytes:   telem.Size(o.size),

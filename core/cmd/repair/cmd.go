@@ -362,7 +362,7 @@ func (t *tables) write(w io.Writer) error {
 const recordHead = "ENTRY\tKIND\tCHANNEL\tTIME RANGE\tREASON"
 
 // record returns the cells of each of records, under recordHead.
-func record(records []cesium.Record) func(i int) []any {
+func record(records []cesium.RepairRecord) func(i int) []any {
 	return func(i int) []any {
 		r := records[i]
 		return []any{r.Sequence, r.Kind, r.Key, timeRange(r.TimeRange), r.Reason}

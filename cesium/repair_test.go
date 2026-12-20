@@ -1159,7 +1159,7 @@ var _ = Describe("Repair", func() {
 			Expect(xfs.WriteFile(fs, aside, make([]byte, 70))).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Unrecovered).To(ContainElement(cesium.File{
+			Expect(rep.Unrecovered).To(ContainElement(cesium.RepairFile{
 				Key:     data,
 				Segment: 0xff,
 				Bytes:   70,
@@ -1191,7 +1191,9 @@ var _ = Describe("Repair", func() {
 			)))
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(BeEmpty())
-			Expect(rep.Buried).To(Equal([]cesium.Segment{{Key: data, Segment: 7}}))
+			Expect(
+				rep.Buried,
+			).To(Equal([]cesium.RepairSegment{{Key: data, Segment: 7}}))
 			Expect(rep.Repaired).To(BeTrue())
 			stamps, values := read(ctx)
 			Expect(stamps).To(BeEmpty())
@@ -1371,7 +1373,7 @@ var _ = Describe("Repair", func() {
 				breakCommits(1)
 				rep := MustSucceed(repair(ctx, yes))
 				seg := segmentIDs(data)[0]
-				Expect(rep.Unplaced).To(Equal([]cesium.Range{
+				Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{
 					{
 						Key:     data,
 						Segment: seg,
@@ -1411,7 +1413,7 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(2))
 			seg := segmentIDs(data)[0]
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{
 				{
 					Key:     data,
 					Segment: seg,
@@ -1509,14 +1511,14 @@ var _ = Describe("Repair", func() {
 					),
 				))
 				Expect(rep.Unplaced).To(ContainElements(
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     data,
 						Segment: seg,
 						Bytes:   94_464,
 						Samples: 11_808,
 						Reason:  "from a block that fails its check",
 					},
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     data,
 						Segment: seg,
 						Bytes:   90_012,
@@ -1540,7 +1542,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:       data,
 				Segment:   segmentIDs(data)[0],
 				Bytes:     8,
@@ -1562,7 +1564,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(2)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Rebuilt).To(HaveLen(2))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:       data,
 				Segment:   segmentIDs(data)[0],
 				Bytes:     71_900,
@@ -1609,7 +1611,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(2)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
-			Expect(rep.Removed).To(Equal([]cesium.Segment{{
+			Expect(rep.Removed).To(Equal([]cesium.RepairSegment{{
 				Key:       idx,
 				Segment:   sealed,
 				TimeRange: (10 * telem.SecondTS).Range(9009*telem.SecondTS + 1),
@@ -1626,7 +1628,7 @@ var _ = Describe("Repair", func() {
 				breakCommits(1)
 				rep := MustSucceed(repair(ctx, yes))
 				Expect(rep.BadFrames).To(HaveLen(1))
-				Expect(rep.Removed).To(Equal([]cesium.Segment{{
+				Expect(rep.Removed).To(Equal([]cesium.RepairSegment{{
 					Key:       data,
 					Segment:   seg,
 					TimeRange: (10 * telem.SecondTS).Range(14*telem.SecondTS + 1),
@@ -1725,7 +1727,7 @@ var _ = Describe("Repair", func() {
 					Expect(fs.Remove(segmentPath(idx, clocks[0]))).To(Succeed())
 					rep := MustSucceed(repair(ctx, yes))
 					lost := (10 * telem.SecondTS).Range(9009*telem.SecondTS + 1)
-					Expect(rep.Removed).To(Equal([]cesium.Segment{{
+					Expect(rep.Removed).To(Equal([]cesium.RepairSegment{{
 						Key:       idx,
 						Segment:   clocks[0],
 						TimeRange: lost,
@@ -1736,7 +1738,7 @@ var _ = Describe("Repair", func() {
 						bytes telem.Size,
 						tr telem.TimeRange,
 					) any {
-						return Equal(cesium.Range{
+						return Equal(cesium.RepairStretch{
 							Key:       key,
 							Segment:   id,
 							Bytes:     bytes,
@@ -1753,7 +1755,7 @@ var _ = Describe("Repair", func() {
 						untimed(narrow, segmentIDs(narrow)[0], 9000, before),
 						untimed(text, segmentIDs(text)[0], 63_004, before),
 					))
-					Expect(rep.Unrecovered).To(Equal([]cesium.File{{
+					Expect(rep.Unrecovered).To(Equal([]cesium.RepairFile{{
 						Key:     data,
 						Segment: wides[0],
 						Bytes:   rep.Unrecovered[0].Bytes,
@@ -1788,7 +1790,7 @@ var _ = Describe("Repair", func() {
 					b[0] = 3
 					Expect(xfs.WriteFile(fs, name, b)).To(Succeed())
 					rep := MustSucceed(repair(ctx, yes))
-					Expect(rep.Untimed).To(ContainElement(Equal(cesium.Range{
+					Expect(rep.Untimed).To(ContainElement(Equal(cesium.RepairStretch{
 						Key:     text,
 						Segment: texts[0],
 						Bytes:   7*(n+2) + 4,
@@ -1990,7 +1992,7 @@ var _ = Describe("Repair", func() {
 			Expect(fs.Remove(segmentPath(data, seg))).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Removed).To(Equal([]cesium.Segment{{
+			Expect(rep.Removed).To(Equal([]cesium.RepairSegment{{
 				Key:       data,
 				Segment:   seg,
 				TimeRange: old,
@@ -2008,7 +2010,7 @@ var _ = Describe("Repair", func() {
 			Expect(fs.Remove(segmentPath(idx, clockSeg))).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Removed).To(Equal([]cesium.Segment{{
+			Expect(rep.Removed).To(Equal([]cesium.RepairSegment{{
 				Key:       idx,
 				Segment:   clockSeg,
 				TimeRange: old,
@@ -2148,7 +2150,9 @@ var _ = Describe("Repair", func() {
 				)))
 				breakCommits(1)
 				rep := MustSucceed(repair(ctx, yes))
-				Expect(rep.Buried).To(Equal([]cesium.Segment{{Key: data, Segment: id}}))
+				Expect(
+					rep.Buried,
+				).To(Equal([]cesium.RepairSegment{{Key: data, Segment: id}}))
 				Expect(rep.BadFrames).To(HaveLen(1))
 				Expect(rep.Unrecovered).To(BeEmpty())
 				stamps, values := read(ctx)
@@ -2508,7 +2512,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Segment", clocks[1]),
 				HaveField("Samples", BeEquivalentTo(2)),
 			)))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     data,
 				Segment: datas[0],
 				Bytes:   16,
@@ -2954,14 +2958,17 @@ var _ = Describe("Repair", func() {
 			for i, id := range ids {
 				each[i] = HaveField("Segment", id)
 			}
-			return WithTransform(func(segs []cesium.Segment) []cesium.Segment {
-				return slices.DeleteFunc(
-					slices.Clone(segs),
-					func(s cesium.Segment) bool {
-						return s.Key != data
-					},
-				)
-			}, ConsistOf(each...))
+			return WithTransform(
+				func(segs []cesium.RepairSegment) []cesium.RepairSegment {
+					return slices.DeleteFunc(
+						slices.Clone(segs),
+						func(s cesium.RepairSegment) bool {
+							return s.Key != data
+						},
+					)
+				},
+				ConsistOf(each...),
+			)
 		}
 
 		It("Should place the copy of a segment whose file is gone at the alignments "+
@@ -2982,7 +2989,7 @@ var _ = Describe("Repair", func() {
 			id := segmentIDs(data)[0]
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Removed).To(removed(old))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:       data,
 				Segment:   id,
 				Bytes:     segment.BlockSize,
@@ -3914,7 +3921,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Segment", clocks[1]),
 					HaveField("Samples", BeEquivalentTo(2)),
 				)))
-				Expect(rep.Unplaced).To(ContainElement(Equal(cesium.Range{
+				Expect(rep.Unplaced).To(ContainElement(Equal(cesium.RepairStretch{
 					Key:     data,
 					Segment: datas[0],
 					Bytes:   16,
@@ -4957,9 +4964,9 @@ var _ = Describe("Repair", func() {
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.BadFrames).To(HaveLen(1))
 			bf := rep.BadFrames[0]
-			var want []cesium.Record
+			var want []cesium.RepairRecord
 			for s := bf.FirstSequence; s <= bf.LastSequence; s++ {
-				want = append(want, cesium.Record{
+				want = append(want, cesium.RepairRecord{
 					Sequence: s,
 					Reason:   "from a bad frame, so it may be wrong",
 				})
@@ -4981,14 +4988,14 @@ var _ = Describe("Repair", func() {
 		// The lost commit ends 6480 bytes into block 1, which only its Commit checks.
 		tail := "the last block of a lost commit, whose checksum was in the bad frame"
 		Expect(rep.Tails).To(ConsistOf(
-			cesium.Range{
+			cesium.RepairStretch{
 				Key:     idx,
 				Segment: segs[0],
 				Bytes:   6480,
 				Open:    true,
 				Reason:  tail,
 			},
-			cesium.Range{
+			cesium.RepairStretch{
 				Key:     data,
 				Segment: segs[1],
 				Bytes:   6480,
@@ -4996,7 +5003,7 @@ var _ = Describe("Repair", func() {
 				Reason:  tail,
 			},
 		))
-		Expect(rep.Rebuilt).To(Equal([]cesium.Range{{
+		Expect(rep.Rebuilt).To(Equal([]cesium.RepairStretch{{
 			Key:       idx,
 			Segment:   segs[0],
 			Bytes:     65_520,
@@ -5004,7 +5011,7 @@ var _ = Describe("Repair", func() {
 			TimeRange: (12 * telem.SecondTS).Range(8201*telem.SecondTS + 1),
 			Open:      true,
 		}}))
-		Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+		Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 			Key:     data,
 			Segment: segs[1],
 			Bytes:   65_520,
@@ -5043,7 +5050,7 @@ var _ = Describe("Repair", func() {
 		// The second Commit of other.
 		breakCommits(3)
 		rep := MustSucceed(repair(ctx, yes))
-		Expect(rep.Rebuilt).To(ContainElement(cesium.Range{
+		Expect(rep.Rebuilt).To(ContainElement(cesium.RepairStretch{
 			Key:       idx,
 			Segment:   segmentIDs(idx)[0],
 			Bytes:     65_456,
@@ -5051,7 +5058,7 @@ var _ = Describe("Repair", func() {
 			TimeRange: (11 * telem.SecondTS).Range(8192*telem.SecondTS + 1),
 			Open:      true,
 		}))
-		Expect(rep.Unplaced).To(ContainElement(cesium.Range{
+		Expect(rep.Unplaced).To(ContainElement(cesium.RepairStretch{
 			Key:     data,
 			Segment: segmentIDs(data)[0],
 			Bytes:   65_456,
@@ -5121,7 +5128,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Kind", "Commit"),
 					HaveField("Reason", ContainSubstring("overlaps its pointer")),
 				)))
-				Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+				Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 					Key:       data,
 					Segment:   segs[1],
 					Bytes:     16,
@@ -5250,7 +5257,7 @@ var _ = Describe("Repair", func() {
 					HaveField("Kind", "Commit"),
 					HaveField("Reason", ContainSubstring("that no pointer holds")),
 				)))
-				Expect(rep.Unplaced).To(ContainElement(cesium.Range{
+				Expect(rep.Unplaced).To(ContainElement(cesium.RepairStretch{
 					Key:       other,
 					Segment:   segmentIDs(other)[0],
 					Bytes:     32,
@@ -5355,7 +5362,7 @@ var _ = Describe("Repair", func() {
 			name := segmentPath(data, seg)
 			b := MustSucceed(xfs.ReadFile(fs, name))
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     data,
 				Segment: seg,
 				Bytes:   72_000,
@@ -5363,7 +5370,7 @@ var _ = Describe("Repair", func() {
 				Reason:  "its clock has no bytes in the gap",
 			}}))
 			Expect(rep.Unplaced[0].Filename()).To(Equal(name))
-			Expect(rep.Unrecovered).To(Equal([]cesium.File{{
+			Expect(rep.Unrecovered).To(Equal([]cesium.RepairFile{{
 				Key:     data,
 				Segment: seg,
 				Bytes:   telem.Size(len(b)),
@@ -5431,7 +5438,7 @@ var _ = Describe("Repair", func() {
 			Expect(xfs.WriteFile(fs, name, make([]byte, 70))).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Unrecovered).To(Equal([]cesium.File{{
+			Expect(rep.Unrecovered).To(Equal([]cesium.RepairFile{{
 				Key:     data,
 				Segment: 0xff,
 				Bytes:   70,
@@ -5590,7 +5597,7 @@ var _ = Describe("Repair", func() {
 			breakCommits(2)
 			rep := MustSucceed(repair(ctx, yes))
 			Expect(rep.Rebuilt).To(BeEmpty())
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     data,
 				Segment: segmentIDs(data)[0],
 				Bytes:   16,
@@ -5614,14 +5621,14 @@ var _ = Describe("Repair", func() {
 			// The lost Commits give the clock five stamps, and the data three samples.
 			breakCommits(1, 2)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Rebuilt).To(Equal([]cesium.Range{{
+			Expect(rep.Rebuilt).To(Equal([]cesium.RepairStretch{{
 				Key:       idx,
 				Segment:   segmentIDs(idx)[0],
 				Bytes:     40,
 				Samples:   5,
 				TimeRange: (12 * telem.SecondTS).Range(16*telem.SecondTS + 1),
 			}}))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     data,
 				Segment: segmentIDs(data)[0],
 				Bytes:   24,
@@ -5665,14 +5672,14 @@ var _ = Describe("Repair", func() {
 				rise := "the stamps of its clock do not rise inside the pointers " +
 					"around them"
 				Expect(rep.Unplaced).To(ConsistOf(
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     idx,
 						Segment: segs[0],
 						Bytes:   72_000,
 						Samples: 9000,
 						Reason:  rise,
 					},
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     data,
 						Segment: segs[1],
 						Bytes:   72_000,
@@ -5705,14 +5712,14 @@ var _ = Describe("Repair", func() {
 				segs := [2]uint64{segmentIDs(idx)[0], segmentIDs(data)[0]}
 				placed := (12 * telem.SecondTS).Range(8201*telem.SecondTS + 1)
 				Expect(rep.Rebuilt).To(ConsistOf(
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:       idx,
 						Segment:   segs[0],
 						Bytes:     65_520,
 						Samples:   8190,
 						TimeRange: placed,
 					},
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:       data,
 						Segment:   segs[1],
 						Bytes:     65_520,
@@ -5722,14 +5729,14 @@ var _ = Describe("Repair", func() {
 				))
 				cut := "from a block that fails its check"
 				Expect(rep.Unplaced).To(ConsistOf(
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     idx,
 						Segment: segs[0],
 						Bytes:   94_480,
 						Samples: 11_810,
 						Reason:  cut,
 					},
-					cesium.Range{
+					cesium.RepairStretch{
 						Key:     data,
 						Segment: segs[1],
 						Bytes:   94_480,
@@ -5759,7 +5766,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Samples", BeEquivalentTo(8190)),
 			)))
 			Expect(rep.Unplaced).To(ConsistOf(
-				cesium.Range{
+				cesium.RepairStretch{
 					Key:     idx,
 					Segment: segs[0],
 					Bytes:   94_480,
@@ -5767,7 +5774,7 @@ var _ = Describe("Repair", func() {
 					Reason: "past the end of the samples that every range of its " +
 						"clock write holds in checked blocks",
 				},
-				cesium.Range{
+				cesium.RepairStretch{
 					Key:     data,
 					Segment: segs[1],
 					Bytes:   94_480,
@@ -5790,14 +5797,14 @@ var _ = Describe("Repair", func() {
 			// of the later Commit.
 			flipSegment(text, 72_288+16)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Rebuilt).To(Equal([]cesium.Range{{
+			Expect(rep.Rebuilt).To(Equal([]cesium.RepairStretch{{
 				Key:       idx,
 				Segment:   segmentIDs(idx)[0],
 				Bytes:     800,
 				Samples:   100,
 				TimeRange: (12 * telem.SecondTS).Range(111*telem.SecondTS + 1),
 			}}))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     text,
 				Segment: segmentIDs(text)[0],
 				Bytes:   101_404,
@@ -5844,7 +5851,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", idx),
 				HaveField("Samples", BeEquivalentTo(100)),
 			)))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{{
 				Key:     text,
 				Segment: segmentIDs(text)[0],
 				Bytes:   100_400,
@@ -5866,7 +5873,7 @@ var _ = Describe("Repair", func() {
 				HaveField("Key", idx),
 				HaveField("Samples", BeEquivalentTo(100)),
 			)))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{
 				{
 					Key:     text,
 					Segment: seg,
@@ -5943,14 +5950,14 @@ var _ = Describe("Repair", func() {
 			Expect(f.Close()).To(Succeed())
 			breakCommits(1)
 			rep := MustSucceed(repair(ctx, yes))
-			Expect(rep.Rebuilt).To(Equal([]cesium.Range{{
+			Expect(rep.Rebuilt).To(Equal([]cesium.RepairStretch{{
 				Key:       idx,
 				Segment:   segs[0],
 				Bytes:     16,
 				Samples:   2,
 				TimeRange: (12 * telem.SecondTS).Range(13*telem.SecondTS + 1),
 			}}))
-			Expect(rep.Unplaced).To(Equal([]cesium.Range{
+			Expect(rep.Unplaced).To(Equal([]cesium.RepairStretch{
 				{
 					Key:     data,
 					Segment: segs[1],

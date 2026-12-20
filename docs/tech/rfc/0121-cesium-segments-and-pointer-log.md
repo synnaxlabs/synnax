@@ -1353,9 +1353,9 @@ the bad one, so repair loses only the records of the bad frame.
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, or, with no full block, its bytes pass the tail checksum of the first later Commit or Seal that names it, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing |
 | Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Alignment        | The Commit record. A rebuilt range that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Alignment        | The Commit record. A rebuilt stretch that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Committed length | The Commit record. A rebuilt range ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Committed length | The Commit record. A rebuilt stretch ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Repair sets a segment aside in one way only, and each step below that sets a segment
 aside means this. The segment leaves the state, and the list names its file, with the
@@ -1397,9 +1397,9 @@ since a lost record can be all that named it.
    other orphan is set aside (step 4), unless it is empty, as a spare is (§5.8), or a
    record that the replay applied deletes its segment or key: the next open removes that
    file, and repair lists nothing for it. A Tombstone or a data Commit against stored
-   stamps that names a rebuilt range takes its cuts or its alignment again from its time
-   range or its first stamp. A record that still breaks a rule of §5.2 only because a
-   record of the bad frame is gone is skipped and listed. A Commit is taken slot by
+   stamps that names a rebuilt stretch takes its cuts or its alignment again from its
+   time range or its first stamp. A record that still breaks a rule of §5.2 only because
+   a record of the bad frame is gone is skipped and listed. A Commit is taken slot by
    slot, as a rebuilt commit is: a slot that breaks a rule is left out, and so is every
    slot when the clock's slot breaks one. When a Commit names a segment that the state
    does not hold and no segment of its clock, the unknown segment can be the clock's, so
@@ -1411,7 +1411,7 @@ since a lost record can be all that named it.
    logged: before it applies, the older live pointers of each of its keys lose the
    samples in its time range, and for a clock each key that it times loses its samples
    at those alignments. This holds also when the Commit cannot be placed, and a slot of
-   an unknown key cuts nothing. A range that repair rebuilt gives way the same way and
+   an unknown key cuts nothing. A stretch that repair rebuilt gives way the same way and
    gets shorter, with no delete listed. A cut needs the stamps of the older clock
    segment, so an older sample whose stamp does not read, between the last good stamp
    before the cut and the first good one after it, leaves with the samples that have no
@@ -1428,56 +1428,57 @@ since a lost record can be all that named it.
    If not, the copy's bytes are listed unplaced. Any other segment whose file is gone,
    sealed or open, leaves the state and is listed: the bad frame can hold the records
    that sealed it and then replaced or deleted it. A missing segment file never fails a
-   repair, as it never fails an open (§6, row 4). Once each rebuilt range and each copy
-   has its place, a data sample whose alignment no clock pointer holds leaves the state
-   too, since nothing can read it. It is listed with the samples that have no stamp,
-   never as a delete, and its file is set aside when none of its samples keeps a place.
-   With both heads bad, the records of a log older than a part's switch are skipped for
-   that part's segments, which already hold them. A part's live segments were live at
-   its switch, and a commit never overlaps a live pointer (§5.8). So when a pointer of
-   one overlaps a pointer of an older segment of its key in time, the older segment had
-   left the state or lost that range. Only pointers count, never the span of a segment,
-   so a backfill into a gap overlaps nothing. When the older segment holds each sample
-   of the newer one at the same alignment, the newer one is a rewrite, and the older one
-   leaves the state, as it does when its file is gone. When the newer one lacks some of
-   those samples, nothing shows if a delete took them, so the older segment is set
-   aside. Else the record of a delete is lost, and repair makes that delete again: the
-   older segments of the key lose their samples in the time range of the newer pointer,
-   and each key that a clock times loses its samples at the same alignments. For a
-   clock, no overlap is needed to show such a delete: when an older part holds a sample
-   that the newer records of the clock lack, each key that the clock times loses its
-   sample at that alignment, since a delete of a clock is refused while another key has
-   data there.
+   repair, as it never fails an open (§6, row 4). Once each rebuilt stretch and each
+   copy has its place, a data sample whose alignment no clock pointer holds leaves the
+   state too, since nothing can read it. It is listed with the samples that have no
+   stamp, never as a delete, and its file is set aside when none of its samples keeps a
+   place. With both heads bad, the records of a log older than a part's switch are
+   skipped for that part's segments, which already hold them. A part's live segments
+   were live at its switch, and a commit never overlaps a live pointer (§5.8). So when a
+   pointer of one overlaps a pointer of an older segment of its key in time, the older
+   segment had left the state or lost that range. Only pointers count, never the span of
+   a segment, so a backfill into a gap overlaps nothing. When the older segment holds
+   each sample of the newer one at the same alignment, the newer one is a rewrite, and
+   the older one leaves the state, as it does when its file is gone. When the newer one
+   lacks some of those samples, nothing shows if a delete took them, so the older
+   segment is set aside. Else the record of a delete is lost, and repair makes that
+   delete again: the older segments of the key lose their samples in the time range of
+   the newer pointer, and each key that a clock times loses its samples at the same
+   alignments. For a clock, no overlap is needed to show such a delete: when an older
+   part holds a sample that the newer records of the clock lack, each key that the clock
+   times loses its sample at that alignment, since a delete of a clock is refused while
+   another key has data there.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
-   names the segment, skipped or not, are one range, from the full blocks that pass
+   names the segment, skipped or not, are one stretch, from the full blocks that pass
    their check in the clock segment and in every data segment of the clock write. The
-   range starts at that length, not at the end of the last pointer: bytes between the
+   stretch starts at that length, not at the end of the last pointer: bytes between the
    two are data that a delete cut. A segment that a valid frame seals ends at the Seal's
    length, so samples that a refused commit wrote never return. Past the last pointer of
-   an open segment, only the clock range is placed, to its last full checked block: a
+   an open segment, only the clock stretch is placed, to its last full checked block: a
    lost commit may have skipped a data key, and nothing there shows it. An equal count
-   does not prove that a data range and a clock range are of the same commits, since a
-   commit can skip a key, so the alignments must prove it. A range is proven when the
-   first later Commit that names its segment lies as many samples past the last sample
-   of the key before the gap as the range holds, in one stretch. When that stretch
-   started in the gap, the distance counts from its first sample. A data range takes the
-   stamps of the clock range only when both are proven, each is the only range of its
-   key, no segment file of the clock stays unplaced, and the clock has or had no other
-   stamp for it. Such a stamp lies after the last sample of the data's segment before
-   the gap and before the first stamp of the next Commit of that segment, since stamps
-   rise in a segment. It is a free clock sample, one that the clock held before the gap
-   at an alignment with no sample of the key, or a stamp that the clock can have lost:
-   in an earlier gap that repair did not place, in a skipped Commit, or in a segment
-   whose file is gone or that repair cannot see. A later delete of the data or of its
-   clock holds the range back too when it can have taken samples of it: when its range
-   holds a time that no known clock pointer covers, after that last sample and before
-   the first lost stamp of the clock, or before its own end when the log holds it before
-   the next Commit of the segment. Such an earlier delete that reaches past the first
-   stamp of that Commit holds the range back in any case. The log keeps the range of a
-   delete and not what it took, so such a delete can also hold back data that was right
-   to place. Every other data range is not placed and is listed. In three cases of two
-   faults at once, repair can place data at wrong stamps, and the list does not show it:
+   does not prove that a data stretch and a clock stretch are of the same commits, since
+   a commit can skip a key, so the alignments must prove it. A stretch is proven when
+   the first later Commit that names its segment lies as many samples past the last
+   sample of the key before the gap as the stretch holds, in one alignment stretch. When
+   that alignment stretch started in the gap, the distance counts from its first sample.
+   A data stretch takes the stamps of the clock stretch only when both are proven, each
+   is the only stretch of its key, no segment file of the clock stays unplaced, and the
+   clock has or had no other stamp for it. Such a stamp lies after the last sample of
+   the data's segment before the gap and before the first stamp of the next Commit of
+   that segment, since stamps rise in a segment. It is a free clock sample, one that the
+   clock held before the gap at an alignment with no sample of the key, or a stamp that
+   the clock can have lost: in an earlier gap that repair did not place, in a skipped
+   Commit, or in a segment whose file is gone or that repair cannot see. A later delete
+   of the data or of its clock holds the stretch back too when it can have taken samples
+   of it: when its range holds a time that no known clock pointer covers, after that
+   last sample and before the first lost stamp of the clock, or before its own end when
+   the log holds it before the next Commit of the segment. Such an earlier delete that
+   reaches past the first stamp of that Commit holds the stretch back in any case. The
+   log keeps the range of a delete and not what it took, so such a delete can also hold
+   back data that was right to place. Every other data stretch is not placed and is
+   listed. In three cases of two faults at once, repair can place data at wrong stamps,
+   and the list does not show it:
    - A bad frame lost a delete of the data, and the clock then went on without that
      channel by the same count. A read then returns the data at a wrong stamp, and
      nothing on disk shows it.
@@ -1489,9 +1490,10 @@ since a lost record can be all that named it.
      the data goes on those stamps. A fix would hold back the data of each clock that
      has a spare.
 4. List, with key, segment, bytes, and the time range where it is known:
-   - each rebuilt range, which takes its own stretch;
-   - each rebuilt clock range past the last pointer of a segment, which may hold samples
-     that were written and never committed, and each data range there, not placed;
+   - each rebuilt stretch, which takes a fresh alignment number;
+   - each rebuilt clock stretch past the last pointer of a segment, which may hold
+     samples that were written and never committed, and each data stretch there, not
+     placed;
    - the tail block of a segment whose last commit was in the bad frame, at most 64 KiB,
      since its `tail_crc` was only in that frame;
    - each orphan that repair neither places nor leaves to the orphan pass (step 2), as
@@ -1501,7 +1503,7 @@ since a lost record can be all that named it.
    - each segment with no pointer that holds unplaced bytes or only an unchecked tail
      block, unless a Drop drops its key: it is set aside, also when a Seal would bury
      it;
-   - each segment whose file is gone, with the name of the file, and each data range
+   - each segment whose file is gone, with the name of the file, and each data stretch
      that leaves the state with a lost clock segment (step 2). A data segment that then
      keeps no pointer is set aside;
    - each range of a lost delete that repair makes again (step 2);
