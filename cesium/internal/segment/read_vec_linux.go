@@ -15,33 +15,32 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// sysIovecs is the iovec list that preadv hands the kernel. A vecRead keeps it, so a
-// preadv of many blocks allocates nothing once the list has grown.
-type sysIovecs = []unix.Iovec
+// sysPreadv keeps the iovec list that preadv hands the kernel, so a preadv of many
+// blocks allocates nothing once the list has grown. The list is cleared after each
+// preadv, so it holds no bytes of a caller.
+type sysPreadv struct{ iovs []unix.Iovec }
 
-// preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
-// waits for the poller, which a regular file does not use.
-func (v *vecRead) preadv(fd uintptr) bool {
-	v.sys = v.sys[:0]
-	for _, b := range v.iovs {
+// preadv reads into iovs at file offset at in one preadv.
+func (s *sysPreadv) preadv(fd uintptr, iovs [][]byte, at int64) (int, error) {
+	s.iovs = s.iovs[:0]
+	for _, b := range iovs {
 		iov := unix.Iovec{Base: unsafe.SliceData(b)}
 		iov.SetLen(len(b))
-		v.sys = append(v.sys, iov)
+		s.iovs = append(s.iovs, iov)
 	}
 	const longBits = unix.SizeofLong * 8
 	n, _, errno := unix.Syscall6(
 		unix.SYS_PREADV,
 		fd,
-		uintptr(unsafe.Pointer(unsafe.SliceData(v.sys))),
-		uintptr(len(v.sys)),
-		uintptr(v.at),
-		uintptr(uint64(v.at)>>(longBits-1)>>1),
+		uintptr(unsafe.Pointer(unsafe.SliceData(s.iovs))),
+		uintptr(len(s.iovs)),
+		uintptr(at),
+		uintptr(uint64(at)>>(longBits-1)>>1),
 		0,
 	)
-	clear(v.sys)
-	v.n, v.err = int(n), nil
+	clear(s.iovs)
 	if errno != 0 {
-		v.n, v.err = 0, errno
+		return 0, errno
 	}
-	return true
+	return int(n), nil
 }

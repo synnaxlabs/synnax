@@ -444,8 +444,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		) error {
 			err := db.Handoff(ctx, idx, w, next)
 			if !xerrors.Is(err, cesium.ErrHandoffRefused) {
-				// %v keeps err out of the chain, so the match fails.
-				return xerrors.Newf("the Handoff was not refused: %v", err)
+				// Only the text of err goes in, so the match fails.
+				text := "no error"
+				if err != nil {
+					text = err.Error()
+				}
+				return xerrors.Newf("the Handoff was not refused: %s", text)
 			}
 			return err
 		}),
