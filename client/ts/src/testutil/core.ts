@@ -440,6 +440,16 @@ export class SyntheticCore {
   }
 
   /**
+   * Returns the frame that a client read of keys gets when the Core sends frame: the
+   * series of keys, with the time of each clock that they name. A clock's time is the
+   * series of the clock's own column.
+   */
+  async adapt(keys: channel.Key[], frame: framer.Frame): Promise<framer.Frame> {
+    const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
+    return adapter.adapt(frame);
+  }
+
+  /**
    * Reads the channels as a client does: the frame holds the time of each clock that
    * its series name, reduced with them.
    */
@@ -624,9 +634,7 @@ export class SyntheticCore {
     read: (keys: channel.Key[]) => framer.Frame,
   ): Promise<framer.Frame> {
     const clocks = keys.map((k) => this.clockOf(k)).filter((c) => c !== 0);
-    const frame = read(unique.unique([...keys, ...clocks]));
-    const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
-    return adapter.adapt(frame);
+    return await this.adapt(keys, read(unique.unique([...keys, ...clocks])));
   }
 
   // Returns the sample after the last one with which [from, to) holds the channel's

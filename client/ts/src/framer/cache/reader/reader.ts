@@ -28,7 +28,10 @@ import { grid } from "@/framer/cache/grid";
 import type { store as cacheStore } from "@/framer/cache/store";
 import type { Frame } from "@/framer/frame";
 
-/** Reads a telemetry frame from the Core, reduced when a reduction is given. */
+/**
+ * Reads a telemetry frame from the Core, reduced when a reduction is given. The frame
+ * holds the time of each clock that its series name, as a client read does.
+ */
 export interface Remote {
   (tr: TimeRange, keys: channel.Key[], reduction?: Reduction): Promise<Frame>;
 }
