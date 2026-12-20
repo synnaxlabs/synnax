@@ -139,3 +139,9 @@ The task tab saves your edits, but a running task keeps its old configuration. T
 the edits, click **Redeploy** in the task tab. The **Redeploy** item in the tasks
 toolbar menu does not create new channels. Changing data saving from the tasks toolbar
 restarts the task by itself.
+
+An edit to the connection of a CAN bus, a serial port, a UDP socket, or an HTTP, TCP, or
+WebSocket server also needs a redeploy. So does a new value of a secret or certificate
+that the connection uses. The tab of each running task on the device then shows
+**Redeploy**. When more than one of the tasks runs, stop all of them, then start them
+again.
