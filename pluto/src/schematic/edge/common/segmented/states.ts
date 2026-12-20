@@ -36,6 +36,7 @@ const STATES = {
 export const states = (variant: schematic.EdgeConfigType): schematic.symbol.State[] =>
   STATES[variant];
 
+/** @returns whether a line shows a channel of the data type as on or off. */
 export const showsState = Flow.showsState;
 
 /** Keeps only the sources and overrides the new line type understands. */

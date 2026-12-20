@@ -82,12 +82,12 @@ export const Live = ({
     stalenessTimeout,
   });
   const deleted = Channel.useAnyDeleted(channels);
-  const values = bind.values(states, readings);
   const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
   const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
   const { data: dataType } = Channel.useResultDataType(
     channel == null ? null : { key: channel },
   );
+  const values = bind.values(states, readings);
   const flow = binding == null ? undefined : values.get(binding.key);
   const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
   const missing =

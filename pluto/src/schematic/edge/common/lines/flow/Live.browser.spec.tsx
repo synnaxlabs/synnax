@@ -10,8 +10,19 @@
 import "@/schematic/Schematic.css";
 import "@xyflow/react/dist/base.css";
 
-import { type channel, schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  access,
+  channel,
+  framer,
+  schematic,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  recordResponses,
+} from "@synnaxlabs/client/testutil";
 import { color, DataType, id, TimeSpan } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -260,6 +271,31 @@ describe("Live lines", () => {
       );
       keepsColor(container);
     });
+
+    it("should show an unknown badge when the user cannot read the channel's type", async () => {
+      const viewer = await createTestClientWithPolicy(client, {
+        name: id.create(),
+        objects: [
+          channel.resourceID(keys.contents),
+          framer.TYPE_RESOURCE_ID,
+          user.TYPE_RESOURCE_ID,
+          access.role.TYPE_RESOURCE_ID,
+          access.policy.TYPE_RESOURCE_ID,
+        ],
+        actions: ["retrieve"],
+      });
+      const reads = recordResponses(viewer, "/channel/retrieve");
+      const { container, marks } = await draw([picked("pipe")], undefined, viewer);
+      await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+      await expect(Promise.all(reads)).rejects.toThrow("access denied");
+      await expect
+        .element(page.elementLocator(container).getByRole("img", { name: "Unknown" }))
+        .toBeInTheDocument();
+      expect(marks.getAttribute("visibility")).toBe("hidden");
+      expect(
+        page.elementLocator(container).getByText("Deleted channel").query(),
+      ).toBeNull();
+    });
   });
 
   describe("flow", () => {
@@ -296,6 +332,15 @@ describe("Live lines", () => {
         await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
       },
     );
+
+    it("should show a state channel on the messages of a data line", async () => {
+      const data = edge("data");
+      data.config.states = [bound("messages", keys.uint8)];
+      const { marks, set } = await draw([data]);
+      await moves(marks);
+      set("uint8", 0);
+      await stops(marks);
+    });
 
     it("should keep a state channel off at a value that is not on", async () => {
       const { marks, set } = await draw([flowing(bound("flow", keys.uint8))]);

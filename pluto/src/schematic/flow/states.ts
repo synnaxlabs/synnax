@@ -22,7 +22,7 @@ export const CONTENTS: schematic.symbol.EnumerationState = {
   match: { type: "exact" },
 };
 
-/** The flow of a line. The channel that it reads decides what it shows: showsState. */
+/** The flow of a line. {@link showsState} says how it shows its channel. */
 export const FLOW: schematic.symbol.NumberState = {
   type: "number",
   key: "flow",
