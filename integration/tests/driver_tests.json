@@ -73,6 +73,7 @@
         { "case": "driver/tcp_write" },
         { "case": "driver/udp_read" },
         { "case": "driver/udp_write" },
+        { "case": "driver/can_list_interfaces" },
         { "case": "driver/can_read" },
         { "case": "driver/can_write" },
         { "case": "driver/can_poll" },

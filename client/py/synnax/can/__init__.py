@@ -9,6 +9,7 @@
 
 from synnax.can import bus
 from synnax.can.client import Client
+from synnax.can.scan import LIST_INTERFACES_COMMAND_TYPE, SCAN_TYPE, Interface
 from synnax.can.types import ReadTask, WriteTask
 from synnax.can.types_gen import (
     FrameRequest,
@@ -19,8 +20,11 @@ from synnax.can.types_gen import (
 )
 
 __all__ = [
+    "LIST_INTERFACES_COMMAND_TYPE",
+    "SCAN_TYPE",
     "Client",
     "FrameRequest",
+    "Interface",
     "ReadConfig",
     "ReadEntry",
     "ReadTask",

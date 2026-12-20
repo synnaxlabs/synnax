@@ -45,7 +45,6 @@ import {
   type WriteChannelType,
   type WriteSchemas,
 } from "@/feature/modbus/task/types";
-import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
@@ -326,8 +325,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   return [config, server.rack];
 };
 
-const useRedeployTooltip = () => ICD.useRedeployTooltip([], { deploysDevice: true });
-
 export const Write = Task.wrapForm({
   Properties,
   Form,
@@ -335,5 +332,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "modbus_write",
   onConfigure,
-  useRedeployTooltip,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });
