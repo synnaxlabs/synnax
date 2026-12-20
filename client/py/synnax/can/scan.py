@@ -22,6 +22,6 @@ class Interface(BaseModel):
     """The adapter of a bus that opens the interface."""
     product: str | None = None
     """The product name of the adapter, such as its USB product string. It is None when
-    the Driver cannot read one."""
+    the Driver finds none, as for a virtual interface."""
     serial: str | None = None
-    """The serial number of the adapter. It is None when the Driver cannot read one."""
+    """The serial number of the adapter. It is None when the Driver finds none."""
