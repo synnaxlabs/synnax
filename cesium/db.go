@@ -111,7 +111,8 @@ var (
 	ErrLogSyncFailed = log.ErrSyncFailed
 	// ErrSamplesTakenBack marks each error of the error handler for committed samples
 	// that a failed Sync took out of view, which readers may have seen. The error names
-	// the channel and the time range, and wraps the error of the Sync.
+	// the channel and the time range, and wraps the error of the Sync. It also marks
+	// the error of that Sync where the call that ran it returns the error.
 	ErrSamplesTakenBack = errors.New("took back committed samples that a sync lost")
 	// ErrIdentity is the refusal of an Open on the pointer log of a root whose newest
 	// head names a database other than the one that WithIdentity states, or names one

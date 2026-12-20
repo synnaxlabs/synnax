@@ -754,7 +754,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	)
 
 	DescribeTable("Should report the samples that a failed sync takes out of view "+
-		"to history", func(
+		"to history, and mark the error that it returns", func(
 		ctx SpecContext,
 		fault *atomic.Bool,
 		err error,
@@ -768,7 +768,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			},
 		))
 		fault.Store(true)
-		Expect(write(ctx, 20, 21)).To(MatchError(err))
+		Expect(write(ctx, 20, 21)).To(SatisfyAll(
+			MatchError(err),
+			beMarked(cesium.ErrSamplesTakenBack),
+		))
 		fault.Store(false)
 		tr := (20 * telem.SecondTS).Range(21*telem.SecondTS + 1)
 		Expect(changes).To(ConsistOf(

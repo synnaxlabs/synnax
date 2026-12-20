@@ -177,8 +177,8 @@ func (e *clockEntry) join(m *clockMember) {
 }
 
 // leave removes m, whose writer closed with closeErr, from e. The close made the
-// records of the writer durable, so it covers the moves before it, and a failed close
-// records the loss on each member whose mark it covered. The caller holds mu.
+// records of the writer durable, so it covers the moves before it, as cover does. The
+// caller holds mu.
 func (e *clockEntry) leave(m *clockMember, closeErr error) error {
 	if e.members[m.subject.Key] == m {
 		delete(e.members, m.subject.Key)
@@ -193,11 +193,13 @@ func (e *clockEntry) leave(m *clockMember, closeErr error) error {
 }
 
 // cover records a sync of the writer of the holder h that started at the count moves
-// and ended with err. A failed sync records the loss on each other member whose mark
-// it covered. The caller holds mu, to read at least.
+// and ended with err. A sync that took back committed samples records the loss on each
+// other member whose mark it covered. Any other error, such as a commit refusal that a
+// close of h joins to its sync, is the error of h alone. The caller holds mu, to read
+// at least.
 func (e *clockEntry) cover(h *clockMember, moves uint64, err error) {
 	synced := e.synced.Load()
-	if err != nil {
+	if errors.Is(err, cesium.ErrSamplesTakenBack) {
 		for _, m := range e.members {
 			if m != h && m.mark > synced && m.mark <= moves {
 				m.lose(errors.Wrapf(
@@ -239,8 +241,8 @@ func (e *clockEntry) syncMoved(ctx context.Context, m *clockMember) error {
 	return err
 }
 
-// coverMoved is syncMoved for a caller that holds mu to write. A failed sync records
-// the loss on each member whose mark it covered, m included.
+// coverMoved is syncMoved for a caller that holds mu to write. A sync that took back
+// committed samples records the loss on each member whose mark it covered, m included.
 func (e *clockEntry) coverMoved(ctx context.Context, m *clockMember) {
 	if h, ok := e.movedTo(m); ok {
 		moves := e.moves.Load()

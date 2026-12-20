@@ -2058,7 +2058,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 		w.resetEntry()
 		taken, takeErr := w.st.TakeBackUnknown()
 		w.reportTaken(ctx, taken, f.logErr, true)
-		err = errors.Join(f.logErr, takeErr)
+		err = errors.Join(markTaken(f.logErr, taken, true), takeErr)
 	case f.logErr != nil:
 		// The log took none of the entries from the refused one on.
 		err = w.takeBackAll(ctx, f.logErr, true)
@@ -2087,7 +2087,7 @@ func syncHandles(e *engine, hs []keyedHandle) error {
 // takeBackAll drops every record that w has not logged, takes back the samples that no
 // durable record covers, and logs the Seals of their segments. It reports the samples
 // that it took as caused by cause, to the error handler too when lost is true, and
-// returns cause with the errors of the take back.
+// returns cause, marked as markTaken marks it, with the errors of the take back.
 func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) error {
 	w.resetEntry()
 	seals, taken, err := w.st.TakeBack()
@@ -2095,7 +2095,17 @@ func (w *logWriter) takeBackAll(ctx context.Context, cause error, lost bool) err
 	for i := range seals {
 		w.entry.Add(&seals[i])
 	}
-	return errors.Join(cause, err, w.flush())
+	return errors.Join(markTaken(cause, taken, lost), err, w.flush())
+}
+
+// markTaken marks cause with ErrSamplesTakenBack when lost is true and a take back took
+// committed samples out of view, so a caller can tell the loss apart from a commit
+// refusal that a Close joins to it.
+func markTaken(cause error, taken []state.Taken, lost bool) error {
+	if !lost || len(taken) == 0 {
+		return cause
+	}
+	return errors.Mark(cause, ErrSamplesTakenBack)
 }
 
 // reportTaken reports to history each time range that a take back took out of view.
