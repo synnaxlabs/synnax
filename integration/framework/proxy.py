@@ -7,9 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import queue
 import socket
 import threading
+import time
 from collections.abc import Callable
+
+import synnax as sy
 
 
 def _shutdown(s: socket.socket) -> None:
@@ -26,7 +30,7 @@ def _shutdown(s: socket.socket) -> None:
 class SeverableProxy:
     """TCP proxy in front of a Core so cases can simulate Core downtime without
     touching the Core itself. Point the client at ``port``, then ``sever()`` and
-    ``restore()`` the link, or ``stall()`` and ``resume()`` it."""
+    ``restore()`` the link, ``stall()`` and ``resume()`` it, or ``delay()`` it."""
 
     def __init__(
         self,
@@ -47,6 +51,7 @@ class SeverableProxy:
         self._severed = False
         self._stalled = False
         self._replaced: tuple[bytes, bytes] | None = None
+        self._round_trip = 0.0
         self._threads: set[threading.Thread] = set()
         self.port = self._listen(0)
 
@@ -92,6 +97,8 @@ class SeverableProxy:
             self._spawn(self._bridge, downstream)
 
     def _bridge(self, downstream: socket.socket) -> None:
+        # A TCP connect costs one round trip before the first byte.
+        time.sleep(self._round_trip)
         # A stalled network carries no connect to the Core either.
         self._hold()
         try:
@@ -117,20 +124,46 @@ class SeverableProxy:
     def _pump(
         self, src: socket.socket, dst: socket.socket, replies: bool = False
     ) -> None:
-        try:
-            while data := src.recv(65536):
-                self._hold()
-                with self._lock:
-                    replaced = self._replaced
-                if replies and replaced is not None:
-                    data = data.replace(*replaced)
-                dst.sendall(data)
-        except OSError:
-            pass
-        finally:
+        # Each chunk with the time it is due. An empty chunk is the close of src.
+        line: queue.Queue[tuple[float, bytes]] = queue.Queue(maxsize=1024)
+        self._spawn(self._deliver, line, src, dst, replies)
+        while True:
+            try:
+                data = src.recv(65536)
+            except OSError:
+                data = b""
+            one_way = self._round_trip / 2
+            line.put((time.monotonic() + one_way, data))
+            if not data:
+                return
+            # With no delay, a slow dst or a stall must also slow src down.
+            if one_way == 0:
+                line.join()
+
+    def _deliver(
+        self,
+        line: queue.Queue[tuple[float, bytes]],
+        src: socket.socket,
+        dst: socket.socket,
+        replies: bool,
+    ) -> None:
+        while True:
+            due, data = line.get()
+            time.sleep(max(0.0, due - time.monotonic()))
             # A stall passes no close through either.
             self._hold()
-            self._drop(src, dst)
+            if not data:
+                self._drop(src, dst)
+                return
+            with self._lock:
+                replaced = self._replaced
+            if replies and replaced is not None:
+                data = data.replace(*replaced)
+            try:
+                dst.sendall(data)
+            except OSError:
+                self._drop(src, dst)
+            line.task_done()
 
     def _hold(self) -> None:
         with self._resumed:
@@ -142,6 +175,14 @@ class SeverableProxy:
                 self._sockets.discard(s)
         for s in socks:
             _shutdown(s)
+
+    def delay(self, round_trip: sy.CrudeTimeSpan) -> None:
+        """Add latency to every connection, as a distant Core has. Bytes keep their
+        order, and the bandwidth stays the same. A delay of zero ends it.
+
+        :param round_trip: The time to add to one round trip, half in each direction.
+        """
+        self._round_trip = sy.TimeSpan.from_seconds(round_trip).seconds
 
     def stall(self) -> None:
         """Forward no byte and no close on any connection until resume, as a silent
