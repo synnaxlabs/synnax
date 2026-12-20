@@ -166,9 +166,10 @@ export class Client extends actions.Retriever<
   namesOf(schematic: Schematic): ReadonlyMap<string, string> {
     let names = this.names.get(schematic);
     if (names == null) {
-      names = new Map(
-        [...schematic.nodes, ...schematic.edges].map(({ key, name }) => [key, name]),
-      );
+      const byKey = new Map<string, string>();
+      for (const n of schematic.nodes) byKey.set(n.key, n.name);
+      for (const e of schematic.edges) byKey.set(e.key, e.name);
+      names = byKey;
       this.names.set(schematic, names);
     }
     return names;
