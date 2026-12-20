@@ -1206,19 +1206,7 @@ var _ = Describe("Time", func() {
 			Expect(outputTime.ValueAt[telem.TimeStamp](0)).To(Equal(now))
 		})
 		It("Should only fire once", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0 to set start time
 			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
@@ -1233,19 +1221,7 @@ var _ = Describe("Time", func() {
 			Expect(changedOutputs).To(BeEmpty())
 		})
 		It("Should be resettable", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// First tick at 0
 			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
@@ -1284,19 +1260,7 @@ var _ = Describe("Time", func() {
 			},
 		)
 		It("Should start timing from channel input after reset", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "wait",
-					Inputs: types.Params{
-						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
-					},
-				},
-				State: s.Node("wait_1"),
-			}
-			n := MustSucceed(factory.Create(cfg))
-			waitNode := s.Node("wait_1")
-			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			n, _ := createWait()
 
 			// Fire once normally
 			next(ctx, n, 0, node.ReasonTimerTick, &changedOutputs)
