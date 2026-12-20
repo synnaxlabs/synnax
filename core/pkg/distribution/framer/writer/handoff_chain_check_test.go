@@ -54,7 +54,11 @@ var _ = Describe(
 				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
-			svc.SetChannelResolver(newChannelRecords(indexRecord(x), indexRecord(y)))
+			tdb := &testDB{DB: db}
+			Expect(
+				tdb.CreateChannel(ctx, indexChannel(x), indexChannel(y)),
+			).To(Succeed())
+			svc.SetChannelResolver(tdb)
 			open := func(
 				name string,
 				keys channel.Keys,

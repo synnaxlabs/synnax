@@ -55,13 +55,16 @@ var _ = Describe("Refused writes across index groups", func() {
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(newChannelRecords(
-			indexRecord(idx1),
-			dataRecord(data1, idx1),
-			indexRecord(idx2),
-			dataRecord(data2, idx2),
-			dataRecord(data1b, idx1),
-		))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(idx1),
+			dataChannel(data1, idx1),
+			indexChannel(idx2),
+			dataChannel(data2, idx2),
+			dataChannel(data1b, idx1),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	}
 	BeforeEach(func(ctx SpecContext) { setup(ctx) })
 	open := func(

@@ -73,10 +73,13 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			PointerLogEnabled: new(pointerLog),
 			Clock:             xtime.Real,
 		}))
-		svc.SetChannelResolver(newChannelRecords(
-			indexRecord(stored),
-			leasedVirtual(virtual),
-		))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(stored),
+			virtualChannel(cesium.ChannelKey(virtual)),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 		return svc, writes
 	}
 	config := func(

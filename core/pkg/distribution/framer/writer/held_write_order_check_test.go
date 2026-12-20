@@ -133,10 +133,13 @@ var _ = Describe("Check: the stream order of a handoff during a held Cesium writ
 				PointerLogEnabled: new(true),
 				Clock:             xtime.Real,
 			}))
-			svc.SetChannelResolver(newChannelRecords(
-				indexRecord(index),
-				dataRecord(data, index),
-			))
+			tdb := &testDB{DB: db}
+			Expect(tdb.CreateChannel(
+				ctx,
+				indexChannel(index),
+				dataChannel(data, index),
+			)).To(Succeed())
+			svc.SetChannelResolver(tdb)
 			lowData, highData := telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)
 			// A session that writes only the data channel starts at a stamp that the
 			// index holds.

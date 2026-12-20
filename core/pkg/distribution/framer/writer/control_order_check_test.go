@@ -155,14 +155,17 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(newChannelRecords(
-			indexRecord(idxA),
-			dataRecord(dataA, idxA),
-			indexRecord(idxB),
-			dataRecord(dataB, idxB),
-			leasedVirtual(v),
-			leasedVirtual(v2),
-		))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+			virtualChannel(cesium.ChannelKey(v)),
+			virtualChannel(cesium.ChannelKey(v2)),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 		rec = &controlRecorder{}
 		DeferCleanup(svc.OnControlUpdate(rec.record))
 		DeferCleanup(holdA.release)

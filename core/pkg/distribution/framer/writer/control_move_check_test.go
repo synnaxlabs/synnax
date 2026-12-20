@@ -10,7 +10,6 @@
 package writer_test
 
 import (
-	"context"
 	"fmt"
 	"path"
 	"regexp"
@@ -43,63 +42,6 @@ func indexChannel(key channel.Key) cesium.Channel {
 
 func dataChannel(key, idx channel.Key) cesium.Channel {
 	return cesium.Channel{Key: uint32(key), Index: uint32(idx), DataType: telem.Int64T}
-}
-
-// indexRecord returns the record of the index channel key.
-func indexRecord(key channel.Key) channel.Channel {
-	return channel.Channel{
-		Leaseholder: key.Lease(),
-		LocalKey:    key.LocalKey(),
-		LocalIndex:  key.LocalKey(),
-		IsIndex:     true,
-		DataType:    telem.TimestampT,
-	}
-}
-
-// dataRecord returns the record of the Int64 data channel key on the index idx.
-func dataRecord(key, idx channel.Key) channel.Channel {
-	return channel.Channel{
-		Leaseholder: key.Lease(),
-		LocalKey:    key.LocalKey(),
-		LocalIndex:  idx.LocalKey(),
-		DataType:    telem.Int64T,
-	}
-}
-
-// leasedVirtual returns the record of the leased virtual channel key.
-func leasedVirtual(key channel.Key) channel.Channel {
-	return channel.Channel{
-		Leaseholder: key.Lease(),
-		LocalKey:    key.LocalKey(),
-		DataType:    telem.Int64T,
-		Virtual:     true,
-	}
-}
-
-// channelRecords resolves the channel records it holds, as the channel service does
-// for a writer service.
-type channelRecords map[channel.Key]channel.Channel
-
-func newChannelRecords(chs ...channel.Channel) channelRecords {
-	r := make(channelRecords, len(chs))
-	for _, ch := range chs {
-		r[ch.Key()] = ch
-	}
-	return r
-}
-
-// Resolve implements channel.Resolver.
-func (r channelRecords) Resolve(
-	_ context.Context,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	for _, k := range keys {
-		if ch, ok := r[k]; ok {
-			records[k] = ch
-		}
-	}
-	return records, nil
 }
 
 // controlConfig returns the configuration of a sync writer of the subject name that
@@ -229,13 +171,16 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(newChannelRecords(
-			indexRecord(idxA),
-			dataRecord(dataA, idxA),
-			dataRecord(heldA, idxA),
-			indexRecord(idxB),
-			dataRecord(dataB, idxB),
-		))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			dataChannel(heldA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	})
 	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()

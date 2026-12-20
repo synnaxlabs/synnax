@@ -46,7 +46,9 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		svc.SetChannelResolver(newChannelRecords(indexRecord(idx)))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	})
 	config := func(name string, start telem.TimeStamp, mode writer.Mode) writer.Config {
 		return writer.Config{

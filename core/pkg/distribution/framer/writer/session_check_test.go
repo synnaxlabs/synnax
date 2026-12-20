@@ -51,12 +51,15 @@ var _ = Describe("Session sync and errors", func() {
 			RelayStopped: make(chan struct{}),
 			Clock:        timetestutil.NewClock(time.Unix(0, 0)),
 		}))
-		svc.SetChannelResolver(newChannelRecords(
-			indexRecord(idxA),
-			dataRecord(dataA, idxA),
-			indexRecord(idxB),
-			dataRecord(dataB, idxB),
-		))
+		tdb := &testDB{DB: db}
+		Expect(tdb.CreateChannel(
+			ctx,
+			indexChannel(idxA),
+			dataChannel(dataA, idxA),
+			indexChannel(idxB),
+			dataChannel(dataB, idxB),
+		)).To(Succeed())
+		svc.SetChannelResolver(tdb)
 	})
 	// durable returns the number of samples of key that a DB opened on the same files
 	// sees, as a restart after a crash would.
