@@ -10,9 +10,12 @@
 import { DataType, id } from "@synnaxlabs/x";
 import { onTestFinished } from "vitest";
 
+import type { policy } from "@/access/policy";
+import type { role } from "@/access/role";
 import type { channel } from "@/channel";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
+import type { resource } from "@/resource";
 import { createTestClient } from "@/testutil";
 
 /** Returns helpers that create folders of channels and channels through the client. */
@@ -33,6 +36,13 @@ export const createPathFixtures = (client: Synnax) => ({
       group: folder?.key,
     }),
 });
+
+/** Returns a policy that lets the role retrieve the objects. */
+export const createRetrievePolicy = (
+  r: role.Role,
+  name: string,
+  objects: resource.ID[],
+): policy.New => ({ name, role: r.key, objects, actions: ["retrieve"] });
 
 /** Returns whether a request reads the folders above a folder. */
 export const readsAncestors = (req: unknown): boolean =>

@@ -13,7 +13,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import type { policy } from "@/access/policy";
 import type { role } from "@/access/role";
 import { channel } from "@/channel";
-import { createPathFixtures } from "@/channel/testutil";
+import { createPathFixtures, createRetrievePolicy } from "@/channel/testutil";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
@@ -41,12 +41,11 @@ const CLIENTS: Array<[string, Connect]> = [
 ];
 
 /** Lets the role open the change stream. */
-const streamPolicy = (r: role.Role): policy.New => ({
-  name: "stream",
-  role: r.key,
-  objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
-  actions: ["retrieve"],
-});
+const streamPolicy = (r: role.Role): policy.New =>
+  createRetrievePolicy(r, "stream", [
+    channel.TYPE_RESOURCE_ID,
+    framer.TYPE_RESOURCE_ID,
+  ]);
 
 /**
  * Creates a channel in a folder under an outer folder, and a user whose role opens the
@@ -57,20 +56,12 @@ const createRevocable = async () => {
   const folder = await createFolder(outer);
   const ch = await createChannel(folder);
   const r = await createEmptyRole(root);
-  const outerPolicy = await root.access.policies.create({
-    name: "outer",
-    role: r.key,
-    objects: [group.resourceID(outer.key)],
-    actions: ["retrieve"],
-  });
+  const outerPolicy = await root.access.policies.create(
+    createRetrievePolicy(r, "outer", [group.resourceID(outer.key)]),
+  );
   await root.access.policies.create([
     streamPolicy(r),
-    {
-      name: "folder",
-      role: r.key,
-      objects: [group.resourceID(folder.key)],
-      actions: ["retrieve"],
-    },
+    createRetrievePolicy(r, "folder", [group.resourceID(folder.key)]),
   ]);
   const { username, password } = await createTestUser(root, { role: r.key });
   const revoke = async () => await root.access.policies.delete(outerPolicy.key);
@@ -85,18 +76,8 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
       const ch = await createChannel(folder);
       const role = await createEmptyRole(root);
       await root.access.policies.create([
-        {
-          name: "channel",
-          role: role.key,
-          objects: [channel.resourceID(ch.key)],
-          actions: ["retrieve"],
-        },
-        {
-          name: "folder",
-          role: role.key,
-          objects: [group.resourceID(folder.key)],
-          actions: ["retrieve"],
-        },
+        createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
+        createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
       ]);
       const { username, password } = await createTestUser(root, { role: role.key });
       const restricted = connect(username, password);
@@ -120,12 +101,10 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
     const role = await createEmptyRole(root);
     await root.access.policies.create([
       streamPolicy(role),
-      {
-        name: "folders",
-        role: role.key,
-        objects: [group.resourceID(folder.key), group.resourceID(read.key)],
-        actions: ["retrieve"],
-      },
+      createRetrievePolicy(role, "folders", [
+        group.resourceID(folder.key),
+        group.resourceID(read.key),
+      ]),
     ]);
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);

@@ -10,7 +10,7 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
-import { createPathFixtures } from "@/channel/testutil";
+import { createPathFixtures, createRetrievePolicy } from "@/channel/testutil";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import {
@@ -29,18 +29,8 @@ describe("channel paths after the caller loses a folder", () => {
     const ch = await createChannel(folder);
     const role = await createEmptyRole(root);
     const [, folderPolicy] = await root.access.policies.create([
-      {
-        name: "channel",
-        role: role.key,
-        objects: [channel.resourceID(ch.key)],
-        actions: ["retrieve"],
-      },
-      {
-        name: "folder",
-        role: role.key,
-        objects: [group.resourceID(folder.key)],
-        actions: ["retrieve"],
-      },
+      createRetrievePolicy(role, "channel", [channel.resourceID(ch.key)]),
+      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
     ]);
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
@@ -60,19 +50,12 @@ describe("channel paths after the caller loses a folder", () => {
     const [ch, top] = await Promise.all([createChannel(folder), createChannel()]);
     const role = await createEmptyRole(root);
     const [, folderPolicy] = await root.access.policies.create([
-      {
-        // Opens the change stream.
-        name: "stream",
-        role: role.key,
-        objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
-        actions: ["retrieve"],
-      },
-      {
-        name: "folder",
-        role: role.key,
-        objects: [group.resourceID(folder.key)],
-        actions: ["retrieve"],
-      },
+      // Opens the change stream.
+      createRetrievePolicy(role, "stream", [
+        channel.TYPE_RESOURCE_ID,
+        framer.TYPE_RESOURCE_ID,
+      ]),
+      createRetrievePolicy(role, "folder", [group.resourceID(folder.key)]),
     ]);
     const { username, password } = await createTestUser(root, { role: role.key });
     const restricted = createTestClientAs(username, password);
