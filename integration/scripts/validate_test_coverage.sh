@@ -35,12 +35,13 @@ EXEMPT="example hitl hitl_perf"
 # Cores at once. A hosted runner has the CPU for one browser, so the Console suite
 # runs as shards.
 # The outage suite runs Cores and Drivers of its own and holds each outage for its
-# length, so it runs apart from the Driver suite.
+# length, so it runs apart from the Driver suite. Its cases that share the Modbus
+# simulator and its other cases are two sequences, which two Cores run at once.
 MATRIX_ENTRIES=(
     "arc:arc,control:true:1:"
     "console:console:true:5:--browsers 1"
     "driver:driver,latency:false:1:--cores 4 --browsers 1"
-    "outage:outage:true:1:"
+    "outage:outage:true:1:--cores 2"
 )
 
 covered=""

@@ -201,10 +201,10 @@
   theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
   empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
   shows only while it runs.
-- Outside the ISO set, no line or part that takes its user's color turns gray for its
-  state, because gray would replace that color. Filled and empty show open and shut,
-  running and stopped, or on and off. The stale and unknown badges show lost data. A
-  part that never takes the user's color, such as a lamp, may rest in gray.
+- No line or part that takes its user's color turns gray for its state, because gray
+  would replace that color. Filled and empty show open and shut, running and stopped, or
+  on and off. The stale and unknown badges show lost data. A part that never takes the
+  user's color, such as a lamp, may rest in gray.
 
 ## Readouts
 
@@ -708,11 +708,12 @@
   filled with the ground, on lines that keep the full look. A solid mark takes the
   symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
   its F mark.
-- An ISO symbol shows its state with a gray fill: the theme's brightest ink at 55% over
-  its body while it is open, running, or on. Its stroke keeps the symbol's color, and
-  the colors of its entries never show. A symbol drawn in lines alone, such as an
-  agitator, has no body, so its strokes take that gray instead. A normally open solenoid
-  fills its valve while open and its coil while energized.
+- An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
+  while it is open, running, or on, as a full design valve does, and is empty while it
+  is not. It never turns gray, and the colors of its entries never show. A symbol with
+  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
+  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
   symbol's color at the surface. Each keeps a tank's eight default points.
