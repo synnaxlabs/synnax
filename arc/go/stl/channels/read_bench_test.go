@@ -28,26 +28,14 @@ import (
 
 const readIndex = 100
 
-// newReadSources returns a state that holds readers channels, with one on node that
-// reads each. When indexed, the channels share one index.
-func newReadSources(
-	b *testing.B,
-	readers int,
-	indexed bool,
-) (*channels.ProgramState, []rnode.Node, uint32) {
-	b.Helper()
-	ctx := context.Background()
-	var (
-		digests = make([]channels.Digest, 0, readers+1)
-		nodes   = make([]graph.Node, readers)
-		inputs  = make(map[string]msgpack.EncodedJSON, readers)
-		index   uint32
-	)
-	if indexed {
-		index = readIndex
+// readDigests returns the digests of readers channels, and of their index when index
+// is not zero.
+func readDigests(readers int, index uint32) []channels.Digest {
+	digests := make([]channels.Digest, 0, readers+1)
+	if index != 0 {
 		digests = append(digests, channels.Digest{
-			Key:      readIndex,
-			Index:    readIndex,
+			Key:      index,
+			Index:    index,
 			DataType: telem.TimestampT,
 		})
 	}
@@ -57,10 +45,25 @@ func newReadSources(
 			Index:    index,
 			DataType: telem.Float32T,
 		})
-		nodes[i] = graph.Node{Key: "on" + strconv.Itoa(i)}
-		inputs[nodes[i].Key] = msgpack.EncodedJSON{"type": "on"}
 	}
-	analyzed, diagnostics := graph.Analyze(ctx, graph.Graph{
+	return digests
+}
+
+// newReadNodes returns the state of a program with one on node for each of readers
+// channels, and the keys of the nodes.
+func newReadNodes(b *testing.B, readers int) (*rnode.ProgramState, []string) {
+	b.Helper()
+	var (
+		nodes  = make([]graph.Node, readers)
+		keys   = make([]string, readers)
+		inputs = make(map[string]msgpack.EncodedJSON, readers)
+	)
+	for i := range readers {
+		keys[i] = "on" + strconv.Itoa(i)
+		nodes[i] = graph.Node{Key: keys[i]}
+		inputs[keys[i]] = msgpack.EncodedJSON{"type": "on"}
+	}
+	analyzed, diagnostics := graph.Analyze(context.Background(), graph.Graph{
 		Nodes:  nodes,
 		Inputs: inputs,
 		Functions: []ir.Function{{
@@ -75,8 +78,25 @@ func newReadSources(
 	if err != nil {
 		b.Fatal(err)
 	}
+	return progState, keys
+}
+
+// newReadSources returns a state that holds readers channels, with one on node that
+// reads each. When indexed, the channels share one index.
+func newReadSources(
+	b *testing.B,
+	readers int,
+	indexed bool,
+) (*channels.ProgramState, []rnode.Node, uint32) {
+	b.Helper()
+	var index uint32
+	if indexed {
+		index = readIndex
+	}
+	digests := readDigests(readers, index)
+	progState, keys := newReadNodes(b, readers)
 	s := newState(digests)
-	host, err := channels.NewHost(ctx, nil, s, nil)
+	host, err := channels.NewHost(context.Background(), nil, s, nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -92,7 +112,7 @@ func newReadSources(
 				}},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
 			},
-			State: progState.Node(nodes[i].Key),
+			State: progState.Node(keys[i]),
 		}); err != nil {
 			b.Fatal(err)
 		}
