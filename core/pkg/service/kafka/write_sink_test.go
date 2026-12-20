@@ -324,8 +324,8 @@ var _ = Describe("Write task with targets", func() {
 			index.Key(),
 			telem.NewSeries([]telem.TimeStamp{stamp + telem.SecondTS}),
 		)))).To(BeTrue())
-		Expect(commands.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
+		Expect(commands.Close()).To(Succeed())
 	})
 
 	It("Should warn and keep running when the cluster does not take a record",
