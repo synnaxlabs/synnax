@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -49,6 +50,11 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			Channels: []cesium.ChannelKey{breakIdx},
 			Clock:    breakIdx,
 			Start:    s * telem.SecondTS,
+			Types: testutil.Types(testutil.Channel{
+				Key:      breakIdx,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}),
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{breakIdx},
@@ -158,12 +164,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			cesium.WithExecutor(exec),
 		))
 		stop := StartRun(db.Run)
-		ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
-			ch,
-		)).To(Succeed())
 		breakWrite(ctx, db, 10, 11, 12)
 		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
@@ -189,7 +189,6 @@ var _ = Describe("Break: a read of a deleted key that ends after Close", func() 
 			stopRe()
 			Expect(re.Close(ctx)).To(Succeed())
 		})
-		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
 		breakWrite(ctx, re, 30, 31, 32)
 		mu.Lock()
 		work := slices.Clone(late)

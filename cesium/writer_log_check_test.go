@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -110,12 +111,19 @@ var _ = Describe("Pointer log writer check", func() {
 			telem.NewSeries(values),
 		})
 	}
+	types := func() map[cesium.ChannelKey]telem.DataType {
+		return testutil.Types(
+			testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)
+	}
 	openWriter := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Clock:    idx,
 			Start:    at * telem.SecondTS,
+			Types:    types(),
 		}))
 	}
 	// values reads the data channel and returns each value.
@@ -178,14 +186,20 @@ var _ = Describe("Pointer log writer check", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(db.Delete(keys)).To(Succeed())
 		reopen(ctx, cesium.WithPointerLog())
+		for _, k := range MustSucceed(db.Keys()) {
+			if k.Deleted {
+				continue
+			}
+			Expect(keys).ToNot(ContainElement(k.Key))
+		}
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
 		for _, k := range keys {
-			Expect(db.RetrieveChannel(ctx, k)).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Expect(fr.Get(k).Len()).To(BeZero())
 		}
 	})
 
 	DescribeTable(
-		"Should refuse a create of a clock that a delete keeps for a key that it times",
+		"Should refuse a writer of a clock that a delete keeps for a key that it times",
 		func(ctx SpecContext, opts []cesium.Option) {
 			start(ctx, opts...)
 			w := openWriter(ctx, 10)
@@ -193,14 +207,12 @@ var _ = Describe("Pointer log writer check", func() {
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key: idx, IsIndex: true, DataType: telem.TimestampT,
-			})).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"cannot create the channel because its delete has not finished",
-				)),
-			))
+			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{idx},
+				Clock:    idx,
+				Start:    20 * telem.SecondTS,
+				Types:    types(),
+			})).Error().To(MatchError(cesium.ErrChannelNotFound))
 		},
 		Entry("old layout", []cesium.Option(nil)),
 		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),

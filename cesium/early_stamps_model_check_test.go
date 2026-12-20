@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -116,6 +118,13 @@ type earlyModel struct {
 func sayf(format string, args ...any) { GinkgoWriter.Printf(format+"\n", args...) }
 
 // begin starts a new stretch of the clock.
+// clockTypes returns the data type of the index of m.
+func (m *earlyModel) clockTypes() map[cesium.ChannelKey]telem.DataType {
+	return testutil.Types(
+		testutil.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
+	)
+}
+
 func (m *earlyModel) begin() {
 	m.cur = &earlyStretch{}
 	m.stretches = append(m.stretches, m.cur)
@@ -230,6 +239,7 @@ func (m *earlyModel) stamp(ctx context.Context) {
 			Clock:    m.idx,
 			Channels: []cesium.ChannelKey{m.idx},
 			Start:    telem.TimeStamp(m.next) * telem.SecondTS,
+			Types:    m.clockTypes(),
 		}))
 		m.stamped, m.reach = false, m.next
 		m.clocks++
@@ -332,11 +342,11 @@ func (m *earlyModel) open(ctx context.Context) {
 		s := m.later[m.rng.IntN(len(m.later))]
 		w.start = s.seconds[m.rng.IntN(len(s.seconds))]
 	}
-	Expect(m.db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: w.keys[0], Index: m.idx, DataType: telem.Int64T},
-		cesium.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
-	)).To(Succeed())
+	types := m.clockTypes()
+	maps.Copy(types, testutil.Types(
+		testutil.Channel{Key: w.keys[0], Index: m.idx, DataType: telem.Int64T},
+		testutil.Channel{Key: w.keys[1], Index: m.idx, DataType: telem.StringT},
+	))
 	w.w = MustSucceed(m.db.OpenWriter(ctx, cesium.WriterConfig{
 		Groups: []cesium.Group{{
 			Index: m.idx,
@@ -349,6 +359,7 @@ func (m *earlyModel) open(ctx context.Context) {
 			},
 		}},
 		Start: telem.TimeStamp(w.start) * telem.SecondTS,
+		Types: types,
 	}))
 	m.writers = append(m.writers, w)
 	sayf("writer %d opens at %d", w.base/earlyValues, w.start)
@@ -436,6 +447,7 @@ func (m *earlyModel) backfill(ctx context.Context) {
 			Clock:    m.idx,
 			Channels: []cesium.ChannelKey{m.idx},
 			Start:    stamps[0] * telem.SecondTS,
+			Types:    m.clockTypes(),
 		}))
 		MustSucceed2(w.Write(
 			ctx, telem.UnaryFrame(m.idx, telem.NewSeriesSecondsTSV(stamps...)), nil,
@@ -666,10 +678,6 @@ var _ = Describe("Check: writers of data that write before their clock does", fu
 			}
 			db, closeDB := open()
 			m.db = db
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
-			)).To(Succeed())
 			if sequence >= sequences {
 				m.backfill(ctx)
 			}

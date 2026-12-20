@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,6 +35,18 @@ var _ = Describe("Check: a later commit after a write that skipped a channel", f
 						Channels: keys,
 						Clock:    idx,
 						Start:    10 * telem.SecondTS,
+						Types: testutil.Types(
+							testutil.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							testutil.Channel{
+								Key:      ch,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						),
 					}))
 					at := func(s int64) cesium.Frame {
 						return telem.MultiFrame(keys, []telem.Series{
@@ -120,16 +133,23 @@ var _ = Describe("Check: a later commit after a commit and a write that skipped 
 				db = mustOpenDBOnFS(ctx, openFS())
 				idx = GenerateChannelKey()
 				held, other = GenerateChannelKey(), GenerateChannelKey()
-				Expect(db.CreateChannel(
-					ctx,
-					cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-					cesium.Channel{Key: held, Index: idx, DataType: telem.Int64T},
-					cesium.Channel{Key: other, Index: idx, DataType: telem.Int64T},
-				)).To(Succeed())
 				w = MustOpenContext(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idx, held, other},
 					Clock:    idx,
 					Start:    10 * telem.SecondTS,
+					Types: testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: held, Index: idx, DataType: telem.Int64T},
+						testutil.Channel{
+							Key:      other,
+							Index:    idx,
+							DataType: telem.Int64T,
+						},
+					),
 				}))
 			})
 			// write writes values to both data channels, at one stamp a second from
