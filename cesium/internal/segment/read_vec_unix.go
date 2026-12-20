@@ -14,8 +14,6 @@ package segment
 import (
 	"io"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // maxVecBlocks bounds the blocks of one preadv. A block takes up to two iovecs, its
@@ -73,8 +71,10 @@ func (s *Committed) readVectored(v *vecRead, r io.ReaderAt, p []byte, off int64)
 // reads, so later reads of the same file reuse its iovec list and its RawConn.
 type vecRead struct {
 	scratch [variableTrailer]byte
-	// iovs is cleared after each preadv, so a kept vecRead holds no bytes of a caller.
+	// iovs and sys are cleared after each preadv, so a kept vecRead holds no bytes of a
+	// caller.
 	iovs [][]byte
+	sys  sysIovecs
 	// conn is the file that rc reads.
 	conn syscall.Conn
 	rc   syscall.RawConn
@@ -87,10 +87,3 @@ type vecRead struct {
 
 // reset drops the file that v reads, so a pooled Reader does not keep it.
 func (v *vecRead) reset() { v.conn, v.rc = nil, nil }
-
-// preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
-// waits for the poller, which a regular file does not use.
-func (v *vecRead) preadv(fd uintptr) bool {
-	v.n, v.err = unix.Preadv(int(fd), v.iovs, v.at)
-	return true
-}

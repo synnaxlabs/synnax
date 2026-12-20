@@ -159,5 +159,25 @@ var _ = Describe("ReadStored on an OS file", func() {
 			Expect(allocs).To(BeZero())
 			Expect(p).To(Equal(stream[7 : 7+len(p)]))
 		})
+
+		It("Should allocate nothing after its first read of a span of many blocks on "+
+			"Linux", func() {
+			if runtime.GOOS != "linux" {
+				Skip("the kept iovec list is only on Linux")
+			}
+			stream, f, _ := writeSegment(40, 4)
+			com := committed(int64(len(stream)), false, false)
+			rd := segment.NewReader(nil)
+			// 31 blocks and the 30 trailers between them: 61 iovecs.
+			p := make([]byte, 30*segment.BlockSize)
+			Expect(rd.ReadStored(f, com, p, 7)).To(Succeed())
+			var err error
+			allocs := testing.AllocsPerRun(20, func() {
+				err = rd.ReadStored(f, com, p, 7)
+			})
+			Expect(err).To(Succeed())
+			Expect(allocs).To(BeZero())
+			Expect(p).To(Equal(stream[7 : 7+len(p)]))
+		})
 	})
 })
