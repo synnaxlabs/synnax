@@ -11,7 +11,13 @@ import "@/platform/suggestions/Suggestions.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import type { MouseEvent, ReactElement, ReactNode } from "react";
+import {
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -38,6 +44,7 @@ export const List = ({
     role="listbox"
     aria-label={ariaLabel}
     className={CSS.B("suggestions")}
+    onMouseDown={(e: MouseEvent) => e.preventDefault()}
   >
     {children}
   </Flex.Box>
@@ -52,23 +59,26 @@ export interface OptionProps {
 }
 
 /** One suggestion of a {@link List}. */
-export const Option = ({ active, onChoose, children }: OptionProps): ReactElement => (
-  <Button.Button
-    variant="text"
-    size="small"
-    justify="start"
-    role="option"
-    aria-selected={active}
-    className={CSS.cls(CSS.BE("suggestions", "option"), active && CSS.M("active"))}
-    onMouseDown={(e: MouseEvent) => {
-      // The field keeps the focus, so the list stays open.
-      e.preventDefault();
-      onChoose();
-    }}
-  >
-    {children}
-  </Button.Button>
-);
+export const Option = ({ active, onChoose, children }: OptionProps): ReactElement => {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  return (
+    <Button.Button
+      ref={ref}
+      variant="text"
+      size="small"
+      justify="start"
+      role="option"
+      aria-selected={active}
+      className={CSS.cls(CSS.BE("suggestions", "option"), active && CSS.M("active"))}
+      onMouseDown={onChoose}
+    >
+      {children}
+    </Button.Button>
+  );
+};
 
 /**
  * @returns the option that an arrow key highlights next, in a list of count options.

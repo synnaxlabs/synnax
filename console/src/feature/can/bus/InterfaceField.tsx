@@ -44,8 +44,6 @@ export const INTERFACE_PATH = deep.variant(
   "socketcan",
 ).interface;
 
-const MAX_SUGGESTIONS = 8;
-
 type Result =
   | { variant: "loading" }
   | { variant: "success"; interfaces: can.Interface[] }
@@ -68,7 +66,8 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
   try {
     interfaces = await client.can.listInterfaces(key);
   } catch (e) {
-    // A Driver from before the scan task has no task to ask.
+    // The Driver makes its scan task when it starts. A Driver that failed to, or that
+    // is older than the task, has none to ask.
     if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
   }
   if (interfaces != null && interfaces.length > 0)
@@ -78,12 +77,12 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
     return note({
       variant: "warning",
       message: "This Driver cannot list CAN interfaces",
-      description: `Update the Driver on ${name}.`,
+      description: `Restart the Driver on ${name}. If that does not help, update it.`,
     });
   return note({
     variant: "info",
     message: "The Driver found no CAN interfaces",
-    description: `Plug the adapter in to ${name}.`,
+    description: `Check that the CAN adapter is plugged in to ${name} and its kernel driver is loaded.`,
   });
 };
 
@@ -118,11 +117,10 @@ const InterfaceInput = ({
   const current = state?.rack === rack ? state.result : null;
   const found = current?.variant === "success" ? current.interfaces : [];
   const prefix = typed?.toLowerCase() ?? "";
-  const suggestions = found
-    .filter((i) => nameOf(i).toLowerCase().startsWith(prefix))
-    .slice(0, MAX_SUGGESTIONS);
-  const fetch = async () => {
-    setState({ rack, result: { variant: "loading" } });
+  const suggestions = found.filter((i) => nameOf(i).toLowerCase().startsWith(prefix));
+  const request = async (): Promise<void> => {
+    const pending: State = { rack, result: { variant: "loading" } };
+    setState(pending);
     let result: Result;
     try {
       result = await list(client, rack);
@@ -132,14 +130,15 @@ const InterfaceInput = ({
         status: status.fromException(e, "Failed to list CAN interfaces"),
       };
     }
-    setState({ rack, result });
+    // A newer request, such as one to another Driver, keeps its own result.
+    setState((s) => (s === pending ? { rack, result } : s));
   };
   const show = (): void => {
     if (blocked != null) return;
     setOpen(true);
     setTyped(null);
     setActive(-1);
-    void fetch();
+    void request();
   };
   const close = (): void => {
     setOpen(false);
@@ -171,14 +170,7 @@ const InterfaceInput = ({
       close();
     }
   };
-  const loading = current?.variant === "loading";
-  let noteStatus: status.Status | null = null;
-  if (current?.variant === "loading")
-    noteStatus = status.create({
-      variant: "loading",
-      message: "Listing the CAN interfaces of the Driver",
-    });
-  else if (current?.variant === "note") noteStatus = current.status;
+  const noteStatus = current?.variant === "note" ? current.status : null;
   const visible = open && (noteStatus != null || suggestions.length > 0);
   return (
     <div className={CSS.B("can-interface")}>
@@ -197,7 +189,7 @@ const InterfaceInput = ({
           tooltip={blocked?.message ?? "Find interfaces"}
           aria-label="Find interfaces"
           disabled={blocked != null}
-          status={loading ? "loading" : undefined}
+          status={current?.variant === "loading" ? "loading" : undefined}
           onMouseDown={(e: MouseEvent) => e.preventDefault()}
           onClick={() => {
             ref.current?.focus();

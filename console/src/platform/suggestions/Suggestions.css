@@ -20,13 +20,19 @@
     left: 0;
     right: 0;
     z-index: 10;
+
+    /* Half of the ninth option shows, so a longer list reads as one that scrolls. */
+    max-height: calc(8.5 * var(--pluto-height-small) + 0.5rem);
     padding: 0.5rem 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--pluto-gray-l1-l2);
     box-shadow: var(--pluto-shadow-overlay);
 }
 
 /* The doubled class outranks the padding and radius of a small button. */
 .console-suggestions__option.console-suggestions__option {
+    flex-shrink: 0;
     width: 100%;
     gap: 1.5rem;
     padding: 0 1.5rem 0 1rem;

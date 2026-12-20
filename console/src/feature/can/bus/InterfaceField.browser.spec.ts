@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type can, type rack } from "@synnaxlabs/client";
+import { can, type rack, status, task } from "@synnaxlabs/client";
 import {
   createCANScanDriver,
   createListInterfacesReply,
@@ -16,11 +16,13 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressEscape, renderModalOpener } from "@/platform/modals/testutil";
+import { answerCommand, awaitCommand } from "@/platform/task/testutil";
+import { queryIcon } from "@/testutil";
 
 const client = createTestClient();
 
@@ -44,6 +46,53 @@ interface Driver {
 const createDriver = async (reply: DriverReply): Promise<Driver> => {
   const r = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
   return { rack: r, ...(await createCANScanDriver(client, r, reply)) };
+};
+
+interface ManualDriver {
+  rack: rack.Rack;
+  /** Resolves with the next list command that the form sends. */
+  nextCommand: () => Promise<task.Command>;
+  /** Answers the command, and resolves once the client receives the answer. */
+  answer: (cmd: task.Command, interfaces: can.Interface[]) => Promise<void>;
+}
+
+/** Stands in for a Driver that answers each command when the spec says. */
+const createManualDriver = async (): Promise<ManualDriver> => {
+  const r = await createRunningRack(client, CAN.Bus.INTEGRATION_KEY);
+  const scanner = await r.createTask({
+    name: "CAN Scanner",
+    type: can.SCAN_TYPE,
+    config: {},
+    internal: true,
+  });
+  const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+  onTestFinished(() => streamer.close());
+  return {
+    rack: r,
+    nextCommand: async () => await awaitCommand(streamer, scanner.key),
+    answer: async (cmd, interfaces) => {
+      const received = new Promise<void>((resolve) =>
+        onTestFinished(
+          client.statuses.onWrite((s, { local }) => {
+            const { data } = task
+              .statusDetailsZ()
+              .pick({ cmd: true })
+              .safeParse(status.detailsOf(s));
+            if (!local && data?.cmd === cmd.key) resolve();
+          }),
+        ),
+      );
+      await act(async () => {
+        await answerCommand(
+          client,
+          scanner,
+          cmd,
+          createListInterfacesReply(interfaces),
+        );
+        await received;
+      });
+    },
+  };
 };
 
 /** Opens the connect form on the rack, and returns the interface input. */
@@ -155,6 +204,52 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     await driver.answered;
   });
 
+  it("should spin the button and show no list until the Driver answers", async () => {
+    const driver = await createManualDriver();
+    await openForm(driver.rack.key);
+    fireEvent.click(findButton());
+    const cmd = await driver.nextCommand();
+    expect(queryIcon(findButton(), "loading")).not.toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await driver.answer(cmd, [CAN0]);
+    expect(optionNames(await findOptions())).toEqual(["can0"]);
+    expect(queryIcon(findButton(), "loading")).toBeNull();
+  });
+
+  it("should keep the newest list when an older command gets its answer late", async () => {
+    const driver = await createManualDriver();
+    const input = await openForm(driver.rack.key);
+    input.focus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const older = await driver.nextCommand();
+    await pressEscape();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const newer = await driver.nextCommand();
+    await driver.answer(newer, [CAN0]);
+    expect(optionNames(await findOptions())).toEqual(["can0"]);
+    await driver.answer(older, [VCAN0]);
+    expect(optionNames(await findOptions())).toEqual(["can0"]);
+  });
+
+  it("should scroll a long list to the interface that the arrow keys highlight", async () => {
+    const interfaces = Array.from({ length: 12 }, (_, i): can.Interface => ({
+      adapter: { backend: "socketcan", interface: `vcan${i}` },
+    }));
+    const driver = await createDriver(createListInterfacesReply(interfaces));
+    const input = await openForm(driver.rack.key);
+    fireEvent.click(findButton());
+    const options = await findOptions();
+    expect(optionNames(options)).toEqual(interfaces.map((i) => i.adapter.interface));
+    const list = await findList();
+    const hiddenBelow = (): boolean =>
+      options[11].getBoundingClientRect().top >= list.getBoundingClientRect().bottom;
+    expect(hiddenBelow()).toBe(true);
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(options[11].getAttribute("aria-selected")).toBe("true");
+    expect(hiddenBelow()).toBe(false);
+    await driver.answered;
+  });
+
   it("should say when the Driver finds no interfaces", async () => {
     const driver = await createDriver(createListInterfacesReply([]));
     await openForm(driver.rack.key);
@@ -164,7 +259,9 @@ describe("CAN.Bus.useConnectModal interface list", () => {
       await within(list).findByText("The Driver found no CAN interfaces"),
     ).toBeTruthy();
     expect(
-      within(list).getByText(`Plug the adapter in to ${driver.rack.name}.`),
+      within(list).getByText(
+        `Check that the CAN adapter is plugged in to ${driver.rack.name} and its kernel driver is loaded.`,
+      ),
     ).toBeTruthy();
     await driver.answered;
   });
@@ -177,24 +274,26 @@ describe("CAN.Bus.useConnectModal interface list", () => {
     expect(
       await within(list).findByText("This Driver cannot list CAN interfaces"),
     ).toBeTruthy();
-    expect(within(list).getByText(`Update the Driver on ${r.name}.`)).toBeTruthy();
+    expect(
+      within(list).getByText(
+        `Restart the Driver on ${r.name}. If that does not help, update it.`,
+      ),
+    ).toBeTruthy();
   });
 
   it("should show the reason when the Driver fails to list interfaces", async () => {
     const driver = await createDriver({
       variant: "error",
       message: "Failed to list CAN interfaces",
-      description: "failed to list the network interfaces: Permission denied",
+      description: "failed to read `/sys/class/net`: Permission denied",
     });
     await openForm(driver.rack.key);
     fireEvent.click(findButton());
     const list = await findList();
     expect(await within(list).findByText("Failed to list CAN interfaces")).toBeTruthy();
-    expect(
-      within(list).getByText(
-        "failed to list the network interfaces: Permission denied",
-      ),
-    ).toBeTruthy();
+    expect(list.textContent).toContain(
+      "failed to read /sys/class/net: Permission denied",
+    );
     await driver.answered;
   });
 

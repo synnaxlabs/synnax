@@ -35,6 +35,17 @@ describe("Suggestions", () => {
     });
   });
 
+  describe("List", () => {
+    it("should keep the focus in the field on a press beside the options", async () => {
+      await renderWithConsole(
+        <Suggestions.List aria-label="Fruits">No fruits</Suggestions.List>,
+      );
+      // fireEvent returns false when a handler prevents the default, which keeps the
+      // focus in the field.
+      expect(fireEvent.mouseDown(screen.getByRole("listbox"))).toBe(false);
+    });
+  });
+
   describe("Option", () => {
     it("should pick the option on mouse down and keep the focus in the field", async () => {
       const onChoose = vi.fn();
@@ -46,8 +57,6 @@ describe("Suggestions", () => {
         </Suggestions.List>,
       );
       const option = screen.getByRole("option", { name: "apple" });
-      // fireEvent returns false when a handler prevents the default, which keeps the
-      // focus in the field.
       expect(fireEvent.mouseDown(option)).toBe(false);
       expect(onChoose).toHaveBeenCalledOnce();
     });
