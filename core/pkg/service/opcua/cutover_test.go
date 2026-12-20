@@ -48,16 +48,20 @@ var _ = Describe("Cutover", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = openEnv(ctx) })
 
-	open := func(ctx SpecContext) *opcua.Service {
-		GinkgoHelper()
-		return MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
+	serviceConfig := func() opcua.ServiceConfig {
+		return opcua.ServiceConfig{
 			DB:          e.db,
 			Status:      e.statuses,
 			Secret:      e.secrets,
 			Certificate: e.certs,
 			Legacy:      e.devices,
 			Channel:     e.channels,
-		}))
+		}
+	}
+
+	open := func(ctx SpecContext) *opcua.Service {
+		GinkgoHelper()
+		return MustOpen(opcua.OpenService(ctx, serviceConfig()))
 	}
 
 	move := func(ctx SpecContext, conn map[string]any) server.Server {
@@ -860,7 +864,8 @@ var _ = Describe("Cutover", func() {
 				Entry(&old).
 				Exec(ctx, e.db)).To(Succeed())
 			Expect(stored.Close()).To(Succeed())
-			open(ctx)
+			svc := MustSucceed(opcua.OpenService(ctx, serviceConfig()))
+			Expect(svc.Close()).To(Succeed())
 			got := new(opcua.ReadConfig)
 			Expect(gorp.NewRetrieve[uuid.UUID, *opcua.ReadConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](old.Key)).

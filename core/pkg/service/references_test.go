@@ -342,7 +342,7 @@ var _ = Describe("References", Ordered, func() {
 				Connection: conn,
 				Reads: []server.Read{{
 					Key:     state.Key().String(),
-					Node:    "ns=2;s=Temp",
+					Node:    "nsu=urn:plc;s=Temp",
 					Channel: state.Key(),
 				}},
 			}
