@@ -241,9 +241,9 @@ describe("ICD.configureEntries", () => {
     });
 
     it.each([
-      ["no multiplexor selects", [], []],
-      ["the same multiplexor values select", [1, 2], [2, 1]],
-    ])("should give fields that %s one plain index", async (_, first, second) => {
+      ["no multiplexor selects", "time", [], []],
+      ["the same multiplexor values select", "mode_1_to_2_time", [1, 2], [2, 1]],
+    ])("should give fields that %s one index, %s", async (_, index, first, second) => {
       const dev = { name: uniqueName("port") };
       const { speed, torque } = await deploy(
         await createModeEntry(
@@ -254,8 +254,8 @@ describe("ICD.configureEntries", () => {
         dev,
       );
       expect([speed.index, torque.index]).toEqual([
-        `${dev.name}_1_time`,
-        `${dev.name}_1_time`,
+        `${dev.name}_1_${index}`,
+        `${dev.name}_1_${index}`,
       ]);
     });
 
@@ -284,28 +284,44 @@ describe("ICD.configureEntries", () => {
     // MODE selects the fields at these values, or each payload holds a field with none.
     // The message holds the field that moves before the others.
     it.each([
-      { move: "from no value to a value", from: [], to: [2], others: { speed: [] } },
+      {
+        move: "from no value to a value",
+        from: [],
+        to: [2],
+        others: { speed: [] },
+        index: "mode_2_time",
+      },
+      {
+        move: "from the only value to no value",
+        from: [1],
+        to: [],
+        others: { speed: [1], torque: [1] },
+        index: "time",
+      },
       {
         move: "from the only value to another",
         from: [1],
         to: [2],
-        others: { speed: [1], torque: [1] },
+        others: { speed: [1] },
+        index: "mode_2_time",
       },
       {
         move: "to the value of another field",
         from: [1],
         to: [2],
         others: { speed: [1], torque: [2] },
+        index: "mode_2_time",
       },
       {
         move: "to a value that no field has",
         from: [1],
         to: [3],
         others: { speed: [1], torque: [2] },
+        index: "mode_3_time",
       },
     ])(
       "should replace only the channel of a field that moves $move",
-      async ({ from, to, others }) => {
+      async ({ from, to, others, index }) => {
         const dev = { name: uniqueName("port") };
         const moved = createModeField("gear", 3, from);
         const entry = await createModeEntry(
@@ -321,13 +337,13 @@ describe("ICD.configureEntries", () => {
         await setField(
           client,
           { icd: entry.icd, message },
-          { ...moved, multiplexor: MODE.key, multiplexValues: to },
+          createModeField("gear", 3, to, { key: moved.key }),
         );
         const { gear, ...rest } = await deploy(entry, dev, stored);
         expect(rest).toEqual(kept);
         expect(gear).toMatchObject({
           name: old.name,
-          index: `${dev.name}_1_mode_${to[0]}_time`,
+          index: `${dev.name}_1_${index}`,
         });
         expect(gear.key).not.toBe(old.key);
         expect((await client.channels.retrieve(old.key)).name).toBe(`${old.name}_2`);

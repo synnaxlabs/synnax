@@ -113,7 +113,7 @@ interface Group {
   fields: Field[];
   /**
    * Names the selection in the name of a new index, such as `mode_1`. Empty when each
-   * payload holds the fields, or when the message has one group.
+   * payload holds the fields.
    */
   label: string;
 }
@@ -129,7 +129,7 @@ const groupsOf = ({ message, fields }: BoundMessage<ReadSource>): Group[] => {
   for (const f of fields) map.getOrInsert(groups, selectionKey(f), () => []).push(f);
   const labelOf = (field: Field): string => {
     const selection = selectionOf(field);
-    if (selection == null || groups.size === 1) return "";
+    if (selection == null) return "";
     const { multiplexor, values } = selection;
     const name = message.payload.fields.find(({ key }) => key === multiplexor)?.name;
     return channel.escapeInvalidName([name, nameOfValues(values)].join("_"));
