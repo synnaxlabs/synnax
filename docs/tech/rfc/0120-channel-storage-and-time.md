@@ -518,13 +518,13 @@ names no clock key.
   a series of the key that comes with no time. A read of one channel that returns a bare
   series, such as Python `client.read(tr, "temperature")`, marks its key untimed.
 - **Sources**: A writer's relay frame holds the time series of each present group under
-  the group's clock, and a copy under each clock that a pause move put channels on
-  (§4.8). A `time_of` writer's relay frame holds the stored stamps that the writer waits
-  for (RFC 0121 §5.8). The storage iterator adds, per chunk and clock, the stamps of the
-  alignment ranges of its data series, within the chunk size. A reduced read reduces
-  them as it does the data. The sources, the filters, and the encoder use one test: a
-  time series is in a frame only beside a data series of the same frame that names its
-  clock.
+  the group's clock, and a copy under each clock that a pause move put channels on,
+  which Cesium's write adds (§4.8). A `time_of` writer's relay frame holds the stored
+  stamps that the writer waits for (RFC 0121 §5.8). The storage iterator adds, per chunk
+  and clock, the stamps of the alignment ranges of its data series, within the chunk
+  size. A reduced read reduces them as it does the data. The sources, the filters, and
+  the encoder use one test: a time series is in a frame only beside a data series of the
+  same frame that names its clock.
 - **Storage reads**: A key's clock can change between segments, so the iterator takes
   the clock per segment. Keys whose newest segment names one clock share a view. Each
   view loads its keys and every clock that their segments name in one state step: the
@@ -756,12 +756,13 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 - **Pause moves**: Only an adaptive group moves a channel. The channels that reach P
   pauses (64) together, with one last present frame, move to one clock (RFC 0121 §5.8).
   Cesium then stores the group's stamps on that clock for each frame that holds one of
-  them, and the framer puts a copy of the time series under that clock in the relay
-  frame. That is the one place where stamps are stored twice: at most once per cohort of
-  channels that moved together per frame, until the channels move back at the next open.
-  A clock stores no stamps for a frame in which no channel on it holds a sample after
-  the authority filter. Tasks, Arc, Pluto, and the `Controller` declare their groups and
-  never pay for it.
+  them. The frame that Cesium's write returns holds a copy of the time series under that
+  clock and names that clock on each series of the moved channels, so the framer relays
+  it as it is and never learns of the move. That is the one place where stamps are
+  stored twice: at most once per cohort of channels that moved together per frame, until
+  the channels move back at the next open. A clock stores no stamps for a frame in which
+  no channel on it holds a sample after the authority filter. Tasks, Arc, Pluto, and the
+  `Controller` declare their groups and never pay for it.
 - **Handoff**: At the new holder's first write of a channel, the old holder commits its
   samples of the channel first, and then the claim moves (RFC 0121 §5.8). A move of
   control with no write moves no claim. On the new holder's clock the channel continues
@@ -813,8 +814,8 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
   and the Core copies the time to the others. A frame holds, for each present group, its
   time series under the group's clock, declared in field 5 of the codec (§4.2). A data
   series names no clock: the Core knows each channel's group from the open and sets
-  `Series.clock` on relayed series, also for a channel that a pause move put on its own
-  clock. Live-only channels have no clock.
+  `Series.clock` on relayed series. For a channel that a pause move put on its own
+  clock, Cesium's write sets it. Live-only channels have no clock.
 - **Index channels** (until Phase 50): The channels of each index channel form one whole
   group on that index's clock, as on `main`, whatever groups the writer declares, and
   the index's stamps are its time. A declared group whose channels span several index
