@@ -237,6 +237,11 @@ func purge(
 		keys,
 		func(k channel.Key, _ int) bool { return failed.Contains(k) },
 	)
+	// The purge does not know which of its keys ended a clock, so a clock whose
+	// removal failed holds back the success line of every key.
+	if lo.SomeBy(ended, failed.Contains) {
+		gone = nil
+	}
 	var result strings.Builder
 	if removed, _ := lo.Difference(gone, empty); len(removed) > 0 {
 		result.WriteString("Removed the data of " + channels(removed) + ".\n")
