@@ -1,0 +1,78 @@
+{
+  ".": [
+    60.0,
+    2214.1
+  ],
+  "./internal/channel": [
+    4.0,
+    17.0
+  ],
+  "./internal/checkpoint": [
+    4.0,
+    17.0
+  ],
+  "./internal/claim": [
+    4.0,
+    17.0
+  ],
+  "./internal/convert": [
+    4.0,
+    17.0
+  ],
+  "./internal/domain": [
+    4.0,
+    17.0
+  ],
+  "./internal/index": [
+    4.0,
+    17.0
+  ],
+  "./internal/log": [
+    4.0,
+    17.0
+  ],
+  "./internal/lru": [
+    4.0,
+    17.0
+  ],
+  "./internal/meta": [
+    4.0,
+    17.0
+  ],
+  "./internal/migrate": [
+    4.0,
+    17.0
+  ],
+  "./internal/place": [
+    4.0,
+    17.0
+  ],
+  "./internal/resource": [
+    4.0,
+    17.0
+  ],
+  "./internal/segment": [
+    4.0,
+    17.0
+  ],
+  "./internal/state": [
+    4.0,
+    17.0
+  ],
+  "./internal/testutil": [
+    4.0,
+    17.0
+  ],
+  "./internal/testutil/opfs": [
+    4.0,
+    17.0
+  ],
+  "./internal/unary": [
+    4.0,
+    17.0
+  ],
+  "./testutil/oldlayout": [
+    4.0,
+    17.0
+  ]
+}
