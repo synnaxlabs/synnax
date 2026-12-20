@@ -2122,7 +2122,7 @@ var _ = Describe("Iterator index lookups", func() {
 	}
 
 	// A read finds the first sample of each data pointer by its alignment, so it reads
-	// fewer stamps than main: 48 for one channel, and 38 for a seek and its read.
+	// no stamp to find where a pointer starts.
 	DescribeTable("Should read the index once for every channel on it", func(
 		ctx SpecContext,
 		opts ...cesium.Option,
