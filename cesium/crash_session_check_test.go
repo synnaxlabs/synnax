@@ -258,7 +258,7 @@ var _ = Describe("Check: a short clock segment at open", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			// The run of the engine ends with the spec's context, so it closes here.
 			Expect(e.Close(ctx)).To(Succeed())
-			segs := filesEnding(image, sessionClock, ".seg")
+			segs := segFiles(image, sessionClock)
 			Expect(segs).To(HaveLen(1))
 			f := MustSucceed(image.Open(
 				strconv.FormatUint(uint64(sessionClock), 10)+"/"+segs[0],
@@ -326,7 +326,7 @@ var _ = Describe("Check: a short segment of a data key at open", func() {
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 		// The run of the engine ends with the spec's context, so it closes here.
 		Expect(e.Close(ctx)).To(Succeed())
-		segs := filesEnding(image, sessionLength, ".seg")
+		segs := segFiles(image, sessionLength)
 		Expect(segs).To(HaveLen(1))
 		f := MustSucceed(image.Open(
 			strconv.FormatUint(uint64(sessionLength), 10)+"/"+segs[0],

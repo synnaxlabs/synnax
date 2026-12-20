@@ -73,7 +73,7 @@ const createGroup = (
       position: { x: x - PADDING, y: -TOP_PADDING },
       zIndex: -1,
       locked,
-      config: { variant: "group_box", name: "" },
+      config: { variant: "group_box" },
     }),
     ...members.map(([m, mx]) => createNode(m, { x: mx, parent: key })),
   ];

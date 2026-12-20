@@ -249,7 +249,7 @@ func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) er
 				cesium.Group{Index: c.clock, Keys: c.member.keys},
 				cfg.TimeOf,
 			)
-			if c.deferred != nil && c.entry != nil {
+			if c.deferred != nil {
 				group.SyncClock = c.entry.syncClock
 			}
 			wCfg.Groups = []cesium.Group{group}

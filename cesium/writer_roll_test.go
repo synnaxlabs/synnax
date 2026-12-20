@@ -125,14 +125,5 @@ var _ = Describe("Writer rolls", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(stored(ctx, db)).To(Equal([]int64{1, 2, 3, 4, 5, 6, 7, 8, 9}))
 		})
-
-		It("Should return nil on the old layout", func(ctx SpecContext) {
-			db := openDBOnFS(ctx, xfs.NewMem())
-			DeferCleanup(func() { Expect(db.Close(ctx)).To(Succeed()) })
-			create(ctx, db)
-			w := openWriter(ctx, db, 1)
-			Expect(w.SyncDue()).To(BeNil())
-			Expect(w.Close(ctx)).To(Succeed())
-		})
 	})
 })

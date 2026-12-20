@@ -18,7 +18,6 @@ const box = schematic.nodeConfigZ.parse({ variant: "box" });
 
 const groupConfig = (): Node.GroupBox.Config => ({
   variant: Node.GroupBox.VARIANT,
-  name: "",
 });
 
 const node = (
@@ -29,6 +28,7 @@ const node = (
   config: schematic.NodeConfig = box,
 ): schematic.Node => ({
   key,
+  name: "",
   position: { x, y },
   zIndex: 0,
   locked: false,
@@ -1164,7 +1164,7 @@ describe("group", () => {
       parent?: string,
       wall: schematic.Wall = WALL,
     ): schematic.Node =>
-      node(key, x, y, parent, { variant: Node.GroupBox.VARIANT, name: "", wall });
+      node(key, x, y, parent, { variant: Node.GroupBox.VARIANT, wall });
     // A part 20 by 20 pixels, so its center sits 10 past its position.
     const centerOf =
       (nodes: readonly schematic.Node[]) =>
@@ -1353,12 +1353,8 @@ describe("group", () => {
         ]);
       });
 
-      it("should turn a box into a container named by its label", () => {
-        const labeled = schematic.boxNodeConfigZ.parse({
-          variant: "box",
-          label: { label: "Skid" },
-        });
-        const nodes = [node("b", 10, 10, undefined, labeled)];
+      it("should turn a box into a container that keeps its name", () => {
+        const nodes = [{ ...node("b", 10, 10), name: "Skid" }];
         const actions = Group.convertActions({
           nodes,
           key: "b",
@@ -1369,9 +1365,10 @@ describe("group", () => {
         expect(actions).toHaveLength(1);
         expect(actions[0].setNode.node).toMatchObject({
           key: "b",
+          name: "Skid",
           position: { x: 10, y: 10 },
           zIndex: -1,
-          config: { variant: "group_box", name: "Skid", wall: { dimensions: size } },
+          config: { variant: "group_box", wall: { dimensions: size } },
         });
       });
 

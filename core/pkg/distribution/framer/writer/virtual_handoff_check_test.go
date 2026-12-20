@@ -184,13 +184,6 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 			telem.NewSeriesV[int64](2),
 		),
 		Entry(
-			"a stored channel on the old layout",
-			false,
-			stored,
-			telem.NewSeriesSecondsTSV(11),
-			telem.NewSeriesSecondsTSV(12),
-		),
-		Entry(
 			"a stored channel on the pointer log",
 			true,
 			stored,

@@ -274,7 +274,7 @@ describe("Schematic tab content", () => {
       ]);
     });
 
-    const createValue = async (label: string) => {
+    const createValue = async (name: string) => {
       const ch = await client.channels.create({
         name: uniqueName("pressure"),
         dataType: DataType.FLOAT32,
@@ -282,12 +282,9 @@ describe("Schematic tab content", () => {
       });
       const node = schematic.nodeZ.parse({
         key: "v",
+        name,
         position: { x: 0, y: 0 },
-        config: PSchematic.Node.createConfig({
-          variant: "value",
-          channel: ch.key,
-          label: { label },
-        }),
+        config: PSchematic.Node.createConfig({ variant: "value", channel: ch.key }),
       });
       return { ch, node };
     };
@@ -447,11 +444,11 @@ describe("Schematic tab content", () => {
       const shape = (x: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "box",
+          name: "Skid",
           position: { x, y: 0 },
           config: PSchematic.Node.createConfig({
             variant: "box",
             dimensions: { width: 600, height: 300 },
-            label: { label: "Skid" },
           }),
         });
 
@@ -466,9 +463,9 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { nodes } = await client.schematics.retrieve(key);
           const box = nodes.find((n) => n.key === "box");
+          expect(box?.name).toBe("Skid");
           expect(box?.config).toMatchObject({
             variant: "group_box",
-            name: "Skid",
             wall: {
               kind: "scope",
               outline: { type: "builtin", name: "outline_box" },
@@ -1955,10 +1952,11 @@ describe("Schematic tab content", () => {
       const labeled = (y: number): schematic.Node =>
         schematic.nodeZ.parse({
           key: "b",
+          name: "Lower tank",
           position: { x: 0, y },
           config: PSchematic.Node.createConfig({
             variant: "tank",
-            label: { label: "Lower tank", orientation: "top" },
+            label: { orientation: "top" },
           }),
         });
       const top = schematic.nodeZ.parse({

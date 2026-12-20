@@ -111,7 +111,7 @@ class OPCUAInvalidConfig(SimulatorCase):
         channel = self._float_channel("opcua_dup_ch_idx", "opcua_dup_ch")
         task_a = self._read_task("OPCUA Dup Channel Task A", channel)
         task_b = self._read_task("OPCUA Dup Channel Task B", channel)
-        assert_duplicate_channel_rejected(self, task_a, task_b)
+        assert_duplicate_channel_rejected(self, task_a, task_b, channel)
 
     def _float_channel(self, index_name: str, name: str) -> int:
         """Create a float32 channel on a new index and return its key."""

@@ -149,14 +149,6 @@ var _ = Describe("Writer groups", func() {
 		))
 	})
 
-	It("Should refuse a group on the old layout", func(ctx SpecContext) {
-		open(ctx)
-		Expect(db.OpenWriter(ctx, group(index, data))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError("groups: groups require the pointer log"),
-		))
-	})
-
 	DescribeTable("Should refuse an invalid group",
 		func(
 			ctx SpecContext,

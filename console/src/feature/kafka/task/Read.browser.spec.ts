@@ -668,6 +668,31 @@ describe("Kafka read form", () => {
       expect(listen().getAttribute("aria-disabled")).toBeNull();
     });
 
+    it("should keep the fields of a topic read by name when the browse answers", async () => {
+      const { dev } = await renderRead({ empty: true });
+      await screen.findByText("No topics");
+      const scan = await createScanTask(client, dev);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const dialog = await clickAddData();
+      const browse = await awaitCommand(streamer, scan.key, "browse");
+      fireEvent.change(dialog.getByPlaceholderText("Search topics"), {
+        target: { value: "plant" },
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Read “plant”" }));
+      const sample = await awaitCommand(streamer, scan.key, "sample");
+      await answerCommand(client, scan, sample, {
+        data: sampleOfTopic("plant", OVEN_SHAPE),
+      });
+      const checkbox = await dialog.findByRole("checkbox", {
+        name: "Record /temperature",
+      });
+      await answerCommand(client, scan, browse, { data: browseOf(listTopic("plant")) });
+      await dialog.findByText("1 topic");
+      fireEvent.click(checkbox);
+      await dialog.findByText("1 field selected");
+    });
+
     it("should list the type of a boolean value as boolean", async () => {
       const { dev } = await renderRead();
       const shape = {
