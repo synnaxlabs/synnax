@@ -318,6 +318,19 @@ Receiver polling(Steady &clock) {
     );
 }
 
+/// @brief returns the times of the time group at position group in fr, in
+/// nanoseconds, or none when fr has no time for it.
+std::vector<std::int64_t> times(const x::telem::Frame &fr, const std::uint32_t group) {
+    std::vector<std::int64_t> out;
+    if (fr.times == nullptr) return out;
+    for (const auto &t: *fr.times)
+        if (t.group == group) {
+            const auto v = t.series.values<std::int64_t>();
+            out.insert(out.end(), v.begin(), v.end());
+        }
+    return out;
+}
+
 std::vector<std::int64_t> stamps(const std::vector<std::int64_t> &offsets) {
     std::vector<std::int64_t> out;
     out.reserve(offsets.size());
@@ -337,9 +350,9 @@ TEST(Receiver, ReadsEveryFrameOfChunk) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
-    ASSERT_EQ(fr.series->at(0).values<std::int64_t>(), stamps({0, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 8.0, 9.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(times(fr, 0), stamps({0, 1, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0, 8.0, 9.0}));
 }
 
 /// @brief it should stamp a frame 1 ns after the last frame when its bytes arrived
@@ -354,7 +367,7 @@ TEST(Receiver, StampsFrameAfterLastFrame) {
     t.time = ARRIVED - x::telem::SECOND;
     x::telem::Frame second;
     ASSERT_NIL(r.read(t, second).error);
-    ASSERT_EQ(second.series->at(0).values<std::int64_t>(), stamps({1}));
+    ASSERT_EQ(times(second, 0), stamps({1}));
 }
 
 /// @brief it should keep each index group aligned with its own index when the
@@ -378,11 +391,11 @@ TEST(Receiver, KeepsGroupsAlignedWithTheirIndexes) {
     t.push(std::vector<std::uint8_t>{1, 7, 2, 9, 1, 8});
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2, 4, 3}));
-    ASSERT_EQ(fr.series->at(0).values<std::int64_t>(), stamps({0, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 8.0}));
-    ASSERT_EQ(fr.series->at(2).values<std::int64_t>(), stamps({1}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{9.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_EQ(times(fr, 0), stamps({0, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0, 8.0}));
+    ASSERT_EQ(times(fr, 1), stamps({1}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{9.0}));
 }
 
 /// @brief it should leave the frames past BATCH for the next read, which reads them
@@ -396,16 +409,13 @@ TEST(Receiver, LeavesFramesPastBatchForNextRead) {
     t.push(chunk);
     x::telem::Frame first;
     ASSERT_NIL(r.read(t, first).error);
-    ASSERT_EQ(first.series->at(1).size(), BATCH);
+    ASSERT_EQ(first.series->at(0).size(), BATCH);
     x::telem::Frame second;
     ASSERT_NIL(r.read(t, second).error);
     ASSERT_EQ(t.timeouts.size(), 1U);
+    ASSERT_EQ(times(second, 0), stamps({static_cast<std::int64_t>(BATCH)}));
     ASSERT_EQ(
-        second.series->at(0).values<std::int64_t>(),
-        stamps({static_cast<std::int64_t>(BATCH)})
-    );
-    ASSERT_EQ(
-        second.series->at(1).values<double>(),
+        second.series->at(0).values<double>(),
         (std::vector{static_cast<double>(BATCH % 256)})
     );
 }
@@ -435,7 +445,7 @@ TEST(Receiver, DropsPartialFrameWhenIdle) {
     ASSERT_EQ(res.warning.description, "dropped 1 bytes of a partial frame");
     t.push(std::vector<std::uint8_t>{0, 7});
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should warn about a frame that the framing drops, and read the frames
@@ -449,7 +459,7 @@ TEST(Receiver, ReadsFramesAfterInvalidFrame) {
     ASSERT_NIL(res.error);
     ASSERT_EQ(res.warning.message, "Dropped invalid data");
     ASSERT_EQ(res.warning.description, "dropped a frame with invalid COBS bytes");
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should return the error of the transport, and drop the bytes it holds.
@@ -465,7 +475,7 @@ TEST(Receiver, DropsBytesOnTransportError) {
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_OCCURRED_AS(r.read(t, fr).error, transport::UNREACHABLE_ERROR);
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should warn about the line errors and overruns of a read, and decode its
@@ -483,7 +493,7 @@ TEST(Receiver, WarnsAboutLineErrors) {
         "The port reported parity errors, framing errors, or breaks, and receive "
         "overruns. Check that the baud rate, parity, and data bits match the device."
     );
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should name only the kinds of line error that a read reports.
@@ -552,7 +562,7 @@ TEST(Receiver, WarnsAboutDroppedMessages) {
         "size of the device."
     );
     ASSERT_TRUE(r.read(t, fr).warning.empty());
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 8.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0, 8.0}));
 }
 
 /// @brief it should give equal warnings for reads with different counts of dropped
@@ -578,7 +588,7 @@ TEST(Receiver, DropsPartialFrameOnReopen) {
     ASSERT_NIL(r.read(t, fr).error);
     r.reopen();
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should drop the frames past BATCH that no read has decoded on reopen.
@@ -595,7 +605,7 @@ TEST(Receiver, DropsUndecodedFramesOnReopen) {
     t.push(std::vector<std::uint8_t>{0, 200});
     x::telem::Frame second;
     ASSERT_NIL(r.read(t, second).error);
-    ASSERT_EQ(second.series->at(1).values<double>(), (std::vector{200.0}));
+    ASSERT_EQ(second.series->at(0).values<double>(), (std::vector{200.0}));
 }
 
 /// @brief it should warn about a frame that it cannot decode, and read the frames after
@@ -609,7 +619,7 @@ TEST(Receiver, WarnsAboutFrameItCannotDecode) {
     ASSERT_NIL(res.error);
     ASSERT_EQ(res.warning.message, "Failed to decode message");
     ASSERT_EQ(res.warning.description, "field v: no value at position 1");
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{21.5}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{21.5}));
 }
 
 /// @brief it should read the word of a field as the value of its entry.
@@ -643,7 +653,7 @@ TEST(Receiver, ReadsWordAsValueOfEntry) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should write the other index groups of a frame with a field that does not
@@ -669,8 +679,8 @@ TEST(Receiver, WarnsAboutFieldItCannotDecode) {
         res.warning.description,
         "field w: expected a number or boolean, got an object"
     );
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should skip a frame that belongs to no message without a warning.
@@ -682,7 +692,7 @@ TEST(Receiver, SkipsFrameOfNoMessage) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{2.0}));
 }
 /// @brief it should send the query at its first read and then once per period.
 TEST(Receiver, SendsQueryAtRate) {
@@ -797,7 +807,7 @@ TEST(Receiver, DropsBytesWhenQueryFails) {
     t.push(std::vector<std::uint8_t>{0, 7});
     clock.time += std::chrono::milliseconds(100);
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief returns channels a merged with channels b.
@@ -1029,12 +1039,13 @@ TEST(Receiver, GivesFrameToEntryWithMatchingMessage) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{1.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{2.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
 }
 
-/// @brief it should list the channels of each entry, index channels last.
+/// @brief it should list the channels, the time groups, and the index channels of each
+/// entry.
 TEST(Receiver, ListsChannelsOfEachEntry) {
     const auto a = lines("A", 2, 1, "first");
     const auto b = lines("B", 3, 4, "second");
@@ -1044,7 +1055,12 @@ TEST(Receiver, ListsChannelsOfEachEntry) {
         merged(a.channels, b.channels),
         false
     ));
-    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3, 1, 4}));
+    ASSERT_EQ(r.channels(), (std::vector<synnax::channel::Key>{2, 3}));
+    ASSERT_EQ(
+        r.time_groups(),
+        (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
+    );
+    ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
 }
 
 /// @brief it should give each line to the entry whose message has the longest prefix
@@ -1063,9 +1079,9 @@ TEST(Receiver, GivesLineToLongestPrefixAcrossEntries) {
         const auto res = r.read(t, fr);
         ASSERT_NIL(res.error);
         ASSERT_TRUE(res.warning.empty());
-        ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-        ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
-        ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{7.0}));
+        ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+        ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+        ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
     }
 }
 
@@ -1137,7 +1153,7 @@ TEST(Receiver, WarnsWhenIndexFieldStalls) {
     ts.time_format = "unix_ns";
     cfg.bind<synnax::icd::JSONPayload>(ts, 1);
     cfg.channels.insert_or_assign(1, channel(1, x::telem::TIMESTAMP_T, 1));
-    cfg.read.index = cfg.read.bindings.back().field;
+    cfg.read.time = cfg.read.bindings.back().field;
     auto r = create(cfg);
     Memory t;
     t.push(
@@ -1148,7 +1164,7 @@ TEST(Receiver, WarnsWhenIndexFieldStalls) {
     const auto first_res = r.read(t, first);
     ASSERT_NIL(first_res.error);
     ASSERT_TRUE(first_res.warning.empty());
-    ASSERT_EQ(first.at<std::int64_t>(1, 0), 5);
+    ASSERT_EQ(times(first, 0), (std::vector<std::int64_t>{5}));
     t.push(
         R"({"v": 2, "t": 5})"
         "\n"
@@ -1194,9 +1210,9 @@ TEST(Receiver, GivesBinaryFrameToEntryWithMatchingIdentifier) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
 }
 
 /// @brief it should give a JSON frame to the entry with a message whose rule it meets.
@@ -1220,8 +1236,8 @@ TEST(Receiver, GivesJSONFrameToEntryWhoseRuleItMeets) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should read two entries that read different messages of one ICD.
@@ -1237,8 +1253,8 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     t.push("B,2\n");
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{2.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{2.0}));
 }
 
 /// @brief it should name the messages of the entry whose poll query the framing cannot
@@ -1412,9 +1428,9 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierBinaryCatchAll) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should give an entry that reads a text message with no prefix each frame
@@ -1434,9 +1450,9 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToEarlierTextCatchAll) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should give an entry that reads a JSON message with no match rule each
@@ -1462,9 +1478,9 @@ TEST(Receiver, GivesDocumentOfNoOtherEntryToEarlierJSONCatchAll) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{4, 3, 1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3, 2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should give the last entry, which reads a message with no prefix, each
@@ -1484,9 +1500,9 @@ TEST(Receiver, GivesFrameOfNoOtherEntryToLastCatchAll) {
     const auto res = r.read(t, fr);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2, 4, 3}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{5.0}));
-    ASSERT_EQ(fr.series->at(3).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should refuse a JSON entry and a binary entry on one transport, as it
@@ -1515,7 +1531,7 @@ TEST(Receiver, RejectsEntriesThatWriteOneChannel) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "messages frame of ICD first and frame of ICD second write to the same channel 1"
+        "messages frame of ICD first and frame of ICD second write to the same channel 2"
     );
 }
 
@@ -1592,7 +1608,7 @@ TEST(Receiver, ReadsEachDatagramAsOneMessage) {
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(t.writes, (std::vector<std::vector<std::uint8_t>>{{0xAA}}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 8.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0, 8.0}));
 }
 
 /// @brief it should frame the bytes inside each datagram, and drop a partial frame at
@@ -1608,7 +1624,7 @@ TEST(Receiver, FramesInsideEachDatagram) {
     ASSERT_NIL(res.error);
     ASSERT_EQ(res.warning.message, "Dropped invalid data");
     ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{7.0, 9.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{7.0, 9.0}));
 }
 
 /// @brief it should drop the partial frame that ends a datagram with a delimiter
@@ -1630,7 +1646,7 @@ TEST(Receiver, WarnsAboutPartialFrameThatEndsDatagram) {
     const auto next = r.read(t, fr);
     ASSERT_NIL(next.error);
     ASSERT_TRUE(next.warning.empty());
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0, 3.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0, 3.0}));
 }
 
 /// @brief it should read the frames of a datagram after each partial sync frame that it
@@ -1669,7 +1685,7 @@ TEST(Receiver, ReadsDatagramFramesAfterPartialSyncFrames) {
     ASSERT_NIL(res.error);
     ASSERT_EQ(res.warning.message, "Dropped invalid data");
     ASSERT_EQ(res.warning.description, "dropped 5 bytes of a partial frame");
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{9.0, 8.0}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{9.0, 8.0}));
 }
 
 /// @brief it should read every frame of a datagram that holds more than BATCH frames
@@ -1687,10 +1703,10 @@ TEST(Receiver, ReadsDatagramPastBatch) {
     const auto res = r.read(t, first);
     ASSERT_NIL(res.error);
     ASSERT_TRUE(res.warning.empty());
-    ASSERT_EQ(first.series->at(1).size(), BATCH);
+    ASSERT_EQ(first.series->at(0).size(), BATCH);
     x::telem::Frame second;
     ASSERT_EQ(r.read(t, second).warning.message, "Dropped invalid data");
-    ASSERT_EQ(second.series->at(1).values<double>(), (std::vector{7.0}));
+    ASSERT_EQ(second.series->at(0).values<double>(), (std::vector{7.0}));
 }
 
 /// @brief it should read nothing, warn about nothing, and send nothing with no
@@ -1771,8 +1787,8 @@ TEST(Receiver, KeepsFrameWhoseFieldMatchingEntryFailsToDecode) {
         "message frame of ICD first: field w: expected a number or boolean, got an "
         "object"
     );
-    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{1, 2}));
-    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should give a binary frame to the entry whose identifier it meets when
