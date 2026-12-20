@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
@@ -126,48 +125,48 @@ var _ = Describe("Fixture", func() {
 		temperature := create(telem.Float64T, received)
 		unixSec := payload.TimeFormatUnixSec
 		iso := payload.TimeFormatISO8601
-		old := v4.ReadConfig{PersistConfig: task.PersistConfig{
-			StartConfig: task.StartConfig{KeyedConfig: task.KeyedConfig{
-				Key: uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),
+		old := v4.ReadConfig{
+			Key:  uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),
+			Rate: 1,
+			Endpoints: []v4.ReadEndpoint{{
+				Key:    "status",
+				Method: v4.MethodGet,
+				Path:   "/api/status",
+				Index:  "sent",
+				Fields: []v4.ReadField{
+					{
+						Key:        "sent",
+						Name:       "sent",
+						Channel:    sent.Key(),
+						Pointer:    "/sent",
+						DataType:   telem.TimestampT,
+						TimeFormat: &unixSec,
+					},
+					{
+						Key:      "pressure",
+						Name:     "pressure",
+						Channel:  pressure.Key(),
+						Pointer:  "/pressure",
+						DataType: telem.Float64T,
+					},
+					{
+						Key:        "received",
+						Name:       "received",
+						Channel:    received.Key(),
+						Pointer:    "/received",
+						DataType:   telem.TimestampT,
+						TimeFormat: &iso,
+					},
+					{
+						Key:      "temperature",
+						Name:     "temperature",
+						Channel:  temperature.Key(),
+						Pointer:  "/temperature",
+						DataType: telem.Float64T,
+					},
+				},
 			}},
-		}, Rate: 1, Endpoints: []v4.ReadEndpoint{{
-			Key:    "status",
-			Method: v4.MethodGet,
-			Path:   "/api/status",
-			Index:  "sent",
-			Fields: []v4.ReadField{
-				{
-					Key:        "sent",
-					Name:       "sent",
-					Channel:    sent.Key(),
-					Pointer:    "/sent",
-					DataType:   telem.TimestampT,
-					TimeFormat: &unixSec,
-				},
-				{
-					Key:      "pressure",
-					Name:     "pressure",
-					Channel:  pressure.Key(),
-					Pointer:  "/pressure",
-					DataType: telem.Float64T,
-				},
-				{
-					Key:        "received",
-					Name:       "received",
-					Channel:    received.Key(),
-					Pointer:    "/received",
-					DataType:   telem.TimestampT,
-					TimeFormat: &iso,
-				},
-				{
-					Key:      "temperature",
-					Name:     "temperature",
-					Channel:  temperature.Key(),
-					Pointer:  "/temperature",
-					DataType: telem.Float64T,
-				},
-			},
-		}}}
+		}
 		// v0.62.1 stored its records at v4, with these migrations run.
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
