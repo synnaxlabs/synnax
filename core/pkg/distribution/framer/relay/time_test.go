@@ -10,8 +10,6 @@
 package relay_test
 
 import (
-	"slices"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -245,13 +243,15 @@ var _ = Describe("Time", func() {
 	)
 
 	Describe("Values written before their stamps", func() {
-		// open opens a writer of keys that does not close itself.
+		// open opens a writer of keys that does not close itself. Its writes are
+		// synchronous, so each one reaches storage before the spec goes on.
 		open := func(ctx SpecContext, keys ...channel.Key) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				ControlSubject: testSubject,
+				Sync:           new(true),
 			}))
 		}
 		// writeValues writes values to data through w with no stamps.
@@ -298,6 +298,64 @@ var _ = Describe("Time", func() {
 			return values, stamps
 		}
 
+		// mark writes a value at 20s, after every value that a spec writes before it.
+		mark := func(ctx SpecContext) {
+			GinkgoHelper()
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           both,
+				Start:          20 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			stamps := telem.NewSeriesSecondsTSV(20)
+			stamps.Clock = uint32(index.Key())
+			marker := telem.NewSeriesV[float32](markValue)
+			marker.Clock = uint32(index.Key())
+			Expect(w.Write(frame.NewMulti(both, []telem.Series{stamps, marker}))).
+				To(BeTrue())
+		}
+		// sentUntilMark returns the values of data that res sends before the value of
+		// mark. Each series of them must name the index as its clock, have an
+		// alignment of the leading domain, and get no stamps from res.
+		sentUntilMark := func(res confluence.Outlet[relay.Response]) []float32 {
+			GinkgoHelper()
+			var (
+				sent    []float32
+				early   []telem.AlignmentBounds
+				stamped []telem.AlignmentBounds
+				marked  bool
+			)
+			for !marked {
+				fr := receive(res)
+				for _, s := range fr.Get(index.Key()).Series {
+					stamped = append(stamped, s.AlignmentBounds())
+				}
+				for _, s := range fr.Get(data.Key()).Series {
+					Expect(s.Clock).To(Equal(uint32(index.Key())))
+					if s.Len() == 1 && s.ValueAt[float32](0) == markValue {
+						marked = true
+						continue
+					}
+					Expect(s.Alignment.DomainIndex()).
+						To(BeNumerically(">=", uint32(1)<<31))
+					early = append(early, s.AlignmentBounds())
+					for i := range s.Len() {
+						sent = append(sent, s.ValueAt[float32](int(i)))
+					}
+				}
+			}
+			for _, e := range early {
+				for _, st := range stamped {
+					Expect(st.Lower < e.Upper && st.Upper > e.Lower).To(
+						BeFalse(),
+						"stamps at %v cover values at %v",
+						st,
+						e,
+					)
+				}
+			}
+			return sent
+		}
+
 		It("Should send each value once, and store each value at its stamp", func(
 			ctx SpecContext,
 		) {
@@ -312,28 +370,8 @@ var _ = Describe("Time", func() {
 			Expect(authorized).To(BeTrue())
 			Expect(dw.Close()).To(Succeed())
 			Expect(iw.Close()).To(Succeed())
-			// A later value marks the end of what the writers above sent.
-			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           both,
-				Start:          20 * telem.SecondTS,
-				ControlSubject: testSubject,
-			}))
-			stamps := telem.NewSeriesSecondsTSV(20)
-			stamps.Clock = uint32(index.Key())
-			marker := telem.NewSeriesV[float32](99)
-			marker.Clock = uint32(index.Key())
-			Expect(w.Write(frame.NewMulti(both, []telem.Series{stamps, marker}))).
-				To(BeTrue())
-			var sent []float32
-			for !slices.Contains(sent, 99) {
-				for _, s := range receive(res).Get(data.Key()).Series {
-					Expect(s.Clock).To(Equal(uint32(index.Key())))
-					for i := range s.Len() {
-						sent = append(sent, s.ValueAt[float32](int(i)))
-					}
-				}
-			}
-			Expect(sent).To(Equal([]float32{1, 2, 3, 4, 5, 99}))
+			mark(ctx)
+			Expect(sentUntilMark(res)).To(Equal([]float32{1, 2, 3, 4, 5}))
 			values, stored := read(ctx, telem.TimeRange{
 				Start: 10 * telem.SecondTS,
 				End:   15 * telem.SecondTS,
@@ -350,6 +388,7 @@ var _ = Describe("Time", func() {
 
 		It("Should return the count of the values on Close when the data writer "+
 			"closes before their stamps", func(ctx SpecContext) {
+			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
 			dw := open(ctx, data.Key())
 			writeValues(dw, 1, 2, 3, 4, 5)
 			Expect(dw.Close()).To(SatisfyAll(
@@ -359,7 +398,12 @@ var _ = Describe("Time", func() {
 			iw := open(ctx, index.Key())
 			writeStamps(iw, 10, 11, 12, 13, 14)
 			Expect(iw.Close()).To(Succeed())
-			Expect(read(ctx, telem.TimeRangeMax)).To(BeEmpty())
+			mark(ctx)
+			sentUntilMark(res)
+			Expect(read(ctx, telem.TimeRange{
+				Start: 10 * telem.SecondTS,
+				End:   15 * telem.SecondTS,
+			})).To(BeEmpty())
 		})
 	})
 
@@ -429,3 +473,6 @@ var (
 	repeatClock = channel.NewKey(node.KeyFree, 1)
 	repeatData  = channel.NewKey(node.KeyFree, 2)
 )
+
+// markValue is the value of the frame that ends the values that a spec collects.
+const markValue float32 = 99
