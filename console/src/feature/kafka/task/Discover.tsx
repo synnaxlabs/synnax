@@ -666,6 +666,7 @@ const TopicValues = ({
     if (kind != null) options = kind.options;
     else if (res != null) options = found.options[position];
     return {
+      key: shapeKey,
       title,
       note,
       control:
@@ -797,6 +798,7 @@ const WholeValues = ({
     return timed ? { ...value, note: "Sends the write time" } : value;
   });
   const group: ICD.Picker.ValueGroup = {
+    key: "sent",
     title,
     note: chosen == null && choice !== null ? ICD.Reuse.fitsNote(fits.tied) : undefined,
     control:

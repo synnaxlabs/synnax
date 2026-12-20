@@ -45,6 +45,7 @@ describe("ICD.Picker.Values", () => {
         noun="Field"
         groups={[
           {
+            key: "oven",
             title: "plant/oven",
             values: [
               { key: "t", name: "temperature", sample: "21.5", dataType: "float64" },
@@ -79,6 +80,7 @@ describe("ICD.Picker.Values", () => {
                 noun="Field"
                 groups={[
                   {
+                    key: "oven",
                     title: "plant/oven",
                     values: [
                       {
@@ -105,6 +107,29 @@ describe("ICD.Picker.Values", () => {
     },
   );
 
+  it("should keep the checkbox of a value when the title and note of its group go away", async () => {
+    const onChange = vi.fn();
+    const values = [
+      { key: "t", name: "temperature", sample: "21.5", dataType: "float64" },
+    ];
+    const pane = (group: Partial<ICD.Picker.ValueGroup>) => (
+      <ICD.Picker.Values
+        noun="Field"
+        groups={[{ key: "oven", ...group, values }]}
+        value={[]}
+        onChange={onChange}
+      />
+    );
+    const { rerender } = await renderWithConsole(
+      pane({ title: "plant/oven", note: "Finding messages" }),
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "Record temperature" });
+    rerender(pane({}));
+    expect(screen.queryByText("Finding messages")).toBeNull();
+    fireEvent.click(checkbox);
+    expect(onChange).toHaveBeenCalledWith(["t"], expect.anything());
+  });
+
   it("should dim the name and note of each value of a dimmed group", async () => {
     await renderWithConsole(
       <Dialog.Frame variant="modal" visible onVisibleChange={() => {}}>
@@ -113,6 +138,7 @@ describe("ICD.Picker.Values", () => {
             noun="Field"
             groups={[
               {
+                key: "oven",
                 title: "plant/oven",
                 dimmed: true,
                 values: [
