@@ -11,11 +11,15 @@ package cesium
 
 import (
 	"github.com/synnaxlabs/cesium/internal/domain"
+	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const overlapType = "sy.validation.overlap"
+const (
+	overlapType   = "sy.validation.overlap"
+	unstampedType = "sy.validation.unstamped"
+)
 
 // overlapError is a decoded write conflict. It keeps the message of the encoded
 // error.
@@ -27,21 +31,39 @@ func (overlapError) Is(target error) bool {
 	return target == domain.ErrWriteConflict || target == validate.ErrValidation
 }
 
+type unstampedError struct{ msg string }
+
+func (e unstampedError) Error() string { return e.msg }
+
+func (unstampedError) Is(target error) bool {
+	return target == ErrSamplesDropped || target == index.ErrDiscontinuous ||
+		target == validate.ErrValidation
+}
+
 func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
-	if !errors.CheapIs(err, domain.ErrWriteConflict) {
+	var t string
+	switch {
+	case errors.CheapIs(err, domain.ErrWriteConflict):
+		t = overlapType
+	case errors.Is(err, ErrSamplesDropped):
+		t = unstampedType
+	default:
 		return errors.Payload{}, false
 	}
 	return errors.Payload{
-		Type: overlapType,
+		Type: t,
 		Data: errors.MessageWithout(err, validate.ErrValidation),
 	}, true
 }
 
 func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
-	if p.Type != overlapType {
-		return nil, false
+	switch p.Type {
+	case overlapType:
+		return overlapError{msg: p.Data}, true
+	case unstampedType:
+		return unstampedError{msg: p.Data}, true
 	}
-	return overlapError{msg: p.Data}, true
+	return nil, false
 }
 
 // ErrorProvider encodes and decodes the error of a write that overlaps stored data as

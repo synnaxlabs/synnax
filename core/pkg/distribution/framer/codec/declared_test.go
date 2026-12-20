@@ -33,6 +33,11 @@ const workedExample = "BF 01000000 0B 0901 01000000 05000000 02000000 01000000" 
 	" 03 0A 05000000 FFFFFFFF 000000000000F03F 0000000000000040" +
 	" 0100"
 
+// onlyDeclared is the first frame of a state that requests key 6 (float32), with clock
+// 9 declared and one stamp of it.
+const onlyDeclared = "BE 01000000 09 09 01000000 09000000 01000000 09000000" +
+	" 0100000000000000"
+
 func workedExampleCodec() *codec.Codec {
 	return codec.NewStatic(
 		channel.Keys{6, 8},
@@ -159,15 +164,46 @@ var _ = Describe("Declared clocks", func() {
 		)
 	})
 
-	It("Should drop an unrequested time series that no requested series names", func(
+	It("Should keep an unrequested time series that no requested series names", func(
 		ctx SpecContext,
 	) {
-		with := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
-		without := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
-		data := telem.NewSeriesV[float32](1)
-		Expect(
-			with.Encode(ctx, multi(keyed{6, data}, keyed{9, timestamps(9, 1)})),
-		).To(Equal(MustSucceed(without.Encode(ctx, multi(keyed{6, data})))))
+		enc := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		dec := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		entries := []keyed{
+			{6, telem.NewSeriesV[float32](1)},
+			{9, timestamps(9, 1)},
+		}
+		expectSeries(
+			MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, multi(entries...))))),
+			entries...,
+		)
+	})
+
+	It("Should keep a time series that a streamer owes with no data beside it", func(
+		ctx SpecContext,
+	) {
+		enc := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		dec := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		ahead := keyed{6, clocked(telem.NewSeriesV[float32](1, 2), 9)}
+		expectSeries(MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+			ctx,
+			multi(ahead),
+		)))), ahead)
+		owed := keyed{9, timestamps(9, 1, 2)}
+		expectSeries(MustSucceed(dec.Decode(MustSucceed(enc.Encode(
+			ctx,
+			multi(owed),
+		)))), owed)
+	})
+
+	It("Should encode a frame that holds only a declared clock as the clients decode "+
+		"it", func(ctx SpecContext) {
+		enc := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		owed := keyed{9, timestamps(9, 1)}
+		encoded := MustSucceed(enc.Encode(ctx, multi(owed)))
+		Expect(encoded).To(Equal(frameBytes(onlyDeclared)))
+		dec := codec.NewStatic(channel.Keys{6}, []telem.DataType{telem.Float32T})
+		expectSeries(MustSucceed(dec.Decode(encoded)), owed)
 	})
 
 	Describe("Many clocks", func() {
@@ -212,10 +248,10 @@ var _ = Describe("Declared clocks", func() {
 			decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
 			Expect(
 				decoded.KeysSlice(),
-			).To(ConsistOf(append(keysTo(12), clocksTo(12)...)))
+			).To(ConsistOf(append(append(keysTo(12), clocksTo(12)...), 999)))
 		})
 
-		It("Should drop a time series that only an earlier frame named", func(
+		It("Should keep a time series that only an earlier frame named", func(
 			ctx SpecContext,
 		) {
 			dataTypes := slices.Repeat([]telem.DataType{telem.Float32T}, 12)
@@ -229,7 +265,9 @@ var _ = Describe("Declared clocks", func() {
 				ctx,
 				onClocks(9, clocksTo(12)...),
 			))))
-			Expect(decoded.KeysSlice()).To(ConsistOf(append(keysTo(9), clocksTo(9)...)))
+			Expect(
+				decoded.KeysSlice(),
+			).To(ConsistOf(append(keysTo(9), clocksTo(12)...)))
 		})
 	})
 

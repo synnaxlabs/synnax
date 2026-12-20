@@ -590,7 +590,8 @@ var _ = Describe("Handoff", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
-		It("Should drop the samples that the clock has not stamped, with one report",
+		It("Should drop the samples that the clock has not stamped, and count them in "+
+			"the error of the Close of the writer that gave them",
 			func(ctx SpecContext) {
 				var reports []error
 				db = mustOpenDBOnFS(
@@ -611,12 +612,13 @@ var _ = Describe("Handoff", func() {
 				))
 				w := openData(ctx, 13*telem.SecondTS, data)
 				Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-				Expect(reports).To(ConsistOf(SatisfyAll(
+				Expect(reports).To(BeEmpty())
+				Expect(stored(ctx, data)).To(Equal(int64(2)))
+				Expect(first.Close(ctx)).To(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
 					MatchError(ContainSubstring("channel <%d>: count 3:", data)),
-				)))
-				Expect(stored(ctx, data)).To(Equal(int64(2)))
-				for _, open := range []*cesium.Writer{first, w, holder} {
+				))
+				for _, open := range []*cesium.Writer{w, holder} {
 					Expect(open.Close(ctx)).To(Succeed())
 				}
 			})

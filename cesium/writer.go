@@ -230,9 +230,11 @@ func (w *idxWriter) persist() error {
 // data channels without their clock first commits each channel through the samples that
 // its last commit asked to store, as far as the clock stamps them. A commit asks for
 // each channel that it does not skip, and on the old layout so does a commit that holds
-// for the clock. The asked samples that the clock does not stamp go to the error
-// handler of the DB in errors that wrap index.ErrDiscontinuous, and Close returns no
-// error for them. A broken writer stores none of them. On the pointer log layout, a
+// for the clock. On the pointer log layout, Close returns an error that wraps
+// ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
+// that a handoff or a take of the clock dropped. On the old layout they go to the error
+// handler of the DB in errors that wrap index.ErrDiscontinuous. A broken writer stores
+// none of them. On the pointer log layout, a
 // sample that Close drops streamed with an alignment that a later stamp of the clock
 // can take, and Close does not wait for the stamps of its commits against the stored
 // stamps of the clock. When they are still not durable after SyncClock, it takes back
@@ -377,6 +379,13 @@ func (w *Writer) prepareGroups(
 	}
 	for _, g := range w.groups {
 		if err := g.settle(ctx); err != nil {
+			return w.fail(err)
+		}
+	}
+	for _, g := range w.groups {
+		if err := g.refuseEarly(ctx, fr); errors.Is(err, ErrSamplesDropped) {
+			return err
+		} else if err != nil {
 			return w.fail(err)
 		}
 	}
