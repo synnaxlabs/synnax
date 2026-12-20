@@ -97,7 +97,6 @@ var _ = Describe("Pointer log writer check", func() {
 		open(ctx, opts...)
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		createWithIndex(ctx, db, idx, data, telem.Int64T)
 	}
 	// frame holds the stamps of seconds on the clock, and each second as an int64 on
 	// the data channel.

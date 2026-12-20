@@ -29,7 +29,6 @@ var _ = Describe("Check: a later commit after a write that skipped a channel", f
 				func(ctx SpecContext, again bool, clock, data []int64) {
 					db := mustOpenDBOnFS(ctx, openFS())
 					idx, ch := GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, idx, ch, telem.Int64T)
 					keys := []cesium.ChannelKey{idx, ch}
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,

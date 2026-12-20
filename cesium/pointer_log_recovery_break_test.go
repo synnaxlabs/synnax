@@ -223,7 +223,6 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			keys := []cesium.ChannelKey{idx, data}
 			const syncs = 1200
 			cycle(ctx, fs, func(db *cesium.DB) {
-				createWithIndex(ctx, db, idx, data, telem.Int64T)
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,

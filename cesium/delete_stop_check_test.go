@@ -90,7 +90,6 @@ var _ = Describe(
 						}
 					})
 					idx, data = GenerateChannelKey(), GenerateChannelKey()
-					createWithIndex(ctx, db, idx, data, telem.Int64T)
 					keys := []cesium.ChannelKey{idx, data}
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 						Channels: keys,
