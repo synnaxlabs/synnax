@@ -86,11 +86,14 @@ const PICKED = {
   listenOnly: true,
 } as const;
 
-// A Kvaser adapter has no EAN until a person picks an interface, which sets a valid
-// one.
+const pickedZ = z.string().min(1, "Interface is required");
+
+// A vendor's adapter has no identity until a person picks an interface, which sets a
+// valid one.
 const adapterZ = z.discriminatedUnion("backend", [
   can.bus.socketcanAdapterZ,
-  can.bus.kvaserAdapterZ.extend({ ean: z.string().min(1, "Interface is required") }),
+  can.bus.kvaserAdapterZ.extend({ ean: pickedZ }),
+  can.bus.gsUSBAdapterZ.extend({ serial: pickedZ }),
 ]);
 
 /** The fields of a bus that its connect form edits. An empty key is a new bus. */
@@ -109,6 +112,7 @@ export const formPath = deep.path<FormValues>();
 export const EMPTY_ADAPTERS: Record<can.bus.Backend, can.bus.Adapter> = {
   socketcan: { backend: "socketcan", interface: "" },
   kvaser: { backend: "kvaser", ean: "", serial: 0, interface: 0 },
+  gs_usb: { backend: "gs_usb", serial: "", interface: 0 },
 };
 
 export const INITIAL_VALUES: FormValues = {

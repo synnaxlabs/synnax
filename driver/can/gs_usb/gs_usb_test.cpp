@@ -374,13 +374,15 @@ TEST_F(GsUSBTest, RefusesBitrates) {
 
 /// @brief it should leave out the frames that the adapter held from before it opened.
 TEST_F(GsUSBTest, LeavesOutFramesFromBeforeOpen) {
-    this->host->push(this->canable, received(0x123, {1}));
-    this->host->push(this->canable, received(0x123, {2}));
+    this->edit([](Adapter &a) {
+        for (int i = 0; i < 1'000; i++)
+            a.queue.push_back(received(0x123, {1}));
+    });
     const auto port = this->open();
-    this->host->push(this->canable, received(0x123, {3}));
+    this->host->push(this->canable, received(0x123, {2}));
     EXPECT_EQ(
         contract::payloads(this->drained(*port).frames),
-        (std::vector<std::vector<std::uint8_t>>{{3}})
+        (std::vector<std::vector<std::uint8_t>>{{2}})
     );
 }
 
@@ -689,9 +691,10 @@ TEST_F(GsUSBTest, EndsBlockedWriteOnUnplug) {
     for (int i = 0; i < 10; i++)
         ASSERT_NIL(port->write(frame, SOON));
     auto blocked = std::async(std::launch::async, [&port, &frame] {
-        return port->write(frame, 30 * x::telem::SECOND);
+        return port->write(frame, 10 * x::telem::SECOND);
     });
     this->host->remove(this->canable);
+    ASSERT_EQ(blocked.wait_for(TIMEOUT.chrono()), std::future_status::ready);
     ASSERT_OCCURRED_AS(blocked.get(), MISSING_ERROR);
 }
 

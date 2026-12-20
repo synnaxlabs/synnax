@@ -33,8 +33,12 @@ import {
   useState,
 } from "react";
 
-import { describeInterface, nameAdapter } from "@/feature/can/bus/adapter";
-import { formPath } from "@/feature/can/bus/queries";
+import {
+  BACKEND_NAMES,
+  describeInterface,
+  nameAdapter,
+} from "@/feature/can/bus/adapter";
+import { EMPTY_ADAPTERS, formPath } from "@/feature/can/bus/queries";
 import { CSS } from "@/platform/css";
 import type { Rack } from "@/platform/rack";
 import { Suggestions } from "@/platform/suggestions";
@@ -45,11 +49,16 @@ export const INTERFACE_PATH = deep.variant(
   "socketcan",
 ).interface;
 
-const EAN_PATH = deep.variant(formPath.adapter, "backend", "kvaser").ean;
+/** The field of each adapter that tells whether it has an interface. */
+const REQUIRED_PATHS = {
+  socketcan: INTERFACE_PATH,
+  kvaser: deep.variant(formPath.adapter, "backend", "kvaser").ean,
+  gs_usb: deep.variant(formPath.adapter, "backend", "gs_usb").serial,
+} as const satisfies Record<can.bus.Backend, unknown>;
 
 type Result =
   | { variant: "loading" }
-  | { variant: "success"; interfaces: can.Interface[] }
+  | ({ variant: "success" } & can.Listing)
   | { variant: "note"; status: status.Status };
 
 interface State {
@@ -67,18 +76,18 @@ const note = (crude: status.Crude): Result => ({
 /** Asks the Driver on the rack for the CAN interfaces of its host. */
 const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
   if (client == null) throw new DisconnectedError();
-  let interfaces: can.Interface[] | null = null;
+  let listing: can.Listing | null = null;
   try {
-    interfaces = await client.can.listInterfaces(key);
+    listing = await client.can.listInterfaces(key);
   } catch (e) {
     // The Driver makes its scan task when it starts. A Driver that failed to, or that
     // is older than the task, has none to ask.
     if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
   }
-  if (interfaces != null && interfaces.length > 0)
-    return { variant: "success", interfaces };
+  if (listing != null && listing.interfaces.length + listing.failures.length > 0)
+    return { variant: "success", ...listing };
   const { name } = await client.racks.retrieve({ key });
-  if (interfaces == null)
+  if (listing == null)
     return note({
       variant: "warning",
       message: "This Driver cannot list CAN interfaces",
@@ -91,9 +100,29 @@ const list = async (client: Client | null, key: rack.Key): Promise<Result> => {
   });
 };
 
+/**
+ * The notes to show with a result. A failure matters to the person only when they want
+ * its backend, or when the Driver found no interface at all.
+ */
+const notesOf = (result: Result | null, backend: can.bus.Backend): status.Status[] => {
+  if (result?.variant === "note") return [result.status];
+  if (result?.variant !== "success") return [];
+  const { interfaces, failures } = result;
+  return failures
+    .filter((f) => interfaces.length === 0 || f.backend === backend)
+    .map((f) =>
+      status.create({
+        key: f.message,
+        variant: "warning",
+        message: `Failed to list all ${BACKEND_NAMES[f.backend]} interfaces`,
+        description: f.message,
+      }),
+    );
+};
+
 /** Names the adapter of the form as the list of interfaces does, once it is known. */
 const labelOf = (adapter: can.bus.Adapter, known: can.Interface[]): string => {
-  if (adapter.backend === "kvaser" && adapter.ean === "") return "";
+  if (deep.equal(adapter, EMPTY_ADAPTERS[adapter.backend])) return "";
   const match = known.find((i) => deep.equal(i.adapter, adapter));
   return match == null ? nameAdapter(adapter) : describeInterface(match, known).label;
 };
@@ -187,8 +216,8 @@ const InterfaceInput = ({
       close();
     }
   };
-  const noteStatus = current?.variant === "note" ? current.status : null;
-  const visible = open && (noteStatus != null || suggestions.length > 0);
+  const notes = notesOf(current, adapter.backend);
+  const visible = open && notes.length + suggestions.length > 0;
   return (
     <div className={CSS.B("can-interface")}>
       <Input.Text
@@ -223,11 +252,11 @@ const InterfaceInput = ({
       </Input.Text>
       {visible && (
         <Suggestions.List aria-label="CAN interfaces">
-          {noteStatus != null && (
-            <div className={CSS.BE("can-interface", "note")}>
-              <Status.Summary status={noteStatus} level="small" center={false} />
+          {notes.map((note) => (
+            <div key={note.key} className={CSS.BE("can-interface", "note")}>
+              <Status.Summary status={note} level="small" center={false} />
             </div>
-          )}
+          ))}
           {suggestions.map(({ adapter, name, detail }, index) => (
             <Suggestions.Option
               key={JSON.stringify(adapter)}
@@ -262,7 +291,7 @@ export const InterfaceField = ({ blocked }: InterfaceFieldProps): ReactElement =
   const adapter = Form.useFieldValue(formPath.adapter);
   return (
     <Form.Field<string>
-      path={adapter.backend === "kvaser" ? EAN_PATH : INTERFACE_PATH}
+      path={REQUIRED_PATHS[adapter.backend]}
       label="Interface"
       padHelpText={false}
       emptiable
