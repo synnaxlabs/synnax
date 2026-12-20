@@ -254,6 +254,8 @@ describe("Segmented", () => {
     fireEvent.keyDown(field!, { key: "Enter" });
     expect(onNameChange).toHaveBeenCalledWith("LOX fill");
     expect(onChange).not.toHaveBeenCalled();
+    await act(async () => await scheduler.nextFrame());
+    expect(document.querySelector("[contenteditable='true']")).toBeNull();
   });
 
   it("should move a label copy dragged across its line to the other side", async () => {

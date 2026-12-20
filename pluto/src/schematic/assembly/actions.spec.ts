@@ -322,9 +322,13 @@ describe("Tank assembly", () => {
       placement({ key: "new", name: "HX-1", config, position: { x: 60, y: 80 } }),
     );
     expect(next.nodes.find((n) => n.key === "old")?.config).toEqual(config);
-    expect(next.nodes.find((n) => n.key === "new")?.config).toMatchObject({
-      variant: "group_box",
-      assembly: true,
+    expect(next.nodes.find((n) => n.key === "new")).toMatchObject({
+      name: "Tank assembly",
+      config: { variant: "group_box", assembly: true },
     });
+    const tank = next.nodes.find(
+      (n) => n.parent === "new" && n.config.variant === "tank",
+    );
+    expect(tank?.name).toBe("HX-1");
   });
 });

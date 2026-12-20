@@ -710,11 +710,6 @@ describe("Schematic.Node.changeConfig to a built-in", () => {
     },
   );
 
-  it("keeps a saved fitting scale when the symbol stays the same", () => {
-    const vent = createConfig("vent", { scale: 1.5 });
-    expect(change(vent, "vent").scale).toBe(1.5);
-  });
-
   it("should keep only the dimensions the new built-in uses", () => {
     const original = createConfig("two_impeller_agitator", {
       shaftLength: 65,

@@ -72,21 +72,17 @@ interface ContainerProps {
   name?: string;
 }
 
-const Container = ({ wall, name }: ContainerProps): ReactElement => (
+const Container = ({ wall, name = "" }: ContainerProps): ReactElement => (
   <ReactFlowProvider>
     <Haul.Provider>
       <Node.GroupBox.MembersProvider value={new Map()}>
         <Node.GroupBox.spec.Node
           nodeKey="c"
           selected={false}
-          name=""
+          name={name}
           onNameChange={NOOP}
           onConfigChange={NOOP}
-          config={schematic.groupBoxNodeConfigZ.parse({
-            variant: "group_box",
-            wall,
-            name,
-          })}
+          config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box", wall })}
         />
       </Node.GroupBox.MembersProvider>
     </Haul.Provider>

@@ -426,6 +426,29 @@ describe("schematic queries", () => {
     });
   });
 
+  describe("useElementName", () => {
+    it("should return the name of a node or a line and follow a rename", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          node: Schematic.useElementName({ key: schem.key, elKey: "n1" }),
+          gone: Schematic.useElementName({ key: schem.key, elKey: "nope" }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(result.current.gone).toBe("");
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [Schematic.renameElement("nodes", "n1", "TK-1")],
+        });
+      });
+      await waitFor(() => expect(result.current.node).toBe("TK-1"));
+    });
+  });
+
   describe("useCreate", () => {
     it("creates a schematic and caches it", async () => {
       const { result } = renderHook(() => Schematic.useCreate(), {

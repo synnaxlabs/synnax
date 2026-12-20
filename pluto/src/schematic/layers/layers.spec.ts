@@ -227,6 +227,12 @@ describe("Layers", () => {
       expect(itemOf(doc, "q")?.name).toEqual("Pipe");
     });
 
+    it("should name a line by its name when it has one", () => {
+      const line = { ...createLine("p"), name: "LOX feed" };
+      const doc = createDoc([createSymbol("a"), createSymbol("b")], [line]);
+      expect(itemOf(doc, "p")?.name).toEqual("LOX feed");
+    });
+
     it("should show the lock of a symbol or group", () => {
       const doc = createDoc([
         { ...createSymbol("a"), locked: true },

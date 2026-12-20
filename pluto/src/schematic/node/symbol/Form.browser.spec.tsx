@@ -306,9 +306,7 @@ describe("Symbol form", () => {
     it("should keep an alias when the pick keeps its pair", async () => {
       const onBuiltinChange = await render({ spec: VALVE });
       await pickPart("Body", "Gate");
-      expect(onBuiltinChange).not.toHaveBeenCalledWith(
-        expect.not.stringMatching(/^valve$/),
-      );
+      expect(onBuiltinChange).not.toHaveBeenCalled();
     });
 
     // bodiesOffered opens the Body select and returns the names of its options.

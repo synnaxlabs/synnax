@@ -2950,6 +2950,28 @@ describe("Schematic editing", () => {
       );
     });
 
+    it("should draw the name of a line and rename it in place", async () => {
+      const s = await renderSchematic(NODES, [
+        { ...pipe("e", ["a", "2"], ["b", "1"]), name: "LOX feed" },
+      ]);
+      const label = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.LABEL_ATTRIBUTE}="0"]`),
+      );
+      fireEvent.doubleClick(label);
+      const field = await waitFor(() => query("[contenteditable='true']"));
+      if (!(field instanceof HTMLElement)) throw new Error("no label field");
+      expect(field.textContent).toBe("LOX feed");
+      field.innerText = "LOX main";
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(async () => {
+        const [edge] = (await s.stored()).edges;
+        expect(edge).toMatchObject({
+          name: "LOX main",
+          config: { label: { text: "" } },
+        });
+      });
+    });
+
     it("should add a copy of a label where the menu opens, and remove it", async () => {
       const s = await renderSchematic(NODES, [
         pipe("e", ["a", "2"], ["b", "1"], {
@@ -6296,13 +6318,27 @@ describe("Schematic editing", () => {
       await waitFor(async () => expect(await drawn(s)).toMatchObject(expected));
     });
 
+    it("should keep the config of a symbol that stays the same", async () => {
+      const node = symbol("vent", "Vent");
+      const scaled = { ...node, config: { ...node.config, scale: 1.5 } } as NewNode;
+      const s = await renderSchematic([scaled], [], ["a"]);
+      const before = await s.stored();
+      await s.change("vent");
+      await s.change("flange");
+      await waitFor(async () =>
+        expect((await s.stored()).nodes[0].config).toMatchObject({ scale: 1 }),
+      );
+      s.undo();
+      await waitFor(async () => expect((await s.stored()).nodes).toEqual(before.nodes));
+    });
+
     it("should take the symbol and its name back in one undo", async () => {
       const s = await renderSchematic([symbol("gate_valve", "Gate valve")], [], ["a"]);
       await s.change("solenoid_valve");
       await waitFor(async () =>
         expect(await drawn(s)).toMatchObject({ name: "Solenoid" }),
       );
-      fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      s.undo();
       await waitFor(async () => {
         const [node] = (await s.stored()).nodes;
         expect(node).toMatchObject({

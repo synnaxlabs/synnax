@@ -528,7 +528,12 @@ const StyleForm = ({
  * channel of each command, its clicks, and its style. The Telemetry tab shows only for
  * a symbol with a state, and the Control tab only for one with a click or a command.
  */
-export const Form = ({ tab, onTabChange, nodeKey }: FormProps): ReactElement => {
+export const Form = ({
+  tab,
+  onTabChange,
+  nodeKey,
+  onBuiltinChange,
+}: FormProps): ReactElement => {
   const { spec } = useSymbol();
   const ref = Base.useFieldValue(path.spec);
   const inside = ref.type === "builtin" && labelInside(ref.name);
@@ -551,7 +556,7 @@ export const Form = ({ tab, onTabChange, nodeKey }: FormProps): ReactElement => 
         </Tabs.Content>
       )}
       <Tabs.Content itemKey="style">
-        <StyleForm nodeKey={nodeKey} />
+        <StyleForm nodeKey={nodeKey} onBuiltinChange={onBuiltinChange} />
       </Tabs.Content>
       <Tabs.Content itemKey="label">
         <NodeForm.LabelSections showOuterCenter={inside} />

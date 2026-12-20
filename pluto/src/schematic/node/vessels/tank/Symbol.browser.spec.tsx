@@ -87,7 +87,7 @@ const renderTank = async (
             nodeKey={id}
             selected={selected}
             config={config}
-            name=""
+            name="Tank"
             onNameChange={() => {}}
             onConfigChange={onConfigChange}
           />

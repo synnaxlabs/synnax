@@ -340,6 +340,17 @@ describe("tee", () => {
       expect(positionsOf(rest)[0]).toBeCloseTo(2 / 3);
     });
 
+    it("should keep the name and draw order on both halves", () => {
+      const named = { ...pipe(), name: "LOX feed", zIndex: 7 };
+      const [, , head, rest] = tee.tee(tap({ pipe: named }), "bottom").actions;
+      expect(head).toMatchObject({
+        addEdge: { edge: { name: "LOX feed", zIndex: 7 } },
+      });
+      expect(rest).toMatchObject({
+        addEdge: { edge: { name: "LOX feed", zIndex: 7 } },
+      });
+    });
+
     it("should keep each label copy on its side", () => {
       const [, , head, rest] = tee.tee(
         tap({ pipe: labeled(pipe(), [0.1, 0.75], "N2", true) }),
@@ -535,6 +546,20 @@ describe("tee", () => {
         [remove],
       );
       expect(sidesOf(added)).toEqual([true, false]);
+    });
+
+    it("should join the label copies of two pipes with one name", () => {
+      const named = (e: schematic.Edge, name: string): schematic.Edge => ({
+        ...labeled(e, [0.5], ""),
+        name,
+      });
+      const healed = (other: string): schematic.Action | undefined =>
+        tee.heal(current([named(head, "LOX"), named(rest, other), branch]), [
+          remove,
+        ])[4];
+      expect(healed("LOX")).toMatchObject({ addEdge: { edge: { name: "LOX" } } });
+      expect(positionsOf(healed("LOX"))).toEqual([0.25, 0.75]);
+      expect(positionsOf(healed("Vent"))).toEqual([0.25]);
     });
 
     it("should drop the copies of a pipe whose label differs", () => {
