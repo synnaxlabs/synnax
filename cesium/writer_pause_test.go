@@ -650,6 +650,41 @@ var _ = Describe("Pause moves", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
+		It("Should leave the keys and series of the caller's frame as they were when "+
+			"a Write adds the stamps of a move", func(ctx SpecContext) {
+			w := open(ctx, cesium.WriterConfig{}, d1, d2)
+			declared, moved := w.Clocks()[0], firstLeased+1
+			step(ctx, w, d1, d2)
+			pause(ctx, w, 63, keys(d1), d2)
+			step(ctx, w, d2)
+			mustCommit(ctx, w)
+			// write writes a frame of d1 and d2 whose arrays hold one more entry of the
+			// caller past the frame, where an append would land.
+			write := func() {
+				GinkgoHelper()
+				keysBuf := []cesium.ChannelKey{declared, d1, d2, d7}
+				seriesBuf := []telem.Series{
+					telem.NewSeriesSecondsTSV(next),
+					telem.NewSeriesV(int64(next)),
+					telem.NewSeriesV(int64(next)),
+					telem.NewSeriesV[int64](-1),
+				}
+				keysBefore := slices.Clone(keysBuf)
+				seriesBefore := slices.Clone(seriesBuf)
+				fr := telem.MultiFrame(keysBuf[:3], seriesBuf[:3])
+				out, cut := MustSucceed2(w.Write(ctx, fr, nil))
+				next++
+				Expect(cut).To(BeFalse())
+				Expect(clockOf(out, d1)).To(Equal(moved))
+				Expect(clockOf(out, moved)).To(Equal(moved))
+				Expect(keysBuf).To(Equal(keysBefore))
+				Expect(seriesBuf).To(Equal(seriesBefore))
+			}
+			write()
+			write()
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+
 		It("Should read every sample of a moved key once, in order, at its time", func(
 			ctx SpecContext,
 		) {

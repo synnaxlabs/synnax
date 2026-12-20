@@ -194,18 +194,44 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 		}
 	}
 	cut := len(w.excluded) > 0
-	fr = fr.ExcludeKeys(w.excluded)
-	for _, g := range w.groups {
-		if g.moved() {
-			fr = copyStamps(fr, g)
-		}
-	}
-	return fr, cut
+	return withStamps(fr.ExcludeKeys(w.excluded), w.groups), cut
 }
 
-// copyStamps adds the stamps of the declared group of g, a group that a move made, to
-// fr under the clock of g, when fr holds a series of a key of g.
-func copyStamps(fr Frame, g *logWriter) Frame {
+// withStamps returns a copy of fr that adds, for each of groups that a move made, the
+// stamps of its declared group under its clock, when fr holds a series of a key of it.
+// It returns fr when it adds no stamps. The copy keeps the arrays of the caller's frame
+// as they were.
+func withStamps(fr Frame, groups []*logWriter) Frame {
+	n := 0
+	for _, g := range groups {
+		if _, ok := stampsOf(fr, g); ok {
+			n++
+		}
+	}
+	if n == 0 {
+		return fr
+	}
+	keys := make([]ChannelKey, 0, fr.Count()+n)
+	series := make([]telem.Series, 0, fr.Count()+n)
+	for i, k := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(i) {
+			keys, series = append(keys, k), append(series, fr.RawSeriesAt(i))
+		}
+	}
+	for _, g := range groups {
+		if s, ok := stampsOf(fr, g); ok {
+			keys, series = append(keys, g.clock), append(series, s)
+		}
+	}
+	return telem.MultiFrame(keys, series)
+}
+
+// stampsOf returns the stamps of the declared group of g, a group that a move made,
+// when fr holds a series of a key of g and none of its clock.
+func stampsOf(fr Frame, g *logWriter) (telem.Series, bool) {
+	if !g.moved() {
+		return telem.Series{}, false
+	}
 	var (
 		stamps       telem.Series
 		found, holds bool
@@ -216,17 +242,14 @@ func copyStamps(fr Frame, g *logWriter) Frame {
 		}
 		switch _, ok := g.byKey[k]; {
 		case k == g.clock:
-			return fr
+			return telem.Series{}, false
 		case k == g.adapt.declared:
 			stamps, found = fr.RawSeriesAt(i), true
 		case ok:
 			holds = true
 		}
 	}
-	if !found || !holds {
-		return fr
-	}
-	return fr.Append(g.clock, stamps)
+	return stamps, found && holds
 }
 
 // movePauses counts the pauses of the keys of each adaptive group in fr, the checked
@@ -250,7 +273,7 @@ func (w *Writer) movePauses(ctx context.Context, fr Frame) (Frame, bool, error) 
 				// Close releases the open segments that g left before the claims of p.
 				w.groups = slices.Insert(w.groups, i+1, p)
 				i++
-				fr, moved = copyStamps(fr, p), true
+				fr, moved = withStamps(fr, w.groups[i:i+1]), true
 			}
 			if err != nil {
 				for _, o := range opens[j+1 : len(sets)] {
