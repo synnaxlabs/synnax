@@ -18,7 +18,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// maxVecBlocks bounds the blocks of one preadv, under the IOV_MAX of 1024 iovecs.
+// maxVecBlocks bounds the blocks of one preadv. A block takes up to two iovecs, its
+// bytes and the trailer before it, so one preadv stays under the IOV_MAX of 1024.
 const maxVecBlocks = 500
 
 // readVectored reads the stream bytes of p at stream offset off of s, which cross more
@@ -68,6 +69,8 @@ type vecRead struct {
 	err     error
 }
 
+// preadv reads into v.iovs at file offset v.at. It returns true, so RawConn.Read never
+// waits for the poller, which a regular file does not use.
 func (v *vecRead) preadv(fd uintptr) bool {
 	v.n, v.err = unix.Preadv(int(fd), v.iovs, v.at)
 	return true
