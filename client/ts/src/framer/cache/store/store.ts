@@ -154,6 +154,8 @@ export class Store {
   private readonly clockOf = new Map<channel.Key, number>();
   // floors holds the raw sample floor of each trimmed clock, and the floor before it.
   private readonly floors = new Map<number, { start: Mark; kept?: Mark }>();
+  // trimmed holds the end alignment of the newest append that trimmed each clock.
+  private readonly trimmed = new Map<number, bigint>();
   // channelsOf holds the channels whose raw blocks hold a series or a stamp count of
   // each clock.
   private readonly channelsOf = new Map<number, Set<channel.Key>>();
@@ -264,23 +266,35 @@ export class Store {
   private evict(kept: string | null): void {
     // A Map iterator walks past the holes that deletes leave, so the check comes first.
     if (this.bytes <= this.budget) return;
-    const stamps = new Set<string>();
-    for (const { block } of this.entries.values())
-      if (block instanceof cacheBlock.Raw && block.held)
-        for (const clock of block.clocks)
-          if (clock !== 0 && clock !== block.channel)
-            stamps.add(cacheBlock.rawKey(clock, block.tile));
+    let stamps: Set<string> | null = null;
+    const draws = (k: string, block: cacheBlock.Block): boolean => {
+      if (!(block instanceof cacheBlock.Raw)) return false;
+      stamps ??= this.heldStamps();
+      return stamps.has(k);
+    };
     let visits = this.entries.size;
     for (const [k, entry] of this.entries) {
       if (this.bytes <= this.budget || visits-- === 0) break;
       if (k === kept) continue;
-      if (!entry.block.held && !stamps.has(k)) this.delete(k);
+      if (!entry.block.held && !draws(k, entry.block)) this.delete(k);
       else {
         // A held block is in use, so it moves to the back as the most recently used.
         this.entries.delete(k);
         this.entries.set(k, entry);
       }
     }
+  }
+
+  // Returns the keys of the stamp blocks that held raw blocks draw on. It reads each
+  // held block's clocks now, since a block learns a clock before the store sets it.
+  private heldStamps(): Set<string> {
+    const stamps = new Set<string>();
+    for (const { block } of this.entries.values())
+      if (block instanceof cacheBlock.Raw && block.held)
+        for (const clock of block.clocks)
+          if (clock !== 0 && clock !== block.channel)
+            stamps.add(cacheBlock.rawKey(clock, block.tile));
+    return stamps;
   }
 
   /** Removes the block cached under the key. */
@@ -593,7 +607,14 @@ export class Store {
     block.extend(p.timeRange.end, p);
     if (opened || flushed || res.allocated.series.length > 0)
       this.set(cacheBlock.rawKey(block.channel, block.tile), block);
-    if (p.clock !== 0) this.trim(p.clock, block);
+    if (p.clock === 0) return;
+    // The channels of a clock hold the same samples, so the first append of a span
+    // trims for all of them.
+    const end = p.alignmentBounds.upper;
+    const trimmed = this.trimmed.get(p.clock);
+    if (trimmed != null && end <= trimmed) return;
+    this.trimmed.set(p.clock, end);
+    this.trim(p.clock, block);
   }
 
   /**
@@ -615,6 +636,7 @@ export class Store {
     this.streamed.clear();
     this.clockOf.clear();
     this.floors.clear();
+    this.trimmed.clear();
     this.channelsOf.clear();
     this.streamedTiles.clear();
     this.holders.clear();

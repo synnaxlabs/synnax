@@ -159,6 +159,25 @@ describe("Store", () => {
       expect(store.get("b")).toBeUndefined();
     });
 
+    it("should keep the stamp block of a held block on its clock past the budget", () => {
+      const store = new cacheStore.Store({ budget: Size.bytes(1) });
+      const fill = (ch: channel.Key, clock: number): cacheBlock.Raw => {
+        const block = store.raw(ch, 100);
+        block.fill([createPiece(0, [1, 2], clock)], BLOCK.end);
+        store.set(cacheBlock.rawKey(ch, 100), block);
+        return block;
+      };
+      const held = store.raw(1, 100);
+      held.pins++;
+      fill(1, 9);
+      fill(8, 8);
+      const stamps = fill(9, 9);
+      store.set("a", createBlock());
+      expect(store.get(cacheBlock.rawKey(1, 100))).toBe(held);
+      expect(store.get(cacheBlock.rawKey(9, 100))).toBe(stamps);
+      expect(store.get(cacheBlock.rawKey(8, 100))).toBeUndefined();
+    });
+
     it("should evict a block past the budget once its fetch settles", async () => {
       const store = new cacheStore.Store({ budget: Size.bytes(1) });
       const block = store.raw(1, 100);
