@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -161,10 +163,20 @@ protected:
         this->factory = create_factory(this->reader);
     }
 
-    /// @returns the logins so far.
-    std::vector<std::string> sent() {
-        std::lock_guard lock(this->mu);
-        return this->logins;
+    /// @returns the logins so far, once there are at least n. The peer adds a login
+    /// after it accepts the upgrade, so a task can start before the login is here.
+    std::vector<std::string> sent(const std::size_t n) {
+        const auto current = [this] {
+            std::lock_guard lock(this->mu);
+            return this->logins;
+        };
+        EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(
+            current().size(),
+            n,
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(10)
+        );
+        return current();
     }
 
     /// @brief starts tsk, and expects no error.
@@ -272,7 +284,7 @@ TEST_F(WebSocketConfigure, StartReadsLoginFileAgain) {
     token.write("new");
     this->start(tsk);
     tsk->stop(false);
-    EXPECT_EQ(this->sent(), (std::vector<std::string>{"Bearer old", "Bearer new"}));
+    EXPECT_EQ(this->sent(2), (std::vector<std::string>{"Bearer old", "Bearer new"}));
 }
 
 /// @brief it should fail to start while the login file is missing.
@@ -286,8 +298,11 @@ TEST_F(WebSocketConfigure, StartFailsOnMissingLoginFile) {
     token.remove();
     synnax::task::Command cmd{.type = synnax::task::START_CMD_TYPE, .key = "start"};
     tsk->exec(cmd, this->cancel);
-    EXPECT_EQ(this->ctx->last_status().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(this->sent(), std::vector<std::string>{});
+    const auto status = this->ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_EQ(this->sent(0), std::vector<std::string>{});
 }
 
 /// @brief it should restart a task on the connection that another task holds after the
@@ -308,7 +323,7 @@ TEST_F(WebSocketConfigure, RestartSharesConnectionAfterLoginFileChanged) {
     this->start(write);
     write->stop(false);
     read->stop(false);
-    EXPECT_EQ(this->sent(), (std::vector<std::string>{"Bearer old"}));
+    EXPECT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
 }
 
 /// @brief it should open a lost connection again with the login that the start read, so
@@ -321,19 +336,15 @@ TEST_F(WebSocketConfigure, ReopenKeepsLoginOfStart) {
     );
     this->start(tsk);
     token.write("new");
+    ASSERT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
     {
         std::lock_guard lock(this->mu);
         ASSERT_NE(this->conn, nullptr);
         this->conn->close();
     }
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        this->sent().size(),
-        2,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(10)
-    );
+    const auto logins = this->sent(2);
     tsk->stop(false);
-    EXPECT_EQ(this->sent(), (std::vector<std::string>{"Bearer old", "Bearer old"}));
+    EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer old"}));
 }
 
 /// @brief it should refuse a second read task on a WebSocket server and name the first,

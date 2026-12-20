@@ -2023,8 +2023,11 @@ TEST(HTTPReadTask, FailsOnMissingLoginFile) {
     x::breaker::Breaker cancel;
     synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
     res.task->exec(start, cancel);
-    EXPECT_EQ(ctx->last_status().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_FALSE(ctx->last_status().details.running);
+    const auto status = ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_FALSE(status.details.running);
 }
 
 /// @brief it should fail to configure a task whose server does not exist.

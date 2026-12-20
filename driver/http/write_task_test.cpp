@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/http/json.gen.h"
@@ -2857,6 +2858,7 @@ TEST(HTTPWriteTask, ConfigureResolvesServer) {
     EXPECT_NE(res.task, nullptr);
     ASSERT_OCCURRED_AS_P(configure(x::uuid::create()), x::errors::NOT_FOUND);
 }
+
 /// @brief it should send the login in a file that changed while the task was stopped.
 TEST(HTTPWriteTask, StartReadsLoginFileAgain) {
     testutil::Server peer({.routes = {{.method = Method::POST, .path = "/a"}}});
@@ -2911,6 +2913,7 @@ TEST(HTTPWriteTask, StartReadsLoginFileAgain) {
     }
     ASSERT_NIL(commands.close());
 }
+
 /// @brief it should fail a deploy and a start while the login file is missing.
 TEST(HTTPWriteTask, FailsOnMissingLoginFile) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -2948,7 +2951,10 @@ TEST(HTTPWriteTask, FailsOnMissingLoginFile) {
     x::breaker::Breaker cancel;
     synnax::task::Command start{.type = synnax::task::START_CMD_TYPE, .key = "start"};
     res.task->exec(start, cancel);
-    EXPECT_EQ(ctx->last_status().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_FALSE(ctx->last_status().details.running);
+    const auto status = ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_FALSE(status.details.running);
 }
 }
