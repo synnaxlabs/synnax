@@ -47,10 +47,11 @@ Adapter union on backend Backend {
             @validate pattern "^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$" "EAN must be in the form 73-30130-01424-4"
         }
         serial    uint64 {
-            @doc value """
+            @doc value    """
                 is the serial number of the adapter. 0 when the adapter has none, as a
                 virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
             """
+            @validate max 9007199254740991
         }
         interface uint8  {
             @doc value """

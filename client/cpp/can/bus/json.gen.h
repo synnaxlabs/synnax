@@ -220,6 +220,8 @@ inline KvaserAdapter KvaserAdapter::parse(x::json::Parser parser) {
     static const std::regex ean_pattern(R"re(^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$)re");
     if (!parser.field_has_err("ean") && !std::regex_search(result.ean, ean_pattern))
         parser.field_err("ean", "EAN must be in the form 73-30130-01424-4");
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
     return result;
 }
 

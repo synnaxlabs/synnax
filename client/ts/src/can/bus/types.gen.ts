@@ -117,7 +117,7 @@ const kvaserAdapterZSchema = z.object({
    * serial is the serial number of the adapter. 0 when the adapter has none, as a
    * virtual adapter. At most 2^53 - 1, so that TypeScript reads it exactly.
    */
-  serial: z.int().nonnegative(),
+  serial: z.int().nonnegative().max(9007199254740991),
   /**
    * interface is the number of the CAN interface on the adapter. The first interface is
    * 0.

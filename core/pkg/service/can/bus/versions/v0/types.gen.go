@@ -96,6 +96,7 @@ func (KvaserAdapter) isAdapterVariant() {}
 func (k KvaserAdapter) Validate() error {
 	v := validate.New()
 	v.Ternary("ean", !validatePattern0.MatchString(string(k.Ean)), "EAN must be in the form 73-30130-01424-4")
+	v.LessThanEq("serial", k.Serial, 9007199254740991)
 	return v.Error()
 }
 

@@ -116,7 +116,7 @@ class KvaserAdapter(BaseModel):
 
     backend: Literal["kvaser"] = "kvaser"
     ean: str = Field(pattern="^[0-9]{2}-[0-9]{5}-[0-9]{5}-[0-9]$")
-    serial: int = Field(ge=0, le=18446744073709551615)
+    serial: int = Field(ge=0, le=9007199254740991)
     interface: int = Field(ge=0, le=255)
 
 

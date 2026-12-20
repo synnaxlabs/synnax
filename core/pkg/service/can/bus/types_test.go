@@ -117,6 +117,12 @@ var _ = Describe("Bus", func() {
 		Entry("with an EAN that has no dashes", with(func(b *bus.Bus) {
 			b.Adapter = bus.Adapter{Variant: bus.KvaserAdapter{Ean: "7330130014244"}}
 		}), "EAN must be in the form 73-30130-01424-4"),
+		Entry("with a serial number past 2^53 - 1", with(func(b *bus.Bus) {
+			b.Adapter = bus.Adapter{Variant: bus.KvaserAdapter{
+				Ean:    kvaser.Ean,
+				Serial: 1 << 53,
+			}}
+		}), "adapter.serial"),
 		Entry("with a bitrate of zero", with(func(b *bus.Bus) {
 			b.Bitrate = 0
 		}), "bitrate"),
