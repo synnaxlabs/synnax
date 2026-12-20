@@ -208,8 +208,6 @@ type State struct {
 	stepped chan bool
 	// replayed is true once replay mode ends.
 	replayed bool
-	// whole is true when PutBack put every live part record back, so replay needs none.
-	whole bool
 	// pre holds the part records that the Tombstones of Replay cut.
 	pre preloads
 	// The fields below belong to the owner.
@@ -282,10 +280,10 @@ func (s *State) Bounds() Bounds { return s.cfg.Bounds }
 // Replay applies the records of the durable entry of sequence, in replay mode, before
 // Run. For a Tombstone, it first gets the part records that the Tombstone cuts from
 // Config.Preload, and for a Check, the record of its key at its stamp when only a part
-// holds its segment, unless PutBack put them back. It returns the error of
-// Config.Preload. It returns an error that wraps ErrRefused for a record that breaks a
-// rule, or log.ErrUnknown for one this binary does not apply. It reads no part for a
-// Commit, whose writer checked the parts before it logged it.
+// holds its segment. It returns the error of Config.Preload. It returns an error that
+// wraps ErrRefused for a record that breaks a rule, or log.ErrUnknown for one this
+// binary does not apply. It reads no part for a Commit, whose writer checked the parts
+// before it logged it.
 func (s *State) Replay(sequence uint64, records []log.Record) error {
 	defer s.pushDead()
 	defer s.core.count.end()
@@ -293,13 +291,11 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 }
 
 func (s *State) replay(sequence uint64, records []log.Record) error {
-	if !s.whole {
-		if err := s.preloaded(
-			&s.pre,
-			func() error { return s.restore(records) },
-		); err != nil {
-			return err
-		}
+	if err := s.preloaded(
+		&s.pre,
+		func() error { return s.restore(records) },
+	); err != nil {
+		return err
 	}
 	return s.core.apply(sequence, records)
 }

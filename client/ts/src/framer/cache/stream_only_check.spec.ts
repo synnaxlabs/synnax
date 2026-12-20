@@ -26,7 +26,6 @@ import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import { alignmentOf } from "@/framer/cache/testutil";
 import { SyntheticCore } from "@/testutil";
 
 const f32 = (data: number[], alignment: bigint): Series =>
@@ -162,8 +161,8 @@ describe("join across stream-only handoffs", () => {
     const joins = new join.Joins(store);
     joins.join(DATA, INDEX);
     joins.landed(INDEX, joins.waiting(INDEX));
-    const stored = alignmentOf(2, 0);
-    const streamOnly = alignmentOf(3, 0);
+    const stored = block.alignmentOf(2, 0);
+    const streamOnly = block.alignmentOf(3, 0);
     const turns: Array<[number[], bigint]> = [
       [[1, 2], stored],
       [[3, 4], streamOnly],
@@ -173,14 +172,11 @@ describe("join across stream-only handoffs", () => {
     ];
     for (const [seconds, alignment] of turns) {
       const values = seconds.map((s) => s * 10);
-      const stamps = createIndex(seconds, alignment);
-      const data = createData(values, alignment);
-      const waiting = joins.write(
+      const { waiting } = joins.write(
         new Map([
-          [INDEX, [stamps]],
-          [DATA, [data]],
+          [INDEX, [createIndex(seconds, alignment)]],
+          [DATA, [createData(values, alignment)]],
         ]),
-        (s) => (s === data ? stamps : undefined),
       );
       expect(waiting.size).toBe(0);
     }

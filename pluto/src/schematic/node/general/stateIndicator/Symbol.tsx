@@ -24,6 +24,8 @@ import { StateIndicator as BaseStateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
@@ -55,7 +57,12 @@ export const Symbol = ({
       resizeValue={{ label: "Width", value: inlineSize }}
       onResize={({ width }) => onConfigChange({ inlineSize: width })}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Indicator.Slot stale={stale} />
       {deleted && <Deleted.Item />}
       <Primitive.StateIndicator

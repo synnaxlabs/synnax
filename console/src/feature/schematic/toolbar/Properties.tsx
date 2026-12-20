@@ -139,6 +139,19 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
   const { form } = Schematic.useConfigForm({ elKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
+  const name = Schematic.useElementName({ elKey });
+  const dispatch = Schematic.useSingleDispatch();
+  const changeSymbol = Schematic.useChangeSymbol();
+  const field = variant in Schematic.Edge.REGISTRY ? "edges" : "nodes";
+  const handleNameChange = (name: string) =>
+    dispatch(Schematic.renameElement(field, elKey, name));
+  const handleBuiltinChange = (name: string) => {
+    const input: Schematic.Node.Input<"symbol"> = {
+      variant: "symbol",
+      spec: { type: "builtin", name },
+    };
+    changeSymbol([{ key: elKey, input }]);
+  };
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
     schematicKey,
@@ -146,12 +159,17 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     accessories: variant === "tank" ? <Accessories nodeKey={elKey} /> : undefined,
     tab,
     onTabChange: handleTabChange,
+    onBuiltinChange: handleBuiltinChange,
   };
   return (
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
       <Form.Form<typeof Schematic.elementConfigZ> {...form}>
         <Enumeration.CreatePromptProvider>
-          <C.Form key={elKey} {...formProps} />
+          <Schematic.Node.Label.NameProvider
+            value={{ name, onNameChange: handleNameChange }}
+          >
+            <C.Form key={elKey} {...formProps} />
+          </Schematic.Node.Label.NameProvider>
         </Enumeration.CreatePromptProvider>
       </Form.Form>
     </Flex.Box>

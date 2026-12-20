@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+#include <cstddef>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <variant>
 #include <vector>
 
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -30,6 +34,7 @@
 #include "client/cpp/websocket/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/fs/fs.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -38,6 +43,7 @@
 #include "driver/bus/testutil/configure.h"
 #include "driver/bus/testutil/testutil.h"
 #include "driver/secret/secret.h"
+#include "driver/secret/testutil/testutil.h"
 #include "driver/task/status_cache.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
@@ -91,6 +97,12 @@ class WebSocketConfigure : public bus::testutil::ServerConfigureFixture<
 protected:
     std::shared_ptr<secret::Reader> reader;
     synnax::websocket::server::Server server;
+    std::mutex mu;
+    /// @brief logins holds the Authorization header of each connection to peer, in
+    /// order. Requires mu.
+    std::vector<std::string> logins;
+    /// @brief conn is the open connection to peer, or null. Requires mu.
+    httplib::ws::WebSocket *conn = nullptr;
     testutil::Server peer;
 
     WebSocketConfigure():
@@ -123,9 +135,16 @@ protected:
     void serve() {
         this->peer.http().WebSocket(
             "/feed",
-            [](const httplib::Request &, httplib::ws::WebSocket &ws) {
+            [this](const httplib::Request &req, httplib::ws::WebSocket &ws) {
+                {
+                    std::lock_guard lock(this->mu);
+                    this->logins.push_back(req.get_header_value("Authorization"));
+                    this->conn = &ws;
+                }
                 std::string msg;
                 while (ws.read(msg) != httplib::ws::ReadResult::Fail) {}
+                std::lock_guard lock(this->mu);
+                this->conn = nullptr;
             }
         );
         this->peer.start();
@@ -133,6 +152,46 @@ protected:
         this->server.address.port = this->peer.port();
         this->server.path = "/feed";
         ASSERT_NIL(this->client->websocket.servers.create(this->server));
+    }
+
+    /// @brief serves the peer, and makes the tasks log in to it with the bearer token
+    /// in the file of token.
+    void serve(const secret::testutil::FileSecret &token) {
+        this->server.auth = http_auth::BearerAuth{.token = token.key};
+        this->serve();
+        this->reader = std::make_shared<secret::Reader>(token.reader(*this->client));
+        this->factory = create_factory(this->reader);
+    }
+
+    /// @returns the logins so far, once there are at least n. The peer adds a login
+    /// after it accepts the upgrade, so a task can start before the login is here.
+    std::vector<std::string> sent(const std::size_t n) {
+        const auto current = [this] {
+            std::lock_guard lock(this->mu);
+            return this->logins;
+        };
+        EXPECT_EVENTUALLY_GE_WITH_TIMEOUT(
+            current().size(),
+            n,
+            std::chrono::seconds(10),
+            std::chrono::milliseconds(10)
+        );
+        return current();
+    }
+
+    /// @brief starts tsk, and expects no error.
+    void start(const std::unique_ptr<task::Task> &tsk) {
+        ASSERT_NE(tsk, nullptr);
+        this->ctx->clear();
+        synnax::task::Command cmd{
+            .type = synnax::task::START_CMD_TYPE,
+            .key = "start",
+        };
+        tsk->exec(cmd, this->cancel);
+        ASSERT_EVENTUALLY_EQ(
+            this->ctx->last_status().variant,
+            synnax::status::VARIANT_SUCCESS
+        );
     }
 };
 }
@@ -213,6 +272,111 @@ TEST_F(WebSocketConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     );
 }
 
+/// @brief it should send the login in a file that changed while the task was stopped.
+TEST_F(WebSocketConfigure, StartReadsLoginFileAgain) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    this->start(tsk);
+    tsk->stop(false);
+    token.write("new");
+    this->start(tsk);
+    tsk->stop(false);
+    EXPECT_EQ(this->sent(2), (std::vector<std::string>{"Bearer old", "Bearer new"}));
+}
+
+/// @brief it should fail to start while the login file is missing.
+TEST_F(WebSocketConfigure, StartFailsOnMissingLoginFile) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    ASSERT_NE(tsk, nullptr);
+    token.remove();
+    synnax::task::Command cmd{.type = synnax::task::START_CMD_TYPE, .key = "start"};
+    tsk->exec(cmd, this->cancel);
+    const auto status = this->ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to start task");
+    EXPECT_THAT(status.description, ::testing::StartsWith("Failed to read secret \""));
+    EXPECT_EQ(this->sent(0), std::vector<std::string>{});
+}
+
+/// @brief it should restart a task on the connection that another task holds after the
+/// login file changed.
+TEST_F(WebSocketConfigure, RestartSharesConnectionAfterLoginFileChanged) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto read = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    const auto write = this->configure_write_task(
+        create_setpoints(*this->client, this->channel().key)
+    );
+    this->start(read);
+    this->start(write);
+    write->stop(false);
+    token.write("new");
+    this->start(write);
+    write->stop(false);
+    read->stop(false);
+    EXPECT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
+}
+
+/// @brief it should open a lost connection again with the login that the start read, so
+/// a reopen does not need the Core.
+TEST_F(WebSocketConfigure, ReopenKeepsLoginOfStart) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    this->start(tsk);
+    token.write("new");
+    ASSERT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
+    {
+        std::lock_guard lock(this->mu);
+        ASSERT_NE(this->conn, nullptr);
+        this->conn->close();
+    }
+    const auto logins = this->sent(2);
+    tsk->stop(false);
+    EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer old"}));
+}
+
+/// @brief it should open a lost connection again with the login that the last start
+/// read, when the tasks that share it restart one at a time.
+TEST_F(WebSocketConfigure, ReopenSendsLoginOfLastStart) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->serve(token);
+    const auto read = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
+    const auto write = this->configure_write_task(
+        create_setpoints(*this->client, this->channel().key)
+    );
+    this->start(read);
+    this->start(write);
+    ASSERT_EQ(this->sent(1), (std::vector<std::string>{"Bearer old"}));
+    token.write("new");
+    write->stop(false);
+    this->start(write);
+    read->stop(false);
+    this->start(read);
+    {
+        std::lock_guard lock(this->mu);
+        ASSERT_NE(this->conn, nullptr);
+        this->conn->close();
+    }
+    const auto logins = this->sent(2);
+    read->stop(false);
+    write->stop(false);
+    EXPECT_EQ(logins, (std::vector<std::string>{"Bearer old", "Bearer new"}));
+}
+
 /// @brief it should refuse a second read task on a WebSocket server and name the first,
 /// and configure the second once the first is gone.
 TEST_F(WebSocketConfigure, RefusesSecondReadTaskOnDevice) {
@@ -249,17 +413,31 @@ TEST_F(WebSocketConfigure, RetrievesServer) {
     this->server.key = x::uuid::UUID{};
     this->server.auth = http_auth::BearerAuth{.token = key};
     ASSERT_NIL(this->client->websocket.servers.create(this->server));
-    const auto value = ASSERT_NIL_P(this->reader->read({key})).at(key);
     const auto dev = ASSERT_NIL_P(
         retrieve(*this->client, *this->reader, this->server.key.to_string())
     );
     EXPECT_EQ(dev.key, this->server.key.to_string());
     EXPECT_EQ(dev.name, "websocket server");
     EXPECT_EQ(dev.rack, this->server.rack);
-    EXPECT_EQ(dev.props.url, "ws://127.0.0.1:1/");
-    EXPECT_EQ(
-        dev.props.headers,
-        (std::vector<std::string>{"Authorization: Bearer " + value})
+    EXPECT_EQ(dev.props.address.port, 1);
+    EXPECT_EQ(std::get<http_auth::BearerAuth>(dev.props.auth).token, key);
+}
+
+/// @brief it should fail to read a WebSocket server whose login file is missing, so a
+/// deploy fails before it replaces a running task.
+TEST_F(WebSocketConfigure, RetrieveFailsOnMissingLoginFile) {
+    const secret::testutil::FileSecret token(this->server.rack, "old");
+    this->server.key = x::uuid::UUID{};
+    this->server.auth = http_auth::BearerAuth{.token = token.key};
+    ASSERT_NIL(this->client->websocket.servers.create(this->server));
+    token.remove();
+    ASSERT_OCCURRED_AS_P(
+        retrieve(
+            *this->client,
+            token.reader(*this->client),
+            this->server.key.to_string()
+        ),
+        x::fs::NOT_FOUND
     );
 }
 

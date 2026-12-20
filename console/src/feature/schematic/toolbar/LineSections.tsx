@@ -77,7 +77,7 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
   );
 };
 
-/** Sets the label text and size of every selected line. */
+/** Shows or hides the labels of every selected line, and sets their text and size. */
 export const LineLabelSection = (props: LineSectionProps): ReactElement => {
   const { all, edit } = editorOf(props);
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
@@ -85,6 +85,12 @@ export const LineLabelSection = (props: LineSectionProps): ReactElement => {
   const labelText = MultiEdit.common(all.map((c) => c.label.text));
   return (
     <Form.Section title="Line label" actions={props.note}>
+      <Input.Item label="Show" padHelpText={false}>
+        <Input.Switch
+          value={all[0]?.label.hidden !== true}
+          onChange={(v) => editLabel({ hidden: !v })}
+        />
+      </Input.Item>
       <Input.Item label="Text" padHelpText={false}>
         <Input.Text
           value={labelText ?? ""}

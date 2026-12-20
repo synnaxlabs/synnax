@@ -818,27 +818,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 					To(MatchError(cesium.ErrPartReadFailed))
 			},
 		)
-
-		It(
-			"Should return the failed read of the part of the clock from a read of data "+
-				"on its stamps",
-			func(ctx SpecContext) {
-				bad.fail("")
-				Expect(write(ctx, db, 30*telem.SecondTS, values(1, 2))).To(Succeed())
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-				bad.fail(partFile)
-				open(ctx)
-				Eventually(
-					reports,
-				).Should(Receive(MatchError(cesium.ErrPartReadFailed)))
-				// A read from a stamp inside the domain looks up its sample in the
-				// clock.
-				tr := (31 * telem.SecondTS).Range(32 * telem.SecondTS)
-				Expect(db.Read(ctx, tr, data)).Error().
-					To(MatchError(cesium.ErrPartReadFailed))
-			},
-		)
 	})
 
 	It("Should place the samples from a start that the clock does not stamp yet at "+

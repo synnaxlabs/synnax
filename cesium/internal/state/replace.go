@@ -110,95 +110,10 @@ func offsetLimit(version uint16, length uint32) uint32 {
 // applies r whether or not the old segment is a candidate: the candidates depend on the
 // config of the open, and a durable Replace stands under any config.
 func (c *core) replace(r *log.Replace) error {
-	if c.gone.Contains(r.Old) {
-		return c.replaceGone(r)
-	}
 	if err := c.checkReplace(r); err != nil {
 		return err
 	}
 	old, s := c.segments[r.Old], c.segments[r.New]
-	sealed, err := sealedOf(r, s, pointersOf(r))
-	if err != nil {
-		return err
-	}
-	c.sealCopy(s, r, sealed)
-	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
-	ch := c.channels[s.key]
-	// A part may hold the record of the old segment.
-	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
-	// Published Channels share the views of the key, so the swap goes in new arrays.
-	ch.split()
-	c.bury(old)
-	return nil
-}
-
-// Gone marks the file of segment gone, in replay mode, for a repair. A later Replace of
-// segment then takes it out of the state with no Dead, if the state holds it, and gives
-// the copy the pointers of the Replace under the rules of the pointers of a Commit
-// alone: they rise in stream order inside its length, and none shares a stamp with
-// another pointer of the copy, or with a pointer of another segment of the key other
-// than a segment that Gone marked.
-func (s *State) Gone(segment uint64) { s.core.gone.Add(segment) }
-
-// replaceGone applies r, whose old segment has no file. No rule ties the copy to a
-// segment that Gone marked, which cannot stay: the repair takes it out.
-func (c *core) replaceGone(r *log.Replace) error {
-	old, s := c.segments[r.Old], c.segments[r.New]
-	switch {
-	case s == nil || !s.dur.created || s.dur.length != 0 || s.holder != nil:
-		return refuse(
-			"replace of segment %d by %d, which is not a new segment",
-			r.Old,
-			r.New,
-		)
-	case old != nil && old.key != s.key:
-		return refuse("replace of segment %d by %d, which differs in key", r.Old, r.New)
-	case len(r.Pointers) == 0:
-		return refuse("replace of segment %d by %d, which has no pointer", r.Old, r.New)
-	}
-	ptrs, ch := pointersOf(r), c.channels[s.key]
-	sealed, err := sealedOf(r, s, ptrs)
-	if err != nil {
-		return err
-	}
-	for i, p := range ptrs {
-		if err := checkShape(r.New, s.key, p); err != nil {
-			return err
-		}
-		q, ok := ownedPointers(ptrs[:i]).Reaching(p.First, p.Last)
-		for j := 0; !ok && j < len(ch.segs); j++ {
-			if o := ch.segs[j]; !c.gone.Contains(o.vis.ID) {
-				q, ok = overlapping(o.dur.pointers, o.dur.span, p.First, p.Last)
-			}
-		}
-		if ok {
-			return refuse(
-				"replace of segment %d by %d, whose pointer from %d to %d overlaps a "+
-					"pointer of key %d from %d to %d",
-				r.Old,
-				r.New,
-				p.First,
-				p.Last,
-				s.key,
-				q.First,
-				q.Last,
-			)
-		}
-	}
-	c.sealCopy(s, r, sealed)
-	if old != nil {
-		c.takeOut(ch, old)
-		ch.remove(old)
-		c.removeSegment(old)
-	}
-	ch.respan()
-	ch.split()
-	ch.publish()
-	return nil
-}
-
-// pointersOf returns the pointers of r.
-func pointersOf(r *log.Replace) []Pointer {
 	ptrs := make([]Pointer, len(r.Pointers))
 	for i, p := range r.Pointers {
 		ptrs[i] = Pointer{
@@ -210,33 +125,26 @@ func pointersOf(r *log.Replace) []Pointer {
 			Samples:   p.Samples,
 		}
 	}
-	return ptrs
-}
-
-// sealedOf returns ptrs, the pointers of r, as s, its new segment, holds them once
-// sealed. It returns an error that wraps ErrRefused when they overlap, fall out of
-// stream order, or end past the length of r.
-func sealedOf(r *log.Replace, s *segEntry, ptrs []Pointer) (Pointers, error) {
 	sealed := ownedPointers(ptrs).clip()
 	limit := offsetLimit(s.vis.Version, r.Length)
 	if err := checkOffsets(r.New, sealed, limit); err != nil {
-		return Pointers{}, errors.Wrapf(err, "replace of segment %d", r.Old)
+		return errors.Wrapf(err, "replace of segment %d", r.Old)
 	}
-	return sealed, nil
-}
-
-// sealCopy seals s, the new segment of r, with the length and the tail checksum of r
-// and the pointers sealed, and tests it as a candidate.
-func (c *core) sealCopy(s *segEntry, r *log.Replace, sealed Pointers) {
 	sp := spanOf(sealed)
 	s.dur.sealed, s.dur.length, s.dur.tailCRC = true, r.Length, r.TailCRC
 	s.dur.pointers, s.dur.span = sealed, sp
 	s.vis.Sealed, s.vis.Length, s.vis.TailCRC = true, r.Length, r.TailCRC
 	s.vis.Pointers, s.visSpan = sealed, sp
-	if old := c.segments[r.Old]; old != nil && old.vis.Version == s.vis.Version {
-		s.vis.Kept = old.vis.Kept
-	}
+	s.vis.Kept = old.vis.Kept
 	c.testCandidate(s)
+	old.dur.pointers, old.dur.span = Pointers{}, noSpan()
+	ch := c.channels[s.key]
+	// A part may hold the record of the old segment.
+	ch.kill(Kill{Key: s.key, Segment: r.Old, Generation: c.generation})
+	// Published Channels share the views of the key, so the swap goes in new arrays.
+	ch.split()
+	c.bury(old)
+	return nil
 }
 
 // checkReplace returns an error that wraps ErrRefused when r breaks a rule: its old

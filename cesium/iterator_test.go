@@ -2121,8 +2121,6 @@ var _ = Describe("Iterator index lookups", func() {
 		return rec.Count(MatchOp(OpReadAt), MatchLength(8))
 	}
 
-	// A read finds the first sample of each data pointer by its alignment, so it reads
-	// fewer stamps than main: 48 for one channel, and 38 for a seek and its read.
 	DescribeTable("Should read the index once for every channel on it", func(
 		ctx SpecContext,
 		opts ...cesium.Option,
@@ -2135,8 +2133,9 @@ var _ = Describe("Iterator index lookups", func() {
 			Expect(fr.Count()).To(Equal(len(keys)))
 			return probes(rec)
 		}
-		Expect(indexReads(keys[1])).To(Equal(30))
-		Expect(indexReads(keys[1:]...)).To(Equal(30))
+		// 48 is main's count for one channel.
+		Expect(indexReads(keys[1])).To(Equal(48))
+		Expect(indexReads(keys[1:]...)).To(Equal(48))
 	},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),
@@ -2154,7 +2153,8 @@ var _ = Describe("Iterator index lookups", func() {
 		rec.Reset()
 		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(probes(rec)).To(Equal(20))
+		// 38 is main's count, where a seek read no index.
+		Expect(probes(rec)).To(Equal(38))
 	},
 		Entry("on the old layout"),
 		Entry("on the pointer log", cesium.WithPointerLog()),

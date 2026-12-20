@@ -697,12 +697,12 @@ file depend on the state alone. A count is the index of the next record minus it
   of that key from the part's generation on. They still hide its records at each read
   and outlive a restart, and each later delete or rewrite of such a key adds 24 bytes to
   the head. Each later switch tries that fold again, the Core raises a status that names
-  the part, and `synnax repair` sets the part aside (§6.0 step 1). Such a part can also
-  leave the part range of a key in section 4 too wide, never too narrow, and after a
-  restart its size in parts too big, never too small. The next switch that reads the
-  part makes both exact. A delete over old history loads its cut segments' records from
-  their parts, puts them back in the head, and cuts them there; they stay in memory
-  until the next switch.
+  the part, and `synnax repair` puts back the records that it can read (§6.0 step 1).
+  Such a part can also leave the part range of a key in section 4 too wide, never too
+  narrow, and after a restart its size in parts too big, never too small. The next
+  switch that reads the part makes both exact. A delete over old history loads its cut
+  segments' records from their parts, puts them back in the head, and cuts them there;
+  they stay in memory until the next switch.
 - **Lazy history**: The engine holds only the state of the head in memory. Reads, the
   claim check of a writer on old time, deletes, and compaction load part chunks through
   a cache. The state keeps the last stamp of each channel in parts, from its record in
@@ -1319,19 +1319,19 @@ fails fails the start, unless it failed only in a rename after its commit point:
 Core reports that error and opens. The identity refusal (§9.0) is its own error, and the
 Core never repairs past it. Cesium does not panic.
 
-| Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 Crash                                                                                       | A torn or absent last frame, and segment bytes past committed lengths                                             | Cuts the tail (§5.5) and seals the open segments. Every acked entry is before the cut                                                                                                                                                                                                                                                                                                                                                                                                             |
-| 2 Partial survival of unsynced blocks and names                                               | Any mix past a committed length or in a file that no record names, and a torn disk block that holds a durable end | The same cut, then the check of each durable end's disk block (§5.5 step 9). A named segment and its directory entry were synced before its entry was written                                                                                                                                                                                                                                                                                                                                     |
-| 3 Torn write                                                                                  | A frame with a missing sector fails its `crc`. No durable byte is written twice with other bytes                  | Cuts the frame as a torn tail. Handles a head with a zero header sector by §5.5 step 2                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it, unless it is an old file (§5.1). A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                                                   |
-| 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| 5b Lasting corruption before the confirmed offset of the log, or of a head                    | A bad frame with a valid frame or a linked header after it, or a bad chunk of a head                              | Log: `Open` returns `ErrCorrupt` and drops nothing, and the Core repairs (§6.0) and opens. Newest head: opens from the head before it and replays its logs. Both heads: as a bad log                                                                                                                                                                                                                                                                                                              |
-| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens (one exception: §5.5 step 5) and goes on, and the Core raises a status. `synnax repair` sets a bad part aside (§6.0 step 1). A part that the disk cannot read is the same to the engine. A repair reads it again, and a second failed read makes it a bad part too |
-| 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                                       |
-| 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again                     |
-| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                      |
+| Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 Crash                                                                                       | A torn or absent last frame, and segment bytes past committed lengths                                             | Cuts the tail (§5.5) and seals the open segments. Every acked entry is before the cut                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 2 Partial survival of unsynced blocks and names                                               | Any mix past a committed length or in a file that no record names, and a torn disk block that holds a durable end | The same cut, then the check of each durable end's disk block (§5.5 step 9). A named segment and its directory entry were synced before its entry was written                                                                                                                                                                                                                                                                                                                                                      |
+| 3 Torn write                                                                                  | A frame with a missing sector fails its `crc`. No durable byte is written twice with other bytes                  | Cuts the frame as a torn tail. Handles a head with a zero header sector by §5.5 step 2                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 4 Lost directory entry                                                                        | A named file is never lost: `SyncDir` comes before the record. A removed file can come back                       | The orphan pass removes it, unless it is an old file (§5.1). A log that a head names and that is missing is damage of that head, which the Core repairs at start. A missing part is as a bad part (row 5c). A missing segment fails its reads with `ErrCorrupt`                                                                                                                                                                                                                                                    |
+| 5a One-time read fault                                                                        | The second read passes                                                                                            | No loss and no refusal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5b Lasting corruption before the confirmed offset of the log, or of a head                    | A bad frame with a valid frame or a linked header after it, or a bad chunk of a head                              | Log: `Open` returns `ErrCorrupt` and drops nothing, and the Core repairs (§6.0) and opens. Newest head: opens from the head before it and replays its logs. Both heads: as a bad log                                                                                                                                                                                                                                                                                                                               |
+| 5c Lasting corruption of a data block, a part, or a check file                                | A check that fails on two reads                                                                                   | That read returns `ErrCorrupt` with key, segment, and offset, as does a backfill or a delete that reaches the records of a bad part. The orphan pass removes no file of a channel that the bad part can hold. The engine opens (one exception: §5.5 step 5) and goes on, and the Core raises a status. `synnax repair` puts back what it can read of a bad part (§6.0 step 1). A part that the disk cannot read is the same to the engine, and a repair settles it as a bad part after a second read (§6.0 step 1) |
+| 5d Lasting corruption of any block of the last frame, before a later frame or mark is durable | The last frame fails, and nothing valid follows                                                                   | A torn tail: cut. That frame and the frames that share its first block are lost, durable acks included. A mark closes the window one log sync after the ack                                                                                                                                                                                                                                                                                                                                                        |
+| 6 Misdirected write, stale bytes                                                              | The place differs, so the check fails where the block landed and where it should be                               | As 5b, 5c, or 5d, by position                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 7 Sync error                                                                                  | The bytes after the last durable length of that file are unknown                                                  | Segment, or the directory of a new segment: the clock write fails (§5.4), its `Sync` returns the error, and the file is never synced or written again; a new segment whose Create the log did not take goes with its file. A failed `SyncDir` leaves the directory unsynced, so the next segment made in it syncs the directory again. Log: no ack until the next start (above). Head, part, or the root in a switch: the attempt is removed, and the next switch tries again                                      |
+| 8 Full disk                                                                                   | A write fails with no space                                                                                       | The write returns the error of the file system, as on `main`, and the writer's length and CRC go back to its last durable commit. EIO and a read-only file system return their errors the same way. Reads go on. The log is already written, and its last 1 MiB takes the entries of the delete reserve on a file system that overwrites in place (§5.2, §6)                                                                                                                                                       |
 
 **The metadata store**: Gorp runs on Pebble, the only channel registry, and its bounds
 are Pebble's (v2.1.7, measured on the crash harness). Lasting corruption of the last 32
@@ -1361,9 +1361,9 @@ the bad one, so repair loses only the records of the bad frame.
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Key, clock, type | The Create record or the segment record of a head or part. With neither: the key from the directory name, and the one type code and clock key under which its full blocks pass, or, with no full block, its bytes pass the tail checksum of the first later Commit or Seal that names it, tried over every type code and over the candidate clocks: those of the key's own segments, the key of each orphan, and the clock of the first valid Commit after the damage that names the segment. For a data Commit against stored stamps, that is the clock whose pointers hold its alignment. A data segment also tries the index in its key's channel file, until Phase 8 removes that file. A 32-bit check passes a wrong guess with chance 2^-32, and because CRC32C is linear each other type code has exactly one clock key that passes every block, so the narrow list keeps such keys out, and two passing candidates place nothing |
 | Segment, version | The file name, and the place check: a block passes only with its segment identity, offset, and format version                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Alignment        | The Commit record. A rebuilt extent that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Alignment        | The Commit record. A rebuilt range that no record names takes a fresh alignment number, so it reads as its own stretch and never joins another by mistake                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Time range       | The Commit record, or the stamps of the clock segment, read from checked blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Committed length | The Commit record. A rebuilt extent ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Committed length | The Commit record. A rebuilt range ends at the last full block that passes its check in the clock segment and in every data segment of the clock write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Repair sets a segment aside in one way only, and each step below that sets a segment
 aside means this. The segment leaves the state, and the list names its file, with the
@@ -1374,18 +1374,23 @@ and it removes none. It also lists each old file that no segment names after the
 since a lost record can be all that named it.
 
 1. Find the damage as recovery does (§5.5 steps 1 to 7). When an open would pass, say so
-   and stop, unless a part that the head names is bad: it is missing, or a check or a
-   read of it fails twice. Every repair settles each such part, also a repair of a log:
-   only then does it know which segment files no record names. With a bad part, it takes
-   every part out of the index and puts the live records of each part that reads back in
-   the state as sealed segments that no part holds. The head of step 5 then holds them,
-   or a new part does, as at a switch (§5.3). Repair uses no record of a bad part: it
-   writes the error of the part into the report, renames the part `<P>.part.damaged`,
-   and renames each segment file that only that part names `<S>.seg.unrecovered`. A
-   repair never adopts a set-aside file back. The table copy and the salvage of the
-   records of a bad part are SY-8115. The Core starts with a bad part (§6, row 5c), so a
-   person runs this, unless a Tombstone needs the part (§5.5 step 5) or the log is bad
-   too.
+   and stop, unless a part that the head names fails its checks, gives a read error on a
+   second read, or is missing. Every repair settles each such part, also a repair of a
+   log: only then does it know which segment files no record names. It takes the part
+   out of the index and puts each record that it can read, and that the head does not
+   hide, back in the state as a sealed segment that no part holds. The head of step 5
+   then holds them, or a new part does, as at a switch (§5.3). A record reads when its
+   chunk, that of the record after it, and those of its pointers pass. Each segment
+   whose record does not read is set aside, and the list names each channel that can
+   then lack samples, with the time range of the part. A part that gives a read error on
+   a second read, or whose file is missing, is settled the same way, and the list gives
+   the read error, since a part that stays named raises a status at each open and blocks
+   each delete over its time range. Repair removes no file: the part, when its file
+   exists, becomes `<p>.part.damaged` and its segment files `<S>.seg.unrecovered`, so
+   their bytes stay for a person to recover by hand once the disk is fixed. Repair does
+   not take them back: the orphan pass removes a `<S>.seg` that a person puts back after
+   a repair (step 5). The Core starts with a bad part (§6, row 5c), so a person runs
+   this, unless a Tombstone needs the part (§5.5 step 5) or the log is bad too.
 2. Build the base state. Log damage: the head in use, every frame before the bad frame,
    and every valid frame after it. Lost logs in a row (§5.5 step 4), that of the head in
    use included, count as one bad frame: repair lists them and goes on in the next log
@@ -1401,92 +1406,105 @@ since a lost record can be all that named it.
    one, more than 1,024 lost Reserves hold, since a Reserve of the bad frame is gone,
    and a fresh number comes from above them. A record that names a segment that the
    state does not hold takes the segment from its place check (the table above). Repair
-   places only such a named orphan (a segment file that the state does not hold). Every
-   other orphan is set aside (step 4), unless it is empty, as a spare is (§5.8), or a
-   record that the replay applied deletes its segment or key: the next open removes that
-   file, and repair lists nothing for it. A Tombstone or a data Commit against stored
-   stamps that names a rebuilt extent takes its cuts or its alignment again from its
-   time range or its first stamp. A record that still breaks a rule of §5.2 only because
-   a record of the bad frame is gone is skipped and listed. A Commit is taken slot by
-   slot, as a rebuilt commit is: a slot that breaks a rule is left out, and so is every
-   slot when the clock's slot breaks one. When a Commit names a segment that the state
-   does not hold and no segment of its clock, the unknown segment can be the clock's, so
-   the other slots apply only when pointers of the clock hold the alignment of the
-   Commit for all its samples. A slot left out still moves its open segment to its
-   length and tail checksum, with no pointer, so the next Commit takes none of its
-   bytes, and those bytes are listed unplaced. A Commit after the damage shows a lost
-   delete, since the state refuses a Commit that overlaps a live pointer before it is
-   logged: before it applies, the older live pointers of each of its keys lose the
-   samples in its time range, and for a clock each key that it times loses its samples
-   at those alignments. This holds also when the Commit cannot be placed, and a slot of
-   an unknown key cuts nothing. An extent that repair rebuilt gives way the same way and
-   gets shorter, with no delete listed. A cut needs the stamps of the older clock
-   segment, so an older sample whose stamp does not read, between the last good stamp
-   before the cut and the first good one after it, leaves with the samples that have no
-   stamp. A Tombstone of a clock after the damage lies on no live sample of data, since
-   a delete of a clock is refused while another key has data there. So each data sample
-   at an alignment that it takes out of the clock leaves before it, judged by alignment,
-   and is listed as deleted. A segment whose file is gone has no stamps to show a cut:
-   it is listed as removed when such a delete takes each sample that the state holds of
-   it, and else as a missing file (below). The copies of lost rewrites are matched
-   first, since a compaction removes a file too. A valid Replace whose old segment has
-   no file takes that segment out of the state. Its copy takes the pointers that the
-   Replace states when they pass the checks of a Commit's pointers: the blocks pass, the
-   pointers rise inside the copy's length, and none overlaps a live pointer of the key.
-   If not, the copy's bytes are listed unplaced. Any other segment whose file is gone,
-   sealed or open, leaves the state and is listed: the bad frame can hold the records
-   that sealed it and then replaced or deleted it. A missing segment file never fails a
-   repair, as it never fails an open (§6, row 4). Once each rebuilt extent and each copy
-   has its place, a data sample whose alignment no clock pointer holds leaves the state
-   too, since nothing can read it. It is listed with the samples that have no stamp,
-   never as a delete, and its file is set aside when none of its samples keeps a place.
-   With both heads bad, the records of a log older than a part's switch are skipped for
-   that part's segments, which already hold them. A part's live segments were live at
-   its switch, and a commit never overlaps a live pointer (§5.8). So when a pointer of
-   one overlaps a pointer of an older segment of its key in time, the older segment had
-   left the state or lost that range. Only pointers count, never the span of a segment,
-   so a backfill into a gap overlaps nothing. When the older segment holds each sample
-   of the newer one at the same alignment, the newer one is a rewrite, and the older one
-   leaves the state, as it does when its file is gone. When the newer one lacks some of
-   those samples, nothing shows if a delete took them, so the older segment is set
-   aside. Else the record of a delete is lost, and repair makes that delete again: the
-   older segments of the key lose their samples in the time range of the newer pointer,
-   and each key that a clock times loses its samples at the same alignments. For a
-   clock, no overlap is needed to show such a delete: when an older part holds a sample
-   that the newer records of the clock lack, each key that the clock times loses its
-   sample at that alignment, since a delete of a clock is refused while another key has
-   data there.
+   places only such a named orphan (a segment file that the state does not hold) and the
+   copy of a lost rewrite (below). Every other orphan is set aside (step 4), unless it
+   is empty, as a spare is (§5.8), or a record that the replay applied deletes its
+   segment or key: the next open removes that file, and repair lists nothing for it. A
+   Tombstone or a data Commit against stored stamps that names a rebuilt range takes its
+   cuts or its alignment again from its time range or its first stamp. A record that
+   still breaks a rule of §5.2 only because a record of the bad frame is gone is skipped
+   and listed. A Commit is taken slot by slot, as a rebuilt commit is: a slot that
+   breaks a rule is left out, and so is every slot when the clock's slot breaks one.
+   When a Commit names a segment that the state does not hold and no segment of its
+   clock, the unknown segment can be the clock's, so the other slots apply only when
+   pointers of the clock hold the alignment of the Commit for all its samples. A slot
+   left out still moves its open segment to its length and tail checksum, with no
+   pointer, so the next Commit takes none of its bytes, and those bytes are listed
+   unplaced. A Commit after the damage shows a lost delete, since the state refuses a
+   Commit that overlaps a live pointer before it is logged: before it applies, the older
+   live pointers of each of its keys lose the samples in its time range, and for a clock
+   each key that it times loses its samples at those alignments. This holds also when
+   the Commit cannot be placed, and a slot of an unknown key cuts nothing. A range that
+   repair rebuilt gives way the same way and gets shorter, with no delete listed. A cut
+   needs the stamps of the older clock segment, so an older sample whose stamp does not
+   read, between the last good stamp before the cut and the first good one after it,
+   leaves with the samples that have no stamp. A Tombstone of a clock after the damage
+   lies on no live sample of data, since a delete of a clock is refused while another
+   key has data there. So each data sample at an alignment that it takes out of the
+   clock leaves before it, judged by alignment, and is listed as deleted. A segment
+   whose file is gone has no stamps to show a cut: it is listed as removed when such a
+   delete takes each sample that the state holds of it, and else as a missing file
+   (below). The copies of lost rewrites are matched first, since a compaction removes a
+   file too. A valid Replace whose old segment has no file takes that segment out of the
+   state. Its copy takes the pointers that the Replace states when they pass the checks
+   of a Commit's pointers: the blocks pass, the pointers rise inside the copy's length,
+   and none overlaps a live pointer of the key. If not, the copy's bytes are listed
+   unplaced. Any other segment whose file is gone, sealed or open, leaves the state and
+   is listed: the bad frame can hold the records that sealed it and then replaced or
+   deleted it. A missing segment file never fails a repair, as it never fails an open
+   (§6, row 4). Once each rebuilt range and each copy has its place, a data sample whose
+   alignment no clock pointer holds leaves the state too, since nothing can read it. It
+   is listed with the samples that have no stamp, never as a delete, and its file is set
+   aside when none of its samples keeps a place. With both heads bad, the records of a
+   log older than a part's switch are skipped for that part's segments, which already
+   hold them. A part's live segments were live at its switch, and a commit never
+   overlaps a live pointer (§5.8). So when a pointer of one overlaps a pointer of an
+   older segment of its key in time, the older segment had left the state or lost that
+   range. Only pointers count, never the span of a segment, so a backfill into a gap
+   overlaps nothing. When the older segment holds each sample of the newer one at the
+   same alignment, the newer one is a rewrite, and the older one leaves the state, as it
+   does when its file is gone. When the newer one lacks some of those samples, nothing
+   shows if a delete took them, so the older segment is set aside. Else the record of a
+   delete is lost, and repair makes that delete again: the older segments of the key
+   lose their samples in the time range of the newer pointer, and each key that a clock
+   times loses its samples at the same alignments. For a clock, no overlap is needed to
+   show such a delete: when an older part holds a sample that the newer records of the
+   clock lack, each key that the clock times loses its sample at that alignment, since a
+   delete of a clock is refused while another key has data there. An orphan whose
+   rewrite entry passes (§5.6) is the copy of a rewrite, and the entry names its old
+   segment. When the state holds that segment and its file is gone, repair makes the
+   rewrite again, by the rule of a valid Replace whose old file is gone (above). A copy
+   with fewer samples than the old segment shows that a delete before the rewrite was
+   lost too, and the pointers of the copy stand. When the file of the old segment is
+   there, the copy is set aside as the output of a lost rewrite. When the state does not
+   hold the old segment, as after two rewrites of one segment in the lost frames, the
+   old one is the segment of the same key and clock whose file is gone and that holds
+   each alignment of the copy. A copy that names its old segment goes first, and of two
+   copies that match one segment by alignment only, the one with the higher identity
+   wins, since it is the later view. Every other copy is set aside and listed with the
+   time range of its entry. An open that passes cuts each file to its committed length,
+   which removes the entry. So a frame that goes bad after such an open leaves a copy
+   with no entry, and it is set aside.
 3. Rebuild the commits of the bad frame. For each segment, the samples between its
    committed length before the bad frame and the start of the first Commit after it that
-   names the segment, skipped or not, are one extent, from the full blocks that pass
+   names the segment, skipped or not, are one range, from the full blocks that pass
    their check in the clock segment and in every data segment of the clock write. The
-   extent starts at that length, not at the end of the last pointer: bytes between the
+   range starts at that length, not at the end of the last pointer: bytes between the
    two are data that a delete cut. A segment that a valid frame seals ends at the Seal's
    length, so samples that a refused commit wrote never return. Past the last pointer of
-   an open segment, only the clock extent is placed, to its last full checked block: a
+   an open segment, only the clock range is placed, to its last full checked block: a
    lost commit may have skipped a data key, and nothing there shows it. An equal count
-   does not prove that a data extent and a clock extent are of the same commits, since a
-   commit can skip a key, so the alignments must prove it. An extent is proven when the
+   does not prove that a data range and a clock range are of the same commits, since a
+   commit can skip a key, so the alignments must prove it. A range is proven when the
    first later Commit that names its segment lies as many samples past the last sample
-   of the key before the gap as the extent holds, in one stretch. When that stretch
-   started in the gap, the distance counts from its first sample. A data extent takes
-   the stamps of the clock extent only when both are proven, each is the only extent of
-   its key, no segment file of the clock stays unplaced, and the clock has or had no
-   other stamp for it. Such a stamp lies after the last sample of the data's segment
-   before the gap and before the first stamp of the next Commit of that segment, since
-   stamps rise in a segment. It is a free clock sample, one that the clock held before
-   the gap at an alignment with no sample of the key, or a stamp that the clock can have
-   lost: in an earlier gap that repair did not place, in a skipped Commit, or in a
-   segment whose file is gone or that repair cannot see. A later delete of the data or
-   of its clock holds the extent back too when it can have taken samples of it: when its
-   range holds a time that no known clock pointer covers, after that last sample and
-   before the first lost stamp of the clock, or before its own end when the log holds it
-   before the next Commit of the segment. Such an earlier delete that reaches past the
-   first stamp of that Commit holds the extent back in any case. The log keeps the range
-   of a delete and not what it took, so such a delete can also hold back data that was
-   right to place. Every other data extent is not placed and is listed. In three cases
-   of two faults at once, repair can place data at wrong stamps, and the list does not
-   show it:
+   of the key before the gap as the range holds, in one stretch. When that stretch
+   started in the gap, the distance counts from its first sample. A data range takes the
+   stamps of the clock range only when both are proven, each is the only range of its
+   key, no segment file of the clock stays unplaced, and the clock has or had no other
+   stamp for it. Such a stamp lies after the last sample of the data's segment before
+   the gap and before the first stamp of the next Commit of that segment, since stamps
+   rise in a segment. It is a free clock sample, one that the clock held before the gap
+   at an alignment with no sample of the key, or a stamp that the clock can have lost:
+   in an earlier gap that repair did not place, in a skipped Commit, or in a segment
+   whose file is gone or that repair cannot see. A later delete of the data or of its
+   clock holds the range back too when it can have taken samples of it: when its range
+   holds a time that no known clock pointer covers, after that last sample and before
+   the first lost stamp of the clock, or before its own end when the log holds it before
+   the next Commit of the segment. Such an earlier delete that reaches past the first
+   stamp of that Commit holds the range back in any case. The log keeps the range of a
+   delete and not what it took, so such a delete can also hold back data that was right
+   to place. Every other data range is not placed and is listed. In three cases of two
+   faults at once, repair can place data at wrong stamps, and the list does not show it:
    - A bad frame lost a delete of the data, and the clock then went on without that
      channel by the same count. A read then returns the data at a wrong stamp, and
      nothing on disk shows it.
@@ -1498,10 +1516,9 @@ since a lost record can be all that named it.
      the data goes on those stamps. A fix would hold back the data of each clock that
      has a spare.
 4. List, with key, segment, bytes, and the time range where it is known:
-   - each rebuilt extent, which takes its own stretch;
-   - each rebuilt clock extent past the last pointer of a segment, which may hold
-     samples that were written and never committed, and each data extent there, not
-     placed;
+   - each rebuilt range, which takes its own stretch;
+   - each rebuilt clock range past the last pointer of a segment, which may hold samples
+     that were written and never committed, and each data range there, not placed;
    - the tail block of a segment whose last commit was in the bad frame, at most 64 KiB,
      since its `tail_crc` was only in that frame;
    - each orphan that repair neither places nor leaves to the orphan pass (step 2), as
@@ -1511,7 +1528,7 @@ since a lost record can be all that named it.
    - each segment with no pointer that holds unplaced bytes or only an unchecked tail
      block, unless a Drop drops its key: it is set aside, also when a Seal would bury
      it;
-   - each segment whose file is gone, with the name of the file, and each data extent
+   - each segment whose file is gone, with the name of the file, and each data range
      that leaves the state with a lost clock segment (step 2). A data segment that then
      keeps no pointer is set aside;
    - each range of a lost delete that repair makes again (step 2);

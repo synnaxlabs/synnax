@@ -16,11 +16,11 @@ import (
 )
 
 // Cache memoizes lookups on Domain indexes, so iterators that read channels on one
-// index resolve each lookup once. Each lookup by time names the count of deletes of the
-// index, from Domain.Deletes, at which the caller wants its result, and an entry serves
-// only a lookup at the count that it was computed at. A cached result can still be
-// stale after a write changes the index, so Reset the Cache before each read. A nil
-// Cache passes each lookup to the index. A Cache is not safe for concurrent use.
+// index resolve each lookup once. Each lookup names the count of deletes of the index,
+// from Domain.Deletes, at which the caller wants its result, and an entry serves only a
+// lookup at the count that it was computed at. A cached result can still be stale after
+// a write changes the index, so Reset the Cache before each read. A nil Cache passes
+// each lookup to the index. A Cache is not safe for concurrent use.
 type Cache struct {
 	distances map[distanceKey]DistanceApproximation
 	stamps    map[stampKey]TimeStampApproximation
@@ -36,20 +36,14 @@ type indexCount struct {
 	deletes uint64
 }
 
-// The from of each key below is the alignment that a lookup from a Sample starts at. It
-// is zero for a lookup by time. Only the pointer log looks up from a Sample, and it
-// numbers alignments from 1, so no Sample has the alignment zero.
-
 type distanceKey struct {
 	idx        *Domain
-	from       telem.Alignment
 	tr         telem.TimeRange
 	continuous bool
 }
 
 type stampKey struct {
 	idx        *Domain
-	from       telem.Alignment
 	ref        telem.TimeStamp
 	offset     int64
 	continuous bool
@@ -57,7 +51,6 @@ type stampKey struct {
 
 type segmentsKey struct {
 	idx        *Domain
-	from       telem.Alignment
 	ts         telem.TimeStamp
 	start, end int64
 }
@@ -196,67 +189,4 @@ func (c *Cache) AppendSegments(
 		c.segments[key] = append([]Segment(nil), dst[n:]...)
 	}
 	return dst, false, err
-}
-
-// CountTo returns idx.countTo(ctx, s, end), from the Cache when it holds the result. No
-// delete changes an index that Samples name under a read, so a lookup from a Sample
-// names no count of deletes.
-func (c *Cache) CountTo(
-	ctx context.Context,
-	idx *Domain,
-	s Sample,
-	end telem.TimeStamp,
-) (int64, error) {
-	key := distanceKey{idx: idx, from: s.Alignment, tr: telem.TimeRange{End: end}}
-	if c != nil {
-		if approx, ok := c.distances[key]; ok {
-			return approx.Upper, nil
-		}
-	}
-	count, err := idx.countTo(ctx, s, end)
-	if c != nil && err == nil {
-		c.distances[key] = DistanceApproximation{Approximation: Exactly(count)}
-	}
-	return count, err
-}
-
-// StampOf returns idx.stampOf(ctx, s), as CountTo does.
-func (c *Cache) StampOf(
-	ctx context.Context,
-	idx *Domain,
-	s Sample,
-) (telem.TimeStamp, error) {
-	key := stampKey{idx: idx, from: s.Alignment}
-	if c != nil {
-		if approx, ok := c.stamps[key]; ok {
-			return approx.Upper, nil
-		}
-	}
-	stamp, err := idx.stampOf(ctx, s)
-	if c != nil && err == nil {
-		c.stamps[key] = Exactly(stamp)
-	}
-	return stamp, err
-}
-
-// AppendSegmentsFrom returns idx.appendSegmentsFrom(ctx, dst, s, n), as CountTo does.
-func (c *Cache) AppendSegmentsFrom(
-	ctx context.Context,
-	idx *Domain,
-	dst []Segment,
-	s Sample,
-	n int64,
-) ([]Segment, error) {
-	key := segmentsKey{idx: idx, from: s.Alignment, end: n}
-	if c != nil {
-		if segments, ok := c.segments[key]; ok {
-			return append(dst, segments...), nil
-		}
-	}
-	at := len(dst)
-	dst, err := idx.appendSegmentsFrom(ctx, dst, s, n)
-	if c != nil && err == nil {
-		c.segments[key] = append([]Segment(nil), dst[at:]...)
-	}
-	return dst, err
 }

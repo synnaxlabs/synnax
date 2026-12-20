@@ -72,6 +72,7 @@ integration/tests/results/
     └── tests/
         └── CASE/                      # "CASE (NAME)/" for a renamed test
             ├── trace.zip              # Playwright trace, only on FAILED/TIMEOUT/KILLED
+            ├── trace_console_N.zip    # trace of Console N, when the test opens several
             ├── server.log             # byte-sliced to this test's wall-clock window
             ├── *.png                  # screenshots from `console.screenshot()`
             └── *.json, *.csv          # exports from `console.project.export()` etc.

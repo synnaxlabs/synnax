@@ -821,32 +821,12 @@ folder, so that user owns the files that it writes.
 
 ## Repair
 
-The `repair` command repairs the stored data that a Core refuses to open. Stop the Core
+The `repair` command settles a Core that refuses its data because the telemetry files
+belong to a database other than the one that the metadata store records. Stop the Core
 first. Without `--data`, the command uses the data folder of the
-[Core service](#service), or `synnax-data` when there is no service. The command says
-what it keeps and asks before it writes.
-
-With no flag, the command finds the damage of the telemetry files, such as a bad frame
-of the storage log or a part of a checkpoint that does not read:
-
-```bash
-synnax repair
-```
-
-It lists the data that it rebuilds, the data that it cannot place, and the files that it
-sets aside, then asks. It deletes no file: it adds `.unrecovered` to the name of each
-segment file that it cannot use, and `.damaged` to the name of each bad log or part. The
-next start of the Core can delete the data that the repair cannot place. To keep it,
-copy the files that the list names before you answer. It also repairs a part that does
-not read when the Core can start, and it changes nothing when it finds no damage.
-
-The command refuses while an update of the data has not finished. Start the Core to undo
-the update, then run the command again. When damaged data fails an update to a new
-version, run the command with the new version, then run
-[`synnax update retry`](#update-retry).
-
-Give `--adopt` or `--convert` when the telemetry files belong to a database other than
-the one that the metadata store records. Each changes nothing when the two agree.
+[Core service](#service), or `synnax-data` when there is no service. Give one of two
+flags. The command says what it keeps and asks before it writes. It changes nothing when
+the metadata store and the telemetry files agree.
 
 After an undo of an update, use `--convert`. It moves the files of the new storage
 layout aside, with names that end in `.undone`, and the next start converts the old

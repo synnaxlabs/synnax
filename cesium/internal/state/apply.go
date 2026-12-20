@@ -58,8 +58,6 @@ type core struct {
 	// a file left to unlink.
 	dead []Dead
 	keys set.Set[uint32]
-	// gone holds the segments whose files a repair found gone.
-	gone set.Set[uint64]
 	// drops counts the Drop records applied, and dropped holds the count at the Drop of
 	// each key.
 	drops   atomic.Uint64
@@ -96,7 +94,6 @@ func newCore(cfg Config) *core {
 		clocks:     map[uint32]set.Set[*segEntry]{},
 		intents:    set.Set[uint32]{},
 		keys:       set.Set[uint32]{},
-		gone:       set.Set[uint64]{},
 		dropped:    map[uint32]uint64{},
 		stretches:  map[uint32]Stretch{},
 	}
@@ -183,9 +180,6 @@ func (c *core) record(r log.Record) error {
 		return nil
 	case *log.Intent:
 		return c.intent(r)
-	case *log.Tombstone:
-		// ReplayEach applies each Tombstone alone, where apply takes a run of them.
-		return c.tombstones([]*log.Tombstone{r})
 	case *log.Check:
 		return c.check(r)
 	case *log.Replace:
@@ -301,76 +295,54 @@ func (c *core) commit(r *log.Commit) error {
 	if err := c.checkCommit(r); err != nil {
 		return err
 	}
+	last := telem.TimeStamp(r.Last)
 	clear(c.keys)
-	var first *segEntry
+	var clock uint32
 	for i, slot := range r.Slots {
 		if err := checkOrder(r, i); err != nil {
 			return err
 		}
-		s, err := c.checkSlot(r, slot, first)
+		s := c.segments[slot.Segment]
+		switch {
+		case s == nil || !s.dur.created:
+			return refuse("commit names segment %d, which no create made", slot.Segment)
+		case s.dur.sealed:
+			return refuse("commit names segment %d, which is sealed", slot.Segment)
+		case i > 0 && s.vis.Clock != clock:
+			return refuse("commit names segments of clocks %d and %d", clock,
+				s.vis.Clock)
+		case c.keys.Contains(s.key):
+			return refuse("commit names two segments of key %d", s.key)
+		}
+		first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
 		if err != nil {
 			return err
 		}
-		if first == nil {
-			first = s
+		if p, ok := c.channels[s.key].overlaps(first, last, true, nil); ok {
+			return refuse(
+				"commit of key %d from %d to %d overlaps its pointer from %d "+
+					"to %d",
+				s.key,
+				first,
+				last,
+				p.First,
+				p.Last,
+			)
 		}
+		clock = s.vis.Clock
 		c.keys.Add(s.key)
 	}
 	for _, slot := range r.Slots {
-		c.growSlot(r, slot)
+		s := c.segments[slot.Segment]
+		var p Pointer
+		s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span,
+			s.dur.length, r, slot)
+		ch := c.channels[s.key]
+		ch.durSpan = ch.durSpan.cover(p)
+		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
+		s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 	}
 	return nil
-}
-
-// checkSlot checks the rules of slot of r in the durable view, and returns its segment.
-// The slot must have the clock of other, a segment of another slot, when that is not
-// nil, and a key that c.keys lacks.
-func (c *core) checkSlot(
-	r *log.Commit,
-	slot log.Slot,
-	other *segEntry,
-) (*segEntry, error) {
-	s := c.segments[slot.Segment]
-	switch {
-	case s == nil || !s.dur.created:
-		return nil, refuse("commit names segment %d, which no create made",
-			slot.Segment)
-	case s.dur.sealed:
-		return nil, refuse("commit names segment %d, which is sealed", slot.Segment)
-	case other != nil && s.vis.Clock != other.vis.Clock:
-		return nil, refuse("commit names segments of clocks %d and %d",
-			other.vis.Clock, s.vis.Clock)
-	case c.keys.Contains(s.key):
-		return nil, refuse("commit names two segments of key %d", s.key)
-	}
-	first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
-	if err != nil {
-		return nil, err
-	}
-	last := telem.TimeStamp(r.Last)
-	if p, ok := c.channels[s.key].overlaps(first, last, true, nil); ok {
-		return nil, refuse(
-			"commit of key %d from %d to %d overlaps its pointer from %d to %d",
-			s.key,
-			first,
-			last,
-			p.First,
-			p.Last,
-		)
-	}
-	return s, nil
-}
-
-// growSlot applies slot of r, which passes checkSlot, to the durable view.
-func (c *core) growSlot(r *log.Commit, slot log.Slot) {
-	s := c.segments[slot.Segment]
-	var p Pointer
-	s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span, s.dur.length,
-		r, slot)
-	ch := c.channels[s.key]
-	ch.durSpan = ch.durSpan.cover(p)
-	s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
-	s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 }
 
 func (c *core) seal(r *log.Seal) error {

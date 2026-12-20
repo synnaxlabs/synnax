@@ -204,7 +204,6 @@ Chromium and WebKit pin each look.
 
 ```
 group_box {
-  name   string
   wall?  { kind: sealed | shield | enclosure | scope,
            outline: symbol.Ref, dimensions: spatial.Dimensions }
 }
@@ -212,18 +211,19 @@ Paint = entry | contrast | node | color | theme { role }
 role  = ground | box | wall | quiet | line | rest | text | key
 ```
 
-A group with a wall is a container. Adding a wall fixes its size, and a part joins by a
-drop inside the outline and leaves by a drag out, setting `parent`. The nearest
-container wins when containers nest. The outline is a built-in box, can, or cabinet, or
-a custom symbol, so deleting that symbol is refused while a container uses it. The three
-outlines join the Core's built-in list. The Core checks an outline's name and turns an
-imported outline that it does not have into `missing`, as it does for a symbol node's
-`spec` (`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets
-the mark where a line crosses it: a port or feedthrough, a gland, or nothing. A scope
-draws no mark until lines carry a flow direction (§4.8), because its flag points along
-the flow; SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in
-§4.1. `theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line,
-Rest, Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
+A group with a wall is a container. Its name is the name that every node has (decision
+13). Adding a wall fixes its size, and a part joins by a drop inside the outline and
+leaves by a drag out, setting `parent`. The nearest container wins when containers nest.
+The outline is a built-in box, can, or cabinet, or a custom symbol, so deleting that
+symbol is refused while a container uses it. The three outlines join the Core's built-in
+list. The Core checks an outline's name and turns an imported outline that it does not
+have into `missing`, as it does for a symbol node's `spec`
+(`core/pkg/service/schematic`, `binding.go` and `imex.go`). The wall kind sets the mark
+where a line crosses it: a port or feedthrough, a gland, or nothing. A scope draws no
+mark until lines carry a flow direction (§4.8), because its flag points along the flow;
+SY-7706 adds the flag after phases 33 and 34. Crossings are computed, as in §4.1.
+`theme { role }` paints by the guide's gray roles (Ground, Box, Wall, Quiet, Line, Rest,
+Text, Key), so a custom outline follows the theme. `box` stays a shape and gains
 "Convert to container". Three examples (a dilution refrigerator, an engine stand, and a
 vehicle) ship as schematics a customer copies.
 
@@ -423,9 +423,10 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     picked. Filled and empty show the state. Lost data draws at rest, and a stale,
     unknown, or deleted badge shows it, at the middle of a line. Line gray replaced the
     user's color and gave gray two meanings, at rest and lost. A part that never takes
-    the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
-    rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
-    busy schematic, and that trade is real.
+    the user's color, such as a lamp, may rest in gray. The ISO set follows the same
+    rule (locked 2026-12-20): its gray fill while on came from drawings in plain ink,
+    and it clashed once the outline took the user's color. A badge on each line of a
+    lost channel adds marks to a busy schematic, and that trade is real.
 11. **One channel drives a line's flow** (locked 2026-12-17). Its data type alone says
     whether it is a state or a rate, so the form asks for one channel and no kind. Two
     bindings, `active` and `rate`, let a state gate a measured rate on one line. They
@@ -439,6 +440,12 @@ code review, and adds its locked rule to `docs/agents/ux/symbols.md`.
     jumps when a person adds a line. A box at the bottom port of an angle, three way, or
     four way valve covers the start of the pipe there until a person moves it, and that
     trade is real. An on/off pump shows no word, because its motion shows its state.
+13. **Each node and line has one name** (locked 2026-12-17). The layers panel called a
+    symbol by its label, a group by its own `name`, and a line by its two ends, so a
+    part with a hidden or shared label had no name of its own. `name` now sits beside
+    the config on every node and line, and the label draws it. `label.text` replaces the
+    name on the canvas, and `label.hidden` hides the label. A separate name and label,
+    with no link, would make a person type most names twice.
 
 ## 9 Open questions
 

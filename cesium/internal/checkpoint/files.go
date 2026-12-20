@@ -165,20 +165,15 @@ func missingPart(id uint64) error {
 }
 
 // load reads and checks the file name of the head of generation file, or of the part of
-// identity file, as Read does a head, and returns its header and its bytes. It opens
-// the file a second time after an error, and only the second error decides. A part
-// that it cannot open because the file does not exist is missing.
+// identity file, as Read does a head, and returns its header and its bytes. A part that
+// it cannot open because the file does not exist is missing.
 func (f *format) load(
 	fs xfs.FS,
 	name string,
 	file uint64,
 ) (h Header, b []byte, err error) {
-	var handle xfs.File
-	open := func() (err error) {
-		handle, err = fs.Open(name, os.O_RDONLY)
-		return err
-	}
-	if err = again(open(), open); err != nil {
+	handle, err := fs.Open(name, os.O_RDONLY)
+	if err != nil {
 		if f.kind == kindPart && errors.Is(err, os.ErrNotExist) {
 			err = missingPart(file)
 		}

@@ -487,7 +487,7 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("stay on disk"),
 				ContainSubstring("Each log switch tries the part again"),
 				ContainSubstring("Check the disk"),
-				ContainSubstring("stop the Core and run `synnax repair`"),
+				Not(ContainSubstring("repair")),
 				ContainSubstring("chunk at 4096 fails its check"),
 			),
 		),

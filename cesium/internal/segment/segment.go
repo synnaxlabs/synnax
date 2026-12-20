@@ -113,33 +113,6 @@ func (c Config) trailer() int64 {
 // FileOffset returns the file offset of stream offset x of the segment.
 func (c Config) FileOffset(x int64) int64 { return x + c.trailer()*(x/BlockSize) }
 
-// StreamLength returns the stream length of a file of the segment of size bytes. A
-// trailer that the file cuts short adds no byte.
-func (c Config) StreamLength(size int64) int64 {
-	slot := BlockSize + c.trailer()
-	return size/slot*BlockSize + min(size%slot, BlockSize)
-}
-
-// TailCRC returns the running checksum of the unfinished last block of the segment in r
-// at stream length length, which a commit at length holds.
-func (c Config) TailCRC(r io.ReaderAt, length int64) (uint32, error) {
-	start := length - length%BlockSize
-	if length == start {
-		return c.tailCRC(start, nil), nil
-	}
-	b := make([]byte, length-start)
-	if _, err := r.ReadAt(b, c.FileOffset(start)); err != nil {
-		return 0, errors.Wrapf(err, "read of the tail block at stream offset %d", start)
-	}
-	return c.tailCRC(start, b), nil
-}
-
-// tailCRC returns the running checksum of b, the stream bytes of the block that starts
-// at stream offset start.
-func (c Config) tailCRC(start int64, b []byte) uint32 {
-	return place.Update(c.place(c.FileOffset(start)).Start(), b)
-}
-
 // BlockOffset returns the file offset of the n stream bytes at stream offset off, and
 // true, when they lie in one block, so that one read of the file holds them. It
 // inlines, so that read skips the call and the block loop of Committed.ReadStored.
@@ -539,10 +512,10 @@ func (w *Writer) PointAt(length int64) (Point, error) {
 		s := Committed{Config: w.cfg, Length: length}
 		tail := length - length%BlockSize
 		buf := w.scratch(length - tail)
-		if err := s.ReadStored(w.handle, buf, tail); err != nil {
+		if err := s.readStored(nil, w.handle, buf, tail); err != nil {
 			return Point{}, err
 		}
-		s.TailCRC = w.cfg.tailCRC(tail, buf)
+		s.TailCRC = place.Update(w.cfg.place(w.cfg.FileOffset(tail)).Start(), buf)
 		at = cursor{length: length, crc: s.TailCRC, blockOff: noStart}
 		if w.cfg.Variable {
 			rd := Reader{buf: w.scratch(min(BlockSize, length) + variableTrailer)}
@@ -566,7 +539,7 @@ func (w *Writer) After(from int64, n uint32) (int64, error) {
 	for range n {
 		if from+lengthSize > end {
 			k := max(min(int64(len(buf)), w.at.length-from), lengthSize)
-			if err := s.ReadStored(w.handle, buf[:k], from); err != nil {
+			if err := s.readStored(nil, w.handle, buf[:k], from); err != nil {
 				return 0, err
 			}
 			start, end = from, from+k
@@ -587,7 +560,7 @@ func (w *Writer) Uncommitted(buf []byte) ([]byte, error) {
 		buf = buf[:n]
 	}
 	s := Committed{Config: w.cfg, Length: w.at.length}
-	if err := s.ReadStored(w.handle, buf, from); err != nil {
+	if err := s.readStored(nil, w.handle, buf, from); err != nil {
 		return buf[:0], err
 	}
 	return buf, nil

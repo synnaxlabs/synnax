@@ -45,6 +45,8 @@ const readoutTag = async (size: Component.Size): Promise<string | undefined> => 
             <Setpoint.spec.Node
               nodeKey={NODE_KEY}
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.setpointNodeConfigZ.parse({
                 variant: "setpoint",
@@ -89,6 +91,8 @@ describe("Setpoint.Symbol staleness", () => {
             <Setpoint.spec.Node
               nodeKey={NODE_KEY}
               selected={false}
+              name=""
+              onNameChange={vi.fn()}
               onConfigChange={vi.fn()}
               config={schematic.setpointNodeConfigZ.parse({
                 variant: "setpoint",
@@ -122,6 +126,8 @@ describe("Setpoint.Symbol staleness", () => {
         <Setpoint.spec.Node
           nodeKey={nodeKey}
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.setpointNodeConfigZ.parse({
             variant: "setpoint",

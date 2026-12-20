@@ -75,8 +75,8 @@ func (r *locatedReader) ReadAt(p []byte, off int64) (int, error) {
 	return r.RangeReader.ReadAt(p, off)
 }
 
-// clockedSource opens the ranges of db, which start at the first sample of clock 1 when
-// they start before 15 s, and at the second of clock 3 otherwise.
+// clockedSource opens the ranges of db, which name clock 1 when they start before 15 s
+// and clock 3 otherwise.
 type clockedSource struct{ db *domain.DB }
 
 var _ domain.Source = clockedSource{}
@@ -92,13 +92,6 @@ func (r clockedRanges) Clock() uint32 {
 		return 1
 	}
 	return 3
-}
-
-func (r clockedRanges) Alignment() telem.Alignment {
-	if r.Clock() == 1 {
-		return telem.NewAlignment(0, 0)
-	}
-	return telem.NewAlignment(0, 1)
 }
 
 // movedSeries is a series that the nth move of an iterator read.
