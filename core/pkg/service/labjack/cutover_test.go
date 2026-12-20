@@ -464,12 +464,6 @@ var _ = Describe("Cutover", func() {
 			}
 		}
 
-		keyed := func(key uuid.UUID) taskv2.PersistConfig {
-			return taskv2.PersistConfig{StartConfig: taskv2.StartConfig{
-				KeyedConfig: taskv2.KeyedConfig{Key: key},
-			}}
-		}
-
 		// storeRead and storeWrite write configs in the shape a 0.62 Core stored, which
 		// the cutover reads before the config migrations lift them. A 0.62 Core had
 		// already lifted its read configs to v3, so storeRead records that migration.
@@ -481,8 +475,8 @@ var _ = Describe("Cutover", func() {
 		) {
 			GinkgoHelper()
 			cfg := labjackv3.ReadConfig{
-				ReadConfig: taskv2.ReadConfig{PersistConfig: keyed(key)},
-				Device:     "470010001",
+				Key:    key,
+				Device: "470010001",
 				Channels: []labjackv3.ReadChannel{{
 					Variant: labjackv3.AnalogReadChannel{
 						BaseReadChannel: labjackv3.BaseReadChannel{
@@ -514,10 +508,8 @@ var _ = Describe("Cutover", func() {
 		) {
 			GinkgoHelper()
 			cfg := labjackv3.WriteConfig{
-				WriteConfig: taskv2.WriteConfig{
-					PersistConfig: keyed(uuid.New()),
-					Device:        "470010001",
-				},
+				Key:    uuid.New(),
+				Device: "470010001",
 				Channels: []labjackv3.WriteChannel{{
 					Variant: labjackv3.DigitalWriteChannel{
 						BaseWriteChannel: labjackv3.BaseWriteChannel{
