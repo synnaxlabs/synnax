@@ -485,8 +485,8 @@ const drawnText = ({ name, config }: schematic.Edge): string =>
 
 // Joins two pipes through a symbol. A drawn join turns at through when it is not null,
 // and runs straight from the last corner of one pipe to the first of the other when it
-// is. The join keeps the name and label of the first pipe, with the label copies of both
-// pipes when they draw the same text. lengthOf estimates how long each pipe draws.
+// is. The join keeps the name and label of the first pipe, and the label positions of
+// both pipes when they draw the same text. lengthOf estimates how long each pipe draws.
 const join = (
   node: string,
   [a, b]: [schematic.Edge, schematic.Edge],
