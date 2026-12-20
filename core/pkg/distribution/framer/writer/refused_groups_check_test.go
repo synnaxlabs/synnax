@@ -320,12 +320,13 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(a.SetAuthority(writer.Config{
 			Authorities: []control.Authority{5},
 		})).To(Succeed())
-		// The held data is stored, so the commits answer the start, as in v0.62.0.
+		// The handoff to b committed the held data, so the commits answer the end of
+		// that commit.
 		end, authorized = commit(a)
-		Expect(end).To(Equal(at(10)))
+		Expect(end).To(Equal(at(10) + 1))
 		Expect(authorized).To(BeFalse())
 		end, authorized = commit(a)
-		Expect(end).To(Equal(at(10)))
+		Expect(end).To(Equal(at(10) + 1))
 		Expect(authorized).To(BeTrue())
 		Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
 		Expect(a.Write(write(13, group1))).To(BeTrue())
@@ -371,8 +372,11 @@ var _ = Describe("Refused writes across index groups", func() {
 			a, b := hold(ctx, group1, group1)
 			Expect(b.Write(write(12, group1))).To(BeTrue())
 			MustSucceed2(b.Commit())
-			Expect(domainFiles(fs, data1)).To(ContainElement("2.domain"))
 			Expect(b.Write(write(14, group1))).To(BeTrue())
+			Expect(domainFiles(fs, data1)).To(
+				ContainElements(HaveSuffix(".seg"), HaveSuffix(".seg")),
+				"the file did not roll over",
+			)
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
 			regain(a)
 			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
@@ -390,8 +394,9 @@ var _ = Describe("Refused writes across index groups", func() {
 			a, b := hold(ctx, three, group1)
 			Expect(b.Write(write(12, group1))).To(BeTrue())
 			MustSucceed2(b.Commit())
+			// The handoff to b committed the whole held group of a, data1b included.
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
-			Expect(stored(ctx, data1b)).To(BeZero())
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(1))
 			regain(a)
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
 			Expect(stored(ctx, data1b)).To(BeEquivalentTo(1))
@@ -418,16 +423,25 @@ var _ = Describe("Refused writes across index groups", func() {
 			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
 		})
 
-		// The end of the domain commits the held sample, which the writer's own index
-		// write stamps, before it ends the domain.
+		// The end of the domain stores no sample of another session. The held sample
+		// stays with its writer, which stores it on its next authorized commit.
 		It("Should keep the held data that its index stamps, and the writer usable, "+
 			"after another holder with no data of its own ends the domain",
 			func(ctx SpecContext) {
 				a, b := hold(ctx, group1, group1)
 				Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
+				Expect(stored(ctx, idx1)).To(BeZero())
+				Expect(stored(ctx, data1)).To(BeZero())
+				Expect(a.SetAuthority(writer.Config{
+					Authorities: []control.Authority{5},
+				})).To(Succeed())
+				Expect(stored(ctx, idx1)).To(BeZero())
+				Expect(stored(ctx, data1)).To(BeZero())
+				_, authorized := commit(a)
+				Expect(authorized).To(BeFalse())
+				_, authorized = commit(a)
+				Expect(authorized).To(BeTrue())
 				Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
-				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
-				regain(a)
 				Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
 				Expect(a.Write(write(13, group1))).To(BeTrue())
 				end, authorized := commit(a)

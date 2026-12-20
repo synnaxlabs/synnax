@@ -51,7 +51,7 @@ type ServiceConfig struct {
 	TS *cesium.DB
 	// PointerLogEnabled is true when TS is on its pointer log layout.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, etc.
 	//

@@ -212,6 +212,23 @@ x::telem::Frame stamped(
     return fr;
 }
 
+/// @brief it should give the Arc runtime the key, type, index, virtual flag, and name
+/// of a channel.
+TEST(DigestOf, TakesEachFieldOfTheChannel) {
+    synnax::channel::Channel ch;
+    ch.key = 5;
+    ch.data_type = x::telem::FLOAT64_T;
+    ch.index = 6;
+    ch.is_virtual = true;
+    ch.name = "pressure";
+    const auto d = arc::digest_of(ch);
+    EXPECT_EQ(d.key, 5);
+    EXPECT_EQ(d.data_type, x::telem::FLOAT64_T);
+    EXPECT_EQ(d.index, 6);
+    EXPECT_TRUE(d.is_virtual);
+    EXPECT_EQ(d.name, "pressure");
+}
+
 TEST(TaskConfigParsing, DefaultLoopConfig) {
     nlohmann::json cfg{{"arc_key", "12345678-1234-5678-1234-567812345678"}};
     auto parser = x::json::Parser(nlohmann::to_string(cfg));

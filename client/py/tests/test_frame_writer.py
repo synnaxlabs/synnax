@@ -669,7 +669,7 @@ class TestWriter:
         """Should raise a validation error when writing timestamps that are out of
         order"""
         time_ch, data_ch = indexed_pair
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             with client.open_writer(
                 start=sy.TimeSpan.SECOND,
                 channels=[time_ch.key, data_ch.key],
@@ -1199,9 +1199,9 @@ class TestAsyncWriter:
         w = await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair)
         await w.write({idx.key: 5 * sy.TimeSpan.SECOND, data.key: 1.0})
         await _write_one(w, idx, data)
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             await w.commit()
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             await w.close()
 
     async def test_err_on_unauthorized(

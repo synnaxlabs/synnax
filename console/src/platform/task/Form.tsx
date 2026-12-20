@@ -114,6 +114,10 @@ const STILL_RUNS = "The task still runs its last deployed config.";
 
 const useDefaultRedeployTooltip = (): undefined => undefined;
 
+/** Returns the tooltip of Redeploy for a task that an edit to its device changes. */
+export const useDeviceRedeployTooltip = (): string =>
+  "This task or its device changed since deploy. Redeploy to apply.";
+
 export interface WrapFormParams<S extends task.Schemas = task.Schemas> {
   Properties?: FC<{}>;
   Form: FC<{}>;
