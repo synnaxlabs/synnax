@@ -1956,7 +1956,7 @@ type flight struct {
 	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
-	// err is the error of the land, set before done closes.
+	// err is the error of a land that took back samples, set before done closes.
 	err error
 	// done closes once the flight lands.
 	done chan struct{}
@@ -2005,10 +2005,7 @@ func (f *flight) fly(e *engine) {
 // land ends f. After a failure, it takes back the samples that no durable record
 // covers, as sync does. It closes the files of the sealed segments of f.
 func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
-	defer func() {
-		f.err = err
-		close(f.done)
-	}()
+	defer close(f.done)
 	w.flight = nil
 	// The log no longer reads the records of f once it answered, nor after an error.
 	w.spent = append(w.spent, f.logged...)
@@ -2037,6 +2034,9 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 		err = w.takeBackAll(ctx, f.logErr, true)
 	case f.pinned:
 		err = w.st.Unpin()
+	}
+	if f.syncErr != nil || f.logErr != nil {
+		f.err = err
 	}
 	for _, h := range f.sealed {
 		err = errors.Join(err, h.Close())
