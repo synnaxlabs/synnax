@@ -411,6 +411,16 @@ describe("Joins", () => {
       joins.flush(DATA);
       expect(joins.bounced(DATA)).toBe(false);
     });
+
+    it("should be true after a landing that placed a held sample and waited again", () => {
+      const { joins } = createJoins();
+      const waits = joins.waiting(INDEX);
+      write(joins, dataAt([1], 0));
+      write(joins, [DATA, createData([20], coreAlignment(1))]);
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(keysOf(joins)).toEqual([DATA]);
+      expect(joins.bounced(DATA)).toBe(true);
+    });
   });
 
   describe("catchUpFrom", () => {

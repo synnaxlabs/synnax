@@ -49,7 +49,8 @@ class Member {
   joined = false;
   held: Timed[] = [];
   refs = 0;
-  // fresh is true from a landing until the member places a streamed sample.
+  // fresh is true from a landing until the member places a streamed sample. A landing
+  // that sends the member back to wait leaves it true.
   fresh = false;
 
   constructor(
@@ -174,8 +175,8 @@ export class Joins {
   }
 
   /**
-   * @returns true when the channel's last landing placed no streamed sample before the
-   * channel waited again, which means the landing failed to join it.
+   * @returns true when the channel's last landing failed to join it: the landing sent
+   * it back to wait, or it waited again before it placed a streamed sample.
    */
   bounced(ch: channel.Key): boolean {
     const m = this.members.get(ch);
@@ -224,8 +225,11 @@ export class Joins {
       if (this.store.open(key) == null && Number.isFinite(newest))
         this.store.join(this.store.raw(key, newest));
       // The read can miss a series the stream sent with no stamps while it was in
-      // flight.
-      if (held.some(isUnstamped)) this.waitMember(m);
+      // flight, so the landing fails to join the member.
+      if (held.some(isUnstamped)) {
+        this.waitMember(m);
+        m.fresh = true;
+      }
     });
     return this.drain();
   }
