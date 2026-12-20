@@ -885,7 +885,9 @@ public:
         bus.adapter = synnax::can::bus::KvaserAdapter{.ean = "73-30130-01424-4"};
         return bus;
     }
-    [[nodiscard]] bool fd() const { return this->vcan->mtu == FD_SIZE; }
+    [[nodiscard]] bool fd() const {
+        return this->vcan.has_value() && this->vcan->mtu == FD_SIZE;
+    }
 };
 }
 }
