@@ -58,8 +58,7 @@ type logView struct {
 	live int
 	cur  uint64
 	// at is the publish count that the load of cur returned. It passes cur when the
-	// load
-	// registered while the owner published.
+	// load registered while the owner published.
 	at     uint64
 	loaded bool
 	fresh  bool
