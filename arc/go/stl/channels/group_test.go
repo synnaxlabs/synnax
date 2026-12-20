@@ -443,6 +443,27 @@ var _ = Describe("Reads by clock", func() {
 		},
 	)
 
+	It(
+		"Should keep the mark through a series of another clock that has no time",
+		func(ctx SpecContext) {
+			s0 := source("s0", 10, types.F32())
+			ingest(
+				[]uint32{99, 10},
+				stamps(st(5, 0), 99, 100, 200),
+				values(st(5, 0), 99, 1, 2),
+			)
+			expectFire(ctx, s0, "s0", []float32{1, 2}, 100, 200)
+			channelState.ClearReads()
+			ingest([]uint32{10}, values(st(5, 0), 31, 3))
+			ingest(
+				[]uint32{99, 10},
+				stamps(st(5, 0), 99, 100),
+				values(st(5, 0), 99, 1),
+			)
+			Expect(fires(ctx, s0)).To(BeFalse(), "the series is behind the mark")
+		},
+	)
+
 	It("Should keep the time of a kept series after a clear", func(ctx SpecContext) {
 		s0 := source("s0", 10, types.F32())
 		ingest(

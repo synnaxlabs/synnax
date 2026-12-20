@@ -43,8 +43,7 @@ type Group struct {
 
 // NewGroups returns the groups of the channels of digests that outputs holds, by these
 // rules in order: an index is in no group; the outputs on one index form one group,
-// with
-// the index as its clock; a virtual output with no index is in no group; any other
+// with the index as its clock; a virtual output with no index is in no group; any other
 // output has a group of its own, with no clock. The groups are in the order of their
 // first channel.
 func NewGroups(digests []Digest, outputs set.Set[uint32]) []Group {
@@ -202,9 +201,8 @@ func (ps *ProgramState) SetReserved(last telem.TimeStamp) { ps.reserved = last }
 // in. Its body writes take the later of now and 1ns after the last timestamp of the
 // group. Channels that share a group are stamped from that same time, and only when
 // none of them supplied timestamps. A timestamp that is not after the last one, in this
-// cycle
-// or a later one, moves to 1ns after it, unless the program supplied it and it is below
-// the last one that the program supplied. Flush returns the highest stamp it
+// cycle or a later one, moves to 1ns after it, unless the program supplied it and it is
+// below the last one that the program supplied. Flush returns the highest stamp it
 // synthesized, so the caller's clock can resume above it, and reports whether anything
 // was flushed. The highest stamp is zero when nothing was synthesized.
 func (ps *ProgramState) Flush(
@@ -291,8 +289,7 @@ func (ps *ProgramState) stampNamed() {
 }
 
 // stampGroups gives every sample written this cycle to a grouped channel a timestamp
-// and
-// returns the highest timestamp it synthesized.
+// and returns the highest timestamp it synthesized.
 func (ps *ProgramState) stampGroups(now telem.TimeStamp) (highest telem.TimeStamp) {
 	for _, key := range ps.activeWriteKeys {
 		if g, ok := ps.groupOf[key]; ok {
@@ -754,8 +751,7 @@ func (ps *ProgramState) appendWriteSeries(
 }
 
 // appendSeries appends the samples of source to acc and returns the result. When the
-// two
-// have different data types, the result is a copy of source.
+// two have different data types, the result is a copy of source.
 func appendSeries(acc, source telem.Series) telem.Series {
 	if len(acc.Data) == 0 {
 		acc.DataType = source.DataType

@@ -40,8 +40,8 @@ func newState(digests []channels.Digest) *channels.ProgramState {
 }
 
 // clocked returns fr with each series of a channel that digests name on the index of
-// the
-// channel, as the Core's writer sets it. The series of an index is on the index itself.
+// the channel, as the Core's writer sets it. The series of an index is on the index
+// itself.
 func clocked(digests []channels.Digest, fr telem.Frame[uint32]) telem.Frame[uint32] {
 	clocks := make(map[uint32]uint32, 2*len(digests))
 	for _, d := range digests {
