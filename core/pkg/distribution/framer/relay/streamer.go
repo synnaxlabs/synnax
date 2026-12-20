@@ -130,8 +130,9 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It sets the owed clocks of r, and owes the clocks that the kept series of r go
-// past. A change to the streamer's keys clears every owed clock.
+// owed. It sets the owed clocks of r and the stamps that the streamer already got of
+// the clocks that r repeats, and owes the clocks that the kept series of r go past. A
+// change to the streamer's keys clears every owed clock.
 func (s *streamer) accepts(r *Response) bool {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return false
@@ -142,6 +143,12 @@ func (s *streamer) accepts(r *Response) bool {
 		s.owedFor = ks
 	}
 	r.owed = s.owed.settle(r.Frame, nil)
+	if len(r.Repeats) > 0 {
+		r.sent = s.owed.repeated(r.Frame, r.Repeats)
+	}
+	if len(r.owed) > 0 {
+		s.owed.send(r.Frame, r.owed)
+	}
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
 		return true
@@ -311,7 +318,7 @@ func (s *streamer) forward(
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants.
 			keys := s.keys.Load()
-			kept := dropRepeats(r.Frame, r.Repeats, r.owed, keys.keys, keys.untimed)
+			kept := dropRepeats(&r, keys.keys, keys.untimed)
 			filtered := kept.KeepTimed(keys.keys, keys.untimed, r.owed)
 			if filtered.Empty() {
 				continue
@@ -323,24 +330,22 @@ func (s *streamer) forward(
 	}
 }
 
-// dropRepeats returns fr without the series of each clock of repeats that the streamer
-// is not owed and that no series of keys outside untimed, of another channel, names as
-// its clock.
-func dropRepeats(
-	fr frame.Frame,
-	repeats, owed channel.Keys,
-	keys, untimed set.Set[channel.Key],
-) frame.Frame {
+// dropRepeats returns the frame of r without the series of each clock of r.Repeats that
+// the streamer is not owed and that no series of keys outside untimed, of another
+// channel, names as its clock. It also drops from the series of those clocks the stamps
+// that the streamer already got.
+func dropRepeats(r *Response, keys, untimed set.Set[channel.Key]) frame.Frame {
+	fr := r.Frame
 	var drop channel.Keys
-	for _, clock := range repeats {
-		if !slices.Contains(owed, clock) && !named(fr, clock, keys, untimed) {
+	for _, clock := range r.Repeats {
+		if !slices.Contains(r.owed, clock) && !named(fr, clock, keys, untimed) {
 			drop = append(drop, clock)
 		}
 	}
-	if len(drop) == 0 {
-		return fr
+	if len(drop) > 0 {
+		fr = fr.ExcludeKeys(drop)
 	}
-	return fr.ExcludeKeys(drop)
+	return trimSent(fr, r.sent)
 }
 
 // named reports whether a series of fr of keys outside untimed, of another channel,

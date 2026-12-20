@@ -312,6 +312,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(stamps[0].Alignment).To(Equal(at.AddSamples(1)))
 			Expect(w.Close(ctx)).To(Succeed())
 			Expect(clock.Close(ctx)).To(Succeed())
+			Expect(reports).ToNot(Receive())
 		})
 
 		It("Should return no stamps without Streamed", func(ctx SpecContext) {
