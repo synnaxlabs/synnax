@@ -1590,8 +1590,8 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 
 	DescribeTable(
 		"Should stream the samples that a writer wrote before the clock had a "+
-			"stamp or a writer at its start unplaced, and place the later ones once the "+
-			"clock stamps the start",
+			"stamp or a writer at its start unplaced, and store them with the later "+
+			"ones once the clock stamps the start",
 		func(ctx SpecContext, live bool) {
 			var (
 				clock *cesium.Writer
@@ -1617,14 +1617,18 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			if clock != nil {
 				Expect(clock.Close(ctx)).To(Succeed())
 			}
-			Expect(w.Close(ctx)).To(dropped(2))
+			Expect(w.Close(ctx)).To(Succeed())
 			Expect(reports).ToNot(Receive())
 			stored := read(ctx, data)
-			Expect(stored).To(HaveLen(1))
-			Expect(stored[0]).To(MatchSeriesDataV[int64](3, 4))
-			Expect(stored[0].Alignment).To(Equal(stamps.AddSamples(2)))
-			Expect(stored[0].TimeRange).
-				To(Equal((12 * telem.SecondTS).Range(13*telem.SecondTS + 1)))
+			var got []int64
+			for _, s := range stored {
+				got = append(got, s.Unmarshal[int64]()...)
+			}
+			Expect(got).To(Equal([]int64{1, 2, 3, 4}))
+			Expect(stored[0].Alignment).To(Equal(stamps))
+			Expect(stored[0].TimeRange.Start).To(Equal(10 * telem.SecondTS))
+			Expect(stored[len(stored)-1].TimeRange.End).
+				To(Equal(13*telem.SecondTS + 1))
 		},
 		Entry("with no writer of the clock", false),
 		Entry("with a writer of the clock that has not written", true),

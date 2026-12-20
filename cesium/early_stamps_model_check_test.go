@@ -46,8 +46,9 @@ type earlyWriter struct {
 	// broken is true once a call failed, so the caller knows that samples are lost.
 	broken bool
 	// places holds the place of each sample once the first one has a place, and
-	// unplaced counts those written before that, which never store. ahead is true while
-	// the last sample has no visible stamp.
+	// unplaced counts those written before that. A write, a commit, or the Close places
+	// them first, and they store as the later ones do. ahead is true while the last
+	// sample has no visible stamp.
 	places   []earlyPlace
 	unplaced int
 	ahead    bool
@@ -203,7 +204,7 @@ func (m *earlyModel) place(w *earlyWriter, n int) {
 // stores returns true when sample n of w has to store: the clock stamped it where the
 // writer placed it, and stamped start at the place of the first sample.
 func (m *earlyModel) stores(w *earlyWriter, n int) bool {
-	if n < max(w.unplaced, w.late) || len(w.places) == 0 {
+	if n < w.late || len(w.places) == 0 {
 		return false
 	}
 	first, p := w.places[0], w.places[n]
@@ -403,10 +404,19 @@ func (m *earlyModel) commit(ctx context.Context, w *earlyWriter) {
 	if w.fail(err); w.broken {
 		return
 	}
+	m.placeEarly(w)
 	for i := range w.keys {
 		if i != skipped {
 			w.asked[i] = w.written
 		}
+	}
+}
+
+// placeEarly places the samples that w wrote before the first one had a place, as a
+// commit and a Close do.
+func (m *earlyModel) placeEarly(w *earlyWriter) {
+	if len(w.places) == 0 && w.unplaced > 0 {
+		m.place(w, 0)
 	}
 }
 
@@ -518,6 +528,9 @@ func (m *earlyModel) close(ctx context.Context, at int) {
 	m.reports = nil
 	m.mu.Unlock()
 	err := w.w.Close(ctx)
+	if !w.broken {
+		m.placeEarly(w)
+	}
 	sayf("writer %d closes, asked %v: %v", w.base/earlyValues, w.asked, err)
 	stored := m.stored(ctx, m.db, w)
 	if w.broken {
