@@ -686,7 +686,7 @@ var _ = Describe("Parts", func() {
 				))
 			},
 			Entry("a zero header sector", uint64(1), func(b []byte) { clear(b[:512]) },
-				"not complete"),
+				"header sector fails its check"),
 			Entry("a header sector whose checksum fails", uint64(1),
 				func(b []byte) { b[40]++ }, "header sector fails its check"),
 			Entry("a chunk whose checksum fails", uint64(1),
