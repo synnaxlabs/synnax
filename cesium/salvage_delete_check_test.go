@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"encoding/binary"
 	"time"
 
@@ -93,7 +92,8 @@ var _ = Describe("Check: salvage of a bad part after a delete", func() {
 			b[bodyStart+bad*chunkSize+100] ^= 0xFF
 			Expect(xfs.WriteFile(fs, partFile, b)).To(Succeed())
 			touches := func(lo, hi uint64) bool {
-				return (lo-bodyStart)/chunkSize <= bad && bad <= (hi-1-bodyStart)/chunkSize
+				return (lo-bodyStart)/chunkSize <= bad &&
+					bad <= (hi-1-bodyStart)/chunkSize
 			}
 			// Segment record j reads when its bytes, the bytes of the record after it,
 			// and the bytes of its one pointer miss the bad chunk.
