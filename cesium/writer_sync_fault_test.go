@@ -432,6 +432,17 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Expect(taken()).To(HaveLen(1))
 			report := taken()[0]
 			Expect(report).To(MatchError(errSyncFault))
+			// One span per segment: the full one past its durable 11s, and the open
+			// one.
+			span := func(start, end telem.TimeStamp) string {
+				return fmt.Sprintf("took back the samples from %s to %s", start, end)
+			}
+			for _, sp := range []string{
+				span(11*telem.SecondTS+1, 15*telem.SecondTS+1),
+				span(16*telem.SecondTS, 16*telem.SecondTS+1),
+			} {
+				Expect(strings.Count(report.Error(), sp)).To(Equal(len(keys)))
+			}
 			for _, key := range keys {
 				Expect(
 					report.Error(),

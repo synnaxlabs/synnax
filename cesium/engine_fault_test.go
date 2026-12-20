@@ -125,8 +125,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		}
 		return xerrors.Join(w.Sync(ctx), w.Close(ctx))
 	}
-	// commitUntil commits one stamp of idx at a time until got holds an error that
-	// matches want. A log switches only at a frame that passes three quarters of its
+	// commitUntil commits one stamp of idx at a time, and syncs on SyncDue, until got
+	// holds an error that matches want. A log switches only at a frame that passes
+	// three quarters of its
 	// file once the next file is ready, so a fixed count of commits cannot be sure to
 	// switch it.
 	commitUntil := func(
@@ -148,6 +149,11 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				), nil))
 				next += telem.SecondTS
 				MustSucceed2(w.Commit(ctx, nil))
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 			}
 			return got()
 		}).WithTimeout(time.Minute).WithPolling(time.Millisecond).

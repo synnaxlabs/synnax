@@ -194,23 +194,14 @@ func (w *Writer) group(clock ChannelKey) *logWriter {
 	return nil
 }
 
-// eachGroup calls f for each group. A group whose wait for stamps ends at the end of
-// its ctx does not stop the groups after it, and eachGroup then returns the first such
-// error. Any other error breaks the writer at once.
+// eachGroup calls f for each group. An error breaks the writer at once.
 func (w *Writer) eachGroup(f func(*logWriter) error) error {
-	var ended error
 	for _, g := range w.groups {
-		err := f(g)
-		switch {
-		case waitEnded(err):
-			if ended == nil {
-				ended = err
-			}
-		case err != nil:
+		if err := f(g); err != nil {
 			return w.fail(err)
 		}
 	}
-	return ended
+	return nil
 }
 
 // persist persists the clock before the data channels it times, as Commit commits them,
@@ -331,9 +322,8 @@ func (w *Writer) writeGroups(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
-	// A settle or a plan that waits for stamps releases the lock, and a handoff can
-	// then take a key of the frame, so the checks start again. The next settle has no
-	// commit left, and the next plan does not wait again.
+	// A plan that waits releases the lock, and a handoff can then take a key of the
+	// frame, so the checks start again. The next plan does not wait again.
 	for waits := -1; waits != w.lock.waits; {
 		waits = w.lock.waits
 		if err := w.prepareGroups(ctx, fr, skip); err != nil {
@@ -359,11 +349,10 @@ func (w *Writer) writeGroups(
 	if !w.autoCommit {
 		return fr, partial, nil
 	}
-	_, skipped, err = w.commitGroups(ctx, skip)
-	if err != nil && !waitEnded(err) {
+	if _, skipped, err = w.commitGroups(ctx, skip); err != nil {
 		return Frame{}, false, err
 	}
-	return fr, partial || skipped, err
+	return fr, partial || skipped, nil
 }
 
 // prepareGroups claims the free keys of fr, checks fr, settles each group, and plans
@@ -386,9 +375,7 @@ func (w *Writer) prepareGroups(
 		}
 	}
 	for _, g := range w.groups {
-		if err := g.settle(ctx); waitEnded(err) {
-			return err
-		} else if err != nil {
+		if err := g.settle(ctx); err != nil {
 			return w.fail(err)
 		}
 	}
