@@ -121,12 +121,12 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 		return err
 	}
 	var frames <-chan framer.Frame
-	defer func() { r.mark(l.drop(frames)) }()
+	defer func() { r.mark(r.unsent(l.drop(frames))) }()
 	if err := r.catchUpUntilShort(ctx, l); err != nil {
 		return err
 	}
 	frames, dropped := l.forward()
-	r.mark(dropped)
+	r.mark(r.unsent(dropped))
 	if err := r.catchUp(ctx, l); err != nil {
 		return err
 	}
@@ -178,7 +178,7 @@ func (r *reader) catchUp(ctx context.Context, l *live) error {
 			f.channels,
 			telem.TimeRange{Start: r.sent[f.index.Key()], End: telem.TimeStampMax},
 			func(fr framer.Frame) error {
-				r.mark(l.take())
+				r.mark(r.unsent(l.take()))
 				k := newKeyed(fr)
 				// A later value of a marked channel would move the reader past its
 				// earlier ones.
@@ -205,10 +205,10 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 	// Marking every flow first keeps the marks of a frame that fails to send.
 	var (
 		k = newKeyed(fr)
-		m = make(marks)
+		a = make(arrivals)
 	)
-	m.markUnindexed(r.engine.flows, k)
-	r.mark(m)
+	a.add(r.engine.flows, k)
+	r.mark(r.unsent(a))
 	for _, f := range r.engine.flows {
 		if err := r.sendLive(ctx, f, k); err != nil {
 			return err
@@ -221,6 +221,10 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 	}
 	return r.maybeCheckpoint(ctx)
 }
+
+// unsent returns the channels of a whose values in a only storage can send, by the
+// positions of r.
+func (r *reader) unsent(a arrivals) marks { return a.unsent(r.sent, r.values) }
 
 // mark marks the channels in m.
 func (r *reader) mark(m marks) {
