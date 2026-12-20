@@ -425,9 +425,10 @@ Console, in both themes, before code review, and adds its locked rule to
     picked. Filled and empty show the state. Lost data draws at rest, and a stale,
     unknown, or deleted badge shows it, at the middle of a line. Line gray replaced the
     user's color and gave gray two meanings, at rest and lost. A part that never takes
-    the user's color, such as a lamp, may rest in gray, and the ISO set keeps its own
-    rule, a gray fill while on. A badge on each line of a lost channel adds marks to a
-    busy schematic, and that trade is real.
+    the user's color, such as a lamp, may rest in gray. The ISO set follows the same
+    rule (locked 2026-12-20): its gray fill while on came from drawings in plain ink,
+    and it clashed once the outline took the user's color. A badge on each line of a
+    lost channel adds marks to a busy schematic, and that trade is real.
 11. **One channel drives a line's flow** (locked 2026-12-17). Its data type alone says
     whether it is a state or a rate, so the form asks for one channel and no kind. Two
     bindings, `active` and `rate`, let a state gate a measured rate on one line. They

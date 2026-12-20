@@ -103,6 +103,66 @@ def _assert_authority_change(
 
 @pytest.mark.framer
 @pytest.mark.writer
+class TestWriteTime:
+    """The time of a write, against a live Core. No index channel is named time."""
+
+    def test_writer_with_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a write in the index channel of the writer."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, [idx.key, data.key]) as w:
+            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
+
+    def test_writer_without_index(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a write in the index channel of a data channel when
+        the writer opens on the data channel alone."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, data.key) as w:
+            w.write({"time": stamps, data.key: [1.0, 2.0, 3.0]})
+            w.commit()
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+        assert list(data.read(sy.TimeRange.MAX)) == [1.0, 2.0, 3.0]
+
+    def test_two_indexes(self, client: sy.Synnax) -> None:
+        """Should store one time in the index channel of each channel of a write."""
+        idx_a, a = create_indexed(client, sy.DataType.FLOAT64)
+        idx_b, b = create_indexed(client, sy.DataType.FLOAT64)
+        stamps = seconds_linspace(1, count=2)
+        with client.open_writer(1 * sy.TimeSpan.SECOND, [a.key, b.key]) as w:
+            w.write({"time": stamps, a.key: [1.0, 2.0], b.key: [3.0, 4.0]})
+            w.commit()
+        assert list(idx_a.read(sy.TimeRange.MAX)) == stamps
+        assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
+
+    def test_one_call(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time of a one-call write that names no index channel."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+
+    def test_one_call_dataframe(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should store the time column of a DataFrame in a one-call write."""
+        idx, data = indexed_pair
+        stamps = seconds_linspace(1, count=2)
+        client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
+        assert list(idx.read(sy.TimeRange.MAX)) == stamps
+
+
+@pytest.mark.framer
+@pytest.mark.writer
 class TestWriter:
     def test_basic_write(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -446,7 +506,7 @@ class TestWriter:
         """Should raise a validation error when writing timestamps that are out of
         order"""
         time_ch, data_ch = indexed_pair
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             with client.open_writer(
                 start=sy.TimeSpan.SECOND,
                 channels=[time_ch.key, data_ch.key],
@@ -976,9 +1036,9 @@ class TestAsyncWriter:
         w = await client.open_async_writer(sy.TimeSpan.SECOND, indexed_pair)
         await w.write({idx.key: 5 * sy.TimeSpan.SECOND, data.key: 1.0})
         await _write_one(w, idx, data)
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             await w.commit()
-        with pytest.raises(sy.ValidationError, match="must not be before"):
+        with pytest.raises(sy.ValidationError, match="must be after"):
             await w.close()
 
     async def test_err_on_unauthorized(
@@ -1047,6 +1107,7 @@ class _WriterServer:
         self._codec = FrameCodec()
         self._codec.update(keys=[1], data_types=[sy.DataType.FLOAT64])
         self.written: list[float] = []
+        self.frames: list[FramePayload] = []
         self.commands: list[dict[str, Any]] = []
         self.rejected = asyncio.Event()
         self.closed = asyncio.Event()
@@ -1059,11 +1120,13 @@ class _WriterServer:
         self.closed.set()
 
     async def _serve(self, ws: ServerConnection) -> None:
-        await self._send(ws, {"type": "open"})
+        # A blocking client reads a payload in every message.
+        await self._send(ws, {"type": "open", "payload": self._response(0)})
         async for msg in ws:
             assert isinstance(msg, bytes)
             if msg[0] == HIGH_PERF_SPECIAL_CHAR:
                 frame = self._codec.decode(msg, offset=1)
+                self.frames.append(frame)
                 values = frame.series[0].to_numpy().tolist()
                 self.written.extend(values)
                 if min(values) < 0:
@@ -1092,6 +1155,7 @@ class _WriterServer:
             "end": len(self.written),
             "err": {"type": "nil" if error is None else "unknown", "data": error},
             "authorized": True,
+            "clocks": [9] if command == 0 else None,
         }
 
     async def _send(self, ws: ServerConnection, msg: dict[str, Any]) -> None:
@@ -1180,6 +1244,42 @@ class TestAsyncWriterLoop:
             ([1], [5]),
             ([1], [6]),
         ]
+
+    async def test_time(self) -> None:
+        """Should send the time of a write under the clock in the reply to the open,
+        with no retrieve of a channel named time."""
+        unary = SlowUnaryClient()
+        async with (
+            _serve_writer(unary=unary) as (client, server),
+            await client.open_async_writer(channels=1) as w,
+        ):
+            await w.write({"time": [5, 6], 1: [1.0, 2.0]})
+            await w.commit()
+        assert unary.answers == [True]
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
+        assert frame.series[1].to_numpy().astype("int64").tolist() == [5, 6]
+
+    async def test_time_of_a_blocking_writer(self) -> None:
+        """Should send the time of a write under the clock in the reply to the open."""
+
+        def write(client: sy.framer.Client) -> None:
+            with client.open_writer(channels=1) as w:
+                w.write({"time": [5], 1: [1.0]})
+                w.commit()
+
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(write, client)
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
+
+    async def test_time_of_one_call(self) -> None:
+        """Should leave the time out of the channels that a one-call write opens."""
+        async with _serve_writer() as (client, server):
+            await asyncio.to_thread(lambda: client.write(5, {"time": [5], 1: [1.0]}))
+        assert server.commands[0]["config"]["keys"] == [1]
+        (frame,) = server.frames
+        assert frame.keys == [1, 9]
 
     async def test_slow_reply(self) -> None:
         """Should keep the event loop running while the Core commits. The server shares

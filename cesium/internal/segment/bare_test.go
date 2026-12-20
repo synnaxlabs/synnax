@@ -59,7 +59,9 @@ var _ = Describe("Bare", func() {
 			{2*segment.BlockSize + 1, blocks},
 		} {
 			stored := make([]byte, r[1]-r[0])
-			Expect(com.ReadStored(f, stored, int64(r[0]))).To(Succeed())
+			Expect(
+				segment.NewReader(nil).ReadStored(f, com, stored, int64(r[0])),
+			).To(Succeed())
 			Expect(stored).To(Equal(stream[r[0]:r[1]]), "range %v", r)
 			checked := make([]byte, r[1]-r[0])
 			Expect(segment.NewReader(segment.NewCache(4)).Read(

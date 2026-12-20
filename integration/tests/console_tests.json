@@ -71,6 +71,66 @@
       ]
     },
     {
+      "sequence_name": "collaboration",
+      "independent": true,
+      "tests": [
+        { "case": "console/collaboration/schematic_undo" },
+        { "case": "console/collaboration/schematic_drag" },
+        { "case": "console/collaboration/schematic_three_consoles" },
+        { "case": "console/collaboration/schematic_silent_link" },
+        { "case": "console/collaboration/arc_text" },
+        { "case": "console/collaboration/table_cells" }
+      ]
+    },
+    {
+      "sequence_name": "slow_link",
+      "sequence_order": "asynchronous",
+      "pool_size": 3,
+      "independent": true,
+      "tests": [
+        {
+          "case": "console/collaboration/schematic_undo",
+          "name": "schematic_undo_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/collaboration/schematic_drag",
+          "name": "schematic_drag_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/collaboration/arc_text",
+          "name": "arc_text_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/collaboration/table_cells",
+          "name": "table_cells_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/schematic/set_output",
+          "name": "set_output_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/table/table_lifecycle",
+          "name": "table_lifecycle_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/channel/calculated_channels",
+          "name": "calculated_channels_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        },
+        {
+          "case": "console/user/login_logout",
+          "name": "login_logout_slow_link",
+          "parameters": { "round_trip_ms": 300 }
+        }
+      ]
+    },
+    {
       "sequence_name": "channel",
       "sequence_order": "asynchronous",
       "pool_size": 3,
@@ -115,6 +175,7 @@
       "independent": true,
       "tests": [
         { "case": "console/cluster/connection_lifecycle" },
+        { "case": "console/cluster/silent_link" },
         { "case": "console/cluster/login_forms" }
       ]
     },
