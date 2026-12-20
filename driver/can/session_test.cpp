@@ -585,7 +585,7 @@ TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
     ASSERT_EQ(
         this->statuses.last().description,
-        "There is no can0. The Driver finds these CAN interfaces: vcan0."
+        "There is no can0. The Driver found these CAN interfaces: vcan0."
     );
     this->backend->fail(x::errors::NIL);
     this->clock.advance(250 * x::telem::MILLISECOND);
@@ -594,7 +594,7 @@ TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
     ASSERT_EQ(
         this->statuses.last().description,
-        "can0 is gone. The Driver finds these CAN interfaces: vcan0."
+        "can0 is gone. The Driver found these CAN interfaces: vcan0."
     );
 }
 

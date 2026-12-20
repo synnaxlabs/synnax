@@ -980,7 +980,9 @@ TEST_F(SocketCANList, ListsNothingWithNoCANInterface) {
 /// @brief it should fail when it cannot read the network interfaces.
 TEST_F(SocketCANList, FailsWithNoNetworkInterfaces) {
     std::filesystem::remove_all(this->sys / "class");
-    ASSERT_OCCURRED_AS_P(list(this->sys), transport::CRITICAL_ERROR);
+    const auto err = list(this->sys).second;
+    ASSERT_OCCURRED_AS(err, transport::CRITICAL_ERROR);
+    ASSERT_EQ(err.data(), "failed to read `/sys/class/net`: No such file or directory");
 }
 
 /// @brief it should list the virtual interface of the host, with no product name and

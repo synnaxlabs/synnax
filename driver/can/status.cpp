@@ -42,14 +42,14 @@ found_text(const std::pair<std::vector<Interface>, x::errors::Error> &found) {
     if (err)
         return "The Driver cannot list the CAN interfaces of its host: " + err.data() +
                ".";
-    if (interfaces.empty()) return "The Driver finds no CAN interfaces.";
+    if (interfaces.empty()) return "The Driver found no CAN interfaces.";
     std::string names;
     for (const auto &iface: interfaces) {
         if (!names.empty()) names += ", ";
         names += name_of(iface);
         if (iface.product.has_value()) names += " (" + *iface.product + ")";
     }
-    return "The Driver finds these CAN interfaces: " + names + ".";
+    return "The Driver found these CAN interfaces: " + names + ".";
 }
 
 /// @returns a status of bus that says it is closed.

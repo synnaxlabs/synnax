@@ -702,7 +702,7 @@ list(const std::filesystem::path &sys) {
     const auto failed = [](const std::error_code &ec) {
         return transport::error(
             transport::CRITICAL_ERROR,
-            "failed to list the network interfaces",
+            "failed to read `/sys/class/net`",
             ec
         );
     };

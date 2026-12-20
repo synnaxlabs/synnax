@@ -187,19 +187,19 @@ TEST(BusStatus, DescribesMissingAdapter) {
             .state = synnax::can::bus::STATE_ADAPTER_MISSING,
             .variant = synnax::status::VARIANT_WARNING,
             .message = "Adapter not found",
-            .description = "There is no can0. The Driver finds these CAN interfaces: "
+            .description = "There is no can0. The Driver found these CAN interfaces: "
                            "can1 (PCAN-USB FD), vcan0.",
         }
     );
     EXPECT_FALSE(s.details.connected);
 }
 
-/// @brief it should say that the Driver finds no interfaces on a host with none.
+/// @brief it should say that the Driver found no interfaces on a host with none.
 TEST(BusStatus, DescribesMissingAdapterOnHostWithNoInterfaces) {
     const x::errors::Error err(MISSING_ERROR, "There is no can0.");
     EXPECT_EQ(
         failed_status(bus(), err, {}).description,
-        "There is no can0. The Driver finds no CAN interfaces."
+        "There is no can0. The Driver found no CAN interfaces."
     );
 }
 
@@ -208,12 +208,12 @@ TEST(BusStatus, DescribesMissingAdapterWhenListFails) {
     const x::errors::Error err(MISSING_ERROR, "There is no can0.");
     const x::errors::Error list_err(
         transport::CRITICAL_ERROR,
-        "failed to list the network interfaces: Permission denied"
+        "failed to read `/sys/class/net`: Permission denied"
     );
     EXPECT_EQ(
         failed_status(bus(), err, {{}, list_err}).description,
         "There is no can0. The Driver cannot list the CAN interfaces of its host: "
-        "failed to list the network interfaces: Permission denied."
+        "failed to read `/sys/class/net`: Permission denied."
     );
 }
 

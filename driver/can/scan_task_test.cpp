@@ -111,15 +111,12 @@ TEST(ScanTask, ListsNoInterfaces) {
 TEST(ScanTask, ListFailed) {
     Fixture f;
     f.backend->fail_list(
-        x::errors::Error(
-            transport::CRITICAL_ERROR,
-            "failed to list the network interfaces"
-        )
+        x::errors::Error(transport::CRITICAL_ERROR, "failed to read `/sys/class/net`")
     );
     const auto status = f.exec(LIST_INTERFACES_CMD_TYPE);
     ASSERT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     ASSERT_EQ(status.message, "Failed to list CAN interfaces");
-    ASSERT_EQ(status.description, "failed to list the network interfaces");
+    ASSERT_EQ(status.description, "failed to read `/sys/class/net`");
     ASSERT_TRUE(status.details.running);
     ASSERT_EQ(status.details.cmd, "cmd");
     ASSERT_FALSE(status.details.data.has_value());

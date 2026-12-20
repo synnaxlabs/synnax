@@ -72,11 +72,11 @@ describe("can.Client", () => {
       const driver = await createDriver({
         variant: "error",
         message: "Failed to list CAN interfaces",
-        description: "failed to list the network interfaces: Permission denied",
+        description: "failed to read `/sys/class/net`: Permission denied",
       });
       await expect(client.can.listInterfaces(driver.rack)).rejects.toMatchObject({
         message: "Failed to list CAN interfaces",
-        description: "failed to list the network interfaces: Permission denied",
+        description: "failed to read `/sys/class/net`: Permission denied",
       });
       await driver.answered;
     });
