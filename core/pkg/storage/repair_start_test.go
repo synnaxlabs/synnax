@@ -518,6 +518,88 @@ var _ = Describe("A start on damaged time-series files", func() {
 			))
 			Expect(damaged()).To(BeEmpty())
 		})
+
+		Context("When every head and log of an earlier conversion is lost", func() {
+			var before map[cesium.ChannelKey][]byte
+			// lose converts the old files of a new data directory, undoes the update as
+			// an older Core does, and removes every head and log of the conversion. The
+			// metadata store keeps the identity of the conversion when held is true.
+			lose := func(ctx context.Context, held bool) {
+				GinkgoHelper()
+				dir = newDataDir()
+				createOld(ctx, dir, "0.62.0")
+				writeOld(dir, 1, indexCh.Key, dataCh.Key)
+				l, closeLayer := MustSucceed2(openOnLog(
+					ctx,
+					storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+				))
+				before = MustSucceed(samplesOf(ctx, l))
+				if !held {
+					Expect(l.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+				}
+				Expect(closeLayer()).To(Succeed())
+				writeFile(filepath.Join(dir, "VERSION"), "0.62.1")
+				for name := range files() {
+					if ext := path.Ext(name); ext == ".head" || ext == ".log" {
+						Expect(os.Remove(filepath.Join(dir, "cesium", name))).
+							To(Succeed())
+					}
+				}
+			}
+
+			It("Should convert again when the metadata store holds no identity, and "+
+				"move the files of the conversion aside", func(ctx SpecContext) {
+				lose(ctx, false)
+				l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
+					Dirname:      dir,
+					Version:      "0.63.0",
+					ErrorHandler: h.handle,
+				}))
+				Expect(l.TS.Identity().Converted).To(BeTrue())
+				Expect(samplesOf(ctx, l)).To(Equal(before))
+				Expect(closeLayer()).To(Succeed())
+				Expect(h.all()).To(ContainElement(markedBy(storage.ErrConverted)))
+				Expect(files()).To(HaveKey(MatchRegexp(`^[0-9]+/.+\.undone$`)))
+				Expect(damaged()).To(BeEmpty())
+			})
+
+			It("Should refuse the start when the metadata store holds the identity of "+
+				"the conversion, and remove no file", func(ctx SpecContext) {
+				lose(ctx, true)
+				lost := files()
+				Expect(openOnLog(ctx, storage.LayerConfig{
+					Dirname:      dir,
+					Version:      "0.63.0",
+					ErrorHandler: h.handle,
+				})).Error().To(And(
+					MatchError(HavePrefix("Update to Core 0.63.0 failed")),
+					MatchError(ContainSubstring("run `synnax repair`")),
+				))
+				// The undo of the update sets aside the files of the conversion.
+				after := files()
+				for name := range lost {
+					Expect(after).To(Or(HaveKey(name), HaveKey(HavePrefix(name+"."))))
+				}
+				Expect(h.all()).To(BeEmpty())
+			})
+		})
+	})
+
+	It("Should refuse files whose heads and logs are lost when no update converts, "+
+		"even when the metadata store holds no identity", func(ctx SpecContext) {
+		record(ctx, 0)
+		for name := range files() {
+			if ext := path.Ext(name); ext == ".head" || ext == ".log" {
+				Expect(os.Remove(filepath.Join(dir, "cesium", name))).To(Succeed())
+			}
+		}
+		lost := files()
+		Expect(start(ctx, false)).Error().To(And(
+			markedBy(cesium.ErrHeadsLost),
+			MatchError(ContainSubstring("run `synnax repair`")),
+		))
+		Expect(files()).To(Equal(lost))
+		Expect(h.all()).To(BeEmpty())
 	})
 
 	It("Should open with the same samples after a power loss at each sync of the "+

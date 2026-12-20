@@ -418,8 +418,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// a person starts it.
 	corrupt := errors.Is(err, cesium.ErrCorrupt) && !errors.Is(err, cesium.ErrHeadsLost)
 	switch {
-	case held == 0 && update.converts() &&
-		(corrupt || errors.Is(err, cesium.ErrIdentity)):
+	// With no identity held, no Core served the files of the pointer log, and the old
+	// files hold every sample, so a conversion again loses nothing.
+	case held == 0 && update.converts() && (errors.Is(err, cesium.ErrCorrupt) ||
+		errors.Is(err, cesium.ErrIdentity)):
 		ts, err = convertAgain(ctx, cfg, tsFS, l.KV)
 	case corrupt && *cfg.UpdateDisabled:
 		err = errors.Wrap(err, damageRefusal)

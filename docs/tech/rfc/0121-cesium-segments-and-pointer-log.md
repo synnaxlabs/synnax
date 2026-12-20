@@ -1320,7 +1320,9 @@ Core reports that error and opens. The identity refusal (§9.0) is its own error
 Core never repairs past it. The Core also refuses a root whose heads and logs are all
 lost, as that repair sets aside every segment file and opens an empty database: the
 refusal changes no file and names the two ways on, to put the `.head` and `.log` files
-back or to run `synnax repair`. Cesium does not panic.
+back or to run `synnax repair`. The one exception is a converting update whose metadata
+store held no identity: it converts again, as the old files hold every sample. Cesium
+does not panic.
 
 | Fault                                                                                         | What the engine sees                                                                                              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
