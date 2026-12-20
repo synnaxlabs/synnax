@@ -195,8 +195,8 @@ func (u *Request) SetBase(base BaseRequest) {
 type ReadEntry struct {
 	servicebus.BaseReadEntry
 	// Requests are the requests that ask the device to send. The task sends one at a
-	// time, and waits for a message of the entry before it sends the next. Empty when
-	// the device sends on its own.
+	// time, and waits for a message of the entry, or for 100 ms, before it sends the
+	// next. Empty when the device sends on its own.
 	Requests []Request `json:"requests" msgpack:"requests"`
 }
 

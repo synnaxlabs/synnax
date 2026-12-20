@@ -96,8 +96,8 @@ Request parse_request(x::json::Parser parser);
 /// @brief ReadEntry reads the messages of one device on a CAN bus.
 struct ReadEntry : public ::synnax::bus::BaseReadEntry {
     /// @brief requests are the requests that ask the device to send. The task sends one
-    /// at a time, and waits for a message of the entry before it sends the next. Empty
-    /// when the device sends on its own.
+    /// at a time, and waits for a message of the entry, or for 100 ms, before it sends
+    /// the next. Empty when the device sends on its own.
     std::vector<Request> requests = {};
 
     static ReadEntry parse(x::json::Parser parser);

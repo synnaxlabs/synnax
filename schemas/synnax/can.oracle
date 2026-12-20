@@ -66,8 +66,8 @@ ReadEntry struct extends bus.BaseReadEntry {
     requests Request[] = [] {
         @doc value """
             are the requests that ask the device to send. The task sends one at a time,
-            and waits for a message of the entry before it sends the next. Empty when
-            the device sends on its own.
+            and waits for a message of the entry, or for 100 ms, before it sends the
+            next. Empty when the device sends on its own.
         """
     }
 
