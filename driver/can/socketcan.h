@@ -10,11 +10,13 @@
 #pragma once
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -44,6 +46,13 @@ std::pair<std::optional<Link>, x::errors::Error> link(const std::string &name);
 /// @returns 0, or the errno of the kernel, such as EPERM with no privilege. The
 /// interface stays down when the adapter does not start again.
 int restart(int index);
+
+/// @brief lists the CAN network interfaces in the sysfs tree at sys, in the order of
+/// their indexes. It gives the product name and the serial number of each interface on
+/// a USB adapter.
+/// @returns transport::CRITICAL_ERROR when it cannot read the network interfaces.
+std::pair<std::vector<Interface>, x::errors::Error>
+list(const std::filesystem::path &sys);
 
 /// @brief LINK_PERIOD is how often a port reads the state and the error counters of its
 /// interface.
@@ -77,6 +86,10 @@ class Backend final : public can::Backend {
 
 public:
     explicit Backend(Calls calls = {});
+
+    /// @brief lists the CAN network interfaces of the host, up or down, as list does
+    /// on /sys.
+    std::pair<std::vector<Interface>, x::errors::Error> list() override;
 
     /// @brief opens a socket on the interface of bus, after check passes on the
     /// interface. The socket reads frames of the CAN FD size when bus has CAN FD.

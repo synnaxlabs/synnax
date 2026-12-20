@@ -578,15 +578,24 @@ TEST_F(SessionsTest, DropsReportOfReleasedSessionAfterNextOpens) {
 /// connected once the adapter is back.
 TEST_F(SessionsTest, ReportsMissingAdapterUntilItIsBack) {
     this->backend->fail(x::errors::Error(MISSING_ERROR, "There is no can0."));
+    this->backend->set_interfaces({{
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "vcan0"},
+    }});
     const auto session = this->acquire();
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
-    ASSERT_EQ(this->statuses.last().description, "There is no can0.");
+    ASSERT_EQ(
+        this->statuses.last().description,
+        "There is no can0. The Driver finds these CAN interfaces: vcan0."
+    );
     this->backend->fail(x::errors::NIL);
     this->clock.advance(250 * x::telem::MILLISECOND);
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Connected");
     this->backend->push({.err = x::errors::Error(MISSING_ERROR, "can0 is gone.")});
     ASSERT_EVENTUALLY_EQ(this->statuses.last().message, "Adapter not found");
-    ASSERT_EQ(this->statuses.last().description, "can0 is gone.");
+    ASSERT_EQ(
+        this->statuses.last().description,
+        "can0 is gone. The Driver finds these CAN interfaces: vcan0."
+    );
 }
 
 /// @brief it should return an error from each read and send while the controller is

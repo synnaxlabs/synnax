@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -122,11 +123,28 @@ public:
     virtual void close() = 0;
 };
 
-/// @brief Backend opens the interfaces of one kind of CAN adapter, such as SocketCAN.
-/// It is safe for concurrent use.
+/// @brief Interface is an interface that a backend finds on the host.
+struct Interface {
+    /// @brief adapter is the adapter of a bus that opens the interface.
+    synnax::can::bus::Adapter adapter;
+    /// @brief product is the product name of the adapter, such as its USB product
+    /// string. It is absent when the backend gives none.
+    std::optional<std::string> product;
+    /// @brief serial is the serial number of the adapter. It is absent when the
+    /// backend gives none.
+    std::optional<std::string> serial;
+};
+
+/// @brief Backend finds and opens the interfaces of one kind of CAN adapter, such as
+/// SocketCAN. It is safe for concurrent use.
 class Backend {
 public:
     virtual ~Backend() = default;
+
+    /// @brief lists the interfaces that the host has now, in the order that the host
+    /// gives them. It opens and changes no interface.
+    /// @returns transport::CRITICAL_ERROR when the host cannot list them.
+    virtual std::pair<std::vector<Interface>, x::errors::Error> list() = 0;
 
     /// @brief opens the interface of the adapter of bus. The port reads no frames until
     /// its filters are set.
