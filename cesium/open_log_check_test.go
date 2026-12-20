@@ -203,7 +203,8 @@ func writeLogStamp(ctx context.Context, db *cesium.DB) {
 			testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 		),
 	}))
-	MustSucceed2(w.Write(ctx, telem.UnaryFrame(1, telem.NewSeriesSecondsTSV(10)), nil))
+	fr := telem.UnaryFrame(cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(10))
+	MustSucceed2(w.Write(ctx, fr, nil))
 	MustSucceed2(w.Commit(ctx, nil))
 	Expect(w.Close(ctx)).To(Succeed())
 }
