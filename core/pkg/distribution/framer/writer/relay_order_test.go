@@ -294,9 +294,29 @@ var _ = Describe("The relay of an auto commit session", func() {
 		Eventually(ctx, db.writes.Outlet()).Should(Receive())
 		Eventually(ctx, bWrites).Should(Receive(BeTrue()))
 		expectSeries(next(ctx), data, telem.NewSeriesV[int64](2, 3))
-		Expect(b.Close()).To(Succeed())
+		// The handoff of b to data can commit the stamps 11 and 12 that the failed
+		// write of clock stored, or the close of clock can drop them first. Either
+		// way b keeps a sample only at a stamp, and drops none in silence.
+		closed := make(chan error, 1)
+		go func() { closed <- b.Close() }()
+		var closeErr error
+		Eventually(ctx, closed).Should(Receive(&closeErr))
 		Expect(c.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
+		read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+		stored := make([]int64, 0, read.Len())
+		for _, series := range read.Series {
+			stored = append(stored, series.Unmarshal[int64]()...)
+		}
+		if closeErr == nil {
+			Expect(stored).To(Equal([]int64{1, 2, 3}))
+		} else {
+			Expect(closeErr).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring("count 2")),
+			))
+			Expect(stored).To(Equal([]int64{1}))
+		}
 	})
 
 	It("Should let a write that waits for a leased channel go on while the session "+

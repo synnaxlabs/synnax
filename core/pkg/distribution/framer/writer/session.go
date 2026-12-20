@@ -63,6 +63,9 @@ type session struct {
 	// releaseStored releases the hold of the session on its stored channels against a
 	// delete.
 	releaseStored func()
+	// onDropped gets the samples that the session drops at a close after its client is
+	// gone.
+	onDropped func(error)
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
@@ -130,6 +133,7 @@ func (s *Service) newSession(
 		aligner:         leased.aligner,
 		release:         leased.release,
 		releaseStored:   releaseStored,
+		onDropped:       s.cfg.ErrorHandler,
 		lacks:           g.lacks,
 		autoIndex:       autoIndex,
 		writes:          s.cfg.Writes,
@@ -155,10 +159,7 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		// A panic in run that the caller recovers still closes the writer.
 		defer func() {
 			stop()
-			err = s.close(
-				context.WithoutCancel(ctx),
-				errors.Combine(err, s.takeSyncErr()),
-			)
+			err = s.close(ctx, errors.Combine(err, s.takeSyncErr()))
 		}()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
@@ -171,8 +172,10 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 // wait on the persist of the close. Of the other sessions of a session with own
 // writers, only one that locks the entry of a clock that an own writer writes waits on
 // it. It returns the first error of the session or of its Cesium writers, and
-// otherwise cause.
-func (s *session) close(ctx context.Context, cause error) error {
+// otherwise cause. When flowCtx ended, the client is gone and gets no error, so close
+// also passes the samples that the Cesium writers dropped to onDropped.
+func (s *session) close(flowCtx context.Context, cause error) error {
+	ctx := context.WithoutCancel(flowCtx)
 	unlock := lockEntries(s.ws)
 	lost := s.lost()
 	var err error
@@ -185,7 +188,11 @@ func (s *session) close(ctx context.Context, cause error) error {
 	if s.release != nil {
 		s.release()
 	}
-	err = errors.Combine(s.err, errors.Join(err, closeOwn(ctx, s.ws, lost)))
+	err = errors.Join(err, closeOwn(ctx, s.ws, lost))
+	if flowCtx.Err() != nil {
+		s.reportDropped(err)
+	}
+	err = errors.Combine(s.err, err)
 	// The clock holds outlast closeOwn, so a session that opens on a clock meanwhile
 	// joins its entry, and its sync of the clock waits for these writers to close.
 	s.controls.releaseClocks(s.ws)
@@ -194,6 +201,24 @@ func (s *session) close(ctx context.Context, cause error) error {
 		return err
 	}
 	return cause
+}
+
+// reportDropped passes each cesium.ErrSamplesDropped member of err to onDropped, in
+// one join.
+func (s *session) reportDropped(err error) {
+	members := errors.UnwrapMulti(err)
+	if members == nil {
+		members = []error{err}
+	}
+	var dropped []error
+	for _, member := range members {
+		if errors.Is(member, cesium.ErrSamplesDropped) {
+			dropped = append(dropped, member)
+		}
+	}
+	if len(dropped) > 0 {
+		s.onDropped(errors.Join(dropped...))
+	}
 }
 
 // lost returns, at the position of each handle of the session, every key of the handle

@@ -736,7 +736,7 @@ func (w *logWriter) writeKeys(ctx context.Context, fr Frame) (Frame, bool, error
 // until a sync makes the commits before first durable, and that sync waits for their
 // stamps. With no such commit pending, the pin goes at once.
 func (w *logWriter) takeClock(ctx context.Context, first telem.TimeStamp) error {
-	w.dropHeld()
+	w.dropHeld(droppedAtTake)
 	lk := w.clockKey
 	if !w.unstored {
 		if err := w.st.TakeClock(ctx, first, uint8(lk.code)); err != nil {
@@ -1634,7 +1634,7 @@ func (w *logWriter) handTo(
 // it sends on the channel of SyncDue of to, as a commit does.
 func (w *logWriter) giveClock(to *logWriter) {
 	if lk := to.clockKey; lk != nil {
-		to.dropHeld()
+		to.dropHeld(droppedAtTake)
 		to.keys = slices.Insert(to.keys, 0, lk)
 		to.byKey[to.clock] = lk
 		to.stamps, to.clockKey = nil, nil
@@ -1686,7 +1686,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 			lk.w.PutBack()
 		}
 		lk.ranges, lk.asked, lk.dropped, lk.unplaced = lk.ranges[:0], 0, 0, 0
-		dropped = appendDropped(dropped, lk.ch.Key, n)
+		dropped = appendDropped(dropped, lk, n, droppedAtMove)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -2207,7 +2207,7 @@ func (w *logWriter) commitAsked(ctx context.Context) error {
 	if asks {
 		_, _, err = w.commit(ctx, nil)
 	}
-	w.dropHeld()
+	w.dropHeld(droppedAtClose)
 	return err
 }
 
@@ -2257,10 +2257,10 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 
 // dropHeld drops the samples that a writer that does not write its clock holds, and
 // reports to the error handler the samples that a commit asked to store.
-func (w *logWriter) dropHeld() {
+func (w *logWriter) dropHeld(when string) {
 	var dropped []error
 	for _, lk := range w.keys {
-		dropped = appendDropped(dropped, lk.ch.Key, w.askedSamples(lk))
+		dropped = appendDropped(dropped, lk, w.askedSamples(lk), when)
 		lk.dropped, lk.unplaced = 0, 0
 	}
 	w.putBack()
@@ -2268,16 +2268,28 @@ func (w *logWriter) dropHeld() {
 	w.keepDropped(dropped)
 }
 
-// appendDropped appends to dropped an ErrSamplesDropped for the n samples of key that a
-// commit asked to store, when n is not zero.
-func appendDropped(dropped []error, key ChannelKey, n uint32) []error {
+// Each drop says what the caller must do before the event that dropped the samples.
+const (
+	droppedAtClose = "write and commit those timestamps before you close this writer"
+	droppedAtMove  = "the channel moved to another writer first; write and commit " +
+		"those timestamps before the channel moves"
+	droppedAtTake = "this writer took the index first; write and commit those " +
+		"timestamps before this writer writes the index"
+)
+
+// appendDropped appends to dropped an ErrSamplesDropped for the n samples of lk that a
+// commit asked to store, when n is not zero. when is one of the dropped constants.
+func appendDropped(dropped []error, lk *logKey, n uint32, when string) []error {
 	if n == 0 {
 		return dropped
 	}
-	return append(
-		dropped,
-		channel.Wrap(key, errors.Wrapf(ErrSamplesDropped, "count %d", n)),
-	)
+	return append(dropped, newUnstamped(
+		lk.ch.Key,
+		lk.ch.Index,
+		"dropped samples with no timestamps",
+		n,
+		when,
+	))
 }
 
 // keepDropped keeps the errors of dropped, one for each key, for Close to return.

@@ -10,9 +10,9 @@
 package framer_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -75,17 +75,23 @@ var _ = Describe("Values written before their stamps", func() {
 	}
 
 	It("Should return the count of the values on the Close of a writer of data "+
-		"when no writer of the index writes stamps", func(ctx SpecContext) {
-		_, data := create(ctx)
+		"when no writer of the index writes stamps, and what to do", func(ctx SpecContext) {
+		idx, data := create(ctx)
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 			Keys:           channel.Keys{data.Key()},
 			Start:          telem.SecondTS,
 			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(values(data.Key(), 40))).To(BeTrue())
-		Expect(w.Close()).To(SatisfyAll(
+		Expect(channelSvc.NameErrors(ctx, w.Close(), nil)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
-			MatchError(ContainSubstring("count 40")),
+			MatchError(fmt.Sprintf(
+				"channel %q: count 40: dropped samples with no timestamps in index "+
+					"channel %q: write and commit those timestamps before you close "+
+					"this writer",
+				data.Name,
+				idx.Name,
+			)),
 		))
 		Expect(stored(ctx, data.Key())).To(BeZero())
 	})
@@ -162,13 +168,9 @@ var _ = Describe("Values written before their stamps", func() {
 			dw, iw := open(data.Key(), text.Key()), open(idx.Key())
 			textAt := func(i int) string { return strconv.Itoa(i) + strings.Repeat("x", i%5) }
 			const count = 40
-			refused := 0
 			writeTo := func(w *framer.Writer, fr frame.Frame) {
 				GinkgoHelper()
-				ok, err := w.Write(fr)
-				if err != nil || !ok {
-					refused++
-				}
+				Expect(w.Write(fr)).To(BeTrue())
 			}
 			writeData := func(i int) {
 				writeTo(dw, frame.NewMulti(
@@ -203,32 +205,7 @@ var _ = Describe("Values written before their stamps", func() {
 				indexErr = iw.Close()
 				dataErr = dw.Close()
 			}
-			stored := func() int {
-				it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-					Keys:   channel.Keys{data.Key()},
-					Bounds: telem.TimeRangeMax,
-				}))
-				n := 0
-				for ok := it.SeekFirst() && it.Next(framer.IteratorAutoSpan); ok; ok = it.Next(
-					framer.IteratorAutoSpan,
-				) {
-					for _, s := range it.Value().Get(data.Key()).Series {
-						n += int(s.Len())
-					}
-				}
-				Expect(it.Close()).To(Succeed())
-				return n
-			}
-			n := stored()
-			for deadline := time.Now().Add(2 * time.Second); n < count &&
-				time.Now().Before(deadline); n = stored() {
-				time.Sleep(50 * time.Millisecond)
-			}
-			GinkgoWriter.Printf(
-				"RESULT bulk=%t dataClosesFirst=%t written=%d stored=%d "+
-					"refusedWrites=%d dataClose=%v indexClose=%v\n",
-				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr,
-			)
+			n := stored(ctx, data.Key())
 			// readsAtStamps expects each of the first n values at its own stamp, not
 			// only in its order.
 			readsAtStamps := func(n int) {
@@ -249,7 +226,7 @@ var _ = Describe("Values written before their stamps", func() {
 					Expect(it.Close()).To(Succeed())
 				}
 			}
-			Expect(indexErr).To(Succeed())
+			Expect(indexErr).ToNot(HaveOccurred())
 			// The data writer can close before the writes of the index reach storage,
 			// so its Close counts each value that it could not store.
 			if dataClosesFirst && n < count {
@@ -260,7 +237,7 @@ var _ = Describe("Values written before their stamps", func() {
 				readsAtStamps(n)
 				return
 			}
-			Expect(dataErr).To(Succeed())
+			Expect(dataErr).ToNot(HaveOccurred())
 			Expect(n).To(Equal(count))
 			readsAtStamps(n)
 		},

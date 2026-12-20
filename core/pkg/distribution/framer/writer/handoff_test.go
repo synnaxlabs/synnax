@@ -874,16 +874,18 @@ var _ = Describe("Writes across a handoff", func() {
 			if !autoCommit {
 				MustSucceed2(high.Commit())
 			}
-			Expect(high.Close()).To(Succeed())
+			Expect(high.Close()).To(SatisfyAll(
+				MatchError(cesium.ErrSamplesDropped),
+				MatchError(ContainSubstring("count 1")),
+				WithTransform(func(err error) cesium.ChannelKey {
+					chErr, _ := errors.AsType[cesium.ChannelError](err)
+					return chErr.Key
+				}, Equal(cesium.ChannelKey(keys[1]))),
+			))
 			Expect(low.Close()).To(Succeed())
 			Expect(storedValues(ctx, db, keys[1])).To(Equal([]int64{1}))
-			Eventually(ctx, reports).Should(Receive(SatisfyAll(
-				MatchError(cesium.ErrSamplesDropped),
-				MatchError(ContainSubstring(
-					"channel <"+strconv.Itoa(int(keys[1]))+">: count 1:",
-				)),
-			)))
-			Expect(reports).ToNot(Receive())
+			// Close returns the drop, so Cesium reports it to no other place.
+			Expect(reports).To(BeEmpty())
 		},
 		Entry("that commits each write", true),
 		Entry("that commits once", false),

@@ -234,13 +234,13 @@ func (w *idxWriter) persist() error {
 // ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
 // that a handoff or a take of the clock dropped. On the old layout they go to the error
 // handler of the DB in errors that wrap index.ErrDiscontinuous. A broken writer stores
-// none of them. On the pointer log layout, a
-// sample that Close drops streamed with an alignment that a later stamp of the clock
-// can take, and Close does not wait for the stamps of its commits against the stored
-// stamps of the clock. When they are still not durable after SyncClock, it takes back
-// the commits that no sync made durable, and returns an error. Close returns the error
-// that broke the writer, if any, joined with any error from the release. A second Close
-// returns the same error. Close calls SyncClock and reports its history changes on ctx.
+// none of them. On the pointer log layout, a sample that Close drops streamed with an
+// alignment that a later stamp of the clock can take, and Close does not wait for the
+// stamps of its commits against the stored stamps of the clock. When they are still not
+// durable after SyncClock, it takes back the commits that no sync made durable, and
+// returns an error. Close returns the error that broke the writer, if any, joined with
+// any error from the release. A second Close returns the same error. Close calls
+// SyncClock and reports its history changes on ctx.
 func (w *Writer) Close(ctx context.Context) error {
 	w.guard.check()
 	w.lock.Lock()

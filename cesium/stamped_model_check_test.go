@@ -259,7 +259,7 @@ var _ = Describe("Check: the samples of a writer of data against a clock that an
 		closeDB()
 		Expect(reports).To(BeEmpty())
 		if len(lost) == 0 {
-			Expect(closeErr).To(Succeed())
+			Expect(closeErr).ToNot(HaveOccurred())
 		} else {
 			Expect(closeErr).To(MatchError(index.ErrDiscontinuous))
 			Expect(droppedCounts(closeErr)).To(Equal(lost))

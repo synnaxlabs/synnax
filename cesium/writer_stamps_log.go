@@ -832,13 +832,19 @@ func (w *logWriter) writeData(
 }
 
 // earlyWrite is the bytes of the samples of one write that came before the first
-// sample of the writer had a place. off is the offset in each series of the bytes that
-// no piece placed yet, and left the number of those samples.
+// sample of the writer had a place, and left the number of those samples that no piece
+// placed yet.
 type earlyWrite struct {
-	keys   []*logKey
-	series []telem.Series
-	off    []int
-	left   uint32
+	keys []earlyKey
+	left uint32
+}
+
+// earlyKey is the bytes of one key of an earlyWrite. off is the offset of the bytes
+// that no piece placed yet.
+type earlyKey struct {
+	lk     *logKey
+	series telem.Series
+	off    int
 }
 
 // keepEarly keeps a copy of the bytes of the n samples of each series of whole that w
@@ -852,9 +858,7 @@ func (w *logWriter) keepEarly(keys []ChannelKey, whole []telem.Series, n uint32)
 		s := whole[i]
 		s.Data = slices.Clone(s.Data[w.cuts[i]:])
 		w.earlySize += int64(len(s.Data))
-		ew.keys = append(ew.keys, w.byKey[k])
-		ew.series = append(ew.series, s)
-		ew.off = append(ew.off, 0)
+		ew.keys = append(ew.keys, earlyKey{lk: w.byKey[k], series: s})
 	}
 	w.early = append(w.early, ew)
 }
@@ -882,7 +886,14 @@ func (w *logWriter) refuseEarly(ctx context.Context, fr Frame) error {
 			continue
 		}
 		size += int64(len(fr.RawSeriesAt(i).Data))
-		refused = appendDropped(refused, k, uint32(w.in.n))
+		refused = append(refused, newUnstamped(
+			k,
+			w.byKey[k].ch.Index,
+			"refused samples with no timestamps",
+			uint32(w.in.n),
+			"the writer keeps no more such samples; write and commit those "+
+				"timestamps before you write more samples",
+		))
 	}
 	if size <= w.e.entryLimit {
 		return nil
@@ -935,10 +946,12 @@ func (w *logWriter) landWrite(
 			return err
 		}
 	}
-	for i, lk := range ew.keys {
+	for i := range ew.keys {
+		ek := &ew.keys[i]
+		lk := ek.lk
 		// The samples that a commit asked to store come first, and stay asked.
 		asked := min(k, lk.unplaced)
-		if err := w.landKey(ctx, lk, ew, i, p, asked); err != nil {
+		if err := w.landKey(ctx, ek, p, asked); err != nil {
 			return err
 		}
 		if asked > 0 {
@@ -947,7 +960,7 @@ func (w *logWriter) landWrite(
 		}
 		rest := p
 		rest.alignment = p.alignment.AddSamples(asked)
-		if err := w.landKey(ctx, lk, ew, i, rest, k-asked); err != nil {
+		if err := w.landKey(ctx, ek, rest, k-asked); err != nil {
 			return err
 		}
 	}
@@ -956,26 +969,23 @@ func (w *logWriter) landWrite(
 	return nil
 }
 
-// landKey appends the bytes of the next n samples of key i of ew at the start of p.
+// landKey appends the bytes of the next n samples of ek at the start of p.
 func (w *logWriter) landKey(
 	ctx context.Context,
-	lk *logKey,
-	ew *earlyWrite,
-	i int,
+	ek *earlyKey,
 	p piece,
 	n uint32,
 ) error {
 	if n == 0 {
 		return nil
 	}
-	s := ew.series[i]
-	to := ew.off[i] + sampleBytes(s, ew.off[i], n)
-	w.track(lk, p.alignment, n, 0, 0, p.from)
-	if err := w.append(ctx, lk, s.Data[ew.off[i]:to]); err != nil {
+	to := ek.off + sampleBytes(ek.series, ek.off, n)
+	w.track(ek.lk, p.alignment, n, 0, 0, p.from)
+	if err := w.append(ctx, ek.lk, ek.series.Data[ek.off:to]); err != nil {
 		w.putBack()
 		return err
 	}
-	ew.off[i] = to
+	ek.off = to
 	return nil
 }
 
@@ -985,15 +995,14 @@ func (w *logWriter) takeEarly(lk *logKey) uint32 {
 	var n uint32
 	for j := range w.early {
 		ew := &w.early[j]
-		i := slices.Index(ew.keys, lk)
+		i := slices.IndexFunc(ew.keys, func(ek earlyKey) bool { return ek.lk == lk })
 		if i < 0 {
 			continue
 		}
 		n += ew.left
-		w.earlySize -= int64(len(ew.series[i].Data) - ew.off[i])
+		ek := ew.keys[i]
+		w.earlySize -= int64(len(ek.series.Data) - ek.off)
 		ew.keys = slices.Delete(ew.keys, i, i+1)
-		ew.series = slices.Delete(ew.series, i, i+1)
-		ew.off = slices.Delete(ew.off, i, i+1)
 	}
 	return n
 }
