@@ -196,6 +196,7 @@ var _ = Describe(
 				Expect(db.DeleteTimeRange(
 					ctx,
 					[]cesium.ChannelKey{data},
+					nil,
 					(27 * telem.SecondTS).Range(30*telem.SecondTS),
 				)).To(Succeed())
 			}, counting(15, 2)),
@@ -303,6 +304,7 @@ var _ = Describe(
 					Expect(db.DeleteTimeRange(
 						ctx,
 						[]cesium.ChannelKey{big},
+						nil,
 						(30 * telem.SecondTS).Range(9030*telem.SecondTS),
 					)).To(Succeed())
 					read(counting(5, 5)...)

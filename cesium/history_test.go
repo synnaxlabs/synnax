@@ -175,6 +175,7 @@ var _ = Describe("History", func() {
 					Expect(db.DeleteTimeRange(
 						context.WithValue(ctx, historyTag{}, "delete"),
 						[]cesium.ChannelKey{key},
+						nil,
 						(30 * telem.SecondTS).Range(31*telem.SecondTS+1),
 					)).To(Succeed())
 					Expect(tags).To(Receive(Equal("delete")))
