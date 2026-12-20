@@ -17,7 +17,9 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "arc/cpp/runtime/testutil/module.h"
 #include "driver/arc/calculator.h"
+#include "driver/arc/task.h"
 
 namespace driver::arc {
 class CalculatorTest : public ::testing::Test {
@@ -67,7 +69,7 @@ protected:
                 if (err) return {{}, err};
                 std::vector<::arc::runtime::state::ChannelDigest> digests;
                 for (const auto &c: channels)
-                    digests.push_back({c.key, c.data_type, c.index});
+                    digests.push_back(digest_of(c));
                 return {digests, x::errors::NIL};
             },
             .report = [](const std::string &, const std::string &) {},
@@ -169,5 +171,207 @@ TEST_F(CalculatorTest, ThrottlesErrors) {
         calculator.compute(frame);
     }
     ASSERT_EQ(errors, 1);
+}
+
+namespace {
+/// @brief the base channel of the calculations below.
+constexpr ::arc::types::ChannelKey BASE = 1;
+/// @brief the index of every channel below.
+constexpr ::arc::types::ChannelKey INDEX = 2;
+/// @brief a calculated channel that reads BASE.
+constexpr ::arc::types::ChannelKey CALC = 10;
+/// @brief a calculated channel that reads CALC.
+constexpr ::arc::types::ChannelKey OUTER = 20;
+
+/// @brief returns a FLOAT64 param named name.
+::arc::types::Param f64_param(const std::string &name) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = ::arc::types::Kind::F64;
+    return p;
+}
+
+/// @brief returns the channel param of an on or a write node over ch.
+::arc::types::Param channel_param(const ::arc::types::ChannelKey ch) {
+    ::arc::types::Param p;
+    p.name = "channel";
+    p.type.kind = ::arc::types::Kind::U32;
+    p.value = ch;
+    return p;
+}
+
+/// @brief returns the compiled calculation of out from in through a node of type op,
+/// such as `neg` for `return -in` or `avg` for `return avg(in)`.
+synnax::arc::Calculation calculation(
+    const ::arc::types::ChannelKey in,
+    const ::arc::types::ChannelKey out,
+    const std::string &op
+) {
+    ::arc::ir::Node on;
+    on.key = "on";
+    on.type = "on";
+    on.inputs.push_back(channel_param(in));
+    on.outputs.push_back(f64_param(::arc::ir::default_output_param));
+    on.channels.read[in] = "channel";
+    ::arc::ir::Node write;
+    write.key = "write";
+    write.type = "write";
+    write.inputs.push_back(f64_param(::arc::ir::default_input_param));
+    write.inputs.push_back(channel_param(out));
+    write.outputs.push_back(f64_param(::arc::ir::default_output_param));
+    write.channels.write[out] = "channel";
+    synnax::arc::Calculation c{.channel = out};
+    c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
+    c.program.root.liveness = ::arc::ir::Liveness::Always;
+    c.program.nodes.push_back(on);
+    ::arc::ir::Node calc;
+    calc.key = "calc";
+    calc.type = op;
+    calc.inputs.push_back(f64_param(::arc::ir::default_input_param));
+    calc.outputs.push_back(f64_param(::arc::ir::default_output_param));
+    c.program.nodes.push_back(calc);
+    c.program.nodes.push_back(write);
+    c.program.edges.emplace_back(
+        ::arc::ir::Handle{"on", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"calc", ::arc::ir::default_input_param},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    c.program.edges.emplace_back(
+        ::arc::ir::Handle{"calc", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"write", ::arc::ir::default_input_param},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    for (const auto &key: {"on", "calc", "write"})
+        c.program.root.strata.push_back({::arc::ir::node_member(key)});
+    c.program.wasm = ::arc::runtime::testutil::empty_wasm();
+    return c;
+}
+
+/// @brief loads a calculator for calculations with no Core. BASE, CALC, and OUTER
+/// share INDEX, and CALC and OUTER are virtual, as calculated channels are.
+Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
+    const ::arc::runtime::Config cfg{
+        .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
+            -> std::pair<
+                std::vector<::arc::runtime::state::ChannelDigest>,
+                x::errors::Error> {
+            const std::unordered_map<
+                ::arc::types::ChannelKey,
+                ::arc::runtime::state::ChannelDigest>
+                all{
+                    {BASE,
+                     {.key = BASE, .data_type = x::telem::FLOAT64_T, .index = INDEX}},
+                    {INDEX,
+                     {.key = INDEX,
+                      .data_type = x::telem::TIMESTAMP_T,
+                      .index = INDEX}},
+                    {CALC,
+                     {.key = CALC,
+                      .data_type = x::telem::FLOAT64_T,
+                      .index = INDEX,
+                      .is_virtual = true}},
+                    {OUTER,
+                     {.key = OUTER,
+                      .data_type = x::telem::FLOAT64_T,
+                      .index = INDEX,
+                      .is_virtual = true}},
+            };
+            std::vector<::arc::runtime::state::ChannelDigest> found;
+            found.reserve(keys.size());
+            for (const auto key: keys)
+                found.push_back(all.at(key));
+            return {found, x::errors::NIL};
+        },
+        .report = [](const std::string &, const std::string &) {},
+    };
+    return ASSERT_NIL_P(
+        Calculator::load(calculations, cfg, ::arc::runtime::scheduler::noop_handler)
+    );
+}
+
+/// @brief returns a frame of BASE values and their INDEX times, both at alignment 0 of
+/// stretch 1 and on the clock of INDEX, as the Core streams them.
+x::telem::Frame base_frame() {
+    x::telem::Series data(std::vector{1.0, 2.0, 3.0});
+    data.alignment = x::telem::Alignment(1, 0);
+    data.clock = INDEX;
+    x::telem::Series time(std::vector<std::int64_t>{100, 200, 300});
+    time.alignment = x::telem::Alignment(1, 0);
+    time.clock = INDEX;
+    x::telem::Frame frame(2);
+    frame.emplace(BASE, std::move(data));
+    frame.emplace(INDEX, std::move(time));
+    return frame;
+}
+
+/// @brief returns the times that frame holds for key at the alignment of its last
+/// series, from the last INDEX series with the same bounds.
+std::vector<std::int64_t>
+times_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
+    const x::telem::Series *data = nullptr;
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == key) data = &frame.series->at(i);
+    if (data == nullptr) return {};
+    std::vector<std::int64_t> times;
+    for (size_t i = 0; i < frame.size(); i++) {
+        const auto &s = frame.series->at(i);
+        if (frame.channels->at(i) != INDEX || s.alignment != data->alignment ||
+            s.size() != data->size())
+            continue;
+        times = s.values<std::int64_t>();
+    }
+    return times;
+}
+
+/// @brief returns the clocks of the series that frame holds for key.
+std::vector<std::uint32_t>
+clocks_of(const x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
+    std::vector<std::uint32_t> clocks;
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == key) clocks.push_back(frame.series->at(i).clock);
+    return clocks;
+}
+}
+
+/// @brief it should give a calculated result and its time the clock of the index, so
+/// that an on of the result reads the time of the inputs.
+TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsIndex) {
+    auto calculator = load_local({calculation(BASE, CALC, "neg")});
+    auto frame = base_frame();
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(CALC, 2), -3.0);
+    EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
+}
+
+/// @brief it should give an averaged result the clock of its index and the time of the
+/// last input it averaged.
+TEST(CalculatorClockTest, GivesAnAveragedResultTheClockOfItsIndex) {
+    auto calculator = load_local({calculation(BASE, CALC, "avg")});
+    auto frame = base_frame();
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(CALC, 0), 2.0);
+    EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(clocks_of(frame, INDEX), std::vector<std::uint32_t>({INDEX, INDEX}));
+    EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>{300});
+}
+
+/// @brief it should give the result of a calculation that reads another calculated
+/// channel the clock of its index.
+TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(CALC, OUTER, "neg")}
+    );
+    auto frame = base_frame();
+    calculator.compute(frame);
+    ASSERT_EQ(frame.at<double>(OUTER, 2), 3.0);
+    EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(clocks_of(frame, OUTER), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(
+        clocks_of(frame, INDEX),
+        std::vector<std::uint32_t>({INDEX, INDEX, INDEX})
+    );
+    EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
 }
 }

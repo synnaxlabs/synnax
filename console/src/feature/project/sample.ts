@@ -95,10 +95,10 @@ const createSchematic = (ch: Channels): schematic.New => ({
     {
       key: "press_vlv",
       position: { x: 155, y: 180 },
+      name: "Press valve",
       config: {
         variant: "symbol",
         spec: VALVE,
-        label: { label: "Press valve" },
         states: [
           {
             key: ACTIVE,
@@ -114,9 +114,9 @@ const createSchematic = (ch: Channels): schematic.New => ({
     {
       key: "tank",
       position: { x: 300, y: 0 },
+      name: "Tank",
       config: {
         variant: "tank",
-        label: { label: "Tank" },
         channel: ch[TANK_PT],
         bounds: { lower: 0, upper: 500 },
       },
@@ -124,10 +124,10 @@ const createSchematic = (ch: Channels): schematic.New => ({
     {
       key: "vent_vlv",
       position: VENT_VLV_POSITION,
+      name: "Vent valve",
       config: {
         variant: "symbol",
         spec: VALVE,
-        label: { label: "Vent valve" },
         states: [
           {
             key: ACTIVE,
@@ -151,9 +151,9 @@ const createSchematic = (ch: Channels): schematic.New => ({
     {
       key: "tank_pt",
       position: { x: 310, y: 244 },
+      name: "Tank pressure",
       config: {
         variant: "value",
-        label: { label: "Tank pressure" },
         channel: ch[TANK_PT],
         units: "psi",
         precision: 1,
@@ -162,18 +162,18 @@ const createSchematic = (ch: Channels): schematic.New => ({
     {
       key: "start",
       position: { x: 270, y: 292 },
+      name: "Start",
       config: {
         variant: "button",
-        label: { label: "Start" },
         commandChannel: ch[START_CMD],
       },
     },
     {
       key: "abort",
       position: { x: 394, y: 292 },
+      name: "Abort",
       config: {
         variant: "button",
-        label: { label: "Abort" },
         commandChannel: ch[ABORT_CMD],
       },
     },

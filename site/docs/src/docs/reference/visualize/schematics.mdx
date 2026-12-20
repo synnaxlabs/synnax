@@ -111,8 +111,8 @@ schematic. Each channel adds a symbol that shows it:
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
 
-Index channels and `uuid` channels add no symbol. Each symbol takes the channel name as
-its label, and a pair takes `<name>`. The first symbol goes with its top left corner at
+Index channels and `uuid` channels add no symbol. Each symbol takes the name of its
+channel, and a pair takes `<name>`. The first symbol goes with its top left corner at
 the pointer, and the others go below it in a column. The new symbols are selected, the
 schematic gets the keyboard focus, and one undo removes them all.
 
@@ -319,7 +319,7 @@ right edge to change its width.
 - Drag a symbol or a group up or down to change the order. Drop it on the middle of a
   group to move it into that group.
 - Right-click an item for **Rename**, **Zoom to selection**, and the actions of the
-  selection. **Rename** changes the label of a symbol or the name of a group.
+  selection. **Rename** changes the name of a symbol, a line, or a group.
 - Click <Icon.Lock /> on an item to lock it, or <Icon.Unlock /> to unlock it.
 - Click <Icon.Search /> and type to show only the items whose name has the text.
 - Click empty space in the panel to clear the selection. Right-click it for **Expand
@@ -363,10 +363,10 @@ While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid st
    properties** > **All**, or press **Ctrl+Alt+V** (**Cmd+Option+V** on macOS).
 
 To paste only some of the properties, click **Style**, **Label**, **Telemetry**, or
-**Control** under **Paste properties**. A paste does not copy channels, label text, or
-the position, and skips each property that a symbol does not have. One undo reverses it.
-**Copy** and **Paste** keep their own clipboard, so copied properties do not replace
-copied symbols.
+**Control** under **Paste properties**. A paste does not copy names, label text,
+channels, or the position, and skips each property that a symbol does not have. One undo
+reverses it. **Copy** and **Paste** keep their own clipboard, so copied properties do
+not replace copied symbols.
 
 <Divider.Divider x />
 
@@ -376,10 +376,10 @@ copied symbols.
 2. In the header of the component toolbar, click **Change** next to the symbol name.
 3. On the **Symbols** tab, click the new symbol.
 
-The new symbol keeps the label and colors that it accepts, and its channels. A **Value**
+The new symbol keeps its name, the colors that it accepts, and its channels. A **Value**
 that changes to a valve shows the same channel, and a **Setpoint** that changes to a
-valve also keeps its command channel. A label that still shows the default name of the
-old symbol changes to the name of the new symbol. One undo reverses the change for the
+valve also keeps its command channel. A symbol that still has the default name of the
+old symbol takes the default name of the new one. One undo reverses the change for the
 whole selection. To stop without a change, click **Cancel**.
 
 You cannot change a group. You can change a locked symbol.
@@ -462,8 +462,23 @@ valve, add the **Normally open solenoid** symbol from the **Valves** group.
 
 ### Label tab
 
-The **Label** tab has **Text**, **Wrap width**, **Size**, **Alignment**, **Direction**,
-and **Position**, the side of the symbol that the label is on.
+Each symbol, line, and group has one name. The label draws it, and the **Layers** panel
+lists it.
+
+| Field          | Description                                                                  |
+| -------------- | ---------------------------------------------------------------------------- |
+| **Name**       | The name of the symbol or line.                                              |
+| **Text**       | Text that the label draws in place of the name. Leave it empty for the name. |
+| **Show**       | Shows or hides the label. A hidden label keeps its name in the Layers panel. |
+| **Wrap width** | The width at which the label wraps.                                          |
+| **Size**       | The text size of the label.                                                  |
+| **Alignment**  | The side that the lines of the label line up on.                             |
+| **Direction**  | Whether the text reads across or down.                                       |
+| **Position**   | The side of the symbol that the label is on.                                 |
+
+A button and an **Off page** symbol have no **Show**, because the label is the text on
+them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text
+box, and a group have **Name** beside their other fields.
 
 ### Telemetry tab
 
@@ -545,9 +560,9 @@ A button has these fields:
 | Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                          |
 | Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**. |
 
-A button has no label at first. Set its **Text** on the **Label** tab. Press Enter in
-the field to start a new line. A label wraps at its **Wrap width**, which is 150 px at
-first. For what each mode writes, see [manual control](/reference/control/manual).
+A button shows its name. To start a new line in it, set its **Text** on the **Label**
+tab and press Enter in the field. A label wraps at its **Wrap width**, which is 150 px
+at first. For what each mode writes, see [manual control](/reference/control/manual).
 
 ### Enumerations
 

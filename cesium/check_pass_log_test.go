@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
@@ -66,21 +67,21 @@ type passSamples struct {
 	strs   []string
 }
 
-// writePassRoot writes passN samples of an index, an int32 key, and a string key timed
-// by it to disk on the old layout, in files of 48 bytes, so that each key rolls over at
-// its own commits. Sample i has the stamp i + 1 seconds, the int32 i + 1, and a string
-// of i % 7 + 1 bytes. The channels are durable, but the old layout never syncs its
-// data, so a crash can lose any sample before disk.Writeback.
-func writePassRoot(ctx context.Context, disk *fault.FS) passSamples {
+// writePassRoot writes the one-writer root of core/v0.62.0 to disk: passN samples of
+// an index, an int32 key, and a string key timed by it, in files of 48 bytes, so that
+// each key rolls over at its own commits. Sample i has the stamp i + 1 seconds, the
+// int32 i + 1, and a string of i % 7 + 1 bytes. The channels are durable, but the old
+// layout never syncs its data, so a crash can lose any sample before disk.Writeback.
+func writePassRoot(disk *fault.FS) passSamples {
 	GinkgoHelper()
-	db := openDBOnFS(ctx, disk, cesium.WithFileSizeCap(48*telem.Byte))
-	Expect(db.CreateChannel(
-		ctx,
-		cesium.Channel{Key: passIdx, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: passI32, Index: passIdx, DataType: telem.Int32T},
-		cesium.Channel{Key: passStr, Index: passIdx, DataType: telem.StringT},
-	)).To(Succeed())
+	root := oldRootOf("one-writer")
+	created := make([]oldlayout.Key, len(root))
+	for i, k := range root {
+		created[i] = oldlayout.Key{Channel: k.Channel}
+	}
+	Expect(oldlayout.Write(disk, created...)).To(Succeed())
 	disk.Writeback()
+	Expect(oldlayout.Write(disk, root...)).To(Succeed())
 	o := passSamples{
 		stamps: make([]telem.TimeStamp, passN),
 		ints:   make([]int32, passN),
@@ -91,22 +92,6 @@ func writePassRoot(ctx context.Context, disk *fault.FS) passSamples {
 		o.ints[i] = int32(i + 1)
 		o.strs[i] = strings.Repeat("x", i%7+1)
 	}
-	keys := []cesium.ChannelKey{passIdx, passI32, passStr}
-	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-		Channels: keys,
-		Clock:    passIdx,
-		Start:    o.stamps[0],
-	}))
-	for c := 0; c < passN; c += 5 {
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(o.stamps[c : c+5]),
-			telem.NewSeries(o.ints[c : c+5]),
-			telem.NewSeries(o.strs[c : c+5]),
-		}), nil))
-		MustSucceed2(w.Commit(ctx, nil))
-	}
-	Expect(w.Close(ctx)).To(Succeed())
-	Expect(db.Close(ctx)).To(Succeed())
 	return o
 }
 
@@ -399,7 +384,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		old = writePassRoot(ctx, disk)
+		old = writePassRoot(disk)
 		disk.Writeback()
 		ins, logs = ObservedInstrumentation(zapcore.DebugLevel)
 	})
@@ -706,7 +691,7 @@ var _ = Describe("Check pass on the pointer log", func() {
 	) {
 		for image := range uint64(32) {
 			written := MustSucceed(fault.New(fault.Config{}))
-			writePassRoot(ctx, written)
+			writePassRoot(written)
 			crashed := MustSucceed(written.Crash(fault.CrashConfig{
 				RunKey:            image,
 				EntrySurvivalRate: 0.5,
