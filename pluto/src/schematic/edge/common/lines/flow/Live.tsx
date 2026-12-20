@@ -83,23 +83,29 @@ export const Live = ({
   });
   const deleted = Channel.useAnyDeleted(channels);
   const values = bind.values(states, readings);
-  const source = states.find((s) => s.key === Flow.RATE.key || s.key === "messages");
-  const upper = source?.bounds?.upper ?? Flow.RATE.bounds.upper;
-  const rate = source == null ? undefined : values.get(source.key);
-  const active = values.get(Flow.ACTIVE.key);
-  const flowing =
-    active == null ? rate != null : Custom.matched(Flow.ACTIVE, active) === 1;
+  const binding = states.find((s) => s.key === Flow.FLOW.key || s.key === "messages");
+  const channel = binding?.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  const flow = binding == null ? undefined : values.get(binding.key);
   const contents = values.get(Flow.CONTENTS.key) ?? Flow.CONTENTS.default;
   const missing =
     deleted ||
-    (active != null && !Number.isFinite(active)) ||
-    (rate != null && !Number.isFinite(rate)) ||
+    (channel != null && dataType == null) ||
+    (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
   const stale = bind.stale(states, readings);
   const vacuum = line.variant === "vacuum";
   const empty = contents === 0;
   const hidden = missing || empty;
-  const fraction = hidden || !flowing || upper <= 0 ? 0 : (rate ?? upper) / upper;
+  let fraction = 0;
+  if (!hidden && flow != null) {
+    const { upper } = binding?.bounds ?? Flow.FLOW.bounds;
+    if (dataType != null && Flow.showsState(dataType))
+      fraction = Custom.matched(Flow.ACTIVE, flow);
+    else if (upper > 0) fraction = flow / upper;
+  }
   const tint = missing ? 0 : (Flow.lineTint(contents, Flow.speed(fraction) !== 0) ?? 0);
   const light = `color-mix(in srgb, ${ink} 52%, var(--pluto-gray-l11))`;
   const pattern =

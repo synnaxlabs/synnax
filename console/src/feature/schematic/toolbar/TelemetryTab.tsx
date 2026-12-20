@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Schematic, Staleness } from "@synnaxlabs/pluto";
+import { Channel, Schematic, Staleness } from "@synnaxlabs/pluto";
+import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
@@ -29,10 +31,25 @@ export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boo
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
   const change = useChange();
-  const rates = Array.from(configs).flatMap(([key, base]) => {
+  const rated = Array.from(configs).flatMap(([key, base]) => {
     const rate = Category.rateOf(base);
     return rate == null ? [] : [{ key, base, rate }];
   });
+  const channels = unique.unique(
+    rated.map(({ rate }) => rate.channel).filter((key) => key != null),
+  );
+  const { data = [] } = Channel.useResultMultiple(
+    channels.length === 0 ? null : query.keysRequest(channels),
+  );
+  const onOff = new Set(
+    data
+      .filter(({ dataType }) => Schematic.Edge.Segmented.showsState(dataType))
+      .map(({ key }) => key),
+  );
+  // A line that shows its channel as on or off has no nominal rate to edit.
+  const rates = rated.filter(
+    ({ rate: { channel } }) => channel == null || !onOff.has(channel),
+  );
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);

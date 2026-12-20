@@ -20,6 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { changeVariant, states } from "@/schematic/edge/common/segmented/states";
 import type { Variant } from "@/schematic/edge/registry";
@@ -144,35 +145,63 @@ const Style = (): ReactElement => {
   );
 };
 
-const Source = ({ state }: { state: schematic.symbol.State }): ReactElement => {
+interface NumberSourceProps {
+  state: schematic.symbol.NumberState;
+}
+
+const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
   const [binding, onChange] = NodeForm.useBinding(state.key);
+  const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  // On moves the line at its nominal rate, so a state channel needs no nominal.
+  const rated = dataType == null || !Flow.showsState(dataType);
   return (
-    <Base.Section title={state.name}>
-      {state.type === "number" ? (
-        <NodeForm.RateFields state={state} binding={binding} onChange={onChange} />
-      ) : (
-        <NodeForm.SourceField
-          binding={binding}
-          onChange={onChange}
-          enumeration={state.enumeration}
-          localDefault={state.default}
+    <Base.Section
+      title={state.name}
+      actions={rated && <NodeForm.ResetNominal binding={binding} onChange={onChange} />}
+    >
+      <NodeForm.SourceField binding={binding} onChange={onChange} />
+      {rated && (
+        <NodeForm.NominalField
+          value={binding.bounds?.upper ?? state.bounds.upper}
+          onChange={(bounds) => onChange({ bounds })}
         />
       )}
     </Base.Section>
   );
 };
 
+interface EnumerationSourceProps {
+  state: schematic.symbol.EnumerationState;
+}
+
+const EnumerationSource = ({ state }: EnumerationSourceProps): ReactElement => {
+  const [binding, onChange] = NodeForm.useBinding(state.key);
+  return (
+    <Base.Section title={state.name}>
+      <NodeForm.SourceField
+        binding={binding}
+        onChange={onChange}
+        enumeration={state.enumeration}
+        localDefault={state.default}
+      />
+    </Base.Section>
+  );
+};
+
 const Telemetry = (): ReactElement => {
   const inputs = states(Base.useFieldValue(path.variant));
-  const motion = inputs.includes(Flow.ACTIVE);
   return (
     <Base.Sections x>
-      {motion && <NodeForm.MotionSources state={Flow.ACTIVE} requiresState={false} />}
-      {inputs
-        .filter((s) => !motion || (s !== Flow.RATE && s !== Flow.ACTIVE))
-        .map((state) => (
-          <Source key={state.key} state={state} />
-        ))}
+      {inputs.map((state) =>
+        state.type === "number" ? (
+          <NumberSource key={state.key} state={state} />
+        ) : (
+          <EnumerationSource key={state.key} state={state} />
+        ),
+      )}
       <Base.Section title="Staleness">
         <Staleness.TimeoutField />
       </Base.Section>

@@ -67,7 +67,10 @@ const labelOf = (config: Config): Record<string, unknown> | undefined => {
     : undefined;
 };
 
-/** @returns the editable rate of a line or a built-in pump, if it has one. */
+/**
+ * @returns the editable rate of a line or a built-in pump, if it has one. channel is
+ * the channel that a line reads, whose data type decides whether it shows a rate.
+ */
 export const rateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
     ? Schematic.Edge.Segmented.states(config.variant).find((s) => s.type === "number")
@@ -80,9 +83,14 @@ export const rateOf = (config: Config) => {
   const binding: schematic.StateBinding = config.states.find(
     (b) => b.key === state.key,
   ) ?? { key: state.key };
+  const { source } = binding;
   return {
     key: state.key,
     name: state.name,
+    channel:
+      Schematic.Edge.isConfig(config) && source?.type === "channel"
+        ? source.key
+        : undefined,
     bounds: binding.bounds ?? state.bounds,
     withBounds: (bounds: closedBounds.ClosedBounds) =>
       Schematic.Node.Form.upsert(config.states, { ...binding, bounds }),

@@ -276,7 +276,7 @@ const StateSections = ({
   if (motion)
     return (
       <>
-        <NodeForm.MotionSources state={state} requiresState />
+        <NodeForm.MotionSources state={state} />
         <Base.Section title="State settings" actions={reset}>
           {fields}
         </Base.Section>
