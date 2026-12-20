@@ -46,12 +46,17 @@ sudo ip link set can0 up type can bitrate 500000
    <Icon.Add /> (**Connect device**), then select **CAN bus**. You can also run the
    "Connect CAN bus" command.
 2. Enter a name.
-3. In **Interface**, enter the network interface, such as `can0`.
-4. In **Connect from**, select the Driver on the computer that has the interface.
+3. In **Connect from**, select the Driver on the computer that has the interface. If
+   only one running Driver has CAN enabled, the Console selects it for you.
+4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
+   interface that the Driver found. You can also type the name, such as `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
 8. Click **Connect**.
+
+Only a Driver on Linux can find interfaces. The list also shows interfaces that are
+down. When <Icon.Search /> is off, hover over it for the reason.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
