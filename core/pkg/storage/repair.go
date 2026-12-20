@@ -65,17 +65,12 @@ func Adopt(
 // oldLayoutMsg says why a Core on the old storage layout has nothing to repair.
 const oldLayoutMsg = "nothing to repair: this Core uses the old storage layout"
 
-// ErrUpdatePending is returned by Repair while an update of the data has started and
-// not committed. A start of the Core undoes the update, and a repair after that can go
-// on.
-var ErrUpdatePending = errors.New("an update of the data did not commit")
-
 // Repair repairs the time-series data of the data directory of cfgs, as cesium.Repair
 // does, and returns the report. It calls confirm with the report before it writes, and
 // writes nothing when confirm returns false. It holds the lock of the directory. It
 // refuses data that a Restore did not finish or that LayerConfig.Version did not
 // commit, as an open with updates disabled does, and it returns an error that wraps
-// ErrUpdatePending and ErrRefused while an update of the data has not committed. It
+// ErrRefused while an update of the data has not committed. It
 // returns an error that wraps ErrLocked while another process holds the directory,
 // one that wraps cesium.ErrIdentity when the telemetry files belong to a database
 // other than the one that the metadata store records, and one that wraps
@@ -282,11 +277,11 @@ func (d stoppedData) checkRepair() error {
 		return err
 	}
 	if pending {
-		return errors.Mark(errors.Mark(errors.Newf(
+		return errors.Mark(errors.Newf(
 			"An update of the data to Core %s did not commit. Start the Core on the "+
 				"data to undo it, then run `synnax repair` again.",
 			version,
-		), ErrUpdatePending), ErrRefused)
+		), ErrRefused)
 	}
 	return backups.checkCommitted(d.cfg.Version)
 }
