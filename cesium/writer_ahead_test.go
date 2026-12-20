@@ -128,10 +128,12 @@ var _ = Describe("Samples written before their stamps", func() {
 					MustSucceed2(iw.Commit(ctx, nil))
 				case indexClose:
 					Expect(iw.Close(ctx)).To(Succeed())
+				default:
+					Fail("unknown step")
 				}
 			}
 			if dropped == 0 {
-				Expect(closeErr).To(Succeed())
+				Expect(closeErr).ToNot(HaveOccurred())
 			} else {
 				Expect(closeErr).To(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
