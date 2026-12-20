@@ -24,7 +24,13 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  useState,
+} from "react";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
@@ -67,6 +73,7 @@ interface HarnessProps {
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
   onNodesChange?: (changes: Diagram.NodeChange[]) => void;
+  diagramRef?: Ref<HTMLDivElement>;
 }
 
 // The diagram fills its parent, so the parent gives it a size.
@@ -88,6 +95,7 @@ const Harness = ({
   snap: initialSnap,
   onSnapChange,
   onNodesChange = noop,
+  diagramRef,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(initialSnap);
@@ -105,6 +113,7 @@ const Harness = ({
         <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
           <div style={SIZE}>
             <Base
+              ref={diagramRef}
               nodes={NODES}
               edges={[]}
               onNodesChange={onNodesChange}
@@ -151,6 +160,7 @@ const renderDiagram = async (
     | "snap"
     | "onSnapChange"
     | "onNodesChange"
+    | "diagramRef"
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
@@ -741,6 +751,17 @@ describe("Diagram", () => {
       expect(onCopy).toHaveBeenCalledTimes(1);
       expect(onCut).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("should attach its ref once, however often it renders", async () => {
+    const diagramRef = vi.fn();
+    const { onSelectionChange } = await renderDiagram(undefined, { diagramRef });
+    for (const key of ["a", "b", "a", "b"]) {
+      fireEvent.click(node(key));
+      expect(onSelectionChange).toHaveBeenLastCalledWith([key]);
+      expect(node(key).classList).toContain("selected");
+    }
+    expect(diagramRef).toHaveBeenCalledExactlyOnceWith(container());
   });
 
   describe("Overlay", () => {
