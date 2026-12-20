@@ -791,10 +791,11 @@ TEST(WriterTests, testStoresSamplesWrittenBeforeTheirStamps) {
         std::vector<std::string> got_text;
         for (std::size_t i = 0; i < iter.value.size(); i++) {
             const auto &s = iter.value.series->at(i);
-            if (iter.value.channels->at(i) == data.key) {
+            const auto key = iter.value.channels->at(i);
+            if (key == data.key) {
                 const auto vals = s.values<float>();
                 got.insert(got.end(), vals.begin(), vals.end());
-            } else {
+            } else if (key == text.key) {
                 const auto vals = s.strings();
                 got_text.insert(got_text.end(), vals.begin(), vals.end());
             }
