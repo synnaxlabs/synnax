@@ -7190,6 +7190,8 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
     std::vector<float> left_out;
     /// @brief the start of the last frame that the Core took, as for a shared index.
     x::telem::Timestamp last{0};
+    /// @brief the start of each frame that the Core took.
+    std::set<x::telem::Timestamp> starts;
 
     class Writer;
     std::vector<Writer *> open;
@@ -7240,9 +7242,15 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
                     this->core.left_out.push_back(value);
                     continue;
                 }
+                const auto start = fr.series->at(i).time_range.start;
+                // As on the Core, a frame at a time that it stores is an overlap.
+                if (this->core.starts.contains(start)) {
+                    this->refusal = x::errors::Error(x::errors::OVERLAP, "");
+                    this->core.cv.notify_all();
+                    return this->refusal;
+                }
                 // As on the Core, a frame older than the last one on the index ends
                 // the stream.
-                const auto start = fr.series->at(i).time_range.start;
                 if (start < this->core.last) {
                     this->refusal = x::errors::Error(
                         x::errors::VALIDATION,
@@ -7252,6 +7260,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
                     return this->refusal;
                 }
                 this->core.last = start;
+                this->core.starts.insert(start);
                 this->core.values.push_back(value);
             }
             return x::errors::NIL;
@@ -7315,6 +7324,9 @@ public:
     ) override {
         std::lock_guard lock(this->mu);
         if (this->down) return {nullptr, freighter::UNREACHABLE};
+        if (config.mode == synnax::framer::PersistOnly &&
+            this->starts.contains(config.start))
+            return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
         const auto authority = config.authorities.empty() ? x::control::Authority(0)
                                                           : config.authorities.at(0);
         auto w = std::make_unique<Writer>(

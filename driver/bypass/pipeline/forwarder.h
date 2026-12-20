@@ -2348,20 +2348,25 @@ class Forwarder {
     }
 
     /// @brief handles an overlap that the Core reported for sent, the frames that
-    /// reader sent since the last commit. The Core holds a prefix of them and of the
-    /// marked frames after them, such as after a lost writer or a Driver restart. A
-    /// binary search over writer opens finds the first frame that it does not hold,
-    /// and the read offset moves before it, so the next writer starts there. Without
-    /// timestamps, past the drain deadline, after an open error, or when the search
-    /// finds no held frame, the next writer commits each marked frame alone.
+    /// reader sent since the last commit. With read_samples, it reads which frames the
+    /// Core stores, moves the read offset past the stored frames at the start, and
+    /// drops and counts a refused first frame that the Core does not store. Without
+    /// it, the Core holds a prefix of them and of the marked frames after them, such
+    /// as after a lost writer or a Driver restart. A binary search over writer opens
+    /// finds the first frame that it does not hold, and the read offset moves before
+    /// it, so the next writer starts there. Without timestamps, past the drain
+    /// deadline, after an open error, or when the search finds no held frame, the
+    /// next writer commits each marked frame alone.
     /// @param marked true when sent is one frame that an earlier writer sent.
+    /// @param opened true when the Core refused an open at the first frame of sent.
     /// @returns SPILL_STORED, or SPILL_UNREAD when the read offset fails to store.
     x::errors::Error skip_held(
         spool::Reader &reader,
         std::vector<Sent> &sent,
         const bool marked,
         const std::uint64_t key,
-        const x::errors::Error &err
+        const x::errors::Error &err,
+        const bool opened = false
     ) {
         this->search_failed = false;
         const auto stored = [&](const size_t held) {
@@ -2391,21 +2396,27 @@ class Forwarder {
                 sent.push_back(sent_of(reader.header, *fr, reader.offset()));
             }
         if (const auto held = this->held_samples(sent)) {
-            // The Core refused the marked frame, so it holds the frame or never takes
+            // The Core refused the first frame, so it holds the frame or never takes
             // it.
-            if (marked && !held->front()) this->drop_overlapped(sent.front(), err);
-            const auto unheld = std::find(
-                held->begin() + (marked ? 1 : 0),
+            const bool refused = marked || opened;
+            if (refused && !held->front()) this->drop_overlapped(sent.front(), err);
+            const auto unheld = std::ranges::find(
+                held->begin() + (refused ? 1 : 0),
                 held->end(),
                 false
             );
             const auto lo = static_cast<size_t>(unheld - held->begin());
-            if (lo == 0) return fallback();
+            // The Core holds none of the frames, so the next writer commits each one
+            // alone, and the refusal names the frame.
+            if (lo == 0) {
+                reader.mark_sent();
+                return stored(0);
+            }
             const auto s_err = stored(lo);
             if (s_err.matches(SPILL_UNREAD)) return s_err;
             // Each frame after a frame that the Core does not hold goes alone, so a
             // refusal of one skips only it.
-            if (std::find(unheld, held->end(), true) == held->end())
+            if (std::ranges::find(unheld, held->end(), true) == held->end())
                 reader.clear_sent();
             else if (!marked)
                 reader.mark_sent();
@@ -3026,8 +3037,14 @@ class Forwarder {
             this->remove_read(key);
             this->backlog->keys.pop_front();
         }
-        const auto
-            s_err = this->skip_held(*reader, sent, false, key, x::errors::OVERLAP);
+        const auto s_err = this->skip_held(
+            *reader,
+            sent,
+            false,
+            key,
+            x::errors::OVERLAP,
+            true
+        );
         // Without a result of the search, the next open waits out a backoff.
         if (std::exchange(this->search_failed, false))
             return x::errors::Error(SPILL_UNREAD, s_err.message());
