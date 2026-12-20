@@ -83,7 +83,7 @@ std::pair<std::shared_ptr<State>, x::errors::Error>
 State::open(const Config &cfg, errors::Handler error_handler) {
     return open(
         cfg,
-        std::make_shared<stl::channels::State>(cfg.channels),
+        std::make_shared<stl::channels::State>(cfg.channels, cfg.groups),
         std::make_shared<stl::strings::State>(),
         std::make_shared<stl::series::State>(),
         std::make_shared<stl::stateful::Variables>(),

@@ -39,6 +39,18 @@ namespace arc::stl::channels {
     return s;
 }
 
+/// @brief returns a state over digests, with each channel an output.
+State state_of(const std::vector<Digest> &digests) {
+    return {digests, testutil::groups_of(digests)};
+}
+
+/// @brief returns the config of a state over ir and channels, with each channel an
+/// output.
+runtime::state::Config config_of(ir::IR ir, std::vector<Digest> channels) {
+    auto groups = testutil::groups_of(channels);
+    return {.ir = std::move(ir), .channels = std::move(channels), .groups = groups};
+}
+
 /// @brief stands in for the cycle stamp a runtime loop passes to flush_into.
 constexpr auto FLUSH_NOW = x::telem::Timestamp(1000LL * 1000 * 1000 * 1000);
 
@@ -79,7 +91,7 @@ public:
         ir_node.outputs.push_back(output_param);
         ir_node.inputs.push_back(channel_config);
         this->ir.nodes.push_back(ir_node);
-        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
+        const auto cfg = config_of(this->ir, channels);
         this->s = ASSERT_NIL_P(
             runtime::state::State::open(cfg, runtime::errors::noop_handler)
         );
@@ -218,10 +230,10 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
         ir_node.inputs.push_back(channel_config);
         ir.nodes.push_back(ir_node);
     }
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{10, ::x::telem::FLOAT32_T, 11}, {20, ::x::telem::FLOAT32_T, 21}}
-    };
+    const auto cfg = config_of(
+        ir,
+        {{10, ::x::telem::FLOAT32_T, 11}, {20, ::x::telem::FLOAT32_T, 21}}
+    );
     const auto s = ASSERT_NIL_P(
         runtime::state::State::open(cfg, runtime::errors::noop_handler)
     );
@@ -580,10 +592,7 @@ public:
         this->ir.nodes.push_back(sink_node);
         this->ir.edges.push_back(edge);
 
-        runtime::state::Config cfg{
-            .ir = this->ir,
-            .channels = {{100, channel_type, 101}}
-        };
+        const auto cfg = config_of(this->ir, {{100, channel_type, 101}});
         this->s = ASSERT_NIL_P(
             runtime::state::State::open(cfg, runtime::errors::noop_handler)
         );
@@ -846,10 +855,10 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     ir.nodes.push_back(write_node);
     ir.edges.push_back(edge);
 
-    runtime::state::Config cfg{
-        .ir = ir,
-        .channels = {{1, ::x::telem::INT32_T, 2}, {3, ::x::telem::INT32_T, 4}}
-    };
+    const auto cfg = config_of(
+        ir,
+        {{1, ::x::telem::INT32_T, 2}, {3, ::x::telem::INT32_T, 4}}
+    );
     const auto s = ASSERT_NIL_P(
         runtime::state::State::open(cfg, runtime::errors::noop_handler)
     );
@@ -890,7 +899,7 @@ TEST(IntegrationTest, SourceToSinkFlow) {
 }
 
 TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
 
@@ -917,7 +926,7 @@ TEST(ChannelStateTest, WriteValue_AccumulatesSameChannelIntoSingleSeries) {
 }
 
 TEST(ChannelStateTest, WriteChannelTyped_IndexedWritesTimestamp) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 5, .data_type = ::x::telem::INT32_T, .index = 6}}
     );
 
@@ -935,7 +944,7 @@ TEST(ChannelStateTest, WriteChannelTyped_IndexedWritesTimestamp) {
 }
 
 TEST(ChannelStateTest, WriteChannelTyped_NoIndexWritesOnlyData) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 7, .data_type = ::x::telem::FLOAT64_T, .index = 0}}
     );
 
@@ -951,7 +960,7 @@ TEST(ChannelStateTest, WriteChannelTyped_NoIndexWritesOnlyData) {
 }
 
 TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
     );
 
@@ -977,7 +986,7 @@ TEST(ChannelStateTest, WriteValue_MultipleWritesSameKeyPreservedInFlush) {
 /// @brief it should give each flushed write the alignment of its first sample, also
 /// after an earlier flush.
 TEST(ChannelStateTest, WriteValue_KeepsAlignmentAfterFlush) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 10, .data_type = ::x::telem::FLOAT32_T}}
     );
     for (const uint64_t alignment: {3, 4}) {
@@ -994,7 +1003,7 @@ TEST(ChannelStateTest, WriteValue_KeepsAlignmentAfterFlush) {
 }
 
 TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
 
@@ -1015,7 +1024,7 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
 }
 
 TEST(ChannelStateTest, ReadSeries_ReturnsDataOnlyForNonIndexedChannel) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0}}
     );
 
@@ -1040,8 +1049,10 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseForUnknownChannel) {
     EXPECT_TRUE(result_time.series.empty());
 }
 
-TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
-    State channel_state(
+/// @brief it should give the data of a series whose clock has no buffered time, with no
+/// time.
+TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
 
@@ -1049,7 +1060,7 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
     channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
 
     auto [result_data, result_time, first, ok] = channel_state.read_series(1);
-    ASSERT_FALSE(ok);
+    ASSERT_TRUE(ok);
     EXPECT_EQ(first, 0);
     ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
@@ -1059,7 +1070,7 @@ TEST(ChannelStateTest, ReadSeries_ReturnsFalseWhenTimeMissing) {
 /// @brief it should number the buffered series of a channel in the order the program
 /// ingested them, through a flush and a reset.
 TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 0}}
     );
     for (const float v: {1.0f, 2.0f, 3.0f})
@@ -1080,7 +1091,7 @@ TEST(ChannelStateTest, ReadSeries_GivesTheIngestNumberOfTheFirstBufferedSeries) 
 }
 
 TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
 
@@ -1103,7 +1114,7 @@ TEST(ChannelStateTest, WriteSeries_RoundTripsViaReadSeries) {
 }
 
 TEST(ChannelStateTest, StampIndexes_OneSamplePerDataSample) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
     channel_state.write_channel_f32(1, 1.0f);
@@ -1122,7 +1133,7 @@ TEST(ChannelStateTest, StampIndexes_OneSamplePerDataSample) {
 
 /// @brief it should stamp a first body write at a now below zero.
 TEST(ChannelStateTest, StampIndexes_FirstBodyWriteAtANowBelowZero) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
     state.write_channel_f32(1, 1.0f);
@@ -1132,7 +1143,7 @@ TEST(ChannelStateTest, StampIndexes_FirstBodyWriteAtANowBelowZero) {
 }
 
 TEST(ChannelStateTest, StampIndexes_GroupMembersStartTogether) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1154,7 +1165,7 @@ TEST(ChannelStateTest, StampIndexes_GroupMembersStartTogether) {
 }
 
 TEST(ChannelStateTest, StampIndexes_KeepsSuppliedTimestamps) {
-    State channel_state(
+    auto channel_state = state_of(
         std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2}}
     );
     const auto data = ::x::mem::make_local_shared<::x::telem::Series>(
@@ -1174,9 +1185,14 @@ TEST(ChannelStateTest, StampIndexes_KeepsSuppliedTimestamps) {
     EXPECT_EQ(highest.nanoseconds(), 0);
 }
 
-TEST(ChannelStateTest, StampIndexes_SkipsChannelWithNoIndex) {
-    State channel_state(
-        std::vector<Digest>{{.key = 7, .data_type = ::x::telem::FLOAT64_T, .index = 0}}
+TEST(ChannelStateTest, StampIndexes_SkipsVirtualChannelWithNoIndex) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 7,
+             .data_type = ::x::telem::FLOAT64_T,
+             .index = 0,
+             .is_virtual = true}
+        }
     );
     channel_state.write_channel_f64(7, 1.5);
 
@@ -1201,7 +1217,7 @@ void write_stamped(State &state, types::ChannelKey key, float value, int64_t sta
 
 /// @brief a state with one FLOAT32 channel (1) alone on its index (2).
 State alone_on_index() {
-    return State(
+    return state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = x::telem::FLOAT32_T, .index = 2},
         }
@@ -1222,7 +1238,7 @@ const int64_t LATER = FLUSH_NOW.nanoseconds() + 5 * x::telem::SECOND.nanoseconds
 /// @brief it should stamp a sample with the time that a function writes to the index,
 /// later than now.
 TEST(ChannelStateTest, IndexWrite_StampsSampleWithTheWrittenTime) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
             {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
@@ -1341,7 +1357,7 @@ TEST(ChannelStateTest, MixedWrites_BodyAfterPreviousFramesLastStamp) {
 
 /// @brief it should start a group after the last timestamp of the shared index.
 TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1363,7 +1379,7 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterLastStampOfIndex) {
 
 /// @brief it should start a group after the timestamps an earlier group supplied.
 TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1382,7 +1398,7 @@ TEST(ChannelStateTest, MixedWrites_GroupStartsAfterSuppliedGroupStamps) {
 
 /// @brief it should stamp a channel alone after the timestamps a group supplied.
 TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1399,7 +1415,7 @@ TEST(ChannelStateTest, MixedWrites_AloneStartsAfterSuppliedGroupStamps) {
 }
 
 TEST(ChannelStateTest, MixedWrites_OrdersStringChannelByTimeThenWriteOrder) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 7, .data_type = x::telem::STRING_T, .index = 8},
         }
@@ -1649,7 +1665,7 @@ TEST(ChannelStateTest, RepeatedStamps_DoesNotCountAStampMadeAtZeroAsSupplied) {
 /// write to another index keeps the time of its cycle.
 TEST(ChannelStateTest, RepeatedStamps_DoesNotReturnARepeatAheadOfNow) {
     const auto ahead = (FLUSH_NOW + 5 * x::telem::SECOND).nanoseconds();
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 4}
@@ -1741,7 +1757,7 @@ TEST(ChannelStateTest, RepeatedStamps_ResetForgetsTheLastStamp) {
 
 /// @brief it should keep a fall below a supplied stamp of zero on a shared index.
 TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZeroOnASharedIndex) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1764,7 +1780,7 @@ TEST(ChannelStateTest, RepeatedStamps_KeepsAFallBelowASuppliedZeroOnASharedIndex
 
 /// @brief it should move a repeat on an index that two channels share.
 TEST(ChannelStateTest, RepeatedStamps_MovesARepeatOnASharedIndex) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1783,7 +1799,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesARepeatOnASharedIndex) {
 /// @brief it should move a stamp below an earlier body write on a shared index.
 TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowABodyWriteOnASharedIndex) {
     const auto now = FLUSH_NOW.nanoseconds();
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -1806,7 +1822,7 @@ TEST(ChannelStateTest, RepeatedStamps_MovesAStampBelowABodyWriteOnASharedIndex) 
 
 /// @brief it should move repeats on a shared index in one cycle and across cycles.
 TEST(ChannelStateTest, RepeatedStamps_MovesRepeatsOnASharedIndexInOneCycle) {
-    State state(
+    auto state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T, .index = 2},
             {.key = 3, .data_type = ::x::telem::FLOAT32_T, .index = 2}
@@ -2083,7 +2099,7 @@ struct WasmFixture {
     wasmtime::Instance instance;
 
     WasmFixture(const std::string &wat, const std::vector<Digest> &digests):
-        state(std::make_shared<State>(digests)),
+        state(std::make_shared<State>(state_of(digests))),
         str_state(std::make_shared<strings::State>()),
         mod(state, str_state),
         store(engine),
@@ -2170,7 +2186,10 @@ const std::string_view CONVERT_WAT = R"wat(
 /// @brief it should read the last sample of a series of another type as the type of
 /// the read.
 TEST(ChannelReadTest, ReadsSampleOfAnotherType) {
-    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::FLOAT32_T, 0, "level"}});
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{5, ::x::telem::FLOAT32_T, 0, false, "level"}}
+    );
     f.state->ingest(frame_of(5, ::x::telem::Series(std::vector<int64_t>{3, 9})));
     const auto
         result = f.get("read_f32").call(f.store, {wasmtime::Val(int32_t{5})}).unwrap();
@@ -2179,7 +2198,10 @@ TEST(ChannelReadTest, ReadsSampleOfAnotherType) {
 
 /// @brief it should read a uuid series as the canonical text of its last value.
 TEST(ChannelReadTest, ReadsUUIDAsText) {
-    WasmFixture f(std::string(CONVERT_WAT), {{6, ::x::telem::UUID_T, 0, "run_id"}});
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{6, ::x::telem::UUID_T, 0, false, "run_id"}}
+    );
     const auto id = ::x::uuid::create();
     ::x::telem::Series ids(::x::telem::UUID_T, 2);
     ids.write(::x::uuid::create().data(), 1);
@@ -2193,7 +2215,10 @@ TEST(ChannelReadTest, ReadsUUIDAsText) {
 /// @brief it should trap a read of a sample out of the range of the type of the read,
 /// and name the channel.
 TEST(ChannelReadTest, TrapsOutOfRangeRead) {
-    WasmFixture f(std::string(CONVERT_WAT), {{5, ::x::telem::INT64_T, 0, "level"}});
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{5, ::x::telem::INT64_T, 0, false, "level"}}
+    );
     f.state->ingest(frame_of(5, ::x::telem::Series(static_cast<int64_t>(300))));
     const auto result = f.get("read_u8").call(f.store, {wasmtime::Val(int32_t{5})});
     ASSERT_FALSE(static_cast<bool>(result));
@@ -2211,7 +2236,7 @@ TEST(ChannelReadTest, TrapsOutOfRangeRead) {
 TEST(ChannelReadTest, ReadsNumberAsBool) {
     WasmFixture f(
         std::string(BOOL_CHANNEL_WAT),
-        {{9, ::x::telem::FLOAT64_T, 0, "flow"}}
+        {{9, ::x::telem::FLOAT64_T, 0, false, "flow"}}
     );
     f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<double>{0.0, 2.5})));
     EXPECT_EQ(f.read_bool(9), 1);
@@ -2223,7 +2248,7 @@ TEST(ChannelReadTest, ReadsNumberAsBool) {
 TEST(ChannelReadTest, TrapsBoolReadOfText) {
     WasmFixture f(
         std::string(BOOL_CHANNEL_WAT),
-        {{9, ::x::telem::STRING_T, 0, "note"}}
+        {{9, ::x::telem::STRING_T, 0, false, "note"}}
     );
     f.state->ingest(frame_of(9, ::x::telem::Series(std::vector<std::string>{"open"})));
     const auto result = f.get("read_bool").call(f.store, {wasmtime::Val(int32_t{9})});
@@ -2237,7 +2262,10 @@ TEST(ChannelReadTest, TrapsBoolReadOfText) {
 
 /// @brief it should convert a write to the data type of its channel.
 TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
-    WasmFixture f(std::string(CONVERT_WAT), {{7, ::x::telem::FLOAT32_T, 0, "valve"}});
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{7, ::x::telem::FLOAT32_T, 0, false, "valve"}}
+    );
     (void) f.get("write_i64")
         .call(f.store, {wasmtime::Val(int32_t{7}), wasmtime::Val(int64_t{5})})
         .unwrap();
@@ -2252,7 +2280,10 @@ TEST(ChannelWriteTest, ConvertsToTheTypeOfTheChannel) {
 /// @brief it should drop a write out of the range of the type of its channel, and
 /// hold the error until it is taken.
 TEST(ChannelWriteTest, DropsOutOfRangeWrite) {
-    WasmFixture f(std::string(CONVERT_WAT), {{8, ::x::telem::UINT8_T, 0, "valve"}});
+    WasmFixture f(
+        std::string(CONVERT_WAT),
+        {{8, ::x::telem::UINT8_T, 0, false, "valve"}}
+    );
     (void) f.get("write_i64")
         .call(f.store, {wasmtime::Val(int32_t{8}), wasmtime::Val(int64_t{300})})
         .unwrap();
@@ -2298,7 +2329,11 @@ TEST(OnTest, ConvertsEachBatchToTheOutputType) {
 /// @brief it should report a batch out of the range of the output type, skip it, and
 /// read the next batch.
 TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
-    OnUnderTest on(10, {{10, ::x::telem::INT64_T, 11, "level"}}, types::Kind::U8);
+    OnUnderTest on(
+        10,
+        {{10, ::x::telem::INT64_T, 11, false, "level"}},
+        types::Kind::U8
+    );
     ::x::telem::Frame first(2);
     first.emplace(10, clocked(::x::telem::Series(std::vector<int64_t>{7, 300}), 11));
     first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11));
@@ -2700,22 +2735,18 @@ TEST(OnStretchTest, KeepsTheMarkThroughADroppedStaleSeries) {
     EXPECT_FALSE(t.fire().has_value()) << "a stale series must not move the mark back";
 }
 
-/// @brief it should hold a later series until an earlier one that waits for its index
-/// fires, and then fire on both in order.
-TEST(OnStretchTest, WaitsForTheIndexOfAnEarlierSeriesBeforeALaterOne) {
+/// @brief it should pass over a series whose time has not come and fire on a later
+/// series that has its time.
+TEST(OnStretchTest, FiresOnALaterSeriesPastAnEarlierOneWithNoTime) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
     t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
     t.write(10, 99, 2, 200, ::x::telem::Alignment(0, 1));
-    EXPECT_FALSE(t.fire().has_value()) << "the later series must wait";
+    const auto later = t.fire();
+    ASSERT_TRUE(later.has_value()) << "a series with no time must not hold the next";
+    EXPECT_FLOAT_EQ(later.value().first, 2);
+    EXPECT_EQ(later.value().second, 200);
     t.write_time(99, 100, ::x::telem::Alignment(0, 0));
-    const auto first = t.fire();
-    ASSERT_TRUE(first.has_value());
-    EXPECT_FLOAT_EQ(first.value().first, 1);
-    EXPECT_EQ(first.value().second, 100);
-    const auto second = t.fire();
-    ASSERT_TRUE(second.has_value());
-    EXPECT_FLOAT_EQ(second.value().first, 2);
-    EXPECT_EQ(second.value().second, 200);
+    EXPECT_FALSE(t.fire().has_value()) << "the earlier series is behind the mark";
 }
 
 /// @brief it should drop a stale series of a lower stretch after it fires on that
@@ -2767,7 +2798,7 @@ TEST(SourceRebindTest, FiresOnTheNewKeyBelowTheOldKeysMarkAfterARebind) {
 namespace {
 /// @brief a state with one channel (1) of type dt on a TIMESTAMP_T index (2).
 State on_index(const x::telem::DataType &dt) {
-    return State(
+    return state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = dt, .index = 2},
             {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
@@ -2960,7 +2991,7 @@ TEST(NamedIndexMismatch, InterleavedWritesDoNotThrow) {
 
 /// @brief it should leave two channels on one index with different counts.
 TEST(NamedIndexMismatch, TwoChannelsDifferentCounts) {
-    State s(
+    auto s = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
             {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
@@ -2980,7 +3011,7 @@ TEST(NamedIndexMismatch, TwoChannelsDifferentCounts) {
 namespace {
 /// @brief a state with two FLOAT64 channels (1 and 3) on one index (2).
 State two_on_index() {
-    return State(
+    return state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
             {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
@@ -3121,5 +3152,309 @@ TEST(SharedIndexFlows, FlowIntoTheIndexInEitherOrder) {
         EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
         EXPECT_EQ(out.at<double>(1, 0), 1.0);
     }
+}
+
+/// @brief it should leave an index out of every group.
+TEST(CreateGroups, LeavesAnIndexOutOfEveryGroup) {
+    const std::vector<Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+    };
+    const auto groups = create_groups(digests, {1, 2});
+    ASSERT_EQ(groups.size(), 1);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{1});
+    EXPECT_EQ(groups[0].clock, 2);
+}
+
+/// @brief it should leave an index out of every group when the program writes only the
+/// index.
+TEST(CreateGroups, MakesNoGroupForAnIndexAlone) {
+    const std::vector<Digest> digests{
+        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+    };
+    EXPECT_TRUE(create_groups(digests, {2}).empty());
+}
+
+/// @brief it should put the outputs on one index in one group, virtual outputs too.
+TEST(CreateGroups, PutsTheOutputsOnOneIndexInOneGroup) {
+    const std::vector<Digest> digests{
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 2, .is_virtual = true},
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+    };
+    const auto groups = create_groups(digests, {1, 3, 5});
+    ASSERT_EQ(groups.size(), 1);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({1, 3, 5}));
+    EXPECT_EQ(groups[0].clock, 2);
+}
+
+/// @brief it should give the outputs on two indexes a group each, ordered by their
+/// lowest key.
+TEST(CreateGroups, GivesEachIndexItsOwnGroup) {
+    const std::vector<Digest> digests{
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 8},
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 2},
+    };
+    const auto groups = create_groups(digests, {1, 7, 9});
+    ASSERT_EQ(groups.size(), 2);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>({1, 9}));
+    EXPECT_EQ(groups[0].clock, 2);
+    EXPECT_EQ(groups[1].channels, std::vector<types::ChannelKey>{7});
+    EXPECT_EQ(groups[1].clock, 8);
+}
+
+/// @brief it should leave a virtual output with no index out of every group, and give
+/// a stored output with no index a group of its own with no clock.
+TEST(CreateGroups, GroupsOnlyTheStoredOutputsWithNoIndex) {
+    const std::vector<Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 4, .data_type = x::telem::FLOAT64_T, .index = 0},
+    };
+    const auto groups = create_groups(digests, {1, 3, 4});
+    ASSERT_EQ(groups.size(), 2);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{3});
+    EXPECT_EQ(groups[0].clock, 0);
+    EXPECT_EQ(groups[1].channels, std::vector<types::ChannelKey>{4});
+    EXPECT_EQ(groups[1].clock, 0);
+}
+
+/// @brief it should leave a channel that the program only reads out of every group.
+TEST(CreateGroups, LeavesAReadOutOfEveryGroup) {
+    const std::vector<Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 4},
+    };
+    const auto groups = create_groups(digests, {3});
+    ASSERT_EQ(groups.size(), 1);
+    EXPECT_EQ(groups[0].channels, std::vector<types::ChannelKey>{3});
+}
+
+/// @brief it should give each index the time of the outputs on it.
+TEST(GroupFlush, GivesEachIndexTheTimeOfItsOutputs) {
+    auto s = state_of({
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 4},
+    });
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    write_flow(s, 3, {2.0}, {SUPPLIED + 1});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.at<int64_t>(4, 0), SUPPLIED + 1);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<double>(3, 0), 2.0);
+}
+
+/// @brief it should give the index one time for a virtual output and a stored output
+/// on it.
+TEST(GroupFlush, GivesAVirtualAndAStoredOutputOnOneIndexOneTime) {
+    auto s = state_of({
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+    });
+    write_flow(s, 1, {1.0}, {SUPPLIED});
+    write_flow(s, 3, {2.0}, {SUPPLIED + 1});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED + 1);
+}
+
+/// @brief it should write a virtual output with no index in the order of its writes,
+/// with no time, beside a stored output.
+TEST(GroupFlush, KeepsTheWriteOrderOfAVirtualOutputWithNoIndex) {
+    auto s = state_of({
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 2},
+    });
+    write_flow(s, 1, {1.0, 2.0}, {LATER, SUPPLIED});
+    write_flow(s, 3, {3.0}, {SUPPLIED});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 1.0);
+    EXPECT_EQ(out.at<double>(1, 1), 2.0);
+    EXPECT_EQ(out.at<int64_t>(2, 0), SUPPLIED);
+    EXPECT_EQ(out.size(), 3);
+}
+
+/// @brief it should order the samples of a stored output with no index by their time,
+/// as its own group.
+TEST(GroupFlush, OrdersAStoredOutputWithNoIndexByTime) {
+    auto s = state_of({{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 0}});
+    write_flow(s, 1, {1.0, 2.0}, {LATER, SUPPLIED});
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 1).size(), 2);
+    EXPECT_EQ(out.at<double>(1, 0), 2.0);
+    EXPECT_EQ(out.at<double>(1, 1), 1.0);
+    EXPECT_EQ(out.size(), 1) << "a group with no clock sends no time yet";
+}
+
+/// @brief it should give the time written to an index by name to the outputs on it,
+/// with no output written too.
+TEST(GroupFlush, SendsATimeWrittenToAnIndexByNameAlone) {
+    auto s = on_index(x::telem::FLOAT64_T);
+    s.write_channel_i64(2, LATER);
+    x::telem::Frame out;
+    s.flush_into(out, FLUSH_NOW);
+    ASSERT_EQ(series_of(out, 2).size(), 1);
+    EXPECT_EQ(out.at<int64_t>(2, 0), LATER);
+    EXPECT_FALSE(out.contains(1));
+}
+
+/// @brief it should pair two channels on one clock with the time of that clock.
+TEST(OnClockTest, PairsTwoChannelsOnOneClock) {
+    OnUnderTest on(
+        10,
+        {{10, ::x::telem::FLOAT32_T, 11}, {20, ::x::telem::FLOAT32_T, 11}}
+    );
+    ::x::telem::Frame frame(3);
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 11));
+    frame.emplace(20, clocked(aligned_at(::x::telem::Series(2.0f), 0), 11));
+    frame.emplace(
+        11,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0), 11)
+    );
+    on.s->ingest(frame);
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 1);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 100);
+}
+
+/// @brief it should pair each part of a data series that a writer split with the part
+/// of the time series of its clock that holds it.
+TEST(OnClockTest, PairsADataSeriesSplitInsideItsTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame frame(3);
+    frame.emplace(
+        11,
+        clocked(
+            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
+            11
+        )
+    );
+    frame.emplace(
+        10,
+        clocked(aligned_at(::x::telem::Series(std::vector<float>{1, 2}), 0), 11)
+    );
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(3.0f), 2), 11));
+    t.on.s->ingest(frame);
+    const auto first = t.fire();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_FLOAT_EQ(first.value().first, 1);
+    EXPECT_EQ(first.value().second, 100);
+    const auto second = t.fire();
+    ASSERT_TRUE(second.has_value());
+    EXPECT_FLOAT_EQ(second.value().first, 3);
+    EXPECT_EQ(second.value().second, 300);
+}
+
+/// @brief it should pair a series with the samples of a longer time series of its
+/// clock that hold it.
+TEST(OnClockTest, PairsADataSeriesWithASliceOfALongerTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame frame(2);
+    frame.emplace(
+        11,
+        clocked(
+            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
+            11
+        )
+    );
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 1), 11));
+    t.on.s->ingest(frame);
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 2);
+    EXPECT_EQ(fired.value().second, 200);
+}
+
+/// @brief it should pair a series with a time series of the same bounds before a
+/// longer one that holds it, as an average and its input share an alignment.
+TEST(OnClockTest, PairsATimeOfTheSameBoundsFirst) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    ::x::telem::Frame frame(3);
+    frame.emplace(
+        11,
+        clocked(
+            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
+            11
+        )
+    );
+    frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 0), 11));
+    frame.emplace(
+        11,
+        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(300)), 0), 11)
+    );
+    t.on.s->ingest(frame);
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().second, 300);
+}
+
+/// @brief it should start the mark again on each change of clock, so that a series of
+/// one clock does not hide a lower series of another.
+TEST(OnClockTest, StartsTheMarkAgainOnEachClockChange) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    t.write(10, 11, 1, 100, ::x::telem::Alignment(0, 5));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write(10, 21, 2, 200, ::x::telem::Alignment(0, 1));
+    t.expect_fire(2);
+    t.clear_reads();
+    t.write(10, 11, 3, 300, ::x::telem::Alignment(0, 2));
+    t.expect_fire(3);
+}
+
+/// @brief it should keep the mark through a series of another clock that has no time,
+/// so that a series behind the mark does not fire again.
+TEST(OnClockTest, KeepsTheMarkThroughASeriesOfAnotherClockWithNoTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T, 99}});
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(0, 1));
+    t.expect_fire(1);
+    t.clear_reads();
+    t.write_data(10, 31, 2, ::x::telem::Alignment(0, 0));
+    t.write(10, 99, 3, 300, ::x::telem::Alignment(0, 0));
+    EXPECT_FALSE(t.fire().has_value()) << "the earlier series is behind the mark";
+}
+
+/// @brief it should keep the time of a series that a flush keeps, so that the series
+/// fires with its own time after the flush.
+TEST(OnClockTest, KeepsTheTimeOfAKeptSeriesThroughAFlush) {
+    const Stretches t(
+        10,
+        {{10, ::x::telem::FLOAT32_T, 11}, {20, ::x::telem::FLOAT32_T, 11}}
+    );
+    t.write(10, 11, 1, 100, ::x::telem::Alignment(0, 0));
+    t.write(20, 11, 2, 200, ::x::telem::Alignment(0, 1));
+    t.clear_reads();
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_FLOAT_EQ(fired.value().first, 1);
+    EXPECT_EQ(fired.value().second, 100);
+}
+
+/// @brief it should read an index by its name, with its own samples as the time.
+TEST(OnClockTest, ReadsAnIndexByName) {
+    OnUnderTest on(11, {{11, ::x::telem::TIMESTAMP_T, 11}}, types::Kind::I64);
+    ::x::telem::Frame frame(1);
+    frame.emplace(
+        11,
+        clocked(aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200}), 0), 11)
+    );
+    on.s->ingest(frame);
+    bool changed = false;
+    const auto [d, t] = on.next(changed);
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(d, 2);
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    EXPECT_EQ(checker.output(0)->at<int64_t>(1), 200);
+    EXPECT_EQ(checker.output_time(0)->at<int64_t>(1), 200);
 }
 }
