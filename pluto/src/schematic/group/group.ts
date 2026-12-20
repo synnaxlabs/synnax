@@ -782,8 +782,8 @@ const CONVERTED_KIND: schematic.WallKind = "scope";
 /**
  * convertActions returns the actions that make a box or a group box a container of the
  * size it draws at now, in place. A box becomes a group box and keeps its name. A group
- * keeps its members. The container takes in each node beside it whose
- * center its wall holds, as a drop inside it would. Returns null for any other node.
+ * keeps its members. The container takes in each node beside it whose center its wall
+ * holds, as a drop inside it would. Returns null for any other node.
  */
 export const convertActions = ({
   nodes,

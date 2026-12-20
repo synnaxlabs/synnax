@@ -40,7 +40,8 @@ export const hasLabel = (configs: Map<string, Schematic.ElementConfig>): boolean
 
 /**
  * The look of the labels of several symbols and lines. A field whose value differs
- * across the elements shows Mixed. The label text of a symbol stays its own.
+ * across the elements shows Mixed, and Show reads the first one. The name and the label
+ * text of a symbol stay its own.
  */
 export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
   const handleChange = useChange();
