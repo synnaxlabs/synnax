@@ -12,7 +12,7 @@
 
 #include "gtest/gtest.h"
 
-#include "driver/can/gs_usb/usb.h"
+#include "driver/can/gs_usb/instance.h"
 
 namespace driver::can::gs_usb {
 /// @brief it should read the identifiers and the serial number of a USB device.

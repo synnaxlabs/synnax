@@ -12,7 +12,6 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "usb",
-    srcs = ["usb.cpp"],
     hdrs = ["usb.h"],
     visibility = ["//visibility:public"],
     deps = [
@@ -22,12 +21,19 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "instance",
+    srcs = ["instance.cpp"],
+    hdrs = ["instance.h"],
+    visibility = ["//visibility:public"],
+)
+
 cc_test(
-    name = "usb_test",
+    name = "instance_test",
     size = "small",
-    srcs = ["usb_test.cpp"],
+    srcs = ["instance_test.cpp"],
     deps = [
-        ":usb",
+        ":instance",
         "@googletest//:gtest_main",
     ],
 )
@@ -45,10 +51,25 @@ cc_library(
     target_compatible_with = ["@platforms//os:windows"],
     visibility = ["//visibility:public"],
     deps = [
+        ":instance",
         ":usb",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/telem",
+    ],
+)
+
+cc_test(
+    name = "host_test",
+    size = "small",
+    srcs = ["host_windows_test.cpp"],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = [
+        ":host",
+        ":usb",
+        "//driver/transport",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
     ],
 )
 

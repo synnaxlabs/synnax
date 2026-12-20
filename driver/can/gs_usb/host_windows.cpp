@@ -40,6 +40,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/can/gs_usb/host.h"
+#include "driver/can/gs_usb/instance.h"
 #include "driver/can/gs_usb/usb.h"
 #include "driver/transport/errors.h"
 

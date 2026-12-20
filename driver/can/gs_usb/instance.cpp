@@ -17,7 +17,7 @@
 #include <string_view>
 #include <utility>
 
-#include "driver/can/gs_usb/usb.h"
+#include "driver/can/gs_usb/instance.h"
 
 namespace driver::can::gs_usb {
 namespace {
