@@ -969,8 +969,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			GinkgoHelper()
 			revealed := maps.Clone(as[map[string]any](m))
 			revealed["message"] = name(revealed["message"])
-			if index, ok := revealed["index"]; ok {
-				revealed["index"] = name(index)
+			if t, ok := revealed["time"]; ok {
+				revealed["time"] = name(t)
 			}
 			bindings := as[[]any](revealed["bindings"])
 			revealedBindings := make([]any, len(bindings))
