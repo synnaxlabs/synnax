@@ -224,7 +224,7 @@ func (s *Source) add(
 	channels map[channel.Key]icdv0.Channel,
 ) ([]codec.Binding, error) {
 	rd := sourceRead{groups: make([]int, len(rm.Bindings)), first: len(s.groups)}
-	bindings := make([]codec.Binding, len(rm.Bindings))
+	bindings := make([]codec.Binding, 0, len(rm.Bindings)+1)
 	var (
 		// timeAt is the position of the first binding of the time field, or -1.
 		timeAt = -1
@@ -246,7 +246,10 @@ func (s *Source) add(
 				at...,
 			)
 		}
-		bindings[i] = codec.Binding{Field: b.Field, DataType: ch.DataType}
+		bindings = append(
+			bindings,
+			codec.Binding{Field: b.Field, DataType: ch.DataType},
+		)
 		if rm.Time != nil && *rm.Time == b.Field {
 			timeIndexed = timeIndexed || ch.Index
 			if timeAt < 0 {

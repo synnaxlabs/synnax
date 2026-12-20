@@ -33,8 +33,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -126,7 +126,11 @@ var _ = Describe("Fixture", func() {
 		temperature := create(telem.Float64T, received)
 		unixSec := payload.TimeFormatUnixSec
 		iso := payload.TimeFormatISO8601
-		old := v4.ReadConfig{Rate: 1, Endpoints: []v4.ReadEndpoint{{
+		old := v4.ReadConfig{PersistConfig: task.PersistConfig{
+			StartConfig: task.StartConfig{KeyedConfig: task.KeyedConfig{
+				Key: uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),
+			}},
+		}, Rate: 1, Endpoints: []v4.ReadEndpoint{{
 			Key:    "status",
 			Method: v4.MethodGet,
 			Path:   "/api/status",
@@ -164,7 +168,6 @@ var _ = Describe("Fixture", func() {
 				},
 			},
 		}}}
-		old.Key = uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f")
 		// v0.62.1 stored its records at v4, with these migrations run.
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
@@ -206,17 +209,25 @@ var _ = Describe("Fixture", func() {
 		})).To(Succeed())
 		got := MustSucceed(svc.Read.Read(ctx, fresh, old.Key))
 		MustSucceed(svc.Read.Prepare(ctx, fresh, old.Key, "Plant status", got))
-		endpoints := got["endpoints"].([]any)
+		endpoints, ok := got["endpoints"].([]any)
+		Expect(ok).To(BeTrue())
 		Expect(endpoints).To(HaveLen(1))
-		messages := endpoints[0].(map[string]any)["messages"].([]any)
+		endpoint, ok := endpoints[0].(map[string]any)
+		Expect(ok).To(BeTrue())
+		messages, ok := endpoint["messages"].([]any)
+		Expect(ok).To(BeTrue())
 		Expect(messages).To(HaveLen(1))
-		bindings := messages[0].(map[string]any)["bindings"].([]any)
+		message, ok := messages[0].(map[string]any)
+		Expect(ok).To(BeTrue())
+		bindings, ok := message["bindings"].([]any)
+		Expect(ok).To(BeTrue())
 		for i, ch := range []channel.Channel{sent, pressure, received, temperature} {
-			b := bindings[i].(map[string]any)
+			b, ok := bindings[i].(map[string]any)
+			Expect(ok).To(BeTrue())
 			Expect(b["channel"]).To(BeEquivalentTo(ch.Key()))
 			b["channel"] = i + 1
 		}
-		icdKey := uuid.MustParse(fmt.Sprint(endpoints[0].(map[string]any)["icd"]))
+		icdKey := uuid.MustParse(fmt.Sprint(endpoint["icd"]))
 		var ic icd.ICD
 		Expect(icds.NewRetrieve().
 			Where(icd.MatchKeys(icdKey)).
@@ -227,7 +238,7 @@ var _ = Describe("Fixture", func() {
 				"time fields on two index channels, after the migration to a time " +
 				"field: sent writes its index channel and is the time field, and " +
 				"received writes the other index channel.",
-			"config": msgpack.EncodedJSON(got),
+			"config": got,
 			"icds":   []icd.ICD{ic},
 			"channels": []fixtureChannel{
 				{Key: 1, Name: "sent_time", DataType: telem.TimestampT, IsIndex: true},
