@@ -314,7 +314,7 @@ describe("WebSocket server", async () => {
         { name: `websocket_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.websocket.servers.dispatch(s.key, [
         websocket.server.set({ path: ["reads"], value: reads }),

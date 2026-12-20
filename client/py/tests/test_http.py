@@ -279,7 +279,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind each read channel to its request and pointer on the server, and
         rebind a pointer to the channel of a later configure."""
-        index, (temp, replaced) = create_indexed(client, 2)
+        _, (temp, replaced) = create_indexed(client, 2)
         temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temp")
         task = create_read_task(
             client,
@@ -304,7 +304,6 @@ class TestHTTPReadTask:
                     ],
                 ),
                 pointer="/temp",
-                index=index.key,
                 channel=temp.key,
             )
         ]
@@ -340,10 +339,10 @@ class TestHTTPReadTask:
         server = client.http.servers.retrieve(key=http_server)
         assert [r.pointer for r in server.reads] == ["/b"]
 
-    def test_configure_skips_a_virtual_channel(
+    def test_configure_binds_a_virtual_channel(
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
-        """Should bind no read to a virtual channel, which has no index."""
+        """Should bind a read to a virtual channel as to a stored one."""
         _, (temp,) = create_indexed(client, 1)
         label = client.channels.create(
             name=random_name(), data_type=sy.DataType.STRING, virtual=True
@@ -358,7 +357,7 @@ class TestHTTPReadTask:
         )
         client.tasks.configure(task)
         server = client.http.servers.retrieve(key=http_server)
-        assert [r.channel for r in server.reads] == [temp.key]
+        assert [r.channel for r in server.reads] == [temp.key, label.key]
 
     def test_configure_skips_an_unbound_field_and_keeps_a_stored_read(
         self, client: sy.Synnax, http_server: sy.http.server.Key
@@ -707,7 +706,6 @@ class TestHTTPServerResource:
                     {
                         "request": {"path": "/now"},
                         "pointer": "/t",
-                        "index": 1,
                         "channel": 2,
                     }
                 ],
@@ -739,7 +737,7 @@ class TestHTTPServerResource:
         server = sy.http.server.Server.model_validate(
             {
                 **self.SERVER,
-                "reads": [{"request": {}, "index": 1, "channel": 2}],
+                "reads": [{"request": {}, "channel": 2}],
                 "writes": [{"request": {}, "channel": 3}],
             }
         )
@@ -767,7 +765,7 @@ class TestHTTPServerResource:
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
             {"max_concurrent_requests": 65},
-            {"reads": [{"request": {}, "index": 0, "channel": 2}]},
+            {"reads": [{"request": {}, "channel": 0}]},
             {"writes": [{"request": {}, "channel": 0}]},
             {"auth": {"type": "bearer", "token": "plaintext"}},
             {"auth": {"type": "oauth"}},

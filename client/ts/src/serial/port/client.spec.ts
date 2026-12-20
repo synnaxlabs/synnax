@@ -53,12 +53,12 @@ describe("Serial port", async () => {
       ]);
       const s = await client.serial.ports.create({
         ...createNew(),
-        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        reads: { "entry#message": { channels: { "/lat": lat.key } } },
         writes: { "target#cmd": { channel: cmd.key } },
       });
       const retrieved = await client.serial.ports.retrieve({ key: s.key });
       expect(retrieved.reads).toEqual({
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { channels: { "/lat": lat.key } },
       });
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
@@ -71,7 +71,7 @@ describe("Serial port", async () => {
       ]);
       const p = await create();
       const reads = {
-        "entry#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+        "entry#message": { channels: { "/lat_deg": lat.key } },
       };
       const writes = { "target#cmd_v": { channel: cmd.key } };
       await client.serial.ports.dispatch(p.key, [

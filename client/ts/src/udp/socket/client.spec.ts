@@ -57,12 +57,12 @@ describe("UDP socket", async () => {
       ]);
       const s = await client.udp.sockets.create({
         ...createNew(),
-        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        reads: { "entry#message": { channels: { "/lat": lat.key } } },
         writes: { "target#cmd": { channel: cmd.key } },
       });
       const retrieved = await client.udp.sockets.retrieve({ key: s.key });
       expect(retrieved.reads).toEqual({
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { channels: { "/lat": lat.key } },
       });
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
@@ -75,7 +75,7 @@ describe("UDP socket", async () => {
       ]);
       const s = await create();
       const reads = {
-        "entry_1#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+        "entry_1#message": { channels: { "/lat_deg": lat.key } },
       };
       const writes = { "target_1#cmd_value": { channel: cmd.key } };
       await client.udp.sockets.dispatch(s.key, [
