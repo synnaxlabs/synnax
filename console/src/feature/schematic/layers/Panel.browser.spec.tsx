@@ -32,7 +32,7 @@ import {
   queryLayer,
   readMenuLabels,
   renderSchematic,
-  retrieveConfigs,
+  retrieveNames,
   SchematicBench,
   STUB_REGISTRY,
 } from "@/feature/schematic/testutil";
@@ -85,11 +85,12 @@ const group = (key: string): schematic.Node =>
     config: PSchematic.Node.createConfig({ variant: "group_box" }),
   });
 
-const valve = (key: string, x: number, label: string, parent?: string) => ({
+const valve = (key: string, x: number, name: string, parent?: string) => ({
   ...schematic.nodeZ.parse({
     key,
+    name,
     position: { x, y: 0 },
-    config: createValveNode({ label: { label } }),
+    config: createValveNode(),
   }),
   parent,
 });
@@ -362,19 +363,28 @@ describe("Layers.Panel", () => {
       clickMenuItem("Rename");
       commitTextEdit(await awaitTextEditingElement(), "Pumps");
       await waitFor(async () =>
-        expect((await retrieveConfigs(key)).g).toMatchObject({ name: "Pumps" }),
+        expect(await retrieveNames(key)).toMatchObject({ g: "Pumps" }),
       );
     });
 
-    it("should store a renamed symbol as its label", async () => {
+    it("should store the name of a renamed symbol", async () => {
       const { key } = await renderLayers();
       await openMenu(getLayer("c"));
       clickMenuItem("Rename");
       commitTextEdit(await awaitTextEditingElement(), "Exhaust");
       await waitFor(async () =>
-        expect((await retrieveConfigs(key)).c).toMatchObject({
-          label: { label: "Exhaust" },
-        }),
+        expect(await retrieveNames(key)).toMatchObject({ c: "Exhaust" }),
+      );
+    });
+
+    it("should store the name of a renamed line", async () => {
+      const { key } = await renderLayers();
+      fireEvent.click(getLayer(LINES));
+      await openMenu(await waitFor(() => getLayer("cd")));
+      clickMenuItem("Rename");
+      commitTextEdit(await awaitTextEditingElement(), "Vent line");
+      await waitFor(async () =>
+        expect(await retrieveNames(key)).toMatchObject({ cd: "Vent line" }),
       );
     });
   });

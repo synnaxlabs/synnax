@@ -443,31 +443,41 @@ def assert_duplicate_channel_rejected(
     case: TestCase,
     task_a: DriverTask[sy.task.StartConfig],
     task_b: DriverTask[sy.task.StartConfig],
+    channel: int,
+    *,
+    reason: str | None = None,
 ) -> None:
-    """Run task A, then fail the case unless the Driver rejects starting task B, which
-    uses a channel that task A already holds. Both tasks are cleaned up."""
+    """Start task A, wait until it writes to channel, then fail the case unless the
+    Driver rejects starting task B, which writes to the same channel while task A runs.
+    Both tasks are cleaned up.
+
+    :param reason: Text that the rejection must contain. By default, the text that
+        names task A as the holder of the channel.
+    """
     case.client.tasks.configure(task_a)
     case.log("  Task A configured")
 
-    rejected = False
+    message: str | None = None
     try:
-        with task_a.run():
+        with case.client.open_streamer([channel]) as streamer, task_a.run():
             case.log("  Task A running")
+            # A started task takes the channel only when its writer opens. Wait for a
+            # sample, or Task B can take the channel first.
+            if streamer.read(timeout=5) is None:
+                case.fail("Task A should write to the shared channel")
+            case.log("  Task A writing")
             case.client.tasks.configure(task_b)
             case.log("  Task B configured (attempting run)")
             message = run_and_expect_rejection(case.client, task_b)
-            if message is not None:
-                case.log(f"  Correctly rejected on run: {message}")
-                rejected = True
     finally:
         cleanup_task(case.client, task_a)
         cleanup_task(case.client, task_b)
 
-    if not rejected:
-        case.fail(
-            "Driver did not reject second task using the "
-            "same channel — both tasks ran simultaneously"
-        )
+    if reason is None:
+        reason = f"currently held by [{task_a.name}]"
+    if message is None or reason not in message:
+        case.fail(f"Task B should fail with {reason!r}, got {message!r}")
+    case.log(f"  Correctly rejected on run: {message}")
 
 
 def assert_configure_rejected(

@@ -360,7 +360,7 @@ var _ = Describe("Claims beside the check pass, on the pointer log", func() {
 			ctx SpecContext,
 		) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			old := writePassRoot(ctx, disk)
+			old := writePassRoot(disk)
 			// Pointer 1 of the index holds the stamps 11 to 20. The lost one is 15.
 			p := indexPointers(disk, passIdx)[1]
 			zero(disk, oldFileName(passIdx, p), p.offset+4*8, 8)

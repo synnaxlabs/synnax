@@ -68,10 +68,10 @@ describe("Toolbar symbol change", () => {
 
   it("should ask again when another client changes what a change removes", async () => {
     const active = await createActiveBinding();
-    const { key } = await renderSelected({
-      n1: createValveNode({ states: [active] }),
-      n2: createValveNode({ label: { label: "Spare" } }),
-    });
+    const { key } = await renderSelected(
+      { n1: createValveNode({ states: [active] }), n2: createValveNode() },
+      { n2: "Spare" },
+    );
     await pickSymbol("Cap");
     await screen.findByText(LOSS);
     const remote = createTestClient();
@@ -105,12 +105,10 @@ describe("Toolbar symbol change", () => {
   });
 
   it("should ask again when another client changes the item of a node", async () => {
-    const { key } = await renderSelected({
-      n1: Schematic.Node.createConfig({
-        variant: "value",
-        label: { label: "Pressure" },
-      }),
-    });
+    const { key } = await renderSelected(
+      { n1: Schematic.Node.createConfig({ variant: "value" }) },
+      { n1: "Pressure" },
+    );
     await pickSymbol("Ball");
     await screen.findByText(VALUE_LOSS);
     const remote = createTestClient();
@@ -120,10 +118,7 @@ describe("Toolbar symbol change", () => {
         key,
         schematic.set({
           path: ["nodes", "n1", "config"],
-          value: Schematic.Node.createConfig({
-            variant: "setpoint",
-            label: { label: "Pressure" },
-          }),
+          value: Schematic.Node.createConfig({ variant: "setpoint" }),
         }),
       );
     });
@@ -177,13 +172,10 @@ describe("Toolbar symbol change", () => {
 
   it("should ask before it changes a value node to a valve", async () => {
     const channel = await createChannel();
-    const { key } = await renderSelected({
-      n1: Schematic.Node.createConfig({
-        variant: "value",
-        label: { label: "Pressure" },
-        channel,
-      }),
-    });
+    const { key } = await renderSelected(
+      { n1: Schematic.Node.createConfig({ variant: "value", channel }) },
+      { n1: "Pressure" },
+    );
     await pickSymbol("Ball");
     await screen.findByText(VALUE_LOSS);
     fireEvent.click(findLastButton("Cancel"));
@@ -197,13 +189,10 @@ describe("Toolbar symbol change", () => {
 
   it("should keep the channel of a value that changes to a valve", async () => {
     const channel = await createChannel();
-    const { key } = await renderSelected({
-      n1: Schematic.Node.createConfig({
-        variant: "value",
-        label: { label: "Pressure" },
-        channel,
-      }),
-    });
+    const { key } = await renderSelected(
+      { n1: Schematic.Node.createConfig({ variant: "value", channel }) },
+      { n1: "Pressure" },
+    );
     await pickSymbol("Ball");
     await screen.findByText(VALUE_LOSS);
     fireEvent.click(findLastButton("Change"));

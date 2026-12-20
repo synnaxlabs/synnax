@@ -27,8 +27,8 @@ var _ = Describe("Check: a second session on a data channel that another session
 	DescribeTable(
 		"Should open the second session, give it control, and commit its "+
 			"samples",
-		func(ctx SpecContext, pointerLog bool, start telem.TimeStamp) {
-			db := openTestDB(ctx, fs.NewMem(), pointerLog)
+		func(ctx SpecContext, start telem.TimeStamp) {
+			db := openTestDB(ctx, fs.NewMem(), true)
 			idx, data := db.createIndexed(ctx, telem.Int64T)
 			open := func(
 				name string,
@@ -73,27 +73,8 @@ var _ = Describe("Check: a second session on a data channel that another session
 			Expect(driver.Close()).To(Succeed())
 			Expect(clock.Close()).To(Succeed())
 		},
-		Entry("at the start of the first, on the old layout", false, 20*telem.SecondTS),
-		Entry("at the start of the first, on the pointer log", true, 20*telem.SecondTS),
-		Entry(
-			"after the start of the first, on the old layout",
-			false,
-			30*telem.SecondTS,
-		),
-		Entry(
-			"after the start of the first, on the pointer log",
-			true,
-			30*telem.SecondTS,
-		),
-		Entry(
-			"inside the written stretch of the first, on the old layout",
-			false,
-			21*telem.SecondTS,
-		),
-		Entry(
-			"inside the written stretch of the first, on the pointer log",
-			true,
-			21*telem.SecondTS,
-		),
+		Entry("at the start of the first", 20*telem.SecondTS),
+		Entry("after the start of the first", 30*telem.SecondTS),
+		Entry("inside the written stretch of the first", 21*telem.SecondTS),
 	)
 })
