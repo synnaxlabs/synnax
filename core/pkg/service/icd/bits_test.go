@@ -193,5 +193,7 @@ var _ = Describe("IdentifierBits", func() {
 			"field kind: the field ends past the 1-byte payload"),
 		Entry("a value the field cannot hold", identify(signed, signedValue(200)), body,
 			"200 is out of range for field kind"),
+		Entry("no value", identify(signed, icd.RawValue{}), body,
+			"field kind: the identifier has no value"),
 	)
 })

@@ -86,7 +86,6 @@ export class Client extends actions.Retriever<
    * project also moves the line plot into that project.
    */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  /** Moves records into a group, or out of their group when the group is null. */
   readonly setGroup: group.SetGroup<Key>;
   /** Builds requests that move line plots out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;

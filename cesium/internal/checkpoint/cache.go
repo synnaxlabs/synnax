@@ -795,7 +795,6 @@ func rangeOf(
 	return lo, hi + 1, nil
 }
 
-// byID orders p against the part id.
 func byID(p state.Part, id uint64) int { return cmp.Compare(p.ID, id) }
 
 // batch is the records of one key in one part. first is the position of segs[0] in the
@@ -1213,7 +1212,6 @@ func (c *Cache) loadClocks(f xfs.File, l *partLayout) error {
 	return nil
 }
 
-// loadChannels reads the channel records of l.
 func (c *Cache) loadChannels(f xfs.File, l *partLayout) error {
 	cs, ss := l.secs[sectionChans], l.secs[sectionSegs]
 	size := uint64(partFormat.sizes[sectionChans])

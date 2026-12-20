@@ -31,6 +31,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren, ReactElement } from "react";
+import { onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -189,6 +190,19 @@ const mountCanvas = (): void => {
   const canvas = document.createElement("div");
   canvas.className = "pluto-canvas--lower2d";
   document.body.appendChild(canvas);
+};
+
+/**
+ * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
+ * passes presses through, but the stand-in takes them, so the element at a point is the
+ * one that paints on top.
+ */
+export const mountCanvasText = (): HTMLElement => {
+  const text = document.createElement("div");
+  Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+  document.body.appendChild(text);
+  onTestFinished(() => text.remove());
+  return text;
 };
 
 export interface RenderSchematicOptions {

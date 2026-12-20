@@ -51,11 +51,10 @@ func enumerated(base BaseState, enum enumeration.Key) State {
 }
 
 func command(key, name string, value float64) Command {
-	state := activeState
 	return Command{
 		Key:   key,
 		Name:  name,
-		State: &state,
+		State: new(activeState),
 		Value: CommandValue{Variant: FixedCommandValue{Value: value}},
 	}
 }

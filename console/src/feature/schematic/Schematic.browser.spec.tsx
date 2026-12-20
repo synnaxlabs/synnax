@@ -47,6 +47,7 @@ import {
   getElement,
   getPane,
   isControlPinned,
+  mountCanvasText,
   preloadTab,
   readMenu,
   readMenuLabels,
@@ -1050,6 +1051,17 @@ describe("Schematic tab content", () => {
       return () =>
         documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.snap;
     };
+
+    it("should draw over the text of the canvas", async () => {
+      await renderControls(false);
+      mountCanvasText();
+      const zoom = screen.getByRole("button", { name: "Zoom" });
+      zoom.scrollIntoView();
+      const { left, top, width, height } = zoom.getBoundingClientRect();
+      const covered = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(covered).not.toBeNull();
+      expect(zoom.contains(covered)).toBe(true);
+    });
 
     it("should leave the snap controls out of view mode", async () => {
       await renderControls(false);

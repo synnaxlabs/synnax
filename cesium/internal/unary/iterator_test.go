@@ -51,26 +51,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 				)
 				BeforeEach(func(ctx SpecContext) {
 					fs = openFS()
-					indexDB = MustOpen(unary.Open(ctx, unary.Config{
-						FS: MustSucceed(fs.Sub("index")),
-						Channel: channel.Channel{
-							Key:      index,
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-							Index:    index,
-						},
-						Instrumentation: PanicLogger(),
-					}))
-					db = MustOpen(unary.Open(ctx, unary.Config{
-						FS: MustSucceed(fs.Sub("data")),
+					indexDB, db = openIndexed(ctx, fs, unary.Config{
 						Channel: channel.Channel{
 							Key:      data,
 							DataType: telem.Int64T,
 							Index:    index,
 						},
 						Instrumentation: PanicLogger(),
-					}))
-					db.SetIndex(indexDB.Index())
+					})
 				})
 
 				Describe("Happy Path", func() {
@@ -1839,26 +1827,18 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						) (*FaultyFS, *unary.DB, *unary.Iterator) {
 							GinkgoHelper()
 							faulty := WrapFaultyFS(openFS())
-							faultyIndexDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(faulty.Sub("index")),
-								Channel: channel.Channel{
-									Key:      index,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-									Index:    index,
+							faultyIndexDB, faultyDB := openIndexed(
+								ctx,
+								faulty,
+								unary.Config{
+									Channel: channel.Channel{
+										Key:      data,
+										DataType: telem.Int64T,
+										Index:    index,
+									},
+									Instrumentation: PanicLogger(),
 								},
-								Instrumentation: PanicLogger(),
-							}))
-							faultyDB := MustOpen(unary.Open(ctx, unary.Config{
-								FS: MustSucceed(faulty.Sub("data")),
-								Channel: channel.Channel{
-									Key:      data,
-									DataType: telem.Int64T,
-									Index:    index,
-								},
-								Instrumentation: PanicLogger(),
-							}))
-							faultyDB.SetIndex(faultyIndexDB.Index())
+							)
 							Expect(WriteUnary(
 								ctx,
 								faultyIndexDB,
@@ -3864,24 +3844,13 @@ var _ = Describe("Downsampled Iteration", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs = openFS()
 				indexKey := GenerateChannelKey()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      indexKey,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    indexKey,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 				var stringIns alamos.Instrumentation
 				stringIns, stringLogs = ObservedInstrumentation(zapcore.ErrorLevel)
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
@@ -4089,24 +4058,13 @@ var _ = Describe("Chunked Iteration", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      indexKey,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    indexKey,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 				Expect(WriteUnary(
 					ctx,
 					indexDB,
@@ -4234,24 +4192,13 @@ var _ = Describe("Seek", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
-				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("index")),
-					Channel: channel.Channel{
-						Key:      indexKey,
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-						Index:    indexKey,
-					},
-				}))
-				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS: MustSucceed(fs.Sub("data")),
+				indexDB, dataDB = openIndexed(ctx, fs, unary.Config{
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
-				}))
-				dataDB.SetIndex(indexDB.Index())
+				})
 				Expect(WriteUnary(
 					ctx,
 					indexDB,

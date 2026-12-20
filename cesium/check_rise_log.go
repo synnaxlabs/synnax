@@ -77,7 +77,6 @@ func (t *track) check(ptr state.Pointer, i uint32, stamp, last telem.TimeStamp) 
 	t.prev, t.kept = stamp, true
 }
 
-// end ends the pointer of t.
 func (t *track) end() {
 	if t.open {
 		t.bad, t.open = append(t.bad, t.span), false
@@ -146,5 +145,4 @@ func (r *rise) check(stamp telem.TimeStamp) error {
 	return nil
 }
 
-// bad returns the spans that the check cut.
 func (r *rise) bad() []badSpan { return r.low.bad }

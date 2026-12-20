@@ -357,7 +357,6 @@ func (f *memNode) writeAt(p []byte, off int64) {
 // zeroBlock is the block of zeros that allZero compares against.
 var zeroBlock [64 << 10]byte
 
-// allZero reports whether p holds only zeros.
 func allZero(p []byte) bool {
 	for len(p) > 0 {
 		n := min(len(p), len(zeroBlock))

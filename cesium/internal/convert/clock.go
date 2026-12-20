@@ -22,7 +22,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// stampSize is the size of a stamp.
 const stampSize = 8
 
 // prefixSize is the size of the length prefix of a variable-type sample.
@@ -59,7 +58,6 @@ type clock struct {
 	cutFirst, cutLast []telem.TimeStamp
 }
 
-// count returns the number of stamps of pointer k.
 func (c *clock) count(k int) uint32 { return c.ptrs[k].size / stampSize }
 
 // end returns the number of stamps that pointer k held with its lost tail.
@@ -112,7 +110,6 @@ func (c *clock) gap(tr telem.TimeRange) (_ telem.TimeStamp, ok bool) {
 	return 0, false
 }
 
-// staleIn reports whether a pointer in tr is stale.
 func (c *clock) staleIn(tr telem.TimeRange) bool {
 	from, to := c.within(tr)
 	return slices.Contains(c.stale[from:to], true)
@@ -455,7 +452,6 @@ type bracket struct {
 	last, next    telem.TimeStamp
 }
 
-// lost returns the number of lost stamps in b.
 func (b bracket) lost() uint32 { return b.after - b.before - 1 }
 
 // search returns the bracket of t in pointer k of c after position lo, whose stamp is

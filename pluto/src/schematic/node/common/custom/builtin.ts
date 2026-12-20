@@ -59,15 +59,20 @@ export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
-/**
- * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
- * state has no source shows no state unless its node sets its default, so it draws
- * hollow in its color.
- */
-export const VALVES: ReadonlySet<string> = new Set([
+const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,
 ]);
+
+/**
+ * @returns whether state reads the enumeration of a built-in valve family. A built-in
+ * valve whose state has no source shows no state unless its node sets its default, so
+ * it draws hollow in its color.
+ */
+export const isValve = (state: schematic.symbol.State): boolean =>
+  state.type === "enumeration" &&
+  state.enumeration != null &&
+  VALVES.has(state.enumeration);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;

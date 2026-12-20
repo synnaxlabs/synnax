@@ -216,6 +216,19 @@ class ControlStateConfig(BaseModel):
     orientation: spatial.Location = "bottom"
 
 
+class ReadoutConfig(BaseModel):
+    """Is the configuration of the readout that shows a symbol's state.
+
+    Attributes:
+        hidden: Hides the readout.
+        orientation: Is the side of the symbol that the readout sits on. Absent puts it
+            on the side away from the actuator.
+    """
+
+    hidden: bool = False
+    orientation: spatial.OuterLocation | None = None
+
+
 class Page(BaseModel):
     """Identifies a page an off-page reference links to.
 
@@ -272,7 +285,8 @@ class FormatConfig(BaseModel):
     """Is how a node shows a number.
 
     Attributes:
-        units: Is the unit suffix shown after the value. Absent shows none.
+        units: Is the unit suffix shown after the value. Absent shows none, or a percent
+            sign in the readout of a rate from 0 to 100.
         precision: Is the number of decimal places shown, from 0 to 17. Absent shows 2.
         notation: Is the notation of the value. Absent shows standard notation.
     """
@@ -877,6 +891,7 @@ class SymbolNodeConfig(LabeledConfig, ScaledConfig, StalenessConfig):
     states: list[StateBinding] = Field(default_factory=list)
     commands: list[CommandBinding] = Field(default_factory=list)
     control: ControlStateConfig | None = None
+    readout: ReadoutConfig = Field(default_factory=lambda: ReadoutConfig())
     mirrored: bool = False
 
 
