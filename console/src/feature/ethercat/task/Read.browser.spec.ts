@@ -1686,6 +1686,42 @@ describe("Read", () => {
     );
   });
 
+  it("should reject a custom name that a channel of another device holds", async () => {
+    const index = await client.channels.create({
+      name: uniqueName("ni_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const live = await client.channels.create({
+      name: uniqueName("ni_ai_0"),
+      dataType: "uint16",
+      index: index.key,
+    });
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+    });
+    const { container, statuses } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY),
+          name: live.name,
+        },
+      ],
+    });
+    await clickDeploy(container);
+    await awaitStatus(
+      statuses,
+      new RegExp(
+        `A channel named ${live.name} already exists\\. Give the channel ` +
+          "another name\\.",
+      ),
+    );
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.readBindings).toHaveLength(0);
+  });
+
   it("should reject the channels of a deleted slave on an index another slave uses", async () => {
     const identifier = createIdentifier();
     const index = await client.channels.create({
@@ -1720,7 +1756,7 @@ describe("Read", () => {
     await awaitStatus(
       statuses,
       new RegExp(
-        `Module ${owner.name} uses the time channel of the channels of module ` +
+        `Module ${owner.name} uses the time channel of the old channels of module ` +
           `${slave.name}\\. Change the identifier of module ${slave.name}\\.`,
       ),
     );

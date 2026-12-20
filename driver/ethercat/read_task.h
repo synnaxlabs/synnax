@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -175,6 +176,17 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return result;
     }
 
+    /// @brief the number of time groups that the writer declares: one when the task
+    /// holds a stored channel, since one bus cycle times all of them, else none.
+    [[nodiscard]] size_t groups() const {
+        return std::ranges::any_of(
+                   this->channels,
+                   [](const auto &ch) { return !ch->ch.is_virtual; }
+               )
+                 ? 1
+                 : 0;
+    }
+
     /// @brief configuration for opening a synnax writer for the task. Every stored
     /// channel shares one time group, since one bus cycle times all of them. The writer
     /// also opens on the index of each stored channel, in no group: the Core then
@@ -208,9 +220,6 @@ class ReadTaskSource final : public common::Source {
     transform::Scale calibrations;
     /// @brief the bus cycle time of each sample in the latest read.
     x::telem::Series times;
-    /// @brief the number of time groups of the writer: 1, or 0 when every channel is
-    /// virtual.
-    size_t groups;
 
     /// @brief reads the gain and offset of each calibrated channel from its slave on
     /// the running bus.
@@ -255,8 +264,7 @@ public:
         cfg(std::move(cfg)),
         engine(std::move(eng)),
         steps(std::move(steps)),
-        times(x::telem::TIMESTAMP_T, this->cfg.samples_per_chan),
-        groups(this->cfg.writer_config().time_groups.size()) {}
+        times(x::telem::TIMESTAMP_T, this->cfg.samples_per_chan) {}
 
     x::errors::Error
     start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
@@ -310,7 +318,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->groups,
+            this->cfg.groups(),
             this->cfg.samples_per_chan
         );
         for (auto &ser: *fr.series)

@@ -12,7 +12,7 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Channel } from "@synnaxlabs/pluto";
-import { deep, errors, unique } from "@synnaxlabs/x";
+import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
@@ -33,6 +33,7 @@ import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
   fillStartupParameters,
+  checkIndexNameFree,
   indexName,
   retrieveByName,
   retrieveIndex,
@@ -286,7 +287,14 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     const before = deep.copy(slave);
     const names = missing.map((ch) => nameOf(slave, ch));
     let index = await retrieveIndex(client, slave, "inputs");
-    if (index === 0) index = await retrieveOrphanIndex(client, slave, names);
+    if (index === 0) {
+      const defaults = missing.filter((ch) => primitive.isZero(ch.name));
+      index = await retrieveOrphanIndex(
+        client,
+        slave,
+        defaults.map((ch) => nameOf(slave, ch)),
+      );
+    }
     const toCreate = await bindOrphanedChannels({
       client,
       channels: missing,
@@ -299,12 +307,12 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     if (toCreate.length > 0) {
       const createdIndex = index === 0;
       if (createdIndex) {
-        const name = indexName(slave, "inputs");
-        if (toCreate.some((ch) => nameOf(slave, ch) === name))
-          throw new Error(
-            `The task creates the time channel ${name}. Give the channel another name.`,
-          );
-        index = await Task.createSharedIndex(client, name);
+        checkIndexNameFree(
+          slave,
+          "inputs",
+          toCreate.map((ch) => nameOf(slave, ch)),
+        );
+        index = await Task.createSharedIndex(client, indexName(slave, "inputs"));
       }
       let created: channel.Channel[];
       try {

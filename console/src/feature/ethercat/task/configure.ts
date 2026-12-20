@@ -167,6 +167,22 @@ export const indexName = (slave: Slave, pdoType: PDOType): string => {
 };
 
 /**
+ * @throws {Error} if one of names is the name of the index that a deploy creates for
+ * the side of pdoType.
+ */
+export const checkIndexNameFree = (
+  slave: Slave,
+  pdoType: PDOType,
+  names: string[],
+): void => {
+  const name = indexName(slave, pdoType);
+  if (names.includes(name))
+    throw new Error(
+      `The task creates the time channel ${name}. Give the channel another name.`,
+    );
+};
+
+/**
  * @returns whether a channel of the slave for the side of pdoType has an index, so
  * that new channels of that side join it.
  * @param indexed - The keys of the mapped channels that exist and have an index.
@@ -222,7 +238,7 @@ const checkIndexFree = async (
   const owner = others.find((s) => mappedChannels(s).some((key) => onIndex.has(key)));
   if (owner != null)
     throw new Error(
-      `Module ${owner.name} uses the time channel of the channels of module ` +
+      `Module ${owner.name} uses the time channel of the old channels of module ` +
         `${slave.name}. Change the identifier of module ${slave.name}.`,
     );
 };
@@ -231,6 +247,8 @@ const checkIndexFree = async (
  * A deleted slave leaves its channels. A slave with the same identifier takes them
  * back by their names, so it joins their index.
  *
+ * @param names - Default channel names only. A default name holds the slave
+ * identifier, and a custom name can be a live channel of another device.
  * @returns the index of the first channel that holds one of names, has an index, and no
  * slave maps. 0 when no channel is such.
  * @throws {Error} if a device other than the slave uses the identifier of the slave,

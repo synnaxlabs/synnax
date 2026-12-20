@@ -31,6 +31,7 @@ import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
   findChannelsToCreate,
+  checkIndexNameFree,
   indexName,
   retrieveByName,
   retrieveIndex,
@@ -211,8 +212,17 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     let stateIndex = 0;
     if (stateMissing.length > 0) {
       stateIndex = await retrieveIndex(client, slave, "outputs");
-      if (stateIndex === 0)
-        stateIndex = await retrieveOrphanIndex(client, slave, stateNames);
+      if (stateIndex === 0) {
+        // A custom name can be a live channel of another device.
+        const defaults = stateMissing.filter((ch) =>
+          primitive.isZero(ch.stateChannelName),
+        );
+        stateIndex = await retrieveOrphanIndex(
+          client,
+          slave,
+          defaults.map((ch) => writeChannelNames(slave, ch).state),
+        );
+      }
     }
     const stateToCreate = await bindOrphanedChannels({
       client,
@@ -247,8 +257,14 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
 
     if (stateToCreate.length > 0) {
       const createdIndex = stateIndex === 0;
-      if (createdIndex)
+      if (createdIndex) {
+        checkIndexNameFree(
+          slave,
+          "outputs",
+          stateToCreate.map((ch) => writeChannelNames(slave, ch).state),
+        );
         stateIndex = await Task.createSharedIndex(client, indexName(slave, "outputs"));
+      }
       let stateChannels: channel.Channel[];
       try {
         stateChannels = await client.channels.create(
