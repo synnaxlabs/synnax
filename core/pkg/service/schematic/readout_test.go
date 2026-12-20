@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -152,8 +153,8 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 		"state-narrow": 2,
 	}
 	// expectReadouts asserts that s holds the readouts of the fixture and returns the
-	// enumeration of each one that has any. An import clears the channels, which the
-	// test Core does not hold.
+	// enumeration of each one that has any. An import keeps a channel only when the
+	// Core holds its key, and the specs of this suite share one Core.
 	expectReadouts := func(
 		s schematic.Schematic,
 		imported bool,
@@ -178,7 +179,8 @@ var _ = Describe("Readouts that core/v0.62.0 stored", func() {
 				got.Redline.Bands = nil
 			}
 			if imported {
-				want.Channel = 0
+				Expect(got.Channel).To(BeElementOf(want.Channel, channel.Key(0)), n.Key)
+				want.Channel = got.Channel
 			}
 			Expect(got).To(Equal(want), n.Key)
 		}
