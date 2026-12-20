@@ -211,12 +211,13 @@ export class Joins {
    * @returns the clocks of the joins that wait.
    */
   write(frame: Map<channel.Key, Series[]>, timeOf: TimeOf): Set<number> {
+    const stamped = new Stamped();
     frame.forEach((series, ch) => {
       const m = this.members.get(ch);
       if (m == null) return;
       for (const s of series) {
         const t: Timed = { series: s, time: s.clock === ch ? s : timeOf(s) };
-        if (m.joined) this.place(m, t);
+        if (m.joined) this.place(m, t, stamped);
         else m.hold(t);
       }
     });
@@ -286,25 +287,43 @@ export class Joins {
   // Writes the samples of a streamed series into the raw blocks of their stamps, and
   // the stamps into the blocks of the series' clock. Samples a block holds stay out.
   // A series the stream sent with no stamps has no place.
-  private place(m: Member, { series: s, time }: Timed): void {
+  private place(m: Member, { series: s, time }: Timed, stamped = new Stamped()): void {
     if (time == null || s.length === 0) return;
     const parts = [...cacheBlock.split([s], [time])].sort(([a], [b]) => a - b);
     parts.forEach(([tile, part], i) => {
       const block = this.store.raw(m.key, tile);
-      const p = block.unheld(stamped(part.series[0], part.timestamps[0]));
+      const p = block.unheld(withStamps(part.series[0], part.timestamps[0]));
       if (p.length === 0) return;
       const skipped = part.series[0].length - p.length;
       const t = part.timestamps[0].sub(skipped);
       this.store.append(block, p, i === 0 && skipped === 0 && startsRun(s));
-      if (s.clock !== m.key) this.store.addStamps(s.clock, t);
+      if (s.clock !== m.key && stamped.add(s.clock, t))
+        this.store.addStamps(s.clock, t);
       m.fresh = false;
     });
   }
 }
 
+// Stamped records the stamps that one frame added to the blocks of each clock, so that
+// the channels on one clock add them once.
+class Stamped {
+  private readonly added = new Map<number, Series[]>();
+
+  // Returns true when the frame has not added these stamps of the clock yet.
+  add(clock: number, t: Series): boolean {
+    const added = map.getOrInsert(this.added, clock, () => []);
+    const { lower, upper } = t.alignmentBounds;
+    const holds = (a: Series): boolean =>
+      a.alignment <= lower && upper <= a.alignmentBounds.upper;
+    if (added.some(holds)) return false;
+    added.push(t);
+    return true;
+  }
+}
+
 // Returns the series with the time range of its stamps: from the first to just after
 // the last.
-const stamped = (s: Series, t: Series): Series =>
+const withStamps = (s: Series, t: Series): Series =>
   new Series({
     data: s.data,
     dataType: s.dataType,
