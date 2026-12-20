@@ -326,6 +326,21 @@ var _ = Describe("Reads by clock", func() {
 	}
 
 	It(
+		"Should pair a series with the time of the same bounds before a time that "+
+			"holds it",
+		func(ctx SpecContext) {
+			s0 := source("s0", 10, types.F32())
+			ingest([]uint32{99}, stamps(st(5, 0), 99, 100, 200, 300))
+			ingest(
+				[]uint32{99, 10},
+				stamps(st(5, 0), 99, 300),
+				values(st(5, 0), 99, 2),
+			)
+			expectFire(ctx, s0, "s0", []float32{2}, 300)
+		},
+	)
+
+	It(
 		"Should pair two channels with the time of their one clock",
 		func(ctx SpecContext) {
 			s0, s1 := source("s0", 10, types.F32()), source("s1", 12, types.F32())

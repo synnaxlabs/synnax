@@ -769,7 +769,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 		Describe("A stored channel with no index", func() {
 			var ch channel.Channel
-			BeforeAll(func(ctx SpecContext) {
+			BeforeEach(func(ctx SpecContext) {
 				ch = *newData(ctx, newIndex(ctx))
 				ch.LocalKey += 10000
 				ch.LocalIndex = 0

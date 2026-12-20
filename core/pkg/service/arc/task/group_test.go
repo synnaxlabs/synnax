@@ -76,7 +76,7 @@ var _ = Describe("Groups", func() {
 	// a task that stops on cleanup.
 	start := func(ctx context.Context, raw string, names map[string]channel.Channel) {
 		GinkgoHelper()
-		var pairs []string
+		pairs := make([]string, 0, 2*len(names))
 		for name, ch := range names {
 			pairs = append(pairs, name, ch.Name)
 		}

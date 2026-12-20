@@ -365,9 +365,15 @@ func (s *source) alignToClock(
 	ab := ser.AlignmentBounds()
 	// Match by alignment, not position: a clock also buffers the time of other
 	// channels' series, and a data series can cover only part of the time series that
-	// holds it.
+	// holds it. A time series with the same bounds wins over one that holds it: an
+	// averaged result is one sample at the first alignment of a wider input.
 	times := s.state.reads[ser.Clock].Series
-	i := slices.IndexFunc(times, func(t telem.Series) bool { return holds(t, ab) })
+	i := slices.IndexFunc(times, func(t telem.Series) bool {
+		return t.AlignmentBounds() == ab
+	})
+	if i == -1 {
+		i = slices.IndexFunc(times, func(t telem.Series) bool { return holds(t, ab) })
+	}
 	if i == -1 {
 		return telem.Series{}, telem.Series{}, false
 	}
