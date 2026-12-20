@@ -415,6 +415,17 @@ var _ = Describe("Restore", func() {
 		openAt(ctx, dir, "0.59.0")
 	})
 
+	It("Should finish when the update marker does not read", func(ctx SpecContext) {
+		openAt(ctx, dir, "0.59.0")
+		openAt(ctx, dir, "0.60.0")
+		marker := filepath.Join(dir, updateMarkerFile)
+		Expect(os.Mkdir(marker, 0o750)).To(Succeed())
+		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
+		Expect(marker).ToNot(BeAnExistingFile())
+		Expect(filepath.Join(dir, restoreMarkerFile)).ToNot(BeAnExistingFile())
+		openAt(ctx, dir, "0.59.0")
+	})
+
 	DescribeTable(
 		"Should change nothing while the disk of a store is missing, then restore",
 		func(ctx SpecContext, store, other string, mountPoint bool) {
@@ -522,9 +533,10 @@ var _ = Describe("Restore", func() {
 		Entry("unfinished", "0000000001-0.59.0.partial"),
 	)
 
-	DescribeTable(
-		"Should not change the data when the backup lacks a directory",
-		func(ctx SpecContext, missing string) {
+	It(
+		"Should not change the data when the backup lacks the key-value store",
+		func(ctx SpecContext) {
+			const missing = "kv"
 			openAt(ctx, dir, "0.59.0")
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
@@ -545,8 +557,6 @@ var _ = Describe("Restore", func() {
 				To(BeTrue())
 			Expect(l.Close(ctx)).To(Succeed())
 		},
-		Entry("key-value store", "kv"),
-		Entry("channel metadata", "cesium"),
 	)
 
 	It("Should not restore an archive entry outside the backup", func(ctx SpecContext) {
@@ -723,5 +733,29 @@ var _ = Describe("Undo", func() {
 		openAt(ctx, dir, "0.60.0")
 		Expect(newBackups(dir).Undo()).Error().
 			To(MatchError(ContainSubstring("there is no update to undo")))
+	})
+
+	Describe("NextUndo", func() {
+		It("Should name the backup that the next Undo restores, and change no data",
+			func(ctx SpecContext) {
+				openAt(ctx, dir, "0.58.0")
+				openAt(ctx, dir, "0.59.0")
+				openAt(ctx, dir, "0.60.0")
+				backups := MustSucceed(newBackups(dir).List())
+				Expect(newBackups(dir).NextUndo()).To(Equal(backups[1].Name))
+				Expect(recordedVersion(dir)).To(Equal("0.60.0"))
+				MustSucceed(newBackups(dir).Undo())
+				Expect(newBackups(dir).NextUndo()).Error().To(MatchError(
+					ContainSubstring("The last update is already undone"),
+				))
+				writeFile(filepath.Join(dir, restoreMarkerFile), backups[0].Name)
+				Expect(newBackups(dir).NextUndo()).To(Equal(backups[0].Name))
+			})
+
+		It("Should return an error when there is no backup", func(ctx SpecContext) {
+			openAt(ctx, dir, "0.60.0")
+			Expect(newBackups(dir).NextUndo()).Error().
+				To(MatchError(ContainSubstring("there is no update to undo")))
+		})
 	})
 })

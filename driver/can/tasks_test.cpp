@@ -12,7 +12,9 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -23,6 +25,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -30,6 +33,7 @@
 
 #include "driver/can/frame.h"
 #include "driver/can/link.h"
+#include "driver/can/port.h"
 #include "driver/can/session.h"
 #include "driver/can/tasks.h"
 #include "driver/can/testutil.h"
@@ -62,8 +66,8 @@ synnax::can::bus::Bus props() {
     return p;
 }
 
-/// @brief Fixture holds an ICD with a message of CAN identifier 0x123 whose first
-/// byte v writes to float64 channel 2, which channel 1 indexes.
+/// @brief Fixture holds an ICD with a message of identifier whose byte at offset, v,
+/// writes to float64 channel 2, which channel 1 indexes.
 struct Fixture {
     synnax::icd::ICD ic;
     std::vector<synnax::icd::ReadMessage> reads;
@@ -72,15 +76,19 @@ struct Fixture {
         {2, channel(2, x::telem::FLOAT64_T)},
     };
 
-    Fixture() {
+    explicit Fixture(
+        const synnax::icd::CANIdentifier &identifier = {.id = 0x123},
+        const std::uint16_t offset = 0
+    ) {
         synnax::icd::UnsignedBinaryField v;
         v.key = x::uuid::create();
         v.name = "v";
+        v.start_bit = static_cast<std::uint16_t>(offset * 8);
         synnax::icd::Message m;
         m.key = x::uuid::create();
         m.name = "pressure";
         m.payload = synnax::icd::BinaryPayload{
-            .identifier = synnax::icd::CANIdentifier{.id = 0x123},
+            .identifier = identifier,
             .fields = {v},
         };
         this->ic.key = x::uuid::create();
@@ -102,13 +110,13 @@ struct Fixture {
                 {}
             )
         );
-        const auto f = ASSERT_NIL_P(filter(this->ic, this->ic.messages[0]));
+        const auto s = ASSERT_NIL_P(selector(this->ic, this->ic.messages[0]));
         return std::make_unique<Source>(
             [sessions,
-             f]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
-                auto [session, err] = sessions->acquire(props());
+             s]() -> std::pair<std::unique_ptr<Subscription>, x::errors::Error> {
+                auto [session, err] = sessions->acquire(props(), testutil::NO_REPORT);
                 if (err) return {nullptr, err};
-                return {session->subscribe({f}), x::errors::NIL};
+                return {session->subscribe({s}), x::errors::NIL};
             },
             std::move(reader),
             std::vector{this->channels.at(2)},
@@ -125,6 +133,41 @@ std::shared_ptr<Sessions> sessions(const std::shared_ptr<testutil::Backend> &bac
     });
 }
 
+/// @returns the first read of src into fr that gives samples, a warning, or an error,
+/// within 5 s.
+common::ReadResult read(Source &src, x::telem::Frame &fr) {
+    x::breaker::Breaker cancel;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (true) {
+        auto res = src.read(cancel, fr);
+        if (res.error || !res.warning.empty() || !fr.empty() ||
+            std::chrono::steady_clock::now() > deadline)
+            return res;
+    }
+}
+
+/// @brief LOST is the warning about a message of several frames that did not arrive
+/// whole.
+const std::string LOST = "A message of several frames did not arrive whole, because a "
+                         "frame was lost or its transfer stopped early.";
+
+/// @brief FAULTS is the identifier of a J1939 group from every source.
+const synnax::icd::CANIdentifier FAULTS{
+    .id = 0x18FECA00,
+    .extended = true,
+    .mask = 0x03FFFF00,
+    .transport = synnax::icd::J1939Transport{},
+};
+
+/// @brief POSITION is the identifier of an NMEA 2000 fast packet group from every
+/// source.
+const synnax::icd::CANIdentifier POSITION{
+    .id = 0x0DF80500,
+    .extended = true,
+    .mask = 0x03FFFF00,
+    .transport = synnax::icd::FastPacketTransport{},
+};
+
 /// @brief SourceTest reads from a source on a fake bus.
 class SourceTest : public ::testing::Test {
 protected:
@@ -136,16 +179,7 @@ protected:
 
     /// @returns the first read into fr that gives samples, a warning, or an error,
     /// within 5 s.
-    common::ReadResult read(x::telem::Frame &fr) {
-        const auto deadline = std::chrono::steady_clock::now() +
-                              std::chrono::seconds(5);
-        while (true) {
-            auto res = this->src->read(this->cancel, fr);
-            if (res.error || !res.warning.empty() || !fr.empty() ||
-                std::chrono::steady_clock::now() > deadline)
-                return res;
-        }
-    }
+    common::ReadResult read(x::telem::Frame &fr) { return can::read(*this->src, fr); }
 };
 }
 
@@ -238,12 +272,14 @@ TEST_F(SourceTest, WarnsOfFramesThatFullQueueDropped) {
 /// @brief it should return the error of the port, and return it again while the port
 /// waits to reopen.
 TEST_F(SourceTest, ReturnsErrorOfPort) {
-    this->backend->push({.err = bus_off(props())});
+    this->backend->push(
+        {.err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
+    );
     x::telem::Frame fr(2);
     ASSERT_OCCURRED_AS(this->read(fr).error, transport::UNREACHABLE_ERROR);
     const auto err = this->read(fr).error;
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    ASSERT_EQ(err.data(), bus_off(props()).data());
+    ASSERT_EQ(err.data(), "can0 went down.");
 }
 
 /// @brief it should keep the frames that arrive before the error of the port, and
@@ -251,13 +287,168 @@ TEST_F(SourceTest, ReturnsErrorOfPort) {
 TEST_F(SourceTest, KeepsFramesBeforeErrorOfPort) {
     this->backend->push(
         {.frames = {testutil::data_frame(0x123, {7}, RECEIVED)},
-         .err = bus_off(props())}
+         .err = x::errors::Error(transport::UNREACHABLE_ERROR, "can0 went down.")}
     );
     x::telem::Frame fr(2);
     ASSERT_NIL(this->read(fr).error);
     ASSERT_EQ(fr.at<double>(2, 0), 7.0);
     x::telem::Frame next(2);
     ASSERT_OCCURRED_AS(this->read(next).error, transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should read the last byte of the largest J1939 broadcast and of the
+/// largest fast packet, stamped with the time of the last frame.
+TEST(Source, ReadsLargestMessagesOfSeveralFrames) {
+    const auto long_data = testutil::bytes(1785);
+    const auto packet_data = testutil::bytes(223);
+    const std::vector<
+        std::tuple<Fixture, std::vector<Frame>, std::vector<std::uint8_t>>>
+        cases{
+            {Fixture(FAULTS, 1784),
+             testutil::transfer(0x21, testutil::ALL, 0xFECA, long_data),
+             long_data},
+            {Fixture(POSITION, 222),
+             testutil::fast_packet(0x0DF80521, 2, packet_data),
+             packet_data},
+    };
+    for (auto [fixture, frames, data]: cases) {
+        const auto backend = std::make_shared<testutil::Backend>();
+        const auto src = fixture.source(sessions(backend));
+        x::breaker::Breaker cancel;
+        ASSERT_NIL(src->start("", cancel));
+        for (std::size_t i = 0; i < frames.size(); i++)
+            frames[i].time = RECEIVED +
+                             static_cast<std::int64_t>(i) * x::telem::MILLISECOND;
+        backend->push(frames);
+        x::telem::Frame fr(2);
+        const auto res = read(*src, fr);
+        ASSERT_NIL(res.error);
+        ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+        ASSERT_EQ(fr.length(), 1U);
+        ASSERT_EQ(fr.at<double>(2, 0), static_cast<double>(data.back()));
+        ASSERT_EQ(fr.at<std::int64_t>(1, 0), frames.back().time.nanoseconds());
+    }
+}
+
+/// @brief it should skip a J1939 message that ends before a field with no default, and
+/// say how to fix it. With a default, it should read the fields that did arrive.
+TEST(Source, ReadsShortMessageOnlyWithDefault) {
+    // A device sends one active fault in one frame, and two in a transfer.
+    const auto one = testutil::data_frame(
+        0x18FECA21,
+        {0x04, 0xFF, 1, 0, 0, 1, 0xFF, 0xFF},
+        RECEIVED,
+        true
+    );
+    const auto two = testutil::transfer(
+        0x21,
+        testutil::ALL,
+        0xFECA,
+        {0x05, 0xFF, 1, 0, 0, 1, 2, 0, 0, 1}
+    );
+    for (const bool has_default: {false, true}) {
+        SCOPED_TRACE(has_default);
+        Fixture f(FAULTS);
+        synnax::icd::UnsignedBinaryField second;
+        second.key = x::uuid::create();
+        second.name = "second";
+        second.start_bit = 72;
+        if (has_default) second.default_ = x::payload::Unsigned{0};
+        std::get<synnax::icd::BinaryPayload>(f.ic.messages[0].payload)
+            .fields.emplace_back(second);
+        f.reads[0].bindings.push_back({.field = second.key, .channel = 3});
+        f.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
+        const auto backend = std::make_shared<testutil::Backend>();
+        const auto src = f.source(sessions(backend));
+        x::breaker::Breaker cancel;
+        ASSERT_NIL(src->start("", cancel));
+        backend->push({one});
+        x::telem::Frame fr(3);
+        auto res = read(*src, fr);
+        ASSERT_NIL(res.error);
+        if (has_default) {
+            ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+            ASSERT_EQ(fr.at<double>(2, 0), 4.0);
+            ASSERT_EQ(fr.at<double>(3, 0), 0.0);
+        } else {
+            ASSERT_TRUE(fr.empty());
+            ASSERT_EQ(res.warning.message, "Failed to decode message");
+            ASSERT_EQ(
+                res.warning.description,
+                "field second: the payload has 8 bytes and the field needs 10. The "
+                "task skips each channel that shares an index with the field. If the "
+                "device can send a message this short, set a default in the ICD for "
+                "each field past its end."
+            );
+        }
+        backend->push(two);
+        x::telem::Frame next(3);
+        res = read(*src, next);
+        ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+        ASSERT_EQ(next.at<double>(2, 0), 5.0);
+        ASSERT_EQ(next.at<double>(3, 0), 1.0);
+    }
+}
+
+/// @brief it should warn with the same text of one lost message and of several, and
+/// warn no task that does not read them.
+TEST(Source, WarnsOfLostMessages) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto shared = sessions(backend);
+    const auto faults = Fixture(FAULTS).source(shared);
+    const auto position = Fixture(POSITION).source(shared);
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(faults->start("", cancel));
+    ASSERT_NIL(position->start("", cancel));
+    const auto lost = [](const std::uint8_t source) {
+        auto frames = testutil::transfer(
+            source,
+            testutil::ALL,
+            0xFECA,
+            testutil::bytes(20)
+        );
+        frames.erase(frames.begin() + 1);
+        return frames;
+    };
+    for (const std::uint8_t count: {1, 3}) {
+        std::vector<Frame> frames;
+        for (std::uint8_t i = 0; i < count; i++) {
+            const auto more = lost(i);
+            frames.insert(frames.end(), more.begin(), more.end());
+        }
+        const auto packet = testutil::fast_packet(0x0DF80521, 1, testutil::bytes(20));
+        frames.insert(frames.end(), packet.begin(), packet.end());
+        backend->push(frames);
+        x::telem::Frame fr(2);
+        const auto res = read(*faults, fr);
+        ASSERT_NIL(res.error);
+        ASSERT_EQ(res.warning.message, "Lost messages");
+        ASSERT_EQ(res.warning.description, LOST);
+        ASSERT_TRUE(fr.empty());
+        const auto other = read(*position, fr);
+        ASSERT_NIL(other.error);
+        ASSERT_TRUE(other.warning.empty()) << other.warning.description;
+        ASSERT_EQ(fr.at<double>(2, 0), 1.0);
+    }
+}
+
+/// @brief it should name both losses when the host dropped the frame of a message.
+TEST(Source, WarnsOfDroppedFrameAndLostMessage) {
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = Fixture(FAULTS).source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    auto frames = testutil::transfer(0x21, testutil::ALL, 0xFECA, testutil::bytes(20));
+    frames.erase(frames.begin() + 1);
+    backend->push({.frames = frames, .dropped = 1});
+    x::telem::Frame fr(2);
+    const auto res = read(*src, fr);
+    ASSERT_EQ(res.warning.message, "Dropped frames");
+    ASSERT_EQ(
+        res.warning.description,
+        "The host dropped frames that arrived faster than the Driver read the bus. " +
+            LOST
+    );
 }
 
 /// @brief it should start while the interface is unreachable, and return its error on
@@ -320,17 +511,17 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     const auto st = down_status();
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
-        "can0 is down. Bring it up with: ip link set can0 up type can bitrate "
-        "500000 Next retry 1/∞ in"
+        "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
+        "500000` as root. Next retry 1/∞ in"
     ));
     tsk.stop("stop", true);
 }
 
 /// @brief it should show an interface that goes bus-off as a task status that names
-/// the interface and the command that restarts it.
+/// the interface and what to check.
 TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     const auto backend = std::make_shared<testutil::Backend>();
-    backend->push({.err = bus_off(props())});
+    backend->push({.health = Health{.state = ErrorState::BUS_OFF}});
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -352,8 +543,8 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     ASSERT_EVENTUALLY_TRUE(
         description().starts_with(
             "can0 is bus-off after too many errors on the bus. Check the wiring, the "
-            "termination, and the bitrate, then restart it with: ip link set can0 type "
-            "can restart"
+            "termination, and the bitrate, and that another node acknowledges frames. "
+            "The Driver restarts it until it stays on the bus."
         )
     );
     tsk.stop("stop", true);
@@ -364,14 +555,19 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
 TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
     const auto backend = std::make_shared<testutil::Backend>();
     const auto all = sessions(backend);
-    const auto open = write_opener(ASSERT_NIL_P(all->acquire(props())));
+    const auto open = write_opener(
+        ASSERT_NIL_P(all->acquire(props(), testutil::NO_REPORT))
+    );
     auto t = ASSERT_NIL_P(open());
     t.reset();
     ASSERT_EQ(backend->closes(), 0U);
     auto other = props();
     other.key = x::uuid::create();
     other.name = "brakes";
-    ASSERT_OCCURRED_AS_P(all->acquire(other), transport::CONFIG_ERROR);
+    ASSERT_OCCURRED_AS_P(
+        all->acquire(other, testutil::NO_REPORT),
+        transport::CONFIG_ERROR
+    );
     t = ASSERT_NIL_P(open());
     ASSERT_NIL(t->write(
         testutil::frame(0x123, {1}),
@@ -385,7 +581,9 @@ TEST(WriteOpener, HoldsSessionWhileTransportReopens) {
 /// @brief it should refuse bytes that are not one frame, and send nothing.
 TEST(WriteOpener, RefusesBytesThatAreNotFrame) {
     const auto backend = std::make_shared<testutil::Backend>();
-    const auto open = write_opener(ASSERT_NIL_P(sessions(backend)->acquire(props())));
+    const auto open = write_opener(
+        ASSERT_NIL_P(sessions(backend)->acquire(props(), testutil::NO_REPORT))
+    );
     const auto t = ASSERT_NIL_P(open());
     const std::vector<std::uint8_t> bytes{1, 2, 3};
     ASSERT_OCCURRED_AS(

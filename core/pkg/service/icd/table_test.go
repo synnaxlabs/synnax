@@ -55,7 +55,11 @@ func tableMessage(
 
 func canID(id uint32, extended bool) *icd.Identifier {
 	return &icd.Identifier{
-		Variant: icd.CANIdentifier{ID: id, Extended: extended},
+		Variant: icd.CANIdentifier{
+			ID:        id,
+			Extended:  extended,
+			Transport: icd.Transport{Variant: icd.FrameTransport{}},
+		},
 	}
 }
 

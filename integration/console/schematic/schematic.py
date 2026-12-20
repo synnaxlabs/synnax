@@ -161,9 +161,7 @@ class Schematic(ConsolePage):
         edit mode the layers panel covers the left of the canvas, so the spot is right
         of the panel.
         """
-        layers = self.pane_locator.locator(
-            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
-        ).locator(".console-schematic-layers")
+        layers = self._container.locator(".console-schematic-layers")
         pane = self.pane_locator.bounding_box()
         box = layers.bounding_box() if layers.count() > 0 else None
         if pane is None or box is None:
@@ -638,7 +636,7 @@ class Schematic(ConsolePage):
         click_past(self.page.get_by_label("Change symbol", exact=True))
         symbols = self.page.locator(".console-schematic__symbols")
         self.layout.wait_for_visible(symbols)
-        symbols.locator("input[role='textbox']").first.fill(name)
+        self.page.get_by_placeholder("Search symbols", exact=True).fill(name)
         item = symbols.locator(".console-schematic-symbols__button").filter(
             has=self.page.locator("small").get_by_text(name, exact=True)
         )

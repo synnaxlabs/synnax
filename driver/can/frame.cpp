@@ -125,6 +125,16 @@ std::pair<bus::Encode, x::errors::Error>
 header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
     const auto *can = identifier(msg);
     if (can == nullptr) return {nullptr, no_identifier(ic, msg)};
+    if (!std::holds_alternative<synnax::icd::FrameTransport>(can->transport))
+        return {
+            nullptr,
+            x::errors::Error(
+                driver::errors::CONFIGURATION_ERROR,
+                "message " + msg.name + " of ICD " + ic.name +
+                    " can take several frames, but a CAN write task sends only "
+                    "messages of one frame"
+            ),
+        };
     Frame tmpl;
     tmpl.id = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
     tmpl.extended = can->extended;
@@ -166,6 +176,10 @@ bool Filter::matches(const Frame &f) const {
     return (word(f) & this->mask) == (this->id & this->mask);
 }
 
+bool Filter::matches(const std::uint32_t extended_id) const {
+    return ((extended_id | EXTENDED_FLAG) & this->mask) == (this->id & this->mask);
+}
+
 Filter filter(const synnax::icd::CANIdentifier &can) {
     const auto width = can.extended ? EXTENDED_MASK : STANDARD_MASK;
     Filter f{
@@ -173,13 +187,24 @@ Filter filter(const synnax::icd::CANIdentifier &can) {
         .mask = (can.mask.value_or(width) & width) | EXTENDED_FLAG | REMOTE_FLAG,
     };
     if (can.extended) f.id |= EXTENDED_FLAG;
+    if (std::holds_alternative<synnax::icd::J1939Transport>(can.transport))
+        f.mask &= ~PRIORITY_MASK;
     return f;
 }
 
-std::pair<Filter, x::errors::Error>
-filter(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+Selector selector(const synnax::icd::CANIdentifier &can) {
+    Selector s{.filter = filter(can)};
+    if (std::holds_alternative<synnax::icd::J1939Transport>(can.transport))
+        s.transport = Transport::J1939;
+    else if (std::holds_alternative<synnax::icd::FastPacketTransport>(can.transport))
+        s.transport = Transport::FAST_PACKET;
+    return s;
+}
+
+std::pair<Selector, x::errors::Error>
+selector(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
     const auto *can = identifier(msg);
-    if (can == nullptr) return {Filter{}, no_identifier(ic, msg)};
-    return {filter(*can), x::errors::NIL};
+    if (can == nullptr) return {Selector{}, no_identifier(ic, msg)};
+    return {selector(*can), x::errors::NIL};
 }
 }

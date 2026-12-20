@@ -12,7 +12,6 @@
 #include <variant>
 #include <vector>
 
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
@@ -23,7 +22,6 @@
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
-#include "client/cpp/task/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "client/cpp/tls/types.gen.h"
 #include "client/cpp/websocket/json.gen.h"
@@ -32,7 +30,6 @@
 #include "client/cpp/websocket/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -86,16 +83,18 @@ secret::Reader rack_reader(synnax::Synnax &client, const synnax::secret::Key &se
 
 /// @brief WebSocketConfigure configures WebSocket tasks on a WebSocket server of a live
 /// Core, and reads the secrets of the server as its rack.
-class WebSocketConfigure : public bus::testutil::ConfigureFixture<
+class WebSocketConfigure : public bus::testutil::ServerConfigureFixture<
                                synnax::websocket::ReadConfig,
-                               synnax::websocket::WriteConfig> {
+                               synnax::websocket::WriteConfig,
+                               synnax::websocket::server::Status,
+                               synnax::websocket::server::resource_id> {
 protected:
     std::shared_ptr<secret::Reader> reader;
     synnax::websocket::server::Server server;
     testutil::Server peer;
 
     WebSocketConfigure():
-        ConfigureFixture("websocket", READ_TASK_TYPE, WRITE_TASK_TYPE) {}
+        ServerConfigureFixture("websocket", READ_TASK_TYPE, WRITE_TASK_TYPE) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(
@@ -134,39 +133,6 @@ protected:
         this->server.address.port = this->peer.port();
         this->server.path = "/feed";
         ASSERT_NIL(this->client->websocket.servers.create(this->server));
-    }
-
-    /// @returns the last status that the tasks set on the WebSocket server.
-    synnax::websocket::server::Status status() {
-        const auto statuses = this->ctx->device_snapshot();
-        EXPECT_FALSE(statuses.empty());
-        if (statuses.empty()) return synnax::websocket::server::Status{};
-        EXPECT_EQ(
-            statuses.back().owner,
-            synnax::websocket::server::resource_id(this->server.key)
-        );
-        auto status = synnax::websocket::server::Status::parse(
-            x::json::Parser(statuses.back().to_json())
-        );
-        EXPECT_EQ(status.details.server, this->server.key);
-        return status;
-    }
-
-    /// @brief starts tsk, and expects the server connected while tsk runs and not
-    /// connected once it stops.
-    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
-        ASSERT_NE(tsk, nullptr);
-        synnax::task::Command start{.type = "start", .key = "start"};
-        tsk->exec(start, this->cancel);
-        auto status = this->status();
-        EXPECT_TRUE(status.details.connected);
-        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-        EXPECT_EQ(status.message, "Device connected");
-        tsk->stop(false);
-        status = this->status();
-        EXPECT_FALSE(status.details.connected);
-        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-        EXPECT_EQ(status.message, "Device not connected");
     }
 };
 }
@@ -241,17 +207,9 @@ TEST_F(WebSocketConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    const auto status = this->status();
-    tsk->stop(false);
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_THAT(
-        status.description,
-        ::testing::StartsWith("failed to connect to ws://127.0.0.1:1/: ")
+    this->expect_unreachable_while_running(
+        tsk,
+        "failed to connect to ws://127.0.0.1:1/: "
     );
 }
 

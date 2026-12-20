@@ -179,19 +179,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the clusters the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createCluster(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					Where: &cluster.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Clusters).To(BeEmpty())
-		})
-
 		It("Should find a cluster by its name", func(ctx SpecContext) {
 			d := createCluster(
 				ctx,
@@ -207,54 +194,6 @@ var _ = Describe("Service", func() {
 			})).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createCluster(ctx)
-			b := createCluster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					Where: &cluster.Where{Key: &filter.Set[cluster.Key]{
-						In: []cluster.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Clusters).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createCluster(ctx)
-			b := createCluster(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apicluster.RetrieveRequest{
-				Where: &cluster.Where{Key: &filter.Set[cluster.Key]{
-					In: []cluster.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Clusters).To(HaveLen(1))
-			req.After = &apicluster.Cursor{Key: first.Clusters[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Clusters).To(HaveLen(1))
-			Expect(second.Clusters[0].Key).
-				ToNot(Equal(first.Clusters[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createCluster(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apicluster.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apicluster.RetrieveRequest{
@@ -264,16 +203,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no clusters for a zero limit", func(ctx SpecContext) {
-			createCluster(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Clusters).To(BeEmpty())
 		})
 
 		It("Should return no clusters for a missing key", func(ctx SpecContext) {
@@ -288,7 +217,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Clusters).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[cluster.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[cluster.Key] {
 			return testutil.NameOrder[cluster.Key]{
 				Create: func(ctx SpecContext, name string) cluster.Key {
 					return createCluster(

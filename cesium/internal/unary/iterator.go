@@ -97,7 +97,9 @@ type Iterator struct {
 	internal cursor
 	idx      *index.Domain
 	resolver *offsetResolver
-	Channel  channel.Channel
+	// reads is the Reads that opened the iterator, and nil on the old layout.
+	reads   *Reads
+	Channel channel.Channel
 	// track holds the series that the iterator read.
 	track
 	// time holds the stamps of the series of track when the iterator is timed. It keeps
@@ -132,10 +134,11 @@ type Iterator struct {
 
 // sought holds the positions that a seek looked up in a domain, so a later read does
 // not look them up again: start is the first sample of the domain at or after at.Start,
-// and end the first at or after at.End. They hold while the cuts of the resolver equal
-// cuts. A zero domain holds no positions.
+// and end the first at or after at.End. They hold while the domain is at loc and the
+// cuts of the resolver equal cuts. A zero domain holds no positions.
 type sought struct {
 	domain, at telem.TimeRange
+	loc        domain.Location
 	start, end int64
 	cuts       uint64
 }
@@ -240,9 +243,9 @@ func (i *Iterator) place(ctx context.Context, ts telem.TimeStamp) {
 // Continue replaces the frame with the data between the end of the view and end, and
 // extends the view to end. It splits one read into consecutive chunks.
 func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
-	// The end of a chunk can come from a later load than the last seek of a cursor that
-	// steps in its load, so the cursor finds its place again in the newest load.
-	if i.internal.stepsInLoad() {
+	// The end of a chunk can come from a later state than the one the cursor steps in,
+	// so the cursor finds its place again in the newest state.
+	if i.internal.stale() {
 		i.place(ctx, i.view.End)
 	}
 	start := i.view.Start
@@ -344,9 +347,17 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	return ok
 }
 
+// clearFailure lets a new seek retry after a failed move of the cursor.
+func (i *Iterator) clearFailure() {
+	if i.internal.Error() != nil {
+		i.internal.SetBounds(i.bounds)
+	}
+}
+
 // seekForward moves the cursor to the first domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -362,6 +373,7 @@ func (i *Iterator) seekForward(ctx context.Context, tr telem.TimeRange) (bool, e
 // seekBackward moves the cursor to the last domain that holds a sample in tr, and
 // returns false when none does.
 func (i *Iterator) seekBackward(ctx context.Context, tr telem.TimeRange) (bool, error) {
+	i.clearFailure()
 	if tr.End <= tr.Start {
 		return false, nil
 	}
@@ -392,9 +404,11 @@ func (i *Iterator) holdsSample(ctx context.Context, tr telem.TimeRange) (bool, e
 	if err != nil || start >= end {
 		return false, err
 	}
+	loc, _ := i.internal.Location()
 	i.sought = sought{
 		domain: domainTR,
 		at:     tr.BoundBy(i.internal.ReadRange()),
+		loc:    loc,
 		start:  start,
 		end:    end,
 		cuts:   cuts,
@@ -942,12 +956,23 @@ func (i *Iterator) Prev(ctx context.Context, span telem.TimeSpan) (ok bool) {
 // still moving, Error returns nil.
 func (i *Iterator) Error() error {
 	wrap := channel.NewErrorWrapper(i.Channel)
-	return wrap(i.err)
+	return wrap(i.failure())
 }
+
+func (i *Iterator) failure() error {
+	if i.err != nil || i.closed {
+		return i.err
+	}
+	return i.internal.Error()
+}
+
+// Reads returns the Reads that opened the iterator, and nil for an iterator that a DB
+// of the old layout opened.
+func (i *Iterator) Reads() *Reads { return i.reads }
 
 // Valid checks if an iterator has accumulated no errors and has at least one series in
 // its current frame.
-func (i *Iterator) Valid() bool { return i.partiallySatisfied() && i.err == nil }
+func (i *Iterator) Valid() bool { return i.partiallySatisfied() && i.failure() == nil }
 
 // Close closes the iterator and releases any resources it holds. It returns the error
 // that stopped the iterator, unless a seek or SetBounds has cleared it since. Closing
@@ -1262,6 +1287,10 @@ func (i *Iterator) readStamps(
 	if !cursor.SeekFirst(ctx) ||
 		cursor.TimeRange().Start != seg.TimeRange.Start ||
 		!cursor.TimeRange().ContainsRange(seg.TimeRange) {
+		// The Close of cursor reports a failed move.
+		if cursor.Error() != nil {
+			return segmentRead{}, nil
+		}
 		return segmentRead{}, noStamps()
 	}
 	offset := int64(seg.Alignment.SampleIndex() - cursor.Alignment().SampleIndex())
@@ -2055,7 +2084,9 @@ func (i *Iterator) samples(
 		at       = tr.BoundBy(i.internal.ReadRange())
 		approx   index.DistanceApproximation
 	)
-	kept := i.sought.domain == domainTR && i.sought.cuts == i.resolver.cuts.Load()
+	loc, _ := i.internal.Location()
+	kept := i.sought.domain == domainTR && i.sought.loc == loc &&
+		i.sought.cuts == i.resolver.cuts.Load()
 	start, end = i.sought.start, i.sought.end
 	if !kept || at.Start != i.sought.at.Start {
 		if approx, err = i.approximateStart(ctx, tr); err != nil {

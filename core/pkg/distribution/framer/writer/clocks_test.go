@@ -57,14 +57,9 @@ var _ = Describe("Clocks of many channels", func() {
 		auth control.Authority,
 	) *writer.Writer {
 		GinkgoHelper()
-		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-			ControlSubject:   control.Subject{Key: name, Name: name},
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			Authorities:      []control.Authority{auth},
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-		}))
+		w := MustSucceed(
+			db.svc.Open(context.WithoutCancel(ctx), controlConfig(name, auth, keys...)),
+		)
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 		return w
 	}
@@ -225,14 +220,12 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				auth control.Authority,
 			) *writer.Writer {
 				GinkgoHelper()
-				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-					ControlSubject:   control.Subject{Key: name, Name: name},
-					Keys:             keys,
-					Start:            10 * telem.SecondTS,
-					Authorities:      []control.Authority{auth},
-					EnableAutoCommit: new(false),
-					Sync:             new(true),
-				}))
+				w := MustSucceed(
+					db.svc.Open(
+						context.WithoutCancel(ctx),
+						controlConfig(name, auth, keys...),
+					),
+				)
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				return w
 			}

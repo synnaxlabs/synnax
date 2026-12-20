@@ -10,6 +10,7 @@ import { Client } from "@/components/client";
 import { Diagram } from "@/components/diagram";
 import { Video } from "@/components/media/Media";
 import { mdxOverrides } from "@/components/mdxOverrides";
+import { Note } from "@/components/note";
 export const components = mdxOverrides;
 
 A task is a job that the Driver runs on one or more
@@ -158,6 +159,44 @@ state channels. To see the value of an output, read it back with a read task, su
 
 For the names of command and state channels, see
 [channels that tasks create](/reference/channels#channels-that-tasks-create).
+
+### Commands during an outage
+
+When the hardware takes no commands, such as after a lost connection, the task shows
+"Failed to write commands" and tries again. A late command could move hardware at the
+wrong time, so the task never keeps commands for later:
+
+- **Newest command only** -> for each command channel, the task keeps only the newest
+  command. When the hardware answers again, the task sends that command and no earlier
+  one.
+- **5 seconds** -> a command that waited more than 5 seconds is never sent.
+
+Two warnings tell you that the hardware may not be in the state that you commanded. Each
+one names the command channels, and stays until the hardware takes a later command on
+them:
+
+| Warning                  | Meaning                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Dropped command          | The last command waited more than 5 seconds. Check the hardware, then send the command again.                                     |
+| Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0. |
+
+These rules apply to CAN, LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and WebSocket
+write tasks, with these limits:
+
+- A target with a period sends its newest values again at its next period.
+- An NI write task stops with an error after about 17 minutes of failed tries. Start it
+  again.
+- A command can arrive twice when the connection is lost before the hardware answers.
+- When a cable is pulled, a TCP or WebSocket connection can look healthy for a time. The
+  commands of that time can arrive late, with no warning, when the link returns.
+
+<Note.Note variant="warning">
+  No command reaches hardware that has no connection, an abort included. Set each device
+  to go to its safe state by itself when it loses its controller, such as with a
+  communication timeout in a PLC or fail-safe outputs on an I/O module. In an abort
+  sequence, send each abort command again every second until a sensor shows that the
+  hardware is safe.
+</Note.Note>
 
 <Divider.Divider x />
 

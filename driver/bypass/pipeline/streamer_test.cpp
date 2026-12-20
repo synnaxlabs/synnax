@@ -8,9 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 
 #include "gtest/gtest.h"
 
@@ -140,6 +143,42 @@ TEST(StreamerTest, DeliversLocalBusFrames) {
     bus->publish(float_frame(42));
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should give a waiting bus frame with the time it was published, and
+/// nothing once no frame waits.
+TEST(StreamerTest, PollGivesTheArrivalTime) {
+    auto bus = std::make_shared<Bus>();
+    auto streamer = open_test_streamer(
+        bus,
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    const auto before = std::chrono::steady_clock::now();
+    bus->publish(float_frame(42));
+    const auto after = std::chrono::steady_clock::now();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    const auto arrival = streamer->poll();
+    ASSERT_TRUE(arrival.has_value());
+    EXPECT_EQ(arrival.value().frame.at<float>(1, 0), 42);
+    EXPECT_GE(arrival.value().at, before);
+    EXPECT_LE(arrival.value().at, after);
+    EXPECT_FALSE(streamer->poll().has_value());
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should give a waiting Core frame with a time before the poll.
+TEST(StreamerTest, PollGivesCoreFrames) {
+    auto bus = std::make_shared<Bus>();
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->push_back(float_frame(7));
+    auto streamer = open_test_streamer(bus, reads);
+    std::optional<::driver::pipeline::Arrival> arrival;
+    ASSERT_EVENTUALLY_TRUE((arrival = streamer->poll()).has_value());
+    EXPECT_EQ(arrival.value().frame.at<float>(1, 0), 7);
+    EXPECT_LE(arrival.value().at, std::chrono::steady_clock::now());
     streamer->close_send();
     ASSERT_NIL(streamer->close());
 }

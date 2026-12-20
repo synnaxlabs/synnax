@@ -31,6 +31,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren, ReactElement } from "react";
+import { onTestFinished } from "vitest";
 import * as z from "zod";
 
 import { Project } from "@/feature/project";
@@ -53,6 +54,9 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
+
+/** The lazily loaded canvas of a schematic tab. */
+export const TabContent = TAB.Content;
 
 /**
  * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
@@ -102,6 +106,11 @@ class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GridStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "diagram-grid";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
  * and lines render with no GPU.
@@ -114,6 +123,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
   [BackdropStub.TYPE]: BackdropStub,
+  [GridStub.TYPE]: GridStub,
 };
 
 /**
@@ -180,6 +190,19 @@ const mountCanvas = (): void => {
   const canvas = document.createElement("div");
   canvas.className = "pluto-canvas--lower2d";
   document.body.appendChild(canvas);
+};
+
+/**
+ * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
+ * passes presses through, but the stand-in takes them, so the element at a point is the
+ * one that paints on top.
+ */
+export const mountCanvasText = (): HTMLElement => {
+  const text = document.createElement("div");
+  Object.assign(text.style, { position: "fixed", inset: "0", zIndex: "2" });
+  document.body.appendChild(text);
+  onTestFinished(() => text.remove());
+  return text;
 };
 
 export interface RenderSchematicOptions {
@@ -538,7 +561,7 @@ export const pickSymbol = async (name: string): Promise<void> => {
     assertDefined(el);
     return el;
   });
-  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+  fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));

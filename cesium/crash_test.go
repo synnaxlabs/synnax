@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -86,18 +87,48 @@ func (t *tornKeys) snapshot() set.Set[cesium.ChannelKey] {
 	return set.New(t.keys.Slice()...)
 }
 
+// crashIdentity holds the identity of the database of a crash test off its disk, as the
+// Core holds it in its metadata store, so a read fault in a recovery never hides it.
+// Cesium stores the identity before it writes the first head, so each image that holds
+// a head opens with it. Each crash test on the pointer log fixes the random source, so
+// each new database of the test, in the workload or in a recovery, draws one identity.
+type crashIdentity struct{ id atomic.Uint64 }
+
+// option opens the database with the identity of c, and stores the identity of a new
+// database in c.
+func (c *crashIdentity) option() cesium.Option {
+	return bothOptions(
+		cesium.WithIdentity(c.id.Load()),
+		cesium.WithIdentityStore(func(id uint64) error {
+			if c.id.CompareAndSwap(0, id) || c.id.Load() == id {
+				return nil
+			}
+			return errors.Newf(
+				"a new database drew identity %016x, not the %016x of the test",
+				id,
+				c.id.Load(),
+			)
+		}),
+	)
+}
+
+// bothOptions returns the option that applies a, then b.
+func bothOptions[O ~func(P), P any](a, b O) O { return func(p P) { a(p); b(p) } }
+
 // openCrashEngine returns an Open function that reads each Cesium commit as ack, and
 // opens Cesium with opts.
 func openCrashEngine(
 	ack crash.Ack,
 	opts ...func() cesium.Option,
 ) func(context.Context, xfs.FS) (crash.Engine, error) {
+	var held crashIdentity
 	return func(ctx context.Context, fs xfs.FS) (crash.Engine, error) {
 		torn := &tornKeys{keys: set.New[cesium.ChannelKey]()}
-		options := make([]cesium.Option, 0, 3+len(opts))
+		options := make([]cesium.Option, 0, 4+len(opts))
 		options = append(
 			options,
 			cesium.WithFS(fs),
+			held.option(),
 			cesium.WithInstrumentation(PanicLogger()),
 			cesium.WithErrorHandler(torn.handle),
 		)

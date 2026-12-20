@@ -25,10 +25,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.waitFor(page.locator(".pluto-log").first());
     await capture.hideBottomToolbar(session);
     // Off the log's "Configure channels" action.
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
 
     const drawer = page.locator(".console-nav__drawer.lyra--location-bottom").first();
     const add = page.getByText("Add channel", { exact: true }).first();

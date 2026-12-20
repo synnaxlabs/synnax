@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -127,14 +128,30 @@ def run_sequence_and_daq(
     daq: Callable[[threading.Event], None],
 ) -> None:
     """Runs a sequence and a simulated DAQ in threads until both finish. Both get an
-    event that the DAQ sets once it is ready."""
+    event that the DAQ sets once it is ready. When either thread raises, it raises that
+    error at once, since the other thread can wait for the failed one forever."""
     ev = threading.Event()
-    t1 = threading.Thread(target=sequence, kwargs={"ev": ev})
-    t2 = threading.Thread(target=daq, kwargs={"ev": ev})
-    t2.start()
-    t1.start()
-    t1.join()
-    t2.join()
+    errors: queue.Queue[BaseException] = queue.Queue()
+
+    def run(target: Callable[[threading.Event], None]) -> threading.Thread:
+        def report() -> None:
+            try:
+                target(ev)
+            except BaseException as e:
+                errors.put(e)
+
+        thread = threading.Thread(target=report, daemon=True)
+        thread.start()
+        return thread
+
+    threads = [run(daq), run(sequence)]
+    while any(t.is_alive() for t in threads):
+        try:
+            raise errors.get(timeout=0.05)
+        except queue.Empty:
+            continue
+    if not errors.empty():
+        raise errors.get()
 
 
 def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:

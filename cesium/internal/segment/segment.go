@@ -82,6 +82,11 @@ type Config struct {
 	//
 	// [OPTIONAL] Default: 4 GiB less one byte, the largest.
 	MaxLength int64
+	// Bare is true for a version 0 segment: an old data file with no trailers. Only the
+	// Checks of a Committed check its reads.
+	//
+	// [OPTIONAL]
+	Bare bool
 }
 
 func (c Config) place(offset int64) place.Place {
@@ -96,7 +101,10 @@ func (c Config) place(offset int64) place.Place {
 }
 
 func (c Config) trailer() int64 {
-	if c.Variable {
+	switch {
+	case c.Bare:
+		return 0
+	case c.Variable:
 		return variableTrailer
 	}
 	return fixedTrailer

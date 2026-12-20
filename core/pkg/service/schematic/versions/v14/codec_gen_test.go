@@ -63,7 +63,6 @@ var (
 				Default:     new(float64(30.5)),
 			},
 		},
-		Glow: v14.Glow("off"),
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
@@ -162,7 +161,6 @@ var _ = Describe("Codec", func() {
 							Positions: []v14.EdgeLabelPosition{},
 						},
 						States: []v14.StateBinding{},
-						Glow:   v14.Glow(""),
 					},
 				}},
 			}),
@@ -676,7 +674,8 @@ var _ = Describe("Codec", func() {
 					IndicatorHidden: false,
 					Orientation:     spatial.Location("top"),
 				}),
-				Mirrored: false,
+				Readout:  v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))},
+				Mirrored: true,
 			}}),
 		)
 	})
@@ -703,6 +702,21 @@ var _ = Describe("Codec", func() {
 				Blind: false,
 				Ends:  nil,
 			}),
+		)
+	})
+	Describe("ReadoutConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.ReadoutConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.ReadoutConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}),
+			Entry("zero values", v14.ReadoutConfig{Hidden: false, Orientation: nil}),
 		)
 	})
 	Describe("ScaleIndicatorConfig", func() {
@@ -833,7 +847,6 @@ var _ = Describe("Codec", func() {
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
-				Glow:   v14.Glow(""),
 			}),
 			Entry("empty collections", v14.SegmentedEdgeConfig{
 				StalenessTimeout: telem.TimeSpan(2),
@@ -849,7 +862,6 @@ var _ = Describe("Codec", func() {
 					Positions: []v14.EdgeLabelPosition{},
 				},
 				States: []v14.StateBinding{},
-				Glow:   v14.Glow("off"),
 			}),
 		)
 	})
@@ -1144,6 +1156,23 @@ func BenchmarkEncodeDecodeNozzle(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeReadoutConfig(b *testing.B) {
+	seed := v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.ReadoutConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeScaleIndicatorConfig(b *testing.B) {
 	seed := fullyPopulatedScaleIndicatorConfig
 	w := orc.NewWriter(0)
@@ -1386,7 +1415,6 @@ func FuzzDecodeEdge(f *testing.F) {
 						Positions: []v14.EdgeLabelPosition{},
 					},
 					States: []v14.StateBinding{},
-					Glow:   v14.Glow(""),
 				},
 			}},
 		}
@@ -2233,7 +2261,8 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			}),
-			Mirrored: false,
+			Readout:  v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))},
+			Mirrored: true,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2302,6 +2331,45 @@ func FuzzDecodeNozzle(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.Nozzle
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeReadoutConfig(f *testing.F) {
+	{
+		seed := v14.ReadoutConfig{Hidden: true, Orientation: new(spatial.OuterLocation("top"))}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.ReadoutConfig{Hidden: false, Orientation: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.ReadoutConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.ReadoutConfig
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -2489,7 +2557,6 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
-			Glow:   v14.Glow(""),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2512,7 +2579,6 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 				Positions: []v14.EdgeLabelPosition{},
 			},
 			States: []v14.StateBinding{},
-			Glow:   v14.Glow("off"),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
