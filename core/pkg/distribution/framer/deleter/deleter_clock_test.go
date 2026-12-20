@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -61,6 +62,15 @@ var _ = Describe("The end of a clock", func() {
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(a), uint32(b)}}},
 			Start:  telem.SecondTS,
+			Types: cesiumtestutil.Types(
+				cesiumtestutil.Channel{
+					Key:      uint32(clock),
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesiumtestutil.Channel{Key: uint32(a), DataType: telem.Float64T},
+				cesiumtestutil.Channel{Key: uint32(b), DataType: telem.Float64T},
+			),
 		}))
 		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
@@ -85,7 +95,7 @@ var _ = Describe("The end of a clock", func() {
 	clockSize := func() telem.Size {
 		GinkgoHelper()
 		for _, k := range MustSucceed(node.Storage.TS.Keys()) {
-			if k.Key == uint32(clock) && k.Clock {
+			if k.Key == uint32(clock) && len(k.Users) > 0 {
 				return k.Size
 			}
 		}
