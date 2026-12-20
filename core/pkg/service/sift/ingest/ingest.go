@@ -764,8 +764,8 @@ type arrivals map[channel.Key]map[channel.Key]arrival
 type arrival struct {
 	// first and last are the earliest and latest stamps of the values.
 	first, last telem.TimeStamp
-	// end is the alignment after the last value that storage can hold, or zero when
-	// every value streamed in the leading domain, which storage never holds.
+	// end is the alignment after the last value, or zero when every value streamed in
+	// the leading domain, before storage held its stamp.
 	end telem.Alignment
 	// unstamped is set when a frame held a value with no stamp of its index.
 	unstamped bool

@@ -51,7 +51,9 @@ type reader struct {
 	marks, fresh marks
 	// holds holds, for each marked channel, the alignment after its last live value.
 	// The reader keeps the mark until storage reaches it, as a writer can commit long
-	// after its frame streams.
+	// after its frame streams. A zero alignment holds values that streamed before their
+	// stamps, until a later value of the channel streams at its stamp: storage places
+	// or drops the early values before it stores that one.
 	holds map[channel.Key]telem.Alignment
 	// live is set once the reader sends live samples.
 	live bool
@@ -228,14 +230,15 @@ func (r *reader) sendFrame(ctx context.Context, fr framer.Frame) error {
 }
 
 // arrive marks the channels of a whose values in a only storage can send, by the
-// positions of r, and holds each mark until storage reaches its values that it can
-// hold.
+// positions of r, and holds each mark until storage reaches its values.
 func (r *reader) arrive(a arrivals) {
 	m := a.unsent(r.sent, r.values)
-	for index, keys := range m {
-		for key := range keys {
-			if end := a[index][key].end; end != 0 {
-				r.holds[key] = max(r.holds[key], end)
+	for index, channels := range a {
+		for key, v := range channels {
+			if m[index].Contains(key) {
+				r.holds[key] = max(r.holds[key], v.end)
+			} else if end, held := r.holds[key]; held && end == 0 {
+				r.holds[key] = v.end
 			}
 		}
 	}
@@ -245,6 +248,9 @@ func (r *reader) arrive(a arrivals) {
 // release ends the hold of each channel whose live values storage holds.
 func (r *reader) release(ctx context.Context) error {
 	for key, end := range r.holds {
+		if end == 0 {
+			continue
+		}
 		stored, err := r.engine.storedThrough(ctx, key, end)
 		if err != nil {
 			return err

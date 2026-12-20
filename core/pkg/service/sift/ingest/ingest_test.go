@@ -1713,6 +1713,49 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
+			It("Should stop holding a channel whose values a writer dropped before "+
+				"their stamps at its next value", func(ctx SpecContext) {
+				idx := createIndex(ctx)
+				ch := createData(ctx, idx, telem.Float64T)
+				other := createData(ctx, idx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				live()
+				values := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(1),
+					ControlSubject: testSubject,
+				}))
+				Expect(MustSucceed(values.Write(frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV(1.0, 2.0, 3.0),
+				)))).To(BeTrue())
+				behind := func() ingest.ChannelPositions { return rec.last().Behind }
+				Eventually(behind).Should(HaveKey(ch.Key()))
+				Expect(values.Close()).To(SatisfyAll(
+					MatchError(cesium.ErrSamplesDropped),
+					MatchError(ContainSubstring("count 3")),
+				))
+				write(ctx, idx, []telem.TimeStamp{at(1), at(2), at(3)},
+					map[channel.Key]telem.Series{
+						other.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
+					})
+				write(ctx, idx, []telem.TimeStamp{at(4)}, map[channel.Key]telem.Series{
+					ch.Key():    telem.NewSeriesV(4.0),
+					other.Key(): telem.NewSeriesV(40.0),
+				})
+				want := []fake.Point{point(at(4), 4.0)}
+				Eventually(func() []fake.Point {
+					return server.Points("stand", ch.Name)
+				}).Should(Equal(want))
+				Eventually(behind).ShouldNot(HaveKey(ch.Key()))
+				Expect(stop()).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal(want))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
 			It("Should send none of the values that a writer drops when it closes "+
 				"before their stamps", func(ctx SpecContext) {
 				idx := createIndex(ctx)
