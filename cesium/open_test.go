@@ -104,6 +104,7 @@ var _ = Describe("Options", func() {
 		func(ctx SpecContext, size telem.Size, moved bool) {
 			mem := fs.NewMem()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
@@ -112,6 +113,7 @@ var _ = Describe("Options", func() {
 				cesium.WithClock(clock),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithPartSize(size),
+				watch,
 			))
 			stop := StartRun(db.Run)
 			Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -123,7 +125,7 @@ var _ = Describe("Options", func() {
 				cesium.ChannelKey(1),
 				telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
 			))).To(Succeed())
-			switchTwice(clock, mem)
+			switchTwice(clock, taken)
 			Expect(mem.Exists("0000000000000001.part")).To(Equal(moved))
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())

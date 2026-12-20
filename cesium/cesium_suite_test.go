@@ -29,6 +29,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // minLogFileSize is log.MinFileSizeAt of the default delete reserve, as a constant.
@@ -83,16 +85,32 @@ func awaitSwitchArmed(clock *timetestutil.Clock) {
 		Should(ContainElement(BeTemporally("==", clock.Now().Add(24*time.Hour))))
 }
 
-// switchTwice moves clock a day on before each of two switches of the pointer log on
-// root, and waits for the head of each. The first switch seals a segment that no writer
-// holds past its bound, and the second moves its record to a part when the sealed
-// records pass the part size.
-func switchTwice(clock *timetestutil.Clock, root fs.FS) {
+// heads sees each head whose parts the state of a DB takes, from the debug log of its
+// engine.
+type heads struct{ logs *observer.ObservedLogs }
+
+// watchHeads returns the option that makes a DB log to the returned heads.
+func watchHeads() (cesium.Option, *heads) {
+	ins, logs := ObservedInstrumentation(zapcore.DebugLevel)
+	return cesium.WithInstrumentation(ins), &heads{logs: logs}
+}
+
+// taken returns how many heads the state took the parts of.
+func (h *heads) taken() int { return h.logs.FilterMessage(headTaken).Len() }
+
+// switchTwice moves clock a day on before each of two switches of the pointer log of
+// the DB that logs to h, and waits until the state takes the parts of each head. The
+// first switch seals a segment that no writer holds past its bound, and the second
+// moves its record to a part when the sealed records pass the part size. The file of a
+// head reads whole before the state takes its parts, so a wait on the file ends too
+// early.
+func switchTwice(clock *timetestutil.Clock, h *heads) {
 	GinkgoHelper()
-	awaitSwitchArmed(clock)
-	for _, head := range []string{"0000000000000002.head", "0000000000000003.head"} {
+	for range 2 {
+		awaitSwitchArmed(clock)
+		before := h.taken()
 		clock.Advance(25 * time.Hour)
-		Eventually(func() (bool, error) { return root.Exists(head) }).Should(BeTrue())
+		Eventually(h.taken).Should(BeNumerically(">", before))
 	}
 }
 

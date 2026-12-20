@@ -2053,13 +2053,14 @@ var _ = Describe("Repair", func() {
 		partedBy := func(ctx context.Context, write, fn func(db *cesium.DB)) {
 			GinkgoHelper()
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			capped = []cesium.Option{
-				cesium.WithClock(clock),
+				cesium.WithClock(clock), watch,
 				cesium.WithPartSize(telem.Byte),
 			}
 			session(ctx, func(db *cesium.DB) {
 				write(db)
-				switchTwice(clock, fs)
+				switchTwice(clock, taken)
 				fn(db)
 			})
 			part, logGen = MustSucceed(xfs.ReadFile(fs, partFile)), 3
@@ -2238,14 +2239,15 @@ var _ = Describe("Repair", func() {
 			disk := &unreadFS{FS: fs}
 			fs = disk
 			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			watch, taken := watchHeads()
 			capped = []cesium.Option{
-				cesium.WithClock(clock),
+				cesium.WithClock(clock), watch,
 				cesium.WithPartSize(telem.Byte),
 				cesium.WithErrorHandler(func(error) {}),
 			}
 			session(ctx, func(db *cesium.DB) {
 				commitEach(ctx, db, keys, []telem.TimeStamp{10, 11, 12, 13})
-				switchTwice(clock, fs)
+				switchTwice(clock, taken)
 			})
 			newest := func() uint64 {
 				GinkgoHelper()
