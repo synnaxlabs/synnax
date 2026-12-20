@@ -347,29 +347,45 @@ func (db *DB) newLogGroup(
 	return logGroup{w: w, cfg: stateCfg}, nil
 }
 
-// readLogChannels reads the channel of each key of cfg, the group at index i of an
-// open, into w under db.mu, and returns the config of its state writer with no start.
-// The clock of a group with a source has no channel to read. It returns ErrDBClosed
-// when db is closed.
+// readLogChannels checks each key of cfg, the group at index i of an open, against
+// the types of cfg and the segments of the key, puts the keys into w, and returns the
+// config of its state writer with no start. The clock of a group with a source has no
+// type to read. It returns ErrDBClosed when db is closed.
 func (db *DB) readLogChannels(
 	w *logWriter,
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
 ) (state.WriterConfig, error) {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	if db.closed.Load() {
-		return state.WriterConfig{}, ErrDBClosed
-	}
 	picked, timed := cfg.Clock == 0, source != 0
+	if err := db.checkWriterKeys(cfg, picked || timed); err != nil {
+		return state.WriterConfig{}, err
+	}
+	refuse := func(key ChannelKey, msg string) error {
+		return validate.PathedError(
+			channel.Wrap(key, errors.Wrap(validate.ErrValidation, msg)),
+			"groups", strconv.Itoa(i), "keys",
+		)
+	}
 	var clock Channel
 	if !picked && !timed {
-		var ok bool
-		if clock, ok = db.channelOf(cfg.Clock); !ok {
-			return state.WriterConfig{}, db.noChannelError(cfg.Clock)
+		clock = Channel{
+			Key:      cfg.Clock,
+			DataType: cfg.Types[cfg.Clock],
+			IsIndex:  true,
+			Index:    cfg.Clock,
 		}
-		if !clock.IsIndex {
+		if clock.DataType != telem.TimestampT {
+			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
+				validate.ErrValidation,
+				"index channel must be of type timestamp",
+			))
+		}
+		data, err := db.engine.timedByOther(cfg.Clock)
+		if err != nil {
+			return state.WriterConfig{}, err
+		}
+		if data {
 			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
 				validate.ErrValidation,
 				"writer clock is not an index",
@@ -378,34 +394,42 @@ func (db *DB) readLogChannels(
 	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
 	for _, key := range cfg.Channels {
-		ch, ok := db.channelOf(key)
-		switch {
-		case !ok:
-			return state.WriterConfig{}, db.noChannelError(key)
-		case picked && ch.IsIndex:
-			return state.WriterConfig{}, validate.PathedError(
-				channel.Wrap(key, errors.Wrap(
+		ch := Channel{Key: key, DataType: cfg.Types[key], Index: cfg.Clock}
+		if key == cfg.Clock {
+			ch.IsIndex = true
+		} else {
+			own, err := db.engine.storesOwnStamps(key)
+			switch {
+			case err != nil:
+				return state.WriterConfig{}, err
+			case own && picked:
+				return state.WriterConfig{}, refuse(
+					key, "an index channel is the clock of its own group",
+				)
+			case own && timed:
+				return state.WriterConfig{}, refuse(
+					key, "a group with a source writes no index channel",
+				)
+			case own:
+				return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
 					validate.ErrValidation,
-					"an index channel is the clock of its own group",
-				)),
-				"groups", strconv.Itoa(i), "keys",
-			)
-		case timed && ch.IsIndex:
-			return state.WriterConfig{}, validate.PathedError(
-				channel.Wrap(key, errors.Wrap(
-					validate.ErrValidation,
-					"a group with a source writes no index channel",
-				)),
-				"groups", strconv.Itoa(i), "keys",
-			)
-		case !picked && !timed && ch.Clock() != cfg.Clock:
-			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
-				validate.ErrValidation,
-				"channel is not timed by the writer clock <%d>",
-				cfg.Clock,
-			))
+					"channel is not timed by the writer clock <%d>",
+					cfg.Clock,
+				))
+			}
 		}
 		lk := &logKey{ch: ch, code: telem.CodeOf(ch.DataType)}
+		same, err := db.engine.sameType(key, lk.code)
+		if err != nil {
+			return state.WriterConfig{}, err
+		}
+		if !same {
+			return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
+				validate.ErrValidation,
+				"the channel stores samples of another data type than %s",
+				ch.DataType,
+			))
+		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
 		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
@@ -419,7 +443,8 @@ func (db *DB) readLogChannels(
 		}
 		if timed {
 			w.stamps.source, w.stamps.opened = source, w.clock
-			w.stamps.deleted = func() error { return db.sourceDeleted(source) }
+			drops := db.engine.state.Drops()
+			w.stamps.deleted = func() error { return db.sourceDeleted(source, drops) }
 		} else {
 			w.clockKey = &logKey{ch: clock, code: telem.CodeOf(clock.DataType)}
 		}
@@ -435,6 +460,104 @@ func (db *DB) readLogChannels(
 		Drops:      db.engine.state.Drops(),
 		Holder:     cfg.Holder,
 	}, nil
+}
+
+// checkWriterKeys checks under db.mu that cfg gives a type for each of its keys, and
+// for its clock unless noClock, and that no key is in a delete or in a directory that
+// Open skipped. It returns ErrDBClosed when db is closed.
+func (db *DB) checkWriterKeys(cfg WriterConfig, noClock bool) error {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	check := func(key ChannelKey) error {
+		if _, ok := cfg.Types[key]; !ok {
+			return validate.PathedError(channel.Wrap(key, errors.Wrap(
+				validate.ErrValidation,
+				"the writer gives no data type for the channel",
+			)), "types")
+		}
+		if db.mu.skippedDirs.Contains(key) || db.deleteRunning(key) {
+			return db.noChannelError(key)
+		}
+		return nil
+	}
+	if !noClock {
+		if err := check(cfg.Clock); err != nil {
+			return err
+		}
+	}
+	for _, key := range cfg.Channels {
+		if err := check(key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// known reports whether the state holds a segment or a live part record of key.
+func (e *engine) known(key ChannelKey) bool {
+	ch := e.state.Channel(key)
+	if ch == nil {
+		return false
+	}
+	if ch.Oldest != 0 {
+		return true
+	}
+	for range ch.All() {
+		return true
+	}
+	return false
+}
+
+// timedByOther reports whether key holds segments and none of them hold the stamps of
+// key itself, so that key is a channel that another clock times.
+func (e *engine) timedByOther(key ChannelKey) (bool, error) {
+	if !e.known(key) {
+		return false, nil
+	}
+	own, err := e.storesOwnStamps(key)
+	return !own, err
+}
+
+// sameType reports whether each segment of key in the state holds samples of code,
+// where int64 and timestamp count as one type. When parts hold every record of key, it
+// compares the newest record.
+func (e *engine) sameType(key ChannelKey, code telem.DataTypeCode) (bool, error) {
+	ch := e.state.Channel(key)
+	if ch == nil {
+		return true, nil
+	}
+	found := false
+	for seg := range ch.All() {
+		if !sameCode(telem.DataTypeCode(seg.DataType), code) {
+			return false, nil
+		}
+		found = true
+	}
+	if found || ch.Oldest == 0 {
+		return true, nil
+	}
+	count := e.register()
+	defer e.unregister(count)
+	if ch = e.loadChannel(key); ch == nil || ch.Oldest == 0 {
+		return true, nil
+	}
+	r, ok, err := e.ckpt.Cache().Newest(ch)
+	if err != nil || !ok {
+		return true, err
+	}
+	return sameCode(telem.DataTypeCode(r.Segment.DataType), code), nil
+}
+
+// sameCode reports whether a and b are one type, where int64 and timestamp count as
+// one.
+func sameCode(a, b telem.DataTypeCode) bool {
+	stamp := func(c telem.DataTypeCode) bool {
+		return c == telem.CodeOf(telem.Int64T) || c == telem.CodeOf(telem.TimestampT)
+	}
+	return a == b || (stamp(a) && stamp(b))
 }
 
 // openState opens the state writer of w on cfg, and takes over the open segments of its

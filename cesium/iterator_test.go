@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -1826,9 +1827,8 @@ var _ = Describe("Iterator Behavior", func() {
 						sub := MustSucceed(fs.Sub("failed-open"))
 						closing := openDBOnFS(ctx, sub)
 						var (
-							indexKey   = GenerateChannelKey()
-							dataKey    = GenerateChannelKey()
-							missingKey = GenerateChannelKey()
+							indexKey = GenerateChannelKey()
+							dataKey  = GenerateChannelKey()
 						)
 						Expect(closing.CreateChannel(
 							ctx,
@@ -1844,9 +1844,10 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
-							Bounds:   telem.TimeRangeMax,
-							Channels: []cesium.ChannelKey{dataKey, missingKey},
-						})).Error().To(MatchError(cesium.ErrChannelNotFound))
+							Bounds:        telem.TimeRangeMax,
+							Channels:      []cesium.ChannelKey{dataKey, indexKey},
+							AutoChunkSize: -1,
+						})).Error().To(MatchError(validate.ErrValidation))
 						Expect(closing.Close(ctx)).To(Succeed())
 					},
 				)

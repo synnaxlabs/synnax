@@ -166,8 +166,8 @@ type WriterConfig struct {
 	Streamed bool
 	// Types sets the data type of each key that the writer writes, its clock and
 	// the index of each group included. A key missing from Types is a validation
-	// error that names the key. A key that holds segments of another type refuses
-	// the open.
+	// error that names the key, and keys that the writer does not write are ignored.
+	// A key that holds segments of another type refuses the open.
 	//
 	// [REQUIRED]
 	Types map[channel.Key]telem.DataType
@@ -307,12 +307,6 @@ func (db *DB) OpenWriter(
 // either layout, since it writes against stamps that its clock already stores.
 func (db *DB) checkStart(cfg WriterConfig) error {
 	if !cfg.Start.IsZero() || slices.Contains(cfg.Channels, cfg.Clock) {
-		return nil
-	}
-	db.mu.RLock()
-	_, ok := db.channelOf(cfg.Clock)
-	db.mu.RUnlock()
-	if !ok {
 		return nil
 	}
 	return channel.Wrap(cfg.Channels[0], errors.Wrap(

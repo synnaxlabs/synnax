@@ -38,27 +38,20 @@ func (db *DB) timeOfClock(
 		return 0, err
 	}
 	db.mu.RLock()
-	ch, ok := db.channelOf(source)
-	if !ok {
-		err := db.noChannelError(source)
-		db.mu.RUnlock()
-		return 0, refuse(err)
+	gone := db.mu.skippedDirs.Contains(source) || db.deleteRunning(source)
+	var err error
+	if gone {
+		err = db.noChannelError(source)
 	}
 	db.mu.RUnlock()
-	timesItself := ch.Index == source
-	if !timesItself && !ch.IsIndex {
-		var err error
-		if timesItself, err = db.engine.storesOwnStamps(source); err != nil {
-			return 0, err
-		}
+	if err != nil {
+		return 0, refuse(err)
 	}
-	switch {
-	case ch.IsIndex:
-		return 0, refuse(channel.Wrap(source, errors.Wrap(
-			validate.ErrValidation,
-			"the source of a group is a clock",
-		)))
-	case timesItself:
+	timesItself, err := db.engine.storesOwnStamps(source)
+	if err != nil {
+		return 0, err
+	}
+	if timesItself {
 		return 0, refuse(channel.Wrap(source, errors.Wrap(
 			validate.ErrValidation,
 			"the source of a group times itself",
@@ -80,14 +73,16 @@ func (db *DB) timeOfClock(
 	return 0, refuse(channel.Wrap(source, ErrNoSampleAtStart))
 }
 
-// sourceDeleted returns ErrSourceDeleted for source when it has no channel.
-func (db *DB) sourceDeleted(source ChannelKey) error {
+// sourceDeleted returns ErrSourceDeleted for source when its delete has not finished,
+// or when a Drop since drops took every segment of source.
+func (db *DB) sourceDeleted(source ChannelKey, drops uint64) error {
 	db.mu.RLock()
-	defer db.mu.RUnlock()
-	if _, ok := db.channelOf(source); ok {
-		return nil
+	running := db.deleteRunning(source)
+	db.mu.RUnlock()
+	if running || (db.engine.state.Drops() != drops && !db.engine.known(source)) {
+		return channel.Wrap(source, ErrSourceDeleted)
 	}
-	return channel.Wrap(source, ErrSourceDeleted)
+	return nil
 }
 
 // timeOfPlan is the placement of the checked frame of a writer with a source, which the
