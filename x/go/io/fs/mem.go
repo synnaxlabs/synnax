@@ -10,6 +10,7 @@
 package fs
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -59,7 +60,7 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 
 			if flag&os.O_TRUNC != 0 {
 				n.mu.Lock()
-				n.mu.data = n.mu.data[:0]
+				n.mu.data, n.mu.size = n.mu.data[:0], 0
 				n.touch()
 				n.mu.Unlock()
 			}
@@ -286,11 +287,15 @@ func (y *MemFS) Stat(name string) (os.FileInfo, error) {
 type memNode struct {
 	children map[string]*memNode
 	name     string
-	// mu guards the data and modTime of a file. MemFS.mu guards the children of a
-	// directory.
+	// mu guards the data, size, and modTime of a file. MemFS.mu guards the children of
+	// a directory.
 	mu struct {
 		modTime time.Time
-		data    []byte
+		// data holds the start of the file, and the bytes from len(data) to size are
+		// zeros that the node does not hold. Zeros written at or past the end of data
+		// change only size, so a file that a disk preallocates costs no memory.
+		data []byte
+		size int64
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -308,7 +313,7 @@ func (f *memNode) info() os.FileInfo {
 	defer f.mu.Unlock()
 	return memInfo{
 		name:    f.name,
-		size:    int64(len(f.mu.data)),
+		size:    f.mu.size,
 		modTime: f.mu.modTime,
 		isDir:   f.isDir,
 	}
@@ -323,6 +328,45 @@ func (f *memNode) touch() {
 		now = f.mu.modTime.Add(time.Nanosecond)
 	}
 	f.mu.modTime = now
+}
+
+// readAt copies the bytes of f from off into p, up to the size of f, and returns their
+// number. The caller must hold f.mu.
+func (f *memNode) readAt(p []byte, off int64) int {
+	n := int(max(min(int64(len(p)), f.mu.size-off), 0))
+	held := copy(p[:n], f.mu.data[min(off, int64(len(f.mu.data))):])
+	clear(p[held:n])
+	return n
+}
+
+// writeAt puts p in f at off. Zeros at or past the held bytes of f change only its
+// size. The caller must hold f.mu.
+func (f *memNode) writeAt(p []byte, off int64) {
+	end := off + int64(len(p))
+	f.mu.size = max(f.mu.size, end)
+	held := int64(len(f.mu.data))
+	if off >= held && allZero(p) {
+		return
+	}
+	if end > held {
+		f.mu.data = append(f.mu.data, make([]byte, end-held)...)
+	}
+	copy(f.mu.data[off:end], p)
+}
+
+// zeroBlock is the block of zeros that allZero compares against.
+var zeroBlock [64 << 10]byte
+
+// allZero reports whether p holds only zeros.
+func allZero(p []byte) bool {
+	for len(p) > 0 {
+		n := min(len(p), len(zeroBlock))
+		if !bytes.Equal(p[:n], zeroBlock[:n]) {
+			return false
+		}
+		p = p[n:]
+	}
+	return true
 }
 
 // memInfo implements os.FileInfo.
@@ -469,10 +513,10 @@ func (f *memFile) Read(p []byte) (int, error) {
 	}
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
-	if f.rpos >= len(f.n.mu.data) {
+	if int64(f.rpos) >= f.n.mu.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.mu.data[f.rpos:])
+	n := f.n.readAt(p, int64(f.rpos))
 	f.rpos += n
 	return n, nil
 }
@@ -486,10 +530,10 @@ func (f *memFile) ReadAt(p []byte, off int64) (int, error) {
 	}
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
-	if off >= int64(len(f.n.mu.data)) {
+	if off >= f.n.mu.size {
 		return 0, io.EOF
 	}
-	n := copy(p, f.n.mu.data[off:])
+	n := f.n.readAt(p, off)
 	if n < len(p) {
 		return n, io.EOF
 	}
@@ -507,20 +551,9 @@ func (f *memFile) Write(p []byte) (int, error) {
 	defer f.n.mu.Unlock()
 	f.n.touch()
 	if f.appending {
-		f.wpos = len(f.n.mu.data)
+		f.wpos = int(f.n.mu.size)
 	}
-	switch {
-	case f.wpos+len(p) <= len(f.n.mu.data):
-		n := copy(f.n.mu.data[f.wpos:f.wpos+len(p)], p)
-		if n != len(p) {
-			panic("stuff")
-		}
-	case f.wpos > len(f.n.mu.data):
-		zeros := make([]byte, f.wpos-len(f.n.mu.data))
-		f.n.mu.data = append(append(f.n.mu.data, zeros...), p...)
-	default:
-		f.n.mu.data = append(f.n.mu.data[:f.wpos], p...)
-	}
+	f.n.writeAt(p, int64(f.wpos))
 	f.wpos += len(p)
 	return len(p), nil
 }
@@ -535,20 +568,7 @@ func (f *memFile) WriteAt(p []byte, ofs int64) (int, error) {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-
-	if end := int(ofs) + len(p); end > len(f.n.mu.data) {
-		f.n.mu.data = append(f.n.mu.data, make([]byte, end-len(f.n.mu.data))...)
-	}
-
-	n := copy(f.n.mu.data[int(ofs):int(ofs)+len(p)], p)
-	if n != len(p) {
-		panic(fmt.Sprintf(
-			"expected to copy %d bytes into memfile, only copied %d",
-			len(p),
-			n,
-		))
-	}
-
+	f.n.writeAt(p, ofs)
 	return len(p), nil
 }
 
@@ -570,13 +590,8 @@ func (f *memFile) Truncate(size int64) error {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-
-	if size > int64(len(f.n.mu.data)) {
-		f.n.mu.data = append(f.n.mu.data, make([]byte, size-int64(len(f.n.mu.data)))...)
-	} else {
-		f.n.mu.data = f.n.mu.data[:size]
-	}
-
+	f.n.mu.data = f.n.mu.data[:min(size, int64(len(f.n.mu.data)))]
+	f.n.mu.size = size
 	return nil
 }
 

@@ -70,10 +70,13 @@ type engine struct {
 	clock    xtime.Clock
 	db       uint64
 	exec     func(f func())
-	state    *state.State
-	log      *log.Log
-	ckpt     *checkpoint.Owner
-	budget   *segment.Budget
+	// steps runs each step of the owners, or is nil to run them on their own
+	// goroutines.
+	steps  func(f func())
+	state  *state.State
+	log    *log.Log
+	ckpt   *checkpoint.Owner
+	budget *segment.Budget
 	// links are the replayed Commits that a repair of a torn tail reads. Only recovery
 	// writes them.
 	links commitLinks
@@ -230,6 +233,7 @@ func newEngine(o *options) *engine {
 		clock:           o.clock,
 		partSize:        int(o.partSize),
 		exec:            o.executor,
+		steps:           o.steps,
 		ready:           make(chan struct{}),
 		deletes:         make(chan struct{}, 1),
 		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
@@ -274,7 +278,7 @@ func stateConfig(o *options) state.Config {
 		Threshold:  o.gcCfg.Threshold,
 		Block:      segment.BlockSize,
 		EntryLimit: log.EntryLimitAt(o.logDeleteReserve),
-		Executor:   o.executor,
+		Executor:   o.steps,
 		Bounds:     state.Bounds{Length: int64(o.fileSize)},
 		Now:        func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 	}
@@ -357,7 +361,7 @@ func (e *engine) recover(r *recovery) (err error) {
 			e.log.Prepared(next, failed)
 		},
 		OnFailed:       e.checkpointFault,
-		Executor:       e.exec,
+		Executor:       e.steps,
 		SwitchInterval: logSwitchInterval,
 		Clock:          e.clock,
 		Switch:         func() { e.log.Switch() },
@@ -414,7 +418,7 @@ func (e *engine) recover(r *recovery) (err error) {
 func (e *engine) resume(r *recovery) (err error) {
 	cfg := log.Config{
 		FS:            e.fs,
-		Executor:      e.exec,
+		Executor:      e.steps,
 		OnDurable:     e.durable,
 		OnRefused:     e.refused,
 		OnCovered:     e.covered,

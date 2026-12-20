@@ -154,7 +154,7 @@ type LayerConfig struct {
 	PartSize telem.Size
 	// PointerLogEnabled opens the time-series engine on its pointer log layout.
 	//
-	// [OPTIONAL] - Defaults to false.
+	// [OPTIONAL] - Defaults to true.
 	PointerLogEnabled *bool
 	// ReadsChecked makes each data read of the time-series engine check the checksum of
 	// each block that it reads. It needs PointerLogEnabled.

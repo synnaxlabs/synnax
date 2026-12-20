@@ -110,6 +110,9 @@ func (s *session) handOff(
 	if !ok {
 		return false, err
 	}
+	// One hold of the lock covers the reads of the leads and the move, so no transfer
+	// lands between the reads of two keys to move the index without its data.
+	c.entry.mu.Lock()
 	keys := make([]cesium.ChannelKey, 0, len(c.member.keys))
 	var led bool
 	for _, k := range c.member.keys {
@@ -125,9 +128,9 @@ func (s *session) handOff(
 		keys = append(keys, k)
 	}
 	if len(keys) == 0 && led {
+		c.entry.mu.Unlock()
 		return true, nil
 	}
-	c.entry.mu.Lock()
 	wait, members, hErr := c.entry.handOff(ctx, s.ts, c.member, held, keys)
 	c.entry.mu.Unlock()
 	switch {
@@ -183,8 +186,10 @@ func (s *session) commitShared(ctx context.Context) (telem.TimeStamp, bool, erro
 // syncShared syncs the shared writer of the session. It then syncs the writer of the
 // holder of each clock whose handoff took records of the session that no sync covered
 // since. It returns the loss of samples of the session that a failed sync of another
-// writer recorded.
-func (s *session) syncShared(ctx context.Context) error {
+// writer recorded. With clean, a sync marks each clock that the session holds as clean;
+// only the session's own goroutine passes it, since a write beside a background sync
+// would leave its clock marked clean but unsynced.
+func (s *session) syncShared(ctx context.Context, clean bool) error {
 	moves := make([]uint64, len(s.ws))
 	for i, c := range s.ws {
 		moves[i] = c.entry.moves.Load()
@@ -192,7 +197,7 @@ func (s *session) syncShared(ctx context.Context) error {
 	err := s.w.Sync(ctx)
 	if ended := err != nil && ctx.Err() != nil && errors.Is(err, ctx.Err()); !ended {
 		for i, c := range s.ws {
-			if err == nil && !s.kept {
+			if clean && err == nil && !s.kept {
 				c.member.dirty.Store(false)
 			}
 			c.entry.syncedBy(c.member, moves[i], err)

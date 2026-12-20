@@ -197,7 +197,7 @@ var _ = Describe("API key replay", func() {
 				ctx,
 				dave.ResourceID(),
 				"driver",
-				telem.NewTimeStamp(clock.Now().Add(time.Hour)),
+				apikey.Expiry{Variant: apikey.LifetimeExpiry{Value: telem.Hour}},
 			)
 			return err
 		})).To(Succeed())
