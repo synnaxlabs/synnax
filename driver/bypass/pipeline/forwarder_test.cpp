@@ -42,6 +42,17 @@ x::telem::Frame frame(const float value) {
     return fr;
 }
 
+/// @brief the index of the channel of made(), whose times the task makes.
+constexpr std::uint32_t MADE_INDEX = 2;
+
+/// @returns a frame of value on channel 1, at the time made on MADE_INDEX.
+x::telem::Frame made(const float value, const std::int64_t time) {
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(value));
+    fr.emplace(MADE_INDEX, x::telem::Series(x::telem::Timestamp(time)));
+    return fr;
+}
+
 /// @returns the start of the time range of stamped(value).
 x::telem::Timestamp stamp(const float value) {
     return x::telem::Timestamp(static_cast<std::int64_t>(value) + 1);
@@ -153,6 +164,11 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                 return x::errors::NIL;
             }
             this->factory.values.push_back(value);
+            this->factory.stamps[value] = fr.contains(MADE_INDEX)
+                                            ? std::optional(
+                                                  fr.at<std::int64_t>(MADE_INDEX, 0)
+                                              )
+                                            : std::nullopt;
             if (this->bounded)
                 this->factory.persisted.push_back(value);
             else
@@ -313,6 +329,16 @@ public:
     std::atomic<size_t> open_backlogs = 0;
     /// @brief the opens that failed once the Core was lost.
     std::atomic<size_t> failed_opens = 0;
+
+    /// @brief the first sample of MADE_INDEX in the last stored write of each value, or
+    /// none when that write left it out.
+    std::map<float, std::optional<std::int64_t>> stamps;
+
+    /// @returns the stamp of the last stored write of value.
+    std::optional<std::int64_t> stamp_of(const float value) {
+        std::lock_guard lock(this->mu);
+        return this->stamps.at(value);
+    }
 
     /// @returns the values of the written frames, in order.
     std::vector<float> written_values() {
@@ -5089,6 +5115,81 @@ TEST_F(ForwarderSpoolTest, GoesOnAfterAnOverlapOfSentFrames) {
         expected[i] = static_cast<float>(i);
     ASSERT_EQ(server->written_values(), expected);
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @returns the header of the segments of made(), whose index the task makes.
+SegmentHeader made_header() {
+    return [] {
+        return std::pair<spool::Header, x::errors::Error>{
+            {
+                .cluster = x::uuid::create(),
+                .channels = {1, MADE_INDEX},
+                .indexes = {MADE_INDEX, MADE_INDEX},
+                .data_types = {x::telem::FLOAT32_T, x::telem::TIMESTAMP_T},
+            },
+            x::errors::NIL,
+        };
+    };
+}
+
+/// @brief it should leave out the index that the task makes on the first live send of
+/// a frame, so the Core stamps it, and keep the make time of a frame whose live send
+/// the loss of the Core cuts, moved to the Core clock by the skew.
+TEST_F(ForwarderSpoolTest, KeepsTheMakeTimeOfAFrameWhoseLiveSendIsCut) {
+    const auto server = std::make_shared<GatedFactory>();
+    auto closes = std::make_shared<std::atomic<int>>(0);
+    constexpr auto skew = 100 * x::telem::MILLISECOND;
+    Forwarder forwarder(
+        server,
+        {.channels = {1, MADE_INDEX}, .auto_index = true},
+        {.commit_frames = 1,
+         .on_close = [closes] { ++*closes; },
+         .breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = made_header(),
+         .core_stamped = {MADE_INDEX},
+         .skew = [](bool) { return std::optional(skew); }}
+    );
+    server->allow(1);
+    ASSERT_NIL(forwarder.write(made(0, 1'000'000'000)));
+    ASSERT_EVENTUALLY_EQ(server->written.load(), 1);
+    ASSERT_NIL(forwarder.write(made(1, 2'000'000'000)));
+    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
+    server->lose();
+    ASSERT_EVENTUALLY_EQ(closes->load(), 1);
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written_values(), (std::vector<float>{0, 1}));
+    ASSERT_EQ(server->stamp_of(0), std::nullopt);
+    ASSERT_EQ(server->stamp_of(1), 2'000'000'000 - skew.nanoseconds());
+}
+
+/// @brief it should move the make time of a frame that it queued while the Core was
+/// unreachable to the Core clock, never leave it out.
+TEST_F(ForwarderSpoolTest, MovesAFrameQueuedWhileTheCoreIsUnreachableToTheCoreClock) {
+    const auto server = std::make_shared<GatedFactory>();
+    constexpr auto skew = -2 * x::telem::SECOND;
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, MADE_INDEX}, .auto_index = true},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = made_header(),
+         .core_stamped = {MADE_INDEX},
+         .skew = [](bool) { return std::optional(skew); }}
+    );
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
+    ASSERT_NIL(forwarder.write(made(0, 5'000'000'000)));
+    server->restore();
+    server->allow(1000);
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->stamp_of(0), 5'000'000'000 - skew.nanoseconds());
 }
 
 /// @brief it should send the segments that its task left before a restart through a
