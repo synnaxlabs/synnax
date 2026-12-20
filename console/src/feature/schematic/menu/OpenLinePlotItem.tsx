@@ -22,9 +22,9 @@ import { LinePlot } from "@/platform/lineplot";
  */
 export const OpenLinePlotItem = (): ReactElement | null => {
   const { target, keys } = Schematic.Menu.useContext();
-  const config = Schematic.useElementConfig({
-    elKey: target === "symbol" ? keys[0] : "",
-  });
+  const elKey = target === "symbol" ? keys[0] : "";
+  const config = Schematic.useElementConfig({ elKey });
+  const name = Schematic.useElementName({ elKey });
   const node = config != null && Schematic.Node.isConfig(config) ? config : null;
   const channels = node == null ? [] : Schematic.Node.channelsOf(node);
   const { data } = Channel.useResultMultiple(
@@ -35,10 +35,9 @@ export const OpenLinePlotItem = (): ReactElement | null => {
     .filter((ch) => ch.dataType.isNumeric)
     .map((ch) => ch.key);
   if (node == null || numeric.length === 0) return null;
-  const label = "label" in node ? node.label.label : "";
   const handleClick = () =>
     createPlot({
-      name: label === "" ? "Line plot" : label,
+      name: Schematic.nameOf({ name, config: node }),
       channels: { y1: numeric },
     });
   return (

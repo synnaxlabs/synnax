@@ -109,6 +109,8 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     <Node.REGISTRY.symbol.Node
       nodeKey={id}
       selected={selected}
+      name=""
+      onNameChange={() => {}}
       onConfigChange={onConfigChange}
       config={schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...data.config })}
     />
@@ -401,7 +403,7 @@ describe("Readout", () => {
           ...valve("solenoid_valve", {
             orientation,
             label: {
-              label: "Main oxidizer valve",
+              text: "Main oxidizer valve",
               orientation: side,
               direction: location.direction(side) === "x" ? "y" : "x",
             },

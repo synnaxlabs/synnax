@@ -270,20 +270,19 @@ describe("Symbol form", () => {
 
   describe("valve parts", () => {
     const builtin = (name: string): schematic.symbol.Ref => ({ type: "builtin", name });
-    const ACTIVE = schematic.stateBindingZ.parse({
-      key: "active",
-      source: { type: "channel", key: 12, command: 13 },
-    });
 
     const render = async (
       config: Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">,
-    ) =>
+    ) => {
+      const onBuiltinChange = vi.fn();
       await renderFormSuspended(
-        <Form tab="style" onTabChange={vi.fn()} />,
+        <Form tab="style" onTabChange={vi.fn()} onBuiltinChange={onBuiltinChange} />,
         schematic.symbolNodeConfigZ.parse({ variant: "symbol", ...config }),
         schematic.symbolNodeConfigZ,
         wrapper,
       );
+      return onBuiltinChange;
+    };
 
     const pickPart = async (part: "Body" | "Actuator", option: string) => {
       fireEvent.click(
@@ -292,68 +291,22 @@ describe("Symbol form", () => {
       fireEvent.click(await screen.findByRole("option", { name: option }));
     };
 
-    it("should swap the name and keep the actuator on a pick of a body", async () => {
-      const { value } = await render({
-        spec: builtin("solenoid_valve"),
-        states: [ACTIVE],
-      });
+    it("should ask for the valve with the picked body and its actuator", async () => {
+      const onBuiltinChange = await render({ spec: builtin("solenoid_valve") });
       await pickPart("Body", "Globe");
-      await waitFor(() =>
-        expect(value(path.spec)).toEqual(builtin("globe_valve_solenoid")),
-      );
-      expect(value(path.states)).toEqual([ACTIVE]);
+      expect(onBuiltinChange).toHaveBeenCalledWith("globe_valve_solenoid");
     });
 
-    it("should swap the name and keep the body on a pick of an actuator", async () => {
-      const { value } = await render({ spec: builtin("ball_valve") });
+    it("should ask for the valve with the picked actuator and its body", async () => {
+      const onBuiltinChange = await render({ spec: builtin("ball_valve") });
       await pickPart("Actuator", "Hand wheel");
-      await waitFor(() =>
-        expect(value(path.spec)).toEqual(builtin("ball_valve_manual")),
-      );
-    });
-
-    it("should give a label that reads the old valve the label of the new one", async () => {
-      const { value } = await render({
-        spec: builtin("gate_valve"),
-        label: { label: "Gate valve" },
-      });
-      await pickPart("Actuator", "Solenoid");
-      await waitFor(() => expect(value(path.label.label)).toBe("Solenoid"));
-    });
-
-    it("should keep a label that a person wrote", async () => {
-      const { value } = await render({
-        spec: builtin("gate_valve"),
-        label: { label: "OX-PV-01" },
-      });
-      await pickPart("Actuator", "Solenoid");
-      await waitFor(() => expect(value(path.spec)).toEqual(builtin("solenoid_valve")));
-      expect(value(path.label.label)).toBe("OX-PV-01");
-    });
-
-    it("should drop the bindings whose state the new valve lacks", async () => {
-      const level = schematic.stateBindingZ.parse({
-        key: "level",
-        source: { type: "channel", key: 14 },
-      });
-      const { value } = await render({
-        spec: builtin("gate_valve"),
-        states: [ACTIVE, level],
-        commands: [{ key: "reset", channel: 15 }],
-      });
-      await pickPart("Body", "Needle");
-      await waitFor(() => expect(value(path.spec)).toEqual(builtin("needle_valve")));
-      expect({ states: value(path.states), commands: value(path.commands) }).toEqual({
-        states: [ACTIVE],
-        commands: [],
-      });
+      expect(onBuiltinChange).toHaveBeenCalledWith("ball_valve_manual");
     });
 
     it("should keep an alias when the pick keeps its pair", async () => {
-      const { value } = await render({ spec: VALVE });
+      const onBuiltinChange = await render({ spec: VALVE });
       await pickPart("Body", "Gate");
-      await screen.findByRole("button", { name: /^Body/ });
-      expect(value(path.spec)).toEqual(VALVE);
+      expect(onBuiltinChange).not.toHaveBeenCalled();
     });
 
     // bodiesOffered opens the Body select and returns the names of its options.
