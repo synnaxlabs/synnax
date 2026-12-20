@@ -73,7 +73,34 @@ func (rp *repairer) write(ctx context.Context) error {
 		return err
 	}
 	rp.rep.Repaired = true
-	return rp.setAsideDamaged()
+	if err = rp.setAsideDamaged(); err != nil {
+		return errors.Wrapf(
+			err,
+			"the repair committed and the database opens, but the repair did not set "+
+				"each damaged file aside. A log switch removes a log with a bad frame, so "+
+				"copy %s before the next open to keep its bytes",
+			strings.Join(rp.damagedFiles(), ", "),
+		)
+	}
+	return nil
+}
+
+// damagedFiles returns the name of each log with a bad frame, in log order, and then
+// each bad file of the report.
+func (rp *repairer) damagedFiles() []string {
+	var names []string
+	add := func(name string) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for _, bf := range rp.rep.BadFrames {
+		add(log.Name(bf.Generation))
+	}
+	for _, bf := range rp.rep.BadFiles {
+		add(bf.File)
+	}
+	return names
 }
 
 // lostHeadsReason is the reason of each segment file of a root whose heads and logs
@@ -249,6 +276,23 @@ func (rp *repairer) setAsideParts() error {
 		}
 	}
 	return rp.fs.SyncDir("")
+}
+
+// asideStem returns the name of the segment file that a repair renamed to name, or name
+// when name is not such a file. Only a later repair reads a segment file that a repair
+// set aside, so only that file leaves its database at an undo.
+func asideStem(name string) string {
+	base := name
+	if head, tail, ok := strings.CutLast(name, "."); ok {
+		if _, err := strconv.ParseUint(tail, 10, 64); err == nil {
+			base = head
+		}
+	}
+	if stem, ok := strings.CutSuffix(base, unrecoveredSuffix); ok &&
+		strings.HasSuffix(stem, ".seg") {
+		return stem
+	}
+	return name
 }
 
 // unrecoveredFile reports whether name is a segment file that a repair set aside.

@@ -131,6 +131,40 @@ var _ = Describe("Repair", func() {
 			Expect(os.ReadFile(logFile)).To(Equal(before))
 		})
 
+	It("Should repair the data that a failed update to this Core put back, so the "+
+		"older Core opens it and the update runs again", func(ctx SpecContext) {
+		WriteSynced(ctx, dir, []telem.TimeStamp{1, 2}, []telem.TimeStamp{3, 4},
+			[]telem.TimeStamp{5})
+		Expect(os.WriteFile(filepath.Join(dir, "VERSION"), []byte("0.63.0"), 0o600)).
+			To(Succeed())
+		BreakCommit(dir, 3*telem.SecondTS)
+		older := storage.LayerConfig{Dirname: dir, Version: "0.63.0"}
+		newer := storage.LayerConfig{Dirname: dir, Version: "0.64.0"}
+		Expect(storage.Repair(ctx, noConfirm, newer)).Error().To(And(
+			MatchError(func(err error) bool {
+				return errors.Is(err, storage.ErrRefused)
+			}, "storage.ErrRefused"),
+			MatchError(ContainSubstring("Start Core 0.64.0 on the data")),
+		))
+		Expect(storage.OpenLayer(ctx, newer)).Error().
+			To(MatchError(ContainSubstring("Update to Core 0.64.0 failed")))
+		rep := MustSucceed(storage.Repair(ctx, yes, newer))
+		Expect(rep.Repaired).To(BeTrue())
+		Expect(rep.Rebuilt).To(HaveLen(1))
+		l := MustSucceed(storage.OpenLayer(ctx, older))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(newBackups(dir).Retry()).To(Equal("0.64.0"))
+		l = MustSucceed(storage.OpenLayer(ctx, newer))
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(Stamps(ctx, dir)).To(Equal([]telem.TimeStamp{
+			1 * telem.SecondTS,
+			2 * telem.SecondTS,
+			3 * telem.SecondTS,
+			4 * telem.SecondTS,
+			5 * telem.SecondTS,
+		}))
+	})
+
 	It("Should return ErrLocked when another process holds the data", func(
 		ctx SpecContext,
 	) {

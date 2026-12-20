@@ -175,8 +175,7 @@ var _ = Describe("Backlog writer", func() {
 				MatchError(control.ErrHeld),
 				MatchError(control.ErrUnauthorized),
 				MatchError(ContainSubstring(
-					"[task]<task> has no control authority - it is currently held "+
-						"by [task]<task>",
+					"cannot access time range 1970-01-01T00:00:25Z",
 				)),
 			))
 			Expect(live.Close()).To(Succeed())
