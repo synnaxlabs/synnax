@@ -945,8 +945,9 @@ func (w *logWriter) landWrite(
 			lk.closeRange()
 			lk.asked, lk.unplaced = len(lk.ranges), lk.unplaced-asked
 		}
-		p.alignment = p.alignment.AddSamples(asked)
-		if err := w.landKey(ctx, lk, ew, i, p, k-asked); err != nil {
+		rest := p
+		rest.alignment = p.alignment.AddSamples(asked)
+		if err := w.landKey(ctx, lk, ew, i, rest, k-asked); err != nil {
 			return err
 		}
 	}

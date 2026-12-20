@@ -11,6 +11,8 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -47,6 +49,7 @@ var _ = Describe("Samples written before their stamps", func() {
 		reports []error
 		index   cesium.ChannelKey
 		data    cesium.ChannelKey
+		text    cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
 		fs, reports = xfs.NewMem(), nil
@@ -60,11 +63,12 @@ var _ = Describe("Samples written before their stamps", func() {
 				reports = append(reports, err)
 			}),
 		)
-		index, data = GenerateChannelKey(), GenerateChannelKey()
+		index, data, text = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
 			cesium.Channel{Key: data, Index: index, DataType: telem.Float64T},
+			cesium.Channel{Key: text, Index: index, DataType: telem.StringT},
 		)).To(Succeed())
 	})
 
@@ -73,16 +77,18 @@ var _ = Describe("Samples written before their stamps", func() {
 			"stamps are stored, or count it in the error of the Close",
 		func(ctx SpecContext, dropped int, steps ...step) {
 			values := make([]float64, aheadSamples)
+			texts := make([]string, aheadSamples)
 			stamps := make([]telem.TimeStamp, aheadSamples)
 			for i := range aheadSamples {
 				values[i] = float64(i)
+				texts[i] = strconv.Itoa(i) + strings.Repeat("x", i%5)
 				stamps[i] = telem.TimeStamp(10+i) * telem.SecondTS
 			}
 			var iw *cesium.Writer
 			dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{
 					Index: index,
-					Keys:  []cesium.ChannelKey{data},
+					Keys:  []cesium.ChannelKey{data, text},
 					SyncClock: func(ctx context.Context) error {
 						if iw == nil {
 							return nil
@@ -96,9 +102,12 @@ var _ = Describe("Samples written before their stamps", func() {
 			for _, s := range steps {
 				switch s {
 				case dataWrite:
-					MustSucceed2(dw.Write(ctx, telem.UnaryFrame(
-						data,
-						telem.NewSeriesV(values...),
+					MustSucceed2(dw.Write(ctx, telem.MultiFrame(
+						[]cesium.ChannelKey{data, text},
+						[]telem.Series{
+							telem.NewSeriesV(values...),
+							telem.NewSeriesV(texts...),
+						},
 					), nil))
 				case dataCommit:
 					MustSucceed2(dw.Commit(ctx, nil))
@@ -129,14 +138,16 @@ var _ = Describe("Samples written before their stamps", func() {
 					MatchError(ContainSubstring("count %d", dropped)),
 				))
 			}
-			got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			Expect(got.Len()).To(BeEquivalentTo(aheadSamples - dropped))
-			if dropped == 0 {
-				stored := telem.Series{DataType: telem.Float64T}
-				for _, s := range got.Series {
-					stored.Data = append(stored.Data, s.Data...)
-				}
-				Expect(stored).To(MatchSeriesDataV(values...))
+			for _, key := range []cesium.ChannelKey{data, text} {
+				got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key)
+				Expect(got.Len()).To(BeEquivalentTo(aheadSamples - dropped))
+			}
+			// Each stored value reads at its own stamp, not only in its order.
+			for i := range aheadSamples - dropped {
+				at := stamps[i].Range(stamps[i] + 1)
+				fr := MustSucceed(db.Read(ctx, at, data, text))
+				Expect(fr.Get(data).Series).To(ConsistOf(MatchSeriesDataV(values[i])))
+				Expect(fr.Get(text).Series).To(ConsistOf(MatchSeriesDataV(texts[i])))
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -266,6 +277,11 @@ var _ = Describe("Early samples at the entry limit", func() {
 		got := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
 		stored := telem.Series{DataType: telem.Float64T}
 		for _, s := range got.Series {
+			// Value v has stamp v+1 seconds, and the stamps of a series touch.
+			v := s.Unmarshal[float64]()
+			Expect(s.TimeRange).To(Equal(stamps[int(v[0])].Range(
+				stamps[int(v[len(v)-1])] + 1,
+			)))
 			stored.Data = append(stored.Data, s.Data...)
 		}
 		Expect(stored).To(MatchSeriesDataV(values...))

@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -132,22 +135,32 @@ var _ = Describe("Values written before their stamps", func() {
 				DataType:   telem.Float64T,
 				LocalIndex: idx.LocalKey,
 			}
+			text := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.StringT,
+				LocalIndex: idx.LocalKey,
+			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &data)
+				w := channelSvc.NewWriter(tx)
+				if err := w.Create(ctx, &data); err != nil {
+					return err
+				}
+				return w.Create(ctx, &text)
 			})).To(Succeed())
 			at := func(i int) telem.TimeStamp {
 				return telem.TimeStamp(i+1) * telem.SecondTS
 			}
 			// Both writers use the default settings, as every client does.
-			open := func(key channel.Key) *framer.Writer {
+			open := func(keys ...channel.Key) *framer.Writer {
 				GinkgoHelper()
 				return MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{key},
+					Keys:           keys,
 					Start:          at(0),
 					ControlSubject: testSubject,
 				}))
 			}
-			dw, iw := open(data.Key()), open(idx.Key())
+			dw, iw := open(data.Key(), text.Key()), open(idx.Key())
+			textAt := func(i int) string { return strconv.Itoa(i) + strings.Repeat("x", i%5) }
 			const count = 40
 			refused := 0
 			writeTo := func(w *framer.Writer, fr frame.Frame) {
@@ -158,7 +171,13 @@ var _ = Describe("Values written before their stamps", func() {
 				}
 			}
 			writeData := func(i int) {
-				writeTo(dw, frame.NewUnary(data.Key(), telem.NewSeriesV(float64(i))))
+				writeTo(dw, frame.NewMulti(
+					[]channel.Key{data.Key(), text.Key()},
+					[]telem.Series{
+						telem.NewSeriesV(float64(i)),
+						telem.NewSeriesV(textAt(i)),
+					},
+				))
 			}
 			writeStamp := func(i int) {
 				writeTo(iw, frame.NewUnary(idx.Key(), telem.NewSeriesV(at(i))))
@@ -210,6 +229,26 @@ var _ = Describe("Values written before their stamps", func() {
 					"refusedWrites=%d dataClose=%v indexClose=%v\n",
 				bulk, dataClosesFirst, count, n, refused, dataErr, indexErr,
 			)
+			// readsAtStamps expects each of the first n values at its own stamp, not
+			// only in its order.
+			readsAtStamps := func(n int) {
+				GinkgoHelper()
+				for i := range n {
+					it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+						Keys:   channel.Keys{data.Key(), text.Key()},
+						Bounds: at(i).Range(at(i) + 1),
+					}))
+					Expect(
+						it.SeekFirst() && it.Next(framer.IteratorAutoSpan),
+					).To(BeTrue())
+					fr := it.Value()
+					Expect(fr.Get(data.Key()).Series).
+						To(ConsistOf(MatchSeriesDataV(float64(i))), "value %d", i)
+					Expect(fr.Get(text.Key()).Series).
+						To(ConsistOf(MatchSeriesDataV(textAt(i))), "value %d", i)
+					Expect(it.Close()).To(Succeed())
+				}
+			}
 			Expect(indexErr).To(Succeed())
 			// The data writer can close before the writes of the index reach storage,
 			// so its Close counts each value that it could not store.
@@ -218,10 +257,12 @@ var _ = Describe("Values written before their stamps", func() {
 				Expect(dataErr).To(MatchError(ContainSubstring(
 					"count %d", count-n,
 				)))
+				readsAtStamps(n)
 				return
 			}
 			Expect(dataErr).To(Succeed())
 			Expect(n).To(Equal(count))
+			readsAtStamps(n)
 		},
 		Entry("interleaved, the data writer closes first", false, true),
 		Entry("interleaved, the index writer closes first", false, false),
