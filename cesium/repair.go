@@ -45,9 +45,12 @@ type Report struct {
 	// root whose heads and logs are lost, in order of identity. The repair writes the
 	// records of the other parts to its head, or to new parts, so its head names no
 	// part of the head before it. It renames the file of each bad part
-	// <P>.part.damaged, and Unrecovered lists the file of each segment that only a bad
-	// part names.
+	// <P>.part.damaged. It keeps each live record of a bad part that reads, and
+	// Unrecovered lists the file of each segment whose record in a bad part does not.
 	BadParts []BadPart
+	// Unread holds each channel of a bad part with live records that do not read, by
+	// part, then key. The channel can lack samples in the time range of the part.
+	Unread []Unread
 	// Rebuilt holds each extent of the bad frames that the repair places. The
 	// extents of one clock write share a fresh alignment, or the alignment of the
 	// samples in the copy of a clock segment whose file is gone.
@@ -114,6 +117,17 @@ type BadPart struct {
 	Reason string
 	// Name is the name that a committed repair gave the file of the part, or empty.
 	Name string
+}
+
+// Unread is a channel of a bad part with live records that a repair does not read.
+type Unread struct {
+	Key ChannelKey
+	// Part is the identity of the part.
+	Part uint64
+	// Segments is the number of records that do not read, or 0 when it is not known.
+	Segments int
+	// TimeRange is the time range of the samples of the part.
+	TimeRange telem.TimeRange
 }
 
 // BadFile is a head, a log, or a part file that a repair does not load, or a log that
@@ -470,27 +484,49 @@ func (rp *repairer) putBack(snapshot *state.Snapshot, parts []state.Part) error 
 	chs := make([]*state.Channel, len(keys))
 	rp.state.Load(keys, chs)
 	records := make(map[ChannelKey][]state.Segment)
+	files := segmentFiles{rp: rp}
 	for _, p := range parts {
-		err := scanPart(rp.ckpt.Cache(), p, keys, chs, func(
-			key ChannelKey,
-			record state.Segment,
-		) {
+		add := func(key ChannelKey, record state.Segment) {
 			record.Part = p.ID
 			records[key] = append(records[key], record)
-		})
+		}
+		err := scanPart(rp.ckpt.Cache(), p, keys, chs, add)
 		if bad, ok := errors.AsType[checkpoint.PartError](err); ok {
 			rp.rep.BadParts = append(rp.rep.BadParts, BadPart{
 				ID:        bad.ID,
 				TimeRange: bad.TimeRange,
 				Reason:    bad.Err.Error(),
 			})
-			continue
+			var lost checkpoint.Lost
+			lost, err = rp.ckpt.Cache().
+				Salvage(p, killsIn(p, keys, chs), files.keyOf, add)
+			rp.listUnread(p, bad.TimeRange, lost, chs)
+			err = errors.Join(err, files.err)
 		}
 		if err != nil {
 			return err
 		}
 	}
 	return rp.state.PutBack(records)
+}
+
+// listUnread lists in rp each channel of chs with live records of the bad part p that
+// lost counts. When a record with no known key is lost, each channel whose part range
+// spans p is listed, with no count when lost has none for it.
+func (rp *repairer) listUnread(
+	p state.Part,
+	tr telem.TimeRange,
+	lost checkpoint.Lost,
+	chs []*state.Channel,
+) {
+	for _, ch := range chs {
+		n, counted := lost.Keys[ch.Key]
+		if counted || (lost.Unnamed && mayHold(p, ch)) {
+			rp.rep.Unread = append(rp.rep.Unread, Unread{
+				Key: ch.Key, Part: p.ID, Segments: n, TimeRange: tr,
+			})
+		}
+	}
 }
 
 // bury takes each sealed segment with no pointer out of s, which a head never holds and
