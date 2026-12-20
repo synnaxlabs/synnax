@@ -444,32 +444,53 @@ const STYLED_PROPERTIES = [
   "visibility",
 ];
 
-type Styled = Map<Element, string[]>;
+const STILL_ATTRIBUTE = "data-pluto-normalize";
 
-const styledOf = (svg: SVGSVGElement): Styled =>
-  new Map(
+type Styled = Map<Element, Array<[property: string, value: string]>>;
+
+const styleRules = (rules: CSSRuleList): CSSStyleRule[] =>
+  Array.from(rules).flatMap((rule) => {
+    if (rule instanceof CSSStyleRule) return [rule];
+    if (rule instanceof CSSGroupingRule) return styleRules(rule.cssRules);
+    return [];
+  });
+
+// styledOf reads the computed value of each property that a <style> rule of svg
+// declares on an element. It decides from the rules, since a declared value can equal
+// the inherited one.
+const styledOf = (svg: SVGSVGElement): Styled => {
+  const rules = Array.from(svg.querySelectorAll("style")).flatMap((el) =>
+    el.sheet == null ? [] : styleRules(el.sheet.cssRules),
+  );
+  return new Map(
     [svg, ...svg.querySelectorAll("*")].map((el) => {
+      const matched = rules.filter((rule) => el.matches(rule.selectorText));
       const computed = getComputedStyle(el);
-      return [el, STYLED_PROPERTIES.map((p) => computed.getPropertyValue(p))];
+      const values = STYLED_PROPERTIES.filter((p) =>
+        matched.some((rule) => rule.style.getPropertyValue(p) !== ""),
+      ).map((p): [string, string] => [p, computed.getPropertyValue(p)]);
+      return [el, values];
     }),
   );
+};
 
-// keepStyled writes each property that an element lost since before as an attribute.
-// Elements go in document order, so a child inherits what its parent gets back.
-const keepStyled = (before: Styled): void =>
-  before.forEach((values, el) => {
+// keepStyled writes each value of styled onto its element. A look hides and shows a
+// part through its inline display, so display goes inline, where a look can override
+// it.
+const keepStyled = (styled: Styled): void =>
+  styled.forEach((values, el) => {
     if (!el.isConnected) return;
-    const computed = getComputedStyle(el);
-    STYLED_PROPERTIES.forEach((p, i) => {
-      if (computed.getPropertyValue(p) !== values[i]) el.setAttribute(p, values[i]);
+    values.forEach(([p, value]) => {
+      if (p === "display" && el instanceof SVGElement) el.style.setProperty(p, value);
+      else el.setAttribute(p, value);
     });
   });
 
 /// normalizeSVG parses an SVG string, rewrites it into the canonical symbol form (see
-/// normalizeElement), and serializes it back. It also keeps, as attributes, the other
-/// presentation properties that <style> rules set, such as stroke-width. Colors are
-/// resolved with the browser's cascade engine, so it must run in a DOM environment; the
-/// SVG is briefly attached off-screen so getComputedStyle can resolve <style> rules and
+/// normalizeElement), and serializes it back. It also keeps the other presentation
+/// properties that <style> rules set, such as stroke-width. Colors are resolved with
+/// the browser's cascade engine, so it must run in a DOM environment; the SVG is
+/// briefly attached off-screen so getComputedStyle can resolve <style> rules and
 /// inherited paint. Throws a ValidationError if the input is empty or does not parse as
 /// an SVG, so callers can surface the failure to the user rather than storing an
 /// unusable symbol.
@@ -482,6 +503,11 @@ export const normalizeSVG = (svgString: string): string => {
   host.setAttribute("aria-hidden", "true");
   host.style.cssText =
     "position:absolute;width:0;height:0;overflow:hidden;opacity:0;pointer-events:none";
+  // Stops animations, so computed values are the base values and not a keyframe.
+  const still = document.createElement("style");
+  still.textContent = `[${STILL_ATTRIBUTE}] *{animation:none!important;transition:none!important}`;
+  host.setAttribute(STILL_ATTRIBUTE, "");
+  host.appendChild(still);
   host.appendChild(svg);
   document.body.appendChild(host);
   try {

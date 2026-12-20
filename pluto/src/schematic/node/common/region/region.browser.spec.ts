@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { withMotion } from "@synnaxlabs/lyra/styletest";
 import { describe, expect, it } from "vitest";
 
 import { Region } from "@/schematic/node/common/region";
@@ -71,7 +72,27 @@ describe("Region.normalizeSVG", () => {
       ".h{display:none}",
       '<rect id="s" class="h" width="5" height="5"/>',
     );
-    expect(shape.getAttribute("display")).toBe("none");
+    expect((shape as SVGElement).style.display).toBe("none");
+    expect(shape.getAttribute("display")).toBeNull();
+  });
+
+  it("should keep a font size that equals the inherited one", () => {
+    const shape = normalize(
+      ".t{font-size:16px;font-weight:400}",
+      '<text id="s" class="t">x</text>',
+    );
+    expect(shape.getAttribute("font-size")).toBe("16px");
+    expect(shape.getAttribute("font-weight")).toBe("400");
+  });
+
+  it("should keep the base value of an animated property", () => {
+    const shape = withMotion(() =>
+      normalize(
+        ".a{opacity:0.5;animation:fade 1s}@keyframes fade{from{opacity:0}}",
+        '<rect id="s" class="a" width="5" height="5"/>',
+      ),
+    );
+    expect(shape.getAttribute("opacity")).toBe("0.5");
   });
 
   it("should keep the stroke width of a group, which its shapes inherit", () => {
