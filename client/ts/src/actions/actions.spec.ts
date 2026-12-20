@@ -266,6 +266,22 @@ describe("applyPath", () => {
       expect(next.fields[1].default).toEqual(TimeStamp.seconds(2));
     });
 
+    it("should place a string that an insert adds to a list of strings", () => {
+      const tagsZ = z.object({ tags: z.string().array() });
+      const next = produce({ tags: ["a"] }, (draft) => {
+        actions.applyPath(
+          draft,
+          {
+            type: "insert",
+            insert: { path: ["tags"], value: "b", after: "a", guards: [] },
+          },
+          tagsZ,
+        );
+      });
+      expect(next.tags).toEqual(["a", "b"]);
+      expect(Object.keys(next.tags)).toEqual(["0", "1"]);
+    });
+
     it("should decode a nested time span that a set places", () => {
       const { next } = applyTo(
         DOC,
