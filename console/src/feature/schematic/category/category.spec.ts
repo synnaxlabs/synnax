@@ -25,7 +25,8 @@ const createValve = (): Schematic.ElementConfig => ({
   color: RED,
   scale: 1.5,
   label: {
-    label: "V-1",
+    text: "V-1",
+    hidden: false,
     level: "h3",
     orientation: "bottom",
     direction: "x",
@@ -263,7 +264,7 @@ describe("Category", () => {
         expect(anchor).not.toHaveProperty("impellerSpacing");
         expect(valve).not.toHaveProperty("shaftLength");
         expect(valve).not.toHaveProperty("impellerDiameter");
-        expect(valve).toMatchObject({ label: { label: "V-1" } });
+        expect(valve).toMatchObject({ label: { text: "V-1" } });
         expect(probe).toMatchObject({ probeDepth: 7 });
         expect(probe).not.toHaveProperty("shaftLength");
         expect(Category.paste(anchor, pair, ["style"])).toMatchObject({
@@ -504,10 +505,10 @@ describe("Category", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "pump" },
-        label: { label: "P-1" },
+        label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { label: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
+        label: { text: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
       });
     });
 
@@ -515,10 +516,10 @@ describe("Category", () => {
       const bubble = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT-1", orientation: "center" },
+        label: { text: "PT-1", orientation: "center" },
       });
       expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
-        label: { label: "V-1", orientation: "top" },
+        label: { text: "V-1", orientation: "top" },
       });
     });
 
@@ -526,6 +527,19 @@ describe("Category", () => {
       expect(Category.paste(createValve(), createPipe(), ["label"])).toMatchObject({
         label: { text: "N2", level: "h3", positions: [] },
       });
+    });
+
+    it("should hide the labels of a symbol and a line when a hidden label pastes", () => {
+      const valve = createValve();
+      if (!("label" in valve)) throw new Error("the valve has no label");
+      const source = Schematic.Node.configZ.parse({
+        ...valve,
+        label: { ...valve.label, hidden: true },
+      });
+      for (const target of [createValve(), createPipe()])
+        expect(Category.paste(source, target, ["label"])).toMatchObject({
+          label: { hidden: true },
+        });
     });
 
     it("should paste the number format and keep the channel", () => {

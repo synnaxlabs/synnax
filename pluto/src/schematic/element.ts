@@ -46,10 +46,15 @@ const CUSTOM_NAME = "Custom symbol";
 // The name of a container that has no name of its own.
 const CONTAINER_NAME = "Container";
 
+// A symbol with its label inside, such as an instrument bubble, starts with an example
+// tag as its name, so its toolbar name says what it is.
+const builtinKindOf = (name: string): string =>
+  (Node.labelInside(name) ? Node.builtinName(name) : Node.builtinLabel(name)) ?? name;
+
 const kindNameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === "symbol")
     return config.spec.type === "builtin"
-      ? (Node.builtinName(config.spec.name) ?? config.spec.name)
+      ? builtinKindOf(config.spec.name)
       : CUSTOM_NAME;
   if (config.variant === Node.GroupBox.VARIANT && config.wall != null)
     return CONTAINER_NAME;

@@ -9,10 +9,19 @@
 
 import { context } from "@synnaxlabs/lyra/context";
 
-const [NameProvider, useName] = context.create<string>({
-  defaultValue: "",
+/** The name of the node or the line that a properties form edits. */
+export interface Named {
+  name: string;
+  onNameChange: (name: string) => void;
+}
+
+const [NameContext, useNamed] = context.create<Named>({
+  defaultValue: { name: "", onNameChange: () => {} },
   displayName: "Schematic.Node.Label.Name",
 });
 
-// NameProvider tells a properties form the name of the element that it edits.
-export { NameProvider, useName };
+export { useNamed };
+
+// NameProvider gives a properties form the name of the element that it edits. The name
+// is not a part of the config, which is all that the form holds.
+export const NameProvider = NameContext;

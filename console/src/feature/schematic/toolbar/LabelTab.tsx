@@ -65,6 +65,12 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
           title="Label"
           actions={<Reach count={labels.size} total={total} />}
         >
+          <Input.Item label="Show">
+            <Input.Switch
+              value={labels.values().next().value?.hidden !== true}
+              onChange={(v) => handleLabel("hidden", !v)}
+            />
+          </Input.Item>
           <Input.Item label="Wrap width">
             <Input.Numeric
               value={common("maxInlineSize")}

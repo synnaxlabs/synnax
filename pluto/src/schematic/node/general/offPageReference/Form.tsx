@@ -109,8 +109,9 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
   return (
     <Base.Sections x>
       <Base.Section title="Label">
-        <Label.ShowField path={path.label.hidden} />
+        <Label.NameField />
         <Label.TextField path={path.label.text} />
+        <Label.ShowField path={path.label.hidden} />
         <Base.Field path={path.label.level} label="Size" padHelpText={false}>
           {(p) => <Form.SelectTextLevel {...p} />}
         </Base.Field>

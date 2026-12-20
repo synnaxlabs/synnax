@@ -20,7 +20,7 @@ import {
   WRAP_WIDTH_BOUNDS,
   WRAP_WIDTH_DRAG_SCALE,
 } from "@/schematic/node/common/label/Label";
-import { useName } from "@/schematic/node/common/label/name";
+import { useNamed } from "@/schematic/node/common/label/name";
 
 interface FormProps {
   path: deep.Path<Config>;
@@ -46,6 +46,16 @@ const WrapWidthField = ({ path }: { path: deep.Target<number> }): ReactElement =
   );
 };
 
+/** NameField edits the name of the element, which its label draws. */
+export const NameField = (): ReactElement => {
+  const { name, onNameChange } = useNamed();
+  return (
+    <Input.Item label="Name" padHelpText={false}>
+      <Input.Text value={name} onChange={onNameChange} selectOnFocus />
+    </Input.Item>
+  );
+};
+
 /** ShowField shows or hides the label of a node or a line. */
 export const ShowField = ({ path }: { path: deep.Path<boolean> }): ReactElement => (
   <Base.Field path={path} label="Show" padHelpText={false}>
@@ -66,14 +76,15 @@ export const TextField = ({
     label="Text"
     padHelpText={false}
     grow
-    inputProps={{ selectOnFocus: true, area: multiline, placeholder: useName() }}
+    inputProps={{ selectOnFocus: true, area: multiline, placeholder: useNamed().name }}
   />
 );
 
 export const Form = ({ path, omit = [], multiline }: FormProps): ReactElement => (
   <Flex.Box x align="stretch">
-    <ShowField path={path.hidden} />
+    <NameField />
     <TextField path={path.text} multiline={multiline} />
+    <ShowField path={path.hidden} />
     {!omit.includes("maxInlineSize") && <WrapWidthField path={path.maxInlineSize} />}
     <Base.Field
       visible={!omit.includes("level")}

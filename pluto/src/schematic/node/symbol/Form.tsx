@@ -135,7 +135,7 @@ const EnumerationFields = ({
   const match = binding.match ?? state.match;
   const setDefault = (next: number): void => onChange({ default: next });
   const client = Synnax.use();
-  const name = Label.useName();
+  const { name } = Label.useNamed();
   // A new enumeration starts as a copy of the one that the state shows.
   const draft = (): Enumeration.CreatePromptParams => {
     const cached =

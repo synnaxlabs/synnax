@@ -29,7 +29,7 @@ export const EnumerationField = ({
   symbolName,
 }: EnumerationFieldProps): ReactElement => {
   const { set, remove } = Form.useContext();
-  const name = Label.useName();
+  const { name } = Label.useNamed();
   const key = Form.useFieldValue(path, { optional: true }) ?? undefined;
   return (
     <Input.Item label="Enumeration" padHelpText={false}>

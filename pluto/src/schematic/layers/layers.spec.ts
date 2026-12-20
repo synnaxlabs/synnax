@@ -203,7 +203,7 @@ describe("Layers", () => {
     it("should name a symbol by its name, or by its kind when it has none", () => {
       const doc = createDoc([createSymbol("a", { name: "Inlet" }), createSymbol("b")]);
       expect(itemOf(doc, "a")?.name).toEqual("Inlet");
-      expect(itemOf(doc, "b")?.name).toEqual(Node.builtinName("valve"));
+      expect(itemOf(doc, "b")?.name).toEqual(Node.builtinLabel("valve"));
     });
 
     it("should name a group by its name, or Group when it has none", () => {

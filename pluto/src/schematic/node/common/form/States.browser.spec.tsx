@@ -54,7 +54,7 @@ describe("Form.EnumerationField", () => {
     name = "",
   ) =>
     renderForm(
-      <Label.NameProvider value={name}>
+      <Label.NameProvider value={{ name, onNameChange: vi.fn() }}>
         <Form.EnumerationField path={path.enumeration} symbolName="State indicator" />
       </Label.NameProvider>,
       schematic.stateIndicatorNodeConfigZ.parse({

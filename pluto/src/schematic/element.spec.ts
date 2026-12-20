@@ -96,7 +96,12 @@ describe("nameOf", () => {
   });
 
   it.each([
-    ["a built-in symbol", VALVE, Schematic.Node.builtinName("gate_valve")],
+    ["a built-in symbol", VALVE, "Gate valve"],
+    [
+      "an instrument bubble",
+      { variant: "symbol", spec: { type: "builtin", name: "instrument_bubble" } },
+      "Field bubble",
+    ],
     ["a tank", { variant: "tank" }, "Tank"],
     ["an empty text box", { variant: "text_box", value: "" }, "Text box"],
     ["a group", { variant: "group_box" }, "Group"],
