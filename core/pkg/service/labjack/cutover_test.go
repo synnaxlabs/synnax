@@ -11,9 +11,11 @@ package labjack_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -30,10 +32,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Cutover", func() {
@@ -158,8 +164,6 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Model).To(Equal(device.ModelT7))
 		Expect(d.Connection).To(Equal(device.ConnectionUSB))
 		Expect(d.Identifier).To(Equal("t7"))
-		Expect(d.ReadIndex).To(HaveValue(Equal(keys[0])))
-		Expect(d.WriteStateIndex).To(HaveValue(Equal(keys[1])))
 		Expect(d.Ports.Variant).To(Equal(device.T7Ports{
 			AnalogInput: map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[2]},
 			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
@@ -173,7 +177,7 @@ var _ = Describe("Cutover", func() {
 		Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 	})
 
-	It("Should drop indexes and outputs whose channels no longer exist", func(
+	It("Should drop outputs whose command channels no longer exist", func(
 		ctx SpecContext,
 	) {
 		keys := createChannels(ctx, 2)
@@ -193,8 +197,6 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		d := retrieve(ctx, openLabJack(ctx), "470010001")
-		Expect(d.ReadIndex).To(BeNil())
-		Expect(d.WriteStateIndex).To(BeNil())
 		ports, ok := d.Ports.Variant.(device.T7Ports)
 		Expect(ok).To(BeTrue())
 		Expect(ports.AnalogOutput).To(Equal(
@@ -356,6 +358,119 @@ var _ = Describe("Cutover", func() {
 		Entry("T8", "LJM_dtT8", device.ModelT8),
 	)
 
+	Describe("A channel on several ports", func() {
+		var logs *observer.ObservedLogs
+
+		openObserved := func(ctx context.Context) *labjack.Service {
+			GinkgoHelper()
+			var core zapcore.Core
+			core, logs = observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			return MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+				DB:              node.DB,
+				Status:          stat,
+				Legacy:          devices,
+				Channel:         channels,
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+			}))
+		}
+
+		dropped := func(port string) int {
+			return logs.FilterMessageSnippet("repeats the channel of another port").
+				FilterField(zap.String("port", port)).
+				Len()
+		}
+
+		It("Should keep the first port in numeric order and log the other", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN10": keys[0], "AIN2": keys[0]},
+				}},
+			})
+			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN2": keys[0]},
+			))
+			Expect(dropped("AIN10")).To(Equal(1))
+		})
+
+		It("Should keep the port that a task reads the channel from", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 1)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{"AI": map[string]any{
+					"channels": map[string]any{"AIN0": keys[0], "AIN1": keys[0]},
+				}},
+			})
+			task := taskv2.Task{
+				Key:  uuid.New(),
+				Name: "Read",
+				Type: "labjack_read",
+				Config: msgpack.EncodedJSON{
+					"device":      "470010001",
+					"sample_rate": 10,
+					"stream_rate": 5,
+					"channels": []any{map[string]any{
+						"key":     "a",
+						"type":    "AI",
+						"port":    "AIN1",
+						"channel": keys[0],
+						"enabled": true,
+						"range":   10,
+					}},
+				},
+			}
+			inTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewCreate[taskv2.Key, *taskv2.Task]().Entry(&task).
+					Exec(ctx, tx)
+			})
+			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN1": keys[0]},
+			))
+			Expect(dropped("AIN0")).To(Equal(1))
+		})
+
+		It("Should keep the command of an output whose state repeats a read", func(
+			ctx SpecContext,
+		) {
+			keys := createChannels(ctx, 2)
+			createLegacy(ctx, legacy.Device{
+				Key: "470010001",
+				Properties: msgpack.EncodedJSON{
+					"AI": map[string]any{"channels": map[string]any{"AIN0": keys[0]}},
+					"AO": map[string]any{"channels": map[string]any{
+						"DAC0": map[string]any{"command": keys[1], "state": keys[0]},
+					}},
+				},
+			})
+			ports, ok := retrieve(ctx, openObserved(ctx), "470010001").
+				Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[0]},
+			))
+			Expect(ports.AnalogOutput).To(Equal(
+				map[device.AnalogOutputPort]channel.CommandStatePair{
+					"DAC0": {Command: keys[1]},
+				},
+			))
+			Expect(dropped("DAC0")).To(Equal(1))
+		})
+	})
+
 	It("Should keep the group of a device", func(ctx SpecContext) {
 		d := createLegacy(ctx, legacy.Device{Key: "470010001"})
 		g := group.Group{Name: "Pumps", Parent: new(rackKey.ResourceID())}
@@ -509,7 +624,7 @@ var _ = Describe("Cutover", func() {
 		Entry("an unknown model", legacy.Device{Key: "470010001", Model: "LJM_dtT9"}),
 		Entry("properties that do not decode", legacy.Device{
 			Key:        "470010001",
-			Properties: msgpack.EncodedJSON{"readIndex": "none"},
+			Properties: msgpack.EncodedJSON{"identifier": []any{1}},
 		}),
 	)
 

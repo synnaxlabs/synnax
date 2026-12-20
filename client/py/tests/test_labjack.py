@@ -484,7 +484,6 @@ class TestLabJackDeviceResource:
         assert device.ports.analog_input == {}
         assert device.ports.digital_output == {}
         assert device.identifier == ""
-        assert device.read_index is None
 
     def test_parses_the_port_maps(self) -> None:
         """Should parse the port maps of a device."""

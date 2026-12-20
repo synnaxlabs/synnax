@@ -291,29 +291,21 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  let shouldCreateIndex = false;
-  if (dev.properties.readIndex)
-    try {
-      await client.channels.retrieve(dev.properties.readIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
-  else shouldCreateIndex = true;
-  let modified = false;
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
+  const indexName = `${identifier}_time`;
+  const mapped = [
+    ...Device.portChannels(dev.properties.AI.channels, (key) => key),
+    ...Device.portChannels(dev.properties.DI.channels, (key) => key),
+  ];
+  let index = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      mapped.map((key) => planner.retrieve(key)),
+      indexName,
+    ),
+  );
+  let modified = false;
   try {
-    if (shouldCreateIndex) {
-      modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      dev.properties.readIndex = index.key;
-      // A later refused write must not lose the index, or its name blocks the next one.
-      await Device.writeProperties(client, dev.key, before, dev.properties);
-    }
     const toCreate: ReadChannel[] = [];
     for (const c of Task.firstPerPort(config.channels, portOf)) {
       const type = convertReadChannelTypeToPortType(c.type);
@@ -329,15 +321,24 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
     if (toCreate.length > 0) {
       modified = true;
-      const channels = await Device.createChannels(
-        client,
-        toCreate.map((c) => ({
-          name: channelName(c, identifier),
-          dataType: c.type === "digital" ? "uint8" : "float32",
-          index: dev.properties.readIndex,
-        })),
-        dev.properties,
-      );
+      const createdIndex = primitive.isZero(index);
+      if (createdIndex) index = await Task.createSharedIndex(client, indexName);
+      let channels: channel.Channel[];
+      try {
+        channels = await Device.createChannels(
+          client,
+          toCreate.map((c) => ({
+            name: channelName(c, identifier),
+            dataType: c.type === "digital" ? "uint8" : "float32",
+            index,
+          })),
+          dev.properties,
+        );
+      } catch (e) {
+        // Left in place, the new index would block a retry with its name.
+        if (createdIndex) await client.channels.delete(index);
+        throw errors.fromUnknown(e);
+      }
       channels.forEach((c, i) => {
         const toCreateC = toCreate[i];
         const type = convertReadChannelTypeToPortType(toCreateC.type);

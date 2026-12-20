@@ -367,12 +367,6 @@ Device struct {
         """
         @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
     }
-    read_index        channel.Key? {
-        @doc value "is the index channel of the channels that the device reads into."
-    }
-    write_state_index channel.Key? {
-        @doc value "is the index channel of the state channels of the device's outputs."
-    }
     status            Status?      {
         @doc value  "is the current operational status of the device."
         @go marshal omit

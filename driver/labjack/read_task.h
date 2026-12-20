@@ -406,8 +406,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     const std::optional<synnax::labjack::device::Key> device;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
-    /// @brief the indexes of the channels in the task, retrieved from the Core.
+    /// @brief the indexes of the stored channels in the task, retrieved from the Core.
     std::set<synnax::channel::Key> indexes;
+    /// @brief the stored channels in the task, which share one time group.
+    std::vector<synnax::channel::Key> stored;
     /// @brief the number of samples per channel to connect on each call to read.
     const std::size_t samples_per_chan;
     /// @brief the configurations for each channel in the task.
@@ -432,6 +434,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         device(other.device),
         serial(std::move(other.serial)),
         indexes(std::move(other.indexes)),
+        stored(std::move(other.stored)),
         samples_per_chan(other.samples_per_chan),
         channels(std::move(other.channels)),
         registers(std::move(other.registers)),
@@ -455,10 +458,18 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         samples_per_chan(this->chan_samples_per_read()),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
-            [&](x::json::Parser &ch_cfg)
-                -> std::pair<std::unique_ptr<InputChan>, bool> {
+            [&, keys = std::set<synnax::channel::Key>()](
+                x::json::Parser &ch_cfg
+            ) mutable -> std::pair<std::unique_ptr<InputChan>, bool> {
                 auto ch = parse_input_chan(ch_cfg);
                 if (ch == nullptr) return {nullptr, false};
+                if (ch->enabled && !keys.insert(ch->synnax_key).second) {
+                    ch_cfg.field_err(
+                        "channel",
+                        "another channel in the task reads into it"
+                    );
+                    return {nullptr, false};
+                }
                 return {std::move(ch), ch->enabled};
             }
         )),
@@ -503,8 +514,10 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         }
         size_t i = 0;
         for (const auto &ch: sy_channels) {
-            if (ch.index != 0) this->indexes.insert(ch.index);
             this->channels[i++]->ch = ch;
+            if (ch.is_virtual) continue;
+            this->stored.push_back(ch.key);
+            if (ch.index != 0) this->indexes.insert(ch.index);
         }
         for (const auto &ch: this->channels)
             this->registers.push_back(ch->port);
@@ -553,18 +566,25 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
+    /// @brief the number of time groups that the writer declares: one when the task
+    /// holds a stored channel, since one read times all of them, else none.
+    [[nodiscard]] size_t groups() const { return this->stored.empty() ? 0 : 1; }
+
     /// @brief returns configuration for opening a writer to write data to Synnax.
+    /// The writer also opens on the index of each stored channel, in no group: the
+    /// Core then stores the time of the group under it.
     [[nodiscard]] synnax::framer::WriterConfig writer() const {
         std::vector<synnax::channel::Key> keys;
         keys.reserve(this->channels.size() + this->indexes.size());
         for (const auto &ch: this->channels)
             keys.push_back(ch->ch.key);
-        for (const auto &idx: this->indexes)
-            keys.push_back(idx);
-        return synnax::framer::WriterConfig{
-            .channels = keys,
+        keys.insert(keys.end(), this->indexes.begin(), this->indexes.end());
+        synnax::framer::WriterConfig cfg{
+            .channels = std::move(keys),
             .mode = common::data_saving_writer_mode(this->data_saving_disabled),
         };
+        if (!this->stored.empty()) cfg.time_groups.push_back(this->stored);
+        return cfg;
     }
 
     /// @brief parses the configuration from the provided Synnax task.
@@ -727,11 +747,14 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.indexes,
+            this->cfg.groups(),
             this->cfg.samples_per_chan
         );
         for (auto &s: *fr.series)
             s.clear();
+        if (fr.times != nullptr)
+            for (auto &t: *fr.times)
+                t.series.clear();
         for (size_t i = 0; i < this->cfg.samples_per_chan && breaker.running(); ++i) {
             if (!this->timer.wait(breaker).second) res.warning = common::SKEW_WARNING;
             const auto start = x::telem::Timestamp::now();
@@ -760,9 +783,9 @@ public:
             }
             for (size_t j = 0; j < n_channels; ++j)
                 fr.series->at(j).write_casted(&this->values[j], 1);
-            const auto time = x::telem::Timestamp(end - (end - start) / 2);
-            for (size_t j = n_channels; j < fr.size(); ++j)
-                fr.series->at(j).write(time);
+            if (fr.times != nullptr)
+                for (auto &t: *fr.times)
+                    t.series.write(x::telem::Timestamp(end - (end - start) / 2));
         }
         if (res.warning.empty() && this->dev->calibration_invalid())
             res.warning = DEFAULT_CALIBRATION_WARNING;
@@ -846,31 +869,24 @@ class StreamSource final : public common::Source {
         return this->channel_grouped_buf;
     }
 
-    /// @brief writes the timestamps of the kept scans of a read from start to end.
-    void write_index(
+    /// @brief writes the timestamps of the kept scans of a read from start to end as
+    /// the time of the group.
+    void write_time(
         x::telem::Frame &fr,
         const x::telem::Timestamp &start,
         const x::telem::Timestamp &end
     ) const {
+        if (fr.times == nullptr) return;
         const auto n_scans = this->cfg.samples_per_chan;
-        const auto n_channels = this->cfg.channels.size();
         if (this->kept_scans.size() == n_scans) {
-            common::generate_index_data(
-                fr,
-                this->cfg.indexes,
-                start,
-                end,
-                n_scans,
-                n_channels
-            );
+            common::emplace_group_time(fr, 0, start, end, n_scans);
             return;
         }
         const auto step = (end - start) / static_cast<int64_t>(n_scans);
-        for (size_t i = n_channels; i < fr.size(); ++i) {
-            auto &s = fr.series->at(i);
-            s.clear();
+        for (auto &t: *fr.times) {
+            t.series.clear();
             for (const auto scan: this->kept_scans)
-                s.write(start + step * static_cast<int64_t>(scan));
+                t.series.write(start + step * static_cast<int64_t>(scan));
         }
     }
 
@@ -961,7 +977,7 @@ public:
         common::initialize_frame(
             fr,
             this->cfg.channels,
-            this->cfg.indexes,
+            this->cfg.groups(),
             this->cfg.samples_per_chan
         );
         const auto start = this->sample_clock.wait(breaker);
@@ -1000,7 +1016,7 @@ public:
             return res;
         }
         common::transfer_buf(this->deinterleave(n_scans), fr, n_channels, n_scans);
-        this->write_index(fr, start, end);
+        this->write_time(fr, start, end);
         if (res.error = this->cfg.transform.transform(fr); res.error) fr.clear();
         return res;
     }

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, labjack, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel, labjack, NotFoundError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -233,29 +233,6 @@ const Form: FC = PlatformDevice.wrapTaskForm({
   Content: ChannelList,
 });
 
-// Returns the index of a state channel the device maps that still exists, or 0 if there
-// is none. A client that maps channels without setting writeStateIndex, such as Python,
-// leaves the index only on the state channels.
-const retrieveMappedStateIndex = async (
-  client: Synnax,
-  dev: Device.Target,
-): Promise<channel.Key> => {
-  const pairs = [
-    ...Object.values(dev.properties.AO.channels),
-    ...Object.values(dev.properties.DO.channels),
-  ];
-  for (const { state } of pairs) {
-    if (primitive.isZero(state)) continue;
-    try {
-      const { index } = await client.channels.retrieve(state);
-      if (!primitive.isZero(index)) return index;
-    } catch (e) {
-      if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
-    }
-  }
-  return 0;
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
@@ -263,38 +240,21 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  let modified = false;
-  let shouldCreateStateIndex = primitive.isZero(dev.properties.writeStateIndex);
-  if (!shouldCreateStateIndex)
-    try {
-      await client.channels.retrieve(dev.properties.writeStateIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateStateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
+  const indexName = `${identifier}_write_state_time`;
+  const mapped = [
+    ...Device.portChannels(dev.properties.AO.channels, ({ state }) => state),
+    ...Device.portChannels(dev.properties.DO.channels, ({ state }) => state),
+  ];
+  let stateIndex = await Task.planChannels(client, (planner) =>
+    Task.retrieveSharedIndex(
+      planner,
+      mapped.map((key) => planner.retrieve(key)),
+      indexName,
+    ),
+  );
+  let modified = false;
   try {
-    if (shouldCreateStateIndex) {
-      modified = true;
-      const mappedIndex = await retrieveMappedStateIndex(client, dev);
-      if (!primitive.isZero(mappedIndex)) dev.properties.writeStateIndex = mappedIndex;
-      else {
-        const stateIndex = await client.channels.create({
-          name: `${identifier}_write_state_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        });
-        dev.properties.writeStateIndex = stateIndex.key;
-        for (const pair of [
-          ...Object.values(dev.properties.DO.channels),
-          ...Object.values(dev.properties.AO.channels),
-        ])
-          pair.state = 0;
-        // A later refused write must not lose the index, or its name blocks the next
-        // one.
-        await Device.writeProperties(client, dev.key, before, dev.properties);
-      }
-    }
     const commandChannelsToCreate: WriteChannel[] = [];
     const stateChannelsToCreate: WriteChannel[] = [];
     for (const channel of Task.firstPerPort(config.channels, portOf)) {
@@ -322,15 +282,24 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     if (stateChannelsToCreate.length > 0) {
       modified = true;
-      const stateChannels = await Device.createChannels(
-        client,
-        stateChannelsToCreate.map((c) => ({
-          name: stateName(c, identifier),
-          index: dev.properties.writeStateIndex,
-          dataType: c.type === "analog" ? "float32" : "uint8",
-        })),
-        dev.properties,
-      );
+      const createdIndex = primitive.isZero(stateIndex);
+      if (createdIndex) stateIndex = await Task.createSharedIndex(client, indexName);
+      let stateChannels: channel.Channel[];
+      try {
+        stateChannels = await Device.createChannels(
+          client,
+          stateChannelsToCreate.map((c) => ({
+            name: stateName(c, identifier),
+            index: stateIndex,
+            dataType: c.type === "analog" ? "float32" : "uint8",
+          })),
+          dev.properties,
+        );
+      } catch (e) {
+        // Left in place, the new index would block a retry with its name.
+        if (createdIndex) await client.channels.delete(stateIndex);
+        throw errors.fromUnknown(e);
+      }
       stateChannels.forEach((c, i) => {
         const statesToCreateC = stateChannelsToCreate[i];
         const port = statesToCreateC.port;
