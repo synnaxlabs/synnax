@@ -130,6 +130,11 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             });
             if (this->factory.unreachable) return this->factory.loss;
             this->factory.credits--;
+            if (!this->bounded && this->factory.lose_next_write.exchange(false)) {
+                this->factory.unreachable = true;
+                this->factory.loss = freighter::UNREACHABLE;
+                return x::errors::NIL;
+            }
             if (this->overlap && this->factory.auto_commit) {
                 if (this->late > 0) {
                     this->late--;
@@ -301,6 +306,9 @@ public:
     /// @brief loses the Core at the open of the live writer with this count, from 1.
     /// 0 never loses it.
     std::atomic<size_t> lose_at_open = 0;
+    /// @brief makes the next write of a live writer return no error and store nothing,
+    /// then loses the Core, as when the Core shuts down with the frame on the wire.
+    std::atomic<bool> lose_next_write = false;
 
     /// @brief ends the opens that hold_opens holds, and keeps later ones from waiting.
     void release_opens() {
@@ -5198,6 +5206,34 @@ TEST_F(ForwarderSpoolTest, GoesOnPastFramesTheCoreHoldsAfterARestart) {
     std::ranges::sort(values);
     ASSERT_EQ(values, (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_TRUE(this->spool->segments().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should send again a live frame that the Core took on the wire but did not
+/// store before a transient error, as when the Core shuts down, so no frame is lost.
+TEST_F(ForwarderSpoolTest, ResendsALiveFrameThatTheCoreLostAtATransientError) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.commit_frames = 1,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    ASSERT_EVENTUALLY_EQ(server->committed.load(), 1);
+    server->lose_next_write = true;
+    ASSERT_NIL(forwarder.write(stamped(1)));
+    ASSERT_EVENTUALLY_GE(server->failed_opens.load(), 1);
+    server->restore();
+    ASSERT_NIL(forwarder.write(stamped(2)));
+    ASSERT_EVENTUALLY_EQ(server->written_values().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    auto values = server->written_values();
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
