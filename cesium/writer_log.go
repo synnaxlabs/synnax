@@ -1925,7 +1925,10 @@ func (w *logWriter) syncIn(ctx context.Context, wait, release bool) error {
 // for a caller that cannot let other calls of w run. The first sync that succeeds after
 // a switch to the clock releases the pin of the clock.
 func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
-	err := w.awaitStamps(ctx, wait)
+	failed, err := w.awaitStamps(ctx, wait)
+	if failed != nil {
+		return failed
+	}
 	if waitEnded(err) {
 		return err
 	}
@@ -1948,25 +1951,33 @@ func (w *logWriter) syncWith(ctx context.Context, wait, release bool) error {
 
 // awaitStamps waits until no sync of w is in progress, then for the stamps of its
 // commits as waitStamps does. Both waits release the lock of w, so it waits again when
-// another sync started meanwhile.
-func (w *logWriter) awaitStamps(ctx context.Context, wait bool) error {
+// another sync started meanwhile. It returns the error of a sync that it waited for as
+// failed, and then does not wait for the stamps.
+func (w *logWriter) awaitStamps(ctx context.Context, wait bool) (failed, err error) {
 	for {
-		w.awaitFlight()
+		if failed = w.awaitFlight(); failed != nil {
+			return failed, nil
+		}
 		// The wait comes first, since a handoff can change the keys and records of w in
 		// it.
-		err := w.waitStamps(ctx, wait)
+		err = w.waitStamps(ctx, wait)
 		if w.flight == nil {
-			return err
+			return nil, err
 		}
 	}
 }
 
-// awaitFlight waits with the lock of w released until no sync of w is in progress.
-func (w *logWriter) awaitFlight() {
+// awaitFlight waits with the lock of w released until no sync of w is in progress. It
+// returns the errors of the syncs that it waited for: a failed sync took back each
+// commit of w that it did not make durable, also those made while it ran.
+func (w *logWriter) awaitFlight() error {
+	var err error
 	for w.flight != nil {
 		f := w.flight
 		w.lock.release(func() { <-f.done })
+		err = errors.Join(err, f.err)
 	}
+	return err
 }
 
 // flight is a sync of a logWriter. It owns what the sync makes durable, so its file and
@@ -1981,6 +1992,8 @@ type flight struct {
 	pinned          bool
 	// syncErr is the error of the segment syncs and logErr that of the log.
 	syncErr, logErr error
+	// err is the error of the land, set before done closes.
+	err error
 	// done closes once the flight lands.
 	done chan struct{}
 }
@@ -2027,8 +2040,11 @@ func (f *flight) fly(e *engine) {
 
 // land ends f. After a failure, it takes back the samples that no durable record
 // covers, as sync does. It closes the files of the sealed segments of f.
-func (w *logWriter) land(ctx context.Context, f *flight) error {
-	defer close(f.done)
+func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
+	defer func() {
+		f.err = err
+		close(f.done)
+	}()
 	w.flight = nil
 	// The log no longer reads the records of f once it answered, nor after an error.
 	w.spent = append(w.spent, f.logged...)
@@ -2038,7 +2054,6 @@ func (w *logWriter) land(ctx context.Context, f *flight) error {
 	if f.syncErr != nil || f.logErr != nil {
 		w.pinned = w.pinned || f.pinned
 	}
-	var err error
 	switch {
 	case f.syncErr != nil:
 		for lk := range w.claimed() {

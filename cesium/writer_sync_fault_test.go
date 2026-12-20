@@ -394,6 +394,40 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		return release, synced
 	}
 
+	DescribeTable(
+		"Should fail a sync that waited for a Sync whose segment sync failed, "+
+			"since that Sync took back the samples it was to make durable",
+		func(
+			ctx SpecContext,
+			call func(context.Context, *cesium.Writer) error,
+		) {
+			Expect(shut(ctx)).To(Succeed())
+			open(ctx, cesium.WithFileSizeCap(32*telem.Byte))
+			w := openAt(ctx, 10)
+			MustSucceed2(w.Write(ctx, seconds(10, 11, 12, 13), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.SyncDue()).To(Receive())
+			release, synced := holdSync(ctx, w)
+			// The sealed segment is the only work, so the waiting sync has nothing of
+			// its own to sync after the first Sync lands.
+			waited := make(chan error, 1)
+			go func() { waited <- call(ctx, w) }()
+			Consistently(waited).WithTimeout(100 * time.Millisecond).
+				ShouldNot(Receive())
+			faults.segmentSyncs.Store(true)
+			release()
+			Eventually(synced).Should(Receive(MatchError(errSyncFault)))
+			Eventually(waited).Should(Receive(MatchError(errSyncFault)))
+			faults.segmentSyncs.Store(false)
+			Expect(stored(ctx)).To(BeEmpty())
+			Expect(w.Close(ctx)).To(MatchError(errSyncFault))
+		},
+		Entry("a Sync", syncWriter),
+		Entry("a SyncClock", func(ctx context.Context, w *cesium.Writer) error {
+			return w.SyncClock(ctx, idx)
+		}),
+	)
+
 	DescribeTable("Should wait for a Sync whose file syncs run with the writer free, "+
 		"then go on",
 		func(
