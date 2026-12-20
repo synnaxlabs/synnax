@@ -287,12 +287,16 @@ def _render_test(idx: int, test: Test, run_dir: Path) -> list[str]:
         out.append("</details>")
         out.append("")
 
-    summary = _parse_trace(bundle / "trace.zip") if bundle else None
-    if summary is not None:
+    # A test that opens several Consoles records a trace for each.
+    traces = sorted(bundle.glob("trace*.zip")) if bundle else []
+    summaries = [(p.name, s) for p in traces if (s := _parse_trace(p)) is not None]
+    for name, summary in summaries:
+        if len(summaries) > 1:
+            out.extend([f"**`{name}`**", ""])
         out.extend(_render_actions(summary))
         out.extend(_render_console(summary))
         out.extend(_render_network(summary))
-    else:
+    if not summaries:
         out.append("_No trace.zip recorded for this test._")
         out.append("")
 
