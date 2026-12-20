@@ -42,6 +42,8 @@ Usage:
     go_suite_times.py rebuild [--module NAME] [--runs N] [--out FILE]
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

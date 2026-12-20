@@ -32,6 +32,8 @@ Usage: go_shard_suites.py --times FILE [--files FILE] [--prefix DIR] [--jobs N]
        <shard> <shards>
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import re
