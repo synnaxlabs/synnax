@@ -100,8 +100,10 @@ type failSyncFile struct {
 
 func (f failSyncFile) Sync() error {
 	top, _, _ := cutPath(f.name)
-	if err, ok := f.fs.fail.Load(top); ok {
-		return err.(error)
+	if v, ok := f.fs.fail.Load(top); ok {
+		if err, ok := v.(error); ok {
+			return err
+		}
 	}
 	return f.File.Sync()
 }
@@ -152,7 +154,11 @@ var _ = Describe("Pause moves", func() {
 		d1, d2, d3, d4 = GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey(), GenerateChannelKey()
 		d5, d6, d7 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		chs := []cesium.Channel{{Key: idx, IsIndex: true, DataType: telem.TimestampT}}
+		chs := make([]cesium.Channel, 0, 8)
+		chs = append(
+			chs,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+		)
 		for _, key := range []cesium.ChannelKey{d1, d2, d3, d4, d5, d6, d7} {
 			chs = append(
 				chs,
@@ -185,7 +191,8 @@ var _ = Describe("Pause moves", func() {
 		at telem.TimeStamp,
 		keys ...cesium.ChannelKey,
 	) cesium.Frame {
-		series := []telem.Series{telem.NewSeriesSecondsTSV(at)}
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, telem.NewSeriesSecondsTSV(at))
 		for range keys {
 			series = append(series, telem.NewSeriesV(int64(at)))
 		}
@@ -240,7 +247,7 @@ var _ = Describe("Pause moves", func() {
 		GinkgoHelper()
 		series := fr.Get(key).Series
 		Expect(series).To(HaveLen(1))
-		return cesium.ChannelKey(series[0].Clock)
+		return series[0].Clock
 	}
 	read := func(ctx SpecContext, tr telem.TimeRange, key cesium.ChannelKey) telem.MultiSeries {
 		GinkgoHelper()
@@ -248,8 +255,9 @@ var _ = Describe("Pause moves", func() {
 	}
 	values := func(ctx SpecContext, tr telem.TimeRange, key cesium.ChannelKey) []int64 {
 		GinkgoHelper()
-		out := []int64{}
-		for _, s := range read(ctx, tr, key).Series {
+		series := read(ctx, tr, key).Series
+		out := make([]int64, 0, len(series))
+		for _, s := range series {
 			out = append(out, s.Unmarshal[int64]()...)
 		}
 		return out
@@ -371,9 +379,7 @@ var _ = Describe("Pause moves", func() {
 					}
 				}
 				Expect(clockOf(fr, d1)).To(Equal(moved))
-				Expect(
-					len(read(ctx, telem.TimeRangeMax, d1).Series),
-				).To(Equal(pointers))
+				Expect(read(ctx, telem.TimeRangeMax, d1).Series).To(HaveLen(pointers))
 				Expect(lease.count()).To(Equal(2))
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1000))

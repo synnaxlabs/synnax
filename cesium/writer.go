@@ -360,9 +360,12 @@ func (w *Writer) writeGroups(
 			return Frame{}, false, w.fail(err)
 		}
 	}
-	partial, skipped := cut, false
-	var err error
+	partial := cut
 	for _, g := range w.groups {
+		var (
+			skipped bool
+			err     error
+		)
 		if fr, skipped, err = g.write(ctx, fr); err != nil {
 			return Frame{}, false, w.fail(err)
 		}
@@ -372,7 +375,8 @@ func (w *Writer) writeGroups(
 	if !w.autoCommit {
 		return fr, partial, nil
 	}
-	if _, skipped, err = w.commitGroups(ctx, skip); err != nil {
+	_, skipped, err := w.commitGroups(ctx, skip)
+	if err != nil {
 		return Frame{}, false, err
 	}
 	return fr, partial || skipped, nil

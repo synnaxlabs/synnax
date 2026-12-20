@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -43,10 +44,13 @@ type adaptive struct {
 	// so that a Write asks skip once for each key.
 	skip  func(ChannelKey) bool
 	memo  bool
-	asked map[ChannelKey]bool
+	asked *answers
 	// ask is call, bound at open so that a call allocates nothing for it.
 	ask func(ChannelKey) bool
 }
+
+// answers holds the keys that skip was asked for, and the ones it skipped.
+type answers struct{ asked, skipped set.Set[ChannelKey] }
 
 // pauses is the pause count of one key. A key pauses at a frame that holds it when its
 // last sample does not end at the next alignment of its group.
@@ -60,7 +64,7 @@ func newAdaptive(
 	clock, declared ChannelKey,
 	moves bool,
 	holder any,
-	asked map[ChannelKey]bool,
+	asked *answers,
 ) *adaptive {
 	a := &adaptive{
 		clock:    clock,
@@ -83,12 +87,15 @@ func (a *adaptive) call(k ChannelKey) bool {
 	if !a.memo {
 		return a.skip(k)
 	}
-	if skipped, ok := a.asked[k]; ok {
-		return skipped
+	if a.asked.asked.Contains(k) {
+		return a.asked.skipped.Contains(k)
 	}
-	skipped := a.skip(k)
-	a.asked[k] = skipped
-	return skipped
+	a.asked.asked.Add(k)
+	if !a.skip(k) {
+		return false
+	}
+	a.asked.skipped.Add(k)
+	return true
 }
 
 // load starts the pause count of each of keys at the pauses in the open segment that
@@ -166,7 +173,8 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 	for _, g := range w.groups {
 		if g.adapt != nil && !g.moved() {
 			adapts = true
-			clear(g.adapt.asked)
+			clear(g.adapt.asked.asked)
+			clear(g.adapt.asked.skipped)
 		}
 	}
 	if !adapts {
@@ -543,7 +551,10 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 			0,
 			moves,
 			cfg.Holder,
-			make(map[ChannelKey]bool),
+			&answers{
+				asked:   make(set.Set[ChannelKey]),
+				skipped: make(set.Set[ChannelKey]),
+			},
 		)
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
