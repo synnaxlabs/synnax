@@ -221,34 +221,9 @@ func openEngineHeld(
 	if err = e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
-	if held == 0 {
-		held, err = e.identity()
-	} else {
-		err = e.store.Set(ctx, identityKey, binary.LittleEndian.AppendUint64(nil, held))
-	}
-	if err != nil {
+	if err = e.openCesium(ctx, held); err != nil {
 		return nil, err
 	}
-	if e.cesium, err = cesium.Open(
-		ctx,
-		"",
-		cesium.WithFS(e.ts),
-		cesium.WithIdentity(held),
-		cesium.WithIdentityStore(func(id uint64) error {
-			return e.store.Set(
-				ctx,
-				identityKey,
-				binary.LittleEndian.AppendUint64(nil, id),
-			)
-		}),
-	); err != nil {
-		return nil, err
-	}
-	e.closers = append(
-		e.closers,
-		func() error { return e.cesium.Close(ctx) },
-		goRun(ctx, e.cesium.Run),
-	)
 	if err = e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
@@ -264,6 +239,40 @@ func openEngineHeld(
 		return nil, err
 	}
 	return e, nil
+}
+
+// openCesium opens Cesium on the identity of the store, or puts held into the store
+// first when held is not 0.
+func (e *crashEngine) openCesium(ctx context.Context, held uint64) (err error) {
+	if held == 0 {
+		held, err = e.identity()
+	} else {
+		err = e.store.Set(ctx, identityKey, binary.LittleEndian.AppendUint64(nil, held))
+	}
+	if err != nil {
+		return err
+	}
+	if e.cesium, err = cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(e.ts),
+		cesium.WithIdentity(held),
+		cesium.WithIdentityStore(func(id uint64) error {
+			return e.store.Set(
+				ctx,
+				identityKey,
+				binary.LittleEndian.AppendUint64(nil, id),
+			)
+		}),
+	); err != nil {
+		return err
+	}
+	e.closers = append(
+		e.closers,
+		func() error { return e.cesium.Close(ctx) },
+		goRun(ctx, e.cesium.Run),
+	)
+	return nil
 }
 
 // goRun calls run in a goroutine with a child of ctx, and returns a stop that ends the

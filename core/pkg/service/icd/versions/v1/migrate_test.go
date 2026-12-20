@@ -339,17 +339,28 @@ var _ = Describe("MigrateIdentifier", func() {
 		Entry("the highest int32", int32(math.MaxInt32)),
 	)
 
-	It("Should keep each part of a CAN identifier", func(ctx SpecContext) {
-		can := v0.CANIdentifier{
-			ID:              0x18FEF100,
-			Extended:        true,
-			Fd:              true,
-			BitrateSwitched: true,
-			Mask:            new(uint32(0x1FFFFF00)),
-		}
-		Expect(MustSucceed(v1.MigrateIdentifier(ctx, v0.Identifier{Variant: can}))).
-			To(Equal(v1.Identifier{Variant: v1.CANIdentifier(can)}))
-	})
+	It(
+		"Should keep each part of a CAN identifier and give it the frame transport",
+		func(ctx SpecContext) {
+			old := v0.Identifier{Variant: v0.CANIdentifier{
+				ID:              0x18FEF100,
+				Extended:        true,
+				Fd:              true,
+				BitrateSwitched: true,
+				Mask:            new(uint32(0x1FFFFF00)),
+			}}
+			Expect(MustSucceed(v1.MigrateIdentifier(ctx, old))).To(Equal(v1.Identifier{
+				Variant: v1.CANIdentifier{
+					ID:              0x18FEF100,
+					Extended:        true,
+					Fd:              true,
+					BitrateSwitched: true,
+					Mask:            new(uint32(0x1FFFFF00)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+				},
+			}))
+		},
+	)
 })
 
 var _ = Describe("MigrateTextField", func() {

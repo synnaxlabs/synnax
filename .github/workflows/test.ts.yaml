@@ -531,7 +531,9 @@ jobs:
       # V8 coverage reads only Chromium, so WebKit and Firefox run here. Vitest rejects
       # more shards than files, so neither project takes more shards than it has spec
       # files. Three pages starve the 4 CPUs they share with the Core and the dev
-      # server, so their waits time out, and the step opens two. A Vitest run closes its
+      # server, so their waits time out, and the step opens two. Playwright's Firefox
+      # handles the requests of all its pages on one thread. With fewer than 4 CPUs, two
+      # pages stall for seconds, so Firefox opens one there. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
       # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
       # through emulation, and with a Core its two runs take about 14 and 29 minutes.
@@ -592,7 +594,9 @@ jobs:
             trap report EXIT
           fi
           read -ra specs <<< "$SPECS"
-          pages=$(node -p 'Math.min(Math.max(os.availableParallelism() - 1, 1), 2)')
+          cpus=$(node -p 'os.availableParallelism()')
+          webkit_pages=$((cpus < 3 ? 1 : 2))
+          firefox_pages=$((cpus < 4 ? 1 : 2))
           list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
             --project '*webkit' --project '*firefox' "${specs[@]}")
           webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
@@ -613,8 +617,8 @@ jobs:
               args=(--shard="$SHARD/$webkit_shards")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*webkit' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
-              || status=1
+              --project '*webkit' --maxWorkers="$webkit_pages" "${args[@]}" \
+              "${specs[@]}" || status=1
           fi
           firefox_shards=$((SHARDS < firefox_files ? SHARDS : firefox_files))
           if ((SHARD <= firefox_shards)); then
@@ -624,8 +628,8 @@ jobs:
             fi
             started=$(date -u +%FT%TZ)
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*firefox' --maxWorkers="$pages" "${args[@]}" "${specs[@]}" \
-              || status=1
+              --project '*firefox' --maxWorkers="$firefox_pages" "${args[@]}" \
+              "${specs[@]}" || status=1
           fi
           exit "$status"
 

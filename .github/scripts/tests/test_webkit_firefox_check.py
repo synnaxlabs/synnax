@@ -21,8 +21,9 @@ STEP = "Test in WebKit and Firefox"
 # Selects the files of the list file whose project matches a --project glob, by the full
 # name or the name before " (", as Vitest does. For `pnpm -s test list`, it prints them.
 # For a test call, it refuses a shard count above their number, as Vitest does, logs the
-# call and the files of its shard, marks its browser as running until the memory loop
-# has taken $<BROWSER>_SAMPLES samples, and exits with $<BROWSER>_STATUS.
+# call, its page count, and the files of its shard, marks its browser as running until
+# the memory loop has taken $<BROWSER>_SAMPLES samples, and exits with
+# $<BROWSER>_STATUS.
 PNPM = r"""#!/usr/bin/env -S python3 -I -S
 import math, os, re, sys, time
 from pathlib import Path
@@ -60,6 +61,9 @@ browser = "FIREFOX" if "*firefox" in globs else "WEBKIT"
 shards = [arg for arg in args if arg.startswith("--shard=")]
 with open(os.environ["CALL_LOG"], "a", encoding="utf-8") as log:
     log.write(" ".join([browser, *shards]) + "\n")
+pages = [arg.partition("=")[2] for arg in args if arg.startswith("--maxWorkers=")]
+with open(os.environ["PAGE_LOG"], "a", encoding="utf-8") as log:
+    log.write(" ".join([browser, *pages]) + "\n")
 with open(os.environ["RUN_LOG"], "a", encoding="utf-8") as log:
     log.writelines(f"{line}\n" for line in files)
 state = Path(os.environ["STATE"])
@@ -91,9 +95,9 @@ echo "Mem:           15990        3000         500          10        5000      
 echo "Swap:              0           0           0"
 """
 
-# Prints the number of WebKit pages that the step opens: $PAGES, or 2.
+# Prints the number of CPUs: $CPUS, or 4.
 NODE = """#!/usr/bin/env bash
-echo "${PAGES:-2}"
+echo "${CPUS:-4}"
 """
 
 # Counts a whole memory sample for each browser that runs, as the loop sleeps only after
@@ -157,6 +161,7 @@ class Harness:
         self.list_file = path / "list.txt"
         self.run_log = path / "runs.log"
         self.call_log = path / "calls.log"
+        self.page_log = path / "pages.log"
         self.env = {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -170,6 +175,7 @@ class Harness:
             "LIST_FILE": str(self.list_file),
             "RUN_LOG": str(self.run_log),
             "CALL_LOG": str(self.call_log),
+            "PAGE_LOG": str(self.page_log),
             "STATE": str(path / "state"),
         }
 
@@ -189,6 +195,9 @@ class Harness:
 
     def calls(self) -> list[str]:
         return _lines(self.call_log)
+
+    def pages(self) -> list[str]:
+        return _lines(self.page_log)
 
 
 def _lines(path: Path) -> list[str]:
@@ -297,6 +306,26 @@ def test_runs_webkit_in_one_run_then_firefox(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert harness.calls() == ["WEBKIT", "FIREFOX"]
     assert sorted(harness.ran()) == sorted(listed)
+
+
+@pytest.mark.parametrize(
+    ("cpus", "pages"),
+    [
+        (2, ["WEBKIT 1", "FIREFOX 1"]),
+        (3, ["WEBKIT 2", "FIREFOX 1"]),
+        (4, ["WEBKIT 2", "FIREFOX 2"]),
+        (8, ["WEBKIT 2", "FIREFOX 2"]),
+    ],
+)
+def test_opens_fewer_pages_with_fewer_cpus(
+    tmp_path: Path, cpus: int, pages: list[str]
+) -> None:
+    """Should open one WebKit page with under 3 CPUs, one Firefox page with under 4,
+    and else two"""
+    harness = Harness(tmp_path)
+    result = harness.run(files("webkit", 2) + files("firefox", 2), CPUS=str(cpus))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert harness.pages() == pages
 
 
 @pytest.mark.parametrize(

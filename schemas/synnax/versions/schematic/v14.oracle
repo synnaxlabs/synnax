@@ -65,20 +65,6 @@ Edge struct extends v13.Edge {
 
 Segment = v9.Segment
 
-Glow enum {
-    off      = "off" {
-        @doc value "keeps the line unlit."
-    }
-    flowing  = "flowing" {
-        @doc value "lights the line while the medium flows."
-    }
-    changing = "changing" {
-        @doc value "lights the line when its state changes."
-    }
-
-    @doc value "sets when a line lights up."
-}
-
 SegmentedEdgeConfig struct extends StalenessConfig {
     stroke_color color.Ref?     {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
@@ -105,9 +91,6 @@ SegmentedEdgeConfig struct extends StalenessConfig {
     }
     states       StateBinding[] = [] {
         @doc value "binds the states of the line to channels."
-    }
-    glow         Glow = GlowChanging {
-        @doc value "sets when the line lights up."
     }
 
     @doc value  "is the configuration shared by every segmented edge variant."

@@ -520,9 +520,12 @@ quarters. `C` makes the file of the next log right after each switch, so a switc
 three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
 never ends past the commit limit unless it holds only entries of the delete reserve, and
 never past the end of the file. A frame that would cross three quarters goes to the next
-log once its file is ready; until then frames stop at those limits. The first commit
-entry that does not fit before them is refused, and so is every later commit entry until
-the next log is ready, so the log stays a prefix of queue order for commits; each
+log once its file is ready; until then frames stop at those limits. The first entry that
+does not fit before them waits, with every later entry, until the next log is ready, so
+the log stays a prefix of queue order; the `Sync` that sent them waits for one file
+create, and no `Commit` waits. When the file of the next log fails to be made, the first
+commit entry that does not fit is refused instead, and so is every later commit entry
+until the next log is ready, so the log stays a prefix of queue order for commits; each
 refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
 log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
 doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
@@ -949,8 +952,11 @@ to a writer, and the Core and its other writers go on.
    close writes no mark. Run tries the same entry again before anything else enters the
    log. It does not try again after a failed sync, which fails the log until the next
    start, or when the entry passes the 16 MiB frame limit. No Reserve is written at
-   open: the log reserves a block when a writer first needs a value, 16 values at first
-   and 1,024 after that.
+   open. When a writer opens with less room below the durable limits than its keys plus
+   one identity, or with no alignment, the log reserves a block and the open does not
+   wait for it: max(16, keys + 1) values, at most 1,024, and 1,024 after that. A request
+   for a value past a durable limit waits for its Reserve, so the first write of a
+   writer with more than 1,023 keys can wait for a second block.
 
 10. Open. The orphan pass runs once, on the listing taken at open. It removes every
     `.seg` and `.chk` file in that listing that neither the state nor a live record of a
@@ -2138,7 +2144,7 @@ Each is a parameter with a default, checked against the measured floors: the wid
 the sync pool (32); the log file size and the switch trigger (64 MiB, three quarters);
 the handle budget of readers and background passes (1,024); the pointers before an open
 segment seals (4,096); the part threshold (8 MiB) and the part cache budget (64 MiB);
-the Reserve blocks (16, then 1,024); the dead share that starts a compaction (20%, as
-today); the rate limits; the pauses before a move (64, with its files made at three
-quarters) and the bound on the gap of a continued stretch (1.5 steps), both RFC 0120
-§8's.
+the Reserve blocks (max(16, keys + 1) at a writer open, at most 1,024, then 1,024); the
+dead share that starts a compaction (20%, as today); the rate limits; the pauses before
+a move (64, with its files made at three quarters) and the bound on the gap of a
+continued stretch (1.5 steps), both RFC 0120 §8's.

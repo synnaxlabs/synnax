@@ -12,6 +12,7 @@ package writer
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/synnaxlabs/cesium"
@@ -74,6 +75,12 @@ type session struct {
 	persistInterval telem.TimeSpan
 	clock           xtime.Clock
 	lastSync        time.Time
+	// wakes holds one channel for each background sync of a session that syncs its
+	// auto commits once each persistInterval.
+	wakes []chan struct{}
+	// syncErr holds the first error of a background sync that the session did not
+	// return yet.
+	syncErr atomic.Pointer[error]
 	// writes is where the session sends each written frame when mode streams.
 	writes confluence.Inlet[relay.Response]
 	// relayStopped closes when the relay stops. Writes then skip the relay.
@@ -134,8 +141,15 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
+		stop := s.serveSyncs(ctx)
 		// A panic in run that the caller recovers still closes the writer.
-		defer func() { err = s.close(context.WithoutCancel(ctx), err) }()
+		defer func() {
+			stop()
+			err = s.close(
+				context.WithoutCancel(ctx),
+				errors.Combine(err, s.takeSyncErr()),
+			)
+		}()
 		return s.run(ctx, s.exec)
 	}, o.Signal...)
 }
@@ -453,19 +467,24 @@ func (s *session) fail(err error) error {
 }
 
 // maybeSync syncs the Cesium writers on every commit when the session does not auto
-// commit, and otherwise once persistInterval has passed since the last sync. A sync of
-// a writer of data against stored stamps ends with the error of ctx when ctx ends
-// first.
+// commit or persistInterval is not positive. Otherwise it wakes the background syncs
+// once persistInterval has passed since the last wake, and does not wait for them. It
+// first returns the error of a failed background sync. A sync of a writer of data
+// against stored stamps ends with the error of ctx when ctx ends first.
 func (s *session) maybeSync(ctx context.Context) error {
+	if err := s.takeSyncErr(); err != nil {
+		return err
+	}
 	if s.autoCommit && s.persistInterval > 0 {
 		now := s.clock.Now()
-		if now.Sub(s.lastSync) < s.persistInterval.Duration() {
-			return nil
+		if now.Sub(s.lastSync) >= s.persistInterval.Duration() {
+			s.lastSync = now
+			s.wakeSyncs()
 		}
-		s.lastSync = now
+		return nil
 	}
 	if s.w != nil {
-		return s.syncShared(ctx)
+		return s.syncShared(ctx, true)
 	}
 	for _, w := range s.ws {
 		if err := w.Sync(ctx); err != nil {

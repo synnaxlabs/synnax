@@ -25,6 +25,7 @@ import * as z from "zod";
 
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
+import { aetherTest } from "@/aether/testutil";
 
 export const exampleProps = z.object({
   x: z.number(),
@@ -1846,6 +1847,113 @@ describe("Aether Main", () => {
       await waitFor(() => expect(root.children.length).toBe(1));
       const depths = sends.flat().map((m) => ("path" in m ? m.path.length : 0));
       expect(depths).toEqual([...depths].sort((a, b) => a - b));
+    });
+    it("should hold a child's create until its parent attaches", async () => {
+      // WebKit drains microtasks inside DOMParser, so a flush can run in the middle of
+      // a commit: after a child's layout effect and before its parent's.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const parent = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "parent"],
+        initialState: { x: 0 },
+      });
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...parent.path, "child"],
+        parent: parent.path,
+        initialState: { x: 0 },
+      });
+      child.attach();
+      await scheduler.nextMicrotask();
+      expect(root.children).toHaveLength(0);
+      parent.attach();
+      await waitFor(() => expect(root.children).toHaveLength(1));
+      const composite = root.children[0] as ExampleComposite;
+      expect(composite.children).toHaveLength(1);
+      expect(store.getError()).toBeNull();
+    });
+    it("should still send a child whose parent never attaches", async () => {
+      // The worker is the one place that rejects an orphan, so a held create must reach
+      // it once the task that attached it ends.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const parent = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "missing"],
+        initialState: { x: 0 },
+      });
+      const orphan = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...parent.path, "orphan"],
+        parent: parent.path,
+        initialState: { x: 0 },
+      });
+      orphan.attach();
+      await scheduler.nextMicrotask();
+      expect(store.getError()).toBeNull();
+      await waitFor(() =>
+        expect(store.getError()?.message).toMatch(/missing does not exist/),
+      );
+      expect(root.children).toHaveLength(0);
+    });
+    it("should send a child at once when another component took its parent's path", async () => {
+      // Siblings that share an aetherKey share one worker entry, so a child of the
+      // displaced one goes out under its successor.
+      const [workerSide, mainSide] = aether.createMockPair();
+      const root = aether.render({ worker: workerSide, registry: REGISTRY });
+      const store = new Aether.Store({ worker: mainSide });
+      const displaced = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...displaced.path, "child"],
+        parent: displaced.path,
+        initialState: { x: 0 },
+      });
+      const successor = store.stage({
+        type: ExampleComposite.TYPE,
+        schema: exampleProps,
+        path: ["root", "shared"],
+        initialState: { x: 0 },
+      });
+      child.attach();
+      displaced.attach();
+      successor.attach();
+      await scheduler.nextMicrotask();
+      expect(root.children).toHaveLength(1);
+      const composite = root.children[0] as ExampleComposite;
+      expect(composite.children).toHaveLength(1);
+    });
+    it("should send a child at once when this store did not stage its parent", async () => {
+      // Pluto's spec harness builds its providers straight on the worker, so their
+      // paths never pass through the store.
+      const driver = aetherTest.createDriver(REGISTRY);
+      driver.update(["root", "outside"], ExampleComposite.TYPE, { x: 0 });
+      const store = new Aether.Store({ worker: driver.mainSide });
+      const outside = ["root", "outside"];
+      const child = store.stage({
+        type: ExampleLeaf.TYPE,
+        schema: exampleProps,
+        path: [...outside, "child"],
+        parent: outside,
+        initialState: { x: 0 },
+      });
+      child.attach();
+      await scheduler.nextMicrotask();
+      const composite = driver.find<ExampleComposite>(outside);
+      expect(composite.children).toHaveLength(1);
     });
     it("should deliver one tick of worker pushes as a single main-thread message", async () => {
       // Every delivery is one task on the main thread, so an unbatched push per

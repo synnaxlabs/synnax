@@ -1277,7 +1277,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					slow := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					slowSvc := openService(ctx, slow)
 					ch := channel.Channel{
@@ -1328,7 +1333,12 @@ var _ = Describe("Writer", func() {
 					)
 					StartRun(tsDB.Run)
 					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
-						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+						Storage: &storage.Layer{
+							KV:                base.KV,
+							TS:                tsDB,
+							Gorp:              base.Gorp,
+							PointerLogEnabled: true,
+						},
 					})
 					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
 					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
@@ -1342,8 +1352,8 @@ var _ = Describe("Writer", func() {
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Create(ctx, &ch)
 					})).To(Succeed())
-					// The delete fails only when its intent fails to append.
-					fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
+					// The delete fails when its log append fails.
+					fsys.SetOptions(xfstestutil.WithFailWriteAt())
 					// A Core always has a reader of the commits.
 					disconnect := faultySvc.Observe().OnChange(func(
 						context.Context,

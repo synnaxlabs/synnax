@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/domain"
-	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -194,6 +193,7 @@ func (r *partRoot) open(ctx context.Context) {
 	GinkgoHelper()
 	r.db = MustSucceed(r.tryOpen(ctx))
 	r.stop = StartRun(r.db.Run)
+	awaitSwitchArmed(r.clock)
 }
 
 // close closes the database of r, unless it is closed.
@@ -532,8 +532,8 @@ var _ = Describe("Forgotten segments", func() {
 		Expect(fr.Get(4).Series).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
 		Expect(write(ctx, r.db, 13*telem.SecondTS, late)).To(Succeed())
 		Expect(r.failures()).To(ConsistOf(SatisfyAll(
-			MatchError(index.ErrDiscontinuous),
-			MatchError(ContainSubstring("dropped 2 of the samples")),
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(ContainSubstring("channel <4>: count 2:")),
 		)))
 		after := MustSucceed(r.db.Read(ctx, telem.TimeRangeMax, 1, 4))
 		Expect(after.Get(4).Series).To(Equal(fr.Get(4).Series))
@@ -910,21 +910,34 @@ var _ = Describe("Repair of a part that does not read", func() {
 		},
 	)
 
-	It("Should set aside a part whose two opens fail, with the open error as the "+
-		"reason", func(ctx SpecContext) {
-		r.close(ctx)
-		files := snapshotFS(r.FS)
-		r.failOpens(partFile, 2)
-		rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
-		Expect(r.opensLeft()).To(BeZero())
-		Expect(rep.Repaired).To(BeTrue())
-		Expect(rep.BadParts).To(ConsistOf(SatisfyAll(
-			HaveField("ID", uint64(1)),
-			HaveField("Name", partFile+".damaged"),
-			HaveField("Reason", ContainSubstring(errPartOpen.Error())),
-		)))
-		Expect(snapshotFS(r.FS)).To(
-			HaveKeyWithValue(partFile+".damaged", files[partFile]),
-		)
-	})
+	DescribeTable("Should set aside a part with the error as the reason when",
+		func(ctx SpecContext, fail func(), left func() int, reason error) {
+			r.close(ctx)
+			files := snapshotFS(r.FS)
+			fail()
+			rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
+			Expect(left()).To(BeZero())
+			Expect(rep.Repaired).To(BeTrue())
+			Expect(rep.BadParts).To(ConsistOf(SatisfyAll(
+				HaveField("ID", uint64(1)),
+				HaveField("Name", partFile+".damaged"),
+				HaveField("Reason", ContainSubstring(reason.Error())),
+			)))
+			Expect(snapshotFS(r.FS)).To(
+				HaveKeyWithValue(partFile+".damaged", files[partFile]),
+			)
+		},
+		Entry(
+			"its first two opens fail",
+			func() { r.failOpens(partFile, 2) },
+			func() int { return r.opensLeft() },
+			errPartOpen,
+		),
+		Entry(
+			"its first two reads fail",
+			func() { r.failReads(partFile, 2) },
+			func() int { return r.readsLeft() },
+			errPartRead,
+		),
+	)
 })
