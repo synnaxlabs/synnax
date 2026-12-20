@@ -548,6 +548,7 @@ var _ = Describe("Pause moves", func() {
 				pause(ctx, w, 1, keys(d1), d2)
 				fr := pause(ctx, w, 24, keys(d1), d2)
 				Expect(clockOf(fr, d1)).To(Equal(declared))
+				mustCommit(ctx, w)
 				Expect(w.Close(ctx)).To(Succeed())
 				Expect(all(ctx, d1)).To(HaveLen(1 + 40 + 1 + 24))
 				Expect(handled.list()).To(BeEmpty())
