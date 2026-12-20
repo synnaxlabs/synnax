@@ -5295,24 +5295,86 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should keep the index channel when the time moves to another field", async () => {
-      const timeCh = await createTimeChannel();
+    it.each([
+      ["", false],
+      [" of a record that is off", true],
+    ])(
+      "should keep the index channel when the time moves to another field%s",
+      async (_, disabled) => {
+        const timeCh = await createTimeChannel();
+        const time = createTimeField();
+        const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
+        const rec = await createRecord({
+          fields: [time, sent],
+          time: time.key,
+          bound: { [time.key]: timeCh.key },
+        });
+        const { draft } = await renderRead({ records: [{ ...rec, disabled }] });
+        fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
+        await screen.findByDisplayValue(timeCh.name);
+        fireEvent.click(await findDialogTriggerByText("time"));
+        const dialogs = await screen.findAllByRole("dialog");
+        fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("sent"));
+        await waitFor(async () =>
+          expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+            message: expect.any(String),
+            time: sent.key,
+            bindings: [{ field: sent.key, channel: timeCh.key }],
+          }),
+        );
+      },
+    );
+    /**
+     * Moves the time of the first record from its time field to sent, a timestamp field
+     * that writes no channel, and returns the stored read.
+     */
+    const moveTime = async (disabled: boolean) => {
+      const index = await createTimeChannel();
+      const stamp = await client.channels.create({
+        name: uniqueName("stamp"),
+        dataType: DataType.TIMESTAMP,
+        index: index.key,
+      });
       const time = createTimeField();
       const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
-      const { draft } = await renderRead({
+      const rec = await createRecord({
         fields: [time, sent],
         time: time.key,
-        bound: { [time.key]: timeCh.key },
+        bound: { [time.key]: stamp.key },
       });
+      const { draft } = await renderRead({ records: [{ ...rec, disabled }] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
+      await screen.findByDisplayValue(stamp.name);
       fireEvent.click(await findDialogTriggerByText("time"));
       const dialogs = await screen.findAllByRole("dialog");
       fireEvent.click(within(dialogs[dialogs.length - 1]).getByText("sent"));
+      return { draft, stamp, time, sent };
+    };
+
+    it("should keep the data channel on the old time field when the time moves to another field", async () => {
+      const { draft, stamp, time, sent } = await moveTime(false);
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
           time: sent.key,
-          bindings: [{ field: sent.key, channel: timeCh.key }],
+          bindings: [
+            { field: time.key, channel: stamp.key },
+            { field: sent.key, channel: 0 },
+          ],
+        }),
+      );
+    });
+
+    it("should keep the data channel on the old time field of a record that is off", async () => {
+      const { draft, stamp, time, sent } = await moveTime(true);
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
+          message: expect.any(String),
+          time: sent.key,
+          bindings: [
+            { field: time.key, channel: stamp.key },
+            { field: sent.key, channel: 0 },
+          ],
         }),
       );
     });

@@ -129,8 +129,17 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   const lost =
     held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
   // Only an index channel moves to the next time field. The old time field keeps a
-  // data channel.
-  const into = plan == null || plan.channels.indexField === held ? indexChannel : 0;
+  // data channel. A source that is off has no plan, so the kind of the channel decides.
+  const kind = Channel.useResultIsIndex(
+    plan != null || indexChannel === 0 ? null : { key: indexChannel },
+  );
+  const moves =
+    plan != null
+      ? plan.channels.indexField === held
+      : kind.variant === "success" && kind.data;
+  const into = moves ? indexChannel : 0;
+  // The choice waits for the kind of the channel, or it could move a data channel.
+  const pending = plan == null && kind.variant === "loading";
   const setTime = (next: string | undefined) =>
     set(readPath, withTime(get(readPath).value, next, into));
   const handleMode = (mode: TimingMode) =>
@@ -156,6 +165,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
+          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
           <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
@@ -179,6 +189,7 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
             onChange={setTime}
             resourceName="field"
             allowNone={false}
+            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
