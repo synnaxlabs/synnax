@@ -78,6 +78,10 @@ struct Config {
     x::telem::NowFunc now;
     /// @brief receives the warnings the time module's `format` raises. Required.
     stl::time::Reporter report;
+    /// @brief leaves out the time of each group whose timestamps the runtime made, so
+    /// that a writer opened with auto_index stamps them on the Core clock. Groups with
+    /// a timestamp the program supplied keep their time.
+    bool core_stamps_made = false;
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. A cycle that runs more stops the runtime with errors::LOOP_BUDGET.
     std::int64_t loop_budget = wasm::DEFAULT_LOOP_BUDGET;
@@ -373,6 +377,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
 
     auto groups = stl::channels::create_groups(digests, outputs);
     auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
+    channel_st->set_core_stamps_made(cfg.core_stamps_made);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
 

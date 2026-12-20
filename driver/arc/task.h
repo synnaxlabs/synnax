@@ -1003,6 +1003,7 @@ public:
                     std::lock_guard lock(task_ptr->state_mu);
                     task_ptr->state.send_warning(message, description);
                 },
+            .core_stamps_made = true,
             .loop_budget = cfg.loop_budget,
             .on_scopes = [task_ptr = task.get()](
                              const std::vector<::arc::runtime::scheduler::Path> &paths
@@ -1121,6 +1122,7 @@ public:
                     .authorities = std::move(initial_authorities),
                     .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
+                    .auto_index = true,
                 },
                 std::move(source),
                 x::breaker::default_config("arc_acquisition"),

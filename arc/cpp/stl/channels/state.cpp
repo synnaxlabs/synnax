@@ -52,7 +52,8 @@ State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     groups(std::move(groups)),
     times(this->groups.size()),
     last_stamps(this->groups.size()),
-    writers(this->groups.size()) {
+    writers(this->groups.size()),
+    origins(this->groups.size(), Origin::NONE) {
     for (const auto &digest: digests) {
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
@@ -410,8 +411,14 @@ x::telem::Timestamp State::break_ties(
         }
         if (supplied) last.supplied = stamp;
         last.next = flushed + 1;
+        this->mark(group, supplied ? Origin::SUPPLIED : Origin::MADE);
     }
     return moved;
+}
+
+void State::mark(const size_t group, const Origin origin) {
+    auto &o = this->origins[group];
+    if (o != Origin::SUPPLIED) o = origin;
 }
 
 void State::stamp_named() {
@@ -530,6 +537,7 @@ x::telem::Timestamp State::stamp_group(
     stamps->time_range = data->time_range;
     last_stamp.next = last + 1;
     times = std::move(stamps);
+    this->mark(group, Origin::MADE);
     return last;
 }
 
@@ -581,12 +589,16 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
             emit(out, key, it->second);
     for (size_t g = 0; g < this->groups.size(); g++) {
         auto &time = this->times[g];
+        const auto origin = std::exchange(this->origins[g], Origin::NONE);
         if (time == nullptr || time->empty()) continue;
-        if (const auto clock = this->groups[g].clock; clock != 0) {
+        const auto clock = this->groups[g].clock;
+        if (clock != 0 && !(this->core_stamps_made && origin == Origin::MADE)) {
             emit(out, clock, time);
             continue;
         }
         time->detach_buffer();
+        time->time_range = x::telem::TimeRange();
+        time->alignment = x::telem::Alignment();
     }
     this->active_write_keys.clear();
     return highest;
@@ -601,6 +613,7 @@ void State::reset() {
     this->active_write_keys.clear();
     std::ranges::fill(this->times, Series{});
     std::ranges::fill(this->last_stamps, LastStamp{});
+    std::ranges::fill(this->origins, Origin::NONE);
     this->reserved = x::telem::Timestamp(0);
 }
 

@@ -126,6 +126,13 @@ class State {
     x::telem::Timestamp reserved = x::telem::Timestamp(0);
     /// @brief counts the outputs of each group that wrote this cycle.
     std::vector<size_t> writers;
+    /// @brief records, for each group this cycle, whether the runtime made every
+    /// timestamp (MADE) or the program supplied at least one (SUPPLIED).
+    enum class Origin : uint8_t { NONE, MADE, SUPPLIED };
+    std::vector<Origin> origins;
+    /// @brief when true, flush_into leaves out the time of each MADE group.
+    bool core_stamps_made = false;
+    void mark(size_t group, Origin origin);
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
 
@@ -305,6 +312,11 @@ public:
     /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
     /// flush_into does not count the timestamps from now through last as supplied.
     void set_reserved(const x::telem::Timestamp last) { this->reserved = last; }
+
+    /// @brief makes flush_into leave out the time of each group whose timestamps the
+    /// runtime made this cycle, so that the Core stamps it. A group with a timestamp
+    /// that the program supplied keeps its time.
+    void set_core_stamps_made(const bool v) { this->core_stamps_made = v; }
 
     /// @brief flushes read and write state directly into the provided frame, avoiding
     /// intermediate allocations. The time of each written group goes under its clock,
