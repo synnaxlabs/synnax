@@ -54,6 +54,9 @@ const TAB = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 /** The lazily loaded toolbar of a schematic tab. */
 export const TabToolbar = TAB.Toolbar;
 
+/** The lazily loaded canvas of a schematic tab. */
+export const TabContent = TAB.Content;
+
 /**
  * Loads the lazy tab content and toolbar. Await it at the top level of a spec file, so
  * the cold load runs while the file imports, which no timeout bounds.
@@ -102,6 +105,11 @@ class BackdropStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
+class GridStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "diagram-grid";
+  override schema = stubStateZ;
+}
+
 /**
  * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
  * and lines render with no GPU.
@@ -114,6 +122,7 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [ValueStub.TYPE]: ValueStub,
   [StringValueStub.TYPE]: StringValueStub,
   [BackdropStub.TYPE]: BackdropStub,
+  [GridStub.TYPE]: GridStub,
 };
 
 /**
@@ -538,7 +547,7 @@ export const pickSymbol = async (name: string): Promise<void> => {
     assertDefined(el);
     return el;
   });
-  fireEvent.change(within(symbols).getByPlaceholderText("Search symbols..."), {
+  fireEvent.change(screen.getByPlaceholderText("Search symbols"), {
     target: { value: name },
   });
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));

@@ -140,12 +140,10 @@ const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look
 
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
-    expect([...Sensors.GROUP.symbols].sort()).toEqual(
-      SENSORS.map(([name]) => name).sort(),
-    );
-    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual(
-      [...Sensors.GROUP.symbols].sort(),
-    );
+    const names = SENSORS.map(([name]) => name);
+    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual([...names].sort());
+    const grouped = Node.GROUPS.find((g) => g.key === "sensors")?.symbols ?? [];
+    expect(names.filter((name) => !grouped.includes(name))).toEqual([]);
   });
 
   describe.each(SENSORS)("%s", (name, sides) => {
@@ -453,7 +451,7 @@ describe("Sensors", () => {
   });
 
   it("should stroke no whole drawing, so its steel keeps its grays", () => {
-    for (const name of Sensors.GROUP.symbols)
+    for (const name of Object.keys(Sensors.BUILTINS))
       expect({
         name,
         whole: specOf(name).looks.filter((l) => l.part == null),

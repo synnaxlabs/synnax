@@ -89,7 +89,6 @@ var _ = Describe("DecodeImExEnvelope", func() {
 					StalenessConfig: versions.StalenessConfig{
 						StalenessTimeout: 5 * telem.Second,
 					},
-					Glow:        versions.GlowChanging,
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
 					Label:       versions.EdgeLabel{Level: text.LevelSmall},

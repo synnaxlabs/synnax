@@ -54,16 +54,29 @@ describe("Iso", () => {
     expect(grouped.filter((name) => !name.startsWith("iso_"))).toEqual([]);
   });
 
-  it("should list its groups in the order of the board", () => {
+  it("should list its groups in the order of their twins in the full set", () => {
     expect(Iso.GROUPS.map((g) => g.name)).toEqual([
       "Vessels",
       "Valves",
-      "Pumps",
-      "Process",
-      "Flowmeters",
+      "Pumps and compressors",
       "Fittings",
+      "Flowmeters",
       "Safety",
+      "Heat exchangers",
+      "Mixers and agitators",
     ]);
+    const full = Node.SET_GROUPS.full.map((g) => g.key);
+    const twins = Iso.GROUPS.map((g) => full.indexOf(g.key.slice(Iso.PREFIX.length)));
+    expect(twins).toEqual([...twins].sort((a, b) => a - b));
+  });
+
+  it("should name and draw each group as its twin in the full set", () => {
+    for (const { key, name, Icon } of Iso.GROUPS) {
+      const twin = Node.SET_GROUPS.full.find(
+        (g) => g.key === key.slice(Iso.PREFIX.length),
+      );
+      expect({ key, name, Icon }).toEqual({ key, name: twin?.name, Icon: twin?.Icon });
+    }
   });
 
   it("should key each group as its twin in the full set, after the prefix", () => {

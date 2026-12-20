@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 
 import { Edge } from "@/schematic/edge";
+import { Flow } from "@/schematic/flow";
 import { createChannelTelem } from "@/schematic/node/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -81,17 +82,19 @@ describe("Live lines", () => {
     );
     const { marks, sources, container } = await draw([pipe]);
     const tint = container.querySelector('[id$="-tints"]')!;
-    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe("0.1"));
+    // The line moves, so each tint takes its moving value once its fade ends.
+    const moving = (contents: number) => String(Flow.lineTint(contents, true));
+    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(1)));
     expect(marks.getAttribute("stroke-width")).toBe("7");
     const phase = () => marks.getAttribute("stroke-dashoffset");
     const before = phase();
     await vi.waitFor(() => expect(phase()).not.toBe(before));
     sources.get(43)!.setValue(3);
-    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe("0.2"));
+    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(3)));
     sources.get(43)!.setValue(0);
     await vi.waitFor(() => expect(marks.getAttribute("visibility")).toBe("hidden"));
     sources.get(43)!.setValue(2);
-    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe("0.3"));
+    await vi.waitFor(() => expect(tint.getAttribute("opacity")).toBe(moving(2)));
     sources.get(42)!.setValue(NaN);
     await vi.waitFor(() =>
       expect(container.querySelector('[id$="-walls"]')?.getAttribute("color")).toBe(
@@ -119,7 +122,7 @@ describe("Live lines", () => {
         timeout: 3000,
       });
       expect(container.querySelector('[id$="-tints"]')?.getAttribute("opacity")).toBe(
-        "0.3",
+        String(Flow.TINT.rest),
       );
       sources.get(43)!.setValue(1);
       await vi.waitFor(() =>

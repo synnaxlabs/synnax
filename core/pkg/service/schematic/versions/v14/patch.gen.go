@@ -354,10 +354,6 @@ func (pec *PipeEdgeConfig) Patch(c patch.Cursor) error {
 		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&pec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&pec.SegmentedEdgeConfig.Glow, c.Next(), func(def *PipeEdgeConfig) {
-			pec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -397,10 +393,6 @@ func (eec *ElectricEdgeConfig) Patch(c patch.Cursor) error {
 		return eec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&eec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&eec.SegmentedEdgeConfig.Glow, c.Next(), func(def *ElectricEdgeConfig) {
-			eec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -440,10 +432,6 @@ func (jec *JacketedEdgeConfig) Patch(c patch.Cursor) error {
 		return jec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&jec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&jec.SegmentedEdgeConfig.Glow, c.Next(), func(def *JacketedEdgeConfig) {
-			jec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -483,10 +471,6 @@ func (hec *HydraulicEdgeConfig) Patch(c patch.Cursor) error {
 		return hec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&hec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&hec.SegmentedEdgeConfig.Glow, c.Next(), func(def *HydraulicEdgeConfig) {
-			hec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -526,10 +510,6 @@ func (pec *PneumaticEdgeConfig) Patch(c patch.Cursor) error {
 		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&pec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&pec.SegmentedEdgeConfig.Glow, c.Next(), func(def *PneumaticEdgeConfig) {
-			pec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -569,10 +549,6 @@ func (dec *DataEdgeConfig) Patch(c patch.Cursor) error {
 		return dec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&dec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&dec.SegmentedEdgeConfig.Glow, c.Next(), func(def *DataEdgeConfig) {
-			dec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -612,10 +588,6 @@ func (cec *ConnectionEdgeConfig) Patch(c patch.Cursor) error {
 		return cec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&cec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&cec.SegmentedEdgeConfig.Glow, c.Next(), func(def *ConnectionEdgeConfig) {
-			cec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -655,10 +627,6 @@ func (hec *HoseEdgeConfig) Patch(c patch.Cursor) error {
 		return hec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&hec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&hec.SegmentedEdgeConfig.Glow, c.Next(), func(def *HoseEdgeConfig) {
-			hec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -698,10 +666,6 @@ func (cec *CapillaryEdgeConfig) Patch(c patch.Cursor) error {
 		return cec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&cec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&cec.SegmentedEdgeConfig.Glow, c.Next(), func(def *CapillaryEdgeConfig) {
-			cec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -741,10 +705,6 @@ func (vec *VacuumEdgeConfig) Patch(c patch.Cursor) error {
 		return vec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&vec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&vec.SegmentedEdgeConfig.Glow, c.Next(), func(def *VacuumEdgeConfig) {
-			vec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}
@@ -784,10 +744,6 @@ func (pec *PowerEdgeConfig) Patch(c patch.Cursor) error {
 		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	case "states":
 		return patch.List(&pec.SegmentedEdgeConfig.States, c.Next())
-	case "glow":
-		return patch.Defaulted(&pec.SegmentedEdgeConfig.Glow, c.Next(), func(def *PowerEdgeConfig) {
-			pec.SegmentedEdgeConfig.Glow = def.SegmentedEdgeConfig.Glow
-		})
 	default:
 		return c.UnknownField()
 	}

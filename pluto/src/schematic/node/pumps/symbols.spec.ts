@@ -103,9 +103,9 @@ describe("Pumps", () => {
       ]);
     });
 
-    it("should stroke in the color of its state, muted while stopped", () => {
+    it("should stroke in the color of its state, and rest while stopped", () => {
       expect(spec.looks[0]).toEqual(Custom.STROKE_LOOK);
-      expect(Custom.MUTED.get(PUMP_ENUMERATION)).toBe(0);
+      expect(Custom.AT_REST.get(PUMP_ENUMERATION)).toBe(0);
     });
 
     it("should fill its casing only while it runs", () => {

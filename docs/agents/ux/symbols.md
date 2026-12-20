@@ -73,7 +73,12 @@
   ring at a valve: the seam from the flat end, then one ring. At every other symbol, it
   draws the whole flange.
 - A tank's level draws a 1.5 px line along its surface, inside the wall: lighter than
-  the level, or darker where the level is already light.
+  the level, or darker where the level is already light. With its level color on Auto,
+  the line draws in the wall color.
+- A vessel shows its medium. A tank or cylinder with no fill color tints its inside in
+  the wall color at 10%, over an opaque ground, as a pipe at rest does. With its level
+  color on Auto, a tank's level fills at 65% of the wall color, opaque. A color that a
+  person picks draws as picked, and a picked fill draws under a live level.
 
 ## Live lines
 
@@ -82,15 +87,16 @@
   State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
   With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
   electric signal and connection take Rate. Data takes Messages.
-- Empty clears the bore and stops motion. Gas, liquid and two phase tint the bore at
-  10%, 30% and 20%. A missing reading or deleted channel turns the line gray.
+- A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
+  Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
+  stops motion. A missing reading or deleted channel clears the tint and turns the line
+  gray. The tint eases between values over 250 ms.
 - The nominal rate defaults to 100. A negative rate reverses motion. Bands move at 66
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
 - A stale reading freezes the marks at 40% opacity after 5 seconds by default. Reduce
-  motion holds the marks still. Glow defaults to Changing. Flowing keeps the glow on
-  while the line moves. Off removes it.
+  motion holds the marks still. A line has no glow.
 
 ## Line parts
 
@@ -159,12 +165,12 @@
   or self-acting valve, so one on the thinnest pipe still reads and takes a click.
 - The body of an open valve fills at 40% of its color, and its actuator fills while it
   is driven, so a normally open valve fills only its body while open and only its
-  actuator while shut. A shut valve draws in the theme's line gray with an empty body,
-  unless its shut state has a color of its own. A valve whose channel has no data draws
-  as shut, in its color and its looks, a custom symbol's too. A built-in valve whose
-  state has no source draws hollow in its color, a normally open valve too, so it reads
-  as neither open nor shut. Its Default field shows no entry, and an entry that a person
-  picks there draws instead, as the default of a custom symbol does.
+  actuator while shut. A shut valve keeps its color, with an empty body. A valve whose
+  channel has no data draws as shut in its color, a custom symbol's too, and its unknown
+  or stale badge shows that the data is lost. A built-in valve whose state has no source
+  draws hollow in its color, a normally open valve too, so it reads as neither open nor
+  shut. Its Default field shows no entry, and an entry that a person picks there draws
+  instead, as the default of a custom symbol does.
 
 ## Pumps
 
@@ -187,9 +193,12 @@
   It keeps the box pumps had before, centered on the suction line, so a stored position
   keeps its meaning.
 - A running pump fills its casing at 40% of its color and draws its moving part in the
-  theme's brightest ink: white on the dark theme. A stopped pump draws in the theme's
-  line gray with an empty casing, unless its stopped state has a color of its own. An
-  ejector's jet shows only while it runs.
+  theme's brightest ink: white on the dark theme. A stopped pump keeps its color with an
+  empty casing, and a pump whose channel has no data draws as stopped. An ejector's jet
+  shows only while it runs.
+- A valve or a pump never draws gray for its state, because gray would replace the color
+  its user picked. Filled and empty show open and shut, or running and stopped. The
+  stale and unknown badges show lost data.
 
 ## Sensors
 
@@ -327,8 +336,8 @@
   meter sets its own ports, so a change to or from it moves the pipe ends.
 - A meter's walls and bore run 1 px past each port, over the end of its pipe, so the
   pipe joins the meter with no seam.
-- The medium tints a meter's bore at 28%, as it tints a pipe's bore, and the walls take
-  the node's color. Steel is in the sensors' grays.
+- The medium tints a meter's bore at 10%, as it tints a pipe's bore at rest, and the
+  walls take the node's color. Steel is in the sensors' grays.
 - A meter has no flange face of its own. A flanged pipe draws the whole flange at a
   meter, just past the fillets of its spool, as it does at every symbol but a valve.
 - `flowmeter_pulse`, `flowmeter_positive_displacement`, and `flowmeter_float_sensor`
@@ -338,16 +347,17 @@
 ## Heat exchangers
 
 - An exchanger is cut open: one medium sits inside the other, and the outline names the
-  kind. Thirteen kinds, in their own toolbar group: general, U tube, fixed tube sheet,
+  kind. Thirteen kinds, in the Heat exchangers group: general, U tube, fixed tube sheet,
   floating head, plate and frame, plate fin, spiral, kettle reboiler, coil in a bath,
-  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer.
+  jacketed vessel, pipe in pipe, air cooler, and ambient vaporizer. The heaters come
+  after them.
 - A shell and tube exchanger is a channel head of the tube side, flanged to a shell of
   the shell side, with three U tubes or six straight tubes and four baffles inside. The
   tube side's nozzles leave the head's barrel, and the shell side's leave the shell.
 - Shells, heads, baths, jackets, and headers are vessels: a port opens the wall through
   5 px fillets, as a tank's does. Liquid tints a vessel at 30% up to a level line, and
   gas at 10%. A passage that carries a medium (a tube, a coil, a plate's channel, a
-  spiral's winding) tints its bore at 28%, as a pipe does.
+  spiral's winding) tints its bore at 10%, as a pipe at rest does.
 - Both media take the node's color, as a part with two media does elsewhere. The pipes
   on the nozzles show which medium is on which side.
 - A plate and frame exchanger flanges its four ports itself, as the board draws them.
@@ -377,7 +387,7 @@
 
 ## Control
 
-- Control hardware and safety devices are their own toolbar group: DAQ chassis, DAQ
+- Control hardware and safety devices are the Control hardware group: DAQ chassis, DAQ
   module, PLC, remote I/O node, network switch, computer, emergency stop, interlock,
   stack light, light, beacon, horn, arm switch, safety controller, and guard switch.
 - Hardware is solid steel, seen from the front at its real proportion, in the sensors'
@@ -420,10 +430,11 @@
 
 ## Power
 
-- Power devices are their own toolbar group, after the cryogenic parts: battery, BMS,
+- Power devices are their own toolbar group, after the control hardware: battery, BMS,
   battery cycler, DC power supply, electronic load, inverter, DC-DC converter, load
   bank, contactor, circuit breaker, drawout breaker, disconnect switch, fuse, utility
-  source, transformer, bus, ground, UPS, drive, power meter, and insulation monitor.
+  source, transformer, bus, ground, UPS, drive, power meter, insulation monitor, and
+  electric machine.
 - A device is a steel case in the sensors' grays, with a dark window that holds its IEC
   60617 mark. Its conductors, windings, and bus bar draw in the node's color, 2 px wide
   as a line with no tube, so a wire meets them with no step. Each end of a conductor is
@@ -455,11 +466,11 @@
 
 ## Agitators
 
-- Agitators are their own toolbar group, after the heat exchangers: pitched blade
+- Agitators are the Mixers and agitators group, after the heat exchangers: pitched blade
   turbine, propeller, flat blade turbine, paddle, gate, anchor, helical ribbon, sawtooth
-  disperser, two impellers, side entry, and inline rotor stator. The static mixer stays
-  a line part in the process group. A jacketed reactor is a vessel with an agitator on
-  it, not a built-in.
+  disperser, two impellers, side entry, and inline rotor stator. The static mixer, a
+  line part, comes last. A jacketed reactor is a vessel with an agitator on it, not a
+  built-in.
 - An agitator is its own symbol on a vessel's nozzle. Its one handle, "4", is where a
   pipe meets the flange it stands on. A pipe joins it to a tank's nozzle as a pipe end
   does: drag from the handle onto the wall or onto the nozzle. That short pipe is the
@@ -624,15 +635,47 @@
 - A container draws its name above its wall, from its left edge, as a symbol draws its
   label. A container with no name draws none, and shows Container in the layers panel.
 
+## Symbol groups
+
+- The full set has 15 groups, in this order: General, Vessels, Valves, Pumps and
+  compressors, Fittings, Flowmeters, Sensors, Safety, Heat exchangers, Mixers and
+  agitators, Control hardware, Power, Propulsion, Test equipment, and Cryogenics. Custom
+  groups come after them.
+- A part goes in the group of what it is, whatever field uses it. A vacuum gauge is a
+  sensor, a vacuum chamber and a gas bottle are vessels, a cryopump and a fan are pumps,
+  and a vent stack is a safety part. A heater goes with the heat exchangers.
+- Propulsion, Test equipment, and Cryogenics are field groups. Each holds only the parts
+  that its field alone uses, such as a thruster, a dynamometer, or a dilution unit.
+- Each group has its own icon, filled, in the look of the other Console icons. An icon
+  can be abstract when it reads as its kind, such as the signal of Sensors.
+- A code folder of drawings is not a group. Pluto lists the members of each group in one
+  table, and a symbol is in one group of its set at most.
+
+## Symbols tab
+
+- The groups are one list down the left side of the tab, and the list scrolls by itself.
+  The symbols of the picked group fill the rest. Rejected: a vertical toolbar of groups.
+- The symbol search and the Full and ISO switch sit in the toolbar header, after the
+  schematic's name.
+- New group is pinned at the end of the group list. Its dialog also offers Import group.
+- A custom group ends in a New symbol cell. The editor of a new symbol has Import symbol
+  in its footer.
+
 ## ISO set
 
 - The library holds two sets of symbols: the full design, which is the default, and the
   ISO set. The symbols tab picks one with Full and ISO buttons after the search, and the
   Console remembers the pick for each schematic in its session. No setting changes the
   set of a schematic, a symbol, or a viewer.
+- A symbols tab cell shows its symbol at its size on the canvas at 100%, strokes
+  included, so a preview is a true miniature. Only a drawing too big for the cell
+  shrinks, as a whole. Each drawing stands on the bottom of its area, so a row of valves
+  shares one pipe line, and the title sits below it, clamped at two lines. The cell has
+  square corners.
 - The ISO set is Pluto's drawings from before the full design: 79 symbols in Vessels,
-  Valves, Pumps, Process, Flowmeters, Fittings, and Safety, in the order of the board.
-  Both sets start with the General group.
+  Valves, Pumps and compressors, Fittings, Flowmeters, Safety, Heat exchangers, and
+  Mixers and agitators. Each ISO group has the name, icon, and place of its twin in the
+  full set. Both sets start with the General group.
 - An ISO symbol is Pluto's own drawing in the symbol's color, with its closed shapes
   filled with the ground, on lines that keep the full look. A solid mark takes the
   symbol's color, a detail line and an open stroke stay unfilled, and a flowmeter keeps
@@ -766,7 +809,7 @@
   scale on the screen. Handles keep their size up to 100% and grow with the square root
   of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
   grid dots grow with the square root of the zoom, and the plain grid dots keep their
-  size.
+  size. The grid draws under every fill, so a tank or a group box covers it.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode

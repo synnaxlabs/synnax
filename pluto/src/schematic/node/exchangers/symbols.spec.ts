@@ -335,7 +335,7 @@ describe("Exchangers", () => {
   });
 
   it("should list each exchanger in its group, in the board's order", () => {
-    expect(Exchangers.GROUP.symbols).toEqual([
+    expect(Node.GROUPS.find((g) => g.key === "exchangers")?.symbols ?? []).toEqual([
       "heat_exchanger_general",
       "heat_exchanger_m",
       "heat_exchanger_straight_tube",
@@ -350,14 +350,18 @@ describe("Exchangers", () => {
       "heat_exchanger_pipe_in_pipe",
       "heat_exchanger_air_cooled",
       "heat_exchanger_ambient_vaporizer",
+      "heater_element",
+      "bake_out_heater",
     ]);
     expect(Object.keys(Exchangers.BUILTINS).sort()).toEqual([...NAMES].sort());
     expect(Object.keys(Exchangers.NAMES).sort()).toEqual([...NAMES].sort());
   });
 
-  it("should leave no heat exchanger in the process group", () => {
-    const process = Node.GROUPS.find((g) => g.key === "process");
-    expect(process?.symbols.filter((name) => name.startsWith("heat_"))).toEqual([]);
+  it("should list each heat exchanger and heater in no other group", () => {
+    const others = Node.GROUPS.filter(
+      ({ key }) => key !== "exchangers" && key !== "iso_exchangers",
+    ).flatMap((g) => g.symbols);
+    expect(others.filter((name) => /heat_exchanger|heater/.test(name))).toEqual([]);
   });
 
   it.each([

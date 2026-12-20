@@ -121,13 +121,16 @@ const handleAt = (
 
 describe("Power", () => {
   it("should list each device in its group, in the order of the board", () => {
-    expect(Power.GROUP.symbols).toEqual(NAMES);
+    expect(Node.GROUPS.find((g) => g.key === "power")?.symbols ?? []).toEqual([
+      ...NAMES,
+      "electric_machine",
+    ]);
     expect(Object.keys(Power.NAMES)).toEqual(NAMES);
   });
 
-  it("should put the group after the cryogenic parts, as the board does", () => {
+  it("should put the group after the control hardware", () => {
     const order = Node.GROUPS.map((g) => g.key);
-    expect(order.indexOf("power")).toBe(order.indexOf("cryogenics") + 1);
+    expect(order.indexOf("power")).toBe(order.indexOf("control") + 1);
   });
 
   it.each([
