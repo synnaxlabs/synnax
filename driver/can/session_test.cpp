@@ -495,8 +495,11 @@ TEST_F(SessionsTest, DoublesBackoffAfterEachFailedOpen) {
     this->backend->fail(x::errors::Error(transport::UNREACHABLE_ERROR, "can0 is down"));
     const auto session = this->acquire();
     ASSERT_EQ(this->backend->buses().size(), 1U);
+    this->backend->fail(x::errors::Error(transport::UNREACHABLE_ERROR, "still down"));
     this->clock.advance(250 * x::telem::MILLISECOND);
-    ASSERT_EVENTUALLY_EQ(this->backend->buses().size(), 2U);
+    // The report comes after the session sets the time of the next open.
+    ASSERT_EVENTUALLY_TRUE(this->statuses.last().description.contains("still down"));
+    ASSERT_EQ(this->backend->buses().size(), 2U);
     this->clock.advance(250 * x::telem::MILLISECOND);
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     ASSERT_EQ(this->backend->buses().size(), 2U);
