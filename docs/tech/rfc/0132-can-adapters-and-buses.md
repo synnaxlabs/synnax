@@ -254,7 +254,7 @@ backend from that branch and tests it on a real adapter.
 
 WinUSB is part of Windows, and candleLight firmware asks Windows to load it, so the
 gs_usb backend needs no library and no install. The USB calls sit behind one interface
-(`driver/can/gs_usb/host.h`), so Phase 23 adds only a macOS version of it.
+(`driver/can/gs_usb/usb.h`), so Phase 23 adds only a macOS version of it.
 
 On Linux, Kvaser, PEAK, and gs_usb adapters already work through SocketCAN with mainline
 kernel drivers, so a vendor backend there would add nothing. An Ixxat USB driver is
