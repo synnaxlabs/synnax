@@ -166,6 +166,16 @@ func readFullAt(f xfs.File, b []byte, off uint64) error {
 	return err
 }
 
+// openTwice opens name in fs for reads. It opens name a second time after an error
+// other than a missing file, as readFullAt reads, and only the second error decides.
+func openTwice(fs xfs.FS, name string) (xfs.File, error) {
+	f, err := fs.Open(name, os.O_RDONLY)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		f, err = fs.Open(name, os.O_RDONLY)
+	}
+	return f, err
+}
+
 // missingPart returns the error of a read of the part id, which a head names and the
 // root lacks.
 func missingPart(id uint64) error {
@@ -179,7 +189,7 @@ func (f *format) load(
 	name string,
 	file uint64,
 ) (h Header, b []byte, err error) {
-	handle, err := fs.Open(name, os.O_RDONLY)
+	handle, err := openTwice(fs, name)
 	if err != nil {
 		return Header{}, nil, err
 	}

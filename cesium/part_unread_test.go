@@ -35,7 +35,10 @@ import (
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
-var errPartRead = errors.New("part read failed")
+var (
+	errPartRead = errors.New("part read failed")
+	errPartOpen = errors.New("part open failed")
+)
 
 // unreadFS fails each read of a file whose name ends with failing, unless that is
 // empty.
@@ -45,6 +48,9 @@ type unreadFS struct {
 	failing string
 	// left is the count of reads that still fail, or zero when each read fails.
 	left int
+	// opening names the file whose next opens fail, and opens counts them.
+	opening string
+	opens   int
 }
 
 func (f *unreadFS) Sub(name string) (fs.FS, error) {
@@ -55,6 +61,15 @@ func (f *unreadFS) Sub(name string) (fs.FS, error) {
 }
 
 func (f *unreadFS) Open(name string, flag int) (fs.File, error) {
+	f.mu.Lock()
+	fails := f.opens > 0 && strings.HasSuffix(name, f.opening)
+	if fails {
+		f.opens--
+	}
+	f.mu.Unlock()
+	if fails {
+		return nil, errPartOpen
+	}
 	file, err := f.FS.Open(name, flag)
 	if err != nil || !strings.HasSuffix(name, ".part") {
 		return file, err
@@ -70,6 +85,20 @@ func (f *unreadFS) failReads(failing string, n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failing, f.left = failing, n
+}
+
+// failOpens fails the next n opens of a file whose name ends with opening.
+func (f *unreadFS) failOpens(opening string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opening, f.opens = opening, n
+}
+
+// opensLeft returns the count of opens that still fail.
+func (f *unreadFS) opensLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.opens
 }
 
 // readsLeft returns the count of reads that still fail.
@@ -865,4 +894,37 @@ var _ = Describe("Repair of a part that does not read", func() {
 			Expect(r.failures()).To(BeEmpty())
 		},
 	)
+
+	It("Should not list a part whose first open fails and whose second open passes",
+		func(ctx SpecContext) {
+			r.close(ctx)
+			r.failOpens(partFile, 1)
+			Expect(repair(ctx, func(cesium.Report) bool {
+				Fail("a repair of a root that opens asks")
+				return false
+			})).To(SatisfyAll(
+				HaveField("BadParts", BeEmpty()),
+				HaveField("Repaired", BeFalse()),
+			))
+			Expect(r.opensLeft()).To(BeZero())
+		},
+	)
+
+	It("Should set aside a part whose two opens fail, with the open error as the "+
+		"reason", func(ctx SpecContext) {
+		r.close(ctx)
+		files := snapshotFS(r.FS)
+		r.failOpens(partFile, 2)
+		rep := MustSucceed(repair(ctx, func(cesium.Report) bool { return true }))
+		Expect(r.opensLeft()).To(BeZero())
+		Expect(rep.Repaired).To(BeTrue())
+		Expect(rep.BadParts).To(ConsistOf(SatisfyAll(
+			HaveField("ID", uint64(1)),
+			HaveField("Name", partFile+".damaged"),
+			HaveField("Reason", ContainSubstring(errPartOpen.Error())),
+		)))
+		Expect(snapshotFS(r.FS)).To(
+			HaveKeyWithValue(partFile+".damaged", files[partFile]),
+		)
+	})
 })
