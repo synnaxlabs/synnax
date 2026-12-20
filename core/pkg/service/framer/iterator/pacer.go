@@ -744,7 +744,7 @@ func (p *pacer) leadChunks(
 // emit sends fr, kept to the requested calculations, and sets sent when it holds
 // samples.
 func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error) error {
-	fr = fr.KeepTimed(p.keep, p.untimed)
+	fr = fr.KeepTimed(p.keep, p.untimed, nil)
 	if fr.Count() == 0 {
 		return nil
 	}
@@ -951,7 +951,7 @@ func (p *pacer) calculate(ctx context.Context, fr framer.Frame) (framer.Frame, e
 		}
 		p.held = telem.TimeStampMax
 	}
-	out := fr.KeepTimed(p.keep, nil)
+	out := fr.KeepTimed(p.keep, nil, nil)
 	if p.pass.from < p.pass.start {
 		_, out = split(out, p.pass.start)
 	}

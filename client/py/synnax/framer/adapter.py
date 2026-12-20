@@ -61,6 +61,9 @@ class ReadFrameAdapter:
     _columns: dict[channel.Key, channel.Lookup]
     # _paired holds the channels whose samples pair with the time of their clock.
     _paired: set[channel.Key]
+    # _clocks holds the clock of each read channel: its index, or its own key for an
+    # index.
+    _clocks: set[channel.Key]
     _rank: dict[channel.Key | str, int]
     retriever: Retriever
     keys: list[channel.Key]
@@ -90,6 +93,7 @@ class ReadFrameAdapter:
         self._names = {}
         self._columns = {}
         self._paired = set()
+        self._clocks = set()
         self._rank = {}
         self.keys = []
         self.codec = Codec()
@@ -125,6 +129,7 @@ class ReadFrameAdapter:
             for ch, ref in zip(found, lookups, strict=True)
         }
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
+        self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
         # An added index is keyed by key when its name is the text of another column.
         added = [ch for ch in fetched if ch.key not in self._columns]
@@ -164,7 +169,8 @@ class ReadFrameAdapter:
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
-        its last series), and the time series of each clock that a kept series names.
+        its last series), and the time series of each clock of a read channel, so a
+        frame that holds only time still times the samples of an earlier frame.
         When any channel was requested by path, the frame is keyed by the lookup that
         names each requested channel, and by name for each index that the adapter adds,
         or by key when another column has that name.
@@ -175,7 +181,8 @@ class ReadFrameAdapter:
             ((k, s) for k, s in fr.items() if k in self._rank),
             key=lambda item: self._rank[item[0]],
         )
-        named = {s.clock for _, s in items if s.clock != 0}
+        # A channel read across a change of its index holds series on its old clock too.
+        named = self._clocks | {s.clock for _, s in items if s.clock != 0}
         times = [
             s
             for k, s in fr.items()

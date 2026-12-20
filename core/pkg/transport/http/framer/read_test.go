@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -243,6 +244,61 @@ var _ = Describe("Read", func() {
 				Expect(stamps.AlignmentBounds()).To(Equal(values.AlignmentBounds()))
 			},
 		)
+
+		It("Should encode in each record only the time series that a requested "+
+			"series of the record names", func(ctx SpecContext) {
+			fastIndex, fast := createIndexed(ctx, telem.Float32T)
+			slowIndex, slow := createIndexed(ctx, telem.Float32T)
+			write(
+				ctx,
+				fastIndex,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4),
+				fast,
+				telem.NewSeriesV[float32](1, 2, 3, 4),
+			)
+			write(
+				ctx,
+				slowIndex,
+				telem.NewSeriesSecondsTSV(1, 4),
+				slow,
+				telem.NewSeriesV[float32](5, 6),
+			)
+			channels := slices.Concat(fast, slow)
+			res := response(
+				channels,
+				[]svcchannel.Channel{fastIndex, slowIndex},
+				svcframer.IteratorConfig{ChunkSize: 2},
+			)
+			data, terminator := splitRecords(
+				MustSucceed(encode(ctx, frameEncoder, res)),
+			)
+			Expect(terminator).To(BeEmpty())
+			Expect(len(data)).To(BeNumerically(">", 1))
+			requested := set.New(svcchannel.KeysFromChannels(channels)...)
+			c := codec.NewStatic(
+				svcchannel.KeysFromChannels(channels),
+				[]telem.DataType{telem.Float32T, telem.Float32T},
+			)
+			var times int
+			for _, record := range data {
+				fr := MustSucceed(c.Decode(record))
+				named := make(set.Set[uint32])
+				for key, s := range fr.Entries() {
+					if requested.Contains(key) {
+						named.Add(s.Clock)
+					}
+				}
+				for key, s := range fr.Entries() {
+					if requested.Contains(key) {
+						continue
+					}
+					times++
+					Expect(s.Clock).To(Equal(uint32(key)))
+					Expect(named.Contains(uint32(key))).To(BeTrue())
+				}
+			}
+			Expect(times).To(BeNumerically(">", 0))
+		})
 
 		It("Should encode the alignment multiples of a limited read", func(
 			ctx SpecContext,

@@ -31,6 +31,15 @@ const benchWindow = 32
 func openFreeStreamer(
 	b *testing.B,
 ) (confluence.Inlet[relay.Response], confluence.Outlet[relay.Response]) {
+	return openStreamer(b, channel.NewKey(node.KeyFree, 1))
+}
+
+// openStreamer runs a relay and returns its write inlet and the outlet of a streamer on
+// key, past its open ack.
+func openStreamer(
+	b *testing.B,
+	key channel.Key,
+) (confluence.Inlet[relay.Response], confluence.Outlet[relay.Response]) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
 	writes := confluence.NewStream[relay.Response](benchWindow)
@@ -40,7 +49,7 @@ func openFreeStreamer(
 	}))
 	stopRelay := xtestutil.GoRun(b.Context(), r.Run)
 	streamer := xtestutil.MustSucceed(r.NewStreamer(relay.StreamerConfig{
-		Keys:        channel.Keys{channel.NewKey(node.KeyFree, 1)},
+		Keys:        channel.Keys{key},
 		SendOpenAck: new(true),
 	}))
 	sCtx, cancel := signal.WithCancel(b.Context())
@@ -87,4 +96,36 @@ func BenchmarkFreeWrite(b *testing.B) {
 			}
 		}
 	})
+}
+
+// BenchmarkTimedWrite measures a write of data and the stamps of its clock to a
+// streamer of the data. Plain streams the stamps with the writer of the clock, and
+// Repeats with a writer of the data alone, which repeats stamps that the writer of the
+// clock streams.
+func BenchmarkTimedWrite(b *testing.B) {
+	var (
+		clock  = channel.NewKey(node.KeyFree, 1)
+		data   = channel.NewKey(node.KeyFree, 2)
+		values = telem.NewSeriesV[int64](1)
+		stamps = telem.NewSeriesSecondsTSV(1)
+	)
+	values.Clock, stamps.Clock = uint32(clock), uint32(clock)
+	fr := frame.NewMulti(channel.Keys{data, clock}, []telem.Series{values, stamps})
+	for _, write := range []struct {
+		name string
+		res  relay.Response
+	}{
+		{name: "Plain", res: relay.Response{Frame: fr}},
+		{name: "Repeats", res: relay.Response{Frame: fr, Repeats: channel.Keys{clock}}},
+	} {
+		b.Run(write.name, func(b *testing.B) {
+			in, out := openStreamer(b, data)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				in.Inlet() <- write.res
+				<-out.Outlet()
+			}
+		})
+	}
 }
