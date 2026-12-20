@@ -194,8 +194,6 @@ const planMessage = (
     converts(fields[timeAt], timeChannel.dataType.toString());
   // The field whose channel is the index of the message.
   const index = timeAt < 0 || timeKeepsData ? undefined : fields[timeAt].key;
-  const storedIndex =
-    props?.index == null || taken.has(props.index) ? undefined : props.index;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
   const indexed =
@@ -249,7 +247,7 @@ const planMessage = (
   });
   const channels = Task.planReadChannels({
     planner,
-    props: props == null ? undefined : { index: storedIndex, channels: held },
+    props: props == null ? undefined : { channels: held },
     fields: planned,
     namePrefix: prefixOf(Task.ARRIVAL_NAME),
     indexKey: index ?? "",

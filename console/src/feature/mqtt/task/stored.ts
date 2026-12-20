@@ -73,8 +73,8 @@ const storedOf = ({
   for (const r of reads) {
     const key = readKey(r);
     const pointer = r.type === "plain" ? r.pointer : "";
-    read[key] ??= { index: r.index, channels: {} };
-    if (read[key].index === r.index) read[key].channels[pointer] ??= r.channel;
+    read[key] ??= { channels: {} };
+    read[key].channels[pointer] ??= r.channel;
   }
   const write: Record<string, channel.Key> = {};
   for (const w of writes) {
@@ -102,8 +102,8 @@ export const storedBrokerOf = (
 });
 
 /**
- * @returns the bindings of stored. A binding with no channel, a read with no index, and
- * a key that names no topic or tag are left out.
+ * @returns the bindings of stored. A binding with no channel and a key that names no
+ * topic or tag are left out.
  */
 export const bindingsOf = ({
   read,
@@ -111,20 +111,18 @@ export const bindingsOf = ({
   edge,
 }: StoredProperties): Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands"> => {
   const reads: mqtt.broker.Read[] = [];
-  for (const [key, { index, channels }] of Object.entries(read)) {
-    if (index == null || index === 0) continue;
+  for (const [key, { channels }] of Object.entries(read)) {
     const tag = parseTag(key);
     if (tag != null) {
       const ch = channels[""] ?? Object.values(channels)[0] ?? 0;
-      if (ch !== 0) reads.push({ type: "sparkplug", ...tag, index, channel: ch });
+      if (ch !== 0) reads.push({ type: "sparkplug", ...tag, channel: ch });
       continue;
     }
     const plain = parsePlain(key);
     if (plain == null) continue;
     const [topic, message] = plain;
     for (const [pointer, ch] of Object.entries(channels))
-      if (ch !== 0)
-        reads.push({ type: "plain", topic, message, pointer, index, channel: ch });
+      if (ch !== 0) reads.push({ type: "plain", topic, message, pointer, channel: ch });
   }
   const writes: mqtt.broker.Write[] = [];
   for (const [key, ch] of Object.entries(write)) {
@@ -186,8 +184,8 @@ type Bindings = Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands">;
 /**
  * @returns the bindings that a broker that stores fresh holds after a deploy changes
  * its channels from before to after. The reads of each topic and message, or tag, that
- * the deploy leaves alone stay as fresh holds them, because the task forms keep one
- * index for each.
+ * the deploy leaves alone stay as fresh holds them, as another deploy can have changed
+ * them.
  */
 const nextBindings = (
   fresh: Bindings,

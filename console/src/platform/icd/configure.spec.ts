@@ -348,7 +348,7 @@ describe("planMessage", () => {
         () => undefined,
       ),
     );
-    expect(first.channels.props?.index).toBe(index.key);
+    expect(first.channels.index).toBe(index.key);
   });
 
   it("should name a new index after its index field", async () => {
@@ -513,7 +513,7 @@ describe("planMessage", () => {
     const plan = await planMessage(
       bound,
       prefix,
-      { index: 0, channels: { "/state": shared.key } },
+      { channels: { "/state": shared.key } },
       new Set([shared.key]),
     );
     await ICD.applyMessage(client, bound, plan);
@@ -523,28 +523,6 @@ describe("planMessage", () => {
     expect(mode).toBe(own.key);
     expect(state).not.toBe(0);
     expect(state).not.toBe(shared.key);
-  });
-
-  it("should leave a stored index that another message writes", async () => {
-    const prefix = uniqueName("src");
-    const index = await createIndex(`${prefix}_time`);
-    const temp = await client.channels.create({
-      name: `${prefix}_temp`,
-      dataType: "float64",
-      index: index.key,
-    });
-    const bound = createBound({ flow: 0 });
-    const plan = await planMessage(
-      bound,
-      prefix,
-      { index: index.key, channels: {} },
-      new Set([temp.key]),
-    );
-    await ICD.applyMessage(client, bound, plan);
-    const [{ channel }] = bound.source.messages[0].bindings;
-    const flow = await client.channels.retrieve(channel);
-    expect(flow.index).not.toBe(0);
-    expect(flow.index).not.toBe(index.key);
   });
 
   describe("a time field", () => {
@@ -605,7 +583,6 @@ describe("planMessage", () => {
         index.key,
       );
       const { read, plan } = await deploy(rebind(bound), prefix, {
-        index: index.key,
         channels: { "/temp": temp.key },
       });
       expect(read.time).toBe(t2.key);
@@ -662,7 +639,6 @@ describe("planMessage", () => {
         ["t1"],
       );
       const { read, plan } = await deploy(bound, prefix, {
-        index: index.key,
         channels: { "/temp": temp.key },
       });
       expect(read.time).toBeUndefined();
@@ -686,7 +662,6 @@ describe("planMessage", () => {
         ["t1"],
       );
       const { read, plan } = await deploy(bound, prefix, {
-        index: index.key,
         channels: { "/ts": stamp.key, "/temp": temp.key },
       });
       expect(read.bindings.map(({ channel }) => channel)).toEqual([
@@ -727,7 +702,6 @@ describe("planMessage", () => {
       );
       const sentAt = bound.fields[1];
       const { read, plan } = await deploy(rebind(bound), prefix, {
-        index: index.key,
         channels: { "/temp": temp.key, "/sent_at": index.key },
       });
       expect(read.time).toBe(bound.fields[2].key);
@@ -749,7 +723,6 @@ describe("planMessage", () => {
       ]);
       const sentAt = bound.fields[1];
       const { read } = await deploy(rebind(bound), prefix, {
-        index: index.key,
         channels: { "/temp": temp.key, "/sent_at": index.key },
       });
       expect(read.time).toBeUndefined();
@@ -776,7 +749,6 @@ describe("planMessage", () => {
       read.bindings = read.bindings.filter(({ field }) => field !== t2.key);
       bound.source.messages[0] = ICD.withTime(read, t2.key, index.key);
       const { read: deployed, plan } = await deploy(rebind(bound), prefix, {
-        index: index.key,
         channels: { "/temp": temp.key },
       });
       expect(deployed.time).toBe(t2.key);
