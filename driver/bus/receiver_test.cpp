@@ -33,7 +33,9 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/receiver.h"
+#include "driver/bus/tasks.h"
 #include "driver/codec/framing/framing.h"
+#include "driver/common/common.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
 #include "driver/transport/errors.h"
@@ -1061,6 +1063,29 @@ TEST(Receiver, ListsChannelsOfEachEntry) {
         (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
     );
     ASSERT_EQ(r.indexes(), (std::vector<synnax::channel::Key>{1, 4}));
+}
+
+/// @brief it should open the writer of the source on the bound channels and the index
+/// channels of the entries, timed by one group for each index.
+TEST(Source, WritesBoundChannelsAndIndexes) {
+    for (const bool disabled: {false, true}) {
+        const auto a = lines("A", 2, 1, "first");
+        const auto b = lines("B", 3, 4, "second");
+        auto r = ASSERT_NIL_P(receiver(
+            {a.entry(), b.entry()},
+            {a.ic, b.ic},
+            merged(a.channels, b.channels),
+            false
+        ));
+        const Source src(nullptr, nullptr, std::move(r), {}, disabled);
+        const auto cfg = src.writer_config();
+        ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 3, 1, 4}));
+        ASSERT_EQ(
+            cfg.time_groups,
+            (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
+        );
+        ASSERT_EQ(cfg.mode, common::data_saving_writer_mode(disabled));
+    }
 }
 
 /// @brief it should give each line to the entry whose message has the longest prefix
