@@ -28,10 +28,13 @@ import (
 
 const readIndex = 100
 
-// benchmarkRead ingests one series of samples for each of readers channels per cycle,
-// fires one on node per channel when fire is true, and clears the reads. When indexed,
-// the channels share one index, and each cycle also ingests one time series on it.
-func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
+// newReadSources returns a state that holds readers channels, with one on node that
+// reads each. When indexed, the channels share one index.
+func newReadSources(
+	b *testing.B,
+	readers int,
+	indexed bool,
+) (*channels.ProgramState, []rnode.Node, uint32) {
 	b.Helper()
 	ctx := context.Background()
 	var (
@@ -94,22 +97,36 @@ func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
 			b.Fatal(err)
 		}
 	}
-	data := make([]float32, samples)
-	stamps := make([]telem.TimeStamp, samples)
+	return s, sources, index
+}
+
+// newReadFrame returns a frame with one series of samples for each of readers
+// channels, and one time series on index when index is not zero.
+func newReadFrame(readers, samples int, index uint32) telem.Frame[uint32] {
 	fr := telem.Frame[uint32]{}
 	for i := range readers {
-		ser := telem.NewSeries(data)
+		ser := telem.NewSeries(make([]float32, samples))
 		ser.Clock = index
 		fr = fr.Append(uint32(i+1), ser)
 	}
-	if indexed {
-		ser := telem.NewSeries(stamps)
+	if index != 0 {
+		ser := telem.NewSeries(make([]telem.TimeStamp, samples))
 		ser.Clock = index
-		fr = fr.Append(readIndex, ser)
+		fr = fr.Append(index, ser)
 	}
+	return fr
+}
+
+// benchmarkRead ingests one series of samples for each of readers channels per cycle,
+// fires one on node per channel when fire is true, and clears the reads. When indexed,
+// the channels share one index, and each cycle also ingests one time series on it.
+func benchmarkRead(b *testing.B, readers, samples int, indexed, fire bool) {
+	b.Helper()
+	s, sources, index := newReadSources(b, readers, indexed)
+	fr := newReadFrame(readers, samples, index)
 	var emitted int
 	nodeCtx := rnode.Context{
-		Context:       ctx,
+		Context:       context.Background(),
 		ReserveStamps: stltest.ReserveStamps(0),
 		MarkChanged:   func(int) { emitted++ },
 		ReportError:   func(err error) { b.Fatal(err) },
