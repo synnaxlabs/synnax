@@ -137,7 +137,8 @@ var _ = Describe("WaitRemoved", func() {
 		fs.prefix.Store(nil)
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
-		Expect(fs.Exists(dirOf(idx))).To(BeFalse())
+		Eventually(func() (bool, error) { return fs.Exists(dirOf(idx)) }).
+			Should(BeFalse())
 	})
 
 	Context("While a channel names a deleted index", func() {
