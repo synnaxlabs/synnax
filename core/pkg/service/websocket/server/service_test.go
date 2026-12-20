@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -32,6 +33,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -286,6 +288,151 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, uuid.New(), set([]string{"name"}, "Feed"))).
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *server.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key server.Key, a server.Action) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the server tables", func() {
+			Expect(
+				server.HashedTables(),
+			).To(ConsistOf("websocket_server", "certificate", "secret"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection",
+			func(ctx SpecContext, a server.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("host", set([]string{"address", "host"}, "other.example.com")),
+			Entry(
+				"transport",
+				set([]string{"transport"}, map[string]any{"type": "plaintext"}),
+			),
+			Entry("path", set([]string{"path"}, "/v2")),
+			Entry(
+				"query",
+				set(
+					[]string{"query"},
+					[]http.QueryParam{{Parameter: "unit", Value: "psi"}},
+				),
+			),
+			Entry(
+				"headers",
+				set([]string{"headers"}, []http.Header{{Name: "X-Line", Value: "2"}}),
+			),
+			Entry("message size limit", set([]string{"max_message_size"}, 1024)),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that leaves the connection",
+			func(ctx SpecContext, a server.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry(
+				"the channels of reads",
+				set(
+					[]string{"reads"},
+					map[string]server.ReadChannels{"entry#message": {}},
+				),
+			),
+			Entry(
+				"the channels of writes",
+				set(
+					[]string{"writes"},
+					map[string]server.WriteChannel{"target#cmd": {}},
+				),
+			),
+		)
+
+		It("Should not change when the server moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, set([]string{"group"}, g.Key))
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
+		})
+
+		It(
+			"Should change with a new value of the secret that it logs in with, and not "+
+				"with a rename of the secret",
+			func(ctx SpecContext) {
+				s := newServer()
+				key := createSecret(ctx)
+				s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: key}}
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				before := hash(ctx, &s.Key)
+				Expect(secrets.NewWriter(tx).Rename(ctx, key, "Login")).To(Succeed())
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+				MustSucceed(
+					secrets.NewWriter(tx).Apply(ctx, key, secret.NewReplaceValueAction(
+						secret.ReplaceValuePayload{Value: "hunter3"},
+					)),
+				)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+		)
+
+		It("Should change with a new chain of the certificate that it trusts", func(
+			ctx SpecContext,
+		) {
+			pem, _ := certtestutil.NewPair()
+			next, _ := certtestutil.NewPair()
+			c := certificate.Certificate{Variant: certificate.StoredCertificate{
+				Name: "Server CA",
+				Pem:  pem,
+			}}
+			Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
+			s := newServer()
+			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{
+						Certificate: c.Base().Key,
+					},
+				},
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			before := hash(ctx, &s.Key)
+			MustSucceed(certs.NewWriter(tx).Apply(
+				ctx,
+				c.Base().Key,
+				certificate.NewReplacePemAction(
+					certificate.ReplacePemPayload{Pem: next},
+				),
+			))
+			Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
 		})
 	})
 

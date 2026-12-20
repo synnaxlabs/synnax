@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/can"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
@@ -27,8 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	legacydevicev2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -41,21 +38,11 @@ var _ = Describe("Cutover", func() {
 	var (
 		n        testutil.Node
 		services bustestutil.Services
-		racks    *rack.Service
 		devices  *device.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
 		services = bustestutil.OpenServices(ctx, n)
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
-		racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         n.DB,
-			HostKey:    1,
-			Status:     services.Status,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, n.DB, roles)),
-			// No Driver reports for the rack, so a check would overwrite statuses.
-			HealthCheckInterval: telem.Hour,
-		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     n.DB,
 			Status: services.Status,
@@ -77,7 +64,7 @@ var _ = Describe("Cutover", func() {
 		GinkgoHelper()
 		dev := device.Device{
 			Key:        key,
-			Rack:       racks.EmbeddedKey,
+			Rack:       services.Rack.EmbeddedKey,
 			Location:   "can1",
 			Make:       "can",
 			Model:      "can",
@@ -130,7 +117,7 @@ var _ = Describe("Cutover", func() {
 		svc := open(ctx)
 		Expect(retrieve(ctx, svc, key)).To(Equal(canbus.Bus{
 			Key:  key,
-			Rack: racks.EmbeddedKey,
+			Rack: services.Rack.EmbeddedKey,
 			Name: "Engine bus",
 			Adapter: canbus.Adapter{
 				Variant: canbus.SocketcanAdapter{Interface: "can1"},
@@ -238,7 +225,10 @@ var _ = Describe("Cutover", func() {
 	It("Should warn that a device in a group leaves it", func(ctx SpecContext) {
 		key := uuid.New()
 		dev := create(ctx, key.String(), map[string]any{"port": "can0"})
-		g := group.Group{Name: "Buses", Parent: new(racks.EmbeddedKey.ResourceID())}
+		g := group.Group{
+			Name:   "Buses",
+			Parent: new(services.Rack.EmbeddedKey.ResourceID()),
+		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return services.Group.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
@@ -266,7 +256,7 @@ var _ = Describe("Cutover", func() {
 	It("Should leave the devices of other makes", func(ctx SpecContext) {
 		dev := device.Device{
 			Key:        uuid.New().String(),
-			Rack:       racks.EmbeddedKey,
+			Rack:       services.Rack.EmbeddedKey,
 			Location:   "/dev/ttyUSB0",
 			Make:       "serial",
 			Model:      "serial",

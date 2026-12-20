@@ -9,7 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, deep } from "@synnaxlabs/x";
+import { color, DataType, deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -77,7 +77,7 @@ describe("Segmented form", () => {
           states: [
             contents,
             schematic.stateBindingZ.parse({
-              key: "rate",
+              key: "flow",
               source: { type: "local", value: 5 },
             }),
           ],
@@ -96,7 +96,7 @@ describe("Segmented form", () => {
           [
             contents,
             {
-              key: "rate",
+              key: "flow",
               source: { type: "local", value: -4 },
               bounds: { upper },
             },
@@ -107,11 +107,48 @@ describe("Segmented form", () => {
       expect(value(path.states)).toEqual([
         contents,
         schematic.stateBindingZ.parse({
-          key: "rate",
+          key: "flow",
           source: { type: "local", value: -4 },
         }),
       ]);
       expect(field).toHaveProperty("value", "100");
+    },
+  );
+
+  it.each([
+    { dataType: DataType.BOOLEAN, rated: false },
+    { dataType: DataType.UINT8, rated: false },
+    { dataType: DataType.FLOAT32, rated: true },
+  ])(
+    "should show a nominal rate for a $dataType channel = $rated",
+    async ({ dataType, rated }) => {
+      const client = createTestClient();
+      const { key, name } = await client.channels.create({
+        name: `form_${id.create()}`,
+        dataType,
+        virtual: true,
+      });
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const { findByText, queryByLabelText, queryByText } = await renderFormSuspended(
+        <Pipe.spec.Form tab="telemetry" />,
+        {
+          ...CONFIG,
+          states: [
+            schematic.stateBindingZ.parse({
+              key: "flow",
+              source: { type: "channel", key },
+              bounds: { lower: 0, upper: 8 },
+            }),
+          ],
+        },
+        Pipe.spec.configZ,
+        wrapper,
+      );
+      await findByText(name);
+      await waitFor(() => {
+        expect(queryByLabelText("Nominal") != null).toBe(rated);
+        expect(queryByText("Reset") != null).toBe(rated);
+      });
     },
   );
 

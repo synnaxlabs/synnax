@@ -60,19 +60,11 @@ describe("Select.byKey", () => {
     expect(Select.byKey(record, "a")).toBe(A);
   });
 
-  it("falls back to the default key when key is null", () => {
-    expect(Select.byKey(record, null, "b")).toBe(B);
+  it("returns undefined when key is null", () => {
+    expect(Select.byKey(record, null)).toBeUndefined();
   });
 
-  it("prefers the explicit key over the default key", () => {
-    expect(Select.byKey(record, "a", "b")).toBe(A);
-  });
-
-  it("returns undefined when both key and default are null", () => {
-    expect(Select.byKey(record, null, null)).toBeUndefined();
-  });
-
-  it("returns undefined when key is undefined and no default is given", () => {
+  it("returns undefined when key is undefined", () => {
     expect(Select.byKey(record)).toBeUndefined();
   });
 

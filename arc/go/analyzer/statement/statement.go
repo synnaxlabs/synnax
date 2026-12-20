@@ -873,9 +873,27 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 func analyzeCondition(ctx context.Context[parser.IExpressionContext]) {
 	expression.Analyze(ctx)
 	t := atypes.InferFromExpression(ctx)
+	if rejectSeriesCondition(ctx, t) {
+		return
+	}
 	if d, ok := expression.TruthyCondition(ctx.AST, ctx.AST, t); ok {
 		ctx.Diagnostics.Add(d)
 	}
+}
+
+// rejectSeriesCondition reports whether the condition of type t is a series, and adds
+// a diagnostic when it is. A series has no truth value of its own.
+func rejectSeriesCondition(
+	ctx context.Context[parser.IExpressionContext],
+	t types.Type,
+) bool {
+	if t.UnwrapChan().Kind != types.KindSeries {
+		return false
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		ctx.AST, "type mismatch: a condition must be a bool, got %s", t,
+	))
+	return true
 }
 
 func analyzeIfStatement(ctx context.Context[parser.IIfStatementContext]) {
@@ -930,7 +948,9 @@ func analyzeForStatement(ctx context.Context[parser.IForStatementContext]) {
 	case hasDeclare && len(idents) == 1:
 		analyzeForSingleIdent(loopCtx, clause, idents[0], expr)
 	case expr != nil:
-		expression.Analyze(loopCtx.Child(expr))
+		condCtx := loopCtx.Child(expr)
+		expression.Analyze(condCtx)
+		rejectSeriesCondition(condCtx, atypes.InferFromExpression(condCtx))
 	}
 
 	if block := ctx.AST.Block(); block != nil {
@@ -1999,6 +2019,9 @@ func collectStatementReturnTypes(
 		_, returnTypes := getIfStatementReturnTypes(ctx.Child(ctx.AST.IfStatement()))
 		return returnTypes
 
+	case ctx.AST.ForStatement() != nil:
+		return getForStatementReturnTypes(ctx.Child(ctx.AST.ForStatement()))
+
 	default:
 		return []types.Type{}
 	}
@@ -2039,6 +2062,7 @@ func getIfStatementReturnTypes(
 func getBlockReturnTypes(
 	ctx context.Context[parser.IBlockContext],
 ) (bool, []types.Type) {
+	ctx = withChildScope(ctx)
 	var returnTypes []types.Type
 	for _, stmt := range ctx.AST.AllStatement() {
 		stmtTypes := collectStatementReturnTypes(ctx.Child(stmt))
@@ -2049,6 +2073,29 @@ func getBlockReturnTypes(
 		}
 	}
 	return len(returnTypes) > 0, returnTypes
+}
+
+// getForStatementReturnTypes extracts all return types from the body of a for loop.
+func getForStatementReturnTypes(
+	ctx context.Context[parser.IForStatementContext],
+) []types.Type {
+	block := ctx.AST.Block()
+	if block == nil {
+		return nil
+	}
+	_, returnTypes := getBlockReturnTypes(withChildScope(ctx).Child(block))
+	return returnTypes
+}
+
+// withChildScope returns ctx in the scope that analysis gave its AST, so a return reads
+// the variables that the scope declares. It returns ctx unchanged when there is none.
+func withChildScope[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+) context.Context[T] {
+	if scope, err := ctx.Scope.GetChildByParserRule(ctx.AST); err == nil {
+		return ctx.WithScope(scope)
+	}
+	return ctx
 }
 
 // unifyReturnTypes unifies multiple return types to find the smallest reasonable common

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -250,6 +251,75 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, uuid.New(), set([]string{"name"}, "Chassis bus"))).
 				To(MatchError(query.ErrNotFound))
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *bus.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key bus.Key, a bus.Action) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the bus table", func() {
+			Expect(bus.HashedTables()).To(ConsistOf("can_bus"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection",
+			func(ctx SpecContext, a bus.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry(
+				"adapter",
+				set(
+					[]string{"adapter"},
+					map[string]any{"backend": "socketcan", "interface": "can1"},
+				),
+			),
+			Entry("bitrate", set([]string{"bitrate"}, 1000000)),
+			Entry(
+				"CAN FD",
+				set([]string{"fd"}, map[string]any{"data_bitrate": 5000000}),
+			),
+			Entry("listen-only", set([]string{"listen_only"}, true)),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that leaves the connection",
+			func(ctx SpecContext, a bus.Action) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, a)
+				Expect(hash(ctx, &s.Key)).To(Equal(before))
+			},
+			Entry("a rename", set([]string{"name"}, "Renamed")),
+			Entry(
+				"the channels of reads",
+				set(
+					[]string{"reads"},
+					map[string]bus.ReadChannels{"entry#message": {}},
+				),
+			),
+			Entry(
+				"the channels of writes",
+				set([]string{"writes"}, map[string]bus.WriteChannel{"target#cmd": {}}),
+			),
+		)
+
+		It("Should hash no bus and a missing bus alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
 		})
 	})
 

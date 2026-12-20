@@ -98,15 +98,6 @@ class CalcTypeCascade(ConsoleCase):
             }
         )
 
-    def _read_calc(
-        self, streamer: sy.Streamer, calc_label: str, timeout: float = 5
-    ) -> float | None:
-        calc_ch = self.client.channels.retrieve(self.calcs[calc_label])
-        result = streamer.read(timeout=timeout)
-        if result is not None and len(result[calc_ch.key]) > 0:
-            return to_float(result[calc_ch.key][0])
-        return None
-
     def _get_data_type(self, calc_label: str) -> sy.DataType:
         fresh = self.synnax_connection.create_client()
         try:

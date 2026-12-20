@@ -117,6 +117,12 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				// A Commit does not log, so the loop syncs each time the writer asks.
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 				if switchedTo(fs, nextLog) {
 					nextLog = awaitNextLog(fs, nextLog)
 				}

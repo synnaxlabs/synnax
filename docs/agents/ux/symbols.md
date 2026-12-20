@@ -83,10 +83,13 @@
 ## Live lines
 
 - A line with no source keeps its static look. In Telemetry, set a state to a local
-  value or read it from a channel. Tubes show State and Rate together before Contents.
-  State on alone moves the marks at nominal speed. Rate alone sets speed and direction.
-  With both, State off stops the marks. A capillary takes Contents only. Vacuum, power,
-  electric signal and connection take Rate. Data takes Messages.
+  value or read it from a channel. Tubes take Flow and Contents, and a capillary takes
+  Contents only. Vacuum, power, electric signal, and connection take Flow. Data takes
+  Messages.
+- One channel drives the flow of a line, and its data type decides what the line shows.
+  A boolean or uint8 channel is a state: on moves the marks at nominal speed, and the
+  form shows no nominal rate. Any other channel, or a local value, is a rate that sets
+  speed and direction. A line whose channel type is not known shows the unknown badge.
 - A line shows its medium. Liquid tints the bore at 10% at rest and 40% while it moves.
   Gas and two phase tint it at 35% and 65% of those values. Empty clears the bore and
   stops motion. The tint eases between values over 250 ms.
@@ -202,6 +205,26 @@
   state, because gray would replace that color. Filled and empty show open and shut,
   running and stopped, or on and off. The stale and unknown badges show lost data. A
   part that never takes the user's color, such as a lamp, may rest in gray.
+
+## Readouts
+
+- A valve that reads a channel shows its state in a readout, such as Open or Closed. A
+  pump or compressor that reads a rate shows the rate. The readout is the box and the
+  text of a value symbol, never a look of its own.
+- The word is the name of the entry that fills the body, from the same reading and the
+  same match, so the two never disagree. With no data the box is blank, never Closed,
+  and the symbol's one badge shows that the data is lost. A reading that matches no
+  entry shows as its number.
+- A readout starts on the side of the body away from the actuator, and it turns with the
+  symbol. A person drags it to another side, as a label, and it then stays on that side.
+  A drop on the start side lets it turn with the symbol again.
+- It shows by default, and Show readout on the Telemetry tab hides it. A pump sets its
+  units, precision, and notation there too. A symbol with no channel, a local state, or
+  only a command has no reading, so it shows no readout. An on/off pump shows none: its
+  motion shows its state.
+- The box holds Open and Closed at one width, so it stays still when the valve moves.
+- Lines do not route around a readout, because its width can change with live data.
+- The rotate button of a selected symbol keeps clear of its label and its readout.
 
 ## Sensors
 

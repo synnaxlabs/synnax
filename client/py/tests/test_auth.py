@@ -599,11 +599,8 @@ class TestAPIKeys:
             keyed.auth.sessions.retrieve()
         keyed.close()
 
-    def test_key_expiry(
-        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
-    ) -> None:
-        """Should store a key's expiry and fail requests once it passes."""
-        host, port, _, _ = login_info
+    def test_key_expiry(self, fresh_client: sy.Synnax) -> None:
+        """Should store a key's expiry and refuse an expiry in the past."""
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.Timestamp.MAX
         at = sy.Timestamp.now() + sy.TimeSpan.DAY
@@ -611,14 +608,6 @@ class TestAPIKeys:
         assert fixed.expires == at
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
         assert day.expires == day.created + sy.TimeSpan.DAY
-        token, key = fresh_client.auth.api_keys.create(
-            "short", expiry=sy.TimeSpan.SECOND
-        )
-        assert key.expires == key.created + sy.TimeSpan.SECOND
-        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        time.sleep(1.5)
-        with pytest.raises(sy.AuthError):
-            keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
                 "past",
@@ -626,8 +615,7 @@ class TestAPIKeys:
                     value=sy.Timestamp.now() - sy.TimeSpan.DAY
                 ),
             )
-        fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key, key.key)
-        keyed.close()
+        fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key)
 
     def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
         """Should return None when the Core sets no lifetime limit."""

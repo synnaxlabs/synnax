@@ -242,13 +242,6 @@ class Overview(Surface):
             state="visible", timeout=5000
         )
 
-    def close_csv_download_modal(self) -> None:
-        close_btn = self.layout.page.locator("button:has(svg.lyra-icon--close)").first
-        close_btn.click(timeout=2000)
-        self.layout.page.get_by_text("Download data for").wait_for(
-            state="hidden", timeout=5000
-        )
-
     def download_csv(self, range_name: str, *, channel: str) -> str:
         """Download CSV data for a range with specified channel.
 
@@ -465,29 +458,6 @@ class Overview(Surface):
         item = self.get_child_range(name)
         item.wait_for(state="visible", timeout=5000)
         self.ctx_menu.action(item, "Stop")
-
-    def favorite_child_range(self, name: str) -> None:
-        """Favorite a child range from the Child Ranges section via context
-        menu.
-
-        :param name: The name of the child range to favorite.
-        """
-        item = self.get_child_range(name)
-        if self._open_favorite_menu(item):
-            self._click_visible_option(UNFAVORITE_ACTIONS)
-            self.ctx_menu.open_on(item)
-        self._click_visible_option(FAVORITE_ACTIONS)
-
-    def unfavorite_child_range(self, name: str) -> None:
-        """Unfavorite a child range from the Child Ranges section via context
-        menu.
-
-        :param name: The name of the child range to unfavorite.
-        """
-        item = self.get_child_range(name)
-        item.wait_for(state="visible", timeout=5000)
-        self._ctx_action_any(item, UNFAVORITE_ACTIONS)
-        self.toolbar.wait_for_removed(name, group="Favorites")
 
     def child_range_exists(self, name: str) -> bool:
         """Check if a child range exists in the Child Ranges section."""

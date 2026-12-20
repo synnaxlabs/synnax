@@ -84,6 +84,14 @@ func (db *DB) Handoff(
 	}
 	for {
 		err := handoff(ctx, from, to, old, next, keys)
+		if f, ok := errors.AsType[flightError](err); ok {
+			select {
+			case <-f.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
+		}
 		if !errors.Is(err, state.ErrStampsNotDurable) {
 			return err
 		}
@@ -96,9 +104,15 @@ func (db *DB) Handoff(
 	}
 }
 
+// flightError is the error of a handoff that has to wait for a sync of one of its
+// groups, which needs both locks free.
+type flightError struct{ done <-chan struct{} }
+
+func (flightError) Error() string { return "a sync of the writer is in progress" }
+
 // handoff moves keys from old, a group of from, to next, a group of to, with the locks
-// of both writers held. It returns an error that wraps state.ErrStampsNotDurable, and
-// moves nothing, while the move has to wait for stamps, which needs both locks free.
+// of both writers held. It returns an error that wraps state.ErrStampsNotDurable, or a
+// flightError, and moves nothing, while the move has to wait for stamps or a sync.
 func handoff(
 	ctx context.Context,
 	from, to *Writer,
@@ -125,6 +139,11 @@ func handoff(
 	moved, whole := old.movable(next, keys)
 	if len(moved) == 0 {
 		return nil
+	}
+	for _, g := range []*logWriter{old, next} {
+		if g.flight != nil {
+			return flightError{done: g.flight.done}
+		}
 	}
 	if err := timeOfHandoff(old, next, moved[0].ch.Key); err != nil {
 		return err
