@@ -520,12 +520,23 @@ func storedSeconds(ctx context.Context, db *cesium.DB) (int64, error) {
 func steadyDisk(ctx context.Context, count int64, clean bool) *fault.FS {
 	GinkgoHelper()
 	var (
-		disk  = MustSucceed(fault.New(fault.Config{}))
-		e     = newSteadyExecutor()
-		db    = MustSucceed(openHeaderDB(ctx, disk, cesium.WithExecutor(e.run)))
+		disk = MustSucceed(fault.New(fault.Config{}))
+		e    = newSteadyExecutor()
+		// The fault of h never fires: it only shows when log 2 is ready.
+		h  = &headerFault{at: -1}
+		db = MustSucceed(openHeaderDB(
+			ctx,
+			headerFaultFS{FS: disk, h: h},
+			cesium.WithExecutor(e.run),
+		))
 		stop  = GoRun(ctx, db.Run)
 		acked int64
 	)
+	// Log 2 is ready, and the step that prepared it gave the DB its answer, before the
+	// first commit, as in each steady process of a headerCase. So each steady process
+	// has the same entries in log 1, also when the owner starts late.
+	Eventually(h.prepared()).Should(BeClosed())
+	e.wait()
 	Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	Expect(commitHeaderClock(ctx, db, 1, func() bool {
 		return acked == count
@@ -698,8 +709,10 @@ func (c headerCase) run(ctx context.Context) headerResult {
 	Expect(err).ToNot(HaveOccurred())
 	stop := GoRun(ctx, db.Run)
 	// Log 2 is ready before the first commit, so its header fails while log 1 has
-	// room. A process that prepares log 2 only once log 1 is full is a spec of its own.
+	// room. A steady process also waits for the step that gave the DB the answer. A
+	// process that prepares log 2 only once log 1 is full is a spec of its own.
 	Eventually(h.prepared()).Should(BeClosed())
+	wait()
 	if c.before == 0 {
 		Expect(db.CreateChannel(ctx, headerChannel)).To(Succeed())
 	}
