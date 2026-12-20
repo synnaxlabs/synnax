@@ -79,6 +79,7 @@ export const Name = ({
       stalenessTimeout,
       level,
       textColor,
+      strokeColor,
       fillColor,
       inlineSize,
     },
@@ -103,8 +104,8 @@ export const Name = ({
       unknown={ready && entry == null && primitive.isNonZero(channel)}
       width={inlineSize}
       names={options.states.map(Options.optionName)}
-      entryColor={entry?.color}
-      fillColor={resolve(fillColor)}
+      strokeColor={entry?.color ?? resolve(strokeColor)}
+      fillColor={entry?.color == null ? resolve(fillColor) : undefined}
     >
       {entry != null && (
         <Text.Text level={level} variant="numeric" color={color}>

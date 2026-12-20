@@ -36,6 +36,7 @@ export const Number = ({
       stalenessTimeout,
       level,
       textColor,
+      strokeColor,
       fillColor,
       inlineSize,
       units,
@@ -59,6 +60,13 @@ export const Number = ({
     valueBackgroundShift: BACKGROUND_SHIFT,
   });
   return (
-    <Frame {...rest} stale={stale} unknown={unreadable} width={width} units={units} />
+    <Frame
+      {...rest}
+      stale={stale}
+      unknown={unreadable}
+      width={width}
+      units={units}
+      strokeColor={resolve(strokeColor)}
+    />
   );
 };

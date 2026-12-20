@@ -22,7 +22,15 @@ import { StringValue } from "@/vis/stringValue";
 export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const {
     nodeKey,
-    config: { channel, stalenessTimeout, level, textColor, fillColor, inlineSize },
+    config: {
+      channel,
+      stalenessTimeout,
+      level,
+      textColor,
+      strokeColor,
+      fillColor,
+      inlineSize,
+    },
   } = rest;
   const resolve = Color.useResolve();
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
@@ -39,6 +47,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
       {...rest}
       stale={stale}
       width={inlineSize}
+      strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
       contentRef={ref}
     />

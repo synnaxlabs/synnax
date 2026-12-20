@@ -33,11 +33,16 @@ const kindOf = (
  */
 export const Symbol = (props: NodeProps<schematic.ReadoutNodeConfig>): ReactElement => {
   const { channel, enumeration } = props.config;
-  const { data: dataType, variant } = Channel.useResultDataType(
+  const dataType = Channel.useResultDataType(
     primitive.isZero(channel) ? null : { key: channel },
   );
-  const Kind = kindOf(dataType, enumeration);
+  const Kind = kindOf(dataType.data, enumeration);
   return (
-    <Kind {...props} loading={variant === "loading"} unreadable={variant === "error"} />
+    <Kind
+      {...props}
+      loading={dataType.variant === "loading"}
+      unreadable={dataType.variant === "error"}
+      deleted={Channel.isDeleted(dataType)}
+    />
   );
 };

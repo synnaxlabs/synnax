@@ -9,11 +9,8 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import type { color } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, type Ref, useRef } from "react";
 
-import { Channel } from "@/channel";
-import { Color } from "@/color";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -27,20 +24,29 @@ export interface KindProps extends NodeProps<schematic.ReadoutNodeConfig> {
   loading: boolean;
   /** Set when the data type of the channel cannot be read. */
   unreadable: boolean;
+  /** Set when the Core deleted the channel. */
+  deleted: boolean;
 }
 
 export interface FrameProps
   extends
     Pick<
       KindProps,
-      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
+      | "nodeKey"
+      | "name"
+      | "onNameChange"
+      | "onConfigChange"
+      | "selected"
+      | "config"
+      | "deleted"
     >,
-    Pick<Primitive.BoxProps, "width" | "names" | "units" | "fillColor"> {
+    Pick<
+      Primitive.BoxProps,
+      "width" | "names" | "units" | "strokeColor" | "fillColor"
+    > {
   stale: boolean;
   /** Set when the content cannot be told. A deleted channel has its own badge. */
   unknown?: boolean;
-  /** The color of the entry that shows. It replaces the stroke and the fill. */
-  entryColor?: color.Color;
   contentRef?: Ref<HTMLDivElement>;
   children?: ReactNode;
 }
@@ -52,19 +58,18 @@ export const Frame = ({
   onNameChange,
   onConfigChange,
   selected,
-  config: { label, channel, level, strokeColor, inlineSize, orientation },
+  config: { label, level, inlineSize, orientation },
+  deleted,
   stale,
   unknown = false,
   width,
   names,
   units,
-  entryColor,
+  strokeColor,
   fillColor,
   contentRef,
   children,
 }: FrameProps): ReactElement => {
-  const resolve = Color.useResolve();
-  const deleted = Channel.useDeleted(channel);
   const content = useRef<HTMLDivElement>(null);
   // The content can widen the box past inlineSize, so a drag starts from what it draws.
   const resize = Grid.useInlineResize(
@@ -89,8 +94,8 @@ export const Frame = ({
         width={width}
         names={names}
         units={units}
-        strokeColor={entryColor ?? resolve(strokeColor)}
-        fillColor={entryColor == null ? fillColor : undefined}
+        strokeColor={strokeColor}
+        fillColor={fillColor}
         contentRef={ref}
       >
         {children}

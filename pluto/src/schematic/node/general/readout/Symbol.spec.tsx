@@ -7,8 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  access,
+  type channel,
+  DataType,
+  framer,
+  schematic,
+  type Synnax as Client,
+  user,
+} from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
@@ -57,9 +68,12 @@ const Node = ({ config }: { config: Config }): ReactElement => (
   </ReactFlowProvider>
 );
 
-const renderNode = async (config: Config): Promise<ReturnType<typeof render>> => {
+const renderNode = async (
+  config: Config,
+  as: Client = client,
+): Promise<ReturnType<typeof render>> => {
   const Wrapper = await createAsyncSynnaxWrapper({
-    client,
+    client: as,
     additionalRegistry: {
       ...value.REGISTRY,
       ...stringValue.REGISTRY,
@@ -75,7 +89,7 @@ const renderNode = async (config: Config): Promise<ReturnType<typeof render>> =>
   );
 };
 
-describe("Readout deleted channel", () => {
+describe("Readout lost channel", () => {
   it.each<[string, DataType, () => Promise<Config>]>([
     ["a number", DataType.FLOAT32, async () => ({})],
     ["text", DataType.STRING, async () => ({})],
@@ -101,14 +115,35 @@ describe("Readout deleted channel", () => {
     },
   );
 
-  it("should say nothing while its channel exists", async () => {
+  it("should say nothing until the Core deletes its channel", async () => {
     const ch = await createChannel();
-    const { container, queryByText } = await renderNode({ channel: ch.key });
+    const { container, findByText, queryByText } = await renderNode({
+      channel: ch.key,
+    });
     await waitFor(() =>
       expect(
         container.querySelector(`.${CSS.BE("readout", "content")}`),
       ).not.toBeNull(),
     );
+    expect(queryByText("Deleted channel")).toBeNull();
+    await client.channels.delete(ch.key);
+    expect(await findByText("Deleted channel")).toBeTruthy();
+  });
+
+  it("should show only the unknown badge for a channel the user cannot read", async () => {
+    const ch = await createChannel();
+    const viewer = await createTestClientWithPolicy(client, {
+      name: id.create(),
+      objects: [
+        framer.TYPE_RESOURCE_ID,
+        user.TYPE_RESOURCE_ID,
+        access.role.TYPE_RESOURCE_ID,
+        access.policy.TYPE_RESOURCE_ID,
+      ],
+      actions: ["retrieve"],
+    });
+    const { findByRole, queryByText } = await renderNode({ channel: ch.key }, viewer);
+    expect(await findByRole("img", { name: "Unknown" })).toBeTruthy();
     expect(queryByText("Deleted channel")).toBeNull();
   });
 });
