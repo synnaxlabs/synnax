@@ -124,9 +124,12 @@ protected:
     void wait_sent() const { testutil::wait_sent(*this->outbox); }
 
     /// @brief runs the node that f describes once in a module that reports through
-    /// report.
-    void run(const ::arc::stl::testutil::Fixture &f, Reporter report = noopReporter()) {
-        Module module(this->outbox, std::move(report));
+    /// report and stamps ranges with now.
+    void
+    run(const ::arc::stl::testutil::Fixture &f,
+        Reporter report = noopReporter(),
+        x::telem::NowFunc now = x::telem::Timestamp::now) {
+        Module module(this->outbox, std::move(report), std::move(now));
         auto node = ASSERT_NIL_P(module.create(f.make_config()));
         auto ctx = make_context();
         ASSERT_NIL(node->next(ctx));
@@ -325,24 +328,22 @@ TEST_F(RangesTest, CountsAnExistingRangeAsCreated) {
     EXPECT_EQ(this->outbox->dropped(), 0);
 }
 
-/// @brief it should set the end of the range to the time the node runs.
+/// @brief it should set the end of the range to the time of the clock of its module
+/// when the node runs.
 TEST_F(RangesTest, EndsRangeAtTimeOfRun) {
     synnax::ranger::Range r;
     r.name = unique_name("cpp_end_");
     r.time_range = x::telem::TimeRange{
-        x::telem::Timestamp::now(),
+        x::telem::Timestamp(x::telem::SECOND),
         x::telem::TIMESTAMP_MAX
     };
     ASSERT_NIL(this->client->ranges.create(r));
     const auto f = end_spec().config({r.key.to_string()});
-    const auto before = x::telem::Timestamp::now();
-    this->run(f);
-    const auto after = x::telem::Timestamp::now();
+    const x::telem::Timestamp end(x::telem::MINUTE);
+    this->run(f, noopReporter(), [end] { return end; });
     EXPECT_EQ(output_of(f), r.key.to_string());
     this->wait_sent();
-    const auto updated = this->retrieve(r.key.to_string());
-    EXPECT_GE(updated.time_range.end, before);
-    EXPECT_LE(updated.time_range.end, after);
+    EXPECT_EQ(this->retrieve(r.key.to_string()).time_range.end, end);
 }
 
 /// @brief it should warn and drop the end of a range that does not exist.
@@ -470,25 +471,26 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     cfg.port = pipe.port;
     this->outbox.reset();
     this->outbox = this->open_outbox(std::make_shared<synnax::Synnax>(cfg));
-    Module module(this->outbox, noopReporter());
+    const x::telem::Timestamp started(x::telem::SECOND);
+    const x::telem::Timestamp ended(x::telem::MINUTE);
+    auto stamp = started;
+    Module module(this->outbox, noopReporter(), [&stamp] { return stamp; });
     auto ctx = make_context();
 
     const auto name = unique_name("cpp_outage_");
     const auto create = create_spec().config({name, "", ""});
     auto create_node = ASSERT_NIL_P(module.create(create.make_config()));
-    const auto created_from = x::telem::Timestamp::now();
+    const x::telem::Stopwatch sw;
     ASSERT_NIL(create_node->next(ctx));
-    const auto created_to = x::telem::Timestamp::now();
     const auto key = output_of(create);
     ASSERT_FALSE(key.empty());
 
     const auto end = end_spec().config({key});
     auto end_node = ASSERT_NIL_P(module.create(end.make_config()));
-    const auto ended_from = x::telem::Timestamp::now();
+    stamp = ended;
     ASSERT_NIL(end_node->next(ctx));
-    const auto ended_to = x::telem::Timestamp::now();
     EXPECT_EQ(output_of(end), key);
-    EXPECT_LT(ended_to - created_from, x::telem::SECOND);
+    EXPECT_LT(sw.elapsed(), x::telem::SECOND);
     EXPECT_EQ(this->outbox->size(), 2);
 
     pipe.resume();
@@ -496,10 +498,7 @@ TEST_F(RangesTest, CreatesAndEndsRangeWhileCoreUnreachable) {
     EXPECT_EQ(this->outbox->dropped(), 0);
     const auto r = this->retrieve(key);
     EXPECT_EQ(r.name, name);
-    EXPECT_GE(r.time_range.start, created_from);
-    EXPECT_LE(r.time_range.start, created_to);
-    EXPECT_GE(r.time_range.end, ended_from);
-    EXPECT_LE(r.time_range.end, ended_to);
+    EXPECT_EQ(r.time_range, x::telem::TimeRange(started, ended));
     this->outbox.reset();
 }
 
