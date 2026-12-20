@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
 import type { location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { COIL_MIN_SCALE } from "@/schematic/assembly/geometry";
 import { Node } from "@/schematic/node";
 import { Exchangers } from "@/schematic/node/exchangers";
+import {
+  expectHandlesInBox,
+  handleOf,
+  lookOf,
+  parseDrawing,
+  specOf,
+} from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 /**
@@ -88,27 +94,6 @@ const STILL = NAMES.filter((name) => name !== FAN);
 /** SHAPES is the most shapes that an exchanger draws. */
 const SHAPES = 12;
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
-  const found = spec.handles.find((h) => h.key === key);
-  if (found == null) throw new Error(`expected handle ${key}`);
-  return found;
-};
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
-const parse = (spec: schematic.symbol.Spec): Document =>
-  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-
 describe("Exchangers", () => {
   it.each([
     ["heat_exchanger_m", 4],
@@ -170,7 +155,7 @@ describe("Exchangers", () => {
       new Map(widths.map((width, i) => [String(i + 1), width])),
       scale,
     );
-    const wall = parse(spec).querySelector(
+    const wall = parseDrawing(spec).querySelector(
       `.pluto-exchanger__wall[stroke-width="${Tube.WALL}"]`,
     )!;
     const paths = wall.getAttribute("d")!.split("M").slice(1);
@@ -193,20 +178,20 @@ describe("Exchangers", () => {
         ["2", 20],
       ]),
     );
-    const svg = parse(spec);
+    const svg = parseDrawing(spec);
     const path = svg.querySelector("path")!;
     expect(path.getAttribute("stroke-width")).toBe(String(width));
     expect(path.getAttribute("d")?.match(/a/g)).toHaveLength(4);
     expect(path.nextElementSibling?.getAttribute("stroke-width")).toBe(
       String(width - 2 * Tube.WALL),
     );
-    expect(handle(spec, "1").position.x).toBe(0);
-    expect(handle(spec, "2").position.x).toBe(1);
+    expect(handleOf(spec, "1").position.x).toBe(0);
+    expect(handleOf(spec, "2").position.x).toBe(1);
     expect(spec.drawing.markup).not.toContain("NaN");
   });
 
   it("should overlap both coil bores across the taper seams", () => {
-    const svg = parse(Exchangers.coil({ scale: 0.5 }));
+    const svg = parseDrawing(Exchangers.coil({ scale: 0.5 }));
     const walls = svg.querySelector("path.pluto--solid:not([fill-opacity])")!;
     const starts = (path: Element) =>
       [...path.getAttribute("d")!.matchAll(/M(-?[\d.]+)/g)].map(([, x]) => Number(x));
@@ -231,7 +216,7 @@ describe("Exchangers", () => {
           ]),
         );
         expect(spec.handles).toEqual(ports);
-        const svg = parse(spec);
+        const svg = parseDrawing(spec);
         expect(svg.documentElement.getAttribute("viewBox")).toBe("0 0 125 128");
         const path = svg.querySelector("path")!;
         const size = Tube.WIDTHS[limits.tubeSize - 1];
@@ -279,7 +264,7 @@ describe("Exchangers", () => {
       maxTurns: 3,
       maxTubeSize: 2,
     });
-    const path = parse(spec).querySelector("path")!.getAttribute("d")!;
+    const path = parseDrawing(spec).querySelector("path")!.getAttribute("d")!;
     expect(path).toContain("L20.25 -40a5.75");
     expect(path).toContain("L-20.25 28.5a5.75");
     expect(path).toContain("H20.25A");
@@ -325,7 +310,7 @@ describe("Exchangers", () => {
     });
     expect(Exchangers.coilLimits({ ...config, scale: 1.5 })).toMatchObject(config);
     const turnsAt = (scale: number): number => {
-      const svg = parse(Exchangers.coil(config, undefined, scale));
+      const svg = parseDrawing(Exchangers.coil(config, undefined, scale));
       const path = svg.querySelector("path")!.getAttribute("d")!;
       return [...path.matchAll(/a/g)].length / 2;
     };
@@ -400,12 +385,7 @@ describe("Exchangers", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it("should keep every part still", () => {
@@ -413,7 +393,7 @@ describe("Exchangers", () => {
     });
 
     it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       expect(svg.querySelectorAll("path, circle, rect, line, polygon")).toSatisfy(
         (shapes: NodeListOf<Element>) => shapes.length <= SHAPES,
       );
@@ -511,7 +491,7 @@ describe("Exchangers", () => {
         const tubes = new Map(widths.map((width, i) => [String(i + 1), width]));
         const spec = Exchangers.SIZED[name].draw(tubes, scale);
         expect(spec.handles).toEqual(specOf(name).handles);
-        const svg = parse(spec);
+        const svg = parseDrawing(spec);
         const strokes = svg.querySelectorAll(".pluto-exchanger__wall");
         const size = Math.max(
           ...[...strokes].map((s) => Number(s.getAttribute("stroke-width"))),
@@ -544,7 +524,7 @@ describe("Exchangers", () => {
       ]);
       const spec = Exchangers.SIZED[name].draw(tubes, scale);
       expect(spec.handles).toEqual(specOf(name).handles);
-      const wall = parse(spec).querySelector(".pluto-exchanger__wall")!;
+      const wall = parseDrawing(spec).querySelector(".pluto-exchanger__wall")!;
       const paths = wall
         .getAttribute("d")!
         .split("M")
@@ -569,7 +549,7 @@ describe("Exchangers", () => {
   );
 
   it("should join both center legs to the spiral at the winding width", () => {
-    const svg = parse(specOf("heat_exchanger_spiral"));
+    const svg = parseDrawing(specOf("heat_exchanger_spiral"));
     const walls = svg.querySelectorAll('.pluto-exchanger__wall[stroke-width="8"]');
     expect(walls).toHaveLength(2);
     const [winding, cover] = [...walls].map((wall) => wall.getAttribute("d") ?? "");
@@ -582,14 +562,14 @@ describe("Exchangers", () => {
     const spec = specOf("heat_exchanger_m");
 
     it("should take the tube side in on the right, as Pluto's M exchanger did", () => {
-      expect(handle(spec, "1").position.x).toBeGreaterThan(0.5);
-      expect(handle(spec, "2").position.x).toBe(handle(spec, "1").position.x);
-      expect(handle(spec, "1").position.y).toBe(0);
-      expect(handle(spec, "2").position.y).toBe(1);
+      expect(handleOf(spec, "1").position.x).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "2").position.x).toBe(handleOf(spec, "1").position.x);
+      expect(handleOf(spec, "1").position.y).toBe(0);
+      expect(handleOf(spec, "2").position.y).toBe(1);
     });
 
     it("should put handle 5 at the apex of the shell's far end", () => {
-      expect(handle(spec, "5").position).toEqual({ x: 0, y: 0.5 });
+      expect(handleOf(spec, "5").position).toEqual({ x: 0, y: 0.5 });
     });
   });
 
@@ -597,15 +577,15 @@ describe("Exchangers", () => {
     const spec = specOf("heat_exchanger_straight_tube");
 
     it("should put 1 on the front head, 4 on the rear one, and 2 and 3 between", () => {
-      const xs = ["1", "2", "3", "4"].map((key) => handle(spec, key).position.x);
+      const xs = ["1", "2", "3", "4"].map((key) => handleOf(spec, key).position.x);
       expect(xs).toEqual([...xs].sort((a, b) => a - b));
       expect(xs[0]).toBeLessThan(0.25);
       expect(xs[3]).toBeGreaterThan(0.75);
     });
 
     it("should put 5 and 6 at the apex of each head, on its axis", () => {
-      expect(handle(spec, "5").position).toEqual({ x: 0, y: 0.5 });
-      expect(handle(spec, "6").position).toEqual({ x: 1, y: 0.5 });
+      expect(handleOf(spec, "5").position).toEqual({ x: 0, y: 0.5 });
+      expect(handleOf(spec, "6").position).toEqual({ x: 1, y: 0.5 });
     });
   });
 
@@ -625,7 +605,9 @@ describe("Exchangers", () => {
 
     it("should center a flange pair on each port", () => {
       const { markup } = spec.drawing;
-      const grounds = parse(spec).querySelectorAll('path[fill="var(--pluto-gray-l0)"]');
+      const grounds = parseDrawing(spec).querySelectorAll(
+        'path[fill="var(--pluto-gray-l0)"]',
+      );
       const seams = grounds[grounds.length - 1].getAttribute("d") ?? "";
       const height = Number(/viewBox="0 0 [\d.]+ ([\d.]+)"/.exec(markup)?.[1]);
       const shift = Number(/translate\([\d.]+ ([\d.]+)\)/.exec(markup)?.[1]);
