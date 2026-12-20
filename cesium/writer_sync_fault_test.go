@@ -667,12 +667,14 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 
 	It("Should log a failed sync of an idle log mark once, before the next write",
 		func(ctx SpecContext) {
+			// A Commit logs nothing, so the idle mark is the one after the entry of
+			// OpenWriter, which the owner may write before OpenWriter returns.
+			faults.markSyncs.Store(true)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
 				Start:    10 * telem.SecondTS,
 			}))
-			faults.markSyncs.Store(true)
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries([]telem.TimeStamp{10 * telem.SecondTS}),
 				telem.NewSeries([]int64{10}),
