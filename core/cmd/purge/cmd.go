@@ -121,7 +121,9 @@ func run(
 
 // runLayer runs layer, as a delete waits for the run and the run removes the deleted
 // files. The returned stop waits until the files of keys are gone or a removal fails,
-// then stops the run and waits for it.
+// then stops the run and waits for it. A failed removal of another key also ends the
+// wait, as a key can wait for it: an index goes only after its deleted data channels,
+// and storage tries a key again only at the next delete or open.
 func runLayer(
 	ctx context.Context,
 	layer *storage.Layer,
@@ -232,29 +234,68 @@ func purge(
 ) error {
 	empty, err := channel.Purge(ctx, layer.Gorp, layer.TS, keys)
 	// stop waits for the removals, so a removal that fails reaches faults first.
-	if err = errors.Join(err, stop(), layer.Close(ctx)); err != nil {
+	var stored []cesium.StoredKey
+	if err = errors.Join(err, stop()); err == nil {
+		stored, err = layer.TS.Keys()
+	}
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return errors.Join(report(w, faults.all()), err)
 	}
-	purged := set.New(keys...)
-	failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
-		chErr, ok := errors.AsType[cesium.ChannelError](err)
-		return ok && purged.Contains(channel.Key(chErr.Key)) &&
-			errors.Is(err, cesium.ErrRemoveFailed)
+	removals, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+		return errors.Is(err, cesium.ErrRemoveFailed)
 	})
-	if err = errors.Join(failed...); err != nil {
-		return errors.Join(report(w, other), err)
+	purged := set.New(keys...)
+	kept := set.New(
+		lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (channel.Key, bool) {
+			return channel.Key(k.Key), purged.Contains(channel.Key(k.Key))
+		})...,
+	)
+	// A purged key whose removal failed after its files went, such as at the sync of
+	// the root, also fails the purge, so that a rerun makes the removal durable.
+	failed := set.New(kept.Slice()...)
+	for _, err := range removals {
+		if chErr, ok := errors.AsType[cesium.ChannelError](err); ok &&
+			purged.Contains(channel.Key(chErr.Key)) {
+			failed.Add(channel.Key(chErr.Key))
+		}
 	}
+	gone := lo.Reject(
+		keys,
+		func(k channel.Key, _ int) bool { return failed.Contains(k) },
+	)
 	var result strings.Builder
-	if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+	if removed, _ := lo.Difference(gone, empty); len(removed) > 0 {
 		result.WriteString("Removed the data of " + channels(removed) + ".\n")
 	}
-	if len(empty) > 0 {
-		result.WriteString(noData(empty))
+	if emptyGone := lo.Intersect(gone, empty); len(emptyGone) > 0 {
+		result.WriteString(noData(emptyGone))
 	}
 	if _, err = io.WriteString(w, result.String()); err != nil {
 		return err
 	}
-	return report(w, other)
+	if len(failed) == 0 {
+		return report(w, faults.all())
+	}
+	if err = report(w, other); err != nil {
+		return err
+	}
+	if len(kept) > 0 {
+		removals = append([]error{stillOnDisk(kept)}, removals...)
+	}
+	return errors.Join(removals...)
+}
+
+// stillOnDisk returns the refusal of the purge of keys, whose files storage still
+// holds. It matches cesium.ErrRemoveFailed. A removal failure of another key, such as
+// a deleted data channel of an index, can keep the files.
+func stillOnDisk(keys set.Set[channel.Key]) error {
+	sorted := keys.Slice()
+	slices.Sort(sorted)
+	return errors.Mark(errors.Newf(
+		"the data of %s is still on disk. Fix the cause of each failed removal, "+
+			"then run this command again",
+		channels(sorted),
+	), cesium.ErrRemoveFailed)
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
