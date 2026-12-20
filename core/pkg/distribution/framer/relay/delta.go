@@ -30,6 +30,9 @@ type subscriber struct {
 	// the response that only the streamer reads. It runs on the delta's goroutine, so
 	// it must be safe to call concurrently with the streamer.
 	accepts func(*Response) bool
+	// onDrop receives each response that accepts took and the buffer had no room for.
+	// It runs on the delta's goroutine, as accepts does.
+	onDrop func(*Response)
 	// missed receives a value for each dropped response when missedRequested is true.
 	// It holds one value, so drops that the streamer has not seen yet share one value.
 	missed          chan struct{}
@@ -183,6 +186,7 @@ func (d *delta) send(res Response) {
 		case s.responses <- out:
 			s.sent++
 		default:
+			s.onDrop(&out)
 			if s.missedRequested {
 				s.recordDrop(out)
 			}

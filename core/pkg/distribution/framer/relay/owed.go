@@ -309,6 +309,16 @@ func samplesOf(s telem.Series, from, to int64) telem.Series {
 	return out
 }
 
+// unsend clears the sent stretch of each clock of clocks.
+func (o *owed) unsend(clocks channel.Keys) {
+	if len(o.sent) == 0 || len(clocks) == 0 {
+		return
+	}
+	o.sent = slices.DeleteFunc(o.sent, func(t sentStamps) bool {
+		return slices.Contains(clocks, t.clock)
+	})
+}
+
 // reset clears every owed clock and every sent stretch.
 func (o *owed) reset() {
 	o.clocks = o.clocks[:0]

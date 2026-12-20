@@ -306,6 +306,50 @@ var _ = Describe("Owed clocks", func() {
 			Expect(got[1].Alignment).To(Equal(at(1, 3)))
 		})
 
+		It("Should keep the stamps of a repeat once the relay drops the frame that "+
+			"sent them to the streamer", func() {
+			writes = confluence.NewStream[relay.Response](10)
+			r = MustSucceed(relay.Open(relay.Config{
+				Writes:             writes,
+				StreamerBufferSize: 1,
+			}))
+			StartRun(r.Run)
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{owedData},
+				SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.Isolated()
+			req, res := confluencetestutil.Attach(s, 1)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				req.Close()
+				cancel()
+				confluence.Drain(res)
+			})
+			// The open ack fills the outlet, so the streamer takes at most one frame
+			// from its buffer of one, and the relay drops the frames after them.
+			Eventually(func() int { return len(res.Outlet()) }).Should(Equal(1))
+			write(values(at(1, 0), 2), telem.Series{})
+			for range 8 {
+				write(values(at(1, 0), 1), telem.Series{})
+			}
+			write(telem.Series{}, stamps(at(1, 0), 10, 11))
+			Eventually(res.Outlet()).Should(Receive())
+			// A full buffer can drop a repeat too, so each poll writes it again.
+			var got []telem.TimeStamp
+			Eventually(func(g Gomega) {
+				repeat(values(at(1, 2), 1), stamps(at(1, 0), 10, 11))
+				var next relay.Response
+				g.Expect(res.Outlet()).To(Receive(&next))
+				for _, st := range next.Frame.Get(owedClock).Series {
+					got = append(got, st.Unmarshal[telem.TimeStamp]()...)
+				}
+				g.Expect(next.Frame.Get(owedData).Series).
+					To(ContainElement(HaveField("Alignment", at(1, 2))))
+			}).Should(Succeed())
+			Expect(got).To(ContainElements(10*telem.SecondTS, 11*telem.SecondTS))
+		})
+
 		It("Should keep the stamps of a repeat once the keys of the streamer change",
 			func() {
 				req, res := stream(channel.Keys{owedData}, nil)

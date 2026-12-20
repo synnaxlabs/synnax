@@ -161,6 +161,10 @@ func (s *streamer) accepts(r *Response) bool {
 	return false
 }
 
+// dropped clears the sent stamps of each clock that the streamer was owed in r, since
+// the relay dropped r before the streamer got it.
+func (s *streamer) dropped(r *Response) { s.owed.unsend(r.owed) }
+
 func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
@@ -185,6 +189,7 @@ func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 		sub, disconnect, err := s.relay.connectToDelta(
 			ctx,
 			s.accepts,
+			s.dropped,
 			s.missedRequested,
 		)
 		if err != nil {
