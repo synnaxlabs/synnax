@@ -9,6 +9,7 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { color } from "@synnaxlabs/x";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -589,36 +590,46 @@ describe("Schematic.Node.BUILTINS", () => {
     describe("ISO set", () => {
       const ISO_BODY = ".pluto-iso__body";
 
-      it.each<[string, number, Custom.Paint[]]>([
-        ["iso_valve", 0, [{ stroke: RED }]],
-        ["iso_valve", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
-        ["iso_pump", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
-        ["iso_agitator", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
-        [
-          "iso_helical_agitator",
-          1,
-          [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }],
-        ],
-        [
-          "iso_solenoid_valve",
-          1,
-          [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }],
-        ],
-        ["iso_thruster", 1, [{ stroke: RED }, { selectors: [ISO_BODY], fill: RED }]],
-        [
-          "iso_normally_open_solenoid_valve",
-          0,
-          [{ stroke: RED }, { selectors: [".pluto-body"], fill: RED }],
-        ],
-        [
-          "iso_normally_open_solenoid_valve",
-          1,
-          [{ stroke: RED }, { selectors: [".pluto-solenoid-valve__coil"], fill: RED }],
-        ],
-      ])(
+      // Gray l11 of the light theme, which the strokes of a symbol with no color take.
+      let ink: color.Color;
+      const FILLS: [string, number, string][] = [
+        ["iso_valve", 1, ISO_BODY],
+        ["iso_pump", 1, ISO_BODY],
+        ["iso_agitator", 1, ISO_BODY],
+        ["iso_helical_agitator", 1, ISO_BODY],
+        ["iso_solenoid_valve", 1, ISO_BODY],
+        ["iso_thruster", 1, ISO_BODY],
+        ["iso_normally_open_solenoid_valve", 0, ".pluto-body"],
+        ["iso_normally_open_solenoid_valve", 1, ".pluto-solenoid-valve__coil"],
+      ];
+
+      beforeAll(() => {
+        const { result } = renderHook(() => Theming.use(), { wrapper });
+        ink = Custom.grayOf("key", result.current);
+      });
+
+      it.each(FILLS)(
         "should fill %s at %d in the node color, not its entry colors",
-        async (name, value, paints) => {
+        async (name, value, part) => {
+          const selectors = [part];
+          const paints = [
+            { stroke: RED },
+            { selectors, fill: ink },
+            { selectors, fill: RED },
+          ];
           await expectPaints(name, value, paints, RED);
+        },
+      );
+
+      it.each(FILLS)(
+        "should fill %s at %d in the theme's ink with no node color",
+        async (name, value, part) => {
+          const selectors = [part];
+          await expectPaints(name, value, [
+            {},
+            { selectors, fill: ink },
+            { selectors },
+          ]);
         },
       );
 

@@ -96,9 +96,9 @@ const fill = (tag: string, attrs: string, end: string, shows: boolean): string =
     : `${attrs} class="${BODY}"`;
   const close = end === "/" ? " /" : "";
   if (!shows) return `<${tag}${classed} fill="${Sketch.GROUND}"${close}>`;
-  const ground = attrs.replace(/\s(class|stroke-width)="[^"]*"/g, "");
+  const ground = attrs.replace(/\sclass="[^"]*"/, "");
   return (
-    `<${tag}${ground} fill="${Sketch.GROUND}" stroke-width="0" />` +
+    `<${tag}${ground} fill="${Sketch.GROUND}" stroke="none" />` +
     `<${tag}${classed} fill="none" fill-opacity="${ON}"${close}>`
   );
 };
@@ -106,9 +106,9 @@ const fill = (tag: string, attrs: string, end: string, shows: boolean): string =
 /**
  * restyle returns one of Pluto's drawings in the look of the ISO set. Each part of a
  * shape that bounds an area, sets no fill of its own, and is not a detail line fills
- * with the ground and joins the body, which fills while the symbol is active. A
- * path splits into the subpaths that bound an area and the strokes that do not, so a
- * casing fills and the lines on it stay lines. Solid shapes keep the symbol's color.
+ * with the ground and joins the body, which fills while the symbol is active. A path
+ * splits into the subpaths that bound an area and the strokes that do not, so a casing
+ * fills and the lines on it stay lines. Solid shapes keep the symbol's color.
  */
 const restyle = (svg: string, shows: boolean): string =>
   svg.replace(SHAPE, (shape: string, tag: string, attrs: string, end: string) => {
@@ -128,16 +128,25 @@ const restyle = (svg: string, shows: boolean): string =>
     return `${fill(tag, withD(area), end, shows)}<${tag}${withD(strokes)} />`;
   });
 
-/** @returns a look that fills part in the symbol's color while active is value. */
-export const createFill = (
+/**
+ * @returns the looks that fill part while active is value, in the symbol's color. A
+ * symbol with no color fills in the theme's ink, as its strokes draw.
+ */
+export const createFills = (
   value: number,
   part: string = BODY_PART.key,
-): schematic.symbol.Look => ({
-  key: part,
-  part,
-  when: { type: "equals", state: ACTIVE, values: [value] },
-  fill: Custom.NODE,
-});
+): schematic.symbol.Look[] => {
+  const when: schematic.symbol.Condition = {
+    type: "equals",
+    state: ACTIVE,
+    values: [value],
+  };
+  // Node paint sets nothing on a symbol with no color, so the ink under it shows.
+  return [
+    { key: `${part}_ink`, part, when, fill: { type: "theme", role: "key" } },
+    { key: part, part, when, fill: Custom.NODE },
+  ];
+};
 
 export interface CreateParams extends Pick<
   Custom.BuiltinParams,
@@ -182,7 +191,7 @@ export const create = ({
     looks: [
       Custom.NODE_STROKE_LOOK,
       ...(solid ? [SOLID_LOOK] : []),
-      ...(shows ? (fills ?? [createFill(1)]) : []),
+      ...(shows ? (fills ?? createFills(1)) : []),
     ],
   });
 };

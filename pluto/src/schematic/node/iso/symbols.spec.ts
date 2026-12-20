@@ -151,18 +151,20 @@ describe("Iso", () => {
           expect(ground?.tagName).toBe(el.tagName);
           expect(ground?.getAttribute("d")).toBe(el.getAttribute("d"));
           expect(ground?.getAttribute("fill")).toBe("var(--pluto-gray-l0)");
-          expect(ground?.getAttribute("stroke-width")).toBe("0");
+          expect(ground?.getAttribute("stroke")).toBe("none");
           expect(ground?.hasAttribute("class")).toBe(false);
         }
       },
     );
 
-    it.each(STATEFUL)("should fill %s in the symbol color alone", (name) => {
-      const fills = specOf(name).looks.flatMap((l) =>
-        l.when != null && l.fill != null ? [l.fill] : [],
-      );
+    it.each(STATEFUL)("should fill %s in ink, then in the symbol color", (name) => {
+      const fills = specOf(name).looks.filter((l) => l.when != null);
       expect(fills.length).toBeGreaterThan(0);
-      for (const fill of fills) expect(fill).toEqual({ type: "node" });
+      expect(fills.map((l) => l.fill)).toEqual(
+        fills.map((_, i) =>
+          i % 2 === 0 ? { type: "theme", role: "key" } : { type: "node" },
+        ),
+      );
     });
 
     it.each(Object.keys(Iso.BUILTINS))(

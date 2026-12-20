@@ -710,10 +710,10 @@
   its F mark.
 - An ISO symbol shows its state with a fill: its body fills at 40% of the symbol's color
   while it is open, running, or on, as a full design valve does, and is empty while it
-  is not. It never turns gray, and the colors of its entries never show. Each ISO symbol
-  with a state has a body that can fill, so the blades of an agitator are a closed
-  ribbon, not a line. A normally open solenoid fills its valve while open and its coil
-  while energized.
+  is not. It never turns gray, and the colors of its entries never show. A symbol with
+  no color strokes and fills in the theme's ink. Each ISO symbol with a state has a body
+  that can fill, so the blades of an agitator are a closed ribbon, not a line. A
+  normally open solenoid fills its valve while open and its coil while energized.
 - The set adds a tank, a cylinder, and a horizontal cylinder. Each holds its level in a
   number state. Gray fills its liquid from the bottom, under a 1.5 px line in the
   symbol's color at the surface. Each keeps a tank's eight default points.
