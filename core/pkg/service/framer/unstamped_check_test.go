@@ -36,7 +36,7 @@ import (
 var _ = Describe("Unstamped check", func() {
 	DescribeTable("Should store every value that writers with default settings "+
 		"write before the stamps of their index, or return an error",
-		func(ctx SpecContext, bulk, dataClosesFirst bool) {
+		func(ctx SpecContext, bulk, dataClosesFirst, commitIndex, mayCount bool) {
 			var (
 				mu      sync.Mutex
 				reports []string
@@ -131,6 +131,10 @@ var _ = Describe("Unstamped check", func() {
 					writeStamp(i)
 				}
 			}
+			if commitIndex {
+				_, ok := MustSucceed2(iw.Commit())
+				Expect(ok).To(BeTrue())
+			}
 			var dataErr, indexErr error
 			if dataClosesFirst {
 				dataErr = dw.Close()
@@ -203,6 +207,13 @@ var _ = Describe("Unstamped check", func() {
 				wrong,
 			)
 			Expect(wrong).To(BeEmpty())
+			if !mayCount {
+				Expect(dataErr).To(Succeed())
+				Expect(n).To(HaveEach(count))
+				return
+			}
+			// The data Close places held samples only on the stamps committed at that
+			// moment, and counts the rest in its error.
 			for k := range data {
 				if n[k] < count {
 					lost := fmt.Sprintf("count %d", count-n[k])
@@ -212,11 +223,23 @@ var _ = Describe("Unstamped check", func() {
 					), "channel %d stored %d of %d values", k, n[k], count)
 				}
 			}
-			Expect(n).To(HaveEach(count))
+			if slices.Min(n) == count {
+				Expect(dataErr).To(Succeed())
+			}
 		},
-		Entry("interleaved, the data writer closes first", false, true),
-		Entry("interleaved, the index writer closes first", false, false),
-		Entry("all data first, the data writer closes first", true, true),
-		Entry("all data first, the index writer closes first", true, false),
+		Entry("interleaved, the data writer closes first", false, true, false, false),
+		Entry("interleaved, the index writer closes first", false, false, false, false),
+		Entry(
+			"all data first, the data writer closes before the index writer commits",
+			true, true, false, true,
+		),
+		Entry(
+			"all data first, the index writer commits, then the data writer closes",
+			true, true, true, false,
+		),
+		Entry(
+			"all data first, the index writer closes first",
+			true, false, false, false,
+		),
 	)
 })
